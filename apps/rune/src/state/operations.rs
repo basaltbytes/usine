@@ -2,6 +2,7 @@ use serde_json::{Map, Value};
 use usine_rune_core::commands::AppCommand;
 
 use super::AppState;
+use crate::commands::{CommandCall, ids};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct OperationCall {
@@ -46,14 +47,8 @@ fn with_sorted_keys(value: &Value) -> Value {
 impl OperationCall {
     /// Names this operation on the entry `need` for a key binding, with everything that sets it
     /// apart from another choice there: `usine.pick_outcome/need-9?outcome=ship&runId=run-9`.
-    pub(crate) fn command_target(&self, need: &str) -> String {
-        let mut details: Vec<String> = self
-            .parameters
-            .iter()
-            .map(|(name, value)| format!("{name}={}", readable(value)))
-            .collect();
-        // The server can send parameters in any order.
-        details.sort();
+    fn command_target(&self, need: &str) -> String {
+        let mut details = self.readable_parameters();
         details.extend(self.repository.iter().map(|name| format!("@{name}")));
         let mut target = format!("{}/{need}", self.operation);
         for (index, detail) in details.iter().enumerate() {
@@ -61,6 +56,42 @@ impl OperationCall {
             target.push_str(detail);
         }
         target
+    }
+
+    /// Returns the parameters as `name=value`. The server can send them in any order, so they are
+    /// sorted.
+    pub(crate) fn readable_parameters(&self) -> Vec<String> {
+        let parameters = self.parameters.iter();
+        let mut readable: Vec<String> = parameters
+            .map(|(name, value)| format!("{name}={}", readable(value)))
+            .collect();
+        readable.sort();
+        readable
+    }
+
+    /// Returns the page command of this operation's button on the entry `need`. An operation that
+    /// has no command of its own is a `need.operate`.
+    pub(crate) fn need_command(&self, need: &str) -> CommandCall {
+        let outcome = self.parameters.get("outcome").and_then(Value::as_str);
+        match (self.operation.as_str(), outcome) {
+            ("usine.approve", _) => ids::NEED_APPROVE.on(need),
+            ("usine.reset_cycle_budget", _) => ids::NEED_RESET_BUDGET.on(need),
+            ("usine.retry", _) => ids::NEED_RETRY.on(need),
+            ("usine.apply_ci_labels", _) => ids::NEED_APPLY_CI_LABELS.on(need),
+            ("usine.pick_outcome", Some(outcome)) => {
+                ids::NEED_PICK_OUTCOME.on(format!("{outcome}/{need}"))
+            }
+            ("usine.discard_leftovers", _) => ids::NEED_DISCARD_LEFTOVERS.on(need),
+            _ => ids::NEED_OPERATE.on(self.command_target(need)),
+        }
+    }
+
+    /// Whether this operation acts on the run `run` or on the cycle-budget ask `ask`.
+    pub(super) fn acts_on(&self, run: Option<&str>, ask: Option<&str>) -> bool {
+        let names = |parameter: &str, id: Option<&str>| {
+            id.is_some() && self.parameters.get(parameter).and_then(Value::as_str) == id
+        };
+        names("runId", run) || names("askId", ask)
     }
 
     fn run_id(&self) -> Option<&str> {
@@ -127,6 +158,12 @@ impl AppState {
         self.pending_run(run).is_some()
     }
 
+    /// Whether an operation on the cycle-budget ask `ask` waits for its result.
+    pub(super) fn ask_busy(&self, ask: &str) -> bool {
+        let mut pending = self.operations.pending.values();
+        pending.any(|call| call.acts_on(None, Some(ask)))
+    }
+
     pub fn operation_status(&self, call: &OperationCall) -> OperationStatus<'_> {
         let pending = match call.run_id() {
             Some(run) => self.pending_run(run),
@@ -174,12 +211,14 @@ impl Operations {
         self.errors.clear();
     }
 
-    pub(super) fn finish(&mut self, request_id: u64, error: Option<&str>) {
-        if let Some(call) = self.pending.remove(&request_id)
-            && let Some(message) = error
-        {
-            self.errors.push((call, message.to_owned()));
-        }
+    /// Ends the call `request_id` and returns it, or keeps `error` for its button.
+    pub(super) fn finish(&mut self, request_id: u64, error: Option<&str>) -> Option<OperationCall> {
+        let call = self.pending.remove(&request_id)?;
+        let Some(message) = error else {
+            return Some(call);
+        };
+        self.errors.push((call, message.to_owned()));
+        None
     }
 }
 
@@ -259,7 +298,7 @@ mod tests {
             Ok(AppCommand::CallOperation { .. })
         ));
 
-        state.start_need_action(NeedAction::Retry("b".into()));
+        state.start_need_action(NeedAction::Cancel("b".into()));
         assert!(matches!(rx.try_recv(), Ok(AppCommand::RunAction { .. })));
         let retry = call("a", "retry");
         server.phase = ServerPhase::Starting;
@@ -324,7 +363,7 @@ mod tests {
     fn run_lock_rejects_stale_presses_in_both_directions_but_allows_other_runs() {
         let (sender, mut rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(Default::default(), Some(sender));
-        state.start_need_action(NeedAction::Retry("a".into()));
+        state.start_need_action(NeedAction::Cancel("a".into()));
         assert!(matches!(rx.try_recv(), Ok(AppCommand::RunAction { run_id, .. }) if run_id == "a"));
         state.call_operation(call("a", "pick"));
         assert!(rx.try_recv().is_err());
@@ -334,7 +373,7 @@ mod tests {
             rx.try_recv(),
             Ok(AppCommand::CallOperation { .. })
         ));
-        state.start_need_action(NeedAction::Retry("b".into()));
+        state.start_need_action(NeedAction::Cancel("b".into()));
         assert!(rx.try_recv().is_err());
     }
 

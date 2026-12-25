@@ -497,13 +497,14 @@ mod tests {
 
         // Click shared StallAction (`Reset cycle budget`) in Stalled section -> dispatches command.
         reveal(&mut rt, "section-stalled");
-        rt.click("row-stall-reset-budget-acme/core#139-core/review-ask-budget-9");
+        rt.click("row-stall-action-acme/core#139-core/review");
         let cmd = std::iter::from_fn(|| rx.try_recv().ok())
             .find(|cmd| !matches!(cmd, AppCommand::HoverDetail { .. }))
             .expect("clicking Stalled Reset cycle budget must dispatch command");
         assert!(matches!(
             cmd,
-            AppCommand::ResetCycleBudget { ref ask_id } if ask_id == "ask-budget-9"
+            AppCommand::CallOperation { ref operation, ref parameters, .. }
+                if operation == "usine.reset_cycle_budget" && parameters["askId"] == "ask-budget-9"
         ));
     }
 
@@ -590,15 +591,6 @@ mod tests {
                     "attentionRevision": "rev-6"
                 }),
             },
-            usine_rune_core::api::types::NeedView {
-                raw: serde_json::json!({
-                    "_tag": "UnconfiguredWorkerNeed",
-                    "id": "n-unconf",
-                    "worker": "old-worker",
-                    "running": 0,
-                    "attentionRevision": "rev-7"
-                }),
-            },
         ];
 
         if let Some(FactoryOverview::Ready { needs_you, .. }) = rt.state.overview.as_mut() {
@@ -639,19 +631,6 @@ mod tests {
             rt.find("need-open-settings-n-upgrade").is_some(),
             "full mode must render Settings button on UpgradeDrainNeed"
         );
-        assert!(
-            rt.find("need-discard-leftovers-n-unconf").is_some(),
-            "admin must see Discard leftovers on UnconfiguredWorkerNeed"
-        );
-
-        // Clicking Discard leftovers dispatches AppCommand::DiscardWorkerLeftovers.
-        reveal(&mut rt, "need-discard-leftovers-n-unconf");
-        rt.click("need-discard-leftovers-n-unconf");
-        assert!(matches!(
-            rx.try_recv(),
-            Ok(AppCommand::DiscardWorkerLeftovers { ref worker }) if worker == "old-worker"
-        ));
-
         // Clicking Open worker navigates to WorkerDetail.
         reveal(&mut rt, "need-open-worker-n-quota");
         rt.click("need-open-worker-n-quota");

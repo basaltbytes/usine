@@ -25,7 +25,6 @@ pub use backend_event::{BackendEvent, EventSink};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttentionTarget {
     Run(String),
-    CycleBudget(String),
     Entry(crate::api::types::AttentionRef),
 }
 

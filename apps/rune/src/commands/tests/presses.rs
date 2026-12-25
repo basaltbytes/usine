@@ -2,8 +2,7 @@
 
 use crate::commands::ids;
 use crate::ui::tests::run;
-use usine_rune_core::api::types::Can;
-use usine_rune_core::commands::RunActionKind;
+use usine_rune_core::api::types::{Can, Message};
 
 use super::*;
 
@@ -28,15 +27,30 @@ pub(super) fn command_enter() -> KeyEvent {
     }
 }
 
-fn approved(sent: &mut Sent) -> Vec<String> {
-    let runs = sent_commands(sent).into_iter().filter_map(|cmd| match cmd {
-        AppCommand::RunAction {
-            run_id,
-            action: RunActionKind::Approve,
-        } => Some(run_id),
+/// The approvals sent since the last call: the run of each, and the ID that its result names.
+fn approvals(sent: &mut Sent) -> Vec<(String, u64)> {
+    let sent = sent_commands(sent).into_iter();
+    let approvals = sent.filter_map(|cmd| match cmd {
+        AppCommand::CallOperation {
+            operation,
+            parameters,
+            request_id,
+            ..
+        } if operation == "usine.approve" => {
+            Some((parameters["runId"].as_str()?.to_owned(), request_id))
+        }
         _ => None,
     });
-    runs.collect()
+    approvals.collect()
+}
+
+pub(super) fn approved(sent: &mut Sent) -> Vec<String> {
+    approvals(sent).into_iter().map(|(run, _)| run).collect()
+}
+
+/// A button of a notice that calls `operation` with `parameters`.
+fn action(label: &str, operation: &str, parameters: Value) -> Value {
+    json!({ "_tag": "Operation", "label": label, "operation": operation, "parameters": parameters })
 }
 
 /// Overview with a key on `need.approve` and three runs that wait for approval.
@@ -46,11 +60,12 @@ pub(super) fn open_approvals() -> (Runtime<AppState>, Sent) {
         panic!("overview")
     };
     let need = |i: u8| {
+        let approve = json!({ "runId": format!("run-14{i}") });
         json!({
             "_tag": "ApprovalNeed", "id": format!("review-{i}"), "runId": format!("run-14{i}"),
             "can": { "approve": Can::allowed(), "cancel": Can::allowed() },
             "notice": { "title": format!("Review {i}"), "actions": [
-                { "_tag": "Operation", "label": "Approve", "operation": "usine.approve" }
+                action("Approve", "usine.approve", approve)
             ] }
         })
     };
@@ -67,12 +82,17 @@ fn a_key_without_a_target_approves_one_run_until_the_server_answers() {
     let (mut rt, mut sent) = open_approvals();
     hold(&mut rt, &shortcut('e'));
     press(&mut rt, shortcut('e'));
-    assert_eq!(approved(&mut sent), ["run-141"]);
+    let sent_once = approvals(&mut sent);
+    let [(run, request_id)] = &sent_once[..] else {
+        panic!("expected one approval: {sent_once:?}")
+    };
+    assert_eq!(run, "run-141");
 
-    let finished = BackendEvent::RunActionFinished {
-        run_id: "run-141".to_owned(),
-        label: "Approved".to_owned(),
-        error: None,
+    let finished = BackendEvent::OperationResult {
+        request_id: *request_id,
+        operation: "usine.approve".to_owned(),
+        label: "Approve".to_owned(),
+        result: Ok(Message::default()),
     };
     rt.update(|state, tx| state.apply_backend_event(finished, tx));
     frame(&mut rt);
@@ -125,11 +145,17 @@ fn open_failures(keymap: Value) -> (Runtime<AppState>, Sent) {
         panic!("overview")
     };
     let failure = |i: u8| {
+        let run = format!("run-{i}");
+        let ci = json!({ "runId": run, "attemptId": format!("attempt-{i}") });
         json!({
             "_tag": "RunFailureNeed", "id": format!("n-{i}"), "runId": format!("run-{i}"),
             "attention": { "id": format!("n-{i}"), "revision": "1" },
             "unfinishedCiAttemptId": format!("attempt-{i}"),
             "can": { "retry": Can::allowed(), "dismissNeed": Can::allowed() },
+            "notice": { "title": run, "actions": [
+                action("Apply CI labels", "usine.apply_ci_labels", ci),
+                action("Retry", "usine.retry", json!({ "runId": run })),
+            ] },
         })
     };
     let approval = json!({
@@ -138,6 +164,9 @@ fn open_failures(keymap: Value) -> (Runtime<AppState>, Sent) {
         "can": {
             "approve": Can::allowed(), "cancel": Can::allowed(), "dismissNeed": Can::allowed(),
         },
+        "notice": { "title": "Review", "actions": [
+            action("Approve", "usine.approve", json!({ "runId": "run-9" })),
+        ] },
     });
     *needs_you = std::iter::once(approval)
         .chain((1..=3).map(failure))
@@ -160,7 +189,7 @@ fn repeated_presses_without_a_target_act_on_one_entry() {
         let acted = sent_commands(&mut sent).into_iter().filter(|cmd| {
             matches!(
                 cmd,
-                AppCommand::RunAction { .. } | AppCommand::DismissNeed { .. }
+                AppCommand::CallOperation { .. } | AppCommand::DismissNeed { .. }
             )
         });
         assert_eq!(acted.count(), 1, "{command}");

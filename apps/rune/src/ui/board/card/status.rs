@@ -283,7 +283,6 @@ pub(super) fn stall_note(
 
 pub(super) fn stall_action_button(
     state: &AppState,
-    project_id: &str,
     item: &BoardTaskView,
     stalled: &StalledItemView,
     read_only: bool,
@@ -291,7 +290,6 @@ pub(super) fn stall_action_button(
 ) -> Option<El> {
     stall::stall_action_button(
         state,
-        Some(project_id),
         &item.item_key,
         stalled,
         StallActionAppearance::Card,

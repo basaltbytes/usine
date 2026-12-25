@@ -389,10 +389,22 @@ fn workers_list_renders_slots_preflight_button_and_removed_workers() {
     // Click Discard leftovers on idle removed worker
     rt.click("removed-worker-discard-retired-1");
     rt.frame(1.0 / 60.0);
-    match rx.try_recv().expect("expected DiscardWorkerLeftovers") {
-        AppCommand::DiscardWorkerLeftovers { worker } => assert_eq!(worker, "retired-1"),
-        _ => panic!("expected DiscardWorkerLeftovers"),
-    }
+    assert!(rx.try_recv().is_err(), "it must ask before it runs");
+    let asked = rt.state.pending_operation_confirm.take();
+    let asked = asked.expect("a confirmation");
+    assert_eq!(asked.label, "Discard leftovers");
+    rt.update(|s, _| s.call_operation(asked.clone()));
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(AppCommand::CallOperation { operation, parameters, .. })
+            if operation == "usine.discard_leftovers" && parameters["worker"] == "retired-1"
+    ));
+    rt.frame(1.0 / 60.0);
+    rt.click("removed-worker-discard-retired-1");
+    assert!(
+        rt.state.pending_operation_confirm.is_none(),
+        "it still runs"
+    );
 }
 
 #[test]

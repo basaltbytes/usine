@@ -2,15 +2,11 @@ use chrono::{DateTime, Utc};
 use usine_rune_core::api::types::{FactoryOverview, NeedView, RunSummaryView, StallReasonView};
 use usine_rune_core::commands::{AppCommand, AttentionTarget, RunActionKind};
 
-use super::AppState;
+use super::{AppState, OperationCall};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NeedAction {
-    Approve(String),
     Cancel(String),
-    Retry(String),
-    RetryWithCurrentAgent(String),
-    Reset(String),
     Dismiss {
         id: String,
         revision: String,
@@ -46,21 +42,14 @@ impl<'a> NeedStatus<'a> {
 impl NeedAction {
     pub(super) fn run_id(&self) -> Option<&str> {
         match self {
-            Self::Approve(run)
-            | Self::Cancel(run)
-            | Self::Retry(run)
-            | Self::RetryWithCurrentAgent(run) => Some(run),
+            Self::Cancel(run) => Some(run),
             Self::Dismiss { run_id, .. } | Self::Undo { run_id, .. } => run_id.as_deref(),
-            Self::Reset(_) => None,
         }
     }
 
     pub fn label(&self) -> &'static str {
         match self {
-            Self::Approve(_) => "Approving…",
             Self::Cancel(_) => "Cancelling…",
-            Self::Retry(_) | Self::RetryWithCurrentAgent(_) => "Retrying…",
-            Self::Reset(_) => "Resetting…",
             Self::Dismiss { .. } => "Dismissing…",
             Self::Undo { .. } => "Undoing…",
         }
@@ -68,13 +57,7 @@ impl NeedAction {
 
     fn matches(&self, need: &NeedView) -> bool {
         match self {
-            Self::Approve(run) | Self::Cancel(run) => {
-                need.tag() == "ApprovalNeed" && need.run_id() == Some(run)
-            }
-            Self::Retry(run) | Self::RetryWithCurrentAgent(run) => {
-                need.tag() == "RunFailureNeed" && need.run_id() == Some(run)
-            }
-            Self::Reset(ask) => need.ask_id() == Some(ask),
+            Self::Cancel(run) => need.tag() == "ApprovalNeed" && need.run_id() == Some(run),
             Self::Dismiss { id, revision, .. } | Self::Undo { id, revision, .. } => {
                 need.attention_id() == *id && need.attention_revision() == *revision
             }
@@ -83,23 +66,10 @@ impl NeedAction {
 
     fn command(&self) -> AppCommand {
         match self.clone() {
-            Self::Approve(run_id) => AppCommand::RunAction {
-                run_id,
-                action: RunActionKind::Approve,
-            },
             Self::Cancel(run_id) => AppCommand::RunAction {
                 run_id,
                 action: RunActionKind::Cancel,
             },
-            Self::RetryWithCurrentAgent(run_id) => AppCommand::RunAction {
-                run_id,
-                action: RunActionKind::RetryWithCurrentAgent,
-            },
-            Self::Retry(run_id) => AppCommand::RunAction {
-                run_id,
-                action: RunActionKind::Retry,
-            },
-            Self::Reset(ask_id) => AppCommand::ResetCycleBudget { ask_id },
             Self::Dismiss { id, revision, .. } => AppCommand::DismissNeed { id, revision },
             Self::Undo { id, revision, .. } => AppCommand::UndoDismissNeed { id, revision },
         }
@@ -186,7 +156,9 @@ impl AppState {
             .find(|action| action.matches(need))
         {
             NeedStatus::Pending(action)
-        } else if need.run_id().is_some_and(|run| self.run_busy(run)) {
+        } else if need.run_id().is_some_and(|run| self.run_busy(run))
+            || need.ask_id().is_some_and(|ask| self.ask_busy(ask))
+        {
             NeedStatus::Locked
         } else {
             NeedStatus::Idle
@@ -242,14 +214,7 @@ impl AppState {
             .pending_needs
             .iter()
             .position(|action| match (action, &target) {
-                (
-                    NeedAction::Approve(run)
-                    | NeedAction::Cancel(run)
-                    | NeedAction::Retry(run)
-                    | NeedAction::RetryWithCurrentAgent(run),
-                    AttentionTarget::Run(id),
-                ) => run == id,
-                (NeedAction::Reset(ask), AttentionTarget::CycleBudget(id)) => ask == id,
+                (NeedAction::Cancel(run), AttentionTarget::Run(id)) => run == id,
                 (
                     NeedAction::Dismiss { id, revision, .. }
                     | NeedAction::Undo { id, revision, .. },
@@ -264,19 +229,7 @@ impl AppState {
         if !success {
             return;
         }
-        if let Some(overview) = self.overview.as_mut() {
-            let (active, dismissed) = match overview {
-                FactoryOverview::Ready {
-                    needs_you,
-                    dismissed_needs,
-                    ..
-                }
-                | FactoryOverview::NeedsSetup {
-                    needs_you,
-                    dismissed_needs,
-                    ..
-                } => (needs_you, dismissed_needs),
-            };
+        if let Some((active, dismissed)) = self.overview.as_mut().map(attention_lists) {
             let entries = if matches!(action, NeedAction::Undo { .. }) {
                 dismissed
             } else {
@@ -284,22 +237,42 @@ impl AppState {
             };
             entries.retain(|need| !action.matches(need));
         }
-        self.desk
-            .not_moving
-            .retain(|item| match (&action, &item.reason) {
-                (NeedAction::Reset(id), StallReasonView::CycleBudgetUsedUp { ask }) => {
-                    ask.id != *id
-                }
-                (
-                    NeedAction::Approve(id) | NeedAction::Cancel(id),
-                    StallReasonView::AwaitingApproval { run },
-                )
-                | (
-                    NeedAction::Retry(id) | NeedAction::RetryWithCurrentAgent(id),
-                    StallReasonView::RunFailed { run, .. }
-                    | StallReasonView::ConfigurationHeld { run },
-                ) => run.id != *id,
+        if let NeedAction::Cancel(id) = action {
+            self.desk.not_moving.retain(|item| match &item.reason {
+                StallReasonView::AwaitingApproval { run } => run.id != id,
                 _ => true,
             });
+        }
+    }
+
+    /// Drops the entries and the stalled items on the run or cycle-budget ask of `call`, which
+    /// succeeded. Until the next refresh, they would still offer it.
+    pub(super) fn drop_settled(&mut self, call: &OperationCall) {
+        if let Some((active, _)) = self.overview.as_mut().map(attention_lists) {
+            active.retain(|need| !call.acts_on(need.run_id(), need.ask_id()));
+        }
+        self.desk.not_moving.retain(|item| {
+            let ask = match &item.reason {
+                StallReasonView::CycleBudgetUsedUp { ask } => Some(ask.id.as_str()),
+                _ => None,
+            };
+            !call.acts_on(item.run_id(), ask)
+        });
+    }
+}
+
+/// The active and the dismissed entries of `overview`.
+fn attention_lists(overview: &mut FactoryOverview) -> (&mut Vec<NeedView>, &mut Vec<NeedView>) {
+    match overview {
+        FactoryOverview::Ready {
+            needs_you,
+            dismissed_needs,
+            ..
+        }
+        | FactoryOverview::NeedsSetup {
+            needs_you,
+            dismissed_needs,
+            ..
+        } => (needs_you, dismissed_needs),
     }
 }

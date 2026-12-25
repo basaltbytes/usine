@@ -2,8 +2,9 @@
 
 use rune::{Cursor, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
+use serde_json::{Map, json};
 use usine_rune_core::api::types::{RemovedWorkerView, WorkerConfigurationView};
-use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
+use usine_rune_core::commands::ConfigurationWriteError;
 
 use super::form::worker_form_body;
 use super::helpers::{
@@ -13,7 +14,7 @@ use super::helpers::{
 use super::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
 use super::status::WorkerStatus;
 use crate::commands::ids;
-use crate::state::{AppState, day_time_label};
+use crate::state::{AppState, OperationCall, OperationStatus, day_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Column, DataTable, data_table, empty_state, slot_bars};
 use crate::ui::markdown::sanitize_key_segment;
@@ -141,9 +142,15 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
     let mut rows = col().w_full().gap(6.0);
     for (idx, rem) in removed.iter().enumerate() {
         let safe_name = sanitize_key_segment(&rem.name);
-        let discarding = state.workers_ui.discarding.contains(&rem.name);
+        let discard = OperationCall {
+            label: "Discard leftovers".to_owned(),
+            operation: "usine.discard_leftovers".to_owned(),
+            parameters: Map::from_iter([("worker".to_owned(), json!(rem.name))]),
+            repository: None,
+        };
+        let status = state.operation_status(&discard);
+        let discarding = status.busy();
         let disabled = rem.running > 0 || discarding;
-        let worker_name = rem.name.clone();
         let status_label = if rem.running == 0 {
             "Ready to discard leftovers".to_owned()
         } else {
@@ -186,9 +193,9 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
                     .wrap(),
             );
 
-        if let Some(err) = state.workers_ui.discard_errors.get(&rem.name) {
+        if let OperationStatus::Failed(err) = status {
             left = left.child(
-                text(err.clone())
+                text(err.to_owned())
                     .role("alert")
                     .font(theme.kit.ty.small)
                     .color(theme.colors.run_failed)
@@ -215,11 +222,7 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
                 .control_size(ControlSize::Small)
                 .disabled(disabled)
                 .on_press(move |s: &mut AppState| {
-                    s.workers_ui.discarding.insert(worker_name.clone());
-                    s.workers_ui.discard_errors.remove(&worker_name);
-                    s.send(AppCommand::DiscardWorkerLeftovers {
-                        worker: worker_name.clone(),
-                    });
+                    s.pending_operation_confirm = Some(discard.clone());
                 })
                 .build(&theme.kit)
                 .key(format!("removed-worker-discard-{safe_name}")),

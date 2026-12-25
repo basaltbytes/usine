@@ -89,23 +89,6 @@ impl FetchCtx {
                     res.map(|_| ()),
                 );
             }
-            AppCommand::ResetCycleBudget { ask_id } => {
-                let res = self.client.reset_cycle_budget(&ask_id).await;
-                let count = res
-                    .as_ref()
-                    .map_or(0, |reset| reset.replayed_ci_fix_event_ids.len());
-                let label = if count == 0 {
-                    "Reset cycle budget".to_owned()
-                } else {
-                    let noun = if count == 1 { "fix" } else { "fixes" };
-                    format!("Reset cycle budget · Replayed {count} CI {noun}")
-                };
-                plan = self.finish_attention(
-                    AttentionTarget::CycleBudget(ask_id),
-                    &label,
-                    res.map(|_| ()),
-                );
-            }
             AppCommand::CreateIssue { project, draft } => {
                 if self.create_issue(project, draft).await {
                     plan = RefreshPlan::board();

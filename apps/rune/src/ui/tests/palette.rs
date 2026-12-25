@@ -343,43 +343,36 @@ fn refused_notice_operation_shows_the_reason_without_dispatching() {
 }
 
 #[test]
-fn dedicated_approval_and_budget_reset_stay_disabled_when_the_need_or_route_denies_access() {
+fn refused_approval_and_budget_reset_show_the_reason_and_send_nothing() {
     let approve = "Approve requires operate access.";
     let reset = "Reset requires operate access.";
-    for (approve_can, reset_can) in [
-        (refused(approve), refused(reset)),
-        (Can::allowed(), Can::allowed()),
-    ] {
-        let (mut rt, mut rx) = build_scene_runtime("overview");
-        let Some(FactoryOverview::Ready { needs_you, .. }) = &mut rt.state.overview else {
-            panic!()
-        };
-        *needs_you = vec![
-            NeedView::from_raw(json!({
-                "_tag": "ApprovalNeed", "id": "review", "runId": "run-142",
-                "can": {"approve": approve_can},
-                "notice": {"title": "Review", "actions": [{
-                    "_tag": "Operation", "label": "Approve", "operation": "usine.approve",
-                    "can": refused(approve)
-                }]}
-            })),
-            NeedView::from_raw(json!({
-                "_tag": "CycleBudgetNeed", "id": "budget", "ask": {"id": "ask-1"},
-                "can": {"resetCycleBudget": reset_can},
-                "notice": {"title": "Build", "actions": [{
-                    "_tag": "Operation", "label": "Reset cycle budget",
-                    "operation": "usine.reset_cycle_budget", "can": refused(reset)
-                }]}
-            })),
-        ];
-        assert_refused(&mut rt, "Approve · Review", approve);
-        assert_refused(&mut rt, "Reset cycle budget · Build", reset);
-        assert!(rx.try_recv().is_err());
-    }
+    let (mut rt, mut rx) = build_scene_runtime("overview");
+    let Some(FactoryOverview::Ready { needs_you, .. }) = &mut rt.state.overview else {
+        panic!()
+    };
+    *needs_you = vec![
+        NeedView::from_raw(json!({
+            "_tag": "ApprovalNeed", "id": "review", "runId": "run-142",
+            "notice": {"title": "Review", "actions": [{
+                "_tag": "Operation", "label": "Approve", "operation": "usine.approve",
+                "can": refused(approve)
+            }]}
+        })),
+        NeedView::from_raw(json!({
+            "_tag": "CycleBudgetNeed", "id": "budget", "ask": {"id": "ask-1"},
+            "notice": {"title": "Build", "actions": [{
+                "_tag": "Operation", "label": "Reset cycle budget",
+                "operation": "usine.reset_cycle_budget", "can": refused(reset)
+            }]}
+        })),
+    ];
+    assert_refused(&mut rt, "Approve · Review", approve);
+    assert_refused(&mut rt, "Reset cycle budget · Build", reset);
+    assert!(rx.try_recv().is_err());
 }
 
 #[test]
-fn dedicated_approval_replaces_the_notice_operation_and_locks_the_need_while_pending() {
+fn an_approval_locks_the_commands_of_its_entry_while_pending() {
     let (mut rt, mut rx) = build_scene_runtime("overview");
     let Some(FactoryOverview::Ready { needs_you, .. }) = &mut rt.state.overview else {
         panic!()
@@ -388,7 +381,8 @@ fn dedicated_approval_replaces_the_notice_operation_and_locks_the_need_while_pen
         "_tag": "ApprovalNeed", "id": "review", "runId": "run-142",
         "can": {"approve": Can::allowed()},
         "notice": {"title": "Review", "actions": [
-            {"_tag": "Operation", "label": "Approve", "operation": "usine.approve"},
+            {"_tag": "Operation", "label": "Approve", "operation": "usine.approve",
+                "parameters": {"runId": "run-142"}},
             {"_tag": "Operation", "label": "Deploy", "operation": "acme.deploy"}
         ]}
     }))];
@@ -396,14 +390,15 @@ fn dedicated_approval_replaces_the_notice_operation_and_locks_the_need_while_pen
         commands(&mut rt, "Review"),
         [
             "Approve · Review",
-            "Cancel run · Review",
             "Deploy · Review",
+            "Cancel run · Review",
             "Dismiss · Review"
         ]
     );
     run(&mut rt, "Approve · Review");
     assert!(
-        matches!(rx.try_recv(), Ok(AppCommand::RunAction { run_id, action: RunActionKind::Approve }) if run_id == "run-142")
+        matches!(rx.try_recv(), Ok(AppCommand::CallOperation { operation, parameters, .. })
+            if operation == "usine.approve" && parameters["runId"] == "run-142")
     );
     assert!(commands(&mut rt, "Review").is_empty());
 }

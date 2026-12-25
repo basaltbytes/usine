@@ -239,6 +239,7 @@ async fn hold_reads() -> (String, mpsc::UnboundedReceiver<String>) {
                     assert_eq!(serde_json::from_str::<serde_json::Value>(&request.body).unwrap(), json!({"task":"Review","agent":"reviewer"}));
                     json!({"_tag":"Claimed","eventId":"e","runId":"next"})
                 }
+                "/api/operations/usine.discard_leftovers" => json!({"code":"core.leftovers_discarded","data":{},"message":"Done"}),
                 _ => json!({"ok":true}),
             }.to_string();
             let response = format!(
@@ -279,8 +280,12 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
             id: "n".into(),
             revision: "v".into(),
         },
-        AppCommand::ResetCycleBudget {
-            ask_id: "ask".into(),
+        AppCommand::CallOperation {
+            request_id: 3,
+            operation: "usine.discard_leftovers".into(),
+            parameters: serde_json::Map::from_iter([("worker".into(), json!("old"))]),
+            repository: None,
+            label: "Discard leftovers".into(),
         },
         AppCommand::MergePull {
             repository: "acme/web".into(),
@@ -355,7 +360,7 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
             AppCommand::DeleteConfigurationEntity { write, .. } => write.save.clone(),
             _ => None,
         };
-        let config = sent.is_some();
+        let config = sent.is_some() || matches!(command, AppCommand::CallOperation { .. });
         if config {
             actor
                 .active_view
@@ -382,6 +387,11 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                     "/api/workers",
                     "/api/configuration/plugins",
                 ]);
+                // No operation changes the agents or the member.
+                if matches!(command, AppCommand::CallOperation { .. }) {
+                    expected.remove("/api/agents");
+                    expected.remove("/api/auth/session");
+                }
             } else if yaml {
                 expected.extend([
                     "/api/views/configuration",
@@ -433,10 +443,12 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                     ) | (
                         AppCommand::DismissNeed { .. }
                             | AppCommand::UndoDismissNeed { .. }
-                            | AppCommand::ResetCycleBudget { .. }
                             | AppCommand::ToggleLoopPause { .. }
                             | AppCommand::SaveLoopText { .. },
                         BackendEvent::ActionFinished { error: None, .. }
+                    ) | (
+                        AppCommand::CallOperation { .. },
+                        BackendEvent::OperationResult { result: Ok(_), .. }
                     ) | (
                         AppCommand::MergePull { .. },
                         BackendEvent::MergePullFinished { error: None, .. }

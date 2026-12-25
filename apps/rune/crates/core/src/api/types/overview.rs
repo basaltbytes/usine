@@ -265,14 +265,6 @@ pub struct LoopView {
     pub can: Option<LoopCan>,
 }
 
-/// Response returned by `POST /api/cycle-budgets/reset`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CycleBudgetResetView {
-    #[serde(default)]
-    pub replayed_ci_fix_event_ids: Vec<String>,
-}
-
 mod needs;
 pub use needs::*;
 
@@ -839,21 +831,12 @@ mod tests {
                 "repository": "acme/repo",
                 "loop": "main/work",
                 "limit": 3,
-                "counts": [
-                    { "loop": "main/work", "admitted": 3, "completed": 3 },
-                    { "loop": "main/review", "admitted": 1, "completed": 1 }
-                ],
                 "blocks": [
                     { "loop": "main/review", "eventId": "ev-9" }
                 ]
             }
         }));
         assert_eq!(budget.blocked_loop(), Some("main/review"));
-        assert_eq!(budget.completed_cycles(), Some(3));
-        assert_eq!(
-            budget.cycle_budget_counts().as_deref(),
-            Some("3 completed rounds. main/work: 3 runs; main/review: 1 run")
-        );
         assert_eq!(budget.item_label(), Some("acme/repo#7"));
         assert_eq!(
             budget.item_url(),
@@ -922,15 +905,6 @@ mod tests {
             approval.item_url(),
             Some("https://github.com/acme/repo/issues/3")
         );
-
-        let unconfigured = NeedView::from_raw(json!({
-            "_tag": "UnconfiguredWorkerNeed",
-            "id": "uc-1",
-            "worker": "old-worker",
-            "attempts": 3,
-            "running": 2
-        }));
-        assert_eq!(unconfigured.running_count(), Some(2));
     }
 
     #[test]
@@ -1297,7 +1271,7 @@ mod tests {
     }
 
     #[test]
-    fn need_view_decodes_effect_failure_expansion_failure_and_run_effect_failures() {
+    fn need_view_decodes_effect_failure_and_expansion_failure() {
         let effect_need = NeedView::from_raw(json!({
             "_tag": "EffectFailureNeed",
             "id": "effect-failure:17",
@@ -1318,7 +1292,6 @@ mod tests {
                 "retryEffect": { "allowed": true }
             }
         }));
-        assert_eq!(effect_need.application_id(), Some(17));
         assert_eq!(effect_need.run_id(), Some("run-17"));
         assert_eq!(effect_need.title(), "slack.notify failed");
         assert_eq!(effect_need.summary(), "Slack returned HTTP 500");
@@ -1328,9 +1301,7 @@ mod tests {
             outcome: Some("shipped".to_owned()),
             message: "Slack returned HTTP 500".to_owned(),
         };
-        assert_eq!(effect_need.effect_failure(), Some(expected_failure.clone()));
-        assert!(effect_need.run_effect_failures().is_empty());
-        assert_eq!(effect_need.effect_failures(), vec![expected_failure]);
+        assert_eq!(effect_need.effect_failure(), Some(expected_failure));
         assert!(
             effect_need
                 .can_entry("retryEffect")
@@ -1384,38 +1355,5 @@ mod tests {
         assert_eq!(expansion_need.title(), "Loop effects skipped");
         assert_eq!(expansion_need.summary(), "Unknown field item.missing");
         assert_eq!(expansion_need.run_id(), Some("run-19"));
-        assert!(expansion_need.effect_failures().is_empty());
-
-        let run_failure = NeedView::from_raw(json!({
-            "_tag": "RunFailureNeed",
-            "id": "run-fail:20",
-            "repository": "acme/repo",
-            "runId": "run-20",
-            "loop": "main/ship",
-            "failure": { "_tag": "AgentFailure", "message": "Step failed" },
-            "effectFailures": [
-                {
-                    "effect": "fixture.guard",
-                    "moment": "start",
-                    "outcome": null,
-                    "message": "Guard refused start"
-                },
-                {
-                    "effect": "slack.post",
-                    "moment": "tool",
-                    "outcome": null,
-                    "message": "Channel not found"
-                }
-            ]
-        }));
-        assert!(run_failure.effect_failure().is_none());
-        let list = run_failure.run_effect_failures();
-        assert_eq!(list.len(), 2);
-        assert_eq!(list[0].effect, "fixture.guard");
-        assert_eq!(list[0].moment, "start");
-        assert_eq!(list[0].outcome, None);
-        assert_eq!(list[1].effect, "slack.post");
-        assert_eq!(list[1].moment, "tool");
-        assert_eq!(run_failure.effect_failures(), list);
     }
 }

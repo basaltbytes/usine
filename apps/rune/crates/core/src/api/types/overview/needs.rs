@@ -215,23 +215,6 @@ impl NeedView {
         self.str_field("worker")
     }
 
-    pub fn unfinished_ci_attempt_id(&self) -> Option<&str> {
-        self.str_field("unfinishedCiAttemptId")
-    }
-
-    pub fn outcome_pick(&self) -> Option<(&str, Vec<String>)> {
-        let pick = self.raw.get("outcomePick")?;
-        let attempt_id = pick.get("attemptId")?.as_str()?;
-        let outcomes = pick
-            .get("outcomes")?
-            .as_array()?
-            .iter()
-            .filter_map(Value::as_str)
-            .map(ToOwned::to_owned)
-            .collect();
-        Some((attempt_id, outcomes))
-    }
-
     /// Returns the most recently blocked loop of a `CycleBudgetNeed`, falling back to `ask.loop`.
     pub fn blocked_loop(&self) -> Option<&str> {
         let ask = self.raw.get("ask")?;
@@ -241,43 +224,6 @@ impl NeedView {
             .and_then(|block| block.get("loop"))
             .and_then(Value::as_str)
             .or_else(|| ask.get("loop").and_then(Value::as_str))
-    }
-
-    /// Returns the highest `completed` cycle count across loops in `ask.counts`.
-    pub fn completed_cycles(&self) -> Option<u64> {
-        let counts = self.raw.get("ask")?.get("counts")?.as_array()?;
-        if counts.is_empty() {
-            return Some(0);
-        }
-        counts
-            .iter()
-            .filter_map(|entry| entry.get("completed").and_then(Value::as_u64))
-            .max()
-    }
-
-    /// Formats a `CycleBudgetNeed`'s rounds and per-loop run counts.
-    pub fn cycle_budget_counts(&self) -> Option<String> {
-        let counts = self.raw.get("ask")?.get("counts")?.as_array()?;
-        if counts.is_empty() {
-            return None;
-        }
-        let completed = self.completed_cycles().unwrap_or(0);
-        let parts: Vec<String> = counts
-            .iter()
-            .filter_map(|entry| {
-                let lp = entry.get("loop")?.as_str()?;
-                let admitted = entry.get("admitted")?.as_u64()?;
-                let noun = if admitted == 1 { "run" } else { "runs" };
-                Some(format!("{lp}: {admitted} {noun}"))
-            })
-            .collect();
-        if parts.is_empty() {
-            return None;
-        }
-        Some(format!(
-            "{completed} completed rounds. {}",
-            parts.join("; ")
-        ))
     }
 
     /// Returns the item URL for `CycleBudgetNeed` (`itemUrl`) or `ApprovalNeed` (`item.url`).
@@ -313,35 +259,10 @@ impl NeedView {
             .or_else(|| field.as_str())
     }
 
-    /// Returns the effect application ID on an `EffectFailureNeed`, if present.
-    pub fn application_id(&self) -> Option<i64> {
-        self.raw.get("applicationId").and_then(Value::as_i64)
-    }
-
-    /// Parses the `effectFailures` array attached to a `RunFailureNeed`, if present.
-    pub fn run_effect_failures(&self) -> Vec<EffectFailureView> {
-        let Some(arr) = self.raw.get("effectFailures").and_then(Value::as_array) else {
-            return Vec::new();
-        };
-        arr.iter()
-            .filter_map(|entry| serde_json::from_value::<EffectFailureView>(entry.clone()).ok())
-            .collect()
-    }
-
     /// Parses the single `failure` [`EffectFailureView`] on an `EffectFailureNeed`, if present.
     pub fn effect_failure(&self) -> Option<EffectFailureView> {
         let field = self.raw.get("failure")?;
         serde_json::from_value::<EffectFailureView>(field.clone()).ok()
-    }
-
-    /// Returns all [`EffectFailureView`] entries on this need: `effectFailures` on a
-    /// `RunFailureNeed`, or the single `failure` entry on an `EffectFailureNeed`.
-    pub fn effect_failures(&self) -> Vec<EffectFailureView> {
-        let run_failures = self.run_effect_failures();
-        if !run_failures.is_empty() {
-            return run_failures;
-        }
-        self.effect_failure().into_iter().collect()
     }
 
     /// Returns `lastAnsweredAt` on an `UnresponsiveWorkerNeed`.
@@ -368,11 +289,6 @@ impl NeedView {
             return None;
         }
         serde_json::from_value::<BoardItemLink>(item.clone()).ok()
-    }
-
-    /// Returns the count of still-running attempts on an `UnconfiguredWorkerNeed`.
-    pub fn running_count(&self) -> Option<u64> {
-        self.raw.get("running").and_then(Value::as_u64)
     }
 
     /// Parses the typed [`FailureView`] on a `RunFailureNeed`, if present.

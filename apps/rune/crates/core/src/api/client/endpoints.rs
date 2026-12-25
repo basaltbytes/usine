@@ -13,22 +13,21 @@ use crate::api::types::{
     ConfigurationRevisionView, ConfigurationView, ConfigurationWrite, ConfigurationWriteProgress,
     ConversationAnchorPayload, ConversationEventsResponse, ConversationListEntry,
     ConversationScopePayload, ConversationStatusView, ConversationView, CreateConversationRequest,
-    CreateIssuePayload, CreateTokenRequest, CreatedIssue, CreatedTokenResponse,
-    CycleBudgetResetRequest, CycleBudgetResetView, DeskView, DisconnectProviderRequest,
-    EditAndRetryRequest, FactoryOverview, FileChangesScope, FileChangesView, GitHubIdentityView,
-    InstanceTokenView, InterveneRequest, InterventionTarget, ItemView, LaneItemsPage,
-    LaneMoveRequest, LoopCheckResponse, LoopDraftRequest, LoopPreviewRequest, LoopPreviewResponse,
-    MarkReadRequest, MemberView, MergePullRequest, Message, OkResponse, OperationCallRequest,
-    OperatorActionPayload, PermissionRequestView, PickOutcomeRequest, PluginOperationView,
-    PluginPreflightView, PluginsView, ProjectView, ProviderLoginView, ProviderStatusView,
-    PullRequestMergeCheckView, PullRequestMergedView, RepositoryLabelView, RunAgainResult,
-    RunDetailView, RunGitHubChangesView, RunStatisticsView, RunTextPageView,
-    SaveProviderKeyRequest, SaveSetupIdentityRequest, SendMessageRequest, SetTokenScopesRequest,
-    SetupIdentityOutcome, SetupManifestRequest, SetupManifestResponse, SetupRuntimeResponse,
-    SetupStateView, StandingGrantView, StandingGrantsView, StartProviderLoginRequest,
-    StatisticsView, StatisticsWindow, SubmitProviderCodeRequest, SupervisorActionsView,
-    TaskDetailView, TaskRunsPageView, TaskView, TurnView, UpgradeRequest, UpgradeView,
-    WorkerPreflightView, WorkersResponse,
+    CreateIssuePayload, CreateTokenRequest, CreatedIssue, CreatedTokenResponse, DeskView,
+    DisconnectProviderRequest, EditAndRetryRequest, FactoryOverview, FileChangesScope,
+    FileChangesView, GitHubIdentityView, InstanceTokenView, InterveneRequest, InterventionTarget,
+    ItemView, LaneItemsPage, LaneMoveRequest, LoopCheckResponse, LoopDraftRequest,
+    LoopPreviewRequest, LoopPreviewResponse, MarkReadRequest, MemberView, MergePullRequest,
+    Message, OkResponse, OperationCallRequest, OperatorActionPayload, PermissionRequestView,
+    PickOutcomeRequest, PluginOperationView, PluginPreflightView, PluginsView, ProjectView,
+    ProviderLoginView, ProviderStatusView, PullRequestMergeCheckView, PullRequestMergedView,
+    RepositoryLabelView, RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView,
+    RunTextPageView, SaveProviderKeyRequest, SaveSetupIdentityRequest, SendMessageRequest,
+    SetTokenScopesRequest, SetupIdentityOutcome, SetupManifestRequest, SetupManifestResponse,
+    SetupRuntimeResponse, SetupStateView, StandingGrantView, StandingGrantsView,
+    StartProviderLoginRequest, StatisticsView, StatisticsWindow, SubmitProviderCodeRequest,
+    SupervisorActionsView, TaskDetailView, TaskRunsPageView, TaskView, TurnView, UpgradeRequest,
+    UpgradeView, WorkerPreflightView, WorkersResponse,
 };
 use crate::commands::{InterveneKind, PermissionAnswer, RunActionKind};
 use crate::walkthrough::WalkthroughReviewState;
@@ -99,17 +98,6 @@ impl UsineClient {
             &AttentionKeyRequest {
                 id: id.to_owned(),
                 revision: revision.to_owned(),
-            },
-        )
-        .await
-    }
-
-    pub async fn reset_cycle_budget(&self, ask_id: &str) -> Result<CycleBudgetResetView, ApiError> {
-        self.send_json(
-            Method::POST,
-            &["api", "cycle-budgets", "reset"],
-            &CycleBudgetResetRequest {
-                ask_id: ask_id.to_owned(),
             },
         )
         .await

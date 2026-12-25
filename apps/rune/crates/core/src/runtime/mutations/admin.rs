@@ -427,19 +427,6 @@ impl FetchCtx {
                     ..RefreshPlan::navigation()
                 };
             }
-            AppCommand::DiscardWorkerLeftovers { worker } => {
-                let _ = self.ensure_member_session().await;
-                let res = self.client.discard_worker_leftovers(&worker).await;
-                let error = res.as_ref().err().map(ToString::to_string);
-                self.emit(BackendEvent::WorkerLeftoversDiscarded { worker, error });
-                self.finish_action("Discard worker leftovers", res.map(|_| ()));
-                plan = RefreshPlan {
-                    workers: true,
-                    configuration: true,
-                    desk: true,
-                    ..RefreshPlan::navigation()
-                };
-            }
             AppCommand::AddMember { login } => {
                 let _ = self.ensure_member_session().await;
                 let res = self
@@ -564,45 +551,38 @@ impl FetchCtx {
                 label,
             } => {
                 let _ = self.ensure_member_session().await;
-                match self
+                let res = self
                     .client
                     .call_operation(&operation, parameters, repository.as_deref())
-                    .await
-                {
+                    .await;
+                match &res {
                     Ok(msg) => {
                         info!(operation = %operation, code = %msg.code, "Declared operation completed");
-                        let action_label = if label.trim().is_empty() {
-                            operation.clone()
-                        } else {
-                            label
+                        // An operation can also change a worker or a plugin.
+                        plan = RefreshPlan {
+                            workers: true,
+                            configuration: true,
+                            run_tail: true,
+                            plugins: true,
+                            ..RefreshPlan::work()
                         };
-                        self.emit(BackendEvent::OperationResult {
-                            request_id,
-                            operation,
-                            label: action_label.clone(),
-                            result: Ok(msg),
-                        });
-                        self.finish_action(&action_label, Ok(()));
-                        plan = RefreshPlan::work();
-                        plan.run_tail = true;
-                        plan.plugins = true;
                     }
                     Err(err) => {
-                        let action_label = if label.trim().is_empty() {
-                            operation.clone()
-                        } else {
-                            label
-                        };
-                        let err_msg = err.to_string();
-                        self.emit(BackendEvent::OperationResult {
-                            request_id,
-                            operation,
-                            label: action_label.clone(),
-                            result: Err(err_msg),
-                        });
-                        self.finish_action(&action_label, Err(err));
+                        self.observe_api_error(err);
+                        warn!(operation = %operation, error = %err, "Declared operation failed");
                     }
                 }
+                let label = if label.trim().is_empty() {
+                    operation.clone()
+                } else {
+                    label
+                };
+                self.emit(BackendEvent::OperationResult {
+                    request_id,
+                    operation,
+                    label,
+                    result: res.map_err(|err| err.to_string()),
+                });
             }
             AppCommand::RunPluginPreflight { name } => {
                 let _ = self.ensure_member_session().await;

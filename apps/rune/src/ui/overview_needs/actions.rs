@@ -1,82 +1,30 @@
 use super::*;
 use crate::commands::ids;
-use crate::commands::page::{self, PageButton, Takes};
+use crate::commands::page::{self, PageButton};
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::with_shortcut_help;
-use crate::ui::stall::NoticeContext;
+use crate::ui::stall::{NoticeContext, render_notice_action_button};
 use rune::Tx;
-use usine_rune_core::api::types::{Action, Can};
 use usine_rune_core::commands::InterveneKind;
 
-/// A dedicated button replaces the matching notice operation and honors both permission checks.
-/// `entry` is the ID and title of the entry, and `held` tells whether it is [held](Takes::Held).
-pub(super) fn primary_action_button(
+/// The buttons of an entry's notice, in the server's order. The key of each ends with its index.
+pub(super) fn notice_buttons(
     need: &NeedView,
-    status: NeedStatus<'_>,
-    operations: &mut Vec<Action>,
-    entry: (&str, &str),
-    held: bool,
+    state: &AppState,
+    key: &str,
+    context: NoticeContext<'_>,
     theme: &UsineTheme,
-) -> Option<El> {
-    let (action, id, name, permission, label, icon) = match need.tag() {
-        "ApprovalNeed" => (
-            NeedAction::Approve(need.run_id()?.to_owned()),
-            ids::NEED_APPROVE,
-            "usine.approve",
-            need.can_entry("approve"),
-            "Approve",
-            &icons::CHECK,
-        ),
-        "CycleBudgetNeed" => (
-            NeedAction::Reset(need.ask_id()?.to_owned()),
-            ids::NEED_RESET_BUDGET,
-            "usine.reset_cycle_budget",
-            need.can_entry("resetCycleBudget"),
-            "Reset cycle budget",
-            &icons::REFRESH,
-        ),
-        _ => return None,
-    };
-    let mut command_label = label.to_owned();
-    let mut permission = permission.unwrap_or_else(Can::denied);
-    operations.retain(|action| {
-        if let Action::Operation {
-            operation,
-            can,
-            label,
-            ..
-        } = action
-            && operation == name
-        {
-            command_label.clone_from(label);
-            if !can.allowed && (permission.allowed || permission.reason.is_none()) {
-                permission = can.clone();
-            }
-            return false;
-        }
-        true
-    });
-    let mut button = Button::new(if status.pending() == Some(&action) {
-        action.label()
+) -> impl Iterator<Item = El> {
+    let variant = if need.tag() == "ApprovalNeed" {
+        ButtonVariant::Contrast
     } else {
-        label
+        ButtonVariant::Outline
+    };
+    let actions = need.actions().into_iter().enumerate();
+    actions.filter_map(move |(idx, action)| {
+        let key = format!("{key}-{idx}");
+        render_notice_action_button(state, action, key, context, variant, theme)
     })
-    .icon(icon)
-    .variant(ButtonVariant::Contrast)
-    .control_size(ControlSize::Small);
-    let (need_id, title) = entry;
-    let command = id.on(need_id);
-    let title = format!("{command_label} · {title}");
-    let takes = page::takes(command.clone(), &title, held, Some(&permission));
-    button = button.page_action(command, title, takes, move |s| {
-        s.start_need_action(action.clone());
-    });
-    if !permission.allowed
-        && let Some(reason) = permission.reason_plain()
-    {
-        button = button.help(reason);
-    }
-    Some(button.build(&theme.kit))
 }
 
 pub(super) fn open_run_button(button: Button, run_id: &str, busy: bool, theme: &UsineTheme) -> El {
@@ -189,11 +137,8 @@ fn need_actions(
     let attention_id = need.attention_id();
     let revision = need.attention_revision();
     let can_dismiss = need.can_dismiss();
-    let tag = need.tag();
-    let mut notice_actions = need.actions();
     let status = state.need_status(need);
     let pending = status.pending();
-    let entry = (need_id.as_str(), title);
     let button = |label: &str| Button::new(label.to_owned()).disabled(held);
 
     if let Some((run, attempt, target)) = need.background_wait_target() {
@@ -216,7 +161,19 @@ fn need_actions(
         );
     }
 
-    match tag {
+    actions = actions.children(notice_buttons(
+        need,
+        state,
+        &format!("{prefix}-notice-action-{need_id}"),
+        NoticeContext::Need {
+            id: &need_id,
+            title,
+            held,
+        },
+        theme,
+    ));
+
+    match need.tag() {
         "PermissionRequestNeed" => {
             if let Some(id) = need.conversation() {
                 let conversation = id.to_owned();
@@ -233,11 +190,6 @@ fn need_actions(
             }
         }
         "ApprovalNeed" => {
-            if let Some(approve) =
-                primary_action_button(need, status, &mut notice_actions, entry, held, theme)
-            {
-                actions = actions.child(approve.key(format!("{prefix}-approve-{need_id}")));
-            }
             if let Some(run_id) = need.run_id() {
                 let nid_cancel = need_id.clone();
                 let cancel_title = format!("Cancel run · {title}");
@@ -273,94 +225,8 @@ fn need_actions(
                     );
             }
         }
-        "CycleBudgetNeed" => {
-            if let Some(reset) =
-                primary_action_button(need, status, &mut notice_actions, entry, held, theme)
-            {
-                actions = actions.child(reset.key(format!("{prefix}-reset-budget-{need_id}")));
-            }
-        }
         "RunFailureNeed" => {
             if let Some(run_id) = need.run_id() {
-                if need.can_entry("retry").is_some_and(|can| can.allowed) {
-                    let rid = run_id.to_owned();
-                    actions = actions.child(
-                        button(
-                            pending
-                                .filter(|action| {
-                                    matches!(
-                                        action,
-                                        NeedAction::Retry(_) | NeedAction::RetryWithCurrentAgent(_)
-                                    )
-                                })
-                                .map_or("Retry", NeedAction::label),
-                        )
-                        .variant(ButtonVariant::Contrast)
-                        .control_size(ControlSize::Small)
-                        .page_action(
-                            ids::NEED_RETRY.on(&need_id),
-                            format!("Retry · {title}"),
-                            Takes::unless(held, true),
-                            move |s| s.start_need_action(NeedAction::Retry(rid.clone())),
-                        )
-                        .build(&theme.kit)
-                        .key(format!("{prefix}-retry-{need_id}")),
-                    );
-                }
-                if let Some((attempt_id, outcomes)) = need.outcome_pick() {
-                    for (o_idx, outcome) in outcomes.into_iter().enumerate() {
-                        let rid = run_id.to_owned();
-                        let aid = attempt_id.to_owned();
-                        actions = actions.child(
-                            Button::new(format!("Pick: {outcome}"))
-                                .variant(ButtonVariant::Neutral)
-                                .control_size(ControlSize::Small)
-                                .page_action(
-                                    ids::NEED_PICK_OUTCOME.on(format!("{outcome}/{need_id}")),
-                                    format!("Pick: {outcome} · {title}"),
-                                    Takes::unless(held, true),
-                                    move |s| {
-                                        s.start_run_action(
-                                            &rid,
-                                            RunActionKind::PickOutcome {
-                                                attempt_id: aid.clone(),
-                                                outcome: outcome.clone(),
-                                            },
-                                            "Picking outcome…",
-                                        );
-                                    },
-                                )
-                                .build(&theme.kit)
-                                .key(format!("{prefix}-pick-{need_id}-{o_idx}")),
-                        );
-                    }
-                }
-                if let Some(ci_attempt) = need.unfinished_ci_attempt_id() {
-                    let rid = run_id.to_owned();
-                    let aid = ci_attempt.to_owned();
-                    actions = actions.child(
-                        button("Apply CI labels")
-                            .variant(ButtonVariant::Neutral)
-                            .control_size(ControlSize::Small)
-                            .page_action(
-                                ids::NEED_APPLY_CI_LABELS.on(&need_id),
-                                format!("Apply CI labels · {title}"),
-                                Takes::unless(held, true),
-                                move |s| {
-                                    s.start_run_action(
-                                        &rid,
-                                        RunActionKind::ApplyCiLabels {
-                                            attempt_id: aid.clone(),
-                                        },
-                                        "Applying CI labels…",
-                                    );
-                                },
-                            )
-                            .build(&theme.kit)
-                            .key(format!("{prefix}-ci-{need_id}")),
-                    );
-                }
-
                 actions = actions.child(
                     open_run_button(Button::new("Open run"), run_id, held, theme)
                         .key(format!("{prefix}-open-run-{need_id}")),
@@ -449,44 +315,6 @@ fn need_actions(
                 );
             }
         }
-        "UnconfiguredWorkerNeed" => {
-            if state.is_admin()
-                && let Some(worker) = need.worker_name()
-            {
-                let target_worker = worker.to_owned();
-                let running = need.running_count().unwrap_or(0);
-                let discarding = state.workers_ui.discarding.contains(worker);
-                let takes = Takes::unless(held || discarding, running == 0);
-                let mut discard_btn = Button::new(if discarding {
-                    "Discarding…"
-                } else {
-                    "Discard leftovers"
-                })
-                .variant(ButtonVariant::Danger)
-                .control_size(ControlSize::Small)
-                .page_action(
-                    ids::NEED_DISCARD_LEFTOVERS.on(&need_id),
-                    format!("Discard leftovers · {title}"),
-                    takes,
-                    move |s| {
-                        s.workers_ui.discard_errors.remove(&target_worker);
-                        s.workers_ui.discarding.insert(target_worker.clone());
-                        s.send(AppCommand::DiscardWorkerLeftovers {
-                            worker: target_worker.clone(),
-                        });
-                    },
-                );
-                if running > 0 {
-                    discard_btn = discard_btn
-                        .help("Wait for running attempts on this worker to finish first");
-                }
-                actions = actions.child(
-                    discard_btn
-                        .build(&theme.kit)
-                        .key(format!("{prefix}-discard-leftovers-{need_id}")),
-                );
-            }
-        }
         _ => {
             if let Some(run_id) = need.run_id() {
                 actions = actions.child(
@@ -497,27 +325,7 @@ fn need_actions(
         }
     }
 
-    for (a_idx, action) in notice_actions.into_iter().enumerate() {
-        if let Some(btn) = render_notice_action_button(
-            state,
-            action,
-            format!("{prefix}-notice-action-{need_id}-{a_idx}"),
-            ControlSize::Small,
-            if held {
-                NoticeContext::Pending
-            } else {
-                NoticeContext::Need {
-                    id: &need_id,
-                    title,
-                }
-            },
-            theme,
-        ) {
-            actions = actions.child(btn);
-        }
-    }
-
-    actions = actions.children(reading_actions(need, prefix, &need_id, status, theme));
+    actions = actions.child(details_button(need, prefix, &need_id, status, theme));
 
     let dismiss = ids::NEED_DISMISS.on(&need_id);
     let dismiss_title = format!("Dismiss · {title}");

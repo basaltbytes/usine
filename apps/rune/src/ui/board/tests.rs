@@ -12,8 +12,8 @@ use std::path::PathBuf;
 use rune::{Env, Runtime, Tx};
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
-    AgentBrain, AttemptOutcomeView, AttemptSummaryView, BoardItemLink, BoardLaneSource,
-    BoardLaneView, BoardTaskView, CiHandoffView, ConfigurationCapabilitiesView, FailureView,
+    Action, AgentBrain, AttemptOutcomeView, AttemptSummaryView, BoardItemLink, BoardLaneSource,
+    BoardLaneView, BoardTaskView, Can, CiHandoffView, ConfigurationCapabilitiesView, FailureView,
     HandedOffView, HarnessPresentationView, LoopView, RunAgainResult, RunSummaryView,
     StallReasonView, StalledItemView, UsageSummary,
 };
@@ -40,6 +40,18 @@ fn build_board_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppComma
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     (rt, rx)
+}
+
+/// The server's action for an item that stalled on the run `run`.
+fn stall_action(label: &str, operation: &str, run: &str) -> Option<Action> {
+    Some(Action::Operation {
+        label: label.to_owned(),
+        operation: operation.to_owned(),
+        parameters: serde_json::Map::from_iter([("runId".to_owned(), run.into())]),
+        repository: None,
+        confirm: false,
+        can: Can::allowed(),
+    })
 }
 
 fn collect_visible_text(rt: &Runtime<AppState>) -> Vec<String> {
@@ -792,7 +804,7 @@ fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
             conflicting: false,
         },
         reason: StallReasonView::SuppressedForOperator { run: q_run },
-        action: None,
+        action: stall_action("Mark answered", "usine.resolve_failure", "run-135"),
     });
     rt.state.desk.not_moving.push(StalledItemView {
         repository: "acme/core".to_owned(),
@@ -811,7 +823,11 @@ fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
             run: cfg_run,
             agent_changed_since_configuration_failure: true,
         },
-        action: None,
+        action: stall_action(
+            "Retry with current agent",
+            "usine.retry_with_current_agent",
+            "run-151",
+        ),
     });
 
     rt.invalidate();
@@ -844,14 +860,11 @@ fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
     );
 
     // Click Mark answered -> ResolveFailure.
-    click_key(&mut rt, "card-stall-resolve-run-135");
+    click_key(&mut rt, "card-stall-action-acme/core#135-core/implement");
     // Click Retry with current agent -> RetryWithCurrentAgent.
-    click_key(&mut rt, "card-stall-retry-run-151");
+    click_key(&mut rt, "card-stall-action-acme/core#151-core/implement");
     // Click Reset cycle budget on #139 (seeded in board scene).
-    click_key(
-        &mut rt,
-        "card-stall-reset-budget-acme/core#139-core/review-ask-budget-9",
-    );
+    click_key(&mut rt, "card-stall-action-acme/core#139-core/review");
     // Click CiHandoffLine link -> opens RunDrawer for fix_run_id.
     click_key(&mut rt, "card-ci-handoff-run-fix-99");
     assert_eq!(
@@ -860,20 +873,15 @@ fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
     );
 
     let cmds = drain_commands(&mut rx);
-    assert!(cmds.iter().any(|c| matches!(
-        c,
-        AppCommand::RunAction { run_id, action: RunActionKind::ResolveFailure { .. } }
-            if run_id == "run-135"
-    )));
-    assert!(cmds.iter().any(|c| matches!(
-        c,
-        AppCommand::RunAction { run_id, action: RunActionKind::RetryWithCurrentAgent }
-            if run_id == "run-151"
-    )));
-    assert!(cmds.iter().any(|c| matches!(
-        c,
-        AppCommand::ResetCycleBudget { ask_id } if ask_id == "ask-budget-9"
-    )));
+    let sent = |name: &str, key: &str, id: &str| {
+        cmds.iter().any(|c| {
+            matches!(c, AppCommand::CallOperation { operation, parameters, .. }
+                if operation == name && parameters[key] == id)
+        })
+    };
+    assert!(sent("usine.resolve_failure", "runId", "run-135"));
+    assert!(sent("usine.retry_with_current_agent", "runId", "run-151"));
+    assert!(sent("usine.reset_cycle_budget", "askId", "ask-budget-9"));
 
     // Verify retry_description resolves dynamically via capabilities.
     let desc = card::retry_description(
