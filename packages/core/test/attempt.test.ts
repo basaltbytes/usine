@@ -97,19 +97,23 @@ describe("auto-retry law", () => {
       );
       expect(Result.isFailure(refused)).toBe(true);
       // A failure with both keys would forbid a retry and ask for one.
-      const both = yield* Effect.result(
+      const both = yield* Effect.flip(
         Schema.decodeEffect(InfraFailure)({
           ...encoded,
           agentFinished: true,
           branchUnpushed: true,
         }),
       );
-      expect(Result.isFailure(both)).toBe(true);
+      expect(both.message).toBe("Expected agentFinished or branchUnpushed, not both");
       expect(() =>
         InfraFailure.make({ message: "", cause: "", agentFinished: true, branchUnpushed: true }),
       ).toThrow();
     }),
   );
+
+  it("preserves the public schema identifier of an infrastructure failure", () => {
+    expect(InfraFailure.identifier).toBe("AttemptFailure/InfraFailure");
+  });
 
   it.effect(
     "names reported issues, prevents automatic retries after them, and leaves defects intact",
