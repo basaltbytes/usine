@@ -1,9 +1,10 @@
 //! Which chord runs which command: the operator's own bindings, then those that code sets, then
 //! the commands' default chords, which several commands can share.
 
+use std::collections::HashMap;
 use std::fmt;
 
-use rune::{Chord, ChordKey, ChordMod, KeyEvent, KeyPlatform, Tx};
+use rune::{Chord, ChordKey, ChordMod, Key, KeyEvent, KeyPlatform, Tx};
 use serde_json::Value;
 use usine_rune_core::config::is_id_like;
 
@@ -99,6 +100,8 @@ pub(super) struct Keymap {
     skipped_defaults: Vec<SkippedBinding>,
     /// Changes with the bindings.
     pub(super) revision: u64,
+    /// The character that the latest press of a bound chord typed.
+    typed: HashMap<Chord, char>,
 }
 
 impl Keymap {
@@ -230,6 +233,43 @@ impl Keymap {
             .or_else(|| self.bindings.iter().find(|(chord, _)| shifted(chord)))
             .map(|(chord, calls)| (*chord, calls.as_slice()))
     }
+
+    /// Remembers the character that a press of a bound chord types. Rune gives the keyboard layout
+    /// only with a press.
+    pub(super) fn learn(&mut self, ev: &KeyEvent, tx: &Tx) {
+        let Key::Text(text) = &ev.key else {
+            return;
+        };
+        let mut chars = text.chars();
+        let (Some(typed), None) = (chars.next(), chars.next()) else {
+            return;
+        };
+        if let Some((chord, _)) = self.resolve(ev, tx) {
+            self.typed.insert(chord, typed);
+        }
+    }
+
+    /// The character that a [plain](is_plain) chord types: the one of its latest press, or else the
+    /// one of a US keyboard. `None` for a key that types none.
+    pub(super) fn typed_by(&self, chord: &Chord) -> Option<char> {
+        let ChordKey::Char(key) = chord.key() else {
+            return None;
+        };
+        let known = self.typed.get(chord).copied();
+        Some(known.unwrap_or_else(|| {
+            let shift = chord.has(ChordMod::Shift);
+            let shifted = shift.then(|| us_shifted(key)).flatten();
+            shifted.unwrap_or(key)
+        }))
+    }
+}
+
+/// The character that a key types with Shift on a US keyboard, except for a letter.
+fn us_shifted(key: char) -> Option<char> {
+    const KEYS: &str = "`1234567890-=[]\\;',./";
+    const SHIFTED: &str = "~!@#$%^&*()_+{}|:\"<>?";
+    let place = KEYS.chars().position(|c| c == key)?;
+    SHIFTED.chars().nth(place)
 }
 
 /// Whether a chord holds no modifier but Shift, so that a text field types it.

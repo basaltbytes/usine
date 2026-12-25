@@ -1,6 +1,6 @@
 //! The filters of the conversation lists, and the menu of one of their rows.
 
-use rune::{Chord, ChordKey, ChordMod, El, Icon, PointerPress, Tx, el, icon, row};
+use rune::{Chord, ChordKey, ChordMod, El, Icon, KeyEvent, PointerPress, Tx, el, icon, row};
 use rune_kit::{
     ControlSize, IconButton, IconButtonVariant, Menu, MenuItem, Placement, context_menu,
 };
@@ -211,16 +211,29 @@ pub(crate) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     menu.min_width(MENU_WIDTH)
         .on_close(|s: &mut AppState| s.conversation_ui.menu = None)
         .mount(theme, overlays);
+    if let Some(surface) = overlays.pop() {
+        overlays.push(surface.chain_on_key_preview(hears));
+    }
+}
+
+/// Takes note of a key before the open menu does, and leaves it to the menu.
+fn hears(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    state.commands.learn(ev, tx);
+    let ui = &mut state.conversation_ui;
+    if matches!(ui.menu, Some(ConversationMenu::Filter(_))) {
+        ui.type_select.hears(ev, tx);
+    }
+    false
 }
 
 const MENU_WIDTH: f32 = 208.0;
 /// The side of an icon in a menu of Rune Kit. A mark of that side lines up with the icons.
 const MENU_ICON: f32 = 14.0;
 
-/// Whether an open menu uses `chord` itself, so that the chord runs no command. `letters`, in
-/// lowercase, are those that pick or highlight an entry: its access key, or the first letter of its
-/// label. Rune leaves every other key to the commands.
-fn menu_takes(chord: &Chord, letters: &[char]) -> bool {
+/// Whether an open menu uses `chord` itself, so that the chord runs no command. `finds` tells
+/// whether a typed character picks or highlights an entry. Rune leaves every other key to the
+/// commands.
+fn menu_takes(state: &AppState, chord: &Chord, finds: impl Fn(char) -> bool) -> bool {
     let shift = chord.has(ChordMod::Shift);
     is_plain(chord)
         && match chord.key() {
@@ -234,8 +247,7 @@ fn menu_takes(chord: &Chord, letters: &[char]) -> bool {
             | ChordKey::Enter
             | ChordKey::Char(' ') => !shift,
             ChordKey::Tab | ChordKey::Escape => true,
-            // Shift doesn't change which entry a letter means.
-            ChordKey::Char(c) => letters.contains(&c),
+            ChordKey::Char(_) => state.commands.typed_by(chord).is_some_and(finds),
             _ => false,
         }
 }
@@ -263,7 +275,8 @@ fn row_menu(state: &AppState, entry: &ConversationListEntry, at: PointerPress) -
     let item = |action: RowAction| {
         let call = action.command.on(id.clone());
         let letter = action.access.to_ascii_uppercase();
-        let usable = |chord: &Chord| !menu_takes(chord, &letters);
+        let picks = |typed: char| letters.contains(&typed.to_ascii_lowercase());
+        let usable = |chord: &Chord| !menu_takes(state, chord, picks);
         let shortcut = match state.chords(&call).find(usable) {
             Some(chord) => format!("{} or {letter}", chord.label()),
             None => letter.to_string(),
@@ -299,12 +312,12 @@ fn filter_menu(state: &AppState, list: ConversationList) -> Menu {
     let theme = &state.theme;
     let filter = &state.conversation_ui.filter;
     let scopes = scope_filters(state);
-    // The entries have no access keys, so a typed letter moves the highlight to a label.
-    let labels = [UNREAD_LABEL, ARCHIVED_LABEL]
+    // The entries have no access keys, so a typed name moves the highlight to its label.
+    let labels: Vec<&str> = [UNREAD_LABEL, ARCHIVED_LABEL]
         .into_iter()
         .chain(scopes.iter().map(|(_, label)| label.as_str()))
-        .chain(filter.is_on().then_some(CLEAR_LABEL));
-    let letters: Vec<char> = labels.filter_map(first_letter).collect();
+        .chain(filter.is_on().then_some(CLEAR_LABEL))
+        .collect();
     // Beside the sidebar's button and at the right of the panel, so that the titles of the list it
     // filters stay in view.
     let placement = match list {
@@ -322,7 +335,7 @@ fn filter_menu(state: &AppState, list: ConversationList) -> Menu {
                 UNREAD_LABEL,
                 filter.unread,
                 ids::CONVERSATION_TOGGLE_FILTER.on(ConversationFilter::UNREAD),
-                &letters,
+                &labels,
             )
             .lead(unread_lead(theme))
             .key(ConversationFilter::UNREAD),
@@ -333,17 +346,17 @@ fn filter_menu(state: &AppState, list: ConversationList) -> Menu {
                 ARCHIVED_LABEL,
                 filter.archived,
                 ids::CONVERSATION_TOGGLE_FILTER.on(ConversationFilter::ARCHIVED),
-                &letters,
+                &labels,
             )
             .icon(&icons::ARCHIVE)
             .key(ConversationFilter::ARCHIVED),
         )
         .separator();
-    let menu = scopes.into_iter().fold(menu, |menu, (scope, label)| {
+    let menu = scopes.iter().fold(menu, |menu, (scope, label)| {
         let key = format!("scope-{}", sanitize_key_segment(&scope.target()));
         let call = ids::CONVERSATION_FILTER_PROJECT.on(scope.target());
-        let item = check_item(state, &label, filter.scope == scope, call, &letters).key(key);
-        menu.item(match scope_lead(state, &scope, theme) {
+        let item = check_item(state, label, filter.scope == *scope, call, &labels).key(key);
+        menu.item(match scope_lead(state, scope, theme) {
             ScopeLead::Glyph(glyph) => item.icon(glyph),
             ScopeLead::Mark(mark) => item.lead(mark),
         })
@@ -352,7 +365,7 @@ fn filter_menu(state: &AppState, list: ConversationList) -> Menu {
         return menu;
     }
     let clear = CommandCall::from(ids::CONVERSATION_CLEAR_FILTERS);
-    let item = with_shortcut(MenuItem::new(CLEAR_LABEL), state, &clear, &letters)
+    let item = with_shortcut(MenuItem::new(CLEAR_LABEL), state, &clear, &labels)
         .key("clear")
         .icon(&icons::CLOSE)
         .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -360,11 +373,6 @@ fn filter_menu(state: &AppState, list: ConversationList) -> Menu {
             s.run_command(clear.clone(), tx);
         });
     menu.separator().item(item)
-}
-
-/// The first letter of `label`, in lowercase.
-fn first_letter(label: &str) -> Option<char> {
-    label.chars().flat_map(char::to_lowercase).next()
 }
 
 /// The dot of an unread row, in the space of an icon.
@@ -406,24 +414,25 @@ fn check_item(
     label: &str,
     on: bool,
     call: CommandCall,
-    letters: &[char],
+    labels: &[&str],
 ) -> MenuItem {
-    with_shortcut(MenuItem::new(label), state, &call, letters)
+    with_shortcut(MenuItem::new(label), state, &call, labels)
         .checked(on)
         .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(call.clone(), tx);
         })
 }
 
-/// Shows the first key that runs `call`, the command of `item`, and that the filter menu doesn't
-/// [take](menu_takes).
+/// Shows the first key that runs `call`, the command of `item`, and that the filter menu with the
+/// entries `labels` doesn't [take](menu_takes).
 fn with_shortcut(
     item: MenuItem,
     state: &AppState,
     call: &CommandCall,
-    letters: &[char],
+    labels: &[&str],
 ) -> MenuItem {
-    let usable = |chord: &Chord| !menu_takes(chord, letters);
+    let finds = |typed: char| state.conversation_ui.type_select.finds(labels, typed);
+    let usable = |chord: &Chord| !menu_takes(state, chord, finds);
     match state.chords(call).find(usable) {
         Some(chord) => item.shortcut(chord.label()),
         None => item,

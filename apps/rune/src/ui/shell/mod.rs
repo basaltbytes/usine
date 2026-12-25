@@ -285,6 +285,7 @@ fn dismiss_shell_dialog(state: &mut AppState) -> bool {
 /// Window-wide key handler: shortcuts, then the keys of what is on screen, then plain keys, which
 /// a list or a canvas can hold back.
 pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    state.commands.learn(ev, tx);
     dispatch(state, ev, tx, Press::Shortcut)
         || handle_view_key(state, ev, tx)
         || dispatch(state, ev, tx, Press::Plain)

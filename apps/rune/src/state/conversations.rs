@@ -15,6 +15,8 @@ mod filter;
 pub use filter::{
     ConversationFilter, ConversationList, ConversationMenu, PendingListChanges, ScopeFilter,
 };
+mod type_select;
+use type_select::TypeSelect;
 
 /// Active screen inside the slide-over `ConversationPanel`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +55,7 @@ pub struct ConversationUiState {
     pub inbox_focused_index: Option<usize>,
     pub filter: ConversationFilter,
     pub menu: Option<ConversationMenu>,
+    pub type_select: TypeSelect,
     pub pending: PendingListChanges,
     /// What the panel showed when the palette opened and closed the panel.
     pub palette_panel: Option<ConversationPanelView>,
@@ -96,6 +99,7 @@ impl Default for ConversationUiState {
             inbox_focused_index: None,
             filter: Default::default(),
             menu: None,
+            type_select: Default::default(),
             pending: Default::default(),
             palette_panel: None,
             new_files: Default::default(),
