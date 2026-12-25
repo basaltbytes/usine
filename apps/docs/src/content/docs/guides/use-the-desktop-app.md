@@ -211,6 +211,8 @@ To open them, select your account at the bottom of the sidebar and choose **Sett
 | **Solarized Light** | `solarized-light` | Light |
 | **Rosé Pine Dawn** | `rose-pine-dawn` | Light |
 
+In a transcript, colored and dim terminal output takes the nearest shades that are readable in the theme, so they can differ from the colors in your terminal.
+
 You can also search for `theme` in the command palette and choose one there. If no theme has the ID in the file, the app names it in an error message, uses the default theme, and keeps your value in the file.
 
 **Show a badge on usine's icon**, on macOS and Windows, shows the number of entries that need you on the app's icon. It is on by default. The app saves your choice as `app_badge` in the same file, as `true` or `false`.
