@@ -581,6 +581,7 @@ fn main_content(
         );
     }
 
+    state.note_drawn_page();
     container.child(
         col()
             .key(page_key(state))

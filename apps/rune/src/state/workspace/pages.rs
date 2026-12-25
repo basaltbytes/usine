@@ -109,7 +109,6 @@ impl AppState {
     pub(super) fn show_tab(&mut self, id: TabId, route: Route) {
         let route = self.known_route(id, route);
         let same = self.tab_route(id) == Some(&route);
-        self.workspace.left.get_or_insert(self.page_positions());
         let left = self.route.clone();
         let reads = self.take_page_reads();
         if let Some(kept) = self.workspace.reads_of(self.workspace.selected()) {

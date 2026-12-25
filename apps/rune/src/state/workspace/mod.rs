@@ -10,7 +10,7 @@ mod titles;
 #[cfg(test)]
 mod tests;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::cmp::Reverse;
 use std::fmt;
 
@@ -123,8 +123,8 @@ pub struct Workspace {
     /// Whether the saved tabs are back, so that saving can't lose them.
     restored: bool,
     memory: Option<WorkspaceMemory>,
-    /// The positions of the page that this handler leaves, until they are read from the screen.
-    left: Option<scroll::PagePositions>,
+    /// The page in the last frame. It changes without a handler.
+    drawn: RefCell<Option<scroll::DrawnPage>>,
     /// Whether this handler selected a tab whose page goes back to its positions.
     restore_positions: bool,
     /// What was saved last, with every scroll position left out.
@@ -170,7 +170,7 @@ impl Workspace {
             overview_read: false,
             restored: false,
             memory,
-            left: None,
+            drawn: RefCell::new(None),
             restore_positions: false,
             saved_pages: SavedWorkspace::default(),
             save_at: None,

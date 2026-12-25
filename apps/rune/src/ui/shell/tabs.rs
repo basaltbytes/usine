@@ -138,7 +138,7 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
             .access_key(access)
             .shortcut(access.to_ascii_uppercase().to_string())
             .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
-                s.workspace.menu = None;
+                close_menu(s, id, tx);
                 s.run_command(call.clone(), tx);
             })
     };
@@ -150,8 +150,16 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         menu = menu.item(item("Close to the right", 'r', ids::TAB_CLOSE_RIGHT));
     }
     menu.min_width(MENU_WIDTH)
-        .on_close(|s: &mut AppState| s.workspace.menu = None)
+        .on_close_tx(move |s: &mut AppState, tx: &mut Tx| close_menu(s, id, tx))
         .mount(theme, overlays);
+}
+
+/// Closes the menu of tab `id` and gives the focus to that tab, if it stays. Rune Kit can't do it,
+/// because the menu has no trigger of its own in the strip.
+fn close_menu(state: &mut AppState, id: TabId, tx: &mut Tx) {
+    state.workspace.menu = None;
+    // Without the ring, a tab wouldn't take the focus after a press: see `keyboard_focus_only`.
+    tx.return_focus(tab_key(id), true);
 }
 
 const MENU_WIDTH: f32 = 208.0;

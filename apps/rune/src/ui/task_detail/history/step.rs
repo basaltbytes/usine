@@ -13,7 +13,7 @@ use crate::ui::components::{
 use crate::ui::live_clock::duration_placeholder;
 use crate::ui::run::parts::{run_verdict_el, run_who_el, short_loop_name, short_prefix};
 use crate::ui::stall::resolve_harness_label;
-use crate::ui::task_detail::files::dispatch_pr_files;
+use crate::ui::task_detail::files::{diff_key, dispatch_pr_files};
 use chrono::{DateTime, Utc};
 use rune::{Align, Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Markdown};
@@ -472,18 +472,19 @@ fn run_effects_row(
                 .cursor(Cursor::Pointer)
                 .help("Open this attempt's diff in the Files tab")
                 .on_press(move |s: &mut AppState| {
+                    let choice = PrCompareChoice::Attempt {
+                        attempt_id: att_id.clone(),
+                        base: base.clone(),
+                        head: head.clone(),
+                    };
                     if let Some(active) = s.active_task.as_mut() {
                         active.active_tab = Some(TaskTab::Files);
                         active.selected_pr_files = Some(pr_num);
                         active.expanded_pr_changes.insert(pr_num);
-                        active.pr_compare.insert(
-                            pr_num,
-                            PrCompareChoice::Attempt {
-                                attempt_id: att_id.clone(),
-                                base: base.clone(),
-                                head: head.clone(),
-                            },
-                        );
+                        let compared = active.pr_compare.insert(pr_num, choice.clone());
+                        if compared != Some(choice) {
+                            s.offsets().forget_diff(&diff_key(pr_num));
+                        }
                     }
                     dispatch_pr_files(
                         s,

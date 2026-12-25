@@ -25,24 +25,23 @@ struct Area {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Row {
-    /// The key of the diff, a slash, and the key of the row.
     key: String,
     /// The distance from the top of the diff to the top of the row. Negative for a row that is cut.
     at: f32,
 }
 
-impl Row {
-    fn is_in(&self, diff: &str) -> bool {
-        self.key.split_once('/').is_some_and(|(of, _)| of == diff)
-    }
+#[derive(Debug)]
+struct DiffRow {
+    row: Row,
+    /// Whether the diff has yet to get back to `row`: it is off the screen, or not loaded.
+    waiting: bool,
 }
 
 #[derive(Debug, Default)]
 struct Store {
     areas: RefCell<BTreeMap<String, Area>>,
-    row: RefCell<Option<Row>>,
-    /// Whether the diff has yet to get back to `row`: it can load later.
-    row_waiting: Cell<bool>,
+    /// By the key of the diff. A task has one for each pull request.
+    rows: RefCell<BTreeMap<String, DiffRow>>,
     /// Whether a position changed since the tabs were saved.
     changed: Cell<bool>,
 }
@@ -53,7 +52,7 @@ struct Store {
 pub(crate) struct Offsets(Rc<Store>);
 
 impl Offsets {
-    pub(super) fn new(positions: BTreeMap<String, [f32; 2]>, row: Option<Row>) -> Self {
+    pub(super) fn new(positions: BTreeMap<String, [f32; 2]>, rows: BTreeMap<String, Row>) -> Self {
         let areas = positions.into_iter().map(|(key, at)| {
             let finite = at.map(|v| if v.is_finite() { v.max(0.0) } else { 0.0 });
             let area = Area {
@@ -62,9 +61,11 @@ impl Offsets {
             };
             (key, area)
         });
+        let rows = rows.into_iter().filter(|(_, row)| row.at.is_finite());
+        let rows = rows.map(|(diff, row)| (diff, DiffRow { row, waiting: true }));
         Self(Rc::new(Store {
             areas: RefCell::new(areas.collect()),
-            row: RefCell::new(row.filter(|row| row.at.is_finite())),
+            rows: RefCell::new(rows.collect()),
             ..Store::default()
         }))
     }
@@ -77,12 +78,15 @@ impl Offsets {
             .collect()
     }
 
-    pub(super) fn row(&self) -> Option<Row> {
-        self.0.row.borrow().clone()
+    pub(super) fn rows(&self) -> BTreeMap<String, Row> {
+        let rows = self.0.rows.borrow();
+        rows.iter()
+            .map(|(diff, kept)| (diff.clone(), kept.row.clone()))
+            .collect()
     }
 
     /// Notes that the diff on screen scrolled. It tells no position: see
-    /// [`AppState::with_diff_row`].
+    /// [`AppState::with_positions`].
     pub(crate) fn diff_moved(&self) {
         self.0.changed.set(true);
     }
@@ -149,7 +153,9 @@ impl Offsets {
         for area in self.0.areas.borrow_mut().values_mut() {
             area.waiting = true;
         }
-        self.0.row_waiting.set(self.0.row.borrow().is_some());
+        for kept in self.0.rows.borrow_mut().values_mut() {
+            kept.waiting = true;
+        }
         self.ask_again(diff, tx);
     }
 
@@ -161,21 +167,17 @@ impl Offsets {
                 tx.scroll_to_instant(key.clone(), area.at[0], area.at[1]);
             }
         }
-        if diff.is_some_and(|diff| self.row_waits_for(diff))
-            && let Some(row) = self.row()
+        if let Some(diff) = diff
+            && let Some(kept) = self.0.rows.borrow_mut().get_mut(diff)
+            && std::mem::take(&mut kept.waiting)
         {
-            self.0.row_waiting.set(false);
-            tx.scroll_key_to(row.key, row.at);
+            tx.scroll_key_to(format!("{diff}/{}", kept.row.key), kept.row.at);
         }
     }
 
-    fn row_waits(&self) -> bool {
-        self.0.row_waiting.get()
-    }
-
     fn row_waits_for(&self, diff: &str) -> bool {
-        let row = self.0.row.borrow();
-        self.row_waits() && row.as_ref().is_some_and(|row| row.is_in(diff))
+        let rows = self.0.rows.borrow();
+        rows.get(diff).is_some_and(|kept| kept.waiting)
     }
 
     /// Keeps the first row in sight of `diff`, unless `elements` don't show it.
@@ -187,30 +189,45 @@ impl Offsets {
         let Some(row) = top_row(elements, diff) else {
             return;
         };
-        self.0.row_waiting.set(false);
-        if self.0.row.replace(Some(row.clone())) != Some(row) {
+        let mut rows = self.0.rows.borrow_mut();
+        if rows.get(diff).is_none_or(|kept| kept.row != row) {
+            let waiting = false;
+            rows.insert(diff.to_owned(), DiffRow { row, waiting });
             self.0.changed.set(true);
         }
     }
 
-    /// Keeps only what `elements`, the page as it was last on screen, still shows. `diff` is the
-    /// key of the diff on the page.
-    fn leave(&self, elements: &[ElementInfo], diff: Option<&str>) {
+    /// Keeps the row of a diff that leaves the screen, for when it comes back.
+    fn leave_diff(&self, elements: &[ElementInfo], diff: &str) {
+        self.keep_row(elements, diff);
+        if let Some(kept) = self.0.rows.borrow_mut().get_mut(diff) {
+            kept.waiting = true;
+        }
+    }
+
+    /// Drops the row of a diff that comes back with other changes.
+    pub(crate) fn forget_diff(&self, diff: &str) {
+        self.0.rows.borrow_mut().remove(diff);
+    }
+
+    /// Keeps only the areas that `elements`, the page as it was last on screen, still shows.
+    fn leave_areas(&self, elements: &[ElementInfo]) {
         let shown = |key: &str| {
             let mut elements = elements.iter().filter(|element| !element.exiting);
             elements.any(|element| element.key.as_deref() == Some(key))
         };
         let mut areas = self.0.areas.borrow_mut();
         areas.retain(|key, area| area.waiting || shown(key));
-        match diff {
-            Some(diff) => self.keep_row(elements, diff),
-            None if !self.row_waits() => *self.0.row.borrow_mut() = None,
-            None => {}
-        }
+    }
+
+    fn is(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
     }
 }
 
-pub(super) struct PagePositions {
+/// A page as the window draws it.
+#[derive(Clone)]
+pub(super) struct DrawnPage {
     offsets: Offsets,
     /// The key of the diff on the page.
     diff: Option<String>,
@@ -241,10 +258,7 @@ fn top_row(elements: &[ElementInfo], diff: &str) -> Option<Row> {
         .filter(|(_, [_, y, _, height])| y + height > top + SAME)
         .map(|(row, [_, y, _, _])| (row, y - top))
         .min_by(|(_, a), (_, b)| a.total_cmp(b))?;
-    Some(Row {
-        key: format!("{diff}/{row}"),
-        at,
-    })
+    Some(Row { key: row, at })
 }
 
 impl AppState {
@@ -266,21 +280,32 @@ impl AppState {
             .then(|| task_detail::files::diff_key(pull.number))
     }
 
-    /// What has to be read from the screen when the page on it leaves.
-    pub(super) fn page_positions(&self) -> PagePositions {
-        PagePositions {
+    fn page_to_draw(&self) -> DrawnPage {
+        DrawnPage {
             offsets: self.offsets(),
             diff: self.diff_on_screen(),
         }
     }
 
+    /// Notes which page the window draws now, so that its positions are read before it leaves.
+    pub(crate) fn note_drawn_page(&self) {
+        self.workspace.drawn.replace(Some(self.page_to_draw()));
+    }
+
+    /// Whether the page that the window drew last, or its diff, gives way to another one.
+    fn leaves_drawn_page(&self) -> bool {
+        let drawn = self.workspace.drawn.borrow();
+        drawn.as_ref().is_some_and(|drawn| {
+            let next = self.page_to_draw();
+            !drawn.offsets.is(&next.offsets) || drawn.diff != next.diff
+        })
+    }
+
     /// Reads the positions of the page that this handler left, and puts the next page where it was.
     /// A page that couldn't reach its positions before its data came gets there now.
     pub(super) fn sync_positions(&mut self, tx: &mut Tx) {
-        if let Some(PagePositions { offsets, diff }) = self.workspace.left.take() {
-            tx.read_elements(move |_: &mut AppState, elements, _| {
-                offsets.leave(elements, diff.as_deref());
-            });
+        if self.leaves_drawn_page() {
+            self.with_positions(tx, |_, _| {});
         }
         let diff = self.diff_on_screen();
         if std::mem::take(&mut self.workspace.restore_positions) {
@@ -291,30 +316,41 @@ impl AppState {
     }
 
     /// Whether the page changed since its positions were asked for, without [`Self::sync_positions`]:
-    /// a dialog that closes with Escape selects a tab, and **Files** shows a diff.
+    /// a dialog that closes with Escape selects a tab, and a control of a task shows another diff.
     pub(super) fn positions_wait(&self) -> bool {
-        let offsets = self.offsets();
-        self.workspace.left.is_some()
-            || self.workspace.restore_positions
-            || offsets.row_waits()
-                && self
-                    .diff_on_screen()
-                    .is_some_and(|diff| offsets.row_waits_for(&diff))
+        self.workspace.restore_positions
+            || self.leaves_drawn_page()
+            || self
+                .diff_on_screen()
+                .is_some_and(|diff| self.offsets().row_waits_for(&diff))
     }
 
-    /// Runs `then` once the tab on screen knows the first row in sight of its diff. A handler can
-    /// read it only after it ends, so without a diff `then` runs at once.
-    pub(in crate::state) fn with_diff_row(
+    /// Runs `then` once the positions of the page that the window drew last are known. A handler
+    /// can read them only after it ends. When the page stays and has no diff, they are known
+    /// already, and `then` runs at once.
+    pub(in crate::state) fn with_positions(
         &mut self,
         tx: &mut Tx,
         then: impl FnOnce(&mut Self, &mut Tx) + 'static,
     ) {
-        let Some(diff) = self.diff_on_screen() else {
+        let drawn = self.workspace.drawn.borrow().clone();
+        let next = self.page_to_draw();
+        let Some(DrawnPage { offsets, diff }) =
+            drawn.filter(|drawn| drawn.diff.is_some() || !drawn.offsets.is(&next.offsets))
+        else {
             return then(self, tx);
         };
-        let offsets = self.offsets();
+        let page_leaves = !offsets.is(&next.offsets);
+        let diff_leaves = page_leaves || diff != next.diff;
         tx.read_elements(move |state: &mut Self, elements, tx| {
-            offsets.keep_row(elements, &diff);
+            if page_leaves {
+                offsets.leave_areas(elements);
+            }
+            match diff {
+                Some(diff) if diff_leaves => offsets.leave_diff(elements, &diff),
+                Some(diff) => offsets.keep_row(elements, &diff),
+                None => {}
+            }
             then(state, tx);
         });
     }

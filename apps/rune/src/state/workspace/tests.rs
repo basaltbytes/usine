@@ -11,6 +11,7 @@ use usine_rune_core::config::{
 
 use crate::state::{AppState, Route, scenes};
 use crate::ui::on_key;
+use crate::ui::shell::tabs::tab_key;
 use crate::ui::tests::{shifted, shortcut};
 use crate::ui::tests_layout::mount_scene;
 
@@ -52,10 +53,18 @@ fn primary_click(rt: &mut Runtime<AppState>, key: &str) {
 }
 
 fn middle_click(rt: &mut Runtime<AppState>, key: &str) {
+    click_with(rt, key, PointerButton::Middle);
+}
+
+fn secondary_click(rt: &mut Runtime<AppState>, key: &str) {
+    click_with(rt, key, PointerButton::Secondary);
+}
+
+fn click_with(rt: &mut Runtime<AppState>, key: &str, button: PointerButton) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
     rt.pointer_move(x, y);
-    rt.button_down(x, y, PointerButton::Middle);
-    rt.button_up(x, y, PointerButton::Middle);
+    rt.button_down(x, y, button);
+    rt.button_up(x, y, button);
     settle(rt);
 }
 
@@ -607,11 +616,7 @@ fn only_a_tab_that_can_close_has_a_menu() {
     for (scene, opens) in [("tabs", true), ("tabs-one", false)] {
         let (mut rt, _rx) = open(scene, 860.0, |_| {});
         let tab = rt.state.workspace.tab_at(0).expect("a tab");
-        let (x, y) = rt.find(&format!("t-{tab}")).expect("the tab");
-        rt.pointer_move(x, y);
-        rt.button_down(x, y, PointerButton::Secondary);
-        rt.button_up(x, y, PointerButton::Secondary);
-        settle(&mut rt);
+        secondary_click(&mut rt, &tab_key(tab));
         assert_eq!(rt.state.workspace.menu.is_some(), opens, "{scene}");
         assert_eq!(on_screen(&rt, "Close others"), opens, "{scene}");
     }

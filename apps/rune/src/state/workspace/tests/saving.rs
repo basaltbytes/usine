@@ -1,6 +1,7 @@
 //! When the tabs are saved, and what comes back from them.
 
 use serde_json::Value;
+use usine_rune_core::api::types::FileChangesScope;
 
 use super::*;
 use crate::state::PendingConnectionSwitch;
@@ -214,38 +215,57 @@ fn the_last_ten_closed_tabs_return_after_a_restart() {
 const DIFF: &str = "pr-diff-view-188";
 const LINE: &str = "df1.n5";
 
-/// What the server sends for the task on screen and for its **Files**.
-fn task_and_files(state: &AppState) -> [BackendEvent; 2] {
+type Loaded = (BackendEvent, BackendEvent);
+
+/// What the server sends for the task on screen, and for the files of a pull request.
+fn task_and_files(state: &AppState, pull_number: u64) -> Loaded {
     let task = state.active_task.as_ref().expect("a task");
-    let ((pull_number, scope, base, head), files) = task.pr_files.iter().next().expect("files");
-    [
-        BackendEvent::TaskLoaded {
-            key: task.key.clone(),
-            task: task.task.clone().expect("a loaded task"),
-            item: None,
-            merge: None,
-            etag: None,
-        },
-        BackendEvent::PullRequestFilesLoaded {
-            repository: task.key.repository.clone(),
-            pull_number: *pull_number,
-            scope: *scope,
-            base: base.clone(),
-            head: head.clone(),
-            result: Ok(files.data.clone().expect("loaded files")),
-            stale_head: false,
-        },
-    ]
+    let ((_, scope, base, head), files) = task.pr_files.iter().next().expect("files");
+    let loaded = BackendEvent::TaskLoaded {
+        key: task.key.clone(),
+        task: task.task.clone().expect("a loaded task"),
+        item: None,
+        merge: None,
+        etag: None,
+    };
+    let files = BackendEvent::PullRequestFilesLoaded {
+        repository: task.key.repository.clone(),
+        pull_number,
+        scope: *scope,
+        base: base.clone(),
+        head: head.clone(),
+        result: Ok(files.data.clone().expect("loaded files")),
+        stale_head: false,
+    };
+    (loaded, files)
 }
 
-/// Catches a diff that starts at its top after a restart, however the tabs were saved.
+/// Delivers what a page asked for and draws one frame, the first one that shows it.
+fn deliver(rt: &mut Runtime<AppState>, event: BackendEvent) {
+    rt.update(|state, tx| state.apply_backend_event(event, tx));
+    rt.frame(FRAME);
+}
+
+/// Scrolls the diff on screen. Returns where [`LINE`] is then.
+fn scroll_diff(rt: &mut Runtime<AppState>) -> f32 {
+    let start_of_diff = top(rt, LINE);
+    wheel_over(rt, DIFF, 120.0);
+    let left = top(rt, LINE);
+    assert!(left < start_of_diff - 60.0, "the diff scrolls");
+    left
+}
+
+fn quit(rt: &mut Runtime<AppState>) {
+    rt.update(|state, tx| state.save_workspace_on_screen(tx));
+}
+
+/// Catches a diff that starts at its top after a restart, however the tabs were saved. The first
+/// save counts, because the app can end before another one.
 #[test]
 fn a_diff_comes_back_at_its_row_after_a_restart() {
     type Save = fn(&mut Runtime<AppState>);
-    let saves_by: [(&str, Save); 4] = [
-        ("a quit", |rt| {
-            rt.update(|state, tx| state.save_workspace_on_screen(tx));
-        }),
+    let saves_by: [(&str, Save); 7] = [
+        ("a quit", quit),
         ("five seconds", |rt| {
             rt.frame(4.5);
             rt.frame(1.0);
@@ -255,31 +275,32 @@ fn a_diff_comes_back_at_its_row_after_a_restart() {
             let switch = PendingConnectionSwitch::SelectConnection { id };
             rt.update(|state, tx| state.request_connection_switch(switch, tx));
         }),
-        ("another tab", |rt| {
-            press(rt, shortcut('2'));
-            rt.state.save_workspace();
+        ("another tab", |rt| press(rt, shortcut('2'))),
+        ("a tab behind", |rt| primary_click(rt, "nav-board-core")),
+        ("closing the task", |rt| press(rt, shortcut('w'))),
+        ("a quit on Result", |rt| {
+            click(rt, "task-tab-result");
+            quit(rt);
         }),
     ];
     for (way, save) in saves_by {
         let (mut rt, mut rx) = open("task-files", 540.0, |state| {
             state.open_behind(Route::Overview.into());
         });
-        let loaded = task_and_files(&rt.state);
+        let (task, files) = task_and_files(&rt.state, 188);
         start(&mut rt, "one", WorkspaceMemory::default());
-        let start_of_diff = top(&rt, LINE);
-        wheel_over(&mut rt, DIFF, 120.0);
-        let left = top(&rt, LINE);
-        assert!(left < start_of_diff - 60.0, "the diff scrolls");
+        let left = scroll_diff(&mut rt);
         saves(&mut rx);
         save(&mut rt);
+        let closed = rt.state.workspace.has_closed();
         let memory = saves(&mut rx)
-            .pop()
+            .into_iter()
+            .next()
             .unwrap_or_else(|| panic!("no save by {way}"));
 
         let (mut rt, mut rx) = open("overview", 540.0, |_| {});
         start(&mut rt, "one", memory);
-        press(&mut rt, shortcut('1'));
-        let [task, files] = loaded;
+        press(&mut rt, if closed { shifted('t') } else { shortcut('1') });
         apply(&mut rt, task);
         // The row has to outlast a visit to another tab, and a save, before the files load.
         press(&mut rt, shortcut('2'));
@@ -287,12 +308,92 @@ fn a_diff_comes_back_at_its_row_after_a_restart() {
         rt.state.save_workspace();
         let again = saves(&mut rx).pop().expect("a save");
         let tab = &again.get("one").expect("the tabs").panes[0].tabs[0];
-        assert!(tab["visits"][0]["row"]["key"].is_string(), "{tab}");
+        assert!(tab["visits"][0]["rows"][DIFF].is_object(), "{way}: {tab}");
 
         click(&mut rt, "task-tab-files");
-        rt.update(|state, tx| state.apply_backend_event(files, tx));
-        rt.frame(FRAME);
+        deliver(&mut rt, files);
         let back = top(&rt, LINE);
         assert!((back - left).abs() < 1.0, "{way}: {back} instead of {left}");
     }
+}
+
+/// Adds a second pull request, a copy of the first one, to the task on screen.
+fn add_pull_request(state: &mut AppState) {
+    let task = state.active_task.as_mut().and_then(|t| t.task.as_mut());
+    let task = task.expect("a loaded task");
+    let first = task.items.iter().find(|item| item.is_pull_request());
+    let mut second = first.expect("a pull request").clone();
+    second.number = 189;
+    second.item_key = "acme/core#189".to_owned();
+    second.url = "https://github.com/acme/core/pull/189".to_owned();
+    task.items.push(second);
+}
+
+/// Catches the diff that **Files** opens with, when it replaces the row of another pull request
+/// that has yet to load.
+#[test]
+fn a_diff_comes_back_at_its_row_after_the_diff_of_another_pull_request() {
+    let (mut rt, mut rx) = open("task-files", 600.0, |state| {
+        state.open_behind(Route::Overview.into());
+        add_pull_request(state);
+    });
+    let (task, files) = task_and_files(&rt.state, 188);
+    let (_, other_files) = task_and_files(&rt.state, 189);
+    start(&mut rt, "one", WorkspaceMemory::default());
+    let left = scroll_diff(&mut rt);
+    saves(&mut rx);
+    quit(&mut rt);
+    let memory = saves(&mut rx).pop().expect("a save");
+
+    // The same holds without a restart.
+    click(&mut rt, "pr-files-switch-189");
+    deliver(&mut rt, other_files.clone());
+    assert!(rt.presented("pr-diff-view-189").is_some());
+    assert!(top(&rt, LINE) > left + 60.0, "189 starts at its top");
+    click(&mut rt, "pr-files-switch-188");
+    assert!((top(&rt, LINE) - left).abs() < 1.0);
+
+    for visits_overview in [false, true] {
+        let (mut rt, _rx) = open("overview", 600.0, |_| {});
+        start(&mut rt, "one", memory.clone());
+        press(&mut rt, shortcut('1'));
+        apply(&mut rt, task.clone());
+        click(&mut rt, "task-tab-files");
+        deliver(&mut rt, other_files.clone());
+        assert!(rt.presented("pr-diff-view-189").is_some());
+        if visits_overview {
+            press(&mut rt, shortcut('2'));
+            press(&mut rt, shortcut('1'));
+        }
+        click(&mut rt, "pr-files-switch-188");
+        deliver(&mut rt, files.clone());
+        let back = top(&rt, LINE);
+        assert!(
+            (back - left).abs() < 1.0,
+            "visits Overview: {visits_overview}, {back} instead of {left}"
+        );
+    }
+}
+
+/// Catches the changes of an attempt that open at the row where the whole pull request was left.
+#[test]
+fn the_changes_of_an_attempt_open_at_their_top() {
+    let (mut rt, _rx) = open("task-files", 540.0, |_| {});
+    let start_of_diff = top(&rt, LINE);
+    let (_, mut files) = task_and_files(&rt.state, 188);
+    if let BackendEvent::PullRequestFilesLoaded {
+        scope, base, head, ..
+    } = &mut files
+    {
+        *scope = FileChangesScope::CommitRangeFiles;
+        *base = "9c12ab00".to_owned();
+        *head = "a91f4c82".to_owned();
+    }
+    // Without a wait for the files, the diff shows in the frame of the click.
+    deliver(&mut rt, files);
+    scroll_diff(&mut rt);
+    click(&mut rt, "task-tab-result");
+    wheel_over(&mut rt, "task-detail-scroll", 200.0);
+    click(&mut rt, "task-step-push-att-run-142-1");
+    assert!((top(&rt, LINE) - start_of_diff).abs() < 1.0);
 }

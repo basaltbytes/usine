@@ -59,9 +59,9 @@ impl TryFrom<Map<String, Value>> for Visit {
 struct LeftAs {
     #[serde(default)]
     scroll: BTreeMap<String, [f32; 2]>,
-    /// The position of the diff on **Files**.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    row: Option<Row>,
+    /// The positions of the diffs on **Files**, by the key of the diff.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    rows: BTreeMap<String, Row>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     view: Option<HistoryView>,
     /// The ID of the conversation on the page.
@@ -87,9 +87,9 @@ enum Scroll {
 impl SavedTab {
     fn of(tab: &Tab, page: Route, opens: Option<Destination>, scroll: Scroll) -> Self {
         let (mut view, mut conversation) = (None, None);
-        let (scroll, row) = match scroll {
-            Scroll::Included => (tab.offsets.positions(), tab.offsets.row()),
-            Scroll::LeftOut => (BTreeMap::new(), None),
+        let (scroll, rows) = match scroll {
+            Scroll::Included => (tab.offsets.positions(), tab.offsets.rows()),
+            Scroll::LeftOut => (BTreeMap::new(), BTreeMap::new()),
         };
         match opens {
             Some(Destination::History {
@@ -107,7 +107,7 @@ impl SavedTab {
                 page,
                 left: LeftAs {
                     scroll,
-                    row,
+                    rows,
                     view,
                     conversation,
                 },
@@ -161,9 +161,19 @@ impl AppState {
         self.sync_positions(tx);
         self.keep_titles();
         self.workspace.reveal_selected(tx);
-        if self.saves_tabs() && self.saved_tabs(Scroll::LeftOut) != self.workspace.saved_pages {
-            self.save_workspace();
+        if self.pages_changed() {
+            self.with_positions(tx, |state, _| {
+                // Another handler can have saved them by now.
+                if state.pages_changed() {
+                    state.save_workspace();
+                }
+            });
         }
+    }
+
+    /// Whether the tabs or their pages differ from what was saved last.
+    fn pages_changed(&self) -> bool {
+        self.saves_tabs() && self.saved_tabs(Scroll::LeftOut) != self.workspace.saved_pages
     }
 
     pub(in crate::state) fn on_workspace_memory(&mut self, memory: WorkspaceMemory) {
@@ -186,7 +196,7 @@ impl AppState {
 
     /// Saves the tabs, with the position of a diff on screen too.
     pub fn save_workspace_on_screen(&mut self, tx: &mut Tx) {
-        self.with_diff_row(tx, |state, _| state.save_workspace());
+        self.with_positions(tx, |state, _| state.save_workspace());
     }
 
     /// Saves the tabs with their positions. A diff on screen has the one that was read last.
@@ -350,7 +360,7 @@ impl AppState {
         let opens = visit.opens();
         Tab {
             title,
-            offsets: Offsets::new(visit.left.scroll, visit.left.row),
+            offsets: Offsets::new(visit.left.scroll, visit.left.rows),
             ..self.workspace.new_tab(visit.page, opens)
         }
     }

@@ -284,6 +284,35 @@ fn a_tab_with_the_focus_opens_its_menu_and_its_page() {
     assert_eq!(rt.state.workspace.selected_position(), before + 1);
 }
 
+/// Catches a menu that gives the focus to another tab than its own, or to no control.
+#[test]
+fn the_menu_of_another_tab_returns_the_focus_to_that_tab() {
+    for starts_with_focus in [true, false] {
+        for entry in [None, Some("close-others")] {
+            let (mut rt, _rx) = open("tabs", 860.0, |_| {});
+            let before = rt.state.workspace.selected_position();
+            let other = rt.state.workspace.tab_at(before + 1).expect("a tab");
+            if starts_with_focus {
+                focus_strip(&mut rt);
+            }
+            secondary_click(&mut rt, &tab_key(other));
+            assert_eq!(focused(&rt).as_deref(), Some("close"));
+            match entry {
+                Some(entry) => click(&mut rt, entry),
+                None => press(&mut rt, KeyEvent::from(Key::Escape)),
+            }
+            assert!(rt.state.workspace.menu.is_none());
+            assert_eq!(
+                focused(&rt),
+                Some(tab_key(other)),
+                "{entry:?}, with the focus on the strip before: {starts_with_focus}"
+            );
+            press(&mut rt, KeyEvent::from(Key::Enter));
+            assert_eq!(rt.state.workspace.selected(), other);
+        }
+    }
+}
+
 /// Catches a shortcut that leaves the focus on the tab before, or on a control that takes the place
 /// of a field that left with its page.
 #[test]

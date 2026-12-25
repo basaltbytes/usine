@@ -519,7 +519,7 @@ impl AppState {
     /// Switches instance folder or connection, after a confirmation when a tab has unsaved edits.
     pub fn request_connection_switch(&mut self, switch: PendingConnectionSwitch, tx: &mut Tx) {
         // The switch saves the tabs, and can close them at once.
-        self.with_diff_row(tx, |state, _| {
+        self.with_positions(tx, |state, _| {
             if !state.request_destination(Destination::ConnectionSwitch(switch), OpenIn::Current) {
                 state.connections_modal_open = false;
                 state.add_remote_error = None;
