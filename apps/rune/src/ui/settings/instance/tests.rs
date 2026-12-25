@@ -237,6 +237,52 @@ fn host_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         .child(settings_view(state, &state.theme, &mut overlays))
 }
 
+/// Catches a page that shows the npm release tag instead of the name of the channel.
+#[test]
+fn the_page_names_the_channel_of_the_instance() {
+    for (tag, name) in [("latest", "Stable"), ("next", "Pre-release")] {
+        let (mut state, _rx) = make_instance_state();
+        state.upgrade_ui.data.as_mut().expect("upgrade").channel = tag.to_owned();
+        let mut rt = Runtime::new(state, host_view, (1080.0, 3600.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let texts = collect_texts(&rt);
+        let shown = |text: &str| texts.iter().filter(|t| *t == text).count();
+        // The choice of the form names both channels, and the upgrade card the one in use.
+        let form = shown("Stable").min(shown("Pre-release"));
+        assert!(shown(name) > form, "{tag}: {texts:?}");
+        assert_eq!(shown(tag), 0, "{tag}");
+    }
+}
+
+/// Catches a choice that saves the tag of the other channel.
+#[test]
+fn choosing_a_channel_by_name_saves_its_release_tag() {
+    let (state, mut rx) = make_instance_state();
+    let mut rt = Runtime::new(state, host_view, (1080.0, 3600.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    for (name, tag) in [
+        ("Pre-release", "next"),
+        ("Stable", "latest"),
+        ("Pre-release", "next"),
+    ] {
+        let choice = rt.elements().into_iter().find(|el| {
+            el.path.contains("instance-upgrade-channel")
+                && el.role == "radio"
+                && el.label.as_deref() == Some(name)
+        });
+        rt.click(&choice.expect(name).path);
+        rt.frame(1.0 / 60.0);
+        let form = &rt.state.entity_editor.form_value;
+        assert_eq!(form["settings"]["upgrade_channel"], tag, "{name}");
+    }
+    rt.click("entity-save-settings-instance");
+    let Ok(AppCommand::SaveConfigurationEntity { replacement, .. }) = rx.try_recv() else {
+        panic!("expected settings save");
+    };
+    let saved = replacement.value.expect("value");
+    assert_eq!(saved["settings"]["upgrade_channel"], "next");
+}
+
 #[test]
 fn settings_save_preserves_unknown_keys_and_omits_unset_and_retired_fields() {
     let base = json!({

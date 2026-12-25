@@ -831,7 +831,7 @@ mod tests {
             }
         }))
         .expect("refused merge check");
-        assert!(!refused_check.can_merge());
+        assert!(!refused_check.can.merge.allowed);
         assert_eq!(refused_check.head, None);
         assert_eq!(
             refused_check.refusal_message().as_deref(),
@@ -845,7 +845,8 @@ mod tests {
             "can": { "merge": { "allowed": true } }
         }))
         .expect("allowed merge check");
-        assert!(allowed_check.can_merge());
+        assert!(allowed_check.can.merge.allowed);
+        assert_eq!(allowed_check.method.as_deref(), Some("squash"));
         assert_eq!(allowed_check.head.as_deref(), Some("abc1234"));
         assert_eq!(allowed_check.refusal_message(), None);
 

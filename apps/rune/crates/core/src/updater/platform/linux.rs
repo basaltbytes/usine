@@ -19,7 +19,7 @@ use crate::runtime::SHUTDOWN_LIMIT;
 use crate::updater::platform::macos::wait_for_pid_exit;
 use crate::updater::platform::{
     PlatformError, StageRequest, StagedUpdate, clear_staged_receipt, is_cargo_target_exe,
-    is_dir_writable, load_staged_receipt, save_staged_receipt,
+    is_dir_writable, load_staged_receipt,
 };
 use crate::updater::policy::InstallSource;
 use crate::updater::protocol::is_version_name;
@@ -272,7 +272,6 @@ pub fn stage_linux_update_in(
         staged_at: Utc::now().to_rfc3339(),
         notes_url: req.notes_url.clone(),
     };
-    save_staged_receipt(&req.updates_dir, &receipt)?;
 
     info!(
         version = %req.version,
@@ -699,6 +698,8 @@ mod tests {
     use tempfile::TempDir;
 
     #[cfg(unix)]
+    use crate::updater::platform::publish_staged_update;
+    #[cfg(unix)]
     use crate::updater::verify::{encode_hex_lower, linux_signature_payload, sha256_hex};
 
     use super::*;
@@ -802,7 +803,6 @@ mod tests {
                     channel: "stable".to_owned(),
                     sha256: sha.clone(),
                     notes_url: None,
-                    updates_dir: updates_dir.clone(),
                     signing_team_id: None,
                     linux_signing_key_hex: Some(pub_hex.clone()),
                     windows_publisher: None,
@@ -813,7 +813,7 @@ mod tests {
         );
         assert!(!data_dir.join("versions/0.10.0").exists());
 
-        // Valid signature stages into versions/0.10.0 and writes receipt.
+        // Valid signature stages into versions/0.10.0.
         let staged = stage_linux_update_in(
             &data_dir,
             &StageRequest {
@@ -823,7 +823,6 @@ mod tests {
                 channel: "stable".to_owned(),
                 sha256: sha.clone(),
                 notes_url: None,
-                updates_dir: updates_dir.clone(),
                 signing_team_id: None,
                 linux_signing_key_hex: Some(pub_hex),
                 windows_publisher: None,
@@ -831,6 +830,7 @@ mod tests {
             },
         )
         .expect("stage valid linux update");
+        publish_staged_update(&updates_dir, &staged).expect("publish");
         assert!(staged.staged_path.is_file());
         let mode = fs::metadata(&staged.staged_path)
             .expect("metadata")

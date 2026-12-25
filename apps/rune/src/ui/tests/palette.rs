@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, InterveneKind, RunActionKind};
 
 use super::build_scene_runtime;
-use crate::state::{AppState, BoardMovePhase, Route, RunDrawerTab};
+use crate::state::{AppState, BoardMovePhase, MergeCheck, MergeConfirmation, Route, RunDrawerTab};
 use crate::ui::scenes::sample_run_summary;
 
 fn commands(rt: &mut Runtime<AppState>, query: &str) -> Vec<String> {
@@ -111,7 +111,12 @@ fn task_history_only_offers_the_newest_run_and_merge_confirms_the_checked_head()
     run(&mut rt, "Merge #188");
     assert_eq!(
         rt.state.active_task.as_ref().unwrap().confirm_merge_pr,
-        Some((188, "a91f4c82d1b20e31".to_owned()))
+        Some(MergeConfirmation {
+            pull_number: 188,
+            title: "feat: incremental SSE transcript tailing".to_owned(),
+            head: "a91f4c82d1b20e31".to_owned(),
+            method: "squash".to_owned(),
+        })
     );
     assert!(rx.try_recv().is_err());
 }
@@ -153,15 +158,11 @@ fn submitting_a_history_edit_hides_retry_commands() {
 #[test]
 fn refused_merge_explains_the_denial_without_opening_confirmation() {
     let (mut rt, mut rx) = build_scene_runtime("task");
-    rt.state
-        .active_task
-        .as_mut()
-        .unwrap()
-        .merges
-        .get_mut(&188)
-        .unwrap()
-        .can
-        .merge = refused("Requires maintain access.");
+    let page = rt.state.active_task.as_mut().unwrap();
+    let Some(MergeCheck::Checked(check)) = page.merge_checks.get_mut(&188) else {
+        panic!("no answer for #188");
+    };
+    check.can.merge = refused("Requires maintain access.");
     assert_refused(&mut rt, "Merge #188", "Requires maintain access.");
     assert!(
         rt.state
@@ -191,6 +192,7 @@ fn session_commands_target_the_live_attempt_on_the_page_and_transcript_drawer() 
         assert!(matches!(rx.try_recv(), Ok(AppCommand::Intervene {
             run_id, attempt_id, target: Some(InterventionTarget::Parent),
             action: InterveneKind::OperatorMessage(body),
+            review_request: None,
         }) if run_id == "run-142" && attempt_id == "att-142-2" && body == "Continue"));
         assert!(commands(&mut rt, "Send").is_empty());
     }

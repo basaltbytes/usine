@@ -172,7 +172,6 @@ pub struct StageRequest {
     pub channel: String,
     pub sha256: String,
     pub notes_url: Option<String>,
-    pub updates_dir: PathBuf,
     pub signing_team_id: Option<String>,
     pub linux_signing_key_hex: Option<String>,
     pub windows_publisher: Option<String>,
@@ -215,6 +214,17 @@ pub fn save_staged_receipt(
         source,
     })?;
     atomic_write(&path, &bytes)?;
+    Ok(())
+}
+
+/// Makes `staged` the update that a restart installs, in place of any earlier one.
+pub fn publish_staged_update(
+    updates_dir: &Path,
+    staged: &StagedUpdate,
+) -> Result<(), PlatformError> {
+    save_staged_receipt(updates_dir, staged)?;
+    #[cfg(target_os = "macos")]
+    macos::sweep_superseded_staging_dirs(staged);
     Ok(())
 }
 
@@ -301,7 +311,8 @@ pub fn finish_on_launch(updates_dir: &Path) {
     }
 }
 
-/// Unpacks, verifies, and stages a downloaded update archive for the active platform.
+/// Unpacks, verifies, and stages a downloaded update archive for the active platform. A restart
+/// installs the result only after [`publish_staged_update`].
 pub fn stage_archive(req: &StageRequest) -> Result<StagedUpdate, PlatformError> {
     #[cfg(target_os = "macos")]
     {

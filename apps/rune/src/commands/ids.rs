@@ -42,6 +42,7 @@ ids! {
     CONVERSATION_FILTER_PROJECT = "conversation.filter-project";
     CONNECTIONS_OPEN = "connections.open";
     UPDATES_OPEN = "updates.open";
+    UPDATE_CHANNEL_TOGGLE = "update-channel.toggle";
     ACCOUNT_SIGN_OUT = "account.sign-out";
     SIDEBAR_FOLD = "sidebar.fold";
     SIDEBAR_UNFOLD = "sidebar.unfold";
@@ -84,6 +85,17 @@ ids! {
     FLOW_ZOOM_IN = "flow.zoom-in";
     FLOW_ZOOM_OUT = "flow.zoom-out";
     FLOW_FIT = "flow.fit";
+
+    DIFF_COMMENT = "diff.comment";
+    DIFF_ADD_COMMENT = "diff.add-comment";
+    DIFF_CANCEL = "diff.cancel";
+    DIFF_SEND = "diff.send";
+    DIFF_SEND_COMMENT = "diff.send-comment";
+    DIFF_EDIT_COMMENT = "diff.edit-comment";
+    DIFF_DELETE_COMMENT = "diff.delete-comment";
+    DIFF_UNDO_DELETE = "diff.undo-delete";
+    DIFF_SHOW_COMMENTS = "diff.show-comments";
+    DIFF_SHOW_COMMENT = "diff.show-comment";
 
     EDITOR_EDIT = "editor.edit";
     EDITOR_SAVE = "editor.save";

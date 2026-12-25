@@ -2,7 +2,7 @@ import type { SupervisorPlacementKind } from "@usine/core/agent";
 import { WebPages } from "@usine/core/configuration";
 import { chooseLabel } from "~/lib/configuration/strings";
 import type { LoopApproval, LoopPermissions } from "@usine/core/loop";
-import { UpgradeChannel, UpgradeMode } from "@usine/core/upgrade";
+import { type UpgradeChannel, UpgradeMode } from "@usine/core/upgrade";
 import { CONTAINER_LIMITS, type ContainerLimit, type WorkerKind } from "@usine/core/worker";
 import type {
   ContainerView,
@@ -199,9 +199,13 @@ export const upgradeOff = "Upgrade checks are off.";
 export const upgradeRolledBack = (previous: string, target: string, reason: string) =>
   `Upgrade to ${target} failed. Restored ${previous}. ${reason}`;
 
-export const upgradeRunningLabel = "Running version";
-export const upgradeChannelLabel = "Channel";
-export const upgradeModeLabel = "Mode";
+export const upgradeCopy = {
+  running: "Running version",
+  channel: "Channel",
+  /** The name that users see for each channel, by npm release tag. */
+  names: { latest: "Stable", next: "Pre-release" } satisfies Record<UpgradeChannel, string>,
+  mode: "Mode",
+} as const;
 export const upgradeAvailable = (version: string) => `Version ${version} is available.`;
 
 const entityNoun = {
@@ -469,7 +473,7 @@ export const settingsFormFields = [
   {
     path: "settings.upgrade_channel",
     label: "Upgrade channel",
-    options: UpgradeChannel.literals,
+    labeledOptions: Object.entries(upgradeCopy.names).map(([value, label]) => ({ value, label })),
     description: "npm channel used to check for upgrades.",
   },
   {

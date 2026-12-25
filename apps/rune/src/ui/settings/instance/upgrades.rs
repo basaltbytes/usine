@@ -4,6 +4,7 @@ use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{UpgradeOutcomeView, UpgradeView};
 use usine_rune_core::commands::AppCommand;
+use usine_rune_core::version_gate::UpdateChannel;
 
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton, Takes};
@@ -13,6 +14,11 @@ use crate::ui::components::{
     Callout, loading_skeleton_panel, open_external_url, usine_mark_running_el,
 };
 use crate::ui::settings::editor::{fact_row, field_divider, settings_card, status_pill};
+
+/// The name of an npm release tag, or the tag itself when a newer server sends one without a name.
+fn channel_label(tag: &str) -> &str {
+    UpdateChannel::from_npm_dist_tag(tag).map_or(tag, |channel| channel.label())
+}
 
 pub(crate) fn release_ref(version: &str) -> String {
     if let Some((_, tail)) = version.rsplit_once("-next.")
@@ -127,7 +133,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                     .child(field_divider(theme))
                     .child(fact_row(
                         "Channel",
-                        text(view.channel.clone())
+                        text(channel_label(&view.channel).to_owned())
                             .font(theme.kit.ty.small_medium)
                             .color(theme.colors.text),
                         theme,

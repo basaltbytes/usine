@@ -12,15 +12,15 @@ mod run;
 mod setup;
 mod sidebar;
 mod status_bar;
+mod task_card;
 
 use serde_json::json;
 use usine_rune_core::api::types::{
-    AgentBrain, AttemptSummaryView, BoardItemLink, BoardLaneSource, BoardLaneView, BoardTaskView,
-    BoardView, Can, CostView, CycleBudgetAskView, DeskView, FactoryOverview, LabelView,
-    LastOutcomeView, LoopStateEntry, LoopView, NeedView, PollStatusView, PreflightCheckView,
-    ProjectCan, ProjectView, PullRequestRef, ResumeCommandView, RunCan, RunStateView,
-    RunSummaryView, RunningAttemptView, StallReasonView, StalledItemView, TaskPoolUsageView,
-    UsageSummary, WorkerDeskView, WorkerSlots,
+    AgentBrain, AttemptSummaryView, BoardItemLink, BoardLaneSource, BoardLaneView, BoardView, Can,
+    CycleBudgetAskView, DeskView, FactoryOverview, LabelView, LastOutcomeView, LoopView, NeedView,
+    PollStatusView, PreflightCheckView, ProjectCan, ProjectView, ResumeCommandView, RunCan,
+    RunStateView, RunSummaryView, RunningAttemptView, StallReasonView, StalledItemView,
+    WorkerDeskView, WorkerSlots,
 };
 
 use self::detail::{
@@ -35,6 +35,7 @@ use self::full::{
     scene_instance_settings_upgrading, scene_members, scene_overview_stats, scene_plugins,
     scene_project_access, scene_project_settings, scene_tokens, scene_worker_detail, scene_workers,
 };
+use self::task_card::{TaskCardSeed, build_task_card};
 use crate::state::{AppState, Route};
 
 type SceneEntry = (&'static str, fn(&mut AppState));
@@ -56,10 +57,13 @@ static SCENES: &[SceneEntry] = &[
     ("no-project-access", permissions::no_project_access),
     ("board", reads::board),
     ("board-empty", reads::board_empty),
+    ("board-menu-read-only", permissions::board_menu),
     ("board-not-found", reads::board_missing),
     ("board-error", reads::board_failed),
     ("task-not-found", reads::task_missing),
     ("task-refresh-failed", reads::task_refresh_failed),
+    ("task-merge-check-failed", reads::merge_check_failed),
+    ("task-read-only", permissions::task),
     ("description-failed", reads::description_failed),
     ("setup-banner", reads::setup_banner),
     ("run-drawer", scene_run_drawer),
@@ -75,7 +79,18 @@ static SCENES: &[SceneEntry] = &[
     ("task-multi-repo", reads::multi_repository_task),
     ("task-truncated", reads::truncated_description),
     ("task-files", scene_task_files),
-    ("task-files-question-box", review::question_box),
+    ("task-files-line-hover", review::line_hover),
+    ("task-files-comment-box", review::comment_box),
+    (
+        "task-files-comment-destination",
+        review::comment_destination,
+    ),
+    ("task-files-comments-pending", review::comments_pending),
+    ("task-files-comments-mixed", review::comments_mixed),
+    ("task-files-comments-list", review::comments_list),
+    ("task-files-comment-deleted", review::comment_deleted),
+    ("task-files-comments-failed", review::comments_failed),
+    ("task-files-comments-sent", review::comments_sent),
     ("task-files-note", review::note),
     ("task-files-note-popover", review::popover),
     ("task-files-no-attempts", reads::files_without_attempts),
@@ -187,6 +202,10 @@ static SCENES: &[SceneEntry] = &[
     ("browser-sign-in", desktop::scene_browser_sign_in),
     ("version-mismatch", desktop::scene_version_mismatch),
     ("desktop-updates", desktop::scene_desktop_updates),
+    (
+        "desktop-updates-pre-release",
+        desktop::scene_desktop_updates_pre_release,
+    ),
     ("app-settings", app_settings::dialog),
     ("app-settings-focus", app_settings::focused),
     ("app-settings-all", app_settings::all),
@@ -293,97 +312,6 @@ pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunS
         },
         pickable_outcomes: None,
         incomplete_workflow_run_ids: None,
-    }
-}
-
-struct TaskCardSeed<'a> {
-    num: u64,
-    title: &'a str,
-    labels: &'a [&'a str],
-    pr_num: Option<u64>,
-    run_state: Option<&'a str>,
-    loop_states: &'a [(&'a str, &'a str)],
-    needs_you: bool,
-    duration_ms: u64,
-    tokens: u64,
-    cost_usd: f64,
-}
-
-fn build_task_card(seed: TaskCardSeed<'_>) -> BoardTaskView {
-    let labels: Vec<String> = seed.labels.iter().map(|s| (*s).to_owned()).collect();
-    let loop_states: Vec<LoopStateEntry> = seed
-        .loop_states
-        .iter()
-        .map(|(name, st)| LoopStateEntry {
-            loop_name: (*name).to_owned(),
-            state: RunStateView::from(*st),
-        })
-        .collect();
-    let run_count = if seed.run_state.is_some() {
-        (loop_states.len() as u64).max(2)
-    } else {
-        0
-    };
-    BoardTaskView {
-        item_key: format!("acme/core#{}", seed.num),
-        kind: "issue".to_owned(),
-        number: seed.num,
-        title: seed.title.to_owned(),
-        url: format!("https://github.com/acme/core/issues/{}", seed.num),
-        state: "issue-open".to_owned(),
-        repository: "acme/core".to_owned(),
-        labels: labels.clone(),
-        items: vec![BoardItemLink {
-            item_key: format!("acme/core#{}", seed.num),
-            kind: "issue".to_owned(),
-            number: seed.num,
-            title: seed.title.to_owned(),
-            url: format!("https://github.com/acme/core/issues/{}", seed.num),
-            state: "issue-open".to_owned(),
-            labels,
-            conflicting: false,
-        }],
-        pull_request: seed.pr_num.map(|n| PullRequestRef {
-            number: n,
-            url: format!("https://github.com/acme/core/pull/{n}"),
-            state: "pr-open".to_owned(),
-        }),
-        run_count,
-        attempt_count: run_count,
-        run_context: Vec::new(),
-        loop_states,
-        run: seed.run_state.map(|st| RunSummaryView {
-            item_key: format!("acme/core#{}", seed.num),
-            ..sample_run_summary(&format!("run-{}", seed.num), "core/implement", st)
-        }),
-        needs_you: seed.needs_you,
-        conflicting: false,
-        loops: vec!["core/implement".to_owned()],
-        usage: UsageSummary {
-            duration_millis: seed.duration_ms,
-            running_since: Vec::new(),
-            unmeasured: 0,
-            tokens: seed.tokens,
-            pools: if seed.tokens > 0 {
-                vec![TaskPoolUsageView {
-                    pool: "default".to_owned(),
-                    label: "Primary pool".to_owned(),
-                    tokens: seed.tokens,
-                    cost: (seed.cost_usd > 0.0).then_some(CostView {
-                        usd: seed.cost_usd,
-                        estimate: false,
-                    }),
-                    unpriced: false,
-                }]
-            } else {
-                Vec::new()
-            },
-            cost: (seed.cost_usd > 0.0).then_some(CostView {
-                usd: seed.cost_usd,
-                estimate: false,
-            }),
-        },
-        can: None,
     }
 }
 

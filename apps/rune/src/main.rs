@@ -410,7 +410,10 @@ fn main() -> ExitCode {
             state.set_handover_skip(handover_skip);
         });
     })
-    .on_quit(|state, _| state.remember_run())
+    .on_quit(|state, _| {
+        state.remember_run();
+        state.flush_comments();
+    })
     .on_quit_cleanup(
         SHUTDOWN_LIMIT.saturating_add(Duration::from_secs(5)),
         handle_quit_cleanup,

@@ -12,6 +12,7 @@ import {
   MergeMethod,
   MergeMethodNotAllowed,
   MergeRefusal,
+  MethodChanged,
   NoMethod,
   PullRequestNotOpen,
   ReleasePullRequest,
@@ -25,6 +26,8 @@ import { Option, Result } from "effect";
 export interface MergeContext {
   /** The head that the caller read, or `None` for a check that names no head. */
   readonly expected: Option.Option<CommitSha>;
+  /** The method that the caller confirmed, or `None` for a caller that names none. */
+  readonly confirmed: Option.Option<MergeMethod>;
   /** The release branch patterns of the repository's project. */
   readonly releaseBranches: ReadonlyArray<BranchPattern>;
   /** The Runs of the pull request's Task that an Attempt runs in or is about to start in. */
@@ -94,6 +97,9 @@ export const mergeDecision = (
           onSome: (method) => MergeMethodNotAllowed.make({ method }),
         }),
       ),
-    onSome: Result.succeed,
+    onSome: (method) =>
+      Option.isSome(context.confirmed) && context.confirmed.value !== method
+        ? Result.fail(MethodChanged.make({ expected: context.confirmed.value, actual: method }))
+        : Result.succeed(method),
   });
 };

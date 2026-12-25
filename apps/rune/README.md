@@ -30,9 +30,16 @@ The board loads more cards when a lane has 400 pixels or less left to scroll. Us
 
 ## Task details
 
-On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages.
+On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages. Use `task-merge-check-failed` for a merge check that failed.
 
-On **Files**, select line numbers and choose **+** to [ask the supervisor about a diff](../docs/src/content/docs/guides/use-the-desktop-app.md#ask-about-lines-in-a-diff). Use the `task-files-question-box`, `task-files-note`, and `task-files-note-popover` scenes to inspect the editor, status, and answer.
+On **Files**, select line numbers and choose **+** to [comment on a diff](../docs/src/content/docs/guides/use-the-desktop-app.md#comment-on-lines-of-a-diff). Use these debug scenes to inspect it:
+
+- `task-files-line-hover`, `task-files-comment-box`, and `task-files-comment-destination`: the **+** button, the box, and the menu of its destinations
+- `task-files-comments-pending`, `task-files-comments-mixed`, `task-files-comments-list`, and `task-files-comment-deleted`: comments that wait for you to send them
+- `task-files-comments-failed` and `task-files-comments-sent`: what a send leaves in the diff
+- `task-files-note` and `task-files-note-popover`: the status and the answer of the supervisor
+
+The app saves unsent comments in `review-comments.json` in its data directory, for each instance and member. It renames a file that it can't load to `review-comments.json.bad` before it saves again.
 
 Use the `task-walkthrough`, `run-tools`, and `history` scenes to inspect syntax highlighting in code excerpts and diffs. The walkthrough caches syntax colors and word backgrounds for both **Unified** and **Split** views.
 
@@ -66,7 +73,9 @@ On **Overview** and in the notification tray, a pending action disables the othe
 
 Without [project access](../docs/src/content/docs/guides/use-the-desktop-app.md#visible-pages-and-essential-mode), the sidebar offers **Tokens** and **Connections…**. The app checks posting access for each conversation scope and intervention access for each live run. If permissions block every run action, the action bar shows the server's explanation.
 
-Use `--scene conversations-read-only`, `--scene run-without-intervene`, `--scene run-access-denied`, or `--scene no-project-access` to inspect these states.
+A member who can't move a card can't drag it, and **Move to** in its menu gives the server's reason. A member who can't merge sees **Merge** disabled with the reason.
+
+Use `--scene board-menu-read-only`, `--scene task-read-only`, `--scene conversations-read-only`, `--scene run-without-intervene`, `--scene run-access-denied`, or `--scene no-project-access` to inspect these states.
 
 ## Supervisor conversations
 

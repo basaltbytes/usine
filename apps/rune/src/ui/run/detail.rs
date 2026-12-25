@@ -1290,6 +1290,7 @@ mod tests {
                     ref attempt_id,
                     target: Some(InterventionTarget::Parent),
                     action: InterveneKind::OperatorMessage(ref body),
+                    review_request: None,
                 } if run_id == "run-ws-1" && attempt_id == "att-2" && body == "Focus on unit test coverage"
             ),
             "Parent composer must send InterveneKind::OperatorMessage with explicit Parent target"
@@ -1339,6 +1340,7 @@ mod tests {
                     ref attempt_id,
                     target: Some(InterventionTarget::Child { ref session_id }),
                     action: InterveneKind::OperatorMessage(ref body),
+                    review_request: None,
                 } if run_id == "run-ws-1"
                     && attempt_id == "att-2"
                     && session_id == "child-1"
@@ -1361,6 +1363,7 @@ mod tests {
                 ref attempt_id,
                 target: Some(InterventionTarget::Child { ref session_id }),
                 action: InterveneKind::Interrupt,
+                review_request: None,
             } if run_id == "run-ws-1" && attempt_id == "att-2" && session_id == "child-1"
         ));
 
@@ -1377,6 +1380,7 @@ mod tests {
                 ref attempt_id,
                 target: Some(InterventionTarget::Child { ref session_id }),
                 action: InterveneKind::Release,
+                review_request: None,
             } if run_id == "run-ws-1" && attempt_id == "att-2" && session_id == "child-1"
         ));
     }

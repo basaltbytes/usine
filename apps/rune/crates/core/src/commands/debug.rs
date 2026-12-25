@@ -6,6 +6,12 @@ impl std::fmt::Debug for AppCommand {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::SaveReaderMemory(_) => f.write_str("SaveReaderMemory"),
+            Self::SaveReviewComments(_) => f.write_str("SaveReviewComments"),
+            Self::SendReview(send) => f
+                .debug_struct("SendReview")
+                .field("request", &send.request)
+                .field("message", &send.message)
+                .finish_non_exhaustive(),
             Self::SaveProviderKey {
                 target, provider, ..
             } => f
@@ -274,11 +280,13 @@ impl std::fmt::Debug for AppCommand {
                 repository,
                 pull_number,
                 head,
+                method,
             } => f
                 .debug_struct("MergePull")
                 .field("repository", repository)
                 .field("pull_number", pull_number)
                 .field("head", head)
+                .field("method", method)
                 .finish(),
             Self::RunAction { run_id, action } => f
                 .debug_struct("RunAction")
@@ -303,12 +311,14 @@ impl std::fmt::Debug for AppCommand {
                 attempt_id,
                 target,
                 action,
+                review_request,
             } => f
                 .debug_struct("Intervene")
                 .field("run_id", run_id)
                 .field("attempt_id", attempt_id)
                 .field("target", target)
                 .field("action", action)
+                .field("review_request", review_request)
                 .finish(),
             Self::ToggleLoopPause { loop_name, pause } => f
                 .debug_struct("ToggleLoopPause")
@@ -589,6 +599,7 @@ impl std::fmt::Debug for AppCommand {
                 .finish(),
             Self::CancelUpdateChannelSwitch => f.write_str("CancelUpdateChannelSwitch"),
             Self::ConfirmUpdateChannelSwitch => f.write_str("ConfirmUpdateChannelSwitch"),
+            Self::ToggleUpdateChannel => f.write_str("ToggleUpdateChannel"),
             Self::Shutdown => f.write_str("Shutdown"),
         }
     }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::types::FileChangesScope;
 use crate::commands::TaskLinks;
 use crate::runtime::fetch::TaskRead;
 use crate::runtime::refresh::{MergeOrigin, PullKey};
@@ -15,6 +16,47 @@ impl RuntimeActor {
                 key,
                 offset,
                 result: Err("Local server is not running".to_owned()),
+            });
+        }
+    }
+
+    pub(super) fn load_task_run_history(&self, repository: String, number: u64) {
+        if let Some(ctx) = self.fetch_ctx() {
+            tokio::spawn(async move {
+                ctx.fetch_task_run_history(repository, number).await;
+            });
+        } else {
+            self.sink.emit(BackendEvent::TaskRunHistoryLoaded {
+                repository,
+                number,
+                result: Err("Local server is not running".to_owned()),
+            });
+        }
+    }
+
+    pub(super) fn load_pull_request_files(
+        &self,
+        project: String,
+        repository: String,
+        pull_number: u64,
+        scope: FileChangesScope,
+        base: String,
+        head: String,
+    ) {
+        if let Some(ctx) = self.fetch_ctx() {
+            tokio::spawn(async move {
+                ctx.fetch_pull_request_files(project, repository, pull_number, scope, base, head)
+                    .await;
+            });
+        } else {
+            self.sink.emit(BackendEvent::PullRequestFilesLoaded {
+                repository,
+                pull_number,
+                scope,
+                base,
+                head,
+                result: Err("Local server is not running".to_owned()),
+                stale_head: false,
             });
         }
     }

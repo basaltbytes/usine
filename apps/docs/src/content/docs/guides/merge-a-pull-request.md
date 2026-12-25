@@ -14,7 +14,7 @@ Merge a task's pull request from its task page after you review it in usine, wit
 
 1. Open the task and review the pull request.
 2. Select **Merge** in the task header. A task with several open pull requests has a **Merge #N** button for each one.
-3. Read the confirmation, which names the pull request, the merge method, and the short SHA of the head that the page shows, then confirm.
+3. Read the confirmation, which names the pull request, the merge method, and the short SHA of the head that the page shows, then confirm. If a new check changes the method before you confirm, the confirmation closes. Select **Merge** again to confirm the new method.
 
 When usine would refuse the merge, or you lack maintainer access, the button is disabled and shows the server's sentence for the reason. Board cards offer no merge; only the task page does.
 
@@ -23,6 +23,7 @@ When usine would refuse the merge, or you lack maintainer access, the button is 
 usine merges only when all of these hold, and otherwise refuses with the reason:
 
 - The pull request's head is the commit that the page showed. A push after your review stops the merge, so you can't merge commits that you didn't read.
+- The merge method is the one that you confirmed. When the repository's settings changed it since, usine refuses the merge before it asks GitHub.
 - The pull request is open and isn't a draft.
 - Its head branch matches none of the project's [`release_branches`](/reference/configuration/projects/#project), such as `changeset-release/*`. usine never merges a release pull request.
 - GitHub reports no conflict with the base, and at least one check has reported on the head, and every check and commit status on it has passed. usine's own check runs, such as a walkthrough, don't count, as in the CI wait. When branch protection requires one of them, GitHub refuses the merge itself.
