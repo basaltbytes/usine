@@ -52,6 +52,9 @@ sleep() {
   if [ "$waits" -gt 390 ]; then command -p sleep 0.1; fi
 }`;
 
+/** How long one run of the helper may take in real time. */
+export const helperTimeoutMs = 20_000;
+
 export const run = (
   scenario:
     | "good"
@@ -472,7 +475,7 @@ ${helper}`,
         cwd: root,
         env: environment,
         encoding: "utf8",
-        timeout: 20_000,
+        timeout: helperTimeoutMs,
       });
       assert.ifError(result.error);
       return result;

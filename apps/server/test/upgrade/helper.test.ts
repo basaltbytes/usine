@@ -14,7 +14,7 @@ import {
   submission,
   waitFor,
 } from "../../../../packages/engine/test/support.ts";
-import { hasUpgradeTools, run } from "./helper-fixture.ts";
+import { hasUpgradeTools, helperTimeoutMs, run } from "./helper-fixture.ts";
 
 import { assert, describe, expect, it } from "@effect/vitest";
 
@@ -23,7 +23,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
 
   it.each(["retention", "external-retention"] as const)(
     "keeps the newest backups after four successful upgrades: %s",
-    slowCli,
+    { timeout: 4 * helperTimeoutMs + 10_000 },
     (scenario) => {
       const result = run(scenario);
       expect(result.record.status).toBe("good");
