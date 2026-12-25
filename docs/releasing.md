@@ -88,7 +88,7 @@ The dogfood instance upgrades from `next`. Wait for the paired desktop release t
 
 ## Preview packages
 
-The `Preview packages` workflow (`preview.yml`) builds every public package and uploads it to [pkg.pr.new](https://pkg.pr.new) for each commit on `main` and each pull request from a branch of this repository. It publishes nothing to npm and needs no npm approval. The [pkg.pr.new GitHub App](https://github.com/apps/pkg-pr-new) must be installed on the repository; without it the publish step fails.
+The `Preview packages` workflow (`preview.yml`) builds every public package and uploads it to [pkg.pr.new](https://pkg.pr.new) for each commit on `main` and each pull request from a branch of this repository. It publishes nothing to npm and needs no npm approval. The [pkg.pr.new GitHub App](https://github.com/apps/pkg-pr-new) must be installed on the repository; without it the publish step fails. When pkg.pr.new stores every package but answers with an error, the step passes with a warning.
 
 A preview is addressed by commit or by pull request number:
 

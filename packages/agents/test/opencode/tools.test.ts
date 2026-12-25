@@ -41,7 +41,7 @@ const tools = Toolkit.make(ReadNote, WaitForRelease, ReadLarge);
 
 /**
  * A bridge that answers the connect line with `status`, and records the messages that the usine
- * tools send through the bridge client.
+ * tools send through the bridge client. Each message must have the number of the open socket.
  */
 const connection = (status: number) =>
   Effect.gen(function* () {
@@ -57,6 +57,7 @@ const connection = (status: number) =>
       generation: Option.none(),
     });
     const connects = yield* Queue.unbounded<readonly [string, string]>();
+    let socket = 1;
     const fake: McpConnection = {
       mcp: Stream.fromQueue(output),
       connectMcp: (_operation, server, directory) =>
@@ -68,12 +69,18 @@ const connection = (status: number) =>
       connects: Queue.take(connects),
       sent: Queue.take(input).pipe(
         Effect.flatMap((bytes) => decodeSent(decoder.decode(bytes).trimEnd())),
-        Effect.map(({ message }) => message),
+        Effect.map((line) => {
+          assert.strictEqual(line.socket, socket, "the message goes to the open socket");
+          return line.message;
+        }),
       ),
       /** Sends `message` from OpenCode to the usine tools' server. */
-      receive: (message: McpMessage, mcp = "usine") => Queue.offer(output, { mcp, message }),
-      /** Reports that OpenCode closed the usine tools' socket. */
-      close: Queue.offer(output, { mcp: "usine", closed: "code 1011: restart" }),
+      receive: (message: McpMessage, mcp = "usine") =>
+        Effect.suspend(() => Queue.offer(output, { mcp, socket, message })),
+      /** Reports that OpenCode closed the usine tools' socket, and opens the next one. */
+      close: Effect.suspend(() =>
+        Queue.offer(output, { mcp: "usine", socket: socket++, closed: "code 1011: restart" }),
+      ),
       /** Ends the relay, as the bridge's output does after close. */
       end: Queue.end(output),
       /** Fails the relay with `error`, as a lost bridge does. */

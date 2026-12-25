@@ -79,7 +79,7 @@ export const reasonEntries: {
   "run.not_running": { template: "This run has no running attempt." },
   "usine.loop_paused": { template: "Loop {loop} is already paused." },
   "usine.loop_not_paused": { template: "Loop {loop} isn't paused." },
-  "supervisor.answer_required": { template: "Answer the request in its conversation." },
+  "supervisor.answer_required": { template: "Answer the request to remove it." },
   "usine.need_dismissed": { template: "This need is already dismissed." },
   "usine.need_not_dismissed": { template: "This need isn't dismissed." },
   "usine.worker_preflight_running": {

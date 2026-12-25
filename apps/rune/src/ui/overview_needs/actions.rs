@@ -530,8 +530,12 @@ fn need_actions(
     let dismiss = ids::NEED_DISMISS.on(&need_id);
     let dismiss_title = format!("Dismiss · {title}");
     let takes = page::takes(dismiss.clone(), &dismiss_title, held, Some(&can_dismiss));
+    // `takes` still lists a permission refusal in the command palette.
+    if !can_dismiss.allowed {
+        return actions;
+    }
     let dismiss_run = need.run_id().map(str::to_owned);
-    let mut dismiss_btn = button(
+    let dismiss_btn = button(
         pending
             .filter(|action| matches!(action, NeedAction::Dismiss { .. }))
             .map_or("Dismiss", NeedAction::label),
@@ -545,9 +549,6 @@ fn need_actions(
             run_id: dismiss_run.clone(),
         });
     });
-    if let Some(reason) = can_dismiss.reason_plain() {
-        dismiss_btn = dismiss_btn.help(reason);
-    }
     actions.child(
         dismiss_btn
             .build(&theme.kit)

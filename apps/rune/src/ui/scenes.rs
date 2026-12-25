@@ -46,6 +46,7 @@ static SCENES: &[SceneEntry] = &[
     ("overview", scene_overview),
     ("needs-attention", attention::needs_attention),
     ("need-details", attention::need_details),
+    ("need-permission", attention::permission_request),
     ("overview-approvals", attention::overview_approvals),
     ("overview-approving", attention::approving),
     ("overview-cancelling", attention::cancelling),
