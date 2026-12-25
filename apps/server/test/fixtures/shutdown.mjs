@@ -15,12 +15,12 @@ const terminate = Effect.sync(() => process.kill(process.pid, "SIGTERM"));
 NodeRuntime.runMain(
   Effect.gen(function* () {
     const requested = yield* Deferred.make();
-    const draining = yield* Deferred.make();
+    const handingOver = yield* Deferred.make();
     const interrupted = yield* Deferred.make();
     const startup = Effect.gen(function* () {
       const attemptReady = yield* Deferred.make();
       const work = finishes
-        ? Deferred.await(draining).pipe(Effect.andThen(Console.log("attempt completed")))
+        ? Deferred.await(handingOver).pipe(Effect.andThen(Console.log("attempt completed")))
         : Effect.never;
       const attempt = yield* Effect.forkScoped(
         Deferred.succeed(attemptReady, undefined).pipe(
@@ -36,13 +36,15 @@ NodeRuntime.runMain(
       yield* Deferred.await(attemptReady);
       if (duringStartup) {
         yield* terminate;
-        // Only a graceful drain lets startup finish; otherwise shutdown must interrupt it.
+        // Only a handover lets startup finish; otherwise shutdown must interrupt it.
         yield* finishes ? Deferred.await(requested) : Effect.never;
       }
       yield* Console.log("startup completed");
       return {
         // The Attempt finishes only once shutdown waits for it.
-        drain: Deferred.succeed(draining, undefined).pipe(Effect.andThen(Fiber.join(attempt))),
+        handover: Deferred.succeed(handingOver, undefined).pipe(
+          Effect.andThen(Fiber.join(attempt)),
+        ),
         running: Console.log("triggers started").pipe(
           Effect.andThen(terminate),
           Effect.andThen(Effect.never),

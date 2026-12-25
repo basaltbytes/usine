@@ -62,8 +62,8 @@ export const run = <A, E>(
   effect: Effect.Effect<A, E, NodeServices.NodeServices | HttpClient.HttpClient>,
 ) => effect.pipe(Effect.provide(services));
 
-export const options = (seconds: number, force = false) =>
-  LifecycleOptions.make({ timeout: Duration.seconds(seconds), force });
+export const options = (seconds: number, wait = false) =>
+  LifecycleOptions.make({ timeout: Option.some(Duration.seconds(seconds)), wait });
 
 /** The fallback launch of a restart that must find the instance record. */
 export const recordedOnly = Effect.die(new Error("usine restart used the fallback launch"));

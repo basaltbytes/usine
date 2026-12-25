@@ -124,6 +124,13 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
         });
       }
     }
+    // The helper records a good upgrade before it archives the backup.
+    const helper = yield* serviceState(helperUnit).pipe(Effect.mapError(serviceFailure));
+    if (helper.active === "active" || helper.active === "activating") {
+      return yield* UpgradeError.make({
+        message: `${helperUnit} still archives the backup of the last upgrade. Request the upgrade again once it is done.`,
+      });
+    }
     if (launchd) {
       yield* runCommand(
         "bash",

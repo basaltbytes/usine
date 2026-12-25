@@ -15,7 +15,6 @@ import {
 // Synchronous Node path callbacks retain the host platform’s path semantics.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { join } from "node:path";
-import { RunId } from "@usine/core/run";
 import { assert, describe, it } from "@effect/vitest";
 import { ServerOrigin } from "../../src/deployment.ts";
 import { writeAdminToken } from "../../src/auth/local.ts";
@@ -49,30 +48,32 @@ import { freePort } from "../support/port.ts";
 registerLifecycleCleanup();
 
 describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
-  it.live("starts in the background, records the new process, and stops it after the drain", () =>
-    Effect.gen(function* () {
-      const directory = instanceFolder();
-      const files = instanceFiles(directory);
-      const record = yield* startFixture(directory);
-      assert.match(
-        readFileSync(files.log, "utf8"),
-        new RegExp(`fixture listening on ${record.launch.port}`),
-      );
-      assert.strictEqual(readFileSync(files.pid, "utf8").trim(), String(record.pid));
+  it.live(
+    "starts in the background, records the new process, and stops it after the handover",
+    () =>
+      Effect.gen(function* () {
+        const directory = instanceFolder();
+        const files = instanceFiles(directory);
+        const record = yield* startFixture(directory);
+        assert.match(
+          readFileSync(files.log, "utf8"),
+          new RegExp(`fixture listening on ${record.launch.port}`),
+        );
+        assert.strictEqual(readFileSync(files.pid, "utf8").trim(), String(record.pid));
 
-      yield* stop(directory, options(20)).pipe(Effect.provide(services));
+        yield* stop(directory, options(20)).pipe(Effect.provide(services));
 
-      assert.isFalse(alive(record.pid));
-      assert.isFalse(existsSync(files.record));
-      assert.isFalse(existsSync(files.pid));
-      const state = yield* probeInstance(directory).pipe(Effect.provide(services));
-      assert(state._tag === "Stopped");
-      assert.deepStrictEqual(state.stale, Option.none());
-    }),
+        assert.isFalse(alive(record.pid));
+        assert.isFalse(existsSync(files.record));
+        assert.isFalse(existsSync(files.pid));
+        const state = yield* probeInstance(directory).pipe(Effect.provide(services));
+        assert(state._tag === "Stopped");
+        assert.deepStrictEqual(state.stale, Option.none());
+      }),
   );
 
   it.live.each([
-    ["stop", ["--force"]],
+    ["stop", ["--wait"]],
     ["restart", []],
   ] as const)(
     "refuses stop and restart before signaling when the admin token is unsafe or missing: %s %j",
@@ -132,31 +133,29 @@ describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
     }),
   );
 
-  it.live("refuses to restart while a run has a live attempt, unless forced", () =>
+  it.live("restarts while a run has a live attempt, and says that it stays unfinished", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();
       const first = yield* startFixture(directory);
-      const json1 = jsonKey([
-        { id: "run-live", state: "Running" },
-        { id: "run-done", state: "Succeeded" },
-      ]);
-      writeFileSync(join(directory, "fixture-runs.json"), json1);
-      writeFileSync(join(directory, "fixture-drain"), "never");
-
-      const refused = yield* restart(directory, options(20), recordedOnly).pipe(
-        Effect.flip,
-        Effect.provide(services),
+      writeFileSync(
+        join(directory, "fixture-runs.json"),
+        jsonKey([
+          { id: "run-live", state: "Running" },
+          { id: "run-done", state: "Succeeded" },
+        ]),
       );
-      assert(refused._tag === "LiveAttemptsError");
-      assert.deepStrictEqual(refused.runs, [RunId.make("run-live")]);
-      assert.isTrue(alive(first.pid), "a refused restart leaves the instance running");
 
-      yield* restart(directory, options(20, true), recordedOnly).pipe(Effect.provide(services));
+      const output = yield* runCli(directory, ["restart", "--timeout", "20"]);
       const state = yield* probeInstance(directory).pipe(Effect.provide(services));
       assert(state._tag === "Running");
       pids.add(state.record.pid);
       assert.isFalse(alive(first.pid));
-      yield* stop(directory, options(20, true)).pipe(Effect.provide(services));
+      assert.include(output, "Handing over 1 attempt (run run-live)");
+      assert.include(
+        output,
+        "usine stopped. 1 attempt (run run-live) stays unfinished and resumes at the next start.",
+      );
+      yield* stop(directory, options(20)).pipe(Effect.provide(services));
     }),
   );
 
@@ -174,7 +173,7 @@ describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       writeFileSync(join(directory, "fixture-gateway-env"), variable);
       const json3 = jsonKey([{ id: "run-live", state: "Running" }]);
       writeFileSync(join(directory, "fixture-runs.json"), json3);
-      writeFileSync(join(directory, "fixture-drain"), "never");
+      writeFileSync(join(directory, "fixture-handover"), "never");
       // Nothing answers on the new port, so checks that asked it would pass and signal the instance.
       const fallback = InstanceLaunch.make({
         node: first.launch.node,
@@ -193,17 +192,11 @@ describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       assert(missing._tag === "MissingEnvironmentError");
       assert.deepStrictEqual(missing.variables, [variable]);
       rmSync(join(directory, "fixture-gateway-env"));
-      const refused = yield* restart(directory, options(1), Effect.succeed(fallback)).pipe(
-        Effect.flip,
-        Effect.provide(services),
-      );
-      assert(refused._tag === "LiveAttemptsError");
-      assert.deepStrictEqual(refused.runs, [RunId.make("run-live")]);
-      // A signal would make the fixture record its drain over the unreadable record.
+      // A signal would make the fixture record its stop over the unreadable record.
       assert.strictEqual(readFileSync(files.record, "utf8"), unreadable, "no signal was sent");
       assert.isTrue(alive(first.pid), "a refused restart leaves the instance running");
 
-      yield* restart(directory, options(20, true), Effect.succeed(fallback)).pipe(
+      yield* restart(directory, options(8), Effect.succeed(fallback)).pipe(
         Effect.provide(services),
       );
       const state = yield* probeInstance(directory).pipe(Effect.provide(services));
@@ -213,7 +206,8 @@ describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       assert.isFalse(alive(first.pid));
       assert.strictEqual(state.record.launch.port, fallback.port);
       assert.strictEqual(state.record.launch.logLevel, "Debug");
-      yield* stop(directory, options(20, true)).pipe(Effect.provide(services));
+      rmSync(join(directory, "fixture-handover"));
+      yield* stop(directory, options(20)).pipe(Effect.provide(services));
     }),
   );
 
@@ -239,7 +233,7 @@ describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
           restarted,
           `${older} usine restart didn't check that the next start has the gateway variables it needs.`,
         );
-        assert.include(restarted, `${older} usine restart didn't check for running attempts.`);
+        assert.include(restarted, `${older} usine restart can't list its running attempts.`);
         const restartedState = yield* probeInstance(directory).pipe(Effect.provide(services));
         assert(restartedState._tag === "Running");
         pids.add(restartedState.record.pid);
@@ -264,10 +258,7 @@ describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
         assert.isFalse(alive(restartedState.record.pid));
 
         const stopped = yield* runCli(directory, ["stop", "--timeout", "20"]);
-        assert.include(
-          stopped,
-          `${older} usine stop can't list its running attempts. The drain still waits for them to end.`,
-        );
+        assert.include(stopped, `${older} usine stop can't list its running attempts.`);
         assert.isFalse(alive(state.record.pid));
       }),
   );
@@ -306,40 +297,48 @@ describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       }),
   );
 
-  it.live("waits for a long drain without sending the second signal, and --force ends it", () =>
+  it.live("waits for the running attempts with --wait, and a stop without it takes over", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();
       const record = yield* startFixture(directory);
-      writeFileSync(join(directory, "fixture-drain"), "never");
+      const marker = instanceFiles(directory).waitForAttempts;
+      writeFileSync(join(directory, "fixture-handover"), "never");
 
-      const timedOut = yield* stop(directory, options(1)).pipe(
+      const timedOut = yield* stop(directory, options(1, true)).pipe(
         Effect.flip,
         Effect.provide(services),
       );
       assert(timedOut._tag === "StopTimeoutError");
       assert.isTrue(alive(record.pid));
+      assert.strictEqual(readFileSync(marker, "utf8").trim(), String(record.pid));
       const stopping = yield* probeInstance(directory).pipe(Effect.provide(services));
       assert(stopping._tag === "Running");
-      assert.isDefined(stopping.record.stoppingSince, "the drain is recorded");
+      assert.isDefined(stopping.record.stoppingSince, "the stop is recorded");
 
-      // A second stop must not end the drain.
-      const again = yield* stop(directory, options(1)).pipe(Effect.flip, Effect.provide(services));
+      // A second stop must not send the signal that ends the work.
+      const again = yield* stop(directory, options(1, true)).pipe(
+        Effect.flip,
+        Effect.provide(services),
+      );
       assert(again._tag === "StopTimeoutError");
       assert.isTrue(alive(record.pid));
 
-      yield* stop(directory, options(20, true)).pipe(Effect.provide(services));
+      const output = yield* runCli(directory, ["stop", "--timeout", "1"]);
+      assert.isFalse(existsSync(marker), "the server no longer waits");
+      assert.include(output, "is already stopping");
+      assert.include(output, "did not exit within 1s. Sent a second SIGTERM");
       assert.isFalse(alive(record.pid));
     }),
   );
 
-  it.live("sends SIGKILL to a forced stop that doesn't exit before the timeout, and says so", () =>
+  it.live("sends SIGKILL to a process that outlives the second signal, and says so", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();
       const record = yield* startFixture(directory);
-      writeFileSync(join(directory, "fixture-drain"), "never");
       writeFileSync(join(directory, "fixture-close"), "never");
+      writeFileSync(join(directory, "fixture-handover"), "never");
 
-      const output = yield* runCli(directory, ["stop", "--force", "--timeout", "1"]);
+      const output = yield* runCli(directory, ["stop", "--timeout", "1"]);
 
       assert.match(
         output,

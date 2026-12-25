@@ -120,6 +120,8 @@ export interface InstanceFiles {
   readonly backups: string;
   /** The instance's ID, which every `usine up` of the folder reuses. */
   readonly id: string;
+  /** Names the process whose next stop waits for its running attempts. */
+  readonly waitForAttempts: string;
 }
 
 export const instanceFiles = (directory: string): InstanceFiles => {
@@ -132,6 +134,7 @@ export const instanceFiles = (directory: string): InstanceFiles => {
     log: join(folder, "usine.log"),
     backups: join(folder, "backups"),
     id: join(folder, "instance-id"),
+    waitForAttempts: join(folder, "wait-for-attempts"),
   };
 };
 

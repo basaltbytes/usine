@@ -162,7 +162,10 @@ const registrySources = Layer.mergeAll(
   PluginUpgradeSources.layer.pipe(Layer.provide(NodeServices.layer)),
 );
 
-const options = LifecycleOptions.make({ timeout: Duration.seconds(20), force: false });
+const options = LifecycleOptions.make({
+  timeout: Option.some(Duration.seconds(20)),
+  wait: false,
+});
 
 const upgradeTo = (version: string) =>
   UpgradeCommand.make({ version: Option.some(version), check: false, options });

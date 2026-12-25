@@ -27,7 +27,11 @@ import type { AuthServices } from "./auth/http.ts";
 import { FetchHttpClient, type HttpRouter } from "effect/http";
 import { type Computers, computersLayer } from "@usine/orchestrator/computers";
 import { sqliteComputerStoreLayer } from "@usine/orchestrator/computers/sqlite";
-import { conversationsLayer, type Conversations } from "@usine/orchestrator/conversation";
+import {
+  conversationsLayer,
+  type Conversations,
+  SupervisorHandover,
+} from "@usine/orchestrator/conversation";
 import { type Permissions, permissionsLayer } from "@usine/orchestrator/conversation/permissions";
 import { sqlitePermissionStoreLayer } from "@usine/orchestrator/conversation/permissions/sqlite";
 import { sqliteConversationStoreLayer } from "@usine/orchestrator/conversation/sqlite";
@@ -47,7 +51,7 @@ import { configurationLayer, initializeConfiguration } from "./configuration/run
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory, type InstanceId } from "@usine/core/instance";
 import type { ReleaseVersion } from "@usine/core/upgrade";
-import { RunEngine, RunEngineShutdown } from "@usine/engine/engine";
+import { RunEngine, RunEngineHold, RunEngineShutdown } from "@usine/engine/engine";
 import { GitHubIdentity } from "@usine/github/identity";
 import { admitSoleMember, prepareGitHub, reportPersonalLoops } from "./github-identity.ts";
 import { loadLocalCredentials, loadLocalSecrets } from "@usine/github/local-secrets";
@@ -100,6 +104,8 @@ import { currentSystemService } from "./instance/systemd.ts";
 import { reloadOnHangup } from "./reload-signal.ts";
 import { logUnhandledRejections } from "./unhandled-rejection.ts";
 import { withGracefulShutdown } from "./shutdown.ts";
+import { instanceHandover } from "./handover.ts";
+import { upgradeHold } from "./upgrade/hold.ts";
 import { warnIfSystemSleeps } from "./system-sleep.ts";
 import { tracingLayer } from "./tracing.ts";
 import { monitorEventLoop } from "./event-loop.ts";
@@ -270,8 +276,10 @@ const start = Effect.fnUntraced(function* (
             message: "App upgrades are available after GitHub App setup is complete.",
           }),
         ),
+        defer: () => Effect.void,
         drain: () => Effect.void,
         resume: Effect.void,
+        attempts: Effect.succeedNone,
       }),
     );
     return yield* serve({
@@ -292,6 +300,16 @@ const start = Effect.fnUntraced(function* (
   }
 
   const shutdown = yield* Deferred.make<void>();
+  const handover = yield* instanceHandover({
+    directory,
+    pid: record.pid,
+    attemptLimit: Effect.map(instances.get, ({ config }) =>
+      Option.match(config.settings.maxAttemptMinutes, {
+        onNone: () => Duration.infinity,
+        onSome: Duration.minutes,
+      }),
+    ),
+  });
   const startup = Effect.gen(function* () {
     yield* listener.started;
     const { config } = yield* instances.get;
@@ -327,10 +345,21 @@ const start = Effect.fnUntraced(function* (
       Layer.provide(Layer.succeed(CurrentInstance, instances)),
       Layer.provide(Layer.succeedContext(plugins)),
     );
-    const context = yield* Layer.build(runtime).pipe(
+    const platform = yield* systemUpgradePlatform(directory, record);
+    // While the upgrade helper can still roll back to the version before this one, nothing touches
+    // an attempt or runs a turn, so that the earlier version finds them as it left them.
+    const hold = yield* upgradeHold(record.version, platform);
+    const built = Layer.build(runtime).pipe(
       Effect.provideContext(events),
       Effect.provideService(RunEngineShutdown, shutdown),
     );
+    const context = yield* Option.match(hold, {
+      onNone: () => built,
+      onSome: (released) => Effect.provideService(built, RunEngineHold, released),
+    });
+    const released = Option.getOrElse(hold, () => Effect.void);
+    const turnsContext = yield* Layer.build(SupervisorHandover.layer(released));
+    const turns = Context.get(turnsContext, SupervisorHandover);
     // Each plugin's webhook is verified with the secret that its entry maps.
     const webhooks = webhookEndpoint({
       instances,
@@ -344,7 +373,6 @@ const start = Effect.fnUntraced(function* (
     const operator = Context.get(context, Operator);
     const orchestrator = Context.get(context, Orchestrator);
     const engine = Context.get(context, RunEngine);
-    const platform = yield* systemUpgradePlatform(directory, record);
     const upgradeContext = yield* Layer.build(
       ServerUpgrades.layer({
         running: record.version,
@@ -354,13 +382,15 @@ const start = Effect.fnUntraced(function* (
             message: "App upgrades require a global npm install managed by systemd or launchd.",
           }),
         ),
+        defer: engine.deferForUpgrade,
         drain: engine.waitForUpgrade,
         resume: engine.cancelUpgrade,
+        attempts: Effect.asSome(engine.attemptPhases),
       }),
     );
     const upgrades = Context.get(upgradeContext, ServerUpgrades);
     return {
-      drain: engine.drain,
+      handover: handover.work(engine, turns),
       running: Effect.raceFirst(
         serve({
           setup,
@@ -398,6 +428,7 @@ const start = Effect.fnUntraced(function* (
               Layer.mergeAll(
                 Layer.succeedContext(context),
                 Layer.succeedContext(events),
+                Layer.succeed(SupervisorHandover, turns),
                 Layer.succeed(Authentication, auth.authentication),
                 Layer.succeed(ConfigurationEditor, configurationEditor),
                 Layer.succeed(CurrentInstance, instances),
@@ -409,7 +440,8 @@ const start = Effect.fnUntraced(function* (
             Layer.orDie,
           ),
         }),
-        orchestrator.run.pipe(
+        released.pipe(
+          Effect.andThen(orchestrator.run),
           Effect.tapCause((cause) =>
             Cause.hasInterruptsOnly(cause)
               ? Effect.void
@@ -421,16 +453,7 @@ const start = Effect.fnUntraced(function* (
       ),
     };
   });
-  return yield* withGracefulShutdown(
-    startup,
-    shutdown,
-    Effect.map(instances.get, ({ config }) =>
-      Option.match(config.settings.maxAttemptMinutes, {
-        onNone: () => Duration.infinity,
-        onSome: Duration.minutes,
-      }),
-    ),
-  );
+  return yield* withGracefulShutdown(startup, shutdown, handover.deadline);
 });
 
 const resolveWeb = Effect.fn("Server.resolveWeb")(function* (command: UpCommand, version: string) {

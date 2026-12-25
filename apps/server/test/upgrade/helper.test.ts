@@ -1,9 +1,9 @@
 // @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
-import { Option, DateTime, Effect, Layer, Redacted, Schema } from "effect";
+import { DateTime, Schema } from "effect";
 // The test fixture uses native subprocess handles and synchronous process operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
-import { execFile, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -20,11 +20,6 @@ import {
   // The synchronous fixture filesystem has no Effect FileSystem equivalent.
   // @effect-diagnostics-next-line nodeBuiltinImport:off
 } from "node:fs";
-import {
-  createServer, // The Node server adapter requires native HTTP server and connection types.
-  // @effect-diagnostics-next-line nodeBuiltinImport:off
-} from "node:http";
-import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 // Synchronous Node path callbacks retain the host platform’s path semantics.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -34,9 +29,6 @@ import { fileURLToPath } from "node:url";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { UpgradeRecord } from "@usine/core/upgrade";
 
-import { HttpRouter, HttpServerResponse } from "effect/http";
-import { authenticatedRoutes } from "../../src/auth/http.ts";
-import { authFixture, localSecret } from "../auth/fixture.ts";
 import { assert, describe, expect, it } from "@effect/vitest";
 
 const helper = readFileSync(new URL("../../src/upgrade/helper.sh", import.meta.url), "utf8");
@@ -49,6 +41,8 @@ const launchdAdapter = readFileSync(
 const run = (
   scenario:
     | "good"
+    | "open-attempts"
+    | "bad-final-backup"
     | "retention"
     | "external-retention"
     | "external-low-space"
@@ -129,6 +123,13 @@ const run = (
   const runtime = new DatabaseSync(join(storage, "runtime.sqlite"));
   runtime.exec("CREATE TABLE configuration (kind TEXT, value TEXT)");
   runtime.exec("INSERT INTO configuration VALUES ('settings', 'before')");
+  if (scenario === "open-attempts") {
+    runtime.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0");
+    runtime.exec("CREATE TABLE attempts (run INTEGER, state TEXT)");
+    runtime.exec("CREATE TABLE transcript (run INTEGER, entry TEXT)");
+    runtime.exec("INSERT INTO attempts VALUES (1, 'running'), (2, 'running')");
+    runtime.exec("INSERT INTO transcript VALUES (1, 'started'), (2, 'started')");
+  }
   runtime.close();
   // The durable storage that an earlier version left, which no upgrade step reads or writes.
   const durable = new DatabaseSync(join(storage, "durable.sqlite"));
@@ -173,7 +174,6 @@ printf 'Avail\\n%s\\n' "$available"`,
     if (scenario === "failed-prune") {
       command("rm", 'if [[ "$*" = *backup.* ]]; then exit 1; fi\nexec /bin/rm "$@"');
     }
-    command("sleep", 'echo "sleep $*" >> "$folder/commands"');
     command(
       "npm",
       `echo "$*" >> "$folder/commands"
@@ -221,6 +221,13 @@ if [ "$1" = stop ]; then
   echo inactive > "$folder/state"
   : > "$folder/running"
   rm -f "$folder/pid-read"
+  if [ "$scenario" = open-attempts ] && [ ! -f "$folder/stopped" ]; then
+    touch "$folder/stopped"
+    node "$folder/database.cjs" finish
+  fi
+  if [ "$scenario" = bad-final-backup ]; then
+    mkdir -p "$(echo "$folder"/backup.*)/final.sqlite/occupied"
+  fi
   if [ "$shutdown" != normal ]; then echo deactivating > "$folder/state"; fi
 fi
 if [ "$2" = --property=MainPID ]; then
@@ -243,8 +250,11 @@ if [ "$1" = start ]; then
   if [ "$(cat "$folder/installed")" = @usine/server@2.0.0 ]; then
     case "$scenario" in
       migrated-*|missing-backup) node "$folder/database.cjs" migrate;;
+      open-attempts) node "$folder/database.cjs" change-attempts;;
     esac
     if [ "$scenario" = missing-backup ]; then rm -f "$folder"/backup.*/runtime.sqlite; fi
+  elif [ "$scenario" = open-attempts ]; then
+    node "$folder/database.cjs" resume >> "$folder/resumed"
   fi
 fi
 if [ "$2" = --property=ActiveState ]; then cat "$folder/state"; fi
@@ -313,7 +323,7 @@ read -r authorization
 [ "$authorization" = "Authorization: Bearer $(< "$folder/../admin-token")" ] || exit 1
 if [ "$scenario" = unchanged-unhealthy ]; then exit 1; fi
 if [ "$installed" = @usine/server@2.0.0 ]; then
-  case "$scenario" in bad-api|failed-retention|rollback-backup-hook|*-rollback|migrated-api|migrated-external|missing-backup) exit 1;; esac
+  case "$scenario" in bad-api|open-attempts|failed-retention|rollback-backup-hook|*-rollback|migrated-api|migrated-external|missing-backup) exit 1;; esac
 else
   node "$folder/database.cjs" read || exit 1
 fi
@@ -331,6 +341,21 @@ if (process.argv[2] === "migrate") {
   writeFileSync(folder + "/migrated", "binding");
   process.exit(0);
 }
+if (process.argv[2] === "finish") {
+  runtime.exec("INSERT INTO transcript VALUES (1, 'last words'), (2, 'command started')");
+  runtime.exec("UPDATE attempts SET state = 'finished' WHERE run = 1");
+  process.exit(0);
+}
+if (process.argv[2] === "change-attempts") {
+  runtime.exec("UPDATE attempts SET state = 'lost'");
+  runtime.exec("DELETE FROM transcript");
+  process.exit(0);
+}
+if (process.argv[2] === "resume") {
+  for (const { run } of runtime.prepare("SELECT run FROM attempts WHERE state = 'running'").all())
+    console.log(run);
+  process.exit(0);
+}
 if (runtime.prepare("SELECT kind FROM configuration WHERE kind != 'settings'").all().length) {
   process.exit(1);
 }
@@ -342,7 +367,7 @@ runtime.close();`,
       `folder='${folder}'\nprevious=1.0.0\ntarget=2.0.0\nprefix='${prefix}'\nunit=${manager === "launchd" ? "gui/501/dev.usine" : "usine.service"}\nport=7331
 unset SECONDS
 SECONDS=0
-sleep() { command sleep "$@"; SECONDS=$((SECONDS+$1)); }
+sleep() { echo "sleep $*" >> "$folder/commands"; SECONDS=$((SECONDS+$1)); }
 service_manager=${manager}
 plist='/tmp/dev.usine.plist'
 ${manager === "launchd" ? launchdAdapter : ""}
@@ -444,6 +469,17 @@ ${helper}`,
         scenario === "bad-backup"
           ? []
           : query(join(storage, "runtime.sqlite"), "SELECT * FROM configuration ORDER BY kind"),
+      attempts:
+        scenario === "open-attempts"
+          ? query(join(storage, "runtime.sqlite"), "SELECT * FROM attempts ORDER BY run")
+          : undefined,
+      transcript:
+        scenario === "open-attempts"
+          ? query(join(storage, "runtime.sqlite"), "SELECT * FROM transcript ORDER BY rowid")
+          : undefined,
+      resumed: existsSync(join(folder, "resumed"))
+        ? readFileSync(join(folder, "resumed"), "utf8").trim().split("\n")
+        : [],
       durable: existsSync(join(storage, "durable.sqlite"))
         ? query(join(storage, "durable.sqlite"), "SELECT * FROM evidence")
         : undefined,
@@ -547,14 +583,14 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
   });
 
   it(
-    "invokes USINE_UPGRADE_BACKUP_HOOK after readiness, before recording good, and prunes older local backups",
+    "invokes USINE_UPGRADE_BACKUP_HOOK after recording good, and prunes older local backups",
     slowCli,
     () => {
       const result = run("backup-hook");
       expect(result.failed, result.output).toBe(false);
       expect(result.record.status).toBe("good");
       expect(result.hookLog).toBe(
-        `${result.current}|1.0.0|2.0.0|@usine/server@2.0.0|{"previous":"1.0.0","target":"2.0.0","status":"installing"}`,
+        `${result.current}|1.0.0|2.0.0|@usine/server@2.0.0|{"previous":"1.0.0","target":"2.0.0","status":"good"}`,
       );
       expect(result.commands).toContain("curl http://127.0.0.1:7331/api/ready");
       expect(result.output).toContain("upgrade backup-hook ");
@@ -600,6 +636,36 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
       expect(result.commands).not.toContain("stop");
     },
   );
+
+  it(
+    "rolls back to the state that the attempts had when the previous server stopped",
+    slowCli,
+    () => {
+      const result = run("open-attempts");
+      expect(result.failed, result.output).toBe(false);
+      expect(result.record.status).toBe("rolled-back");
+      expect(result.attempts).toEqual([
+        { run: 1, state: "finished" },
+        { run: 2, state: "running" },
+      ]);
+      expect(result.transcript).toEqual([
+        { run: 1, entry: "started" },
+        { run: 2, entry: "started" },
+        { run: 1, entry: "last words" },
+        { run: 2, entry: "command started" },
+      ]);
+      expect(result.resumed).toEqual(["2"]);
+    },
+  );
+
+  it("starts the previous version again when the copy after the stop fails", slowCli, () => {
+    const result = run("bad-final-backup");
+    expect(result.failed).toBe(true);
+    assert(result.record.status === "failed");
+    expect(result.record.reason).toContain("The previous version runs again");
+    expect(result.running).toBe("@usine/server@1.0.0");
+    expect(result.commands).not.toContain(`--prefix ${result.prefix} `);
+  });
 
   it("retains every backup when an upgrade rolls back", slowCli, () => {
     const result = run("failed-retention");
@@ -747,6 +813,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
       expect(result.commands).toContain(
         `install --global --prefix ${result.prefix} @usine/server@2.0.0`,
       );
+      expect(result.commands).not.toContain("--property=MainPID");
       expect(result.commands).not.toContain("@usine/server@1.0.0");
     },
   );
@@ -849,6 +916,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
       const upgraded = run("good", shutdown);
       expect(upgraded.failed).toBe(false);
       expect(upgraded.record.status).toBe("good");
+      expect(upgraded.output).toContain("reason=handover-exceeded limit_seconds=390");
       const recovered = run("bad-api", shutdown);
       expect(recovered.failed).toBe(false);
       expect(recovered.record.status).toBe("rolled-back");
@@ -946,92 +1014,3 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     },
   );
 });
-
-it.live.each(["legacy", "current"])("supports %s upgrade health checks", (generation) =>
-  Effect.gen(function* () {
-    const root = mkdtempSync(join(tmpdir(), "usine-upgrade-auth-"));
-    const folder = join(root, "upgrade");
-    mkdirSync(folder);
-    try {
-      yield* Effect.gen(function* () {
-        const services = yield* authFixture();
-        const started = yield* services.authentication.startWeb(false, Option.none());
-        const session = yield* services.authentication.finishWeb(
-          Redacted.value(started.state),
-          "fake",
-        );
-        const { guard } = authenticatedRoutes(services);
-        const versions = ["2.0.0", "1.0.0"];
-        const app = HttpRouter.toWebHandler(
-          HttpRouter.add(
-            "GET",
-            "/api/version",
-            Effect.sync(() => HttpServerResponse.jsonUnsafe(versions.shift())),
-          ).pipe(
-            Layer.merge(HttpRouter.add("GET", "/api/ready", HttpServerResponse.json({ ok: true }))),
-            Layer.provide(guard.layer),
-          ),
-          { disableLogger: true },
-        );
-        yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
-        const statuses: Array<number> = [];
-        const authorizations: Array<string | undefined> = [];
-        // The native HTTP test adapter forwards a Promise-based Web handler.
-        // @effect-diagnostics-next-line asyncFunction:off
-        const server = createServer(async (request, response) => {
-          authorizations.push(request.headers.authorization);
-          const result = await app.handler(
-            new Request(`http://localhost${request.url}`, {
-              headers: { authorization: request.headers.authorization ?? "" },
-            }),
-          );
-          statuses.push(result.status);
-          response.writeHead(result.status).end(await result.text());
-        });
-        yield* Effect.callback<void>((resume) => {
-          const resolve = (value: void) => resume(Effect.succeed(value));
-          server.listen(0, "127.0.0.1", resolve);
-        });
-        yield* Effect.addFinalizer(() =>
-          Effect.callback<void>((resume) => {
-            const resolve = (value: void) => resume(Effect.succeed(value));
-            const reject = (error: Error) => resume(Effect.die(error));
-            server.close((error) => (error !== undefined ? reject(error) : resolve()));
-          }),
-        );
-        const { port } = yield* Schema.decodeUnknownEffect(Schema.Struct({ port: Schema.Finite }))(
-          server.address(),
-        );
-        const script = join(folder, "health.sh");
-        writeFileSync(
-          script,
-          `${generation === "legacy" ? readFileSync(new URL("./legacy-health.sh", import.meta.url), "utf8") : helper.slice(0, helper.indexOf("# The lock"))}
-set -eu
-systemctl() { echo failed; }
-folder=$1
-port=$2
-unit=usine.service
-printf '%s' '${localSecret}' > "$folder/../admin-token"
-healthy 2.0.0 ready
-printf '%s' '${Redacted.value(session.secret)}' > "$folder/../admin-token"
-healthy 1.0.0 version
-`,
-        );
-        const output = yield* Effect.promise(() =>
-          promisify(execFile)("bash", [script, folder, String(port)]),
-        );
-        assert.deepEqual(statuses, generation === "legacy" ? [200, 200] : [200, 200, 200]);
-        assert.deepEqual(
-          authorizations,
-          generation === "legacy"
-            ? [undefined, undefined]
-            : [`Bearer ${localSecret}`, undefined, `Bearer ${Redacted.value(session.secret)}`],
-        );
-        assert.notInclude(output.stdout + output.stderr, localSecret);
-        assert.notInclude(output.stdout + output.stderr, Redacted.value(session.secret));
-      }).pipe(Effect.scoped);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  }),
-);

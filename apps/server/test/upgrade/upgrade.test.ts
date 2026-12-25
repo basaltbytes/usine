@@ -118,7 +118,10 @@ const run = <A, E>(
   effect: Effect.Effect<A, E, NodeServices.NodeServices | HttpClient.HttpClient>,
 ) => effect.pipe(Effect.provide(services));
 
-const options = LifecycleOptions.make({ timeout: Duration.seconds(20), force: false });
+const options = LifecycleOptions.make({
+  timeout: Option.some(Duration.seconds(20)),
+  wait: false,
+});
 
 const git = (directory: string, ...args: ReadonlyArray<string>) =>
   spawnSync("git", args, { cwd: directory, encoding: "utf8" }).stdout.trim();
@@ -263,26 +266,23 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       }),
   );
 
-  it.live("leaves the pin and the instance alone while a run has a live attempt", () =>
+  it.live("backs up after the stop, and starts the instance again when the backup fails", () =>
     Effect.gen(function* () {
       const { directory, pid } = yield* pinnedInstance();
-      const json1 = jsonKey([{ id: "run-live", state: "Running" }]);
-      writeFileSync(join(directory, "fixture-runs.json"), json1);
+      mkdirSync(join(directory, ".usine", "backups"), { mode: 0o500 });
 
-      const refused = yield* upgrade(directory, implicit).pipe(
-        Effect.flip,
-        Effect.provide(services),
-      );
+      const error = yield* upgrade(directory, implicit).pipe(Effect.flip, Effect.provide(services));
 
-      assert(refused._tag === "LiveAttemptsError");
-      assert.strictEqual(refused.command, "upgrade");
+      assert.strictEqual(error._tag, "RuntimeStoreBackupError");
+
       assert.include(
         readFileSync(join(directory, "package.json"), "utf8"),
         '"@usine/server": "1.0.0"',
       );
       const state = yield* probeInstance(directory).pipe(Effect.provide(services));
       assert(state._tag === "Running");
-      assert.strictEqual(state.record.pid, pid);
+      pids.add(state.record.pid);
+      assert.notStrictEqual(state.record.pid, pid);
       yield* stop(directory, options).pipe(Effect.provide(services));
     }),
   );

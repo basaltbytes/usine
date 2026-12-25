@@ -1,10 +1,11 @@
 // A stand-in for `usine up` that holds the instance like the real one: it parses its arguments as
 // `usine up` does, writes the instance record, listens with HTTP 503 for every request until it
-// has started, drains on the first SIGTERM, and then answers GET /api/version,
+// has started, hands over on the first SIGTERM, and then answers GET /api/version,
 // /api/views/navigation, and /api/views/configuration. It reads the runs to list from
 // `fixture-runs.json` in its working directory, and a gateway admin token variable from
-// `fixture-gateway-env`. If `fixture-drain` contains `never`, only a second signal ends its drain. If `fixture-close` contains `never`, its runtime
-// scope never closes, so only SIGKILL stops it. If `fixture-startup` contains
+// `fixture-gateway-env`. If `fixture-handover` contains `never`, only a second signal
+// ends its handover. If `fixture-close` contains `never`, its runtime scope never closes, so only
+// SIGKILL stops it. If `fixture-startup` contains
 // `<lines> <milliseconds>`, it logs that many lines at that interval before it starts; if it
 // contains `never`, it never starts; if it contains `fail`, it answers a request with HTTP 503,
 // then exits with status 1 a second later, before it writes the admin token, as a failed migration
@@ -155,7 +156,7 @@ Effect.gen(function* () {
       started.value = true;
       return {
         running: Effect.never,
-        drain: Effect.suspend(() => (never("fixture-drain") ? Effect.never : Effect.void)),
+        handover: Effect.suspend(() => (never("fixture-handover") ? Effect.never : Effect.void)),
       };
     }),
     requested,

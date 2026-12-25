@@ -67,7 +67,7 @@ it.live.each(["node", "flock"])(
         symlinkSync("/bin/bash", join(folder, "bash"));
         executable(
           "systemctl",
-          'case "$2" in --property=MainPID) echo 4242;; --property=LoadState) echo loaded;; *) exit 1;; esac',
+          'case "$2" in --property=MainPID) echo 4242;; --property=LoadState) echo loaded;; --property=ActiveState) state=inactive; if [ -f "$PATH/helper-state" ]; then state=$(<"$PATH/helper-state"); fi; echo "ActiveState=$state";; *) exit 1;; esac',
         );
         for (const command of commands) {
           if (command !== missing) executable(command, "exit 0");
@@ -80,6 +80,8 @@ it.live.each(["node", "flock"])(
             running: "1.0.0",
             settings: Effect.succeed({ upgradeChannel: "latest", upgradeMode: "propose" }),
             platform: Result.succeed(platform.value),
+            defer: () => Effect.void,
+            attempts: Effect.succeedNone,
             drain: () => Ref.set(drained, true),
             resume: Effect.void,
           });
@@ -98,6 +100,9 @@ it.live.each(["node", "flock"])(
           expect((yield* upgrades.status).phase).toBe("idle");
           executable(missing, "exit 0");
           yield* platform.value.preflight;
+          writeFileSync(join(folder, "helper-state"), "activating");
+          const busy = yield* platform.value.preflight.pipe(Effect.flip);
+          expect(busy.message).toContain("still archives the backup of the last upgrade");
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
       } finally {
         rmSync(folder, { recursive: true, force: true });
@@ -116,7 +121,7 @@ it.live(
         symlinkSync("/bin/bash", join(folder, "bash"));
         executable(
           "systemctl",
-          'case "$2" in --property=MainPID) echo 4242;; --property=LoadState) echo loaded;; *) exit 1;; esac',
+          'case "$2" in --property=MainPID) echo 4242;; --property=LoadState) echo loaded;; --property=ActiveState) state=inactive; if [ -f "$PATH/helper-state" ]; then state=$(<"$PATH/helper-state"); fi; echo "ActiveState=$state";; *) exit 1;; esac',
         );
         for (const command of commands.filter((name) => name !== "npm"))
           executable(command, "exit 0");
@@ -147,6 +152,8 @@ esac`,
               ...platform.value,
               launch: () => Ref.set(launched, true),
             }),
+            defer: () => Effect.void,
+            attempts: Effect.succeedNone,
             drain: () => Ref.set(drained, true),
             resume: Effect.void,
           });
