@@ -181,18 +181,36 @@ for (const [address, containerRuntime] of [
     );
 
     if (provider === "hetzner")
-      it.live("creates a fresh machine after release when reuse is disabled", () => {
-        const machine = machineFixture();
-        const providers = fakeProviders();
-        return Effect.gen(function* () {
-          const machines = yield* WorkerMachines;
-          const first = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, []);
-          yield* machines.release(first.hold);
-          const next = yield* machines.create(WORKER, MACHINE_RUN, second, []);
-          assert.notEqual(next.id, first.id);
-          yield* machines.release(next.hold);
-        }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, address)));
-      });
+      it.live(
+        "runs each attempt on a fresh machine with its own Docker daemon without reuse",
+        () => {
+          const machine = machineFixture();
+          const providers = fakeProviders();
+          return Effect.gen(function* () {
+            const machines = yield* WorkerMachines;
+            const executor = yield* Executor;
+            const run = Effect.fnUntraced(function* (attemptId: AttemptId) {
+              const created = yield* machines.create(WORKER, MACHINE_RUN, attemptId, [
+                TEST_AGENT.brain,
+              ]);
+              yield* Effect.scoped(
+                Effect.gen(function* () {
+                  const prepared = yield* executor.prepare(
+                    CheckoutRequest.make({ ...request, attemptId }),
+                  );
+                  yield* prepared.launch(sink);
+                }),
+              );
+              yield* machines.release(created.hold);
+              return created.id;
+            });
+            const first = yield* run(request.attemptId);
+            machine.state.containerStore = "daemon-2 /var/lib/docker overlay2";
+            const next = yield* run(second);
+            assert.notEqual(next, first);
+          }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, address)));
+        },
+      );
 
     if (provider === "boat")
       it.live("retires a machine after a transient container cleanup failure", () => {
