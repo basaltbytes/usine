@@ -378,8 +378,8 @@ These commands work on any page where they apply:
 | `conversation.toggle-filter:unread`, `conversation.toggle-filter:archived` | Turn a filter of the conversations on or off | None |
 | `conversation.clear-filters` | Turn off every filter of the conversations | None |
 | `conversation.filter-project:all`, `conversation.filter-project:instance`, `conversation.filter-project:<project>` | List the conversations of every scope, of the instance, or of a project. For a project whose ID is `all` or `instance`, use `project:all` or `project:instance` as the target. | None |
-| `conversation.run-on:instance`, `conversation.run-on:<computer ID>` | Choose [where the open conversation runs](#choose-where-a-conversation-runs) | None |
-| `conversation.set-agent:<agent>`, `conversation.set-model:<model>`, `conversation.set-effort:<effort>` | Choose the agent (`claude` or `codex`), model, or effort of the open conversation on a computer | None |
+| `conversation.run-on:instance`, `conversation.run-on:computer:<computer ID>` | Choose [where the open conversation runs](#choose-where-a-conversation-runs) | None |
+| `conversation.set-agent:<agent>`, `conversation.set-model:<model>`, `conversation.set-effort:<effort>` | Choose the agent (`claude` or `codex`), model, or effort (`low`, `medium`, `high`, `xhigh`, or `max`) of the open conversation on a computer | None |
 | `turn.run-on-instance[:<turn ID>]`, `turn.try-again[:<turn ID>]`, `turn.cancel[:<turn ID>]` | Run a message that waits or failed on the instance, send it again, or cancel one that waits. Without an ID, the command acts on the latest one. | None |
 | `computer.toggle` | Turn **Run my conversations on this computer** on or off | None |
 | `computer.decline` | Answer **Not now** to the offer to use this computer | None |
@@ -390,6 +390,9 @@ These commands work on any page where they apply:
 | `computer.install:<agent>`, `computer.terminal-sign-in:<agent>` | Show or hide the command that installs an agent or signs in to it | None |
 | `computer.copy-command:<agent>`, `computer.open-install-page:<agent>` | Copy the command that installs, updates, or signs in to an agent, or open the page about its installation | None |
 | `computer.remove:<computer ID>` | Remove one of your computers from the instance, after a confirmation | None |
+| `computer.keep` | Keep the computer that the app asks about before it removes it | None |
+| `app.quit` | Quit the app. While a conversation runs on this computer, the app asks first. | None |
+| `app.keep-running` | Answer **Keep running** when the app asks before it quits | None |
 | `history.open:<kind>/<identifier>@<project>`, such as `history.open:loop/core/implement@core` | Open the history of a loop or of another entity in a project | None |
 | `history.open:<kind>/<identifier>`, such as `history.open:agent/<agent>` or `history.open:worker/<worker>` | Open the history of an entity in the instance. If the identifier contains `@`, end the target with another `@`. | None |
 | `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a sidebar group: `running`, `conversations`, `agents`, `workers`, or `project:<project>` | None |
@@ -553,20 +556,24 @@ When you're connected to a remote instance, the supervisor can run on your compu
    - **Not installed**: select **Install**, run the command in a terminal, and select **Check again**.
    - **Not signed in**: select **Sign in** and finish in your browser. The row shows **Waiting for sign-in…** until you do. To use a terminal instead, select **Sign in from a terminal**, run the command, and select **Check again**.
    - **Update required**: the row shows the version that you have and the lowest version that works. Run the command and select **Check again**.
-3. Turn on **Run my conversations on this computer**.
+   - **No models available**: the agent is signed in, but offers no model. Check your plan, and select **Check again**.
+   - **Can't be checked**: usine can't use the agent's folder on this computer. Make sure that you can write to it, and select **Check again**.
+3. Turn on **Run my conversations on this computer**. Below the switch, the app says **Connecting…**, **Connected**, or **Not connected** while it tries again.
 
-Your computer runs your conversations while the app is open. When you quit, conversations on this computer wait until you open the app again. If a conversation is running, the app asks first: **Quit** stops it, and **Keep running** returns to the app.
+Your computer runs your conversations while the app is open, for each connection whose switch is on, also while another connection is open. When you quit or close the window, conversations on this computer wait until you open the app again. If a conversation is running, the app asks first: **Quit** stops it, and **Keep running** returns to the app.
 
 The first time you start a conversation with a signed-in agent while the switch is off, the app asks whether to run your conversations with it. Select **Use this computer** to turn the switch on, or **Not now**. After you answer, the app doesn't ask again.
 
 **Supervisor** also has these settings:
 
 - **Name** is what the instance and your other apps call this computer.
-- **Path** is the program to run for an agent. Leave it empty to use the one that your login shell finds.
+- **Path** is the program to run for an agent. Leave it empty to use the one that your login shell finds, which the empty field shows. If a path that you enter has no program, the app says so and runs no other one.
 - **Agent**, **Model**, and **Effort** are the defaults for new conversations. The models come from the agent's own list.
-- **Computers** lists all of your computers on this instance, with **Connected** or the time each was last seen. **Remove** takes a computer off the list and stops its connection.
+- **Computers** lists all of your computers on this instance, with the agent and sign-in that a connected one uses, such as **Connected · Claude Code · Claude Max**, or the time that it was last seen. **Remove** takes a computer off the list and stops its connection.
 
-If the app and the instance have versions that don't work together, **Supervisor** says which one to update.
+If you or another app removes this computer from the instance, the switch turns off, and **Supervisor** says so. The computer returns only when you turn the switch on again.
+
+If the instance refuses this computer, **Supervisor** says why and what to do, such as which side to update. After you fix the cause, select **Check again**. The app also tries again when it reconnects to the instance. If the instance says that the token has less access than you, see the [prerequisites](/guides/run-the-supervisor-on-your-computer/#prerequisites).
 
 The app saves the switch, the name, and the defaults for each connection as `computer`, in its entry under `connections` in `usine-rune/config.json`. It saves the paths for all connections as `harnesses.claude.path` and `harnesses.codex.path`.
 
@@ -574,13 +581,14 @@ The app saves the switch, the name, and the defaults for each connection as `com
 
 Select **Runs on** below the message box, and choose **Instance**, **This computer**, or another of your computers. The line under each place names the agent and sign-in that it uses, or says why it can't run your message, such as **Not connected**. On a computer, you can also choose the agent, model, and effort.
 
-A new conversation starts on **This computer** when the switch is on and an agent is signed in, and otherwise on **Instance**. A conversation keeps its place until you choose another one.
+A new conversation starts on **This computer** when the switch is on and an agent can run, also while the computer connects, and otherwise on **Instance**. After a start, the send button waits until the app has checked the agents. A conversation keeps its place until you choose another one. If you removed its computer, or if the instance can't run it, choose another place under **Runs on**.
 
 Under each answer, a line says where it ran, such as **Ran on MacBook Pro · Claude Max** or **Ran on the instance**. When an answer can't run or doesn't finish, the conversation says why:
 
-- **Waiting for MacBook Pro to connect.** The message runs when the computer connects. Select **Run on the instance** to run it there now, or **Cancel**.
+- **Waiting for MacBook Pro to connect.** The message runs when the computer connects. Select **Run on the instance** to run only this message there now, or **Cancel**.
+- **Waiting for MacBook Pro to finish another conversation.** The computer runs as many conversations as it can. The message runs when one ends, and has the same two buttons.
 - **MacBook Pro disconnected before the answer was complete.** Select **Try again** to send the message again.
-- **Usage limit reached. Resets at 3:45 PM.** Select **Try again** after the limit resets, or **Run on the instance**.
+- **Usage limit reached. Resets at 3:45 PM.** Select **Try again** after the limit resets, or **Run on the instance**, which sends the message again and moves the conversation there.
 
 You see **Try again** and **Run on the instance** only for your own messages, and **Run on the instance** only when the instance has a supervisor that you can use.
 

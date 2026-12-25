@@ -20,7 +20,7 @@ Ask the supervisor about runs, tasks, and repository source code for a project o
 3. Follow the response as Markdown renders during the turn. While the turn runs, its status shows the latest line of reasoning when available. Expand a summary to read the full reasoning text the harness supplied and see the tool calls in order. The summary names operations and their targets, such as a task number or lane, and shows how many calls failed. Expand a call to see its full subject, input, and output. Select **Raw details** for the recorded payloads.
 4. Post follow-up messages in the same thread; messages sent while a turn is active queue and run in order.
 
-To run your turns on your own computer with your Claude Code or Codex sign-in, see [Run the supervisor on your computer](/guides/run-the-supervisor-on-your-computer/). **Runs on**, below the message box, then lists your computers. A turn that shows **Waiting for `<computer>` to connect.** starts when that computer connects.
+To run your turns on your own computer with your Claude Code or Codex sign-in, see [Run the supervisor on your computer](/guides/run-the-supervisor-on-your-computer/). **Runs on**, below the message box, then lists your computers. A turn that shows **Waiting for `<computer>` to connect.** starts when that computer connects, and one that shows **Waiting for `<computer>` to finish another conversation.** starts when one of its turns ends.
 
 To stop an active turn, clear the input box and select the square **Stop** button. To cancel a queued turn, select **Cancel turn** on its row and confirm. To cancel a turn that waits for a computer, select **Cancel**.
 
