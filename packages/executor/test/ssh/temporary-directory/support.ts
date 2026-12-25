@@ -16,7 +16,7 @@ import type { AttemptContainer, ContainerSettings } from "../../../src/remote/co
 import { containersFor } from "../../../src/remote/container.ts";
 import { remoteCommandsFor } from "../../../src/remote/commands.ts";
 import type { ContainerRuntime } from "../../../src/remote/runtime.ts";
-import { temporaryDirectoryOf } from "../../../src/remote/temporary-directory.ts";
+import { temporaryDirectoryOf } from "../fake-containers.ts";
 import { ADDRESS, INSTANCE_ID } from "../support.ts";
 
 export const INSTANCE = "temporary-directory-test";
@@ -49,7 +49,7 @@ export const localContainers = Effect.fnUntraced(function* (
   const workerDirectory = `${directory}/workers/${ADDRESS.name}`;
   const nameOf = (id: string) => `usine-tmp-test-${safeSegment(id)}`;
   const pathOf = (id: string, instanceId = INSTANCE_ID) =>
-    temporaryDirectoryOf(workerDirectory, instanceId, AttemptId.make(id));
+    temporaryDirectoryOf(workerDirectory, instanceId, id);
   /** Starts the container of the Attempt `id` for `process`, with an empty checkout. */
   const start = Effect.fnUntraced(function* (
     id: string,

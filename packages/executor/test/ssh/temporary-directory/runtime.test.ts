@@ -8,6 +8,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { homedir } from "node:os";
 import { env, getgid, getuid } from "node:process";
 import { ContainerRuntime } from "../../../src/remote/runtime.ts";
+import { INSTANCE_ID } from "../support.ts";
 import { localContainers, localShell, OTHER_INSTANCE_ID } from "./support.ts";
 
 /** The container runtime that the supervisor sandbox's suite runs on too. CI sets it. */
@@ -45,7 +46,8 @@ describe.skipIf(Option.isNone(configured))("an attempt container's /tmp on a rea
         // Outside the system's temporary directory, which can be a RAM disk.
         const directory = yield* fs.makeTempDirectoryScoped({
           directory: homedir(),
-          prefix: "usine-attempt-tmp-",
+          // A worker's root can have the characters that separate mount options.
+          prefix: "usine-attempt-tmp,a:b-",
         });
         // The attempt image runs until it's removed, as the SSH user's ID.
         yield* fs.writeFileString(
@@ -94,16 +96,9 @@ describe.skipIf(Option.isNone(configured))("an attempt container's /tmp on a rea
             const mode = yield* run(host, "stat -c %a /tmp");
             assert.strictEqual(mode.trim(), "1777");
             const mounted = (yield* run(host, "grep ' /tmp ' /proc/mounts")).split(" ")[3] ?? "";
-            const source = yield* run(shell, 'findmnt -no OPTIONS --target "$1"', pathOf(first));
-            const flags = (options: string) =>
-              ["noexec", "nosuid", "nodev"].filter((flag) =>
-                options.trim().split(",").includes(flag),
-              );
-            assert.deepStrictEqual(
-              flags(mounted),
-              runtime === "podman" ? ["nosuid", "nodev"] : flags(source),
-              "Podman adds nosuid and nodev, and Docker takes the options of the source",
-            );
+            const options = mounted.split(",");
+            assert.includeMembers(options, ["rw", "nosuid", "nodev"]);
+            assert.notInclude(options, "noexec");
             yield* run(host, LEAVE_READ_ONLY_SCRIPT);
           }),
         );
@@ -119,7 +114,12 @@ describe.skipIf(Option.isNone(configured))("an attempt container's /tmp on a rea
             const listed = yield* run(host, "ls -A /tmp");
             assert.strictEqual(listed, "", "/tmp is empty when an Attempt starts");
             yield* run(host, LEAVE_READ_ONLY_SCRIPT);
-            yield* containers.remove(shell, nameOf(second), runtime, Option.some(pathOf(second)));
+            const directory = yield* containers.temporaryDirectoryOf(
+              local.workerDirectory,
+              INSTANCE_ID,
+              second,
+            );
+            yield* containers.remove(shell, nameOf(second), runtime, directory);
             const afterRemoval = yield* fs.exists(pathOf(second));
             assert.isFalse(afterRemoval, "a recovery's removal removes the directory");
           }),

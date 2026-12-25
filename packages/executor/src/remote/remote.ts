@@ -43,7 +43,6 @@ import { workerLeftoversFor } from "./leftovers.ts";
 import { workerWatchesFor } from "./liveness.ts";
 import type { RemoteAccess, RemoteGrant, RemoteMachine, RemoteWorker } from "./machine.ts";
 import { abandonedWorktreeSweepFor } from "./sweep.ts";
-import { temporaryDirectoryOf } from "./temporary-directory.ts";
 
 /** A script that writes `$2` to the file `$1`, creating its directory, and makes it executable. */
 const WRITE_EXECUTABLE_SCRIPT = String.raw`
@@ -651,18 +650,22 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
           current._tag === "Container"
             ? removing(attemptId, removeStandalone("cleanup", machine, attemptId, worktree)).pipe(
                 Effect.andThen(
-                  containers.remove(
-                    machine.shell,
-                    attemptContainerName(attemptId),
-                    current.settings.runtime,
-                    Option.some(
-                      temporaryDirectoryOf(
-                        machine.workerDirectory,
-                        current.settings.instanceId,
-                        attemptId,
+                  containers
+                    .temporaryDirectoryOf(
+                      machine.workerDirectory,
+                      current.settings.instanceId,
+                      attemptId,
+                    )
+                    .pipe(
+                      Effect.flatMap((temporaryDirectory) =>
+                        containers.remove(
+                          machine.shell,
+                          attemptContainerName(attemptId),
+                          current.settings.runtime,
+                          temporaryDirectory,
+                        ),
                       ),
                     ),
-                  ),
                 ),
               )
             : removing(attemptId, linked.removeWithoutAccess),

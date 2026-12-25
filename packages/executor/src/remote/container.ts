@@ -31,7 +31,6 @@ import { readKilledProcesses } from "./memory.ts";
 import {
   type TemporaryDirectory,
   temporaryDirectoriesFor,
-  temporaryDirectoryOf,
   temporaryMount,
 } from "./temporary-directory.ts";
 
@@ -154,6 +153,8 @@ interface ContainerBase {
   readonly name: string;
   readonly settings: ContainerSettings;
   readonly worker: WorkerName;
+  /** Holds the machine directory of the container's `/tmp`, which is removed with the container. */
+  readonly workerDirectory: string;
   /**
    * The harnesses that authenticate with the SSH user's login, whose login files the container
    * gets. A harness whose credential comes from the Gateway or an API key isn't one of them.
@@ -163,19 +164,15 @@ interface ContainerBase {
   readonly environment: Readonly<Record<string, string>>;
 }
 
-/** The container that a preflight probes harnesses in. Its `/tmp` is in its own writable layer. */
+/** The container that a preflight probes harnesses in. */
 interface PreflightContainer extends ContainerBase {
   readonly _tag: "Preflight";
 }
 
-/**
- * The container that runs an Attempt's commands. Its `/tmp` is the machine directory that
- * `temporaryDirectoryOf` returns: empty when the container starts, and removed with it.
- */
+/** The container that runs an Attempt's commands. */
 export interface AttemptContainer extends ContainerBase {
   readonly _tag: "Attempt";
   readonly attemptId: AttemptId;
-  readonly workerDirectory: string;
   /**
    * The Attempt's checkout, mounted read-write at its own path in the Worker's `attempts`, which
    * is otherwise an empty directory in the container for the children's PID files.
@@ -193,19 +190,20 @@ export interface AttemptContainer extends ContainerBase {
 export type ContainerSpec = PreflightContainer | AttemptContainer;
 
 /**
- * A script that removes a container named `$2` left from an earlier start, then prints the SSH
- * user's home and each of the following arguments that exists: the first `$3` are absolute
- * paths, and the rest are paths under the home. Fails if the container exists and can't be
- * removed, since its processes can still use its files.
+ * A script that removes a container named `$2` left from an earlier start, then prints `replaced`
+ * if there was one or else `new`, the SSH user's home, and each of the following arguments that
+ * exists: the first `$3` are absolute paths, and the rest are paths under the home. Fails if the
+ * container exists and can't be removed, since its processes can still use its files.
  */
 const PREPARE_SCRIPT = String.raw`
-if ! failure=$("$1" rm -f "$2" 2>&1); then
+if "$1" container inspect "$2" >/dev/null 2>&1; then earlier=replaced; else earlier=new; fi
+if ! failure=$("$1" rm --force --volumes "$2" 2>&1); then
   case "$failure" in
     *"No such container"*|*"no such container"*) ;;
     *) printf "Can't remove the earlier container %s: %s\n" "$2" "$failure" >&2; exit 1 ;;
   esac
 fi
-printf '%s\n' "$HOME"
+printf '%s\n' "$earlier" "$HOME"
 absolute=$3
 shift 3
 while [ "$#" -gt 0 ]; do
@@ -269,15 +267,6 @@ const LIST_FORMAT = [
   ),
 ].join(FIELD_SEPARATOR);
 
-/**
- * A script that lists the containers with both labels `$2` and `$3`, one line of format `$4` each.
- * Prints nothing if the machine has no container CLI.
- */
-const LIST_SCRIPT = String.raw`
-command -v "$1" >/dev/null 2>&1 || exit 0
-exec "$1" ps --all --filter "label=$2" --filter "label=$3" --format "$4"
-`.trim();
-
 const decodeListing = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Tuple([
@@ -290,7 +279,10 @@ const decodeListing = Schema.decodeUnknownEffect(
   ),
 );
 
-/** Parses the output of `LIST_SCRIPT`. Fails on another shape, which could hide a container in use. */
+/**
+ * Parses a list of containers in `LIST_FORMAT`. Fails on another shape, which could hide a
+ * container in use.
+ */
 const parseListing = (output: string) =>
   decodeListing(
     output
@@ -451,14 +443,14 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
     shell: RemoteHost,
     name: string,
     runtime: ContainerRuntime,
-    temporaryDirectory: Option.Option<TemporaryDirectory>,
+    temporaryDirectory: TemporaryDirectory,
   ) {
     yield* Effect.annotateCurrentSpan({ host: shell.destination, container: name });
     yield* commands.run("cleanup", shell, runtime, ["rm", "--force", "--volumes", name]).pipe(
       Effect.tap(() =>
         Effect.logInfo("Removed the container", { host: shell.destination, container: name }),
       ),
-      Effect.andThen(temporaryDirectories.remove(shell, Option.toArray(temporaryDirectory))),
+      Effect.andThen(temporaryDirectories.remove(shell, [temporaryDirectory])),
       Effect.tapError((error) =>
         Effect.logWarning(
           "Could not remove the container; the next process that uses the Worker removes it",
@@ -488,10 +480,12 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
       readOnly: [],
       writable: [],
     }));
-    const temporaryDirectory = Option.map(attempt, ({ workerDirectory, attemptId }) =>
-      temporaryDirectoryOf(workerDirectory, spec.settings.instanceId, attemptId),
+    const temporaryDirectory = yield* temporaryDirectories.directoryOf(
+      spec.workerDirectory,
+      spec.settings.instanceId,
+      spec._tag === "Attempt" ? spec.attemptId : spec.name,
     );
-    const [home = "", ...present] = (yield* commands.run(operation, shell, "sh", [
+    const [earlier, home = "", ...present] = (yield* commands.run(operation, shell, "sh", [
       "-c",
       PREPARE_SCRIPT,
       "sh",
@@ -502,6 +496,8 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
       ...writable.map(({ source }) => source),
       ...logins.map(({ file }) => file),
     ])).split("\n");
+    if (earlier === "replaced")
+      yield* Effect.logInfo("Removed the earlier container of the same name to replace it", fields);
     if (!home.startsWith("/"))
       return yield* ExecutorOperationError.make({
         operation,
@@ -554,16 +550,14 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
           `${WORKER_LABEL}=${spec.worker}`,
           `${PROCESS_LABEL}=${spec.settings.process}`,
           `${ATTEMPT_LABEL}=${attemptId}`,
-          ...Option.toArray(temporaryDirectory).map((path) => `${TEMPORARY_LABEL}=${path}`),
+          `${TEMPORARY_LABEL}=${temporaryDirectory}`,
         ],
         options: [],
         command: [],
       }),
     });
     const mounts = [
-      ...Option.toArray(temporaryDirectory).map((path) =>
-        temporaryMount(path, spec.settings.runtime),
-      ),
+      temporaryMount(temporaryDirectory, spec.settings.runtime),
       ...Option.toArray(attempt).flatMap(({ workerDirectory, worktree }) => [
         [
           "type=tmpfs",
@@ -614,13 +608,11 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
       ...lifetime.command,
     ];
     // Held before the directory exists and until it's removed, so no sweep takes it for a leftover.
-    if (Option.isSome(temporaryDirectory))
-      yield* temporaryDirectories.hold(temporaryDirectory.value);
+    yield* temporaryDirectories.hold(temporaryDirectory);
     yield* Effect.addFinalizer(() =>
       remove(shell, spec.name, spec.settings.runtime, temporaryDirectory).pipe(Effect.orDie),
     );
-    if (Option.isSome(temporaryDirectory))
-      yield* temporaryDirectories.create(operation, shell, temporaryDirectory.value);
+    yield* temporaryDirectories.create(operation, shell, temporaryDirectory);
     yield* commands
       .runWithInput(
         operation,
@@ -633,7 +625,7 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
     yield* Effect.logInfo("Started the container", {
       ...fields,
       shmSizeMib: spec.settings.shmSizeMib,
-      temporaryDirectory: Option.getOrUndefined(temporaryDirectory),
+      temporaryDirectory,
       logins: found.map(({ file }) => file).join(","),
       readOnly: readOnly.join(","),
     });
@@ -865,13 +857,14 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
     // Listed before the containers, so a container that starts in between keeps its directory.
     const present = yield* temporaryDirectories.list(shell, workerDirectory, instanceId);
     const listed = yield* commands
-      .run("cleanup", shell, "sh", [
-        "-c",
-        LIST_SCRIPT,
-        "sh",
-        runtime,
-        `${INSTANCE_LABEL}=${instance}`,
-        `${INSTANCE_ID_LABEL}=${instanceId}`,
+      .run("cleanup", shell, runtime, [
+        "ps",
+        "--all",
+        "--filter",
+        `label=${INSTANCE_LABEL}=${instance}`,
+        "--filter",
+        `label=${INSTANCE_ID_LABEL}=${instanceId}`,
+        "--format",
         LIST_FORMAT,
       ])
       .pipe(Effect.flatMap(parseListing));
@@ -930,7 +923,17 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
     });
   });
 
-  return { start, trackMemory, stopChildren, sweep, remove, mark, marked, prepareCaches };
+  return {
+    start,
+    trackMemory,
+    stopChildren,
+    sweep,
+    remove,
+    temporaryDirectoryOf: temporaryDirectories.directoryOf,
+    mark,
+    marked,
+    prepareCaches,
+  };
 });
 
 /** See `containersFor`. */

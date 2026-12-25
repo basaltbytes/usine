@@ -208,12 +208,7 @@ export const sshMachinePreflightFor = (
       "preflight",
     );
     if (containerCheck._tag === "Container")
-      yield* verifyTemporaryStorage(
-        commands,
-        machine,
-        containerCheck.settings.runtime,
-        "preflight",
-      );
+      yield* verifyTemporaryStorage(commands, machine, "preflight");
     // Only containers record out-of-memory kills, so only they need the kernel log.
     const findings =
       containerCheck._tag === "Container"

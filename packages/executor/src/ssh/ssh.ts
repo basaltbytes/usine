@@ -357,7 +357,7 @@ const makeSshExecutor = (options: SshExecutorOptions) =>
         ).pipe(
           Effect.andThen(
             isolation._tag === "Container"
-              ? verifyTemporaryStorage(commands, machine, isolation.settings.runtime, "prepare")
+              ? verifyTemporaryStorage(commands, machine, "prepare")
               : Effect.void,
           ),
         ),

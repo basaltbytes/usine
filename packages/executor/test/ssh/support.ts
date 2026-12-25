@@ -294,8 +294,8 @@ interface FakeMachineState {
   readonly temporaryDirectories: Set<string>;
   /** Whether each removal of temporary directories fails and leaves them. */
   temporaryRemovalFails: boolean;
-  /** Whether programs run from the storage of the temporary directories, and its mount options. */
-  temporaryStorage: { readonly runsPrograms: boolean; readonly options: string };
+  /** The answer of the check that programs run from the storage of the temporary directories. */
+  temporaryStorage: { readonly stdout: string; readonly exitCode: number };
   /** Runs when a container's `run` arrives, before the machine has the container. */
   beforeContainerRun: Effect.Effect<void>;
   /** The files the executor wrote on the orchestrator's machine, such as host keys, by path. */
@@ -445,7 +445,7 @@ export const fakeMachine = () => {
     markers: new Set(),
     temporaryDirectories: new Set(),
     temporaryRemovalFails: false,
-    temporaryStorage: { runsPrograms: true, options: "rw,relatime" },
+    temporaryStorage: { stdout: "exec\n", exitCode: 0 },
     beforeContainerRun: Effect.void,
     localFiles: new Map(),
     localWrites: [],
@@ -631,14 +631,14 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
       const [, , , , , name = "", count = "0", ...rest] = words;
       if (state.containerRemovalFails && state.containers.has(name))
         return oneShotHandle("", 1, "container removal failed");
-      state.containers.delete(name);
+      const earlier = state.containers.delete(name) ? "replaced" : "new";
       // A harness home exists only once the executor creates it or writes a file into it.
       const absolute = rest
         .slice(0, Number(count))
         .filter((path) => !isAttemptHome(path) || state.attemptHomes.has(path))
         .filter((path) => !state.missingPaths.has(path));
       const home = rest.slice(Number(count)).filter((file) => state.homeFiles.has(file));
-      return oneShotHandle(["/home/usine", ...absolute, ...home, ""].join("\n"), 0);
+      return oneShotHandle([earlier, "/home/usine", ...absolute, ...home, ""].join("\n"), 0);
     }
     if (line.startsWith("exec 'docker' 'run' ")) {
       const name = words[words.indexOf("--name") + 1] ?? "";
@@ -749,8 +749,9 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
         0,
       );
     }
-    if (line.includes("ps --all")) {
-      if (words[4] !== (state.podmanInfo === undefined ? "docker" : "podman"))
+    if (words[1] === "ps") {
+      const installed = state.podmanInfo === undefined ? "docker" : "podman";
+      if (!commandLine.startsWith(`exec '${installed}'`))
         return oneShotHandle("", 127, "selected container runtime is not installed");
       return oneShotHandle(listContainers(state.containers, words), 0);
     }

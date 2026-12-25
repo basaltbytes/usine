@@ -421,6 +421,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
       name: `usine-preflight-${safeSegment(machine.address.name)}-${suffix}`,
       settings,
       worker: machine.address.name,
+      workerDirectory: machine.workerDirectory,
       logins,
       environment,
     });

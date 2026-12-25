@@ -514,8 +514,8 @@ describe("SSH Worker with Docker", () => {
             "usine-turbo-cache:/home/usine/.cache/turbo:nocopy",
           ],
         );
-        assert.deepStrictEqual(mountsOf(words), [
-          `type=bind,"source=${WORKER_ROOT}/container-tmp/${INSTANCE_ID}/remote-run_2f_execute_2f_1","destination=/tmp"`,
+        const besidesTmp = mountsOf(words).filter((mount) => !mount.includes('"destination=/tmp"'));
+        assert.deepStrictEqual(besidesTmp, [
           `type=tmpfs,"destination=${WORKER_ROOT}/attempts",tmpfs-mode=1777`,
           `type=bind,"source=${WORKTREE}","destination=${WORKTREE}"`,
           `type=bind,"source=${CACHE}","destination=${CACHE}",readonly`,

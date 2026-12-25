@@ -4,51 +4,60 @@ import type { InstanceId } from "@usine/core/instance";
 import { safeSegment } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import { Effect, Option, Ref, Schema } from "effect";
-import { bindMount } from "../bind-mount.ts";
+import { Digest } from "effect/crypto";
+import { Hex } from "effect/encoding";
+import { bindMount, mountField } from "../bind-mount.ts";
 import type { ExecutorOperation } from "../executor.ts";
 import type { RemoteCommands } from "./commands.ts";
 import type { ContainerRuntime } from "./runtime.ts";
 import { directChildren } from "./sweep.ts";
 
 /**
- * The directory in a Worker directory that holds the `/tmp` of each Attempt container. Its
+ * The directory in a Worker directory that holds the `/tmp` of each container. Its
  * children are named by instance ID, because instances that share a machine can share the Worker
  * directory too.
  */
 export const TEMPORARY_DIRECTORIES = "container-tmp";
 
-/** The machine directory mounted at `/tmp` in an Attempt's container. */
+/**
+ * The machine directory of a container's `/tmp`. The files are in its `files`; Docker's mount also
+ * needs its `lower` and `work`, which stay empty.
+ */
 const TemporaryDirectory = Schema.String.pipe(Schema.brand("TemporaryDirectory"));
 export type TemporaryDirectory = typeof TemporaryDirectory.Type;
 
 const instanceDirectory = (workerDirectory: string, instanceId: InstanceId): string =>
   `${workerDirectory}/${TEMPORARY_DIRECTORIES}/${instanceId}`;
 
-/**
- * Returns the machine directory of `attemptId`'s `/tmp`. Unlike `safeSegment`, the name differs
- * for each ID: it has the code point of each escaped character.
- */
-export const temporaryDirectoryOf = (
-  workerDirectory: string,
-  instanceId: InstanceId,
-  attemptId: AttemptId,
-): TemporaryDirectory => {
-  const name = attemptId.replaceAll(
-    /[^A-Za-z0-9-]/gu,
-    (character) => `_${(character.codePointAt(0) ?? 0).toString(16)}_`,
-  );
-  return TemporaryDirectory.make(`${instanceDirectory(workerDirectory, instanceId)}/${name}`);
-};
+/** Escapes the characters that separate the options and the layers of an overlay mount. */
+const overlayPath = (path: string): string => path.replaceAll(/[\\,:]/gu, "\\$&");
 
 /**
- * Returns the mount of `source` at `/tmp`. Docker has no `exec`, `nosuid`, or `nodev` option for a
- * bind mount and refuses them, so there the mount has the options of the filesystem of `source`.
+ * Returns the `--mount` value that puts `directory` at `/tmp` with `exec`, `nosuid`, and `nodev`.
+ * Docker refuses these options on a bind mount, so there `/tmp` is an anonymous volume that mounts
+ * `directory` as an overlay, which `rm --volumes` removes with the container.
  */
-export const temporaryMount = (source: TemporaryDirectory, runtime: ContainerRuntime): string =>
-  [
-    bindMount(source, "/tmp", "writable"),
-    ...(runtime === "podman" ? ["exec", "nosuid", "nodev"] : []),
-  ].join(",");
+export const temporaryMount = (directory: TemporaryDirectory, runtime: ContainerRuntime): string =>
+  runtime === "podman"
+    ? [bindMount(`${directory}/files`, "/tmp", "writable"), "exec", "nosuid", "nodev"].join(",")
+    : [
+        "type=volume",
+        mountField("destination", "/tmp"),
+        "volume-driver=local",
+        "volume-nocopy=true",
+        "volume-opt=type=overlay",
+        "volume-opt=device=overlay",
+        mountField(
+          "volume-opt",
+          `o=${[
+            `lowerdir=${overlayPath(`${directory}/lower`)}`,
+            `upperdir=${overlayPath(`${directory}/files`)}`,
+            `workdir=${overlayPath(`${directory}/work`)}`,
+            "nosuid",
+            "nodev",
+          ].join(",")}`,
+        ),
+      ].join(",");
 
 /**
  * A shell function that removes a directory. An Attempt can leave directories without write
@@ -71,8 +80,9 @@ exit "$status"
 `.trim();
 
 /**
- * A script that creates the empty directory `$1`, writable for every user as `/tmp` is, in a
- * parent that only the SSH user can enter, also if the parent existed with another mode.
+ * A script that creates the directory `$1` of a `/tmp` without files, in a parent that only the
+ * SSH user can enter, also if the parent existed with another mode. Its `files` is writable for
+ * every user, as `/tmp` is.
  */
 const CREATE_SCRIPT = String.raw`
 set -e
@@ -81,8 +91,8 @@ parent=$(dirname "$1")
 (umask 077 && mkdir -p "$parent")
 chmod 0700 "$parent"
 remove_tree "$1"
-mkdir "$1"
-chmod 1777 "$1"
+(umask 077 && mkdir "$1" "$1/files" "$1/lower" "$1/work")
+chmod 1777 "$1/files"
 `.trim();
 
 /** A script that prints each path directly under `$1`, NUL-terminated, or nothing if it's missing. */
@@ -100,49 +110,76 @@ export interface LabeledContainer {
 const decodeWorker = Schema.decodeUnknownOption(WorkerName);
 const decodeAttempt = Schema.decodeUnknownOption(AttemptId);
 
+/** A container and the directory of the worker and Attempt in its labels, if those are valid. */
+interface DerivedContainer extends LabeledContainer {
+  readonly derived: Option.Option<TemporaryDirectory>;
+}
+
 /**
  * Splits temporary directories into the ones a sweep removes and the ones in use. A label never
- * names a path to remove by itself: a container's directory is derived from its worker and Attempt
- * under the machine's `workers` directory, and a label with another path is in `unverified`.
+ * names a path to remove by itself: one that differs from its container's derived directory is in
+ * `unverified`, and this sweep doesn't remove its path for another reason either.
  */
 const planSweep = (options: {
-  readonly workerDirectory: string;
-  readonly instanceId: InstanceId;
   /** The directories on the machine under the Worker's directory of the instance. */
   readonly present: ReadonlyArray<string>;
-  readonly removed: ReadonlyArray<LabeledContainer>;
-  readonly kept: ReadonlyArray<LabeledContainer>;
+  readonly removed: ReadonlyArray<DerivedContainer>;
+  readonly kept: ReadonlyArray<DerivedContainer>;
   readonly held: Iterable<string>;
 }) => {
-  const workers = options.workerDirectory.slice(0, options.workerDirectory.lastIndexOf("/"));
-  const derived = ({ worker, attemptId }: LabeledContainer): ReadonlyArray<string> =>
-    Option.toArray(
-      Option.map(
-        Option.all([decodeWorker(worker), decodeAttempt(attemptId)]),
-        ([workerName, attempt]) =>
-          temporaryDirectoryOf(
-            `${workers}/${safeSegment(workerName)}`,
-            options.instanceId,
-            attempt,
-          ),
-      ),
-    );
   const labeled = options.removed.filter(({ directory }) => directory !== "");
-  const verified = labeled.filter((container) => derived(container).includes(container.directory));
-  const used = new Set([
+  const isVerified = ({ derived, directory }: DerivedContainer) =>
+    Option.isSome(derived) && derived.value === directory;
+  const verified = labeled.filter(isVerified);
+  const unverified = labeled.filter((container) => !isVerified(container));
+  const used = new Set<string>([
     ...options.held,
-    ...options.kept.flatMap((container) => [container.directory, ...derived(container)]),
+    ...options.kept.flatMap(({ directory, derived }) => [directory, ...Option.toArray(derived)]),
   ]);
+  const spared = new Set([...used, ...unverified.map(({ directory }) => directory)]);
   const candidates = new Set([...verified.map(({ directory }) => directory), ...options.present]);
   return {
-    unused: [...candidates].filter((path) => !used.has(path)),
+    unused: [...candidates].filter((path) => !spared.has(path)),
     kept: [...candidates].filter((path) => used.has(path)),
-    unverified: labeled.filter((container) => !verified.includes(container)),
+    unverified,
   };
 };
 
-/** Returns the operations on the temporary directories of Attempt containers. */
+/** Returns the operations on the temporary directories of containers. */
 export const temporaryDirectoriesFor = Effect.fnUntraced(function* (commands: RemoteCommands) {
+  const digests = yield* Digest.Digest;
+
+  /**
+   * Returns the directory of the `/tmp` of `user`: an Attempt ID, or the name of a preflight's
+   * container. The name is a digest, since an Attempt ID can exceed the length of a file name.
+   */
+  const directoryOf = Effect.fn("RemoteExecutor.temporaryDirectoryOf")(function* (
+    workerDirectory: string,
+    instanceId: InstanceId,
+    user: string,
+  ) {
+    const digest = yield* digests.digest(Digest.sha256, new TextEncoder().encode(user));
+    const root = instanceDirectory(workerDirectory, instanceId);
+    return TemporaryDirectory.make(`${root}/${Hex.encode(digest)}`);
+  });
+
+  /** Derives the directory of `container` in `workers`, which holds each Worker's directory. */
+  const derive = (workers: string, instanceId: InstanceId) =>
+    Effect.fnUntraced(function* (container: LabeledContainer) {
+      const owner = Option.all([
+        decodeWorker(container.worker),
+        decodeAttempt(container.attemptId),
+      ]);
+      if (Option.isNone(owner)) return { ...container, derived: Option.none() };
+      const [worker, attemptId] = owner.value;
+      const directory = yield* directoryOf(
+        `${workers}/${safeSegment(worker)}`,
+        instanceId,
+        attemptId,
+      );
+      return { ...container, derived: Option.some(directory) };
+    });
+
   // The number of holds on each directory, by path. A connection change reaches the same machine
   // through another destination, so the machine isn't part of the key.
   const held = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
@@ -213,12 +250,27 @@ export const temporaryDirectoriesFor = Effect.fnUntraced(function* (commands: Re
   const sweep = Effect.fn("RemoteExecutor.sweepTemporaryDirectories")(function* (
     shell: RemoteHost,
     worker: WorkerName,
-    options: Omit<Parameters<typeof planSweep>[0], "held">,
+    options: {
+      readonly workerDirectory: string;
+      readonly instanceId: InstanceId;
+      readonly present: ReadonlyArray<string>;
+      readonly removed: ReadonlyArray<LabeledContainer>;
+      readonly kept: ReadonlyArray<LabeledContainer>;
+    },
   ) {
     const fields = { worker, host: shell.destination, instanceId: options.instanceId };
     yield* Effect.annotateCurrentSpan(fields);
+    const workers = options.workerDirectory.slice(0, options.workerDirectory.lastIndexOf("/"));
+    const derived = derive(workers, options.instanceId);
+    const removed = yield* Effect.forEach(options.removed, derived);
+    const kept = yield* Effect.forEach(options.kept, derived);
     // Read after the listing, so a directory created since then is held or not listed.
-    const plan = planSweep({ ...options, held: (yield* Ref.get(held)).keys() });
+    const plan = planSweep({
+      present: options.present,
+      removed,
+      kept,
+      held: (yield* Ref.get(held)).keys(),
+    });
     for (const { name, directory } of plan.unverified)
       yield* Effect.logWarning(
         "Kept the temporary directory that a removed container's label names, because it isn't the directory of the container's worker and attempt",
@@ -233,5 +285,5 @@ export const temporaryDirectoriesFor = Effect.fnUntraced(function* (commands: Re
     yield* remove(shell, plan.unused);
   });
 
-  return { hold, create, remove, list, sweep };
+  return { directoryOf, hold, create, remove, list, sweep };
 });

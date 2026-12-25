@@ -1,3 +1,10 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- the fakes compute a path synchronously, and Digest is an effect
+import { createHash } from "node:crypto";
+
+/** Returns the machine directory of the `/tmp` of the Attempt `id`. */
+export const temporaryDirectoryOf = (workerDirectory: string, instanceId: string, id: string) =>
+  `${workerDirectory}/container-tmp/${instanceId}/${createHash("sha256").update(id).digest("hex")}`;
+
 /** A container on the fake machine. */
 export interface FakeContainer {
   /** The ID that its `docker run` printed. */
@@ -15,20 +22,15 @@ export interface FakeContainer {
   oomKills: number;
 }
 
-/**
- * Answers the script that lists containers, `sh -c <script> sh <runtime> <label> <label> <format>`.
- * Applies only the filters that the script passes to the runtime, as a runtime does.
- */
+/** Answers `<runtime> ps --all --filter label=<label> --filter label=<label> --format <format>`. */
 export const listContainers = (
   containers: ReadonlyMap<string, FakeContainer>,
   words: ReadonlyArray<string>,
 ): string => {
-  const [, , script = "", ...parameters] = words;
-  const filters = Array.from(
-    script.matchAll(/--filter "label=\$(\d)"/gu),
-    ([, index]) => parameters[Number(index)] ?? "",
+  const filters = words.flatMap((word, index) =>
+    words[index - 1] === "--filter" ? [word.replace("label=", "")] : [],
   );
-  const format = parameters.at(-1) ?? "";
+  const format = words[words.indexOf("--format") + 1] ?? "";
   return [...containers]
     .filter(([, { labels }]) =>
       filters.every((filter) => {
@@ -53,7 +55,7 @@ export const respondToTemporaryDirectories = (
   machine: {
     readonly temporaryDirectories: Set<string>;
     readonly temporaryRemovalFails: boolean;
-    readonly temporaryStorage: { readonly runsPrograms: boolean; readonly options: string };
+    readonly temporaryStorage: { readonly stdout: string; readonly exitCode: number };
   },
   line: string,
   words: ReadonlyArray<string>,
@@ -61,12 +63,9 @@ export const respondToTemporaryDirectories = (
   const directories = machine.temporaryDirectories;
   // sh -c <script> sh <directories...>
   const paths = words.slice(4);
-  if (line.includes("findmnt")) {
-    const { runsPrograms, options } = machine.temporaryStorage;
-    return { stdout: `${runsPrograms ? "exec" : "noexec"}\n${options}\n`, exitCode: 0 };
-  }
+  if (line.includes("/.probe-")) return machine.temporaryStorage;
   if (line.includes("remove_tree() {")) {
-    if (line.includes('chmod 1777 "$1"')) directories.add(paths[0] ?? "");
+    if (line.includes('chmod 1777 "$1/files"')) directories.add(paths[0] ?? "");
     else if (machine.temporaryRemovalFails)
       return { stdout: "", exitCode: 1, stderr: "rm: cannot remove: Input/output error" };
     else for (const path of paths) directories.delete(path);

@@ -24,6 +24,7 @@ import {
 import type { SshWorkerAddress } from "../../../src/ssh/model.ts";
 import { SshWorkers } from "../../../src/ssh/ssh.ts";
 import { attemptTag } from "../../../src/ssh/provisioner/model.ts";
+import { temporaryDirectoryOf } from "../fake-containers.ts";
 import { sharedHarnesses } from "../harnesses.ts";
 import { fakeMachine, INSTANCE, INSTANCE_ID, request, TEST_AGENT, WORKER } from "../support.ts";
 import {
@@ -315,7 +316,7 @@ it.live("gives the next attempt of a reused machine no /tmp directory of an earl
         yield* executor.prepare(CheckoutRequest.make({ ...request, attemptId: second }));
         assert.deepStrictEqual(
           [...machine.state.temporaryDirectories],
-          [`${WORKER_DIRECTORY}/container-tmp/${INSTANCE_ID}/second_2f_execute_2f_1`],
+          [temporaryDirectoryOf(WORKER_DIRECTORY, INSTANCE_ID, second)],
         );
       }),
     );

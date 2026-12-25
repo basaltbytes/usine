@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import { ContainerMemoryMib, ContainerScratchMib } from "@usine/core/worker";
 import { Effect, Layer, Option } from "effect";
 import { Executor } from "../../src/executor.ts";
+import { temporaryDirectoryOf } from "./fake-containers.ts";
 import {
   ADDRESS,
   executorLayer,
@@ -69,10 +70,13 @@ it.effect.each([
     assert(container !== undefined);
     const { args, environment } = container;
     assert.strictEqual(args[args.indexOf("--shm-size") + 1], `${entry.expected}m`);
-    const source = `${WORKER_ROOT}/container-tmp/${INSTANCE_ID}/remote-run_2f_execute_2f_1`;
-    // Docker refuses these options on a bind mount.
-    const options = entry.runtime === "podman" ? ",exec,nosuid,nodev" : "";
-    assert.include(args, `type=bind,"source=${source}","destination=/tmp"${options}`);
+    const directory = temporaryDirectoryOf(WORKER_ROOT, INSTANCE_ID, request.attemptId);
+    assert.include(
+      args,
+      entry.runtime === "podman"
+        ? `type=bind,"source=${directory}/files","destination=/tmp",exec,nosuid,nodev`
+        : `type=volume,"destination=/tmp",volume-driver=local,volume-nocopy=true,volume-opt=type=overlay,volume-opt=device=overlay,"volume-opt=o=lowerdir=${directory}/lower,upperdir=${directory}/files,workdir=${directory}/work,nosuid,nodev"`,
+    );
     assert.include(environment, "TMPDIR=/tmp\n");
   }).pipe(
     Effect.scoped,

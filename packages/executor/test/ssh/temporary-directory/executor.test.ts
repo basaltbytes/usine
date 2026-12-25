@@ -7,6 +7,7 @@ import { completes, type StubParent } from "@usine/durable/testing";
 import { Deferred, Effect, Fiber, Option } from "effect";
 import { CheckoutRequest, Executor } from "../../../src/executor.ts";
 import { SshWorkers } from "../../../src/ssh/ssh.ts";
+import { temporaryDirectoryOf } from "../fake-containers.ts";
 import {
   ADDRESS,
   aloneOnItem,
@@ -15,6 +16,7 @@ import {
   INSTANCE,
   INSTANCE_ID,
   mintingProvider,
+  remoteWords,
   request,
   runtime as executorRuntime,
   WORKER,
@@ -23,7 +25,7 @@ import {
 
 describe("an attempt container's /tmp", () => {
   const CONTAINER = "usine-remote-run_execute_1";
-  const DIRECTORY = `${WORKER_ROOT}/container-tmp/${INSTANCE_ID}/remote-run_2f_execute_2f_1`;
+  const DIRECTORY = temporaryDirectoryOf(WORKER_ROOT, INSTANCE_ID, request.attemptId);
   const sink = {
     append: () => Effect.void,
     salvage: () => Effect.void,
@@ -32,6 +34,21 @@ describe("an attempt container's /tmp", () => {
     transcript: Effect.succeed([]),
     windows: aloneOnItem(),
   };
+  /** Reaches the worker's machine through another destination. */
+  const OTHER_CONNECTION: typeof ADDRESS = {
+    ...ADDRESS,
+    machine: {
+      _tag: "Fixed",
+      tailnet: Option.none(),
+      destination: SshDestination.make("other@203.0.113.7"),
+    },
+  };
+  /** For another repository, since preparations of the same one wait for each other. */
+  const otherRequest = CheckoutRequest.make({
+    ...request,
+    attemptId: AttemptId.make("remote-run/execute/2"),
+    repository: RepositoryName.make("acme/other"),
+  });
   const dockerMachine = () => {
     const machine = fakeMachine();
     machine.state.docker = "running";
@@ -62,7 +79,7 @@ describe("an attempt container's /tmp", () => {
       const machine = dockerMachine();
       const otherInstance = "5d0c9a1e-2f4b-4e8a-b7c6-3a9d1e0f2b8c";
       const crashedIn = (worker: string, instanceId: string) =>
-        `${ADDRESS.root}/workers/${worker}/container-tmp/${instanceId}/crashed`;
+        temporaryDirectoryOf(`${ADDRESS.root}/workers/${worker}`, instanceId, "crashed");
       for (const [name, worker, instanceId] of [
         ["usine-crashed", WORKER, INSTANCE_ID],
         ["usine-of-a-removed-worker", "eu-gone", INSTANCE_ID],
@@ -151,24 +168,8 @@ describe("an attempt container's /tmp", () => {
         const executor = yield* Executor;
         const first = yield* Effect.scoped(executor.prepare(request)).pipe(Effect.forkChild);
         yield* Deferred.await(starting);
-        yield* (yield* SshWorkers).addWorker({
-          ...ADDRESS,
-          machine: {
-            _tag: "Fixed",
-            tailnet: Option.none(),
-            destination: SshDestination.make("other@203.0.113.7"),
-          },
-        });
-        // Another repository, since preparations of the same one wait for each other.
-        yield* Effect.scoped(
-          executor.prepare(
-            CheckoutRequest.make({
-              ...request,
-              attemptId: AttemptId.make("remote-run/execute/2"),
-              repository: RepositoryName.make("acme/other"),
-            }),
-          ),
-        );
+        yield* (yield* SshWorkers).addWorker(OTHER_CONNECTION);
+        yield* Effect.scoped(executor.prepare(otherRequest));
         assert.deepStrictEqual([...machine.state.temporaryDirectories], [DIRECTORY]);
         yield* Deferred.succeed(proceed, undefined);
         yield* Fiber.join(first);
@@ -177,9 +178,49 @@ describe("an attempt container's /tmp", () => {
     },
   );
 
-  it.effect("is refused before an Attempt starts if its storage runs no programs", () => {
+  it.effect("goes in a sweep through a changed SSH connection after its Attempt ended", () => {
     const machine = dockerMachine();
-    machine.state.temporaryStorage = { runsPrograms: false, options: "rw,noexec,relatime" };
+    return Effect.gen(function* () {
+      const executor = yield* Executor;
+      machine.state.temporaryRemovalFails = true;
+      yield* Effect.scoped(executor.prepare(request));
+      assert.deepStrictEqual([...machine.state.temporaryDirectories], [DIRECTORY]);
+      machine.state.temporaryRemovalFails = false;
+      yield* (yield* SshWorkers).addWorker(OTHER_CONNECTION);
+      yield* Effect.scoped(executor.prepare(otherRequest));
+      assert.strictEqual(machine.state.temporaryDirectories.size, 0);
+    }).pipe(Effect.scoped, Effect.provide(executorRuntime(machine, mintingProvider())));
+  });
+
+  it.effect("is a directory of its own in the container of a preflight", () => {
+    const machine = dockerMachine();
+    return Effect.gen(function* () {
+      yield* (yield* Executor).preflight(WORKER, [request.agent.brain], 1);
+      const run = machine.state.calls
+        .map(({ line }) => remoteWords(line))
+        .find(
+          (words) =>
+            words[1] === "run" && words.some((word) => word.startsWith("usine-preflight-")),
+        );
+      assert(run !== undefined);
+      const name = run[run.indexOf("--name") + 1] ?? "";
+      const directory = temporaryDirectoryOf(WORKER_ROOT, INSTANCE_ID, name);
+      const mounts = run.filter((word) => word.includes('"destination=/tmp"'));
+      assert.lengthOf(mounts, 1);
+      assert.include(mounts[0], `upperdir=${directory}/files,`);
+      assert.notInclude(run, "--tmpfs");
+      assert.strictEqual(machine.state.temporaryDirectories.size, 0);
+    }).pipe(Effect.scoped, Effect.provide(executorRuntime(machine, mintingProvider())));
+  });
+
+  it.effect.each([
+    { storage: "runs no programs", stdout: "noexec\n", exitCode: 0, message: "without noexec" },
+    { storage: "can't be written", stdout: "", exitCode: 1, message: "Can't check the storage" },
+    { storage: "check fails late", stdout: "exec\n", exitCode: 1, message: "Can't check" },
+    { storage: "check says nothing", stdout: "", exitCode: 0, message: "Can't check the storage" },
+  ])("is refused before an Attempt starts if its storage $storage", (entry) => {
+    const machine = dockerMachine();
+    machine.state.temporaryStorage = entry;
     return Effect.gen(function* () {
       const executor = yield* Executor;
       const preflight = yield* executor
@@ -190,7 +231,7 @@ describe("an attempt container's /tmp", () => {
         assert(error._tag === "WorkerCapabilityError");
         assert.strictEqual(error.capability, "container");
         assert.include(error.message, `${WORKER_ROOT}/container-tmp`);
-        assert.include(error.message, "noexec");
+        assert.include(error.message, entry.message);
       }
       assert.strictEqual(machine.state.containers.size, 0);
     }).pipe(Effect.scoped, Effect.provide(executorRuntime(machine, mintingProvider())));
