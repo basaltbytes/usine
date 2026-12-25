@@ -5,11 +5,11 @@ use rune_kit::{
     Button, ButtonVariant, ControlSize, Select, SelectAppearance, SelectOption, TextArea,
 };
 use usine_rune_core::api::types::RunView;
-use usine_rune_core::commands::{AppCommand, RunActionKind};
+use usine_rune_core::commands::RunActionKind;
 
 use crate::state::{AppState, RunEditFormState, RunEditIntent};
 use crate::theme::UsineTheme;
-use crate::ui::components::{panel_card, surface_card};
+use crate::ui::components::{panel_card, reveal_current_option, surface_card};
 
 use super::{RUN_AGAIN_BLOCKED_NOTE, RunTarget, inline_error_el};
 
@@ -128,6 +128,7 @@ pub fn edit_and_retry_el(
 
     if let Some(layer) = overlays {
         agent_block = agent_block.child(select_builder.build(&theme.kit, layer));
+        reveal_current_option(layer, &select_key, &form.agent);
     } else {
         agent_block = agent_block.child(select_builder.trigger(&theme.kit));
         if form.agent_select.is_open() && !select_disabled {
@@ -180,7 +181,7 @@ pub fn edit_and_retry_el(
         agent_block = agent_block.child(
             text("Agent roster not loaded.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.warning)
+                .color(theme.ink(theme.colors.warning))
                 .wrap()
                 .w_full(),
         );
@@ -191,7 +192,7 @@ pub fn edit_and_retry_el(
                 form.agent
             ))
             .font(theme.kit.ty.small)
-            .color(theme.colors.warning)
+            .color(theme.ink(theme.colors.warning))
             .wrap()
             .w_full(),
         );
@@ -207,7 +208,7 @@ pub fn edit_and_retry_el(
     })
     .variant(ButtonVariant::Contrast)
     .control_size(ControlSize::Small)
-    .disabled(form.submitting || !valid)
+    .disabled(form.submitting || !valid || state.run_busy(&run.id))
     .on_press(move |s: &mut AppState| {
         let Some((task_text, chosen_agent)) = target
             .edit_form_mut(s)
@@ -216,15 +217,10 @@ pub fn edit_and_retry_el(
                     && !f.task_edit.text.trim().is_empty()
                     && roster_for_submit.iter().any(|name| name == &f.agent)
             })
-            .map(|f| {
-                f.submitting = true;
-                f.error = None;
-                (f.task_edit.text.clone(), f.agent.clone())
-            })
+            .map(|f| (f.task_edit.text.clone(), f.agent.clone()))
         else {
             return;
         };
-        target.clear_cycle_blocked(s);
         let action = match intent {
             RunEditIntent::Retry => RunActionKind::EditAndRetry {
                 task: task_text,
@@ -236,10 +232,12 @@ pub fn edit_and_retry_el(
                 project: target.project(s),
             },
         };
-        s.send(AppCommand::RunAction {
-            run_id: rid_submit.clone(),
-            action,
-        });
+        if target.start_action(s, &rid_submit, action, busy_label)
+            && let Some(form) = target.edit_form_mut(s)
+        {
+            form.submitting = true;
+            form.error = None;
+        }
     })
     .build(&theme.kit)
     .key(format!("{prefix}-edit-submit"));
@@ -292,7 +290,7 @@ pub fn edit_and_retry_el(
         card = card.child(
             text(RUN_AGAIN_BLOCKED_NOTE)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.needs_you)
+                .color(theme.ink(theme.colors.needs_you))
                 .wrap()
                 .w_full(),
         );

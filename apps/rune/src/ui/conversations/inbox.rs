@@ -205,7 +205,7 @@ fn inbox_row(
         .color(if unread {
             theme.colors.text
         } else {
-            theme.colors.text_faint
+            theme.detail_ink
         })
         .shrink_by(0.0)
         .help(full_time_label(&entry.last_activity));
@@ -259,7 +259,7 @@ fn inbox_row(
             .child(
                 text(format!("{scope_name} · {}", entry.conversation.created_by))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.text_faint)
+                    .color(theme.detail_ink)
                     .truncate()
                     .shrink(),
             ),
@@ -271,11 +271,9 @@ fn inbox_row(
 
     let bg = if selected {
         theme.colors.surface
-    } else if menu::row_menu_open(state, &entry.conversation.id) {
-        // As under the pointer, while the row's menu is open.
-        theme.colors.surface.alpha(0.75)
-    } else if kb_focused {
-        theme.colors.surface.alpha(0.55)
+    } else if kb_focused || menu::row_menu_open(state, &entry.conversation.id) {
+        // As under the pointer, also while the row's menu is open.
+        theme.colors.hover_subtle
     } else {
         Color::TRANSPARENT
     };
@@ -289,7 +287,7 @@ fn inbox_row(
         .items_start()
         .radius(theme.kit.radius.sm)
         .fill(bg)
-        .hover(theme.colors.surface.alpha(0.75))
+        .hover(theme.colors.hover_subtle)
         // Shows the archive button for the pointer or the keyboard.
         .hover_group()
         .cursor(Cursor::Pointer)
@@ -342,7 +340,7 @@ fn last_turn_badge(entry: &ConversationListEntry, theme: &UsineTheme) -> Option<
                 .child(
                     text("Running")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_active),
+                        .color(theme.ink(theme.colors.run_active)),
                 ),
         ),
         TurnStateView::Failed { .. } => Some(
@@ -354,7 +352,7 @@ fn last_turn_badge(entry: &ConversationListEntry, theme: &UsineTheme) -> Option<
                 .child(
                     text("Failed")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_failed),
+                        .color(theme.ink(theme.colors.run_failed)),
                 ),
         ),
         TurnStateView::Succeeded { .. }

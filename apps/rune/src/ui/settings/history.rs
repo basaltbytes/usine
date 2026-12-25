@@ -194,7 +194,7 @@ fn render_revision_detail_body(
                         .child(
                             text(format!("Revert revision #{number}?"))
                                 .font(theme.kit.ty.ui_medium)
-                                .color(theme.colors.warning),
+                                .color(theme.ink(theme.colors.warning)),
                         ),
                 )
                 .child(

@@ -24,6 +24,10 @@
       "types": "./dist/cycle-budget/cycle-budget.d.ts",
       "default": "./dist/cycle-budget/cycle-budget.js"
     },
+    "./activity": {
+      "types": "./dist/activity/activity.d.ts",
+      "default": "./dist/activity/activity.js"
+    },
     "./board-moves": {
       "types": "./dist/board-moves/board-moves.d.ts",
       "default": "./dist/board-moves/board-moves.js"

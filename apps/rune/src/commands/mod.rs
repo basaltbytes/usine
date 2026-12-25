@@ -25,7 +25,7 @@ pub(crate) use pages::{
 };
 
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::rc::Rc;
 
@@ -35,13 +35,14 @@ use serde_json::Value;
 use crate::registry::{Owner, Registered, Registry};
 use crate::state::AppState;
 use keymap::Keymap;
-use page::PageCommand;
+use page::{PageCommand, Supplied};
 
 /// Returns whether it did something. When it didn't, its key goes on to what has focus.
 pub type Handler = Rc<dyn Fn(&mut AppState, &mut Tx) -> bool>;
 type Shared<T> = Rc<dyn Fn(&AppState) -> T>;
 type TargetHandler = Rc<dyn Fn(&mut AppState, &str, &mut Tx) -> bool>;
 type TargetForm = Rc<dyn Fn(&str) -> bool>;
+type FullTarget = Rc<dyn Fn(&AppState, &str) -> String>;
 /// Whether a command runs for a target, or without one.
 type Accepts = Rc<dyn Fn(Option<&str>) -> bool>;
 type KeyContext = Rc<dyn Fn(&AppState, &Tx) -> bool>;
@@ -272,9 +273,12 @@ pub struct Command {
     chords: Vec<(Chord, Option<String>)>,
     repeats: bool,
     target_form: Option<TargetForm>,
+    full_target: Option<FullTarget>,
     available: Shared<Availability>,
     when: KeyContext,
     run: Run,
+    /// See [`Command::off_page`].
+    fallback: Option<TargetHandler>,
 }
 
 impl Command {
@@ -288,9 +292,11 @@ impl Command {
             chords: Vec::new(),
             repeats: false,
             target_form: None,
+            full_target: None,
             available: Rc::new(|_| Availability::Available),
             when: Rc::new(|state, _| !state.palette_open),
             run,
+            fallback: None,
         }
     }
 
@@ -323,6 +329,13 @@ impl Command {
         Self::from_run(id, Cow::Borrowed(""), Run::Page(target)).section(Section::Page)
     }
 
+    /// Lets a caller name the target of a page command while no page on screen has it. `run` judges
+    /// by the state of the app, because a hidden window keeps the page of its last render.
+    fn off_page(mut self, run: impl Fn(&mut AppState, &str, &mut Tx) -> bool + 'static) -> Self {
+        self.fallback = Some(Rc::new(run));
+        self
+    }
+
     /// Limits the command to these items.
     pub fn targets(mut self, list: impl Fn(&AppState) -> Vec<Target> + 'static) -> Self {
         if let Run::On { targets, .. } = &mut self.run {
@@ -344,6 +357,13 @@ impl Command {
     /// latter, and a key bound to it in `config.json` is reported when the file loads.
     pub fn target_form(mut self, reads: impl Fn(&str) -> bool + 'static) -> Self {
         self.target_form = Some(Rc::new(reads));
+        self
+    }
+
+    /// Writes out what a target can leave out, for a command that reads several forms of one. Two
+    /// targets with the same full form name the same item. Without this, only equal targets do.
+    fn full_target(mut self, full: impl Fn(&AppState, &str) -> String + 'static) -> Self {
+        self.full_target = Some(Rc::new(full));
         self
     }
 
@@ -427,6 +447,9 @@ pub struct Commands {
     registered: Registry<Command>,
     keymap: Keymap,
     page: RefCell<Vec<PageCommand>>,
+    /// See [`AppState::keys_revision`]. `None` until the view being built asks for it.
+    keys_revision: Cell<Option<u64>>,
+    scope: page::Scope,
     /// The chord whose latest press ran a command, and that command. Its repeats belong to that
     /// press.
     ran: Option<(Chord, CommandCall)>,
@@ -439,6 +462,8 @@ impl Default for Commands {
             registered: Registry::default(),
             keymap: Keymap::default(),
             page: RefCell::default(),
+            keys_revision: Cell::default(),
+            scope: page::Scope::default(),
             ran: None,
         };
         for command in first_party::commands() {
@@ -547,7 +572,14 @@ impl Commands {
                 let (run, target) = (run.clone(), call.target.clone()?);
                 Some(Rc::new(move |s, tx| run(s, &target, tx)))
             }
-            Run::Page(_) => page::handler(&page, call, dialog),
+            Run::Page(_) => match page::supplied(&page, call, dialog) {
+                Supplied::Ready(run) => Some(run),
+                Supplied::Blocked if state.draws_window() => None,
+                Supplied::Blocked | Supplied::Missing => {
+                    let (run, target) = (command.fallback.clone()?, call.target.clone()?);
+                    Some(Rc::new(move |s, tx| run(s, &target, tx)))
+                }
+            },
         }
     }
 
@@ -595,6 +627,13 @@ impl Commands {
                 (id, command.accepts(targeted, state))
             })
             .collect()
+    }
+
+    /// Forgets what the previous render left: the commands of its page, and the revision of the
+    /// keys.
+    pub(crate) fn begin_view(&self) {
+        self.set_page(Vec::new());
+        self.keys_revision.set(None);
     }
 
     /// Replaces the commands that the page supplied in the previous render.

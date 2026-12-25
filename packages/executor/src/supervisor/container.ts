@@ -1,4 +1,3 @@
-import { CONTAINER_LIMITS_SCRIPT } from "../container-limits.ts";
 import { ExecShell, type ExecTransport } from "@usine/agents/child-host";
 import {
   catalog,
@@ -16,172 +15,40 @@ import {
   SupervisorSeat,
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
-import { type BrainSpec, type Harness, ModelId } from "@usine/core/agent/brain";
+import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { ModelProvider } from "@usine/core/agent/provider";
-import { conversationKey, type ConversationKey } from "./names.ts";
+import { type ContainerImage, SupervisorLimits, WorkerName } from "@usine/core/worker";
+import { Array as Arr, Effect, FileSystem, Layer, Option, Random, Schema, Stream } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { bindMount } from "../bind-mount.ts";
 import { stageAttachments } from "./attachments.ts";
+import {
+  containerArguments,
+  type ConversationPaths,
+  conversationPaths,
+  type SandboxCommands,
+  unavailableBecause,
+} from "./commands.ts";
 import { confinedDirectory } from "./confine.ts";
-import { bindMount, mountField } from "../bind-mount.ts";
-import { prepareImage } from "./image.ts";
+import type { SandboxRuntime } from "./detect.ts";
 import { ConversationHomes } from "./homes/homes.ts";
+import { conversationKey, type ConversationKey } from "./names.ts";
+import { sandboxReadiness, type ReadinessOptions } from "./readiness.ts";
+import { MODEL_RELAY_PORT, noModelRoute, relayMain } from "./relay-channel.ts";
+import type { ModelRoute, SupervisorRoute } from "./route.ts";
 import {
   archiveHome,
   checkWorkspaceSize,
   memoryShortfall,
-  removeFuseStorage,
   restoreHome,
   type SandboxContainer,
 } from "./storage.ts";
-import { type ContainerImage, SupervisorLimits, WorkerName } from "@usine/core/worker";
-import {
-  Array as Arr,
-  type Duration,
-  Effect,
-  FileSystem,
-  Layer,
-  Option,
-  Random,
-  Result,
-  Schedule,
-  Schema,
-  Stream,
-  SubscriptionRef,
-} from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { collectCommand } from "../child-command.ts";
-import { type ContainerRuntime, runtimeOptions } from "../remote/runtime.ts";
-import type { ModelRoute, SupervisorRoute } from "./route.ts";
-import {
-  checkRelay,
-  connectRelay,
-  MODEL_RELAY_PORT,
-  noModelRoute,
-  relayMain,
-} from "./relay-channel.ts";
-import { noNewPrivileges, ROOTLESS_PODMAN_REFUSAL } from "./privileges.ts";
-import { detectSandboxRuntime, type SandboxRuntime } from "./detect.ts";
 
 /** The value of the harness's token variable: the route adds the instance's credential. */
 const SANDBOX_TOKEN = "usine-supervisor-sandbox";
 
-/** The model that the startup check's relay serves; the check requests none. */
-const CHECK_MODEL = ModelId.make("usine-startup-check");
-
-/** How long a turn waits for the startup check before it asks the member to retry. */
-const READY_TIMEOUT = "30 seconds";
-
 /** How long the copy of a conversation's home out of its sandbox may take. */
 const SAVE_TIMEOUT = "2 minutes";
-
-/** How long the startup check's container may take, from its start to its removal. */
-const CHECK_TIMEOUT = "2 minutes";
-
-/** The label whose value is the sandbox root of the orchestrator that started the container. */
-const ROOT_LABEL = "usine.supervisor.root";
-
-/** The label whose value is the conversation that the container runs a turn of. */
-const CONVERSATION_LABEL = "usine.supervisor.conversation";
-
-/** The value of the conversation label on the startup check's container. */
-const CHECK_CONVERSATION = "usine-startup-check";
-
-/** The user that the container's processes run as, so that files they write belong to this host user. */
-const userOptions = ({ runtime, rootless }: SandboxRuntime): ReadonlyArray<string> => {
-  const owner = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
-  if (runtime === "podman") return [...runtimeOptions(runtime), "--user", owner];
-  // Root in a rootless Docker container is the host user.
-  return rootless ? ["--user", "0:0", "--env", "IS_SANDBOX=1"] : ["--user", owner];
-};
-
-/** The paths of one conversation, which are the same on the orchestrator and in its sandbox. */
-interface ConversationPaths {
-  /**
-   * In the sandbox: an in-memory filesystem of `conversation_size_mib` that holds `home` and the
-   * PID files of the session's processes.
-   */
-  readonly root: string;
-  /** In the sandbox: the harness's home directory, with its saved sessions. */
-  readonly home: string;
-  /**
-   * On the orchestrator, mounted read-only in the sandbox: the session's working directory, with
-   * one source directory per repository.
-   */
-  readonly workspace: string;
-}
-
-const conversationPaths = (root: string): ConversationPaths => ({
-  root,
-  home: `${root}/home`,
-  workspace: `${root}/workspace`,
-});
-
-/** The arguments of `<runtime> run` that start a sandbox with `main` as its Node.js arguments. */
-const containerArguments = (options: {
-  readonly name: string;
-  readonly root: string;
-  readonly conversation: string;
-  readonly runtime: SandboxRuntime;
-  readonly image: ContainerImage;
-  readonly paths: ConversationPaths;
-  readonly limits: SupervisorLimits;
-  readonly mounts: ReadonlyArray<string>;
-  readonly main: ReadonlyArray<string>;
-}): ReadonlyArray<string> => {
-  const { paths, limits } = options;
-  return [
-    "run",
-    "--detach",
-    "--pull",
-    "never",
-    "--name",
-    options.name,
-    "--label",
-    `${ROOT_LABEL}=${options.root}`,
-    "--label",
-    `${CONVERSATION_LABEL}=${options.conversation}`,
-    "--init",
-    "--network",
-    "none",
-    "--read-only",
-    "--tmpfs",
-    `/tmp:rw,nosuid,nodev,size=${limits.tmpfsSizeMib}m`,
-    "--pids-limit",
-    String(limits.pids),
-    "--memory",
-    `${limits.memoryMib}m`,
-    "--memory-swap",
-    `${limits.memoryMib}m`,
-    "--cpus",
-    String(limits.cpus),
-    "--shm-size",
-    "16m",
-    "--log-driver",
-    "none",
-    "--cap-drop",
-    "ALL",
-    "--security-opt",
-    "no-new-privileges",
-    ...userOptions(options.runtime),
-    "--env",
-    `HOME=${paths.home}`,
-    "--workdir",
-    paths.workspace,
-    "--mount",
-    [
-      "type=tmpfs",
-      mountField("destination", paths.root),
-      `tmpfs-size=${limits.conversationSizeMib * 1024 ** 2}`,
-      "tmpfs-mode=1777",
-    ].join(","),
-    "--mount",
-    bindMount(paths.workspace, paths.workspace, "readonly"),
-    ...options.mounts.flatMap((mount) => ["--mount", mount]),
-    "--entrypoint",
-    "node",
-    options.image,
-    ...options.main,
-  ];
-};
 
 /** The arguments of `<runtime> run` that start one turn's sandbox in the background. */
 export const sandboxRunArguments = (options: {
@@ -228,18 +95,8 @@ const localTransport = (
 });
 
 /** Where the supervisor sandbox keeps conversations, what it runs, and how it reaches the model. */
-export interface ContainerSandboxOptions {
-  /** The orchestrator directory that holds each conversation's directory. */
-  readonly root: string;
-  /** The image of each sandbox, with Node.js, a POSIX shell, tar, and the harness CLIs. */
-  readonly image: ContainerImage;
-  /** Whether a supervisor is configured, initially and on reload. */
-  readonly configured: Stream.Stream<boolean>;
-  /** Image pulls have no timeout when omitted. */
-  readonly imagePullTimeout?: Duration.Duration | undefined;
+export interface ContainerSandboxOptions extends Omit<ReadinessOptions, "limits"> {
   readonly limits?: SupervisorLimits;
-  /** The container runtime; detected when `None`. */
-  readonly runtime: Option.Option<ContainerRuntime>;
   /** The instance's model route: through a worker gateway, or from the orchestrator host. */
   readonly route: SupervisorRoute;
 }
@@ -299,30 +156,6 @@ const heldProvider = Effect.fn("SupervisorSandbox.heldProvider")(function* (
   );
 });
 
-const unavailableBecause = (action: string) => (error: { readonly message: string }) =>
-  SupervisorUnavailable.make({ message: `Can't ${action}: ${error.message}` });
-
-/** Whether turns can run: the startup check runs `step`, passed, or refused turns for `reason`. */
-type Readiness =
-  | { readonly _tag: "Preparing"; readonly step: string }
-  | { readonly _tag: "Ready" }
-  | { readonly _tag: "Refused"; readonly reason: SupervisorUnavailable };
-
-const unavailableWhile = (readiness: Readiness): Option.Option<SupervisorUnavailable> => {
-  switch (readiness._tag) {
-    case "Preparing":
-      return Option.some(
-        SupervisorUnavailable.make({
-          message: `The supervisor isn't ready yet: usine is ${readiness.step}. Retry the turn later.`,
-        }),
-      );
-    case "Ready":
-      return Option.none();
-    case "Refused":
-      return Option.some(readiness.reason);
-  }
-};
-
 /** A turn whose sandbox runs, and whether a save of its state was tried. */
 interface OpenTurn {
   readonly conversation: SeatRequest["conversation"];
@@ -333,33 +166,22 @@ interface OpenTurn {
 }
 
 /**
- * Opens the sandboxes of supervisor turns on `runtime`, with the harness's model requests sent
- * through `route`. Startup removes the containers and FUSE images that earlier processes left,
- * then prepares the image when a supervisor is configured. Turns wait for a background check
- * of a container and its model relay.
+ * Opens the sandboxes of supervisor turns, with the harness's model requests sent through
+ * `route`. Turns run once the startup check, which runs in the background, passes.
  */
 const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
-  options: Pick<
-    ContainerSandboxOptions,
-    "root" | "image" | "limits" | "imagePullTimeout" | "configured"
-  >,
-  runtime: SandboxRuntime,
-  route: SupervisorRoute,
+  options: ContainerSandboxOptions,
+  limits: SupervisorLimits,
 ) {
+  const { route } = options;
   const fs = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const homes = yield* ConversationHomes;
   const transport = localTransport(spawner);
-  const limits = options.limits ?? SupervisorLimits.make({});
-  const runtimeCommand = (args: ReadonlyArray<string>) =>
-    collectCommand(
-      spawner,
-      "prepare",
-      runtime.runtime,
-      args,
-      { forceKillAfter: "2 seconds" },
-      65536,
-    ).pipe(Effect.timeout("30 seconds"));
+  const { ready, unavailable, changes, checked, recheck } = yield* sandboxReadiness({
+    ...options,
+    limits,
+  });
 
   /** The harness's credential wiring and the providers it can use, if it has wiring. */
   const credentialOf = (harness: Harness) =>
@@ -393,277 +215,12 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
     };
   };
 
-  /** Connects the model relay of the running sandbox `container` for the scope. */
-  const relay = (container: string, relayRoute: ModelRoute, model: ModelId) =>
-    connectRelay({
-      runtime: runtime.runtime,
-      container,
-      route: relayRoute,
-      model,
-      limits,
-      run: runtimeCommand,
-    }).pipe(
-      Effect.provideService(FileSystem.FileSystem, fs),
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-    );
-
-  const startContainer = Effect.fn("SupervisorSandbox.startContainer")(function* (
-    name: string,
-    args: ReadonlyArray<string>,
-  ) {
-    const started = yield* runtimeCommand(args).pipe(
-      Effect.mapError(unavailableBecause("start the supervisor sandbox")),
-    );
-    if (started.exitCode !== 0)
-      return yield* SupervisorUnavailable.make({
-        message: `Can't start the supervisor sandbox: ${started.stderr.trim().split("\n")[0] || `exit code ${started.exitCode}`}`,
-      });
-    yield* Effect.logInfo("Started a supervisor sandbox", { container: name });
-  });
-
-  /** Removes the container `name`, and says whether the runtime removed it. */
-  const removeContainer = (name: string): Effect.Effect<boolean> =>
-    runtimeCommand(["rm", "--force", name]).pipe(
-      Effect.flatMap(({ exitCode, stderr }) =>
-        exitCode === 0
-          ? Effect.logInfo("Removed a supervisor sandbox", { container: name }).pipe(
-              Effect.as(true),
-            )
-          : Effect.logWarning("Could not remove a supervisor sandbox", {
-              container: name,
-              exitCode,
-              stderr: stderr.trim().split("\n")[0],
-            }).pipe(Effect.as(false)),
-      ),
-      Effect.catch((error) =>
-        Effect.logWarning("Could not remove a supervisor sandbox", {
-          container: name,
-          message: error.message,
-        }).pipe(Effect.as(false)),
-      ),
-    );
-
-  /** Fails unless the runtime applied the configured CPU, memory, swap and PID limits to `name`. */
-  const verifyLimits = Effect.fn("SupervisorSandbox.verifyLimits")(function* (name: string) {
-    const enforced = yield* runtimeCommand([
-      "exec",
-      name,
-      "sh",
-      "-ec",
-      CONTAINER_LIMITS_SCRIPT,
-      "sh",
-      String(limits.cpus),
-      String(limits.memoryMib * 1024 ** 2),
-      String(limits.pids),
-    ]).pipe(Effect.mapError(unavailableBecause("verify supervisor resource limits")));
-    if (enforced.exitCode === 0) return;
-    yield* Effect.logWarning("The supervisor runtime did not enforce resource limits", {
-      container: name,
-      runtime: runtime.runtime,
-    });
-    return yield* SupervisorUnavailable.make({
-      message:
-        "The runtime did not enforce supervisor CPU, memory, zero-swap and PID limits; check cgroup v2 delegation",
-    });
-  });
-
-  const listContainers = (conversation?: string) =>
-    runtimeCommand([
-      "ps",
-      "--all",
-      "--quiet",
-      "--filter",
-      `label=${ROOT_LABEL}=${options.root}`,
-      ...(conversation === undefined
-        ? []
-        : ["--filter", `label=${CONVERSATION_LABEL}=${conversation}`]),
-    ]).pipe(
-      Effect.flatMap(({ exitCode, stdout }) =>
-        exitCode === 0
-          ? Effect.succeed(
-              stdout
-                .split("\n")
-                .map((line) => line.trim())
-                .filter(Boolean),
-            )
-          : Effect.fail(
-              SupervisorUnavailable.make({ message: "Cannot list supervisor containers" }),
-            ),
-      ),
-      Effect.mapError(unavailableBecause("list supervisor containers")),
-    );
-  const removeLabeled = Effect.fn("SupervisorSandbox.removeLabeled")(function* (
-    conversation?: string,
-  ) {
-    const containers = yield* listContainers(conversation);
-    yield* Effect.forEach(containers, removeContainer, { discard: true });
-    return (yield* listContainers(conversation)).length === 0;
-  });
-  const cleanup = (conversation?: string) =>
-    removeLabeled(conversation).pipe(
-      Effect.catch((error) =>
-        Effect.logError("Could not remove labeled supervisor containers", {
-          conversation,
-          message: error.message,
-        }).pipe(Effect.as(false)),
-      ),
-    );
-  yield* Effect.addFinalizer(() => cleanup().pipe(Effect.asVoid));
-  if (!(yield* cleanup())) {
-    yield* Effect.logWarning(
-      "Supervisor startup refused: containers from an earlier process remain",
-      { root: options.root },
-    );
-    return yield* SupervisorUnavailable.make({
-      message: "Supervisor containers from an earlier process remain; refusing new turns",
-    });
-  }
-  yield* removeFuseStorage(options.root).pipe(
-    Effect.catch((error) =>
-      Effect.logWarning("Could not look for supervisor storage from an earlier version", {
-        root: options.root,
-        message: error.message,
-      }),
-    ),
-  );
-
-  /**
-   * Starts a container with a turn's limits, in-memory home, and model relay, sends a request
-   * through the relay, and copies a home into the container and back out, so that a host problem
-   * fails this check and not a member's turn.
-   */
-  const checkContainer = Effect.fn("SupervisorSandbox.checkContainer")(
-    function* () {
-      const paths = conversationPaths(`${options.root}/startup-check`);
-      yield* confinedDirectory(fs, options.root, paths.workspace);
-      const suffix = (yield* Random.nextIntBetween(0, 0xffffffff)).toString(16);
-      const container = { runtime: runtime.runtime, name: `usine-supervisor-check-${suffix}` };
-      yield* Effect.addFinalizer(() => cleanup(CHECK_CONVERSATION).pipe(Effect.asVoid));
-      yield* startContainer(
-        container.name,
-        containerArguments({
-          name: container.name,
-          root: options.root,
-          conversation: CHECK_CONVERSATION,
-          runtime,
-          image: options.image,
-          paths,
-          limits,
-          mounts: [],
-          main: relayMain,
-        }),
-      );
-      const bridge = yield* relay(container.name, noModelRoute, CHECK_MODEL);
-      yield* checkRelay(runtimeCommand, runtime.runtime, container.name, bridge);
-      yield* verifyLimits(container.name);
-      yield* restoreHome(spawner, container, paths.root, Option.none(), [
-        [`${paths.home}/check`, "usine startup check\n"],
-      ]);
-      const archived = yield* Stream.runCollect(
-        archiveHome(spawner, container, paths.root, limits.conversationSizeMib),
-      );
-      yield* restoreHome(
-        spawner,
-        container,
-        paths.root,
-        Option.some(Stream.fromIterable(archived)),
-        [],
-      );
-    },
-    Effect.scoped,
-    Effect.timeoutOrElse({
-      duration: CHECK_TIMEOUT,
-      orElse: () =>
-        Effect.fail(
-          SupervisorUnavailable.make({
-            message: `the check didn't finish within ${CHECK_TIMEOUT}`,
-          }),
-        ),
-    }),
-    Effect.catch((error) =>
-      Effect.gen(function* () {
-        const rootlessPodman = runtime.runtime === "podman" && runtime.rootless;
-        return yield* SupervisorUnavailable.make({
-          message:
-            rootlessPodman && (yield* noNewPrivileges)
-              ? `Supervisor sessions run in a container, and ${ROOTLESS_PODMAN_REFUSAL}. The startup check failed: ${error.message}`
-              : `The supervisor's startup check failed: ${error.message}`,
-        });
-      }),
-    ),
-  );
-
-  const preparing: Readiness = { _tag: "Preparing", step: "preparing the supervisor image" };
-  const readiness = yield* SubscriptionRef.make<Readiness>(preparing);
-  yield* Effect.gen(function* () {
-    const prepare = prepareImage(
-      spawner,
-      runtime.runtime,
-      options.image,
-      Option.fromUndefinedOr(options.imagePullTimeout),
-    ).pipe(
-      Effect.tapError((error) =>
-        Effect.logWarning("Supervisor image preparation failed; retrying in one minute", {
-          image: options.image,
-          message: error.message,
-        }).pipe(
-          Effect.andThen(
-            SubscriptionRef.set(readiness, {
-              _tag: "Preparing",
-              step: `preparing the supervisor image, which failed and is retried every minute (${error.message})`,
-            }),
-          ),
-        ),
-      ),
-      Effect.retry({ schedule: Schedule.spaced("1 minute") }),
-    );
-    const paused = Effect.logInfo(
-      "Skipping supervisor image preparation because no supervisor is configured",
-    ).pipe(
-      Effect.andThen(
-        SubscriptionRef.set(readiness, {
-          _tag: "Preparing",
-          step: "waiting for a supervisor configuration",
-        }),
-      ),
-    );
-    const prepared = yield* options.configured.pipe(
-      Stream.changes,
-      Stream.switchMap((configured) =>
-        configured
-          ? Stream.fromEffect(
-              SubscriptionRef.set(readiness, preparing).pipe(Effect.andThen(prepare)),
-            )
-          : Stream.fromEffectDrain(paused),
-      ),
-      Stream.runHead,
-    );
-    if (Option.isNone(prepared)) return;
-    yield* SubscriptionRef.set(readiness, {
-      _tag: "Preparing",
-      step: "checking a test container",
-    });
-    const checked = yield* checkContainer().pipe(Effect.result);
-    if (Result.isFailure(checked)) {
-      yield* Effect.logWarning(
-        "The supervisor's startup check failed; fix the cause and restart usine",
-        { runtime: runtime.runtime, message: checked.failure.message },
-      );
-      return yield* SubscriptionRef.set(readiness, { _tag: "Refused", reason: checked.failure });
-    }
-    yield* Effect.logInfo("The supervisor's startup check passed", { runtime: runtime.runtime });
-    yield* SubscriptionRef.set(readiness, { _tag: "Ready" });
-  }).pipe(Effect.forkScoped);
-
-  const unavailable = SubscriptionRef.get(readiness).pipe(Effect.map(unavailableWhile));
-  const checked = SubscriptionRef.changes(readiness).pipe(
-    Stream.filter((state) => state._tag !== "Preparing"),
-    Stream.runHead,
-    Effect.andThen(unavailable),
-  );
-
   const running = new Map<string, "active" | "cleanup failed">();
-  const holdConversation = (conversation: string, directory: string) =>
+  const holdConversation = (
+    { cleanup }: SandboxCommands,
+    conversation: string,
+    directory: string,
+  ) =>
     Effect.acquireRelease(
       Effect.gen(function* () {
         if (running.get(directory) === "active") {
@@ -761,21 +318,20 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
       harness: request.harness,
       sources: request.sources.length,
     });
-    const notReady = yield* checked.pipe(
-      Effect.timeoutOrElse({ duration: READY_TIMEOUT, orElse: () => unavailable }),
+    const commands = yield* ready.pipe(
+      Effect.tapError(({ message }) =>
+        Effect.logWarning("Supervisor turn refused: the sandbox isn't ready", {
+          conversation: request.conversation,
+          reason: message,
+        }),
+      ),
     );
-    if (Option.isSome(notReady)) {
-      yield* Effect.logWarning("Supervisor turn refused: the sandbox isn't ready", {
-        conversation: request.conversation,
-        reason: notReady.value.message,
-      });
-      return yield* notReady.value;
-    }
+    const { runtime } = commands;
     const key = conversationKey(request.conversation);
     const paths = conversationPaths(`${options.root}/conversations/${key}`);
     // No sandbox of the conversation writes to its directory while this turn prepares it.
-    yield* holdConversation(request.conversation, paths.root);
-    if ((yield* listContainers(request.conversation)).length !== 0) {
+    yield* holdConversation(commands, request.conversation, paths.root);
+    if ((yield* commands.listContainers(request.conversation)).length !== 0) {
       yield* Effect.logWarning("A supervisor container remains; refusing a new turn", {
         conversation: request.conversation,
       });
@@ -833,8 +389,8 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
       runtime: runtime.runtime,
       name: `usine-supervisor-${key.slice(0, 40)}-${suffix}`,
     };
-    yield* Effect.addFinalizer(() => cleanup(request.conversation).pipe(Effect.asVoid));
-    yield* startContainer(
+    yield* Effect.addFinalizer(() => commands.cleanup(request.conversation).pipe(Effect.asVoid));
+    yield* commands.startContainer(
       container.name,
       sandboxRunArguments({
         name: container.name,
@@ -847,8 +403,8 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
         limits,
       }),
     );
-    yield* relay(container.name, relayRoute, request.model);
-    yield* verifyLimits(container.name);
+    yield* commands.relay(container.name, relayRoute, request.model);
+    yield* commands.verifyLimits(container.name);
     const saved = yield* homes
       .load(key)
       .pipe(Effect.mapError(unavailableBecause("read the conversation's saved home")));
@@ -914,16 +470,15 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
     tools: "read",
     refusal: () => Option.none(),
     unavailable,
+    changes,
     checked,
+    recheck,
     brainUnavailable: missingCredential,
     open,
     run: runSupervisorTurn,
     save,
   } satisfies SupervisorPlacementService;
 });
-
-/** A sandbox on which every turn fails with `reason`. */
-const refusing = (reason: SupervisorUnavailable) => refusingPlacement("container", reason);
 
 /**
  * The supervisor sandbox as one container per turn, on Podman or Docker on the orchestrator host.
@@ -932,37 +487,21 @@ const refusing = (reason: SupervisorUnavailable) => refusingPlacement("container
  * route, a worker gateway or the orchestrator host, which adds the instance's credential. Each
  * repository's source is mounted read-only under the working directory. The harness's home is an in-memory filesystem of `conversation_size_mib`, which each
  * turn restores from `ConversationHomes` and saves back when it ends; no instance file is
- * mounted. Without a container runtime or limits that leave the harness memory, every turn fails
- * with the reason.
+ * mounted. While the startup check fails, such as without a container runtime, every turn fails with
+ * the reason and usine keeps checking. With limits that leave the harness too little memory, every
+ * turn fails until a restart applies other limits.
  */
 export const containerSandboxLayer = (options: ContainerSandboxOptions) =>
   Layer.effect(
     SupervisorPlacement,
     Effect.gen(function* () {
       const limits = options.limits ?? SupervisorLimits.make({});
-      const detected = yield* detectSandboxRuntime(options.runtime);
-      const available = Result.flatMap(detected, (runtime) =>
-        Option.match(memoryShortfall(limits), {
-          onNone: () => Result.succeed(runtime),
-          onSome: (message) => Result.fail(SupervisorUnavailable.make({ message })),
-        }),
-      );
-      if (Result.isFailure(available)) {
-        const reason = available.failure;
-        yield* Effect.logInfo("Supervisor sessions are unavailable on this orchestrator", {
-          reason: reason.message,
-        });
-        return refusing(reason);
-      }
-      const prepared = yield* makeContainerSandbox(options, available.success, options.route).pipe(
-        Effect.result,
-      );
-      if (Result.isFailure(prepared)) {
-        yield* Effect.logWarning("Supervisor sandbox preparation failed", {
-          message: prepared.failure.message,
-        });
-        return refusing(prepared.failure);
-      }
-      return prepared.success;
+      const shortfall = memoryShortfall(limits);
+      if (Option.isNone(shortfall)) return yield* makeContainerSandbox(options, limits);
+      const reason = SupervisorUnavailable.make({ message: shortfall.value });
+      yield* Effect.logInfo("Supervisor sessions are unavailable on this orchestrator", {
+        reason: reason.message,
+      });
+      return refusingPlacement("container", reason);
     }),
   );

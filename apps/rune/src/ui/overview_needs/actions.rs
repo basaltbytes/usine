@@ -1,24 +1,27 @@
 use super::*;
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton, Takes};
+use crate::state::permission;
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::with_shortcut_help;
 use crate::ui::stall::NoticeContext;
 use rune::Tx;
-use usine_rune_core::api::types::{Action, Can};
+use usine_rune_core::api::types::Action;
 use usine_rune_core::commands::InterveneKind;
 
 /// A dedicated button replaces the matching notice operation and honors both permission checks.
 /// `entry` is the ID and title of the entry, and `held` tells whether it is [held](Takes::Held).
+/// `approve` sends the approval of the entry with that ID.
 pub(super) fn primary_action_button(
     need: &NeedView,
     status: NeedStatus<'_>,
     operations: &mut Vec<Action>,
     entry: (&str, &str),
     held: bool,
+    approve: fn(&mut AppState, &str) -> bool,
     theme: &UsineTheme,
 ) -> Option<El> {
-    let (action, id, name, permission, label, icon) = match need.tag() {
+    let (action, id, name, can, label, icon) = match need.tag() {
         "ApprovalNeed" => (
             NeedAction::Approve(need.run_id()?.to_owned()),
             ids::NEED_APPROVE,
@@ -38,20 +41,14 @@ pub(super) fn primary_action_button(
         _ => return None,
     };
     let mut command_label = label.to_owned();
-    let mut permission = permission.unwrap_or_else(Can::denied);
+    let permission = permission(can, operations, name);
     operations.retain(|action| {
         if let Action::Operation {
-            operation,
-            can,
-            label,
-            ..
+            operation, label, ..
         } = action
             && operation == name
         {
             command_label.clone_from(label);
-            if !can.allowed && (permission.allowed || permission.reason.is_none()) {
-                permission = can.clone();
-            }
             return false;
         }
         true
@@ -68,8 +65,12 @@ pub(super) fn primary_action_button(
     let command = id.on(need_id);
     let title = format!("{command_label} · {title}");
     let takes = page::takes(command.clone(), &title, held, Some(&permission));
+    let key = need_id.to_owned();
     button = button.page_action(command, title, takes, move |s| {
-        s.start_need_action(action.clone());
+        match &action {
+            NeedAction::Approve(_) => approve(s, &key),
+            _ => s.start_need_action(action.clone()),
+        };
     });
     if !permission.allowed
         && let Some(reason) = permission.reason_plain()
@@ -103,6 +104,14 @@ pub(crate) fn asks_to_confirm(state: &AppState) -> bool {
     asked.any(|id| needs.iter().any(|need| asks_to_cancel(need, id)))
 }
 
+/// Whether Overview or the notification tray asks whether to cancel the run of `need`, or does so
+/// once the window shows again. A dismissed entry never asks, because it has no answers to press.
+pub(crate) fn asks_to_cancel_run_of(state: &AppState, need: &NeedView) -> bool {
+    let asked = [&state.overview_confirm_cancel, &state.tray_confirm_cancel];
+    let mut asked = asked.into_iter().flatten();
+    asked.any(|id| asks_to_cancel(need, id)) && state.active_need(&need_key(need)).is_some()
+}
+
 fn asks_to_cancel(need: &NeedView, asked: &str) -> bool {
     need.tag() == "ApprovalNeed" && need_key(need) == asked
 }
@@ -124,8 +133,9 @@ pub(super) fn build_active_need_actions(
     };
     let asks = asked.as_deref().is_some_and(|id| asks_to_cancel(need, id));
     let busy = state.need_status(need).busy();
+    let held = busy || asks_to_cancel_run_of(state, need);
     // Built while it asks too, to supply the commands that wait for the answer.
-    let actions = need_actions(need, state, prefix, title, compact, busy || asks, theme);
+    let actions = need_actions(need, state, prefix, title, compact, held, theme);
     match need.run_id() {
         Some(run_id) if asks && !busy => {
             confirm_cancel_actions(run_id, &need_id, prefix, compact, theme)
@@ -234,9 +244,15 @@ fn need_actions(
             }
         }
         "ApprovalNeed" => {
-            if let Some(approve) =
-                primary_action_button(need, status, &mut notice_actions, entry, held, theme)
-            {
+            if let Some(approve) = primary_action_button(
+                need,
+                status,
+                &mut notice_actions,
+                entry,
+                held,
+                AppState::approve_need,
+                theme,
+            ) {
                 actions = actions.child(approve.key(format!("{prefix}-approve-{need_id}")));
             }
             if let Some(run_id) = need.run_id() {
@@ -275,9 +291,15 @@ fn need_actions(
             }
         }
         "CycleBudgetNeed" => {
-            if let Some(reset) =
-                primary_action_button(need, status, &mut notice_actions, entry, held, theme)
-            {
+            if let Some(reset) = primary_action_button(
+                need,
+                status,
+                &mut notice_actions,
+                entry,
+                held,
+                AppState::approve_need,
+                theme,
+            ) {
                 actions = actions.child(reset.key(format!("{prefix}-reset-budget-{need_id}")));
             }
         }
@@ -302,7 +324,9 @@ fn need_actions(
                             ids::NEED_RETRY.on(&need_id),
                             format!("Retry · {title}"),
                             Takes::unless(held, true),
-                            move |s| s.start_need_action(NeedAction::Retry(rid.clone())),
+                            move |s| {
+                                s.start_need_action(NeedAction::Retry(rid.clone()));
+                            },
                         )
                         .build(&theme.kit)
                         .key(format!("{prefix}-retry-{need_id}")),

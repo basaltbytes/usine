@@ -96,6 +96,7 @@ const labelRecord = Effect.fn("EffectApplications.labelRecord")(function* (row: 
       at: row.startedAt,
       added: Option.isNone(row.reverts) ? add : remove,
       removed: Option.isNone(row.reverts) ? remove : add,
+      state: row.state,
       failure: row.state === "reverted" ? row.failure : Option.fromNullOr(row.failure),
     }),
   );

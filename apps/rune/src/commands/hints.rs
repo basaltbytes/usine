@@ -22,8 +22,8 @@ impl AppState {
         chords.next()
     }
 
-    /// All the chords that do what the control of `call` does, with the one to show first: those
-    /// that name the same call, then the others.
+    /// All the chords that do what the control of `call` does, in the order of the keymap. The
+    /// first one is the one to show.
     pub(crate) fn chords(&self, call: &CommandCall) -> impl Iterator<Item = Chord> {
         let commands = &self.commands;
         commands.hints(call, self, |id| {
@@ -32,15 +32,23 @@ impl AppState {
     }
 
     /// Changes when [`Self::chord`] can return something else, for content that is memoized. That
-    /// content can't show a command that the page supplies.
+    /// content can't show a command that the page supplies. The value stays the same until the next
+    /// [`Commands::begin_view`].
     pub(crate) fn keys_revision(&self) -> u64 {
         let commands = &self.commands;
+        if let Some(revision) = commands.keys_revision.get() {
+            return revision;
+        }
         let mut hasher = DefaultHasher::new();
         commands.keymap.revision.hash(&mut hasher);
+        // The call of a control can name a run of the project on screen.
+        self.route.active_project().hash(&mut hasher);
         for (call, _) in commands.keymap.hints() {
             commands.effect(call, self, |_| None).hash(&mut hasher);
         }
-        hasher.finish()
+        let revision = hasher.finish();
+        commands.keys_revision.set(Some(revision));
+        revision
     }
 }
 
@@ -52,14 +60,14 @@ impl Commands {
         first: impl Fn(&CommandId) -> Option<CommandCall>,
     ) -> impl Iterator<Item = Chord> {
         let effect = self.effect(call, state, &first);
-        let mut others = Vec::new();
-        for (bound, chord) in self.keymap.hints() {
-            let same_command = bound.id == call.id && bound != call;
-            if same_command && effect.is_some() && self.effect(bound, state, &first) == effect {
-                others.push(chord);
-            }
-        }
-        self.keymap.chords(call).chain(others)
+        let does_the_same = move |bound: &CommandCall| {
+            bound == call
+                || bound.id == call.id
+                    && effect.is_some()
+                    && self.effect(bound, state, &first) == effect
+        };
+        let hints = self.keymap.hints();
+        hints.filter_map(move |(bound, chord)| does_the_same(bound).then_some(chord))
     }
 
     /// The call with everything that decides what it does now. Two calls with the same effect do
@@ -70,9 +78,14 @@ impl Commands {
         state: &AppState,
         first: impl FnOnce(&CommandId) -> Option<CommandCall>,
     ) -> Option<CommandCall> {
-        if matches!(self.get(&call.id)?.run, Run::App(_)) {
+        let command = self.get(&call.id)?;
+        if matches!(command.run, Run::App(_)) {
             return Some(call.id.clone().into());
         }
-        self.with_target(call, state, first)
+        let mut effect = self.with_target(call, state, first)?;
+        if let (Some(full), Some(target)) = (&command.full_target, &mut effect.target) {
+            *target = full(state, target);
+        }
+        Some(effect)
     }
 }

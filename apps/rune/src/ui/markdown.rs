@@ -10,6 +10,7 @@ mod structure;
 use crate::commands::CommandCall;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::code_lines::syntax_theme;
 use crate::ui::components::{inset_header_corners, open_markdown_link};
 use blocks::render_blocks;
 use rune::{Color, El, TextStyle, Tx, col, row, text};
@@ -84,6 +85,7 @@ pub fn markdown_style(theme: &UsineTheme, muted: bool) -> MarkdownStyle {
     let mut style = MarkdownStyle::from_kit(&theme.kit)
         .body_font(theme.body())
         .code_block_font(theme.kit.ty.mono)
+        .syntax_theme(syntax_theme(theme))
         .heading_font(1, theme.heading_lg())
         .heading_font(2, theme.heading_lg())
         .heading_font(3, theme.kit.ty.ui_medium)
@@ -98,7 +100,7 @@ pub fn markdown_style(theme: &UsineTheme, muted: bool) -> MarkdownStyle {
         .diagram_font(diagram.font)
         .diagram_max_width(diagram.max_width)
         .diagram_min_scale(0.65)
-        .diagram_hover(c.accent, false);
+        .diagram_hover(theme.ink(c.accent), false);
     if muted {
         style = style.text(c.text_muted);
     }
@@ -118,7 +120,7 @@ pub fn plain_markdown_el(
     let mono_sm = theme.mono_sm();
     let panel = theme.colors.panel;
     let sunken = theme.colors.sunken;
-    let text_faint = theme.colors.text_faint;
+    let text_faint = theme.detail_ink;
     let border_subtle = theme.colors.border_subtle;
     let radius_sm = theme.kit.radius.sm;
     let key_safe = sanitize_key_segment(key);
@@ -173,13 +175,13 @@ pub fn plain_markdown_el(
                 .border_layout()
                 .border(1.0, border_subtle)
                 .child(header)
-                .child(card)
+                .child(
+                    // The frame has the border and the corners of the block.
+                    card.border(0.0, border_subtle)
+                        .corners([0.0, 0.0, radius_sm, radius_sm]),
+                )
         })
-        .code_frame_key(if muted {
-            "mocha-code-frame-muted-v1"
-        } else {
-            "mocha-code-frame-v1"
-        })
+        .code_frame_key((muted, theme.colors))
         .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_markdown_link(s, url, tx));
     if streaming {
         md = md.reveal(0.16);

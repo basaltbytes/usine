@@ -143,9 +143,7 @@ impl AppState {
             return;
         }
         let preview = result.and_then(|bytes| {
-            self.avatar_cache
-                .as_ref()
-                .map(|cache| cache.load_scaled(bytes, 248.0, 2.0))
+            self.decode_image(bytes, 248.0)
                 .ok_or_else(|| "Image decoder unavailable".to_owned())
         });
         self.conversation_ui.previews.insert(id, preview);

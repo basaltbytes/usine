@@ -1,5 +1,5 @@
 use super::{
-    AppState, BoardTaskView, DateTime, HashSet, LiveText, ProjectView, RunSummaryView,
+    AppState, BoardTaskView, DateTime, HashSet, LiveClock, ProjectView, RunSummaryView,
     StallReasonView, StalledItemView, UsageSummary, is_settled_item_state, resolve_harness_label,
     short_loop_name,
 };
@@ -199,7 +199,7 @@ pub(super) enum TaskLocation {
 pub(super) struct TaskRowRef {
     pub(super) row_key: String,
     pub(super) location: TaskLocation,
-    pub(super) live_elapsed: Option<LiveText>,
+    pub(super) live_elapsed: Option<LiveClock>,
 }
 
 pub(super) fn collect_located_task_rows<'a>(

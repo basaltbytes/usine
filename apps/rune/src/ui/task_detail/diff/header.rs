@@ -1,9 +1,8 @@
-use super::{
-    FILE_HEADER_HEIGHT, WireStatus, diff_file_key, file_default_expanded, status_badge_spec,
-};
+use super::{FILE_HEADER_HEIGHT, WireStatus, diff_file_key, file_default_expanded};
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{open_external_url, tone_pill};
+use crate::ui::task_detail::file_mark::file_mark;
 use rune::{Cursor, El, Tx, el, icon, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{FileChangesScope, FilePatchView};
@@ -104,17 +103,6 @@ pub(super) fn render_file_header(
             .fill(theme.colors.panel);
     };
 
-    let (badge_letter, badge_tone) = status_badge_spec(&status, theme);
-    let status_pill = row()
-        .h(18.0)
-        .w(20.0)
-        .shrink_by(0.0)
-        .center()
-        .radius(theme.kit.radius.xs)
-        .fill(badge_tone.alpha(0.14))
-        .border(1.0, tone_border(badge_tone))
-        .child(text(badge_letter).font(theme.mono_sm()).color(badge_tone));
-
     let mut left = row()
         .key(format!("diff-file-header-{pull_number}-{file_idx}"))
         .role("button")
@@ -126,7 +114,7 @@ pub(super) fn render_file_header(
         .shrink()
         .min_w(0.0)
         .cursor(Cursor::Pointer)
-        .hover(theme.colors.surface.alpha(0.45))
+        .hover(theme.colors.hover_subtle)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             let next_collapsed = !collapsed;
             if let Some(active) = s.active_task.as_mut() {
@@ -157,7 +145,7 @@ pub(super) fn render_file_header(
             )
             .color(theme.colors.text_muted),
         )
-        .child(status_pill)
+        .child(file_mark(WireStatus::parse(&status).mark(), theme))
         .child(
             text(path_label)
                 .font(theme.mono_sm())
@@ -191,12 +179,12 @@ pub(super) fn render_file_header(
         .child(
             text(format!("+{additions}"))
                 .font(theme.mono_sm())
-                .color(theme.colors.run_succeeded),
+                .color(theme.ink(theme.colors.run_succeeded)),
         )
         .child(
             text(format!("-{deletions}"))
                 .font(theme.mono_sm())
-                .color(theme.colors.run_failed),
+                .color(theme.ink(theme.colors.run_failed)),
         )
         .child(
             IconButton::new(&icons::COPY)

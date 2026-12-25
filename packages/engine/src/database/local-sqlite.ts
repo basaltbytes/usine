@@ -24,6 +24,7 @@ import {
   Tracer,
 } from "effect";
 
+import { ActivityLog, activityRetentionLayer } from "../activity/activity.ts";
 import { CursorStore } from "../cursor/cursor.ts";
 import { ItemProjectionReader, ItemProjectionWriter } from "../item-projection/item-projection.ts";
 import {
@@ -160,6 +161,8 @@ export const localSqliteLayer = (instanceDirectory: InstanceDirectory) => {
   );
 };
 
+const activityRetention = activityRetentionLayer.pipe(Layer.provide(ActivityLog.layer));
+
 /**
  * Returns the local engine runtime, including startup recovery and periodic reconciliation.
  *
@@ -173,6 +176,7 @@ export const layer = (
     EnginePersistenceError
   > = localSqliteLayer(instanceDirectory),
 ): Layer.Layer<
+  | ActivityLog
   | AttentionAcknowledgements
   | BoardMoves
   | PullRequestMerges
@@ -200,11 +204,13 @@ export const layer = (
         Layer.provide(database),
       ),
     ),
+    Layer.merge(activityRetention.pipe(Layer.provide(database))),
     Layer.provide([NodeServices.layer, NodeCrypto.layerDigest]),
   );
 
 /**
- * Returns the observation services without recovering runs or starting attempts.
+ * Returns the observation services without recovering runs or starting attempts. Like the full
+ * runtime, it deletes expired activity entries at startup and once a day.
  *
  * @param instanceDirectory - The instance folder containing `.usine/runtime.sqlite`.
  * @param database - A shared, initialized database layer; omit to open and migrate the local file.
@@ -216,6 +222,7 @@ export const observationLayer = (
     EnginePersistenceError
   > = localSqliteLayer(instanceDirectory),
 ): Layer.Layer<
+  | ActivityLog
   | AttentionAcknowledgements
   | CycleBudgets
   | ItemProjectionReader
@@ -229,6 +236,7 @@ export const observationLayer = (
   RunEngineError
 > =>
   Layer.mergeAll(
+    ActivityLog.layer,
     AttentionAcknowledgements.layer,
     CycleBudgets.layer,
     ItemProjectionReader.layer,
@@ -237,6 +245,7 @@ export const observationLayer = (
     PullRequestMerges.layer,
     RepositoryLabelProjectionReader.layer,
     RunReader.layer,
+    activityRetention,
   ).pipe(Layer.provideMerge(database), Layer.merge(UnconfirmedStops.empty));
 
 const readableRuntimeStore = Effect.fn("LocalSqlite.readableRuntimeStore")(function* (

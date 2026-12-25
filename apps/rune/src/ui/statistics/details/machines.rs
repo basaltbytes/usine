@@ -118,7 +118,7 @@ pub(super) fn render_machine_starts_card(runs: &RunStatisticsView, theme: &Usine
             text(note)
                 .key("stats-machine-starts-omitted")
                 .font(theme.body_sm())
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         )
     } else {
         table

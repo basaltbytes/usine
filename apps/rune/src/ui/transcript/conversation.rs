@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use rune::{Align, Cursor, El, GrowthSpec, Spring, Tx, col, el, icon, memo, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Markdown};
-use usine_rune_core::api::types::{GitHubChangeView, RunDetailView, RunGitHubChangesView};
+use usine_rune_core::api::types::{
+    GitHubChangeView, LabelView, RunDetailView, RunGitHubChangesView,
+};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::transcript::{
     AttemptEnd, Chapter, ChapterParent, ChapterRow, GitHubChangeKind, MessageFrom, NoticeTone,
@@ -509,16 +511,10 @@ fn chapter_row_memo_version(
     is_live_tail.hash(&mut hasher);
     chapter_live.hash(&mut hasher);
     state.capabilities_revision.hash(&mut hasher);
+    state.live_clocks.width_revision().hash(&mut hasher);
     state.keys_revision().hash(&mut hasher);
     state.ui_url().hash(&mut hasher);
-    state.configuration.is_some().hash(&mut hasher);
-    state.projects.len().hash(&mut hasher);
-    state.projects_full.len().hash(&mut hasher);
-    state
-        .overview
-        .as_ref()
-        .map(|o| o.projects().len())
-        .hash(&mut hasher);
+    state.catalog_version().hash(&mut hasher);
     let selected_error = run_state.selected_error.as_deref();
     // Show all adds a panel disclosure without changing the enclosing tool disclosure.
     if matches!(
@@ -600,6 +596,7 @@ fn chapter_row_memo_version(
             for tool in tools {
                 tool.key.hash(&mut hasher);
                 tool.latest_sequence.hash(&mut hasher);
+                tool.start.is_some().hash(&mut hasher);
                 tool_state_tag(&tool.state).hash(&mut hasher);
                 disclosure_tag(DisclosureScope::Run.get(state, &tool.key)).hash(&mut hasher);
                 (selected_error == Some(tool.key.as_str())).hash(&mut hasher);
@@ -610,11 +607,12 @@ fn chapter_row_memo_version(
             key.hash(&mut hasher);
             tool.key.hash(&mut hasher);
             tool.latest_sequence.hash(&mut hasher);
+            tool.start.is_some().hash(&mut hasher);
             tool_state_tag(&tool.state).hash(&mut hasher);
             disclosure_tag(DisclosureScope::Run.get(state, &tool.key)).hash(&mut hasher);
             (selected_error == Some(key.as_str()) || selected_error == Some(tool.key.as_str()))
                 .hash(&mut hasher);
-            chapter.sessions.len().hash(&mut hasher);
+            hash_sessions(chapter, &mut hasher);
         }
         ChapterRow::GitHubChange { key, at, change } => {
             4u8.hash(&mut hasher);
@@ -623,8 +621,8 @@ fn chapter_row_memo_version(
             match change {
                 GitHubChangeKind::Labels(lbls) => {
                     0u8.hash(&mut hasher);
-                    lbls.added.len().hash(&mut hasher);
-                    lbls.removed.len().hash(&mut hasher);
+                    hash_labels(&lbls.added, &mut hasher);
+                    hash_labels(&lbls.removed, &mut hasher);
                 }
                 GitHubChangeKind::Commented { url } => {
                     1u8.hash(&mut hasher);
@@ -660,14 +658,8 @@ fn chapter_row_memo_version(
             key.hash(&mut hasher);
             at.hash(&mut hasher);
             moment.hash(&mut hasher);
-            added.len().hash(&mut hasher);
-            for lbl in added {
-                (lbl.name.as_str(), lbl.color.as_deref()).hash(&mut hasher);
-            }
-            removed.len().hash(&mut hasher);
-            for lbl in removed {
-                (lbl.name.as_str(), lbl.color.as_deref()).hash(&mut hasher);
-            }
+            hash_labels(added, &mut hasher);
+            hash_labels(removed, &mut hasher);
         }
         ChapterRow::EffectApplied {
             key,

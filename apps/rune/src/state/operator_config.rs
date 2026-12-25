@@ -30,6 +30,10 @@ impl AppState {
         let keymap = self.commands.set_keymap(&config.keymap);
         let layout = self.slots.set_layout(&config.layout);
         app_settings::close_without_rows(self);
+        if !self.slots.overview.lists("needs-attention") {
+            // Nobody can answer the question any more, and it holds back the approval of its run.
+            self.overview_confirm_cancel = None;
+        }
         self.load_missing_statistics();
         // The app's own commands and entries are all registered by now. A host that loads
         // scripts after this passes these to `notify_skipped`, and calls
@@ -37,8 +41,8 @@ impl AppState {
         self.report(&config.skipped, keymap, layout, tx);
     }
 
-    /// Names the entries of `config.json` that don't fit any command or slot entry registered by
-    /// now, in one notice. A script host calls this after it loaded the scripts. The log also
+    /// Names what `config.json` holds that no command, slot entry, or theme registered by now has,
+    /// in one notice. A script host calls this after it loaded the scripts. The log also
     /// names the key bindings of the app and the scripts that have no effect.
     pub fn report_unknown_ids(&mut self, tx: &mut Tx) {
         self.report(&[], Vec::new(), Vec::new(), tx);
@@ -56,7 +60,12 @@ impl AppState {
         }
         keymap.extend(self.commands.unresolved());
         layout.extend(self.slots.unresolved());
-        self.notify_skipped(file, &keymap, &layout, tx);
+        let file: Vec<_> = file
+            .iter()
+            .cloned()
+            .chain(self.themes.unresolved())
+            .collect();
+        self.notify_skipped(&file, &keymap, &layout, tx);
     }
 
     fn notify_skipped(

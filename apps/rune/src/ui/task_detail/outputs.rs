@@ -268,7 +268,7 @@ pub fn other_outputs_section(
             right = right.child(
                 text("Pruned")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.text_faint)
+                    .color(theme.detail_ink)
                     .help(pruned_tip),
             );
         } else {
@@ -381,7 +381,7 @@ fn output_preview_body(
     if c.pruned {
         return text("Pruned — output content was removed by retention.")
             .font(theme.kit.ty.small)
-            .color(theme.colors.text_faint);
+            .color(theme.detail_ink);
     }
     if let Some(err) = &c.error {
         let rid = output.run_id.clone();
@@ -392,7 +392,7 @@ fn output_preview_body(
             .child(
                 text(format!("Could not load output: {err}"))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.run_failed),
+                    .color(theme.ink(theme.colors.run_failed)),
             )
             .child(
                 Button::new("Retry")

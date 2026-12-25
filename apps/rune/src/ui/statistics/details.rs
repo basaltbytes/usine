@@ -103,7 +103,7 @@ pub(crate) fn run_details_disclosure(state: &AppState, theme: &UsineTheme) -> El
         .child(
             text("Run metrics, breakdown & workers")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
+                .color(theme.row_detail_ink(open)),
         );
 
     let mut wrapper = col()
@@ -122,7 +122,7 @@ pub(crate) fn run_details_disclosure(state: &AppState, theme: &UsineTheme) -> El
             body = body.child(
                 text(format!("Could not refresh run statistics: {err}"))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.run_failed),
+                    .color(theme.ink(theme.colors.run_failed)),
             );
         }
         body = body.child(render_run_details(state, runs, theme));
@@ -283,9 +283,9 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         .w_full()
         .gap(12.0)
         .flex_wrap()
-        .items_start()
-        .child(col().grow(1.0).shrink().min_w(300.0).child(throughput_card))
-        .child(col().grow(1.0).shrink().min_w(300.0).child(attention_card));
+        .items_stretch()
+        .child(throughput_card.grow(1.0).shrink().min_w(300.0))
+        .child(attention_card.grow(1.0).shrink().min_w(300.0));
 
     // Breakdown table with Loop | Agent | Model tabs.
     let breakdown = render_breakdown_card(state, runs, theme);
@@ -350,16 +350,10 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         .w_full()
         .gap(12.0)
         .flex_wrap()
-        .items_start()
-        .child(col().grow(1.0).shrink().min_w(220.0).child(attempts_card))
-        .child(col().grow(1.0).shrink().min_w(220.0).child(queue_wait_card))
-        .child(
-            col()
-                .grow(1.0)
-                .shrink()
-                .min_w(240.0)
-                .child(utilization_card),
-        );
+        .items_stretch()
+        .child(attempts_card.grow(1.0).shrink().min_w(220.0))
+        .child(queue_wait_card.grow(1.0).shrink().min_w(220.0))
+        .child(utilization_card.grow(1.0).shrink().min_w(240.0));
 
     let mut content = col()
         .w_full()
@@ -391,7 +385,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
                 count_label(runs.unmeasured_attempts, "attempt", "attempts")
             ))
             .font(theme.kit.ty.small)
-            .color(theme.colors.text_faint),
+            .color(theme.detail_ink),
         );
     }
 
@@ -413,13 +407,14 @@ fn render_attempts_distribution(counts: &[AttemptCountView], theme: &UsineTheme)
         list = list.child(
             row()
                 .key(format!("stats-attempts-row-{}", item.attempts))
-                .w_full()
+                // The fill under the pointer is wider than the content, which starts at the edge.
+                .mx(-6.0)
                 .px(6.0)
                 .py(4.0)
                 .gap(8.0)
                 .center_y()
                 .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface.alpha(0.45))
+                .hover(theme.colors.hover_subtle)
                 .help(tip)
                 .child(
                     text(count_label(item.attempts, "attempt", "attempts"))

@@ -1,17 +1,16 @@
 import { ChangeBus } from "@usine/core/changes";
 import { LoopName } from "@usine/core/loop";
+import { ActingMember } from "@usine/core/operator";
 import { asc, eq } from "drizzle-orm";
-import { Context, DateTime, Duration, Effect, Layer, TxRef } from "effect";
+import { Context, DateTime, Duration, Effect, Layer, Option, TxRef } from "effect";
+import { memberActor } from "../activity/model.ts";
+import { activityWrites } from "../activity/queries.ts";
 import { RunDatabase } from "../database/database.ts";
 import { loopRuntime } from "../database/schema.ts";
-import { EnginePersistenceError } from "../engine/error.ts";
+import { type EnginePersistenceError, persistence } from "../engine/error.ts";
 import { resubscribe } from "../loop-subscriptions/queries.ts";
+import { changeTransaction } from "../store/changes.ts";
 import { LoopRuntimeState } from "./model.ts";
-
-const persistence =
-  (operation: string) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, EnginePersistenceError, R> =>
-    effect.pipe(Effect.mapError((cause) => EnginePersistenceError.make({ operation, cause })));
 
 /**
  * How often a wait for the unpause reads the Loop's state again, so a write through another
@@ -50,38 +49,54 @@ const makeLoopControl = Effect.gen(function* () {
 
   const write = Effect.fn("LoopControl.write")(function* (next: LoopRuntimeState) {
     yield* Effect.annotateCurrentSpan({ loop: next.loop });
-    const current = yield* stateFor(next.loop);
-    if (current.paused === next.paused) {
-      yield* Effect.logDebug("Loop runtime state was already set", {
+    const member = yield* ActingMember;
+    const written = yield* changeTransaction(
+      database,
+      bus,
+    )((transaction, record) =>
+      Effect.gen(function* () {
+        const current = yield* stateFor(next.loop);
+        if (current.paused === next.paused) return false;
+        const now = yield* DateTime.now;
+        if (!next.paused) yield* resubscribe(transaction, next.loop, now);
+        yield* transaction
+          .insert(loopRuntime)
+          .values({ loopName: next.loop, paused: next.paused })
+          .onConflictDoUpdate({
+            target: loopRuntime.loopName,
+            set: { paused: next.paused },
+          })
+          .execute();
+        // A loop can span repositories, so its entries belong to the instance.
+        yield* activityWrites(transaction, record).append({
+          event: { type: next.paused ? "loop.paused" : "loop.resumed", details: {} },
+          at: now,
+          actor: memberActor(member),
+          repository: Option.none(),
+          itemKey: Option.none(),
+          run: Option.none(),
+          loop: Option.some(next.loop),
+          onceKey: Option.none(),
+        });
+        yield* record({
+          audience: { _tag: "Loop", loop: next.loop },
+          target: { kind: "configuration", id: "instance" },
+        });
+        return true;
+      }),
+    ).pipe(persistence("write loop runtime state"));
+    if (!written) {
+      yield* Effect.logInfo("Loop runtime state unchanged; it was already set", {
         loop: next.loop,
         paused: next.paused,
       });
-      return current;
+      return next;
     }
-    // Before the state, so a cycle that reads the Loop as unpaused also reads its new `since`.
-    if (!next.paused) {
-      const now = yield* DateTime.now;
-      yield* resubscribe(database, next.loop, now);
-    }
-    yield* database
-      .insert(loopRuntime)
-      .values({ loopName: next.loop, paused: next.paused })
-      .onConflictDoUpdate({
-        target: loopRuntime.loopName,
-        set: { paused: next.paused },
-      })
-      .execute()
-      .pipe(persistence("write loop runtime state"));
     yield* TxRef.update(writes, (count) => count + 1);
-    yield* bus.publish([
-      {
-        audience: { _tag: "Loop", loop: next.loop },
-        target: { kind: "configuration", id: "instance" },
-      },
-    ]);
     yield* Effect.logInfo(next.paused ? "Loop paused" : "Loop unpaused", {
       loop: next.loop,
       paused: next.paused,
+      member: Option.getOrNull(member),
     });
     return next;
   });

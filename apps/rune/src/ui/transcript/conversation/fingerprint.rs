@@ -31,6 +31,23 @@ pub(super) fn hash_json_value(value: &serde_json::Value, hasher: &mut DefaultHas
     }
 }
 
+pub(super) fn hash_labels(labels: &[LabelView], hasher: &mut DefaultHasher) {
+    labels.len().hash(hasher);
+    for label in labels {
+        (label.name.as_str(), label.color.as_deref()).hash(hasher);
+    }
+}
+
+/// What a chapter's header and its links to child sessions show of its sessions.
+pub(super) fn hash_sessions(chapter: &Chapter, hasher: &mut DefaultHasher) {
+    chapter.sessions.len().hash(hasher);
+    for session in &chapter.sessions {
+        session.key.hash(hasher);
+        session.session.agent().hash(hasher);
+        session.prompt.as_deref().map(text_fingerprint).hash(hasher);
+    }
+}
+
 pub(super) fn hash_github_changes(
     changes: Option<&RunGitHubChangesView>,
     hasher: &mut DefaultHasher,
@@ -76,16 +93,10 @@ pub(super) fn hash_github_changes(
                             moment.as_str(),
                             *application_id,
                             target.as_deref(),
-                            added.len(),
-                            removed.len(),
                         )
                             .hash(hasher);
-                        for lbl in added {
-                            (lbl.name.as_str(), lbl.color.as_deref()).hash(hasher);
-                        }
-                        for lbl in removed {
-                            (lbl.name.as_str(), lbl.color.as_deref()).hash(hasher);
-                        }
+                        hash_labels(added, hasher);
+                        hash_labels(removed, hasher);
                     }
                     GitHubChangeView::EffectApplied {
                         at,

@@ -57,7 +57,7 @@ fn note_row(note: &Note, theme: &UsineTheme) -> El {
         .gap(8.0)
         .px(GUTTER)
         .fill(theme.colors.panel)
-        .hover(theme.colors.surface_hover)
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .role("button")
         .focusable(true)
@@ -161,7 +161,7 @@ pub(super) fn comment_box(state: &AppState, plan: &ReviewPlan, theme: &UsineThem
         .children(draft.problem().map(|message| {
             text(message)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap_anywhere()
         }))
         .child(

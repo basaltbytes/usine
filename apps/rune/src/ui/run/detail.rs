@@ -161,7 +161,7 @@ fn workspace_header(
                 .px(4.0)
                 .py(2.0)
                 .radius(theme.kit.radius.sm)
-                .hover(theme.colors.surface.alpha(0.65))
+                .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(command.clone(), tx);
@@ -193,7 +193,7 @@ fn workspace_header(
     meta = meta.child(
         text(run.id.clone())
             .font(theme.kit.ty.ui)
-            .color(theme.colors.text_faint)
+            .color(theme.detail_ink)
             .truncate()
             .shrink()
             .min_w(0.0)

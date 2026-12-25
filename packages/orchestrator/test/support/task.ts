@@ -2,6 +2,7 @@ import { StreamName, PluginName } from "@usine/core/plugin";
 import { noEffectApplications } from "./loop-labels.ts";
 import { memoryWalkthroughReviewStoreLayer } from "../../src/walkthrough-review/memory.ts";
 import { noStepOutputs } from "./step-outputs.ts";
+import { memoryActivityLog } from "./activity.ts";
 import { noMergeRecords } from "./merges.ts";
 import type { PullRequestMerges } from "@usine/engine/pull-request-merges";
 import {
@@ -512,6 +513,7 @@ export const taskReads = (
     get: () => Effect.succeedNone,
   });
   return Layer.mergeAll(
+    memoryActivityLog(),
     Layer.mock(AttentionAcknowledgements)({
       list: Effect.succeed([]),
       prune: () => Effect.void,
