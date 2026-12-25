@@ -97,21 +97,10 @@ interface Fixture {
   readonly effects?: Layer.Layer<LoopEffects>;
 }
 
-/** An engine in `folder` whose log reads GitHub payloads, by default as the App `usine-test`. */
-const engineIn = (
-  folder: string,
-  { identity = testAppLayer, effects = LoopEffects.none }: Fixture = {},
-) =>
-  engineLayer(InstanceDirectory.make(folder)).pipe(
-    Layer.provide([catalogPools, endlessExecutor, alwaysHoldsLayer, effects]),
-    Layer.provide(gitHubItemActivityLayer.pipe(Layer.provide(identity))),
-    Layer.fresh,
-  );
-
-/** Runs `test` on the engine of a new folder. */
+/** Runs `test` on a new engine whose log reads GitHub payloads, by default as the App `usine-test`. */
 const withEngine = <A, E>(
   test: Effect.Effect<A, E, Layer.Success<ReturnType<typeof engineLayer>>>,
-  fixture: Fixture = {},
+  { identity = testAppLayer, effects = LoopEffects.none }: Fixture = {},
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -119,7 +108,11 @@ const withEngine = <A, E>(
       directory: sqliteTempDirectory(),
       prefix: "usine-item-activity-",
     });
-    return yield* test.pipe(Effect.provide(engineIn(folder, fixture)));
+    const engine = engineLayer(InstanceDirectory.make(folder)).pipe(
+      Layer.provide([catalogPools, endlessExecutor, alwaysHoldsLayer, effects]),
+      Layer.provide(gitHubItemActivityLayer.pipe(Layer.provide(identity))),
+    );
+    return yield* test.pipe(Effect.provide(engine));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
 /** Starts a run on the item and returns its label write, once that is in `state`. */
@@ -561,26 +554,33 @@ describe("GitHub item activity", () => {
     ready: setBy(login, type, afterMove(seconds)),
   });
 
-  // The setter's time against the move's. usine records a move just before it sends the labels,
-  // and GitHub's clock can trail by a second or two.
+  // usine records a move just before it sends the labels, and GitHub's clock can trail by a second
+  // or two. A move without an answer has one minute.
   it.live.each([
-    ["10 minutes after", 600, false],
-    ["more than 10 minutes after", 601, true],
-    ["2 seconds before", -2, false],
-    ["more than 2 seconds before", -3, true],
-  ] as const)("reads labels set %s a board move", ([, seconds, showsLabels]) =>
+    ["2 seconds before a board move", 1, -2, true],
+    ["more than 2 seconds before a board move", 1, -3, false],
+    ["2 seconds after the answer to a board move", 1, 3, true],
+    ["more than 2 seconds after the answer to a board move", 1, 4, false],
+    ["62 seconds after a board move without an answer", null, 62, true],
+    ["more than 62 seconds after a board move without an answer", null, 63, false],
+    ["10 minutes after a board move that took longer", 700, 600, true],
+  ] as const)("finds who set labels %s", ([, answeredAfter, seconds, byMember]) =>
     withEngine(
       Effect.gen(function* () {
         yield* readLabels(-60, ["backlog"]);
-        yield* acceptedMove();
+        const id = yield* recordMove();
+        if (answeredAfter !== null) yield* answerMove(id, true, answeredAfter);
         yield* readLabels(seconds, ["ready"], readyBy("usine-test", "Bot", seconds));
         const entries = yield* logged;
         const setAt = afterMove(seconds);
         assert.sameDeepMembers(entries, [
-          movedByAda,
-          ...(showsLabels
-            ? [changed("usine usine", ["ready"], [], setAt), changed(null, [], ["backlog"], setAt)]
-            : []),
+          ...(answeredAfter === null ? [] : [movedByAda]),
+          ...(byMember
+            ? [changed("member ada", ["ready"], ["backlog"], setAt)]
+            : [
+                changed("usine usine", ["ready"], [], setAt),
+                changed(null, [], ["backlog"], setAt),
+              ]),
         ]);
       }),
     ),
@@ -590,29 +590,37 @@ describe("GitHub item activity", () => {
     withEngine(
       Effect.gen(function* () {
         yield* readLabels(-60, ["backlog"]);
-        yield* acceptedMove();
+        const id = yield* recordMove();
+        yield* answerMove(id, true, 700);
+        // The label was removed more than 10 minutes after the move.
         yield* readLabels(601, ["ready"], readyBy("usine-test", "Bot", 0));
         const entries = yield* logged;
         assert.deepStrictEqual(entries, [
           movedByAda,
+          changed("member ada", ["ready"], [], movedAt),
           changed(null, [], ["backlog"], afterMove(601)),
         ]);
       }),
     ),
   );
 
-  const usineTest = Option.some("usine-test");
-  // Another account can add the label again before usine reads the item. The move's recorded account
-  // decides, then the one that usine has now, and then the type and the time.
+  // Another account can add the label again while usine sends the move. The move's recorded account
+  // decides, then the one that usine has now, and then the type.
   it.live.each([
-    ["another bot", usineTest, unknownAccount, "dependabot", "Bot", 1, "github dependabot"],
+    [
+      "another bot",
+      Option.some("usine-test"),
+      unknownAccount,
+      "dependabot",
+      "Bot",
+      "github dependabot",
+    ],
     [
       "a user with the App's login",
-      usineTest,
+      Option.some("usine-test"),
       unknownAccount,
       "usine-test",
       "User",
-      1,
       "github usine-test",
     ],
     [
@@ -621,7 +629,6 @@ describe("GitHub item activity", () => {
       testAppLayer,
       "usine-test",
       "Bot",
-      60,
       "usine usine",
     ],
     [
@@ -630,7 +637,6 @@ describe("GitHub item activity", () => {
       testAppLayer,
       "dependabot",
       "Bot",
-      1,
       "github dependabot",
     ],
     [
@@ -639,7 +645,6 @@ describe("GitHub item activity", () => {
       testPersonalIdentity().layer,
       "octocat",
       "User",
-      1,
       "github octocat",
     ],
     [
@@ -648,28 +653,19 @@ describe("GitHub item activity", () => {
       unknownAccount,
       "ada",
       "User",
-      1,
       "github ada",
     ],
-    [
-      "a bot after the move when usine never read its account",
-      Option.none(),
-      unknownAccount,
-      "usine-test",
-      "Bot",
-      4,
-      "github usine-test",
-    ],
-  ] as const)("names %s beside a board move", ([, recorded, identity, login, type, seconds, by]) =>
+  ] as const)("names %s beside a board move", ([, recorded, identity, login, type, by]) =>
     withEngine(
       Effect.gen(function* () {
         yield* readLabels(-60, ["backlog"]);
         yield* acceptedMove(recorded);
-        yield* readLabels(seconds, ["ready"], readyBy(login, type, seconds));
+        yield* readLabels(1, ["ready"], readyBy(login, type, 1));
         const entries = yield* logged;
         assert.sameDeepMembers(entries, [
           movedByAda,
-          changed(by, ["ready"], [], afterMove(seconds)),
+          changed(by, ["ready"], [], afterMove(1)),
+          changed("member ada", [], ["backlog"], afterMove(1)),
         ]);
       }),
       { identity },
@@ -680,179 +676,113 @@ describe("GitHub item activity", () => {
     ["the move recorded", Option.some("retired-app"), "retired-app"],
     ["usine has now, when the move recorded none", Option.none(), "usine-test"],
   ] as const)(
-    "logs no labels of a board move that the account that %s set",
+    "credits the member with labels of a board move that the account that %s set",
     ([, recorded, login]) =>
       withEngine(
         Effect.gen(function* () {
           yield* readLabels(-60, ["backlog"]);
           yield* acceptedMove(recorded);
-          yield* readLabels(60, ["ready"], readyBy(login, "Bot", 60));
+          yield* readLabels(1, ["ready"], readyBy(login, "Bot", 1));
           const entries = yield* logged;
-          assert.deepStrictEqual(entries, [movedByAda]);
+          assert.deepStrictEqual(entries, [
+            movedByAda,
+            changed("member ada", ["ready"], ["backlog"], afterMove(1)),
+          ]);
         }),
       ),
   );
 
-  it.live("logs a removal of a label that somebody added again after the move removed it", () =>
+  it.live("doesn't credit a board move with removing a label that somebody added after it", () =>
     withEngine(
       Effect.gen(function* () {
         const ready = readyBy("usine-test", "Bot", 0);
-        const backlog = setBy("bob", "User", afterMove(60));
-        yield* readLabels(-60, ["backlog"]);
-        yield* acceptedMove();
-        // Bob adds the label back before usine reads the item.
-        yield* readLabels(60, ["ready", "backlog"], { ...ready, backlog });
-        yield* readLabels(120, ["ready"], ready);
-        const entries = yield* logged;
-        assert.deepStrictEqual(entries, [
-          movedByAda,
-          changed(null, [], ["backlog"], afterMove(120)),
-        ]);
-      }),
-    ),
-  );
-
-  it.live("logs no label of a board move that a read saw half done before GitHub's answer", () =>
-    withEngine(
-      Effect.gen(function* () {
-        const ready = readyBy("usine-test", "Bot", 0);
+        const backlog = setBy("bob", "User", afterMove(4));
         yield* readLabels(-60, ["backlog"]);
         const id = yield* recordMove();
-        yield* readLabels(0, ["backlog", "ready"], ready);
-        yield* answerMove(id, true, 1);
-        yield* readLabels(1, ["ready"], ready);
-        const entries = yield* logged;
-        assert.deepStrictEqual(entries, [movedByAda]);
-      }),
-    ),
-  );
-
-  it.live("logs a label that usine's account adds again after a read saw the board move", () =>
-    withEngine(
-      Effect.gen(function* () {
-        yield* readLabels(-60, ["backlog"]);
-        yield* acceptedMove();
-        yield* readLabels(1, ["ready"], readyBy("usine-test", "Bot", 0));
-        yield* readLabels(2, []);
-        yield* readLabels(2, ["ready"], readyBy("usine-test", "Bot", 2));
+        // Bob adds the label back, and removes it, before GitHub's answer reaches usine.
+        yield* readLabels(4, ["ready", "backlog"], { ...ready, backlog });
+        yield* readLabels(5, ["ready"], ready);
+        yield* answerMove(id, true, 6);
         const entries = yield* logged;
         assert.deepStrictEqual(entries, [
+          changed("member ada", ["ready"], [], movedAt),
+          changed(null, [], ["backlog"], afterMove(5)),
           movedByAda,
-          changed(null, [], ["ready"], afterMove(2)),
-          changed("usine usine", ["ready"], [], afterMove(2)),
         ]);
       }),
     ),
   );
 
-  it.live("logs the label of a refused board move that was gone since an accepted one", () =>
+  it.live("logs the labels that one read sees in one entry for each actor", () =>
+    withEngine(
+      Effect.gen(function* () {
+        const byUsine = setBy("usine-test", "Bot", afterMove(1));
+        yield* readLabels(-60, ["backlog"]);
+        const id = yield* recordMove();
+        yield* readLabels(1, ["ready", "docs", "chore"], {
+          ready: byUsine,
+          docs: byUsine,
+          chore: byUsine,
+        });
+        yield* answerMove(id, false, 2);
+        const entries = yield* logged;
+        assert.sameDeepMembers(entries, [
+          changed("member ada", ["ready"], ["backlog"], afterMove(1)),
+          changed("usine usine", ["docs", "chore"], [], afterMove(1)),
+        ]);
+      }),
+    ),
+  );
+
+  it.live("credits usine with a label that its account adds a minute after a repeated move", () =>
     withEngine(
       Effect.gen(function* () {
         yield* readLabels(-60, ["backlog"]);
         yield* acceptedMove();
-        const again = yield* recordMove(usineTest, 60);
-        yield* answerMove(again, false, 61);
-        yield* readLabels(61, ["ready"], readyBy("usine-test", "Bot", 60));
+        yield* acceptedMove();
+        yield* readLabels(1, ["ready"], readyBy("usine-test", "Bot", 0));
+        yield* readLabels(10, []);
+        yield* readLabels(60, ["ready"], readyBy("usine-test", "Bot", 60));
         const entries = yield* logged;
-        // The first move removed the other label, and the second one didn't.
         assert.deepStrictEqual(entries, [
           movedByAda,
+          movedByAda,
+          changed("member ada", ["ready"], ["backlog"], afterMove(1)),
+          changed(null, [], ["ready"], afterMove(10)),
           changed("usine usine", ["ready"], [], afterMove(60)),
         ]);
       }),
     ),
   );
 
-  it.live.each([
-    ["accepts the first and refuses the second", [true, false], false],
-    ["refuses the first and accepts the second", [false, true], false],
-    ["refuses both", [false, false], true],
-  ] as const)("waits for both of two board moves at once when GitHub %s", ([, answers, shown]) =>
-    withEngine(
-      Effect.gen(function* () {
-        yield* readLabels(-60, ["backlog"]);
-        const first = yield* recordMove();
-        const second = yield* recordMove(usineTest, 1);
-        yield* readLabels(1, ["ready"], readyBy("usine-test", "Bot", 0));
-        const waiting = yield* logged;
-        assert.deepStrictEqual(waiting, []);
-        yield* answerMove(first, answers[0], 2);
-        yield* answerMove(second, answers[1], 3);
-        const entries = yield* logged;
-        assert.sameDeepMembers(
-          entries,
-          shown
-            ? [
-                changed("usine usine", ["ready"], [], movedAt),
-                changed(null, [], ["backlog"], afterMove(1)),
-              ]
-            : [{ ...movedByAda, at: gitHubTime(answers[0] ? movedAt : afterMove(1)) }],
-        );
-      }),
-    ),
-  );
-
-  it.live("credits the agent with a removal that a refused board move also asked for", () =>
+  it.live("credits the member, not the agent, with a removal that the later board move made", () =>
     withEngine(
       Effect.gen(function* () {
         const moves = yield* BoardMoves;
-        const itemKey = gitHubItemKey(repository, 7);
         const now = yield* DateTime.now;
         const since = DateTime.subtract(now, { days: 1 });
         yield* observe("issue", 7, issue(since, { labels: labels("ready") }));
         const write = yield* labelWriteOfRun(7, "applied");
         const at = DateTime.add(write.at, { seconds: 1 });
-        const id = yield* moves.record(
+        yield* moves.record(
           BoardMoveRecord.make({
             repository,
-            itemKey,
+            itemKey: gitHubItemKey(repository, 7),
             at,
             fromLane: "Ready",
             toLane: "Done",
             added: ["done"],
             removed: ["ready"],
-            writer: Option.some({ type: "Bot", login: usineTest }),
+            movedBy: Option.some(OperatorLogin.make("ada")),
+            writer: Option.some({ type: "Bot", login: Option.some("usine-test") }),
           }),
         );
-        const updatedAt = gitHubTime(DateTime.add(at, { minutes: 1 }));
-        yield* observe("issue", 7, issue(since, { updatedAt }));
-        const waiting = yield* logged;
-        assert.deepStrictEqual(waiting, []);
-        yield* moves.answer(id, { accepted: false, at });
-        const entries = (yield* logged).map(({ details, by, run }) => ({ details, by, run }));
-        assert.deepStrictEqual(entries, [
-          {
-            details: { added: [], removed: ["ready"] },
-            by: agentChange.by,
-            run: String(write.runId),
-          },
-        ]);
+        yield* observe("issue", 7, issue(since, { updatedAt: gitHubTime(at) }));
+        const entries = yield* logged;
+        assert.deepStrictEqual(entries, [changed("member ada", [], ["ready"], at)]);
       }),
       { effects: startLabels(accept) },
     ),
-  );
-
-  it.live("logs the labels of a board move that usine stopped during, when it starts again", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const folder = yield* fs.makeTempDirectoryScoped({
-        directory: sqliteTempDirectory(),
-        prefix: "usine-item-activity-",
-      });
-      yield* Effect.gen(function* () {
-        yield* readLabels(-60, ["backlog"]);
-        yield* recordMove();
-        yield* readLabels(1, ["ready", "backlog"], readyBy("usine-test", "Bot", 0));
-      }).pipe(Effect.provide(engineIn(folder)));
-      yield* Effect.gen(function* () {
-        yield* readLabels(5, ["ready"], readyBy("usine-test", "Bot", 0));
-        const entries = yield* logged;
-        assert.deepStrictEqual(entries, [
-          changed("usine usine", ["ready"], [], movedAt),
-          changed(null, [], ["backlog"], afterMove(5)),
-        ]);
-      }).pipe(Effect.provide(engineIn(folder)));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live("logs a pull request's reviews once, then its close, reopening, and merge", () =>

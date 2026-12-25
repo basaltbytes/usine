@@ -17,8 +17,6 @@ CREATE TABLE `usine_activity` (
 ALTER TABLE `usine_board_moves` ADD `moved_by` text;--> statement-breakpoint
 ALTER TABLE `usine_board_moves` ADD `writer_json` text CONSTRAINT "usine_board_moves_writer_json_valid" CHECK(json_valid("writer_json"));--> statement-breakpoint
 ALTER TABLE `usine_board_moves` ADD `answer_json` text CONSTRAINT "usine_board_moves_answer_json_valid" CHECK(json_valid("answer_json"));--> statement-breakpoint
-ALTER TABLE `usine_board_moves` ADD `seen_json` text CONSTRAINT "usine_board_moves_seen_json_valid" CHECK(json_valid("seen_json"));--> statement-breakpoint
-UPDATE `usine_board_moves` SET `answer_json` = json_object('accepted', json('true'), 'at', `moved_at`);--> statement-breakpoint
 CREATE INDEX `usine_activity_repository` ON `usine_activity` (lower("repository"),`sequence`);--> statement-breakpoint
 CREATE INDEX `usine_activity_category` ON `usine_activity` (`category`,`sequence`);--> statement-breakpoint
 CREATE INDEX `usine_activity_item` ON `usine_activity` (`item_key`,`sequence`);--> statement-breakpoint

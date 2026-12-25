@@ -6,7 +6,6 @@ import {
   type ItemEvent,
   type ItemObservation,
   type ItemProjection,
-  noItemChanges,
 } from "@usine/engine/item-projection";
 import { GitHubIdentity, type GitHubWriter } from "@usine/github/identity";
 import {
@@ -131,7 +130,7 @@ export const gitHubItemActivityLayer = Layer.effect(
     return {
       prepare: Effect.fn("ItemActivity.prepare")(function* (item: ItemProjection) {
         yield* Effect.annotateCurrentSpan({ itemKey: item.itemKey, stream: item.stream });
-        const nothing = () => Effect.succeed(noItemChanges);
+        const nothing = () => Effect.succeed([]);
         if (item.source !== gitHubPluginName || !isGitHubStream(item.stream)) return nothing;
         const facts = yield* factsOf(item);
         if (Option.isNone(facts)) return nothing;
@@ -147,24 +146,22 @@ export const gitHubItemActivityLayer = Layer.effect(
                 itemKey: item.itemKey,
                 createdAt: DateTime.formatIso(current.createdAt),
               });
-              return noItemChanges;
+              return [];
             }
             // The payload has no account type, so usine's own App can't be told from a user.
             const opener = Option.map(current.author, gitHubActor);
             const opened = event({ type: "item.opened", details: {} }, current.createdAt, opener);
-            return { ...noItemChanges, events: [opened] };
+            return [opened];
           }
           const stored = yield* factsOf(observation.previous.value);
-          if (Option.isNone(stored)) return noItemChanges;
+          if (Option.isNone(stored)) return [];
           const previous = stored.value;
-          const labels = yield* labelEvents(observation, previous, current, writer);
-          const events = [
-            ...labels.events,
+          return [
+            ...(yield* labelEvents(observation, previous, current, writer)),
             ...reviewEvents(previous, current),
             ...checksEvents(previous, current, now),
             ...stateEvents(item, previous, current),
           ].sort((left, right) => DateTime.Order(left.at, right.at));
-          return { events, boardMoveLabels: labels.boardMoveLabels };
         });
       }),
     };

@@ -973,8 +973,8 @@ const makeOperator = Effect.gen(function* () {
               "Could not store GitHub's answer to the Board move; trying again in the background",
               { moveId, itemKey: recorded.itemKey, accepted, operation: error.operation },
             ).pipe(
-              // The activity log waits for the answer. If usine stops first, its next start settles
-              // the move.
+              // The answer adds the move to the activity log. If usine stops first, the log has only
+              // the labels that the move changed.
               Effect.andThen(
                 store.pipe(
                   Effect.tapError(({ operation }) =>
@@ -1000,7 +1000,7 @@ const makeOperator = Effect.gen(function* () {
       const stream =
         movedItem.stream === pullRequestSource ? pullRequestStreamName : issueStreamName;
       const applied = yield* github.updateLabels(move.repository, move.item, mutation).pipe(
-        // GitHub's answer is stored in this finalizer, with the activity entries that depend on it:
+        // GitHub's answer is stored in this finalizer, with the activity entry of an accepted move:
         // after an interruption during it, a later one no longer sees the answer.
         // A failed or interrupted request may have applied part of the label
         // swap. Reconcile it without replacing the writer's original outcome.

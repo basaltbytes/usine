@@ -258,7 +258,7 @@ These are the events:
 | `attempt.started`                | `runs`     | An attempt starts                                    | The agent                                                      | `number`, `worker`, `harness`              |
 | `attempt.failed`                 | `runs`     | An attempt fails and the run stays open              | The agent                                                      | `number`, `failure`                        |
 | `checks.passed`, `checks.failed` | `checks`   | The checks of a pull request's head finish           | GitHub                                                         | `head`                                     |
-| `labels.changed`                 | `labels`   | Labels change on an issue or a pull request          | The agent, the GitHub account, usine, or `null`                | `added`, `removed`                         |
+| `labels.changed`                 | `labels`   | Labels change on an issue or a pull request          | The member, the agent, the GitHub account, usine, or `null`    | `added`, `removed`                         |
 | `item.moved`                     | `labels`   | A member moves a card on the board                   | The member                                                     | `fromLane`, `toLane`                       |
 | `item.opened`                    | `items`    | An issue or a pull request opens                     | The author                                                     | none                                       |
 | `item.closed`, `item.reopened`   | `items`    | An issue or a pull request closes or reopens         | `null`                                                         | none                                       |
@@ -266,7 +266,9 @@ These are the events:
 | `item.reviewed`                  | `items`    | A review approves or requests changes                | The reviewer                                                   | `state`: `approved` or `changes-requested` |
 | `loop.paused`, `loop.resumed`    | `loops`    | A member pauses or resumes a loop                    | The member                                                     | none                                       |
 
-A board move has only its `item.moved` entry, not one for the labels that it changed. usine adds the entry when GitHub has accepted the move. When GitHub refuses a move after it changed some of the labels, or usine stops before it has GitHub's answer, the log has no `item.moved` for it, and `labels.changed` entries tell which labels changed. usine compares what it reads from GitHub, so a label that somebody changes and changes back between two reads has no entry. usine credits an agent with a label change only after GitHub accepted it. GitHub doesn't tell usine who removed a label, so the actor of a removal is `null` unless one of usine's agents made it.
+usine adds the `item.moved` entry of a board move when GitHub has accepted the move. The labels that the move changed have a `labels.changed` entry of their own, with the member as the actor, so an accepted move gives two entries. When GitHub refuses a move, or usine stops before it stores GitHub's answer, the log has no `item.moved` for it; the labels that the move still changed are in `labels.changed`, also with the member.
+
+usine compares what it reads from GitHub, so a label that somebody changes and changes back between two reads has no entry. GitHub doesn't tell usine who removed a label, or when: the entry has the time of the item's last update, and its actor is `null` unless a board move or an agent asked for the removal shortly before that time. usine credits an agent with a label change only after GitHub accepted it.
 
 Select entries with `category`, which you can repeat, `project`, `item`, `run`, and `failed`. You see the entries of the repositories that you can read. An entry without a repository, such as `loop.paused`, requires `read` on the instance.
 

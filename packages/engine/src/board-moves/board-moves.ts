@@ -1,17 +1,42 @@
 import { ChangeBus } from "@usine/core/changes";
 import type { ItemKey } from "@usine/core/item";
-import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
+import { and, asc, eq, gte, isNull } from "drizzle-orm";
+import { Context, type DateTime, Effect, Layer, Option, Schema } from "effect";
+import { memberActor } from "../activity/model.ts";
+import { activityWrites } from "../activity/queries.ts";
 import { RunDatabase } from "../database/database.ts";
 import { boardMoves } from "../database/schema.ts";
 import { type EnginePersistenceError, persistence } from "../engine/error.ts";
 import { changeTransaction } from "../store/changes.ts";
 import { encodeDateTime } from "../store/codec.ts";
-import { type BoardMoveAnswer, BoardMoveId, BoardMoveRecord, BoardMoveWriter } from "./model.ts";
-import { boardMoveWrites, movesOnItem, unansweredMoves } from "./queries.ts";
+import { BoardMoveAnswer, BoardMoveId, BoardMoveRecord, BoardMoveWriter } from "./model.ts";
+
+const BoardMoveRow = Schema.Struct({
+  ...BoardMoveRecord.fields,
+  at: Schema.DateTimeUtcFromString,
+});
+const selection = {
+  repository: boardMoves.repository,
+  itemKey: boardMoves.itemKey,
+  at: boardMoves.movedAt,
+  fromLane: boardMoves.fromLane,
+  toLane: boardMoves.toLane,
+  added: boardMoves.addedJson,
+  removed: boardMoves.removedJson,
+  movedBy: boardMoves.movedBy,
+  writer: boardMoves.writerJson,
+  answer: boardMoves.answerJson,
+};
+const decodeRows = Schema.decodeUnknownEffect(Schema.Array(BoardMoveRow));
+const storedMoves = (rows: ReadonlyArray<unknown>) =>
+  decodeRows(rows, { onExcessProperty: "error" }).pipe(
+    Effect.map((moves) => moves.map((move) => BoardMoveRecord.make(move))),
+  );
 
 const encodeAdded = Schema.encodeEffect(BoardMoveRecord.fields.added);
 const encodeRemoved = Schema.encodeEffect(BoardMoveRecord.fields.removed);
 const encodeWriter = Schema.encodeEffect(Schema.OptionFromNullOr(BoardMoveWriter));
+const encodeAnswer = Schema.encodeEffect(BoardMoveAnswer);
 const decodeIds = Schema.decodeUnknownEffect(
   Schema.NonEmptyArray(Schema.Struct({ moveId: BoardMoveId })),
 );
@@ -54,15 +79,62 @@ const makeBoardMoves = Effect.gen(function* () {
       moveId: BoardMoveId,
       answer: BoardMoveAnswer,
     ) {
-      yield* Effect.annotateCurrentSpan({ moveId, accepted: answer.accepted });
+      const { accepted } = answer;
+      yield* Effect.annotateCurrentSpan({ moveId, accepted });
+      const answerJson = yield* encodeAnswer(answer);
       yield* changeTransaction(
         database,
         bus,
-      )((transaction, record) => boardMoveWrites(transaction, record).settle(moveId, answer));
+      )((transaction, record) =>
+        Effect.gen(function* () {
+          const rows = yield* transaction
+            .update(boardMoves)
+            .set({ answerJson })
+            .where(and(eq(boardMoves.moveId, moveId), isNull(boardMoves.answerJson)))
+            .returning(selection)
+            .execute();
+          const [move] = yield* storedMoves(rows);
+          if (move === undefined) {
+            yield* Effect.logInfo("Answer to a Board move skipped; the move has one", {
+              moveId,
+              accepted,
+            });
+            return;
+          }
+          const { itemKey, fromLane, toLane } = move;
+          if (!accepted) {
+            yield* Effect.logInfo(
+              "Board move left out of the activity log; usine doesn't know that GitHub accepted it",
+              { moveId, itemKey },
+            );
+            return;
+          }
+          yield* activityWrites(transaction, record).append({
+            event: { type: "item.moved", details: { fromLane, toLane } },
+            at: move.at,
+            actor: memberActor(move.movedBy),
+            repository: Option.some(move.repository),
+            itemKey: Option.some(itemKey),
+            run: Option.none(),
+            loop: Option.none(),
+            onceKey: Option.none(),
+          });
+          yield* Effect.logInfo("Board move added to the activity log; GitHub accepted it", {
+            moveId,
+            itemKey,
+          });
+        }),
+      );
     }, persistence("store the answer to a board move")),
     onItem: Effect.fn("BoardMoves.onItem")(function* (itemKey: ItemKey, since: DateTime.Utc) {
       yield* Effect.annotateCurrentSpan({ itemKey });
-      return (yield* movesOnItem(database, itemKey, since)).map(({ move }) => move);
+      const rows = yield* database
+        .select(selection)
+        .from(boardMoves)
+        .where(and(eq(boardMoves.itemKey, itemKey), gte(boardMoves.movedAt, encodeDateTime(since))))
+        .orderBy(asc(boardMoves.movedAt), asc(boardMoves.moveId))
+        .execute();
+      return yield* storedMoves(rows);
     }, persistence("read board moves")),
   } as const;
 });
@@ -80,9 +152,9 @@ export class BoardMoves extends Context.Service<
      */
     readonly record: (move: BoardMoveRecord) => Effect.Effect<BoardMoveId, EnginePersistenceError>;
     /**
-     * Stores how the label requests of a recorded move ended, and in the same transaction the
-     * activity entries that depend on it: `item.moved` for an accepted move, and for a refused one
-     * the label changes that a read already saw. Skips a move that has an answer.
+     * Stores how the label requests of a recorded move ended and, for an accepted move, adds its
+     * `item.moved` entry to the activity log in the same transaction. Skips a move that has an
+     * answer.
      */
     readonly answer: (
       moveId: BoardMoveId,
@@ -99,44 +171,4 @@ export class BoardMoves extends Context.Service<
   static readonly layer = Layer.effect(BoardMoves, makeBoardMoves);
 }
 
-/**
- * Settles, when the engine starts, the moves whose answer usine stopped before it could store. usine
- * doesn't know whether GitHub accepted them, so the activity log gets their label changes and no
- * `item.moved`. Build it before a new move can be recorded.
- */
-export const boardMoveRecoveryLayer = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const database = yield* RunDatabase;
-    const moves = yield* BoardMoves;
-    const at = yield* DateTime.now;
-    const interrupted = yield* unansweredMoves(database);
-    for (const { id } of interrupted)
-      yield* moves.answer(id, { accepted: false, at }).pipe(
-        Effect.andThen(
-          Effect.logInfo("Settled a Board move that usine stopped during", { moveId: id }),
-        ),
-        Effect.catch((error) =>
-          Effect.logWarning(
-            "Could not settle a Board move that usine stopped during; the next start tries again",
-            { moveId: id, operation: error.operation },
-          ),
-        ),
-      );
-  }).pipe(
-    Effect.withSpan("BoardMoves.recover"),
-    Effect.catch((error) =>
-      Effect.logWarning(
-        "Could not read the Board moves that usine stopped during; the next start tries again",
-        { errorTag: error._tag },
-      ),
-    ),
-  ),
-);
-
-export {
-  BoardMoveAnswer,
-  BoardMoveId,
-  BoardMoveLabels,
-  BoardMoveRecord,
-  BoardMoveWriter,
-} from "./model.ts";
+export { BoardMoveAnswer, BoardMoveId, BoardMoveRecord, BoardMoveWriter } from "./model.ts";

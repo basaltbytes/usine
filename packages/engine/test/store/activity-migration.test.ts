@@ -100,7 +100,6 @@ it.live("fills the log of an upgraded store with what live writes would have log
       added: ["doing"],
       removed: [],
     });
-    const accepted = { accepted: true, at: move.at };
 
     const live = yield* Effect.gen(function* () {
       const store = yield* RunStore;
@@ -127,7 +126,7 @@ it.live("fills the log of an upgraded store with what live writes would have log
       yield* store.recordAndClaim(submission("failed", ago(6)), failed);
       const moves = yield* BoardMoves;
       const moveId = yield* moves.record(move);
-      yield* moves.answer(moveId, accepted);
+      yield* moves.answer(moveId, { accepted: true, at: move.at });
       yield* (yield* PullRequestMerges).record(
         PullRequestMergeRecord.make({
           repository,
@@ -160,7 +159,7 @@ it.live("fills the log of an upgraded store with what live writes would have log
 
       const sql = yield* SqlClient.SqlClient;
       yield* sql`DROP TABLE usine_activity`;
-      for (const column of ["moved_by", "writer_json", "answer_json", "seen_json"])
+      for (const column of ["moved_by", "writer_json", "answer_json"])
         yield* sql`ALTER TABLE usine_board_moves DROP COLUMN ${sql(column)}`;
       yield* sql`DELETE FROM usine_migrations WHERE name LIKE '%_activity_log'`;
       return entries;
@@ -168,11 +167,6 @@ it.live("fills the log of an upgraded store with what live writes would have log
 
     yield* Effect.gen(function* () {
       const log = yield* ActivityLog;
-      // The log has the old moves, so they don't wait for an answer.
-      const moves = yield* (yield* BoardMoves).onItem(move.itemKey, move.at);
-      assert.deepStrictEqual(moves, [
-        BoardMoveRecord.make({ ...move, answer: Option.some(accepted) }),
-      ]);
       const { entries } = yield* log.page(everything);
       const facts = (entry: (typeof entries)[number]) => Struct.omit(entry, ["sequence"]);
       // The store keeps only the last closing of a run, and events older than 90 days stay out.
