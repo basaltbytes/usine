@@ -115,6 +115,11 @@ export const mergeHeadMovedWhileConfirming = (head: CommitSha) =>
   `Head moved to ${head.slice(0, 7)} while you confirmed`;
 export const mergeHeadMovedDetail =
   "The pull request's head moved while the confirmation was open. Read the new commits before you merge.";
+/** Why the confirmation closed: a new check named another method while it was open. */
+export const mergeMethodChangedWhileConfirming = (method: MergeMethod) =>
+  `Merge method changed to ${method} while you confirmed`;
+export const mergeMethodChangedDetail =
+  "The merge method changed while the confirmation was open. Confirm the new method before you merge.";
 export const mergeCancel = "Cancel";
 const mergeMethodWord = {
   merge: "a merge commit",

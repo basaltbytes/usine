@@ -242,6 +242,7 @@ pub enum AppCommand {
         repository: String,
         pull_number: u64,
         head: String,
+        method: String,
     },
     RunAction {
         run_id: String,
@@ -484,5 +485,8 @@ pub enum AppCommand {
     RequestUpdateChannelSwitch(UpdateChannel),
     CancelUpdateChannelSwitch,
     ConfirmUpdateChannelSwitch,
+    /// Saves the other channel than the one chosen last and follows it, without a confirmation. Two
+    /// quick toggles end on the first channel.
+    ToggleUpdateChannel,
     Shutdown,
 }

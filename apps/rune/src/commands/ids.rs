@@ -47,6 +47,7 @@ ids! {
     DESKTOP_PLUGINS_TOGGLE = "desktop-plugins.toggle";
     DESKTOP_PLUGINS_REVEAL = "desktop-plugins.reveal";
     INIT_REVEAL = "init.reveal";
+    UPDATE_CHANNEL_TOGGLE = "update-channel.toggle";
     ACCOUNT_SIGN_OUT = "account.sign-out";
     SIDEBAR_FOLD = "sidebar.fold";
     SIDEBAR_UNFOLD = "sidebar.unfold";

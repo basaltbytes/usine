@@ -7,10 +7,8 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::config::Destination;
 
-use super::{AppState, detail::files_at, sample_run_summary};
+use super::{AppState, sample_run_summary, scene_task_files};
 use crate::state::review::comments::CommentState;
-
-const HEAD: &str = "a91f4c82d1b20e31";
 
 /// The member who writes the comments.
 pub(crate) const MEMBER: u64 = 1;
@@ -46,7 +44,7 @@ pub(crate) fn files(state: &mut AppState) {
 
 /// The loaded diff, a supervisor that is ready, and a run that works on the task.
 pub(crate) fn files_before_session(state: &mut AppState) {
-    files_at(state, HEAD);
+    scene_task_files(state);
     state.conversation_status = Some(ConversationStatusView {
         state: "ready".into(),
         reason: None,
@@ -120,7 +118,7 @@ pub(super) fn comment_box(state: &mut AppState) {
 }
 
 /// The box is higher than in [`comment_box`], so that a low window has room for its menu.
-pub(super) fn destination(state: &mut AppState) {
+pub(super) fn comment_destination(state: &mut AppState) {
     files(state);
     select(state, REDUCER, 114, 114);
     state.open_comment_box(run_144());

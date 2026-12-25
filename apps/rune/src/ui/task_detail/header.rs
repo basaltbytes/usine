@@ -153,18 +153,15 @@ pub fn view(
         .center_y()
         .child(mark_el);
 
-    // Actions on the right: per-open-PR auto-checked Merge buttons (for maintainers) + Move to
-    // dropdown (when the placed card's `can.move` / operate permission allows it).
+    // Actions on the right: per-open-PR auto-checked Merge buttons, off when the server's check
+    // refuses the member, + Move to dropdown (when the placed card's `can.move` / operate
+    // permission allows it).
     let resolved_project_id = project.map_or(
         std::borrow::Cow::Borrowed(project_id),
         ProjectView::project_id,
     );
-    let can_maintain = state.can("maintain", Some(resolved_project_id.as_ref()));
-    let mut action_items: Vec<El> = if can_maintain {
-        merge::merge_controls(state, task, task_state, disabled, theme, overlays)
-    } else {
-        Vec::new()
-    };
+    let mut action_items =
+        merge::merge_controls(state, task, task_state, disabled, theme, overlays);
 
     let placed_card = project.and_then(|p| {
         p.board

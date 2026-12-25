@@ -49,6 +49,7 @@ const APP_AREAS: &[&str] = &[
     "task",
     "theme",
     "tray",
+    "update-channel",
     "updates",
     "upgrade",
     "view",
