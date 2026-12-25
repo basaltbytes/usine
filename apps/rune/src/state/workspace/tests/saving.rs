@@ -30,7 +30,7 @@ fn task_page(number: u64) -> Value {
 }
 
 /// The positions in the only save of `memories`, by tab.
-fn positions(memories: Vec<WorkspaceMemory>) -> Vec<Value> {
+pub(super) fn positions(memories: Vec<WorkspaceMemory>) -> Vec<Value> {
     let [memory] = memories.try_into().expect("one save");
     let tabs = &memory.get("one").expect("the tabs").panes[0].tabs;
     tabs.iter()

@@ -1,5 +1,7 @@
 //! The positions of a page that leaves the screen and returns.
 
+use usine_rune_core::api::types::TranscriptEventView;
+
 use super::*;
 use crate::state::run::OutlineSelection;
 
@@ -228,41 +230,89 @@ fn a_thread_follows_its_end_or_stays_where_it_was_read() {
     }
 }
 
-/// Catches a transcript that jumps to the activity that came while its tab was behind another one.
+/// Catches a thread that returns after a restart where its end was, above the messages since then.
 #[test]
-fn a_transcript_stays_where_it_was_read_while_the_run_goes_on() {
-    let (mut rt, _rx) = open("run-long-output", 480.0, |_| {});
-    wheel_over(&mut rt, "run-detail-scroll", -200.0);
-    let left = first_in_sight(&rt, "run-detail-scroll");
-    run(&mut rt, "tab.open:nav.overview");
-    let mut detail = rt.state.loaded_run("run-142").cloned().expect("the run");
-    let mut event = detail.transcript.last().cloned().expect("an event");
-    event.sequence += 1;
-    detail.transcript = vec![event];
-    apply(
-        &mut rt,
-        BackendEvent::RunLoaded {
-            detail,
-            append_tail: true,
-            prepend_earlier: false,
-            earlier_attempt_id: None,
-        },
-    );
-    press(&mut rt, shortcut('1'));
-    let now = first_in_sight(&rt, "run-detail-scroll");
-    assert_eq!(now.0, left.0);
-    assert!((now.1 - left.1).abs() < 1.0, "{left:?} to {now:?}");
+fn a_thread_that_was_at_its_end_opens_at_its_end_after_a_restart() {
+    let (mut rt, mut rx) = open("conversations", 480.0, |_| {});
+    let mut conversation = rt.state.active_conversation.clone().expect("conv-1");
+    start(&mut rt, "one", WorkspaceMemory::default());
+    wheel_over(&mut rt, THREAD, -300.0);
+    wheel_over(&mut rt, THREAD, 2000.0);
+    assert!(end_of_thread(&rt).1);
+    rt.state.save_workspace();
+    let memory = saves(&mut rx).pop().expect("a save");
+
+    let mut message = conversation.messages[1].clone();
+    message.sequence = 9;
+    message.turn = "turn-2".to_owned();
+    message.body = json!("One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.");
+    conversation.messages.push(message);
+    let (mut rt, _rx) = open("conversations", 480.0, |state| {
+        state.workspace = Default::default();
+        state.route = Route::Overview;
+        state.active_conversation = None;
+        state.conversation_ui.selected_conversation_id = None;
+    });
+    start(&mut rt, "one", memory);
+    assert_eq!(rt.state.page_conversation(), Some("conv-1"));
+    let loaded = BackendEvent::ConversationLoaded(conversation);
+    rt.update(|state, tx| state.apply_backend_event(loaded, tx));
+    pass_time(&mut rt);
+    assert!(on_screen(&rt, "Five."));
+    assert!(end_of_thread(&rt).1);
 }
 
-/// Catches the position of a page on the page that took its place in the tab.
+/// Catches a transcript that returns to its old height, though the messages above the one being
+/// read have changed since then.
+#[test]
+fn a_transcript_stays_at_its_message_while_the_run_goes_on() {
+    let (mut rt, _rx) = open("run", 860.0, |_| {});
+    let read = |rt: &mut Runtime<AppState>, sequences: std::ops::RangeInclusive<u64>| {
+        let mut detail = rt.state.loaded_run("run-142").cloned().expect("the run");
+        let attempt = detail.run.attempts.last().expect("an attempt").id.clone();
+        let message = |sequence| TranscriptEventView {
+            sequence,
+            attempt_id: attempt.clone(),
+            received_at: "2026-12-08T21:36:00Z".to_owned(),
+            direction: "inbound".to_owned(),
+            target: None,
+            operator: None,
+            payload: json!({"_tag": "OperatorMessage", "message": format!("Message {sequence}")}),
+        };
+        detail.transcript = sequences.map(message).collect();
+        apply(
+            rt,
+            BackendEvent::RunLoaded {
+                detail,
+                append_tail: false,
+                prepend_earlier: false,
+                earlier_attempt_id: None,
+            },
+        );
+    };
+    read(&mut rt, 1..=60);
+    rt.update(|_, tx| tx.scroll_key_to("vrow-event_20", -12.0));
+    settle(&mut rt);
+    let place = top(&rt, "row-msg-event:20");
+
+    run(&mut rt, "tab.open:nav.overview");
+    read(&mut rt, 10..=61);
+    press(&mut rt, shortcut('1'));
+    assert!((top(&rt, "row-msg-event:20") - place).abs() < 1.0);
+}
+
+/// Catches the position of a page on the page that took its place in the tab, or saved with it.
 #[test]
 fn a_page_that_opens_again_in_its_tab_starts_at_its_top() {
-    let (mut rt, _rx) = open("board", 420.0, |_| {});
+    let (mut rt, mut rx) = open("board", 420.0, |_| {});
+    start(&mut rt, "one", WorkspaceMemory::default());
     let start = texts(&rt, "lane-scroll-ready");
     wheel_over(&mut rt, "lane-scroll-ready", 40.0);
     assert_ne!(texts(&rt, "lane-scroll-ready"), start);
+    saves(&mut rx);
     click(&mut rt, "nav-overview");
     assert_eq!(rt.state.workspace.len(), 1);
+    assert_eq!(saving::positions(saves(&mut rx)), [json!({})]);
     click(&mut rt, "nav-board-core");
     assert_eq!(texts(&rt, "lane-scroll-ready"), start);
 }
