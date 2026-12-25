@@ -2,7 +2,7 @@
 //! on this computer, and runs their sign-in.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -124,6 +124,14 @@ impl Computers {
         }
     }
 
+    /// Returns the file that keeps this computer from having an ID for `connection`.
+    fn unusable_file(&self, connection: &str) -> Option<&Path> {
+        match &self.ids {
+            Ok(ids) => ids.of(connection).is_none().then_some(&*ids.file),
+            Err(file) => Some(file),
+        }
+    }
+
     /// Stops the link of `connection`, if there is one.
     fn stop_link(&mut self, connection: &str) {
         if let Some(link) = self.links.remove(connection) {
@@ -161,8 +169,10 @@ impl RuntimeActor {
     /// can't use the file that has it.
     fn computer_id(&self) -> Option<String> {
         let ids = self.computers.ids.as_ref().ok()?;
-        let connection = self.remote_connection();
-        let id = connection.map_or(ids.first(), |connection| ids.of(&connection));
+        let id = match self.remote_connection() {
+            Some(connection) => ids.of(&connection)?,
+            None => ids.first(),
+        };
         Some(id.to_owned())
     }
 
@@ -182,12 +192,13 @@ impl RuntimeActor {
                 };
                 let settings = connection.computer.clone().unwrap_or_default();
                 if settings.enabled
+                    && let Some(id) = ids.of(&connection.id)
                     && let Some(token) = self.computer_token(&connection.id, origin)
                 {
                     let target = LinkTarget {
                         origin: origin.to_owned(),
                         token,
-                        id: ids.of(&connection.id).to_owned(),
+                        id: id.to_owned(),
                         harnesses: self.config.values().harnesses.clone(),
                     };
                     wanted.insert(connection.id.clone(), (target, settings));
@@ -287,13 +298,20 @@ impl RuntimeActor {
         self.computers.links.insert(id, link);
     }
 
-    /// Reads the IDs of this computer again when the app couldn't use their file.
+    /// Reads or saves the IDs of this computer again when the app couldn't use their file.
     fn retry_ids(&mut self) {
-        if let Err(file) = &self.computers.ids {
-            info!(file = %file.display(), "Reading the ID of this computer again");
-            self.computers.ids = ComputerIds::open(&self.paths);
-            self.computers.mark_stale();
+        match &mut self.computers.ids {
+            Ok(ids) => {
+                if !ids.retry_save() {
+                    return;
+                }
+            }
+            Err(file) => {
+                info!(file = %file.display(), "Reading the ID of this computer again");
+                self.computers.ids = ComputerIds::open(&self.paths);
+            }
         }
+        self.computers.mark_stale();
     }
 
     /// Starts the link of the open connection again when it ended for good or had no ID, since the
@@ -314,12 +332,14 @@ impl RuntimeActor {
     pub(super) fn emit_this_computer(&self) {
         let computers = &self.computers;
         let connection_id = self.remote_connection();
-        let link = match (&computers.ids, &connection_id) {
-            (Err(file), Some(_)) => LinkState::NoId { file: file.clone() },
-            (_, id) => {
-                let link = id.as_ref().and_then(|id| computers.links.get(id));
-                link.map(|link| link.state.clone()).unwrap_or_default()
+        let open = connection_id.as_deref();
+        let link = if let Some(file) = open.and_then(|id| computers.unusable_file(id)) {
+            LinkState::NoId {
+                file: file.to_owned(),
             }
+        } else {
+            let link = open.and_then(|id| computers.links.get(id));
+            link.map(|link| link.state.clone()).unwrap_or_default()
         };
         let config = self.config.values();
         let computer = ThisComputer {

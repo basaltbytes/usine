@@ -102,15 +102,76 @@ fn a_new_id_is_only_for_the_connection_whose_member_asked() {
     assert_eq!(moved, [link("tok-work", &back.id)]);
 }
 
+/// Catches a link under a new ID that isn't in the file, whose conversations nobody can continue
+/// after the next start, and one that stops another member's link over it.
+#[test]
+fn a_new_id_starts_no_link_until_it_is_saved() {
+    let folder = TempDir::new().expect("temp dir");
+    let old = first_id_in(&folder);
+    let launch = |id: &str| Launch {
+        connections: json!([
+            connection(id, ORIGIN, true),
+            connection("twin", ORIGIN, true)
+        ]),
+        ..Launch::default()
+    };
+    fs::write(folder.path().join("removed-id"), format!("tok-work {old}")).expect("write");
+    let app = App::launch(folder, launch("work"));
+    app.wait("the removal", |computer| computer.removed);
+    let twin = app.pid(ORIGIN);
+
+    // No file can take the place of a folder, not even for root.
+    let file = paths_in(app.folder.path())
+        .data_dir
+        .join("computer-ids.json");
+    let no_id = LinkState::NoId { file: file.clone() };
+    fs::create_dir(&file).expect("a folder");
+    app.send(ComputerCommand::SetEnabled(true));
+    let shown = app.wait("the problem", |computer| computer.link == no_id);
+    assert!(shown.settings.enabled && !shown.removed);
+    assert_eq!(shown.id, "");
+    app.send(ComputerCommand::Check { again: true });
+    app.send(ComputerCommand::SetName("Desk".to_owned()));
+    let still = app.wait("the name", |computer| computer.name() == "Desk");
+    assert_eq!(still.link, no_id);
+
+    fs::remove_dir(&file).expect("remove");
+    app.send(ComputerCommand::Check { again: true });
+    let back = app.wait("the link", |computer| computer.link == LinkState::Connected);
+    assert_ne!(back.id, old);
+    let of_work: Vec<_> = app.ids(4).into_iter().map(|(_, id)| id).collect();
+    assert_eq!(of_work.iter().filter(|id| **id == back.id).count(), 1);
+
+    // An edit by hand gives the connection another ID while the file can't be saved.
+    fs::remove_file(&file).expect("remove");
+    fs::create_dir(&file).expect("a folder");
+    app.edit(&launch("office").connections);
+    app.wait("the problem", |computer| computer.link == no_id);
+    fs::remove_dir(&file).expect("remove");
+    app.send(ComputerCommand::Check { again: true });
+    let moved = app.wait("the link", |computer| computer.link == LinkState::Connected);
+    assert_eq!(moved.id, back.id);
+    assert!(is_alive(&twin));
+
+    let before = app.ids(5).len();
+    let app = App::launch(app.quit(), launch("office"));
+    let again = app.ids(before + 2).split_off(before);
+    assert!(again.contains(&("tok-office".to_owned(), back.id)));
+}
+
 /// Catches an app that takes another ID when it can't read its own, which adds a removed computer
 /// again, and one that doesn't recover once the file is back.
 #[test]
 fn an_unusable_id_starts_no_link_until_the_file_works() {
-    for name in ["computer-id", "computer-ids.json"] {
+    for (name, damaged) in [
+        ("computer-id", "damaged"),
+        ("computer-ids.json", "damaged"),
+        ("computer-ids.json", r#"{"work":"damaged"}"#),
+    ] {
         let folder = TempDir::new().expect("temp dir");
         let id = first_id_in(&folder);
         let file = paths_in(folder.path()).data_dir.join(name);
-        fs::write(&file, "damaged").expect("write");
+        fs::write(&file, damaged).expect("write");
         let app = App::launch(
             folder,
             Launch {
@@ -121,7 +182,7 @@ fn an_unusable_id_starts_no_link_until_the_file_works() {
         let no_id = LinkState::NoId { file: file.clone() };
         let shown = app.wait("the problem", |computer| computer.link == no_id);
         assert!(shown.settings.enabled, "{name}");
-        assert_eq!(fs::read_to_string(&file).expect("the file"), "damaged");
+        assert_eq!(fs::read_to_string(&file).expect("the file"), damaged);
 
         // Nobody can read a folder as a file, not even root.
         fs::remove_file(&file).expect("remove");

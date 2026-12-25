@@ -218,7 +218,7 @@ If someone else approved or ended the run first, the entry leaves the menu witho
 
 While the icon shows, closing the window only hides it. The app, its live updates, and the local server that it manages keep running. To bring the window back, select **Open usine** in the menu, or start usine again. On macOS, you can also select the Dock icon.
 
-To quit, select **Quit usine** in the menu, or press **Command+Q** on macOS or **Ctrl+Q** on Windows and Linux. If the app manages a local server with runs in progress, it asks first, because quitting interrupts them. They continue when you open usine again. It also asks while [a conversation runs on this computer](#run-conversations-on-this-computer), which quitting stops.
+To quit, select **Quit usine** in the menu, or press **Command+Q** on macOS or **Ctrl+Q** on Windows and Linux. If the app manages a local server with runs in progress, it asks first, because quitting interrupts them. They continue when you open usine again. It also asks while a conversation runs on that server or [on this computer for a remote instance](#run-conversations-on-this-computer). Quitting stops the conversation, and you can run it again later.
 
 Without the icon, closing the window quits the app, and the app asks first only while a conversation runs on this computer. This is the case when you [turn the icon off](#change-app-settings), and on a Linux desktop without a system tray. GNOME has none unless you install an extension that adds one, such as AppIndicator.
 
@@ -638,7 +638,7 @@ The first time you start a conversation with a signed-in agent while the switch 
 
 If you remove this computer in the web UI or in another app, the switch turns off, and **Supervisor** says that the instance removed it. The computer returns only when you turn the switch on again. It then has a new ID on that connection, and conversations that ran on it wait until you choose another place for them.
 
-The app keeps the ID of this computer in `computer-id` in its data folder, and the new IDs in `computer-ids.json` beside it. If it can't use one of these files, it doesn't connect this computer, and **Supervisor** shows the path of the file. Make sure that you can read and write the file, or restore it from a backup, and select **Check again**. If the file is damaged, delete it. This computer then gets a new ID.
+The app keeps the ID of this computer in `computer-id` in its data folder, and the new IDs in `computer-ids.json` beside it. If it can't use one of these files, or can't save a new ID, it doesn't connect this computer, and **Supervisor** shows the path of the file. Make sure that you can read and write the file and its folder, or restore the file from a backup, and select **Check again**. If the file is damaged, delete it. This computer then gets a new ID.
 
 If the instance refuses this computer, **Supervisor** says why and what to do, such as which side to update. After you fix the cause, select **Check again**. The app also tries again when it reconnects to the instance. If the instance says that the token has less access than you, see the [prerequisites](/guides/run-the-supervisor-on-your-computer/#prerequisites).
 

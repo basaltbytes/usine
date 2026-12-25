@@ -218,7 +218,7 @@ pub(super) fn mount_quit_dialog(state: &AppState, theme: &UsineTheme, overlays: 
     if !state.asks_to_quit() {
         return;
     }
-    let runs = state.quitting_interrupts_runs().then(|| match state.running_total() {
+    let runs = state.quitting_interrupts_runs().then(|| match state.desk.running.len() {
         1 => "1 run is in progress on this computer. It continues when you open usine again."
             .to_owned(),
         runs => format!(

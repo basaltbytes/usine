@@ -537,8 +537,13 @@ impl AppState {
 
     /// Returns how many attempts of runs and turns of conversations run now.
     pub fn running_total(&self) -> usize {
+        self.desk.running.len() + self.running_conversations()
+    }
+
+    /// Returns how many conversations of the instance run now.
+    pub(crate) fn running_conversations(&self) -> usize {
         let conversations = self.conversations.iter();
-        self.desk.running.len() + conversations.filter(|entry| entry.is_running()).count()
+        conversations.filter(|entry| entry.is_running()).count()
     }
 
     /// Whether the instance answered that no run is in progress and nothing needs the operator.

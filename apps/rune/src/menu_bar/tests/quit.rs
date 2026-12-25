@@ -78,6 +78,50 @@ fn the_question_follows_what_a_quit_interrupts() {
     assert!(!rt.state.asks_to_quit());
 }
 
+/// Catches a question that promises to continue a conversation of the local server, which a quit
+/// ends, one that a closing window skips, and one over a conversation of a remote instance.
+#[test]
+fn a_conversation_of_the_local_server_stops_with_the_app() {
+    let app = |pid: Option<u32>, runs: bool| {
+        let (rt, _sent) = mount_scene("conversations", (1360.0, 860.0), |state| {
+            assert_eq!(state.running_conversations(), 1);
+            state.server.pid = pid;
+            state.assume_menu_bar(Some(false));
+            if !runs {
+                state.desk.running.clear();
+            }
+        });
+        rt
+    };
+    assert_eq!(close(&mut app(None, false)), CloseResponse::Close);
+    assert_eq!(
+        quit(&mut app(None, false), QuitReason::User),
+        QuitResponse::Quit
+    );
+
+    let asks: [fn(&mut Runtime<AppState>); 2] = [
+        |rt| assert_eq!(close(rt), CloseResponse::Defer),
+        |rt| assert_eq!(quit(rt, QuitReason::User), QuitResponse::Defer),
+    ];
+    for ask in asks {
+        let mut rt = app(Some(4190), false);
+        ask(&mut rt);
+        frame(&mut rt);
+        let dialog = rt.accessibility_json().to_string();
+        assert!(dialog.contains("A conversation is running on this computer"));
+        assert!(dialog.contains("Quitting stops it. You can run it again later."));
+        assert!(!dialog.contains("when you open usine again"), "{dialog}");
+    }
+
+    let mut rt = app(Some(4190), true);
+    let runs = rt.state.desk.running.len();
+    assert_eq!(runs, 1);
+    assert_eq!(quit(&mut rt, QuitReason::User), QuitResponse::Defer);
+    let dialog = rt.accessibility_json().to_string();
+    assert!(dialog.contains("Quitting stops it. You can run it again later."));
+    assert!(dialog.contains("1 run is in progress on this computer."));
+}
+
 /// Catches a quit that interrupts runs without a word, a question that a remote instance or a
 /// logout doesn't need, and one whose first key press quits.
 #[test]

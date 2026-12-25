@@ -788,8 +788,10 @@ impl AppState {
         true
     }
 
-    /// Whether a conversation runs on this computer, for any connection. It stops with the app.
+    /// Whether a conversation runs on this computer, for any connection or on the server that the
+    /// app manages. It stops with the app, and doesn't continue later as a run does.
     pub(crate) fn conversation_runs_here(&self) -> bool {
-        self.computers.this.open_turns > 0
+        let on_server = self.server.pid.is_some() && self.running_conversations() > 0;
+        on_server || self.computers.this.open_turns > 0
     }
 }

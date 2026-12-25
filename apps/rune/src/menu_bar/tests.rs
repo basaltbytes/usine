@@ -907,6 +907,7 @@ fn a_scene_in_a_window_leaves_the_system_alone_and_closes() {
         window.take();
         // The app asks before it stops a conversation, also in a scene.
         state.computers.this.open_turns = 0;
+        state.server.pid = None;
         assert_eq!(
             state.on_close_request(&mut tx),
             CloseResponse::Close,

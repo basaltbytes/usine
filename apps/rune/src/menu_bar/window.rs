@@ -84,7 +84,7 @@ impl AppState {
 
     /// Whether runs are in progress on a server that stops with the app.
     pub(crate) fn quitting_interrupts_runs(&self) -> bool {
-        self.server.pid.is_some() && self.running_total() > 0
+        self.server.pid.is_some() && !self.desk.running.is_empty()
     }
 
     /// Whether something runs on this computer that a quit interrupts.
@@ -98,8 +98,9 @@ impl AppState {
 
     pub(crate) fn ask_to_quit(&mut self) {
         info!(
-            runs = self.running_total(),
-            conversations = self.computers.this.open_turns,
+            runs = self.desk.running.len(),
+            conversations = self.running_conversations(),
+            open_turns = self.computers.this.open_turns,
             "Asking before a quit that interrupts what runs here"
         );
         shell::make_room_for_dialog(self);

@@ -36,7 +36,7 @@ pub enum LinkState {
         reason: LinkEndReason,
         message: String,
     },
-    /// The app can't use the file that has the ID of this computer, so it starts no link.
+    /// The app can't read or save the file that has the ID of this computer, so it starts no link.
     NoId {
         file: PathBuf,
     },
