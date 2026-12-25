@@ -1,13 +1,14 @@
 //! The account row at the foot of the sidebar and the menu it opens.
 
-use rune::{Cursor, El, Icon, Span, Tx, icon, row, text};
+use rune::{Chord, Cursor, El, Icon, Span, Tx, icon, row, text};
 use rune_kit::headless::{Menu, MenuItem};
 use rune_kit::{Placement, Popover};
 use usine_rune_core::api::types::OperatorView;
 
-use crate::commands::ids;
+use crate::commands::{CommandId, ids};
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::{MENU_MAX_WIDTH, keycaps};
 use crate::ui::shell::{instance_name, shows_shell};
 use crate::ui::{app_settings, connections, updates};
 
@@ -116,59 +117,70 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         return;
     }
     let update = updates::menu_entry(state, theme);
-    let mut items = Vec::new();
+    let item = |key: &str, label: &str, glyph: &'static Icon, trailing, command: CommandId| {
+        let chord = state.chord(command.clone());
+        (item(key, label, glyph, trailing, chord, theme), command)
+    };
+    let mut entries = Vec::new();
     if lists_tokens(state) {
-        items.push(item("tokens", "Tokens", &icons::KEY, None, theme));
+        entries.push(item("tokens", "Tokens", &icons::KEY, None, ids::NAV_TOKENS));
     }
-    items.push(item(
+    entries.push(item(
         "connections",
         "Connections…",
         &icons::SERVER,
         None,
-        theme,
+        ids::CONNECTIONS_OPEN,
     ));
-    items.push(item(
+    entries.push(item(
         "desktop-plugins",
         "Desktop plugins…",
         &icons::PLUG,
         None,
-        theme,
+        ids::DESKTOP_PLUGINS_OPEN,
     ));
     if app_settings::has_rows(state) {
-        items.push(item("settings", "Settings…", &icons::GEAR, None, theme));
+        entries.push(item(
+            "settings",
+            "Settings…",
+            &icons::GEAR,
+            None,
+            ids::SETTINGS_OPEN,
+        ));
     }
-    items.push(item(
+    entries.push(item(
         "updates",
         update.label,
         update.glyph,
         update.notice.or(update.version),
-        theme,
+        ids::UPDATES_OPEN,
     ));
     if lists_sign_out(state) {
-        items.push(item("sign-out", "Sign out", &icons::SIGN_OUT, None, theme));
+        entries.push(item(
+            "sign-out",
+            "Sign out",
+            &icons::SIGN_OUT,
+            None,
+            ids::ACCOUNT_SIGN_OUT,
+        ));
     }
+    let (items, commands): (Vec<_>, Vec<_>) = entries.into_iter().unzip();
     let menu = menu(state)
         .container(rune::col().w_full().gap(2.0))
         .items(items)
-        .on_choose_tx(|s: &mut AppState, _, action, tx: &mut Tx| {
+        .on_choose_tx(move |s: &mut AppState, index, _, tx: &mut Tx| {
             dismiss(s);
-            let command = match action {
-                "tokens" => ids::NAV_TOKENS,
-                "connections" => ids::CONNECTIONS_OPEN,
-                "settings" => ids::SETTINGS_OPEN,
-                "desktop-plugins" => ids::DESKTOP_PLUGINS_OPEN,
-                "updates" => ids::UPDATES_OPEN,
-                "sign-out" => ids::ACCOUNT_SIGN_OUT,
-                _ => return,
-            };
-            s.run_command(command, tx);
+            if let Some(command) = commands.get(index) {
+                s.run_command(command.clone(), tx);
+            }
         });
     Popover::new("sidebar-account-popover")
         .label("Account")
         .anchor_key(ROW)
         .placement(Placement::TopStart)
         .gutter(4.0)
-        .width(state.sidebar.width() - 16.0)
+        .min_width(state.sidebar.width() - 16.0)
+        .max_width(MENU_MAX_WIDTH)
         .padding(4.0)
         .open(true)
         .child(menu.build())
@@ -184,6 +196,7 @@ fn item(
     label: &str,
     glyph: &'static Icon,
     trailing: Option<El>,
+    shortcut: Option<Chord>,
     theme: &UsineTheme,
 ) -> MenuItem {
     let content = row()
@@ -195,18 +208,32 @@ fn item(
         .radius(theme.kit.radius.sm)
         .focus_highlight(theme.colors.surface)
         .cursor(Cursor::Pointer)
-        .child(icon(glyph, 14.0).color(theme.colors.text_muted))
+        .justify_between()
         .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.text)
-                .truncate()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0),
+            row()
+                .gap(8.0)
+                .center_y()
+                .shrink_by(0.0)
+                .child(icon(glyph, 14.0).color(theme.colors.text_muted))
+                .child(
+                    text(label.to_owned())
+                        .font(theme.kit.ty.ui)
+                        .color(theme.colors.text)
+                        .nowrap(),
+                ),
         )
-        .children(trailing);
-    MenuItem::new(key, label).visual(content)
+        .child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .children(trailing)
+                .children(shortcut.map(|chord| keycaps(chord, theme))),
+        );
+    let item = MenuItem::new(key, label).visual(content);
+    match shortcut {
+        Some(chord) => item.shortcut(chord.label()),
+        None => item,
+    }
 }
 
 fn dismiss(state: &mut AppState) {
@@ -217,6 +244,9 @@ fn dismiss(state: &mut AppState) {
 mod tests {
     use rune::render::KIND_RECT;
     use rune::{Key, KeyEvent, Runtime};
+    use serde_json::json;
+    use usine_rune_core::commands::BackendEvent;
+    use usine_rune_core::config::OperatorConfig;
 
     use super::ROW;
     use crate::state::{AppState, Route};
@@ -274,5 +304,55 @@ mod tests {
         press(&mut rt, Key::Enter);
         assert_eq!(rt.state.route, Route::Tokens);
         assert!(highlighted(&mut rt).is_empty());
+    }
+
+    /// Catches keycaps that push the label out of its row in a narrow sidebar, or that run past
+    /// the edge of the menu.
+    #[test]
+    fn long_shortcuts_fit_beside_whole_labels_in_a_narrow_sidebar() {
+        let (mut rt, _rx) = mount_scene("sidebar-account-menu", (1360.0, 860.0), |s| {
+            s.sidebar.set_width(188.0);
+        });
+        let surface = |rt: &Runtime<AppState>| {
+            let key = "sidebar-account-popover-content";
+            let mut elements = rt.elements().into_iter();
+            let surface = elements.find(|e| e.key.as_deref() == Some(key));
+            surface.expect("the menu is open").rect
+        };
+        assert_eq!(surface(&rt)[2], 172.0, "without shortcuts");
+
+        let config = OperatorConfig {
+            keymap: json!({
+                "mod+shift+u": "updates.open",
+                "mod+alt+shift+backspace": "account.sign-out",
+            }),
+            ..Default::default()
+        };
+        rt.update(|s, tx| {
+            s.apply_backend_event(BackendEvent::OperatorConfigLoaded(Ok(config)), tx)
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let [left, _, width, _] = surface(&rt);
+        let elements = rt.elements();
+        for (item, label) in [("updates", "Updates…"), ("sign-out", "Sign out")] {
+            let item = format!("sidebar-account-menu-item-{item}");
+            let texts = elements.iter().filter(|e| e.path.contains(&item));
+            let texts: Vec<_> = texts.filter(|e| e.text.is_some()).collect();
+            let shown = texts.iter().find(|e| e.text.as_deref() == Some(label));
+            let shown = shown.unwrap_or_else(|| panic!("no text {label}"));
+            let font = rt.state.theme.kit.ty.ui;
+            let (needed, _) = rune::text::measure(label, &[], font, None);
+            assert!(
+                shown.visible[2] >= needed - 0.5,
+                "{label}: {:?} of {needed}",
+                shown.visible
+            );
+            for text in texts {
+                let end = text.rect[0] + text.rect[2];
+                assert!(end <= left + width, "{:?} ends at {end}", text.text);
+            }
+        }
     }
 }

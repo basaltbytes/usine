@@ -105,6 +105,8 @@ usine chooses placement automatically at startup based on configured `workers` (
 - **Orchestrator host (`host`)**: used whenever any worker has `kind: local`. Turns run directly under the orchestrator's Unix user with the harness's local login and full local tool set, requiring no container runtime or extra sign-in. Repository snapshots (without `.git`) are copied into `.usine/supervisor/host/<sha256>/workspace` per turn and cleaned up afterward. Only instance admins can post messages; readiness runs local harness preflight (cached for five minutes on pass, 30 seconds on failure).
 - **Supervisor sandbox (`container`)**: used when no worker is local. Each turn runs inside a disposable, network-isolated container on the orchestrator host with repository snapshots mounted read-only at `<owner>/<repo>`, no instance secrets mounted, an in-memory harness home sized to `conversation_size_mib`, and a model relay over the container exec channel (see [Model route](#model-route)).
 
+A member can also run their own turns on their computer, whatever the placement of the instance. No setting turns this on or off, and it doesn't need `settings.supervisor`: the member chooses the harness, model, and effort for the conversation. Those turns receive the [standing instructions](#standing-instructions) but use neither the provider credentials nor the limits of the instance. See [Run the supervisor on your computer](/guides/run-the-supervisor-on-your-computer/).
+
 ### Tools per harness
 
 In the supervisor sandbox (`container` placement), each harness keeps the following native tools (on `host` placement, turns keep the same tools as local attempts):
@@ -136,6 +138,8 @@ Instances running the supervisor sandbox require `docker` or `podman` on `PATH` 
 | Windows (WSL2) | Docker Engine installed inside Ubuntu WSL2 with cgroup v2 (do not use Docker Desktop's WSL integration; see [Run usine on Windows](/guides/run-usine-on-windows/)). |
 
 usine prepares the sandbox image only when you set `settings.supervisor`, either at startup or while usine is running. It uses the release's cached worker image (`ghcr.io/basaltbytes/usine-worker`) when available. Otherwise, it pulls the image in the background and retries every minute on failure. Set `settings.supervisor_image_pull_timeout_minutes` to limit each pull. Clearing `settings.supervisor` cancels an active pull and stops retries.
+
+Each running turn in the sandbox can use up to [`supervisor_limits.memory_mib`](#host-limits) of the host's memory (1 GiB by default), on top of the memory that the orchestrator uses. Turns of different conversations run at the same time without a limit, so size the host for the number of conversations that you expect to run at once.
 
 Before reporting `ready`, usine verifies container limits, relay connectivity, and home persistence.
 

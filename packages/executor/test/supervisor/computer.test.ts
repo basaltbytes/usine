@@ -1,0 +1,248 @@
+// @module-tag timing
+import { NodeServices } from "@effect/platform-node";
+import { assert, describe, it } from "@effect/vitest";
+import { catalog, HarnessCatalog } from "@usine/agents/harness";
+import { Harnesses, type HarnessRuntime, type ProbeTarget } from "@usine/agents/harness/node";
+import { SeatRequest } from "@usine/agents/supervisor";
+import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { HarnessReady, HarnessUnavailableError } from "@usine/core/agent/capability";
+import { AgentSessionId } from "@usine/core/agent/session";
+import { HarnessReport } from "@usine/core/computer";
+import {
+  ConfigProvider,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Option,
+  Ref,
+  Schedule,
+  Scope,
+} from "effect";
+import { TestClock } from "effect/testing";
+import { makeComputerSeats } from "../../src/supervisor/supervisor.ts";
+
+const claude = Harness.make("claude");
+const brain = BrainSpec.make({
+  harness: claude,
+  model: ModelId.make("claude-sonnet-5-5"),
+  effort: "low",
+});
+const request = SeatRequest.make({
+  conversation: AgentSessionId.make("conversation-1"),
+  harness: claude,
+  model: brain.model,
+  sources: [],
+});
+
+/** The model keys and base URLs that a member's shell can hold. */
+const billed = {
+  ANTHROPIC_API_KEY: "sk-ant-billed",
+  ANTHROPIC_AUTH_TOKEN: "billed",
+  ANTHROPIC_BASE_URL: "https://billed.example",
+  OPENAI_API_KEY: "sk-billed",
+  OPENAI_BASE_URL: "https://billed.example/v1",
+  CLAUDE_CODE_OAUTH_TOKEN: "billed",
+};
+
+/**
+ * A Claude Code runtime that records each target it checks, and prepares its environment with
+ * `prepare`. Its sessions are never opened.
+ */
+const checking = (targets: Array<ProbeTarget>, prepare?: HarnessRuntime["computerEnvironment"]) => {
+  const unused = () => Effect.die("The seat opens no session");
+  const runtime: HarnessRuntime = {
+    id: claude,
+    open: unused,
+    complete: unused,
+    stop: unused,
+    computerEnvironment: prepare,
+    preflight: (_brain, target) =>
+      Effect.sync(() => {
+        targets.push(target);
+        return HarnessReady.make({ harness: claude });
+      }),
+    inspect: (target) =>
+      Effect.sync(() => {
+        targets.push(target);
+        return HarnessReport.make({
+          harness: claude,
+          found: true,
+          version: Option.some("9.0.0"),
+          minimumVersion: "2.0.0",
+          meetsMinimum: true,
+          signedIn: false,
+          signIn: Option.none(),
+          problem: Option.none(),
+          models: [],
+        });
+      }),
+  };
+  return Harnesses.layerFrom(
+    HarnessCatalog.make({ descriptors: catalog.descriptors.filter(({ id }) => id === claude) }),
+    [runtime],
+  );
+};
+
+/** Writes a login shell whose profile prints `noise` and sets `PATH`. */
+const loginShell = Effect.fn(function* (directory: string, path: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const shell = `${directory}/shell`;
+  yield* fs.writeFileString(
+    shell,
+    `#!/bin/sh\necho "Welcome back"\nfor command; do :; done\nPATH='${path}:/usr/bin:/bin' exec /bin/sh -c "$command"\n`,
+  );
+  yield* fs.chmod(shell, 0o755);
+  return shell;
+});
+
+const seatsWith = (
+  root: string,
+  env: Record<string, string>,
+  targets: Array<ProbeTarget>,
+  binaries: ReadonlyMap<Harness, string> = new Map(),
+  prepare?: HarnessRuntime["computerEnvironment"],
+) =>
+  makeComputerSeats({ root, binaries }).pipe(
+    Effect.provide([
+      checking(targets, prepare),
+      ConfigProvider.layer(ConfigProvider.fromEnv({ env })),
+    ]),
+  );
+
+describe("the supervisor on a member's computer", () => {
+  it.live(
+    "gives the harness none of the model keys of the member's shell, and lets it only read",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "computer-" });
+        const shell = yield* loginShell(root, "/home/ada/.local/bin");
+        const targets: Array<ProbeTarget> = [];
+        const seats = yield* seatsWith(
+          root,
+          { ...billed, HOME: "/home/ada", SHELL: shell, PATH: "/usr/bin:/bin" },
+          targets,
+        );
+        const seat = yield* Effect.scoped(seats.open(request));
+        const unavailable = yield* seats.brainUnavailable(brain);
+        assert.isTrue(Option.isNone(unavailable));
+        const reports = yield* seats.inspect;
+        assert.deepStrictEqual(
+          reports.map(({ harness }) => harness),
+          [claude],
+        );
+        assert.deepStrictEqual(
+          targets.map(({ placement }) => placement),
+          ["computer", "computer"],
+          "the preflight and the inspection both run confined, as a turn does",
+        );
+        for (const environment of [
+          seat.environment,
+          ...targets.map((target) => target.environment),
+        ]) {
+          assert.doesNotHaveAnyKeys(environment, Object.keys(billed));
+          assert.strictEqual(environment["HOME"], "/home/ada");
+          assert.strictEqual(
+            environment["PATH"],
+            "/home/ada/.local/bin:/usr/bin:/bin",
+            "an app started outside a terminal finds what the login shell finds",
+          );
+        }
+        assert.deepStrictEqual(
+          [seat.placement, seat.credential, seat.tools],
+          ["computer", "host-login", "read"],
+        );
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("runs a harness with the environment that it prepared, and never with another", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "computer-" });
+      const targets: Array<ProbeTarget> = [];
+      const broken = yield* Ref.make(false);
+      const seats = yield* seatsWith(
+        root,
+        { HOME: "/home/ada", SHELL: `${root}/missing-shell`, PATH: "/usr/bin:/bin" },
+        targets,
+        new Map(),
+        ({ directory, environment }) =>
+          Effect.flatMap(Ref.get(broken), (fails) =>
+            fails
+              ? HarnessUnavailableError.make({
+                  harness: claude,
+                  capability: "login",
+                  message: "The folder is gone",
+                })
+              : Effect.succeed({ ...environment, OWN: directory }),
+          ),
+      );
+      const seat = yield* Effect.scoped(seats.open(request));
+      yield* seats.brainUnavailable(brain);
+      yield* seats.inspect;
+      assert.lengthOf(targets, 2);
+      for (const { environment } of [seat, ...targets])
+        assert.strictEqual(environment["OWN"], `${root}/harnesses/claude`);
+      yield* Ref.set(broken, true);
+      const refused = yield* seats.open(request).pipe(Effect.scoped, Effect.flip);
+      assert.strictEqual(refused.message, "The folder is gone");
+      const reports = yield* seats.inspect;
+      assert.lengthOf(reports, 0);
+      assert.lengthOf(targets, 2, "no process of the harness starts");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("uses this process's PATH when the login shell hangs", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "computer-" });
+      const shell = `${root}/shell`;
+      yield* fs.writeFileString(shell, `#!/bin/sh\n: > ${root}/started\nexec sleep 600\n`);
+      yield* fs.chmod(shell, 0o755);
+      const seats = yield* seatsWith(
+        root,
+        { HOME: "/home/ada", SHELL: shell, PATH: "/usr/bin:/bin" },
+        [],
+      ).pipe(Effect.forkScoped);
+      yield* fs
+        .exists(`${root}/started`)
+        .pipe(
+          Effect.repeat({ until: (started) => started, schedule: Schedule.spaced("10 millis") }),
+          TestClock.withLive,
+        );
+      yield* TestClock.adjust("10 seconds");
+      const { open } = yield* Fiber.join(seats);
+      const { environment } = yield* Effect.scoped(open(request));
+      assert.strictEqual(environment["PATH"], "/usr/bin:/bin");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("runs the binary that the member set, and removes only its own link", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "computer-" });
+      const chosen = `${root}/claude-next`;
+      yield* fs.writeFileString(chosen, "#!/bin/sh\n");
+      yield* fs.makeDirectory(`${root}/bin`);
+      yield* fs.writeFileString(`${root}/bin/unrelated`, "#!/bin/sh\n");
+      const process = yield* Scope.make();
+      const seats = yield* seatsWith(
+        root,
+        { HOME: "/home/ada", SHELL: `${root}/missing-shell`, PATH: "/usr/bin:/bin" },
+        [],
+        new Map([[claude, chosen]]),
+      ).pipe(Scope.provide(process));
+      const { environment } = yield* Effect.scoped(seats.open(request));
+      const [directory, ...inherited] = String(environment["PATH"]).split(":");
+      assert.deepStrictEqual(inherited, ["/usr/bin", "/bin"]);
+      const linked = yield* fs.readLink(`${directory}/claude`);
+      assert.strictEqual(linked, chosen);
+      yield* Scope.close(process, Exit.void);
+      const left = yield* fs.readDirectory(root);
+      assert.sameMembers(left, ["bin", "claude-next", "conversations"]);
+      const program = yield* fs.exists(`${root}/bin/unrelated`);
+      assert.isTrue(program, "the member's own programs stay");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});

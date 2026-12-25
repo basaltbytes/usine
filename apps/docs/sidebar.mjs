@@ -67,6 +67,7 @@ export const guideGroups = [
       { slug: "guides/follow-a-run" },
       { slug: "guides/message-an-agent" },
       { slug: "guides/ask-the-supervisor" },
+      { slug: "guides/run-the-supervisor-on-your-computer" },
       { slug: "guides/answer-an-agent" },
       { slug: "guides/cancel-a-run" },
       { slug: "guides/retry-a-run" },

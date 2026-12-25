@@ -37,8 +37,7 @@ import { Clock, Effect, Layer, Option, Predicate, Redacted, Schema } from "effec
 import { Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
 import type { Access, Authentication } from "./authentication.ts";
-import type { DeclaredPluginOperations } from "./tokens/tokens.ts";
-import { loadedOperations, PluginOperations } from "@usine/orchestrator/plugins/operations";
+import { declaredPluginOperations } from "./tokens/declared.ts";
 import type { GitHubSignIn } from "./github.ts";
 import {
   ceilingAdmits,
@@ -61,6 +60,7 @@ import {
   startSession,
   withSession,
 } from "./cookies.ts";
+import { requestFullAccess, RequestFullAccess } from "./full-access.ts";
 import {
   postingActor,
   RequestAccess,
@@ -158,20 +158,6 @@ const memberOf = (operation: keyof typeof AuthApi.endpoints) =>
       }),
     ),
   );
-/**
- * The permission of each operation that a loaded plugin declares, which a token can list; none
- * without plugins, as in setup.
- */
-const declaredPluginOperations: Effect.Effect<DeclaredPluginOperations> = Effect.map(
-  Effect.serviceOption(PluginOperations),
-  (operations) =>
-    new Map(
-      [...loadedOperations(operations).values()].map(({ descriptor }) => [
-        descriptor.name,
-        descriptor.permission,
-      ]),
-    ),
-);
 /** The configured projects' IDs; none before the instance runs, as in setup. */
 const configuredProjects = Effect.flatMap(Effect.serviceOption(CurrentInstance), (instances) =>
   Option.match(instances, {
@@ -702,6 +688,7 @@ export const authenticatedRoutes = (services: AuthServices) => {
             .pipe(Effect.flatMap((current) => streamAccess(access, current))),
         ),
         Effect.provideService(RequestAccess, Option.some(access)),
+        Effect.provideService(RequestFullAccess, requestFullAccess(auth, access)),
         Effect.provideService(RequestMember, access.member),
         Effect.provideService(RuleSaver, Option.getOrUndefined(postingActor(access))),
         Effect.provideService(RequestToken, access.token),

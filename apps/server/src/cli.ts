@@ -11,6 +11,7 @@ import {
 import type { HttpServerError } from "effect/http";
 import { UiOrigin } from "@usine/config/factory";
 import { ReleaseVersion, UpgradeChannel } from "@usine/core/upgrade";
+import { ComputerCommand, parseComputerCommand } from "./computer/command.ts";
 import { ConfigCommand, parseConfigCommand } from "./configuration/command.ts";
 import { tmpdir } from "node:os";
 // volatileRoots and volatileRoot synchronously normalize paths for CLI validation.
@@ -75,6 +76,7 @@ export const CLI_USAGE = `Usage:
   usine sign-in [<instance-url>] [--browser | --code]
   usine sign-in-link
   usine mcp [--origin <url>]
+  usine computer <instance-url> [--name <name>] [--claude <path>] [--codex <path>] [--data <folder>] [--id <id>]
   usine create-issue <project> <owner/repo> --title <title> --body <body> [--lane <lane>] [--origin <url>]
   usine rerun-workflow <owner/repo> <run-id> [--failed] [--origin <url>]
   usine stop [--timeout <seconds>] [--force]
@@ -106,6 +108,11 @@ Options:
   --check                      Show the target @usine/server release without installing it
                                Local pins and managed installs default to the configured channel.
                                Unmanaged global installs default to latest.
+  --name <name>                Name of this computer on the instance (default: its host name)
+  --claude <path>              Run this Claude Code binary instead of the one on PATH
+  --codex <path>               Run this Codex binary instead of the one on PATH
+  --data <folder>              Keep the computer's files here (default: ~/.usine/computer/<instance-host>)
+  --id <id>                    ID of this computer (default: created once in the data folder)
   -o, --output <path>          Write the run evidence to this file (default: run-<encoded-runId>.json)
   -h, --help                   Print this help
   -v, --version                Print the installed @usine/server version
@@ -124,6 +131,8 @@ Environment:
   USINE_LOG_LEVEL                Log at this level if --log-level is not set
   USINE_ALLOW_VOLATILE_INSTANCE  Set to 1 for the same effect as --allow-volatile-instance
   USINE_TOKEN                    The instance token for mcp, create-issue, or rerun-workflow with --origin
+
+usine computer reads the instance token from standard input. usine sign-in creates one.
 
 Every command reads .env in the instance folder for the variables that the environment doesn't set.`;
 
@@ -320,6 +329,7 @@ export const CliCommand = Schema.Union([
   ConfigCommand,
   SignInCommand,
   McpCommand,
+  ComputerCommand,
   CreateIssueCommand,
   RerunWorkflowCommand,
   ProviderCommand,
@@ -357,7 +367,7 @@ const originOf = (value: string): string => {
 
 /** Decodes the URL of the UI's pages, such as `https://orchestrator.example.ts.net/`. */
 const decodeUiOrigin = (
-  source: "--origin" | "USINE_ORIGIN",
+  source: "--origin" | "USINE_ORIGIN" | "<instance-url>",
   value: string,
 ): Effect.Effect<UiOrigin, CliUsageError> =>
   Schema.decodeEffect(UiOrigin)(originOf(value)).pipe(
@@ -669,6 +679,15 @@ const createIssueCommandOf = (args: ReadonlyArray<string>) =>
     ),
   );
 
+const computerCommandOf = ([url, ...flags]: ReadonlyArray<string>) =>
+  url === undefined || url.startsWith("-")
+    ? Effect.fail(usageError("Pass the URL of the instance: usine computer <instance-url>"))
+    : Effect.flatMap(decodeUiOrigin("<instance-url>", url), (origin) =>
+        parseComputerCommand(ServerOrigin.make(origin), flags).pipe(
+          Effect.mapError(({ message }) => usageError(message)),
+        ),
+      );
+
 const rerunCommandOf = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const [name, id, ...flags] = args;
@@ -692,6 +711,7 @@ const rerunCommandOf = (args: ReadonlyArray<string>) =>
 const SUBCOMMANDS: ReadonlySet<string> = new Set([
   "config",
   "mcp",
+  "computer",
   "create-issue",
   "rerun-workflow",
   "login",
@@ -777,6 +797,8 @@ export const parseCli = Effect.fn("Cli.parse")((
       });
     case "mcp":
       return Effect.map(commandOrigin(rest), (origin) => McpCommand.make({ origin }));
+    case "computer":
+      return computerCommandOf(rest);
     case "create-issue":
       return createIssueCommandOf(rest);
     case "rerun-workflow":

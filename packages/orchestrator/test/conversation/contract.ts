@@ -1,3 +1,4 @@
+import { onInstance } from "../support/ran-on.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { InstanceScope, ProjectScope, GitHubUserId } from "@usine/core/access";
 import { AgentName } from "@usine/core/agent";
@@ -12,8 +13,11 @@ import {
   TextOutput,
   TokenCount,
 } from "@usine/core/agent/session";
+import { ComputerId, ComputerName, ComputerPlace, instancePlace } from "@usine/core/computer";
 import {
   type Anchor,
+  awaitComputer,
+  moveToInstance,
   AttachmentId,
   StoredAttachment,
   anchorOf,
@@ -33,6 +37,7 @@ import {
   MemberPost,
   MessageBody,
   MessageSequence,
+  posted,
   Reply,
   startTurn,
   succeedTurn,
@@ -290,7 +295,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             const post = postTo(conversation, "t1", 1, "Retry run 1");
             const created = yield* store.create(conversation, post, []);
             const queued = yield* queuedOf(created.turns[0]);
-            const running = startTurn(queued, at(2));
+            const running = startTurn(queued, at(2), onInstance);
             yield* store.transition(queued, running);
             const saved = HarnessSession.make({
               id: HarnessSessionId.make("saved-conversation"),
@@ -303,6 +308,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
               member,
               credential: post.credential,
               reply: post.reply,
+              place: running.place,
               body: MessageBody.make("Retry denied."),
               at: at(4),
             });
@@ -403,9 +409,11 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           );
           const second = yield* store.post(postTo(conversation, "t2", 2, "second"));
           const queued = yield* queuedOf(created.turns[0]);
-          const running = startTurn(queued, at(3));
+          const running = startTurn(queued, at(3), onInstance);
           yield* store.transition(queued, running);
-          const stale = yield* store.transition(queued, startTurn(queued, at(4))).pipe(Effect.flip);
+          const stale = yield* store
+            .transition(queued, startTurn(queued, at(4), onInstance))
+            .pipe(Effect.flip);
           assert.strictEqual(stale._tag, "TurnConflict");
           assert.deepStrictEqual(
             (yield* store.open).map(({ id, state }) => [id, state._tag]),
@@ -467,6 +475,62 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
       ),
     );
 
+    it.effect("keeps a conversation's place, and a waiting turn open until it moves", () =>
+      Effect.gen(function* () {
+        const { open } = yield* adapter.fixture;
+        const place = ComputerPlace.make({
+          computer: ComputerId.make("laptop"),
+          name: ComputerName.make("ada-laptop"),
+          member: member.id,
+          brain: session.brain,
+        });
+        const conversation = conversationOf("c1", 1);
+        const waiting = yield* Effect.gen(function* () {
+          const store = yield* ConversationStore;
+          const created = yield* store.create(conversation, postTo(conversation, "t1", 1, "a"), []);
+          assert.deepStrictEqual(created.conversation.place, instancePlace);
+          const placed = yield* store.post(
+            MemberPost.make({
+              ...postTo(conversation, "t2", 2, "b"),
+              place: Option.some(place),
+            }),
+          );
+          assert.deepStrictEqual(placed.turn.place, place);
+          const queued = yield* queuedOf(placed.turn);
+          const waiting = awaitComputer(
+            queued,
+            { computer: place.computer, name: place.name },
+            at(3),
+          );
+          yield* store.transition(queued, waiting);
+          return waiting;
+        }).pipe(Effect.provide(open));
+        yield* Effect.gen(function* () {
+          const store = yield* ConversationStore;
+          const stored = yield* store.get(conversation.id);
+          assert(Option.isSome(stored));
+          assert.deepStrictEqual(stored.value.conversation.place, place);
+          const later = yield* store.post(postTo(conversation, "t3", 4, "c"));
+          assert.deepStrictEqual(later.turn.place, place, "a later message keeps the place");
+          const others = yield* store.post(postTo(conversation, "t4", 5, "d", other));
+          assert.deepStrictEqual(others.turn.place, instancePlace);
+          const states = (yield* store.open).map(({ id, state }) => [id, state._tag]);
+          assert.deepStrictEqual(states, [
+            ["t1", "Queued"],
+            ["t2", "Waiting"],
+            ["t3", "Queued"],
+            ["t4", "Queued"],
+          ]);
+          yield* store.transition(waiting, moveToInstance(waiting));
+          const moved = yield* store.get(conversation.id);
+          assert(Option.isSome(moved));
+          const [, second] = moved.value.turns;
+          assert.deepStrictEqual([second?.state._tag, second?.place], ["Queued", instancePlace]);
+          assert.deepStrictEqual(moved.value.conversation.place, place);
+        }).pipe(Effect.provide(open));
+      }).pipe(Effect.scoped),
+    );
+
     it.effect("numbers events across turns and tails them by sequence", () =>
       withStore((store) =>
         Effect.gen(function* () {
@@ -499,6 +563,18 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           );
           const none = yield* store.events(conversation.id, EventSequence.make(3), 10);
           assert.deepStrictEqual(none, []);
+        }),
+      ),
+    );
+
+    it.effect("refuses events of an unknown conversation with a store error", () =>
+      withStore((store) =>
+        Effect.gen(function* () {
+          const post = postTo(conversationOf("absent", 1), "t1", 1, "first");
+          const { turn } = posted(post, MessageSequence.make(1));
+          const refused = yield* store.append(turn, [text("lost")]).pipe(Effect.flip);
+          assert.strictEqual(refused._tag, "ConversationStoreError");
+          assert.strictEqual(refused.operation, "append turn events");
         }),
       ),
     );
@@ -586,7 +662,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             yield* store.markRead(marker(other, 1, 2));
             yield* expectUnread(other, false);
             const queued = yield* queuedOf(created.turns[0]);
-            const running = startTurn(queued, at(3));
+            const running = startTurn(queued, at(3), onInstance);
             yield* store.transition(queued, running);
             yield* store.answer(
               running,
@@ -613,7 +689,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             yield* store.markRead(marker(other, 3, 8));
             yield* expectUnread(other, false);
             const queuedAgain = yield* queuedOf(second.turn);
-            const runningAgain = startTurn(queuedAgain, at(9));
+            const runningAgain = startTurn(queuedAgain, at(9), onInstance);
             yield* store.transition(queuedAgain, runningAgain);
             yield* store.transition(
               runningAgain,
@@ -653,7 +729,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             [],
           );
           const queued = yield* queuedOf(created.turns[0]);
-          const running = startTurn(queued, at(2));
+          const running = startTurn(queued, at(2), onInstance);
           yield* store.transition(queued, running);
           yield* store.append(running, [text("partial")]);
           yield* store.transition(

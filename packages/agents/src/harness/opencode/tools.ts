@@ -108,8 +108,8 @@ const serveGroup = Effect.fn("OpenCodeRuntime.serveGroup")(function* (
       ? Option.getOrElse(names.name(name.slice(prefix.length)), () => name)
       : name;
   const pings = yield* Ref.make(0);
-  /** The wait for one socket: OpenCode's list of the tools on it, and its close. */
-  const socketWait = Effect.all({ listed: Deferred.make<void>(), closed: Deferred.make<void>() });
+  /** The wait for one socket: its number once OpenCode has listed the tools on it, and its close. */
+  const socketWait = Effect.all({ listed: Deferred.make<number>(), closed: Deferred.make<void>() });
 
   const attach: OpenCodeTools["attach"] = Effect.fn("OpenCodeRuntime.attachTools")(function* (
     connection: McpConnection,
@@ -131,13 +131,16 @@ const serveGroup = Effect.fn("OpenCodeRuntime.serveGroup")(function* (
         sessionId,
         message: error.message,
       });
-    const reply = (message: McpMessage) =>
-      connection.sendMcp(server, message).pipe(Effect.catch(unanswered));
-    const answer = (id: RequestId, result: Schema.Json) => reply({ jsonrpc: "2.0", id, result });
-    const refuse = (id: RequestId, code: number, message: string) =>
-      reply({ jsonrpc: "2.0", id, error: { code, message } });
+    // Each answer goes to the socket of its request, whose number `from` is.
+    const reply = (from: number, message: McpMessage) =>
+      connection.sendMcp(server, from, message).pipe(Effect.catch(unanswered));
+    const answer = (from: number, id: RequestId, result: Schema.Json) =>
+      reply(from, { jsonrpc: "2.0", id, result });
+    const refuse = (from: number, id: RequestId, code: number, message: string) =>
+      reply(from, { jsonrpc: "2.0", id, error: { code, message } });
 
     const runCall = Effect.fn("OpenCodeRuntime.answerToolCall")(function* (
+      from: number,
       id: RequestId,
       params: typeof ToolCallParams.Type,
     ) {
@@ -150,6 +153,7 @@ const serveGroup = Effect.fn("OpenCodeRuntime.serveGroup")(function* (
           caller,
         });
         return yield* answer(
+          from,
           id,
           callResult({
             isError: true,
@@ -163,7 +167,7 @@ const serveGroup = Effect.fn("OpenCodeRuntime.serveGroup")(function* (
         Option.none(),
       );
       return yield* connection
-        .sendMcp(server, { jsonrpc: "2.0", id, result: callResult(result) })
+        .sendMcp(server, from, { jsonrpc: "2.0", id, result: callResult(result) })
         .pipe(
           Effect.catchTag("BridgeLineTooLong", (error) =>
             Effect.logWarning(
@@ -172,6 +176,7 @@ const serveGroup = Effect.fn("OpenCodeRuntime.serveGroup")(function* (
             ).pipe(
               Effect.andThen(
                 answer(
+                  from,
                   id,
                   callResult({
                     isError: true,
@@ -186,6 +191,7 @@ const serveGroup = Effect.fn("OpenCodeRuntime.serveGroup")(function* (
     });
 
     const request = Effect.fn("OpenCodeRuntime.answerMcpRequest")(function* (
+      from: number,
       id: RequestId,
       method: string,
       params: Option.Option<Schema.Json>,
@@ -196,31 +202,31 @@ const serveGroup = Effect.fn("OpenCodeRuntime.serveGroup")(function* (
             Option.flatMap(({ protocolVersion }) => Option.fromUndefinedOr(protocolVersion)),
             Option.getOrElse(() => PROTOCOL_VERSION),
           );
-          return yield* answer(id, {
+          return yield* answer(from, id, {
             protocolVersion: version,
             capabilities: { tools: {} },
             serverInfo: { name: server, version: "1.0.0" },
           });
         }
         case "ping":
-          return yield* answer(id, {});
+          return yield* answer(from, id, {});
         case "tools/list":
-          yield* answer(id, { tools: listing });
+          yield* answer(from, id, { tools: listing });
           yield* Effect.logDebug("Listed the usine tools to OpenCode", {
             sessionId,
             tools: listing.length,
           });
           const current = yield* Ref.get(socket);
-          return yield* Deferred.succeed(current.listed, undefined);
+          return yield* Deferred.succeed(current.listed, from);
         case "tools/call": {
           const decoded = Option.flatMap(params, decodeToolCall);
           if (Option.isNone(decoded)) {
             yield* Effect.logWarning("OpenCode sent a usine tool call that usine can't read", {
               sessionId,
             });
-            return yield* refuse(id, -32602, "usine couldn't read the tool call");
+            return yield* refuse(from, id, -32602, "usine couldn't read the tool call");
           }
-          yield* FiberMap.run(calls, id, runCall(id, decoded.value));
+          yield* FiberMap.run(calls, id, runCall(from, id, decoded.value));
           return;
         }
         default:
@@ -228,7 +234,7 @@ const serveGroup = Effect.fn("OpenCodeRuntime.serveGroup")(function* (
             sessionId,
             method,
           });
-          return yield* refuse(id, -32601, `Method not found: ${method}`);
+          return yield* refuse(from, id, -32601, `Method not found: ${method}`);
       }
     });
 
@@ -302,6 +308,7 @@ const serveGroup = Effect.fn("OpenCodeRuntime.serveGroup")(function* (
       const asRequest = decodeRequest(message);
       if (Option.isSome(asRequest))
         return request(
+          line.socket,
           asRequest.value.id,
           asRequest.value.method,
           Option.fromUndefinedOr(asRequest.value.params),
@@ -355,7 +362,7 @@ const serveGroup = Effect.fn("OpenCodeRuntime.serveGroup")(function* (
     const listedOnSocket: Effect.Effect<void, SessionOperationError> = Effect.gen(function* () {
       const current = yield* Ref.get(socket);
       const pinged = Effect.gen(function* () {
-        yield* Deferred.await(current.listed);
+        const listedOn = yield* Deferred.await(current.listed);
         const id = `usine-ping-${yield* Ref.updateAndGet(pings, (count) => count + 1)}`;
         const answered = yield* Deferred.make<void>();
         yield* Ref.set(ping, Option.some({ id, answered }));
@@ -363,7 +370,7 @@ const serveGroup = Effect.fn("OpenCodeRuntime.serveGroup")(function* (
         // the tools that it listed.
         yield* (
           connection
-            .sendMcp(server, { jsonrpc: "2.0", id, method: "ping" })
+            .sendMcp(server, listedOn, { jsonrpc: "2.0", id, method: "ping" })
             // A ping always fits in a line.
             .pipe(Effect.catchTag("BridgeLineTooLong", (error) => Effect.die(error)))
         );

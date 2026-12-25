@@ -11,6 +11,7 @@ import {
   type Message,
   MessageSequence,
   numbered,
+  placed,
   posted,
   replied,
   type Turn,
@@ -20,7 +21,12 @@ import { Clock, DateTime, Effect, Layer, Option, Ref, Semaphore } from "effect";
 import { logUnarchiveSkipped } from "./archive.ts";
 import { checkAttachmentBudget, missingUpload, pruneUnusedUploads } from "./attachments.ts";
 import { logRetained, supersedes } from "./markers.ts";
-import { ConversationNotFound, ConversationStore, TurnConflict } from "./store.ts";
+import {
+  ConversationNotFound,
+  ConversationStore,
+  ConversationStoreError,
+  TurnConflict,
+} from "./store.ts";
 import {
   ConversationArchive,
   ConversationRecord,
@@ -131,9 +137,10 @@ export const memoryConversationStoreLayer = Layer.effect(
       create: Effect.fn("ConversationStore.create")(function* (conversation, post, attachments) {
         yield* Effect.annotateCurrentSpan({ conversation: conversation.id });
         return yield* Effect.gen(function* () {
-          const { message, turn } = posted(post, MessageSequence.make(1));
+          const current = placed(conversation, post);
+          const { message, turn } = posted(post, MessageSequence.make(1), current.place);
           const stored = {
-            conversation,
+            conversation: current,
             attachments: attachments.map((file) => ({
               file,
               uploadedAt: DateTime.toEpochMillis(conversation.createdAt),
@@ -204,9 +211,11 @@ export const memoryConversationStoreLayer = Layer.effect(
             );
             yield* checkBudget(post.conversation, attachments);
           }
-          const { message, turn } = posted(post, nextMessage(stored.value));
+          const conversation = placed(stored.value.conversation, post);
+          const { message, turn } = posted(post, nextMessage(stored.value), conversation.place);
           yield* save({
             ...stored.value,
+            conversation,
             attachments,
             messages: [...stored.value.messages, message],
             turns: [...stored.value.turns, turn],
@@ -310,7 +319,10 @@ export const memoryConversationStoreLayer = Layer.effect(
         return yield* Effect.gen(function* () {
           const stored = yield* load(turn.conversation);
           if (Option.isNone(stored))
-            return yield* Effect.die(new Error(`Conversation ${turn.conversation} is not stored`));
+            return yield* ConversationStoreError.make({
+              operation: "append turn events",
+              cause: new Error(`Conversation ${turn.conversation} is not stored`),
+            });
           const added = numbered(turn, events, EventSequence.make(stored.value.events.length + 1));
           yield* save({ ...stored.value, events: [...stored.value.events, ...added] });
           return added;

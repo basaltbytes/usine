@@ -20,32 +20,54 @@ import {
   TokenCount,
 } from "../src/agent/session.ts";
 import {
+  ComputerId,
+  ComputerName,
+  ComputerPlace,
+  instancePlace,
+  RanOn,
+  SignInLabel,
+} from "../src/computer.ts";
+import {
   AttachmentId,
   AttachmentUpload,
+  MAX_ATTACHMENT_BYTES,
+  MessageAttachments,
+  awaitComputer,
   bodyText,
   cancelTurn,
+  Conversation,
   ConversationId,
+  ConversationTitle,
   defaultFormat,
   failTurn,
   isAttachedMessage,
   isAttachmentImage,
+  isOpen,
+  isPending,
+  isQueued,
+  isWaiting,
+  LimitReached,
   makeAttachedMessage,
   Message,
   MemberPost,
   MessageBody,
   MessageSequence,
+  moveToInstance,
+  placed,
   posted,
   restartTurn,
   resumePoint,
   startTurn,
   StoredAttachment,
   succeedTurn,
-  Turn,
   turnGrants,
   PostedWithSession,
+  Turn,
   TurnError,
+  TurnFailure,
   TurnId,
   TurnMember,
+  TurnState,
 } from "../src/conversation.ts";
 import { OperatorLogin } from "../src/operator.ts";
 import { ProjectId } from "../src/project.ts";
@@ -78,8 +100,19 @@ const post = (turn: string, sequence: number) =>
     reply: defaultFormat,
     at: at(sequence),
   });
+const queued = (turn: string, sequence: number) =>
+  posted(post(turn, sequence), MessageSequence.make(sequence)).turn;
 const running = (turn: string, sequence: number) =>
-  startTurn(posted(post(turn, sequence), MessageSequence.make(sequence)).turn, at(sequence));
+  startTurn(
+    queued(turn, sequence),
+    at(sequence),
+    RanOn.make({
+      place: "instance",
+      computer: Option.none(),
+      member: OperatorLogin.make("ada"),
+      signIn: Option.none(),
+    }),
+  );
 
 it.effect(
   "distinguishes an event message from a manual post by the same member after storage",
@@ -136,6 +169,20 @@ it("accepts eight distinct files and rejects a ninth even when all are small", (
   }));
   assert.isTrue(isAttachedMessage({ text: "", attachments: attachments.slice(0, 8) }));
   assert.isFalse(isAttachedMessage({ text: "", attachments }));
+});
+
+it("takes no file or those of one message as a turn's files", () => {
+  const accepts = Schema.is(MessageAttachments);
+  const files = Array.from({ length: 9 }, (_, index) => ({
+    ...log,
+    id: AttachmentId.make(`eb6a77dd-3390-404b-9128-d65e67493f4${index}`),
+  }));
+  assert.isTrue(accepts([]));
+  assert.isTrue(accepts(files.slice(0, 8)));
+  assert.isFalse(accepts(files));
+  assert.isFalse(accepts([log, log]), "a repeated file");
+  const large = files.slice(0, 2).map((file) => ({ ...file, size: MAX_ATTACHMENT_BYTES }));
+  assert.isFalse(accepts(large), "more bytes than a message can have");
 });
 
 it("limits a single upload to 2 MiB of decoded data", () => {
@@ -209,9 +256,193 @@ it("resumes from the last saved session with the usage of the last ended turn", 
     failTurn(running("t2", 3), at(4), TurnError.make({ message: "The model refused" }), usage(25)),
     running("t3", 5),
   ];
-  assert.deepStrictEqual(resumePoint(turns), { session: Option.some(first), usage: usage(25) });
-  assert.deepStrictEqual(resumePoint([]), { session: Option.none(), usage: Option.none() });
+  const next = running("t4", 6);
+  assert.deepStrictEqual(resumePoint(turns, next), {
+    session: Option.some(first),
+    usage: usage(25),
+  });
+  assert.deepStrictEqual(resumePoint([], next), { session: Option.none(), usage: Option.none() });
 });
+
+const laptop = ComputerPlace.make({
+  computer: ComputerId.make("laptop"),
+  name: ComputerName.make("ada-laptop"),
+  member: GitHubUserId.make(1),
+  brain: BrainSpec.make({
+    harness: Harness.make("claude"),
+    model: ModelId.make("claude-sonnet-5-5"),
+    effort: "low",
+  }),
+});
+
+it("opens a new session after a change of place, also when an earlier turn saved one there", () => {
+  const onLaptop = HarnessSession.make({
+    id: HarnessSessionId.make("on-laptop"),
+    cwd: "/laptop",
+    computer: Option.some(laptop.computer),
+  });
+  const onInstance = HarnessSession.make({
+    id: HarnessSessionId.make("on-instance"),
+    cwd: "/instance",
+  });
+  const first = Turn.make({
+    ...succeedTurn(running("t1", 1), at(2), onLaptop, usage(10)),
+    place: laptop,
+  });
+  const second = succeedTurn(running("t2", 3), at(4), onInstance, usage(20));
+  const { member } = first;
+  assert.deepStrictEqual(
+    resumePoint([first], { member, place: laptop }).session,
+    Option.some(onLaptop),
+  );
+  assert.deepStrictEqual(
+    resumePoint([first], { member, place: instancePlace }).session,
+    Option.none(),
+  );
+  assert.deepStrictEqual(
+    resumePoint([first, second], { member, place: laptop }).session,
+    Option.none(),
+  );
+  const desktop = ComputerPlace.make({ ...laptop, computer: ComputerId.make("desktop") });
+  assert.deepStrictEqual(
+    resumePoint([first], { member, place: desktop }).session,
+    Option.none(),
+    "another computer of the same member",
+  );
+  // Codex can't reopen a session of Claude Code.
+  const codex = BrainSpec.make({ ...laptop.brain, harness: Harness.make("codex") });
+  assert.deepStrictEqual(
+    resumePoint([first], { member, place: ComputerPlace.make({ ...laptop, brain: codex }) })
+      .session,
+    Option.none(),
+  );
+  // Another member's computer can have the same ID.
+  const grace = TurnMember.make({ id: GitHubUserId.make(2), login: OperatorLogin.make("grace") });
+  assert.deepStrictEqual(
+    resumePoint([first], { member: grace, place: laptop }).session,
+    Option.none(),
+  );
+});
+
+it("runs a turn on a computer only for the member it belongs to, and never an event's turn", () => {
+  const sequence = MessageSequence.make(1);
+  const own = post("own", 1);
+  const other = MemberPost.make({
+    ...post("other", 1),
+    member: TurnMember.make({ id: GitHubUserId.make(2), login: OperatorLogin.make("grace") }),
+  });
+  const event = MemberPost.make({ ...own, automatic: true });
+  assert.deepStrictEqual(posted(own, sequence, laptop).turn.place, laptop);
+  assert.deepStrictEqual(posted(other, sequence, laptop).turn.place, instancePlace);
+  assert.deepStrictEqual(posted(event, sequence, laptop).turn.place, instancePlace);
+});
+
+it("holds the queue with a waiting turn until it moves to the instance or ends", () => {
+  const first = Turn.make({ ...queued("t1", 1), place: laptop });
+  assert(isQueued(first));
+  const waiting = awaitComputer(first, { computer: laptop.computer, name: laptop.name }, at(2));
+  const moved = moveToInstance(waiting);
+  const canceled = cancelTurn(waiting, at(3), OperatorLogin.make("ada"), Option.none());
+  const states = [first, waiting, moved, running("t2", 4), canceled].map((turn) => [
+    turn.state._tag,
+    turn.place._tag,
+    isWaiting(turn),
+    isPending(turn),
+    isOpen(turn),
+  ]);
+  assert.deepStrictEqual(states, [
+    ["Queued", "Computer", false, true, true],
+    ["Waiting", "Computer", true, true, true],
+    ["Queued", "Instance", false, true, true],
+    ["Running", "Instance", false, false, true],
+    ["Canceled", "Computer", false, false, false],
+  ]);
+  assert.deepStrictEqual([moved.id, moved.message], [first.id, first.message]);
+});
+
+it("keeps a conversation's place until a post sets another one", () => {
+  const conversation = Conversation.make({
+    id: ConversationId.make("conversation"),
+    title: ConversationTitle.make("Checks"),
+    scope: InstanceScope.make(),
+    anchor: Option.none(),
+    createdBy: OperatorLogin.make("ada"),
+    createdAt: at(0),
+    place: laptop,
+  });
+  const move = MemberPost.make({ ...post("t2", 2), place: Option.some(instancePlace) });
+  assert.deepStrictEqual(placed(conversation, post("t1", 1)), conversation);
+  assert.deepStrictEqual(
+    placed(conversation, move),
+    Conversation.make({ ...conversation, place: instancePlace }),
+  );
+});
+
+it.effect("stores what a turn waits for, where it ran, and the limit that ended it", () =>
+  Effect.gen(function* () {
+    const encodeState = Schema.encodeEffect(Schema.toCodecJson(TurnState));
+    const waiting = awaitComputer(
+      queued("t1", 1),
+      { computer: laptop.computer, name: laptop.name },
+      at(2),
+    );
+    const started = startTurn(
+      waiting,
+      at(3),
+      RanOn.make({
+        place: "computer",
+        computer: Option.some(laptop.name),
+        member: OperatorLogin.make("ada"),
+        signIn: Option.some(SignInLabel.make("Claude Max")),
+      }),
+    );
+    const limit = LimitReached.make({
+      message: "You've hit your session limit",
+      resetsAt: Option.some(at(30)),
+    });
+    const limited = failTurn(started, at(4), limit, usage(10));
+    const waitingState = yield* encodeState(waiting.state);
+    assert.deepStrictEqual(waitingState, {
+      _tag: "Waiting",
+      computer: "laptop",
+      name: "ada-laptop",
+      since: "2026-11-17T09:02:00.000Z",
+    });
+    const ranOnCodec = RanOn.pipe(Schema.Option, Schema.toCodecJson);
+    const ranOn = yield* Schema.encodeEffect(ranOnCodec)(limited.ranOn);
+    assert.deepStrictEqual(ranOn, {
+      _tag: "Some",
+      value: {
+        place: "computer",
+        computer: "ada-laptop",
+        member: "ada",
+        signIn: "Claude Max",
+      },
+    });
+    const failure = yield* Schema.encodeEffect(Schema.toCodecJson(TurnFailure))(
+      limited.state.failure,
+    );
+    assert.deepStrictEqual(failure, {
+      _tag: "LimitReached",
+      message: "You've hit your session limit",
+      resetsAt: "2026-11-17T09:30:00.000Z",
+    });
+  }),
+);
+
+it.effect("reads a conversation stored before places as one on the instance", () =>
+  Effect.gen(function* () {
+    const stored = yield* Schema.decodeEffect(Schema.toCodecJson(Conversation))({
+      id: "c1",
+      title: "Old",
+      scope: { _tag: "Instance" },
+      anchor: null,
+      createdBy: "ada",
+      createdAt: "2026-11-17T09:00:00.000Z",
+    });
+    assert.deepStrictEqual(stored.place, instancePlace);
+  }),
+);
 
 it.effect("keeps the record of a new harness session through its end and storage", () =>
   Effect.gen(function* () {
@@ -241,9 +472,12 @@ it.effect("keeps the record of a new harness session through its end and storage
 it.effect("refuses the record of a new harness session on a turn that never started", () =>
   Effect.gen(function* () {
     const codec = Schema.toCodecJson(Turn);
-    const { turn: queued } = posted(post("t1", 1), MessageSequence.make(1));
-    const canceled = cancelTurn(queued, at(2), OperatorLogin.make("ada"), Option.none());
-    for (const turn of [queued, canceled]) {
+    const first = queued("t1", 1);
+    assert(isQueued(first));
+    const { computer, name } = laptop;
+    const waiting = awaitComputer(first, { computer, name }, at(2));
+    const canceled = cancelTurn(first, at(2), OperatorLogin.make("ada"), Option.none());
+    for (const turn of [first, waiting, canceled]) {
       assert.throws(() => Turn.make({ ...turn, restarted: "starting" }));
       const stored = yield* Schema.encodeEffect(codec)(turn).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.Json))),

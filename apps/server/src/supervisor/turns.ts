@@ -1,4 +1,3 @@
-import { runSupervisorTurn } from "@usine/agents/supervisor";
 import { permits, RequestPermissions } from "@usine/core/access";
 import type { OperationName as PluginOperationName } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
@@ -24,6 +23,7 @@ import { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { Authentication } from "../auth/authentication.ts";
+import { hasFullAccess } from "../auth/full-access.ts";
 import { ceilingAdmits, listsPluginOperation, type OperationId } from "../auth/model.ts";
 import { routedOperatorCall } from "../mcp/http.ts";
 import {
@@ -196,16 +196,32 @@ export const turnAccessLayer = Layer.effect(
       operator,
       editor,
     };
+    const postingAccess = (
+      ...[member, credential]: Parameters<TurnAccess["Service"]["posterGrants"]>
+    ) =>
+      authentication
+        .postingAccess(member.id, credential)
+        .pipe(Effect.mapError(({ message }) => TurnAccessError.make({ message })));
     return TurnAccess.of({
+      posterGrants: Effect.fn("Supervisor.posterGrants")(function* (member, credential) {
+        yield* Effect.annotateCurrentSpan({ member: member.login });
+        const { permissions } = yield* postingAccess(member, credential);
+        return permissions;
+      }),
+      usesComputers: Effect.fn("Supervisor.usesComputers")(function* (member, credential) {
+        yield* Effect.annotateCurrentSpan({ member: member.login });
+        const posting = yield* postingAccess(member, credential);
+        return yield* hasFullAccess(authentication, member.id, posting).pipe(
+          Effect.mapError(({ message }) => TurnAccessError.make({ message })),
+        );
+      }),
       open: Effect.fn("Supervisor.turnAccess")(function* (member, credential, scope, requests) {
         yield* Effect.annotateCurrentSpan({ member: member.login });
         const refused = ({ message }: { readonly message: string }) =>
           TurnAccessError.make({
             message: `usine couldn't act as ${member.login}: ${message}`,
           });
-        const posting = yield* authentication
-          .postingAccess(member.id, credential)
-          .pipe(Effect.mapError(({ message }) => TurnAccessError.make({ message })));
+        const posting = yield* postingAccess(member, credential);
         const secret = yield* authentication.turnCredential(member.id, scope, credential);
         const access = yield* authentication
           .authenticate(Redacted.value(secret))
@@ -246,8 +262,8 @@ export const turnAccessLayer = Layer.effect(
           grants: access.permissions,
           needsYou: listed,
           needsTotal: needsYou.length,
-          run: (turn, observe) =>
-            runSupervisorTurn(turn, toolkit.toolkit, observe).pipe(Effect.provideContext(handlers)),
+          run: (run, turn, observe) =>
+            run(turn, toolkit.toolkit, observe).pipe(Effect.provideContext(handlers)),
         };
       }),
     });

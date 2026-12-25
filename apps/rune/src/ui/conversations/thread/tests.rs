@@ -482,12 +482,13 @@ fn a_notice_that_arrives_alone_shows_above_the_prompt_of_its_turn() {
     }
 }
 
+/// An opaque red pixel.
 const PNG_1X1: &[u8] = &[
     0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
     0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
-    0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
-    0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
-    0x42, 0x60, 0x82,
+    0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0,
+    0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+    0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ];
 
 fn supervisor_runtime() -> (
@@ -510,7 +511,7 @@ fn supervisor_runtime() -> (
         "conversation":{"id":"c","title":"Investigation","scope":{"_tag":"Instance"},"createdBy":"ada","createdAt":"2026-01-01T00:00:00Z"},
         "messages":[{"conversation":"c","role":"member","turn":"t","author":"ada","sequence":2,
           "body":{"text":"My caption","attachments":[
-            {"id":"image","name":"graph.png","mediaType":"image/png","size":23},
+            {"id":"image","name":"graph.png","mediaType":"image/png","size":PNG_1X1.len()},
             {"id":"file","name":"log.txt","mediaType":"text/plain","size":3}]},
           "format":"markdown","createdAt":"2026-01-01T00:00:00Z"}],
         "turns":[
@@ -564,6 +565,9 @@ fn show_all_expands_a_long_permission_result_in_the_open_turn() {
     assert!(shows_full_result(&rt));
 }
 
+/// Below the 180 seconds after which nextest stops a test.
+const DECODE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
 #[test]
 fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_count() {
     let (mut rt, mut rx) = supervisor_runtime();
@@ -601,8 +605,11 @@ fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_coun
         })
     };
     assert!(!has_image(&rt));
+    let (wake, decoded) = std::sync::mpsc::channel();
     rt.update(|s, tx| {
-        s.init_avatar_cache(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        s.init_avatar_cache(rune::ImageCache::new(std::sync::Arc::new(move || {
+            wake.send(()).ok();
+        })));
         s.apply_backend_event(
             BackendEvent::AttachmentPreview {
                 conversation_id: "c".into(),
@@ -611,10 +618,24 @@ fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_coun
             },
             tx,
         );
+        // Rune can paint a stretched image when the decode finishes during the paint.
+        decoded
+            .recv_timeout(DECODE_TIMEOUT)
+            .expect("the preview should decode");
+        let preview = s.conversation_ui.previews["image"].as_ref().unwrap();
+        assert_eq!(preview.size(), Some([1, 1]), "{:?}", preview.error());
     });
     rt.frame(1.0 / 60.0);
     rt.settle_all();
     assert!(has_image(&rt));
+    let preview = rt.capture_subtree_pixels("preview-image").unwrap();
+    let (w, h) = preview.size();
+    let pixel = |x: u32, y: u32| {
+        let i = ((y * w + x) * 4) as usize;
+        preview.rgba()[i..i + 4].to_vec()
+    };
+    assert_eq!(pixel(w / 2, h / 2), [255, 0, 0, 255]);
+    assert_eq!(pixel(0, h / 2)[3], 0, "the square image should not stretch");
     click(&mut rt, "download-file");
     let path = PathBuf::from("/tmp/chosen-name.txt");
     rt.resolve_file_dialog(Some(path.clone())).unwrap();
@@ -900,4 +921,44 @@ fn composer_rejects_a_paste_over_the_combined_byte_limit_without_losing_the_firs
         matches!(rx.try_recv(), Ok(AppCommand::SendConversationMessage { uploads, .. })
         if uploads.len() == 1 && uploads[0].name == "full.txt")
     );
+}
+
+#[test]
+fn a_turn_that_waits_for_a_computer_says_so_and_can_be_canceled() {
+    let (mut rt, mut commands) =
+        crate::ui::tests::build_scene_runtime("conversations-waiting-computer");
+    let shown = |rt: &Runtime<AppState>| {
+        rt.elements()
+            .into_iter()
+            .filter(|el| el.text.as_deref() == Some("Waiting for MacBook Pro to connect"))
+            .count()
+    };
+    assert_eq!(shown(&rt), 1, "the thread says it under the turn");
+
+    for key in ["turn-cancel-turn-2", "turn-confirm-cancel-turn-2"] {
+        let Some((x, y)) = rt.find(key) else {
+            panic!("a waiting turn has {key}");
+        };
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    }
+    let canceled = std::iter::from_fn(|| commands.try_recv().ok()).any(|command| {
+        matches!(
+            command,
+            AppCommand::CancelConversationTurn { conversation_id, turn_id }
+                if conversation_id == "conv-1" && turn_id == "turn-2"
+        )
+    });
+    assert!(canceled);
+
+    rt.update(|state, _| {
+        state.route = Route::Overview;
+        state.conversation_panel.open = true;
+        state.conversation_panel.view = ConversationPanelView::Inbox;
+    });
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    assert_eq!(shown(&rt), 1, "the inbox says it on the conversation's row");
 }

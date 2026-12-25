@@ -1,3 +1,4 @@
+import { instancePlaces } from "../../support/instance-places.ts";
 import { NodeCrypto } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { administratorPermissions, GitHubUserId, TokenId } from "@usine/core/access";
@@ -15,7 +16,6 @@ import { DateTime, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { dispatchMatches } from "../../../src/conversation/events/dispatch.ts";
 import { SupervisorEvents, type EventJournal } from "../../../src/conversation/events/events.ts";
-import { SupervisorReady } from "../../../src/conversation/model.ts";
 import { posting } from "../../../src/conversation/posting.ts";
 import { ConversationStore } from "../../../src/conversation/store.ts";
 import { fixedInstance } from "../../support/current-instance.ts";
@@ -45,11 +45,7 @@ export const journalContract = (
       const instance = yield* conversationInstance({});
       const events = yield* SupervisorEvents;
       const conversations = yield* ConversationStore;
-      const { postEvent } = yield* posting(
-        conversations,
-        fixedInstance(instance),
-        Effect.succeed(SupervisorReady.make({})),
-      );
+      const { postEvent } = yield* posting(conversations, fixedInstance(instance), instancePlaces);
       return { instance, events, conversations, postEvent };
     });
     it.effect("keeps an instance rule out of a project conversation on the same anchor", () =>

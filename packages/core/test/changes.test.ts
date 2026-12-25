@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { Effect, Stream } from "effect";
-import { ChangeBus, changeBusLayer } from "../src/changes.ts";
+import { Effect, Schema, Stream } from "effect";
+import { ChangeBus, changeBusLayer, ChangeTarget } from "../src/changes.ts";
 import { RepositoryName } from "../src/repository.ts";
 
 it.effect(
@@ -23,4 +23,12 @@ it.effect(
       ]);
       assert.deepStrictEqual((yield* bus.open).history, delivered);
     }).pipe(Effect.provide(changeBusLayer)),
+);
+
+it.effect("decodes a change to a computer, which clients read from the event stream", () =>
+  Effect.gen(function* () {
+    const target = { kind: "computer", id: "laptop" } as const;
+    const decoded = yield* Schema.decodeEffect(ChangeTarget)(target);
+    assert.deepStrictEqual(decoded, target);
+  }),
 );

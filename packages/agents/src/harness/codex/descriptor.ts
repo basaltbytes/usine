@@ -141,6 +141,28 @@ export const codexToolNameRule = {
   reservedPrefix: "mcp__",
 };
 
+/** What Codex can do with a subscription, or its own login. */
+const planCapabilities = {
+  supported: [
+    "resume-session",
+    "steer",
+    "interrupt",
+    "token-usage",
+    "model-check",
+    "plan-windows",
+    "structured-output",
+    "ephemeral",
+    "usine-tools",
+  ],
+  lacking: [
+    closedToolsLacking,
+    Lacking.make({
+      capability: "cost-usd",
+      reason: "Codex reports tokens; usine estimates USD from a price table",
+    }),
+  ],
+} satisfies Pick<CapabilityProfile, "supported" | "lacking">;
+
 export const codex = HarnessDescriptor.make({
   id: Harness.make("codex"),
   label: "Codex",
@@ -148,6 +170,7 @@ export const codex = HarnessDescriptor.make({
   worker: WorkerRequirements.make({
     install: [{ name: "@openai/codex", version: CODEX_CLI_VERSION }],
     versions: [CODEX_CLI_VERSION, CODEX_FIXTURE_VERSION],
+    minimumVersion: Option.some(CODEX_FIXTURE_VERSION),
     login: {
       environment: ["CODEX_HOME"],
       mounted: [".codex/auth.json"],
@@ -182,24 +205,12 @@ export const codex = HarnessDescriptor.make({
     CapabilityProfile.make({
       placements: ["orchestrator", "local", "ssh", "container", "sandbox"],
       credentials: ["host-login", "gateway-subscription"],
-      supported: [
-        "resume-session",
-        "steer",
-        "interrupt",
-        "token-usage",
-        "model-check",
-        "plan-windows",
-        "structured-output",
-        "ephemeral",
-        "usine-tools",
-      ],
-      lacking: [
-        closedToolsLacking,
-        Lacking.make({
-          capability: "cost-usd",
-          reason: "Codex reports tokens; usine estimates USD from a price table",
-        }),
-      ],
+      ...planCapabilities,
+    }),
+    CapabilityProfile.make({
+      placements: ["computer"],
+      credentials: ["host-login"],
+      ...planCapabilities,
     }),
     CapabilityProfile.make({
       placements: ["orchestrator", "local", "ssh", "container", "sandbox"],

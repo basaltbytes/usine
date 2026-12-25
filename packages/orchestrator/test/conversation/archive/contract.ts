@@ -1,3 +1,4 @@
+import { onInstance } from "../../support/ran-on.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { GitHubUserId } from "@usine/core/access";
 import { HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
@@ -86,7 +87,7 @@ export const conversationArchiveContract = (adapter: StoreAdapter) =>
           const post = postTo(conversation, "t1", 1, "first");
           const created = yield* store.create(conversation, post, []);
           const queued = yield* queuedOf(created.turns[0]);
-          const running = startTurn(queued, at(2));
+          const running = startTurn(queued, at(2), onInstance);
           yield* store.transition(queued, running);
           return yield* use(store, running);
         }),
@@ -211,7 +212,7 @@ export const conversationArchiveContract = (adapter: StoreAdapter) =>
           const kept = yield* archives;
           assert.deepStrictEqual(kept, [[neighbor.id, conversation.id], [neighbor.id]]);
           const queued = yield* queuedOf(created.turns[0]);
-          const running = startTurn(queued, at(4));
+          const running = startTurn(queued, at(4), onInstance);
           yield* store.transition(queued, running);
           yield* store.transition(
             running,

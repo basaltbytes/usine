@@ -28,4 +28,14 @@ jobs:
       - run: >-
           pnpm turbo run test --filter=@usine/agents --filter=@usine/executor
           --filter=@usine/server --concurrency=1
+      # The oldest releases that a member's computer can run, `minimumVersion` of each harness. The
+      # tests start their own model API, so the CLIs need no sign-in.
+      - name: Install the oldest supported Claude Code and Codex
+        run: >-
+          npm install --prefix "$RUNNER_TEMP/clis" --no-audit --no-fund
+          @anthropic-ai/claude-code@2.1.311 @openai/codex@0.164.0
+      - name: Test the limits of a member's computer with both CLIs
+        run: >-
+          PATH="$RUNNER_TEMP/clis/node_modules/.bin:$PATH"
+          pnpm --filter @usine/agents test:integration:scripted
       - run: node scripts/ci/turbo-cache.mjs verify

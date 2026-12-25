@@ -292,7 +292,7 @@ describe("Codex 0.177.1 additions to the selected types", () => {
       expect(PlanTypeValues).toContain("law");
       yield* decodeStrict(GetAccountResponse, response);
       const { account } = yield* Schema.decodeEffect(AccountResponse)(response);
-      expect(account).toEqual({ type: "chatgpt", email: "dev@example.com" });
+      expect(account).toEqual(response.account);
     }),
   );
 

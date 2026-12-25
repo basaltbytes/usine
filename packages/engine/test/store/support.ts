@@ -11,22 +11,25 @@ import { undeclaredPools } from "../support.ts";
 
 export { lifecycleSubmission, testAgent } from "./fixtures.ts";
 
-export const withRunStore = <A, E>(
-  effect: Effect.Effect<A, E, RunDatabase | RunStore | SqlClient.SqlClient>,
+const openRunStore = (directory: InstanceDirectory) =>
+  RunStore.layer.pipe(
+    Layer.provideMerge(localSqliteLayer(directory)),
+    Layer.provide(undeclaredPools),
+  );
+
+/** Runs `use` with a layer that opens the same database again each time it is provided. */
+export const withRestartableStore = <A, E, R>(
+  use: (store: ReturnType<typeof openRunStore>) => Effect.Effect<A, E, R>,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const currentDirectory = yield* fileSystem.makeTempDirectoryScoped({
+    const directory = yield* fileSystem.makeTempDirectoryScoped({
       directory: sqliteTempDirectory(),
       prefix: "usine-store-lifecycle-",
     });
-    const directory = InstanceDirectory.make(currentDirectory);
-    return yield* effect.pipe(
-      Effect.provide(
-        RunStore.layer.pipe(
-          Layer.provideMerge(localSqliteLayer(directory)),
-          Layer.provide(undeclaredPools),
-        ),
-      ),
-    );
+    return yield* use(openRunStore(InstanceDirectory.make(directory)));
   }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
+
+export const withRunStore = <A, E>(
+  effect: Effect.Effect<A, E, RunDatabase | RunStore | SqlClient.SqlClient>,
+) => withRestartableStore((store) => effect.pipe(Effect.provide(store)));

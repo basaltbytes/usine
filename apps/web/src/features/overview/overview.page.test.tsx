@@ -102,10 +102,15 @@ describe("Desk", () => {
       summary: "Approve a run",
       target: CallTarget.make("run run-1"),
       since: DateTime.makeUnsafe(now),
-      ...completion("permission:r1", {
-        title: "Approve a run",
-        message: "The supervisor needs permission to act on run run-1.",
-      }),
+      ...completion(
+        "permission:r1",
+        {
+          title: "Approve a run",
+          message: "The supervisor needs permission to act on run run-1.",
+        },
+        [],
+        "unanswered",
+      ),
     });
     const html = render(<DeskNeedsYou needs={[need]} polls={desk.polls} now={now} />);
     assert.include(text(html), "Approve a run");

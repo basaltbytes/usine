@@ -748,8 +748,10 @@ describe("the supervisor role", () => {
       }),
   );
 
-  it("runs only at the orchestrator placement", () => {
-    const elsewhere = Placement.literals.filter((placement) => placement !== "orchestrator");
+  it("runs only at the orchestrator placement and on a member's computer", () => {
+    const elsewhere = Placement.literals.filter(
+      (placement) => placement !== "orchestrator" && placement !== "computer",
+    );
     for (const placement of elsewhere) {
       const refused = admitBrain(
         catalog,
@@ -763,7 +765,7 @@ describe("the supervisor role", () => {
         refused.failure.missing,
         Lacking.make({
           capability: "orchestrator",
-          reason: "The supervisor runs on the orchestrator host",
+          reason: "The supervisor runs on the orchestrator host or on a member's computer",
         }),
         placement,
       );

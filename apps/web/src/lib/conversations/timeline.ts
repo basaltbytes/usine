@@ -1,3 +1,4 @@
+import { instancePlace } from "@usine/core/computer";
 import {
   defaultFormat,
   MemberMessage,
@@ -57,11 +58,15 @@ export interface TurnEntry {
   readonly activity: ReadonlyArray<TurnStep>;
   readonly latestReasoning: string | undefined;
   readonly reply: SupervisorMessage | undefined;
-  /** Whether an earlier turn of the conversation is queued or running. */
+  /** Whether an earlier turn of the conversation is queued, waiting, or running. */
   readonly behind: boolean;
 }
 
-const open = (turn: Turn) => turn.state._tag === "Queued" || turn.state._tag === "Running";
+/** Returns whether `turn` hasn't started: queued, or waiting for its computer. */
+export const isUnstarted = (turn: Turn): boolean =>
+  turn.state._tag === "Queued" || turn.state._tag === "Waiting";
+
+const open = (turn: Turn) => isUnstarted(turn) || turn.state._tag === "Running";
 
 const isMember = (message: Conversation["messages"][number]): message is MemberMessage =>
   message.role === "member";
@@ -264,6 +269,8 @@ export const withPendingPost = (
         message: sequence,
         reply: defaultFormat,
         queuedAt: at,
+        place: instancePlace,
+        ranOn: null,
         state: Queued.make({}),
         notice: null,
       },

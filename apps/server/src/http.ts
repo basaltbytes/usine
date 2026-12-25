@@ -104,8 +104,11 @@ import {
 } from "@usine/api/errors";
 import { apiError } from "@usine/api/messages";
 import { OperatorApi, OperatorHttpPolicy } from "@usine/api/operator";
+import type { Computers } from "@usine/orchestrator/computers";
 import type { Conversations } from "@usine/orchestrator/conversation";
 import type { Permissions } from "@usine/orchestrator/conversation/permissions";
+import { computerRoutes } from "./computers/routes.ts";
+import { computerHandlers } from "./computers/http.ts";
 import { conversationHandlers } from "./supervisor/conversations-http.ts";
 import { catalogHandlers } from "./operator/catalog.ts";
 import { operationsHandlers } from "./operator/operations.ts";
@@ -133,6 +136,7 @@ const requireProjectRepository = (project: ProjectId, repository: RepositoryName
 
 /** The groups whose operations act for a member, which a supervisor turn can't call. */
 const memberGroups: ReadonlySet<string> = new Set([
+  OperatorApi.groups.computer.identifier,
   OperatorApi.groups.conversation.identifier,
   OperatorApi.groups.walkthrough.identifier,
   OperatorApi.groups.operations.identifier,
@@ -727,6 +731,7 @@ const documentationRoute = Layer.unwrap(
 export const apiRoutes = Layer.mergeAll(HttpApiBuilder.layer(OperatorApi), documentationRoute).pipe(
   Layer.provide(conditionalReads.layer),
   Layer.provide(handlers),
+  Layer.provide(computerHandlers),
   Layer.provide(conversationHandlers),
   Layer.provide(walkthroughHandlers),
   Layer.provide(viewsHandlers),
@@ -843,13 +848,21 @@ export const serverLayer = (
   webhooks: Layer.Layer<never, never, HttpRouter.HttpRouter> = Layer.empty,
   setup?: Setup["Service"],
   conversations:
-    | Layer.Layer<Conversations | Permissions, never, HttpRouter.HttpRouter | OperatorToolCatalog>
+    | Layer.Layer<
+        Computers | Conversations | Permissions,
+        never,
+        HttpRouter.HttpRouter | OperatorToolCatalog
+      >
     | Layer.Layer<never> = Layer.empty,
 ) => {
   const authenticated = authenticatedRoutes(auth);
   const routes = Layer.mergeAll(
     apiRoutes.pipe(Layer.provide(authenticated.guard.layer)),
     mcpRoutes(allowedOrigins(auth.authentication)).pipe(
+      Layer.provide(authenticated.guard.layer),
+      Layer.provide(NodeHttpServer.layerHttpServices),
+    ),
+    computerRoutes(auth.authentication).pipe(
       Layer.provide(authenticated.guard.layer),
       Layer.provide(NodeHttpServer.layerHttpServices),
     ),

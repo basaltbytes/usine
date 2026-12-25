@@ -33,9 +33,10 @@ interface McpConnect {
   readonly name: string;
   readonly directory: string;
 }
-/** A message that the client's MCP server `name` sends to OpenCode. */
+/** A message that the client's MCP server `name` sends to OpenCode over its socket `socket`. */
 interface McpSend {
   readonly name: string;
+  readonly socket: number;
   readonly message: JsonObject;
 }
 type InputLine =
@@ -48,6 +49,8 @@ type InputLine =
 interface McpSocket {
   readonly directory: string;
   socket: WebSocket | undefined;
+  /** The number of the last socket. Each reconnection adds 1. */
+  number: number;
   /** Whether the socket is open. */
   open: boolean;
   /** Whether a socket of this server has opened since the client attached it. */
@@ -136,17 +139,18 @@ const SESSION_ID = /^ses_[A-Za-z0-9]+$/u;
  * Parses an input line: a request; an environment line `{"id":...,"environment":"<session>"}`,
  * which becomes `PUT /api/session/<session>/environment` with `tools` as the session's variables;
  * an MCP connect line `{"id":...,"mcp":"<server>","directory":"<directory>"}`; or an MCP message
- * line `{"mcp":"<server>","message":{...}}`.
+ * line `{"mcp":"<server>","socket":<number>,"message":{...}}`.
  */
 const inputLine = (line: string, tools: JsonObject): InputLine => {
   const parsed = parseJson(line);
   if (parsed === undefined) return { invalid: "isn't JSON" };
   if (!isObject(parsed.value)) return { invalid: "isn't a JSON object" };
-  const { method, path, body, environment, mcp, message, directory } = parsed.value;
+  const { method, path, body, environment, mcp, socket, message, directory } = parsed.value;
   if (mcp !== undefined && message !== undefined) {
     if (typeof mcp !== "string" || !MCP_NAME.test(mcp)) return { invalid: "names no MCP server" };
+    if (typeof socket !== "number") return { invalid: "has no MCP socket number" };
     if (!isObject(message)) return { invalid: "has an MCP message that isn't a JSON object" };
-    return { send: { name: mcp, message } };
+    return { send: { name: mcp, socket, message } };
   }
   const id = requestId(parsed.value.id);
   if (id === undefined) return { invalid: "has no request ID" };
@@ -391,6 +395,8 @@ const main = () => {
     url.searchParams.set("name", name);
     const socket = new NodeWebSocket(url, { headers: { authorization } });
     entry.socket = socket;
+    entry.number += 1;
+    const { number } = entry;
     entry.error = undefined;
     socket.addEventListener("open", () => {
       if (closing) return socket.close(1000);
@@ -417,7 +423,7 @@ const main = () => {
           writeLine({ id, error: `Can't open OpenCode's MCP socket for ${name} (${why})` });
         return;
       }
-      if (wasOpen) writeLine({ mcp: name, closed: why });
+      if (wasOpen) writeLine({ mcp: name, socket: number, closed: why });
       warn(`OpenCode closed the MCP socket of ${name} (${why}); reconnecting in ${entry.delay} ms`);
       entry.timer = setTimeout(() => openSocket(target, name, entry), entry.delay);
       entry.delay = nextReconnectDelay(entry.delay);
@@ -434,7 +440,7 @@ const main = () => {
         return warn(
           `skipping a message of ${Buffer.byteLength(event.data)} bytes on the MCP socket of ${name} that isn't a JSON object`,
         );
-      const line = outputLine({ mcp: name, message: parsed.value });
+      const line = outputLine({ mcp: name, socket: number, message: parsed.value });
       if (line !== undefined) return void process.stdout.write(line);
       warn(
         `skipping a message of ${Buffer.byteLength(event.data)} bytes on the MCP socket of ${name} that is too long for a line of ${MAX_LINE_BYTES} bytes`,
@@ -462,6 +468,7 @@ const main = () => {
       const entry: McpSocket = {
         directory: connect.directory,
         socket: undefined,
+        number: 0,
         open: false,
         attached: false,
         waiting: [connect.id],
@@ -480,11 +487,17 @@ const main = () => {
     if (existing.open) return writeLine({ id: connect.id, status: 200, body: null });
     existing.waiting.push(connect.id);
   };
-  /** Sends `send.message` over the socket of its server, or drops it when the socket is closed. */
+  /** Sends `send.message` over its socket, or drops it when that socket is closed. */
   const sendMcp = (send: McpSend) => {
     const entry = sockets.get(send.name);
     if (entry?.socket === undefined || !entry.open)
       return warn(`dropping a message for the MCP server ${send.name}, whose socket isn't open`);
+    // OpenCode numbers the requests of each socket from 0, so an answer for an earlier socket would
+    // answer another request on this one.
+    if (send.socket !== entry.number)
+      return warn(
+        `dropping a message for socket ${send.socket} of the MCP server ${send.name}, whose open socket is ${entry.number}`,
+      );
     entry.socket.send(JSON.stringify(send.message));
   };
   const closeSockets = () => {

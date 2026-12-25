@@ -11,7 +11,8 @@ Follow runs from approval through their attempts and outcomes. Use these guides 
 2. [Follow a run](/guides/follow-a-run/)
 3. [Message a running agent](/guides/message-an-agent/)
 4. [Ask the supervisor](/guides/ask-the-supervisor/)
-5. [Answer an agent question or blocker](/guides/answer-an-agent/)
+5. [Run the supervisor on your computer](/guides/run-the-supervisor-on-your-computer/)
+6. [Answer an agent question or blocker](/guides/answer-an-agent/)
 
 ## Stop or repeat work
 

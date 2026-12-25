@@ -294,7 +294,7 @@ fn details(state: &AppState, script: &HostedScript, theme: &UsineTheme) -> El {
         .into_iter()
         .map(|(id, title)| {
             let call = CommandCall::from(id.as_str());
-            let chord = state.commands.chord(call);
+            let chord = state.chord(call);
             added_row(
                 &id,
                 Some(title),

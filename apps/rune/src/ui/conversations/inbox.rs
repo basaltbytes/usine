@@ -4,6 +4,7 @@ use rune::{Color, Cursor, El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{ConversationListEntry, TurnStateView};
 use usine_rune_core::commands::AppCommand;
+use usine_rune_core::conversations::waiting_for_computer_label;
 
 use crate::state::{
     AppState, ConversationList, ConversationPanelView, elapsed_label, full_time_label,
@@ -208,7 +209,7 @@ fn inbox_row(
         })
         .shrink_by(0.0)
         .help(full_time_label(&entry.last_activity));
-    let time = match menu::archive_button(entry, ConversationList::Inbox, theme) {
+    let time = match menu::archive_button(state, entry, ConversationList::Inbox) {
         // The arrow keys move over the rows without the focus that lights a hover group.
         Some(archive) => menu::swap_on_hover(time, archive, kb_focused),
         None => time,
@@ -317,19 +318,21 @@ fn inbox_row(
 
 fn last_turn_badge(entry: &ConversationListEntry, theme: &UsineTheme) -> Option<El> {
     let turn = entry.last_turn.as_ref()?;
+    let unstarted = |label: String| {
+        row()
+            .gap(4.0)
+            .center_y()
+            .shrink_by(0.0)
+            .child(state_dot("Queued", theme))
+            .child(
+                text(label)
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.text_muted),
+            )
+    };
     match turn.parsed_state() {
-        TurnStateView::Queued => Some(
-            row()
-                .gap(4.0)
-                .center_y()
-                .shrink_by(0.0)
-                .child(state_dot("Queued", theme))
-                .child(
-                    text("Queued")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_muted),
-                ),
-        ),
+        TurnStateView::Queued => Some(unstarted("Queued".to_owned())),
+        TurnStateView::Waiting { name, .. } => Some(unstarted(waiting_for_computer_label(&name))),
         TurnStateView::Running { .. } => Some(
             row()
                 .gap(4.0)

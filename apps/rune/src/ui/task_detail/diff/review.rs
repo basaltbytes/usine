@@ -1,6 +1,7 @@
 use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover, ScrollBar, TextArea};
 use usine_rune_core::api::types::TurnStateView;
+use usine_rune_core::conversations::waiting_for_computer_label;
 
 use crate::commands::ids;
 use crate::state::review::{Note, QUESTION, TaskReview};
@@ -56,15 +57,16 @@ pub(super) fn annotation(state: &AppState, id: &str, theme: &UsineTheme) -> El {
 }
 
 fn status(note: &Note, theme: &UsineTheme) -> El {
-    let label = match note.state {
-        TurnStateView::Running { .. } => "Answering",
-        TurnStateView::Succeeded { .. } => "Answered",
-        _ => note.state.tag(),
+    let (tone, label) = match &note.state {
+        TurnStateView::Running { .. } => ("Running", "Answering".to_owned()),
+        TurnStateView::Succeeded { .. } => ("Succeeded", "Answered".to_owned()),
+        TurnStateView::Waiting { name, .. } => ("Queued", waiting_for_computer_label(name)),
+        state => (state.tag(), state.tag().to_owned()),
     };
     row()
         .center_y()
         .gap(8.0)
-        .child(status_badge(note.state.tag(), Some(label), theme))
+        .child(status_badge(tone, Some(&label), theme))
         .child(
             text(relative_time(&note.time))
                 .font(theme.kit.ty.small)

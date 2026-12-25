@@ -6,12 +6,14 @@ import {
   HarnessUnavailableError,
 } from "@usine/core/agent/capability";
 import type { ModelProvider } from "@usine/core/agent/provider";
+import type { HarnessReport } from "@usine/core/computer";
 import type { AgentSessionError } from "../runtime.ts";
 import { MachineId, WorkerName } from "@usine/core/worker";
-import { type Brand, Effect, Option, Schema, type Scope } from "effect";
+import { type Brand, Effect, type FileSystem, Option, Schema, type Scope } from "effect";
 import { admitBrain, AdmissionContext } from "./admission.ts";
 import { codingAgent } from "./launch.ts";
 import type { HarnessCatalog } from "./harness.ts";
+import { supervisor } from "./supervisor/role.ts";
 import { CredentialRoute, Placement } from "./capability.ts";
 import { ChildHost } from "../child-host/child-host.ts";
 import { type SessionOperation, SessionOperationError } from "../runtime.ts";
@@ -74,6 +76,14 @@ export class ProbeTarget extends Schema.Class<
   ),
 }) {}
 
+/** What usine gives a harness on a member's computer. */
+export interface ComputerDirectory {
+  /** A folder that only usine's sessions of the harness use. It lasts between turns. */
+  readonly directory: string;
+  /** The environment of the member's own harness, without model credentials. */
+  readonly environment: Readonly<Record<string, string>>;
+}
+
 /**
  * One harness behind a role-neutral seam: a preflight without a prompt, native sessions opened
  * from a `SessionSpec`, and structured completions. Roles add their policy on top, as
@@ -104,12 +114,36 @@ export interface HarnessRuntime {
     prompt: string,
     output: CompletionOutput<A>,
   ) => Effect.Effect<Completion<A>, CompletionError>;
+  /**
+   * Whether `error`, which reopening a saved conversation failed with, says that the harness no
+   * longer has it, such as after it removed old ones. Absent for a harness that doesn't say so.
+   */
+  readonly lacksConversation?: ((error: AgentSessionError) => boolean) | undefined;
   /** Stops a retained native process of `spec` without reopening its conversation. */
   readonly stop: (spec: SessionSpec) => Effect.Effect<void, AgentSessionError>;
   readonly preflight: (
     brain: BrainSpec,
     target: ProbeTarget,
   ) => Effect.Effect<HarnessReadiness, SessionOperationError>;
+  /**
+   * Returns the environment of every process of the harness on a member's computer. It keeps the
+   * member's sign-in, and leaves out what else they configured for the harness, which could act
+   * outside the limits of a turn. Absent for a harness whose launch options alone leave that out.
+   */
+  readonly computerEnvironment?:
+    | ((
+        computer: ComputerDirectory,
+      ) => Effect.Effect<
+        Readonly<Record<string, string>>,
+        HarnessUnavailableError,
+        FileSystem.FileSystem
+      >)
+    | undefined;
+  /**
+   * Reports the harness of a member's computer without a model call or a sign-in. Absent for a
+   * harness that doesn't run there.
+   */
+  readonly inspect?: ((target: ProbeTarget) => Effect.Effect<HarnessReport>) | undefined;
 }
 
 /** Opens a native session that serves `tools`, already bound to the opening role's handlers. */
@@ -150,7 +184,10 @@ export const harnessModels = (
     ),
   });
 
-/** Checks a worker's coding-agent brain against the dispatched runtime's catalog. */
+/**
+ * Checks a worker's coding-agent brain, or the supervisor brain of a member's computer, against
+ * the dispatched runtime's catalog.
+ */
 export const admitPreflight = Effect.fn("HarnessAdmission.preflight")(function* (
   catalog: HarnessCatalog,
   brain: BrainSpec,
@@ -164,7 +201,7 @@ export const admitPreflight = Effect.fn("HarnessAdmission.preflight")(function* 
   return yield* Effect.fromResult(
     admitBrain(
       catalog,
-      codingAgent,
+      target.placement === "computer" ? supervisor : codingAgent,
       brain,
       AdmissionContext.make({ placement: target.placement, credential: target.credential }),
     ),

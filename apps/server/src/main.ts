@@ -64,6 +64,11 @@ const runCommand = Effect.fnUntraced(function* (directory: InstanceDirectory) {
         Effect.promise(() => import("./mcp/cli.ts")),
         ({ mcpCommand }) => mcpCommand(directory, command),
       ).pipe(Effect.provideService(References.LogToStderr, true)),
+    ComputerCommand: (command) =>
+      Effect.flatMap(
+        Effect.promise(() => import("./computer/cli.ts")),
+        ({ computerCommand }) => Effect.scoped(computerCommand(command)),
+      ).pipe(Effect.provideService(References.LogToStderr, true)),
     SignInCommand: (command) =>
       Effect.flatMap(
         Effect.promise(() => import("./auth/cli.ts")),

@@ -13,11 +13,13 @@ use crate::state::{AppState, Route, scenes};
 use crate::ui::tests::{build_scene_runtime, open_page, shortcut};
 
 mod controls;
+mod hints;
 mod loops;
 mod pages;
 mod presses;
 mod refusals;
 mod scripts;
+mod shared_keys;
 
 type Sent = mpsc::UnboundedReceiver<AppCommand>;
 
@@ -176,20 +178,27 @@ fn an_unreadable_file_leaves_the_keys_as_they_are() {
     assert!(refreshed(&mut sent));
 }
 
-/// Catches a single-letter binding that eats the operator's typing.
+/// Catches a single-letter binding that eats the operator's typing, and a key without a modifier
+/// that runs its command from a field that has no use for it.
 #[test]
-fn a_letter_binding_waits_until_no_field_has_focus() {
-    let (mut rt, mut sent) = open("members", json!({ "j": "view.refresh" }));
+fn a_plain_binding_waits_until_no_field_has_focus() {
+    let keymap = json!({ "j": "view.refresh", "f5": "view.refresh" });
+    let (mut rt, mut sent) = open("members", keymap);
+    let f5 = || KeyEvent::from(Key::Function(5));
     rt.click("members-add-login-input");
     press(&mut rt, letter("j"));
     assert_eq!(rt.state.members_ui.add_login.text, "j");
     assert!(!refreshed(&mut sent));
+    press(&mut rt, f5());
+    assert!(!refreshed(&mut sent), "f5 in the field");
 
     rt.key(KeyEvent::from(Key::Escape));
     frame(&mut rt);
     press(&mut rt, letter("j"));
     assert_eq!(rt.state.members_ui.add_login.text, "j");
     assert!(refreshed(&mut sent));
+    press(&mut rt, f5());
+    assert!(refreshed(&mut sent), "f5 outside the field");
 }
 
 /// Catches a hint that still reads a constant after its command moved to another chord.

@@ -11,7 +11,7 @@ use crate::commands::ids;
 use crate::commands::page::{self, PageButton, Takes};
 use crate::state::{AppState, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::{Pill, mono_chip};
+use crate::ui::components::{Pill, mono_chip, with_shortcut_help};
 use crate::ui::run::parts::short_prefix;
 
 const MERGE_BRANCH_DELETED_NOTE: &str =
@@ -40,6 +40,7 @@ fn find_merge_check(
 /// Renders one auto-checked `Merge #N` control + `Re-check` icon button for every open PR of `task`,
 /// and mounts the head-pinned confirmation dialog into `overlays` when active.
 pub fn merge_controls(
+    state: &AppState,
     task: &TaskView,
     task_state: &TaskState,
     disabled: bool,
@@ -62,7 +63,7 @@ pub fn merge_controls(
 
     let mut controls = Vec::with_capacity(open_prs.len());
     for pr in open_prs {
-        if let Some(ctrl) = pr_merge_control(task, task_state, pr, theme) {
+        if let Some(ctrl) = pr_merge_control(state, task, task_state, pr, theme) {
             controls.push(ctrl);
         }
     }
@@ -70,6 +71,7 @@ pub fn merge_controls(
 }
 
 fn pr_merge_control(
+    state: &AppState,
     task: &TaskView,
     task_state: &TaskState,
     pr: &TaskItemView,
@@ -167,13 +169,14 @@ fn pr_merge_control(
             let tip = format!("Merge PR #{pr_num} via {method} at {short_head}");
             let a11y_label = format!("Merge PR ({method}) #{pr_num}");
 
+            let merge = ids::TASK_MERGE.on(pr_num.to_string());
             let merge_btn = Button::new(format!("Merge #{pr_num}"))
                 .icon(&icons::CHECK)
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular)
                 .help(tip)
                 .page_action(
-                    ids::TASK_MERGE.on(pr_num.to_string()),
+                    merge.clone(),
                     format!("Merge #{pr_num}"),
                     Takes::unless(task_state.merging_pr.is_some(), true),
                     move |s: &mut AppState| {
@@ -186,13 +189,14 @@ fn pr_merge_control(
                 .build(&theme.kit)
                 .key(format!("task-merge-btn-{pr_num}"))
                 .label(a11y_label);
+            let chord = state.chord_of_supplied(&merge);
 
             Some(
                 row()
                     .key(format!("task-merge-ctrl-{pr_num}"))
                     .gap(4.0)
                     .center_y()
-                    .child(merge_btn)
+                    .child(with_shortcut_help(merge_btn, chord))
                     .child(recheck_btn),
             )
         }

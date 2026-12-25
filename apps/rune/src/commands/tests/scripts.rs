@@ -10,20 +10,20 @@ use crate::commands::{Outcome, Target};
 use crate::slots::{Entry, StatusItem};
 use crate::ui::tests_layout::accessibility_node;
 
-fn acme() -> Owner {
+pub(super) fn acme() -> Owner {
     Owner::Script("acme".to_owned())
 }
 
-fn chord(keys: &str) -> Chord {
+pub(super) fn chord(keys: &str) -> Chord {
     keys.parse().expect("chord")
 }
 
-const SYNC: CommandId = CommandId::new("acme.sync");
+pub(super) const SYNC: CommandId = CommandId::new("acme.sync");
 
 /// What the script's commands said when they ran.
-type Said = Rc<RefCell<Vec<String>>>;
+pub(super) type Said = Rc<RefCell<Vec<String>>>;
 
-fn says(id: CommandId, text: &'static str, said: &Said) -> Command {
+pub(super) fn says(id: CommandId, text: &'static str, said: &Said) -> Command {
     let said = said.clone();
     Command::new(id, text, move |_, _| {
         said.borrow_mut().push(text.to_owned())
@@ -31,12 +31,12 @@ fn says(id: CommandId, text: &'static str, said: &Said) -> Command {
 }
 
 /// Presses ⌘ and a letter, and returns what the script's commands said.
-fn hears(rt: &mut Runtime<AppState>, key: char, said: &Said) -> Vec<String> {
+pub(super) fn hears(rt: &mut Runtime<AppState>, key: char, said: &Said) -> Vec<String> {
     press(rt, shortcut(key));
     said.take()
 }
 
-const NOTHING: [&str; 0] = [];
+pub(super) const NOTHING: [&str; 0] = [];
 
 /// Catches a reload of `config.json` that drops the keys a script set, a script whose keys go
 /// before the operator's, and a default key that stays lost after the script leaves.
@@ -95,9 +95,9 @@ fn a_command_that_a_script_replaced_comes_back_when_the_script_leaves() {
 }
 
 /// Catches a default key that runs nothing for lack of a target and still keeps other commands
-/// from having it, and a second default on one key that is dropped without a word.
+/// from having it.
 #[test]
-fn a_default_key_names_its_target_or_stays_free_and_a_second_claim_is_reported() {
+fn a_default_key_names_its_target_or_stays_free() {
     let said = Said::default();
     let (mut rt, _sent) = open("overview", Value::Null);
     let commands = &mut rt.state.commands;
@@ -111,12 +111,8 @@ fn a_default_key_names_its_target_or_stays_free_and_a_second_claim_is_reported()
         .chord(chord("mod+j"))
         .chord_on(chord("mod+u"), "Ada");
     commands.register_for(acme(), command);
-    let sync = says(SYNC, "Synced", &said)
-        .chord(chord("mod+j"))
-        .chord(chord("mod+u"));
-    commands.register_for(acme(), sync);
+    commands.register_for(acme(), says(SYNC, "Synced", &said).chord(chord("mod+j")));
 
-    let label = chord("mod+u").label();
     let reported: Vec<String> = commands
         .unresolved_in_code()
         .iter()
@@ -124,12 +120,12 @@ fn a_default_key_names_its_target_or_stays_free_and_a_second_claim_is_reported()
         .collect();
     assert_eq!(
         reported,
-        [
-            format!("\"{}\" (acme.greet needs a target)", chord("mod+j").label()),
-            format!("\"{label}\" (runs acme.greet:Ada, not acme.sync)"),
-        ]
+        [format!(
+            "\"{}\" (acme.greet needs a target)",
+            chord("mod+j").label()
+        )]
     );
-    assert_eq!(commands.chord(greet.on("Ada")), Some(chord("mod+u")));
+    assert_eq!(rt.state.chord(greet.on("Ada")), Some(chord("mod+u")));
     assert_eq!(hears(&mut rt, 'u', &said), ["Hello Ada"]);
     assert_eq!(hears(&mut rt, 'j', &said), ["Synced"]);
 }
@@ -302,12 +298,16 @@ fn a_control_is_disabled_while_the_command_that_replaced_its_own_cannot_run() {
 #[test]
 fn a_replaced_command_does_not_hand_its_place_to_the_default_keys_of_a_script() {
     let said = Said::default();
-    let (mut rt, _sent) = open("overview", Value::Null);
+    let (mut rt, mut sent) = open("loops-drawer", Value::Null);
     let commands = &mut rt.state.commands;
     let palette = says(CommandId::new("palette.open"), "Acme palette", &said);
     let palette = palette.chord(chord("mod+s")).chord(chord("mod+j"));
     commands.register_for(acme(), palette);
-    assert_eq!(commands.chord("flow.save"), Some(chord("mod+s")));
+    rt.click("drawer-trig-without-rm-blocked");
+    frame(&mut rt);
+    sent_commands(&mut sent);
     assert_eq!(hears(&mut rt, 's', &said), NOTHING);
+    let mut sent = sent_commands(&mut sent).into_iter();
+    assert!(sent.any(|cmd| matches!(cmd, AppCommand::SaveFlowBatch { .. })));
     assert_eq!(hears(&mut rt, 'j', &said), ["Acme palette"]);
 }

@@ -10,7 +10,7 @@ import {
   type EventSequence,
   type FollowUpPost,
   type MemberPost,
-  type QueuedTurn,
+  type PendingTurn,
   type Reply,
   type RunningTurn,
   type SucceededTurn,
@@ -69,7 +69,10 @@ export class TurnConflict extends Schema.TaggedError<
 export class ConversationStore extends Context.Service<
   ConversationStore,
   {
-    /** Stores `conversation` with the first member message of `post` and the turn it queues. */
+    /**
+     * Stores `conversation`, at the place that `post` sets, with its first member message and the
+     * turn that it queues.
+     */
     readonly create: (
       conversation: Conversation,
       post: MemberPost,
@@ -85,12 +88,16 @@ export class ConversationStore extends Context.Service<
     ) => Effect.Effect<Option.Option<StoredAttachment>, ConversationStoreError>;
     /**
      * Appends the outcomes message of `post` and queues the turn that reports them, unless that
-     * turn exists. Returns the queued turn, or `None` when it existed.
+     * turn exists. The turn runs at the conversation's place. Returns the queued turn, or `None`
+     * when it existed.
      */
     readonly followUp: (
       post: FollowUpPost,
     ) => Effect.Effect<Option.Option<Turn>, ConversationStoreError | ConversationNotFound>;
-    /** Appends the member message of `post` to its conversation and queues its turn. */
+    /**
+     * Appends the member message of `post` to its conversation, at the place that `post` sets, and
+     * queues its turn there.
+     */
     readonly post: (
       post: MemberPost,
     ) => Effect.Effect<Posted, ConversationStoreError | ConversationNotFound | InvalidAttachment>;
@@ -136,8 +143,8 @@ export class ConversationStore extends Context.Service<
     ) => Effect.Effect<void, ConversationStoreError>;
     /** Replaces the stored `from` with `to`, which must have the same ID. */
     readonly transition: (
-      from: QueuedTurn | RunningTurn,
-      to: RunningTurn | EndedTurn,
+      from: PendingTurn | RunningTurn,
+      to: PendingTurn | RunningTurn | EndedTurn,
     ) => Effect.Effect<void, ConversationStoreError | TurnConflict>;
     /** Replaces the stored `from` with the succeeded `to` and appends `reply` in one write. */
     readonly answer: (
@@ -156,7 +163,7 @@ export class ConversationStore extends Context.Service<
       after: EventSequence | 0,
       limit: number,
     ) => Effect.Effect<ReadonlyArray<TurnEvent>, ConversationStoreError>;
-    /** The queued and running turns of every conversation, oldest first. */
-    readonly open: Effect.Effect<ReadonlyArray<QueuedTurn | RunningTurn>, ConversationStoreError>;
+    /** The queued, waiting, and running turns of every conversation, oldest first. */
+    readonly open: Effect.Effect<ReadonlyArray<PendingTurn | RunningTurn>, ConversationStoreError>;
   }
 >()("@usine/orchestrator/conversation/store/ConversationStore") {}

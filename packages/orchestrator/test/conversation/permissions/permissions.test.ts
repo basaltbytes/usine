@@ -1,3 +1,4 @@
+import { onInstance } from "../../support/ran-on.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -190,7 +191,7 @@ const running = (id: string, scope: AccessScope, poster: TurnMember = ada) =>
     const [queued] = record.turns;
     if (queued === undefined || !isQueued(queued))
       return yield* Effect.die(new Error("The conversation has no queued turn"));
-    const turn = startTurn(queued, at);
+    const turn = startTurn(queued, at, onInstance);
     yield* store.transition(queued, turn);
     return { conversation, turn };
   });
@@ -579,6 +580,7 @@ describe("supervisor permissions", () => {
               member: turn.member,
               credential: turn.credential,
               reply: turn.reply,
+              place: turn.place,
               body: MessageBody.make("Retry denied."),
               at,
             }),

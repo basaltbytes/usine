@@ -547,6 +547,55 @@ pub(crate) fn scene_conversation_restarted(state: &mut AppState) {
     }
 }
 
+/// A conversation whose last turn waits for its member's computer, with a turn queued behind it.
+pub(crate) fn scene_conversation_waiting_computer(state: &mut AppState) {
+    scene_conversations(state);
+    if let Some(conversation) = state.active_conversation.as_mut() {
+        conversation.requests.clear();
+        conversation.messages.truncate(2);
+        conversation.turns.truncate(1);
+        let (asked, answered) = (
+            conversation.messages[0].clone(),
+            conversation.turns[0].clone(),
+        );
+        let unstarted = [
+            (
+                "turn-2",
+                "Which worker runs #142 now?",
+                json!({
+                    "_tag": "Waiting",
+                    "computer": "macbook",
+                    "name": "MacBook Pro",
+                    "since": "2026-12-08T21:44:00Z"
+                }),
+            ),
+            (
+                "turn-3",
+                "And when did its last attempt start?",
+                json!({ "_tag": "Queued" }),
+            ),
+        ];
+        for (sequence, (id, body, turn_state)) in (3..).zip(unstarted) {
+            conversation.messages.push(ConversationMessageView {
+                sequence,
+                turn: id.to_owned(),
+                body: json!(body),
+                created_at: "2026-12-08T21:44:00Z".to_owned(),
+                ..asked.clone()
+            });
+            conversation.turns.push(TurnView {
+                id: id.to_owned(),
+                message: sequence,
+                queued_at: "2026-12-08T21:44:00Z".to_owned(),
+                state: turn_state,
+                ..answered.clone()
+            });
+        }
+        state.conversations[0].last_turn = Some(conversation.turns[1].clone());
+    }
+    state.conversation_events.clear();
+}
+
 /// A conversation whose first turn failed with a path that is wider than the thread.
 pub(crate) fn scene_conversation_turn_failed(state: &mut AppState) {
     scene_conversations(state);
