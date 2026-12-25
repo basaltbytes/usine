@@ -2,6 +2,8 @@ import { assert, it } from "@effect/vitest";
 import { ReleaseVersion } from "@usine/core/upgrade";
 import { RunId } from "@usine/core/run";
 import { Deferred, Effect, Fiber, Ref } from "effect";
+import { TestClock } from "effect/testing";
+import type { AttemptPhase } from "../src/engine/phase.ts";
 import { RunEngineShutdown } from "../src/engine/shutdown.ts";
 import { AttemptAdmission } from "../src/engine/admission.ts";
 
@@ -67,4 +69,62 @@ it.effect(
         assert.strictEqual(currentAttemptResultState, false);
       }),
     ).pipe(Effect.provide(AttemptAdmission.layer)),
+);
+
+/** Admits an Attempt per phase, each of which then waits in it. */
+const attemptsIn = Effect.fn("test.attemptsIn")(function* (
+  admission: AttemptAdmission["Service"],
+  phases: Readonly<Record<string, AttemptPhase>>,
+) {
+  for (const [name, phase] of Object.entries(phases)) {
+    const runId = RunId.make(name);
+    const entered = yield* Deferred.make<void>();
+    yield* Effect.forkScoped(
+      admission.withAttempt(runId, Effect.void, () =>
+        admission
+          .enterPhase(runId, phase)
+          .pipe(Effect.andThen(Deferred.succeed(entered, undefined)), Effect.andThen(Effect.never)),
+      ),
+    );
+    yield* Deferred.await(entered);
+  }
+});
+
+it.effect("a handover waits for the short phases of its attempts, not for a running agent", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const admission = yield* AttemptAdmission;
+      yield* attemptsIn(admission, {
+        prepares: "preparing",
+        reattaches: "reattaching",
+        finishes: "finishing",
+        runs: "running",
+      });
+      const handover = yield* Effect.forkScoped(admission.handover("5 minutes"), {
+        startImmediately: true,
+      });
+      for (const name of ["prepares", "reattaches", "finishes"]) {
+        yield* TestClock.adjust("1 minute");
+        assert.strictEqual(handover.pollUnsafe(), undefined, `${name} is still in a short phase`);
+        yield* admission.enterPhase(RunId.make(name), "running");
+      }
+      yield* Fiber.join(handover);
+    }),
+  ).pipe(Effect.provide(AttemptAdmission.layer)),
+);
+
+it.effect("a handover ends at its limit while an attempt still prepares", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const admission = yield* AttemptAdmission;
+      yield* attemptsIn(admission, { prepares: "preparing" });
+      const handover = yield* Effect.forkScoped(admission.handover("5 minutes"), {
+        startImmediately: true,
+      });
+      yield* TestClock.adjust("299 seconds");
+      assert.strictEqual(handover.pollUnsafe(), undefined);
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.join(handover);
+    }),
+  ).pipe(Effect.provide(AttemptAdmission.layer)),
 );

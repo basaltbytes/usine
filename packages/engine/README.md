@@ -154,11 +154,17 @@ A reset records a fresh polling request. Trigger adapters read `CycleBudgets.gen
 
 ## Drain and shutdown
 
+`RunEngine.handover` prepares a restart that doesn't wait for running agents. It closes attempt admission for good and waits, at most `HANDOVER_LIMIT` (5 minutes in total), until no admitted attempt prepares its checkout, reattaches, collects its results, salvages, or applies labels. The host closes its runtime scope afterward, which stops the running agents, and the next start resumes them. `attemptPhases` returns what each admitted attempt does now, by run; `isShort` tells the phases that a handover waits for.
+
 `RunEngine.drain()` closes attempt admission for good and waits for admitted attempts to store their outcomes. Pending reservations release their slots; approval gates and retries resume after a restart; interrupting the wait leaves admission closed. The host sets a deadline and closes its runtime scope afterward ([Drain](../../docs/architecture/run-lifecycle.mdx#drain)).
 
 `RunEngine.waitForUpgrade(target)` defers new reservations and waits for admitted attempts to persist their outcomes. `upgradeDrain` reports the target version, start time, and deferred run IDs. `cancelUpgrade` resumes these runs without a restart; it does not reopen admission after process shutdown. Cancel the caller's wait before canceling the upgrade. Repeated waits join the pending drain.
 
+`RunEngine.deferForUpgrade(target)` closes the same gate as `waitForUpgrade` without waiting for the admitted attempts.
+
 To handle shutdown during startup, provide `RunEngineShutdown` (`/engine`): a fresh `Deferred<void>` allocated before building the runtime. Completing it closes admission at once, recovered work included. After startup, `drain()` waits for admitted outcomes. The server installs this before building its runtime.
+
+To hold startup recovery, provide `RunEngineHold` (`/engine`): an effect that the engine awaits. The runtime then builds without it, and until the effect completes, the engine drives no run and calls the executor for none: it reattaches, stops, recovers, and sweeps nothing. The server uses it while an upgrade can still be rolled back.
 
 ## Composition
 
