@@ -88,14 +88,14 @@ impl EventSink for EventRecorder {
 }
 
 #[derive(Clone, Debug)]
-struct RecordedReq {
-    method: String,
-    target: String,
+pub(super) struct RecordedReq {
+    pub(super) method: String,
+    pub(super) target: String,
     headers: HashMap<String, String>,
     body: String,
 }
 
-enum MockReply {
+pub(super) enum MockReply {
     Json { status: u16, body: Value },
     Sse { body: String, keep_open: bool },
 }
@@ -113,7 +113,9 @@ where
     spawn_async_mock_server(move |req| std::future::ready(handler(&req))).await
 }
 
-async fn spawn_async_mock_server<F, Fut>(handler: F) -> (String, Arc<Mutex<Vec<RecordedReq>>>)
+pub(super) async fn spawn_async_mock_server<F, Fut>(
+    handler: F,
+) -> (String, Arc<Mutex<Vec<RecordedReq>>>)
 where
     F: Fn(RecordedReq) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = MockReply> + Send,
@@ -252,7 +254,7 @@ fn token_item(origin: &str, token: &str) -> String {
     json!({ "origin": origin, "token": token }).to_string()
 }
 
-fn default_remote_state(release: &str, token: &str) -> Arc<Mutex<RemoteServerState>> {
+pub(super) fn default_remote_state(release: &str, token: &str) -> Arc<Mutex<RemoteServerState>> {
     Arc::new(Mutex::new(RemoteServerState {
         versions: json!({
             "release": release,
@@ -275,7 +277,7 @@ fn default_remote_state(release: &str, token: &str) -> Arc<Mutex<RemoteServerSta
     }))
 }
 
-struct RemoteServerState {
+pub(super) struct RemoteServerState {
     versions: Value,
     auth_info: Value,
     valid_token: Option<String>,
@@ -288,7 +290,10 @@ struct RemoteServerState {
     sign_out_calls: usize,
 }
 
-fn handle_remote_request(state: &Arc<Mutex<RemoteServerState>>, req: &RecordedReq) -> MockReply {
+pub(super) fn handle_remote_request(
+    state: &Arc<Mutex<RemoteServerState>>,
+    req: &RecordedReq,
+) -> MockReply {
     let mut st = state.lock().expect("lock");
     match (req.method.as_str(), req.target.as_str()) {
         ("GET", "/api/versions") => MockReply::json(200, st.versions.clone()),

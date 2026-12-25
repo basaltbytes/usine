@@ -31,6 +31,9 @@ pub struct ConversationListResponse {
 pub struct ConversationListEntry {
     pub conversation: ConversationRecord,
     pub last_turn: Option<TurnView>,
+    /// Whether any turn runs. An instance from before this field leaves it out.
+    #[serde(default)]
+    pub running: bool,
     pub last_message: u64,
     pub last_activity: String,
     pub preview: String,
@@ -42,11 +45,11 @@ pub struct ConversationListEntry {
 }
 
 impl ConversationListEntry {
-    /// Whether the supervisor answers now. A turn that waits in a queue or for a computer doesn't
-    /// count.
+    /// Whether the supervisor answers now, also while a later message waits. A turn that waits in a
+    /// queue or for a computer doesn't count.
     pub fn is_running(&self) -> bool {
         let turn = self.last_turn.as_ref();
-        turn.is_some_and(|turn| matches!(turn.parsed_state(), TurnStateView::Running { .. }))
+        self.running || turn.is_some_and(|turn| turn.parsed_state().is_running())
     }
 }
 

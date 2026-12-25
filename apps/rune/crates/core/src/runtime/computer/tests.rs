@@ -9,25 +9,28 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use tokio::sync::mpsc as tokio_mpsc;
+use tokio::sync::Semaphore;
 
 use super::*;
-use crate::api::client::UsineClient;
-use crate::api::client::tests::{MockResponse, spawn_mock_http};
 use crate::api::types::{BrainSpec, Effort};
 use crate::commands::EventSink;
-use crate::config::{ConfigFile, LaunchOptions};
+use crate::config::LaunchOptions;
 use crate::keychain::{MemorySecretStore, SecretStore};
-use crate::runtime::actor::tests::test_actor;
+use crate::runtime::wave_b1_tests::{
+    MockReply, RecordedReq, default_remote_state, handle_remote_request, spawn_async_mock_server,
+};
 use crate::runtime::{ActorStartConfig, RuntimeHandle, start_runtime_with_config};
 
 /// Nothing listens here, so the app has the connection and no session.
 const ORIGIN: &str = "http://127.0.0.1:9";
 const OTHER_ORIGIN: &str = "http://127.0.0.1:10";
 
+const INSTANCE_VERSION: &str = "0.14.0";
+
 /// A `usine` CLI of a computer whose Codex is signed out until the browser step of its sign-in,
 /// the file `browser`, says `ok`. A link writes what it got, and runs until it is stopped. The
-/// files `fails`, `crash`, `crashes`, `ended`, `removed`, and `removed-id` end it in another way.
+/// files `fails`, `crash`, `crashes`, `ended`, `removed`, and `removed-id` end it in another way, and
+/// `floods` makes the next one report five open turns over and over.
 const CLI: &str = r#"#!/bin/sh
 cd "$STUB" || exit 1
 ended() { echo '{"_tag":"Ended","reason":"'"$1"'","message":"Refused here"}'; exit 1; }
@@ -53,6 +56,7 @@ case "$2" in
     if test -f removed-id && test "$(cat removed-id)" = "$4"; then ended removed; fi
     if test -f ended; then ended "$(cat ended)"; fi
     echo '{"_tag":"Connected","name":"Studio"}'
+    if test -f floods; then rm floods; while :; do echo '{"_tag":"Turns","open":5}'; done; fi
     echo '{"_tag":"Turns","open":1}'
     if test -f crash; then rm crash; echo "The disk is full" >&2; exit 1; fi
     if test -f crashes; then exit 1; fi
@@ -88,19 +92,32 @@ struct Launch {
     options: LaunchOptions,
     restart: Restart,
     check_timeout: Duration,
+    headless: bool,
 }
 
 impl Default for Launch {
     fn default() -> Self {
         Self {
-            connections: json!([
-                { "id": "work", "name": "Work", "kind": "remote", "origin": ORIGIN }
-            ]),
+            connections: json!([connection("work", ORIGIN, false)]),
             options: LaunchOptions::default(),
             restart: Restart::default(),
             check_timeout: Duration::from_secs(60),
+            headless: false,
         }
     }
+}
+
+/// A saved connection, whose switch is on when it is `enabled`.
+fn connection(id: &str, origin: &str, enabled: bool) -> Value {
+    json!({
+        "id": id, "name": id, "kind": "remote", "origin": origin,
+        "computer": { "enabled": enabled },
+    })
+}
+
+fn renamed(mut connection: Value, name: &str) -> Value {
+    connection["name"] = json!(name);
+    connection
 }
 
 fn paths_in(root: &Path) -> DesktopPaths {
@@ -148,8 +165,13 @@ impl App {
         start.computer_cli = Some((cli, launch.restart));
         let config = paths.config_file.clone();
         start.paths_override = Some(paths);
-        save_token(&store, "work", ORIGIN, "tok");
-        save_token(&store, "home", OTHER_ORIGIN, "tok-home");
+        start.headless = launch.headless;
+        start.client_version = INSTANCE_VERSION.to_owned();
+        for connection in launch.connections.as_array().expect("connections") {
+            let text = |key: &str| connection[key].as_str().expect("text").to_owned();
+            let (id, origin) = (text("id"), text("origin"));
+            save_token(&store, &id, &origin, &format!("tok-{id}"));
+        }
         Self {
             handle: start_runtime_with_config(start),
             changes,
@@ -189,6 +211,12 @@ impl App {
         fs::remove_file(self.folder.path().join(name)).expect("forget");
     }
 
+    /// Quits the app, and returns its folder for the next start.
+    fn quit(self) -> TempDir {
+        self.handle.shutdown_and_wait();
+        self.folder
+    }
+
     fn send(&self, command: ComputerCommand) {
         assert!(self.handle.send(AppCommand::Computer(command)));
     }
@@ -221,6 +249,12 @@ impl App {
         })
     }
 
+    /// Waits for the process of the link to `origin`, and returns its ID.
+    fn pid(&self, origin: &str) -> String {
+        let port = origin.rsplit(':').next().expect("port");
+        self.read(&format!("pid-{port}"))
+    }
+
     fn settings(&self) -> Value {
         let text = fs::read_to_string(&self.config).expect("config");
         let config: Value = serde_json::from_str(&text).expect("valid config");
@@ -246,15 +280,71 @@ fn eventually<T>(what: &str, read: impl Fn() -> Option<T>) -> T {
     }
 }
 
+fn is_alive(pid: &str) -> bool {
+    std::process::Command::new("/bin/kill")
+        .args(["-0", pid.trim()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("kill")
+        .success()
+}
+
 fn wait_for_end(pid: &str) {
-    eventually("the end of the process", || {
-        let alive = std::process::Command::new("/bin/kill")
-            .args(["-0", pid.trim()])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .expect("kill");
-        (!alive.success()).then_some(())
-    });
+    eventually("the end of the process", || (!is_alive(pid)).then_some(()));
+}
+
+/// A remote instance that takes the app's token. Its first stream of changes ends at once, and each
+/// later one waits for [`Instance::take_back`].
+struct Instance {
+    origin: String,
+    requests: Arc<Mutex<Vec<RecordedReq>>>,
+    streams: Arc<Semaphore>,
+}
+
+impl Instance {
+    async fn start(token: &str) -> Self {
+        let state = default_remote_state(INSTANCE_VERSION, token);
+        let streams = Arc::new(Semaphore::new(1));
+        let waiting = streams.clone();
+        let handler = move |request: RecordedReq| {
+            let (state, waiting) = (state.clone(), waiting.clone());
+            async move {
+                let mut reply = handle_remote_request(&state, &request);
+                if let MockReply::Sse { keep_open, .. } = &mut reply {
+                    waiting.acquire().await.expect("a stream").forget();
+                    *keep_open = false;
+                }
+                reply
+            }
+        };
+        let (origin, requests) = spawn_async_mock_server(handler).await;
+        Self {
+            origin,
+            requests,
+            streams,
+        }
+    }
+
+    /// Lets the app connect once more.
+    fn take_back(&self) {
+        self.streams.add_permits(1);
+    }
+
+    /// Returns the requests to the paths that start with `path`, such as `GET /api/changes`.
+    fn asked(&self, path: &str) -> Vec<String> {
+        let requests = self.requests.lock().expect("requests");
+        let asked = requests.iter();
+        let asked = asked.filter(|request| request.target.starts_with(path));
+        asked
+            .map(|request| format!("{} {}", request.method, request.target))
+            .collect()
+    }
+
+    fn wait_for(&self, path: &str, count: usize) -> Vec<String> {
+        eventually(path, || {
+            Some(self.asked(path)).filter(|asked| asked.len() >= count)
+        })
+    }
 }
 
 /// Catches a switch that starts no link, one that forgets its state, and a link that runs on after
@@ -268,7 +358,7 @@ fn the_switch_runs_a_link_with_the_saved_sign_in_until_it_is_off_or_the_app_quit
     assert_eq!(running.name(), "Studio");
     let started = app.read("started");
     let id = &running.id;
-    assert!(started.starts_with("tok computer "), "{started}");
+    assert!(started.starts_with("tok-work computer "), "{started}");
     assert!(started.contains(ORIGIN), "{started}");
     assert!(started.contains(&format!("--id {id} --name ")), "{started}");
     assert!(started.contains("--report"), "{started}");
@@ -444,23 +534,31 @@ fn a_computer_removed_while_the_app_was_closed_returns_only_when_its_member_asks
         .first()
         .to_owned();
     fs::write(folder.path().join("removed-id"), &old).expect("write");
-    let enabled = json!([{
-        "id": "work", "name": "Work", "kind": "remote", "origin": ORIGIN,
-        "computer": { "enabled": true },
-    }]);
-    let app = App::launch(
-        folder,
-        Launch {
-            connections: enabled,
-            ..Launch::default()
-        },
-    );
-    // A start also checks the agents, which decide where the next conversation runs.
-    let removed = app.wait("the removal", |computer| {
-        computer.removed && computer.check.reports.is_some()
-    });
-    assert!(!removed.settings.enabled);
+    let start = |folder| {
+        App::launch(
+            folder,
+            Launch {
+                connections: json!([connection("work", ORIGIN, true)]),
+                ..Launch::default()
+            },
+        )
+    };
+    let is_off = |app: &App| {
+        // A start also checks the agents, which decide where the next conversation runs.
+        let removed = app.wait("the removal", |computer| {
+            computer.removed && computer.check.reports.is_some()
+        });
+        assert!(!removed.settings.enabled);
+        assert_eq!(removed.id, old);
+    };
+    let app = start(folder);
+    is_off(&app);
     assert_eq!(app.links(1).len(), 1);
+
+    // The app stopped before it saved the switch, so the file still has it on.
+    let app = start(app.quit());
+    is_off(&app);
+    assert_eq!(app.links(2).len(), 2);
 
     app.send(ComputerCommand::SetEnabled(true));
     let back = app.wait("the link", |computer| computer.link == LinkState::Connected);
@@ -521,31 +619,11 @@ fn a_link_that_ended_starts_again_on_a_check_and_not_by_itself() {
 /// `config.json` or beside another connection.
 #[test]
 fn a_token_goes_only_to_the_server_that_issued_it() {
-    let folder = TempDir::new().expect("temp dir");
-    let token_file = folder.path().join("token");
-    fs::write(&token_file, "cli").expect("write");
-    let connection = |id: &str, origin: &str, name: &str| {
-        json!({
-            "id": id, "name": name, "kind": "remote", "origin": origin,
-            "computer": { "enabled": true },
-        })
-    };
-    let options = LaunchOptions {
-        origin: Some(ORIGIN.to_owned()),
-        token_file: Some(token_file),
-        ..LaunchOptions::default()
-    };
-    let app = App::launch(
-        folder,
-        Launch {
-            connections: json!([
-                connection("work", ORIGIN, "Work"),
-                connection("home", OTHER_ORIGIN, "Home"),
-            ]),
-            options,
-            ..Launch::default()
-        },
-    );
+    let both = json!([
+        connection("work", ORIGIN, true),
+        connection("home", OTHER_ORIGIN, true),
+    ]);
+    let app = launch_with_token_file(ORIGIN, both);
     let link = |token: &str, origin: &str| (token.to_owned(), origin.to_owned());
     let mut links = app.links(2);
     links.sort();
@@ -555,15 +633,18 @@ fn a_token_goes_only_to_the_server_that_issued_it() {
     // The connection of the command line moves to a server that issued no token.
     let work = app.read("pid-9");
     app.edit(&json!([
-        connection("work", "http://127.0.0.1:7", "Work"),
-        connection("home", OTHER_ORIGIN, "Home"),
+        connection("work", "http://127.0.0.1:7", true),
+        connection("home", OTHER_ORIGIN, true),
     ]));
     wait_for_end(&work);
 
     // A new sign-in replaces the token, and a sign-out forgets it.
     let home = app.read("pid-10");
     save_token(&app.store, "home", OTHER_ORIGIN, "tok-new");
-    app.edit(&json!([connection("home", OTHER_ORIGIN, "Home 2")]));
+    app.edit(&json!([renamed(
+        connection("home", OTHER_ORIGIN, true),
+        "2"
+    )]));
     wait_for_end(&home);
     let links = app.links(3);
     assert_eq!(links[2..], [link("tok-new", OTHER_ORIGIN)]);
@@ -571,14 +652,79 @@ fn a_token_goes_only_to_the_server_that_issued_it() {
         Some(app.read("pid-10")).filter(|pid| *pid != home)
     });
     app.store.delete("connection:home").expect("delete");
-    app.edit(&json!([connection("home", OTHER_ORIGIN, "Home 3")]));
+    app.edit(&json!([renamed(
+        connection("home", OTHER_ORIGIN, true),
+        "3"
+    )]));
     wait_for_end(&home);
 
     // The ID of a connection now names the server of another one.
     save_token(&app.store, "home", OTHER_ORIGIN, "tok-home");
-    app.edit(&json!([connection("home", ORIGIN, "Work")]));
+    app.edit(&json!([connection("home", ORIGIN, true)]));
     let links = app.links(4);
     assert_eq!(links[3..], [link("cli", ORIGIN)]);
+}
+
+/// Launches the app with `connections`, and signs `work` in to `origin` with the token `cli` from the
+/// command line.
+fn launch_with_token_file(origin: &str, connections: Value) -> App {
+    let folder = TempDir::new().expect("temp dir");
+    let token_file = folder.path().join("token");
+    fs::write(&token_file, "cli").expect("write");
+    let options = LaunchOptions {
+        origin: Some(origin.to_owned()),
+        token_file: Some(token_file),
+        ..LaunchOptions::default()
+    };
+    App::launch(
+        folder,
+        Launch {
+            connections,
+            options,
+            ..Launch::default()
+        },
+    )
+}
+
+/// Catches a token from the command line that runs the computer of another member, whose connection
+/// is to the same server.
+#[test]
+fn a_token_from_the_command_line_stays_with_its_connection() {
+    let both = json!([
+        connection("work", ORIGIN, true),
+        connection("twin", ORIGIN, true)
+    ]);
+    let mut links = launch_with_token_file(ORIGIN, both).links(2);
+    links.sort();
+    let link = |token: &str| (token.to_owned(), ORIGIN.to_owned());
+    assert_eq!(links, [link("cli"), link("tok-twin")]);
+}
+
+/// Catches a computer that runs conversations on after its member disconnected, with a token from
+/// the command line that the app still has, and a disconnection that stops another connection.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_disconnection_stops_the_link_that_the_command_line_signed_in() {
+    let instance = Instance::start("cli").await;
+    let both = json!([
+        connection("work", &instance.origin, true),
+        connection("home", OTHER_ORIGIN, true),
+    ]);
+    let app = launch_with_token_file(&instance.origin, both);
+    instance.wait_for("/api/changes", 1);
+    app.wait("the link", |computer| computer.link == LinkState::Connected);
+    let work = app.pid(&instance.origin);
+    let home = app.pid(OTHER_ORIGIN);
+
+    let disconnect = AppCommand::SignOut {
+        revoke_remote: false,
+    };
+    assert!(app.handle.send(disconnect));
+    app.wait("no link", |computer| computer.link == LinkState::Off);
+    wait_for_end(&work);
+    app.send(ComputerCommand::DeclineOffer);
+    app.wait("the next change", |computer| computer.settings.answered);
+    assert!(is_alive(&home));
+    assert_eq!(app.links(2).len(), 2);
 }
 
 /// Catches an app that starts a command that keeps failing without a pause, and one that waits
@@ -623,190 +769,134 @@ fn a_failing_link_starts_less_often_until_one_connects() {
     assert!(first.elapsed() < Duration::from_secs(10));
 }
 
-/// An actor with the connection `work`, whose switch is on and whose link is in `state`.
-fn actor_with_link(
-    folder: &TempDir,
-    client: Option<UsineClient>,
-    state: LinkState,
-) -> (RuntimeActor, tokio_mpsc::UnboundedReceiver<InternalEvent>) {
-    let sink = Arc::new(Sink(Mutex::new(mpsc::channel().0)));
-    let (mut actor, events) = test_actor(sink);
-    let paths = paths_in(folder.path());
-    let connections = json!([{
-        "id": "work", "name": "Work", "kind": "remote", "origin": ORIGIN,
-        "computer": { "enabled": true },
-    }]);
-    write_config(&paths.config_file, &connections);
-    actor.config = ConfigFile::open(paths.config_file.clone());
-    actor.computers = Computers::new(&paths);
-    actor.computers.cli = Some(UsineCli {
-        program: "/bin/false".into(),
-        args: Vec::new(),
-        env: HashMap::new(),
-        log_file: paths.log_dir.join("computer.log"),
-        check_timeout: Duration::from_secs(60),
+/// Catches a report of a link that was stopped, which would change or remove the next one.
+#[test]
+fn a_report_of_an_earlier_link_changes_nothing() {
+    let app = App::start();
+    app.write("floods", "");
+    app.send(ComputerCommand::SetEnabled(true));
+    app.wait("the first link", |computer| computer.open_turns == 5);
+    // The app still has reports of the first link to read when it stops it.
+    let path = PathBuf::from("/opt/codex");
+    app.send(ComputerCommand::SetPath {
+        harness: "codex".to_owned(),
+        path: Some(path),
     });
-    actor.paths = paths;
-    actor.client = client.map(Arc::new);
-    actor.active_target = ActiveTarget::Remote {
-        connection_id: Some("work".to_owned()),
-        origin: ORIGIN.to_owned(),
-        cli_token: Some("tok".to_owned()),
-        cli_token_error: None,
-    };
-    let link = Link {
-        target: LinkTarget {
-            origin: ORIGIN.to_owned(),
-            token: LinkToken::new("tok".to_owned()),
-            id: actor.computer_id(),
-            harnesses: Default::default(),
-        },
-        run: 2,
-        stop: watch::channel(false).0,
-        task: tokio::spawn(async {}),
-        state,
-        open_turns: 1,
-    };
-    actor.computers.links.insert("work".to_owned(), link);
-    (actor, events)
+    app.wait("the next link", |computer| {
+        computer.link == LinkState::Starting && !computer.harnesses.is_empty()
+    });
+    app.wait("a report of the next link", |computer| {
+        assert_ne!(computer.open_turns, 5, "{:?}", computer.link);
+        computer.link == LinkState::Connected && computer.open_turns == 1
+    });
 }
 
-/// Catches a report of a link that was stopped, which would change or remove the next one.
-#[tokio::test]
-async fn a_report_of_an_earlier_link_changes_nothing() {
-    let folder = TempDir::new().expect("temp dir");
-    let (mut actor, _events) = actor_with_link(&folder, None, LinkState::Connected);
-    let reports = [
-        ComputerReport::Turns { open: 5 },
-        ComputerReport::Ended {
-            reason: LinkEndReason::Removed,
-            message: "Removed".to_owned(),
-        },
-    ];
-    for report in reports {
-        actor.on_computer_event(ComputerEvent::Report {
-            connection: "work".to_owned(),
-            run: 1,
-            report,
-        });
+/// An app whose computer runs the conversations of `instance`.
+fn on(instance: &Instance) -> Launch {
+    Launch {
+        connections: json!([connection("work", &instance.origin, true)]),
+        ..Launch::default()
     }
-    actor.on_computer_event(ComputerEvent::Failed {
-        connection: "work".to_owned(),
-        run: 1,
-        failure: CommandFailure::Ended,
-    });
-    let link = &actor.computers.links["work"];
-    assert_eq!(link.state, LinkState::Connected);
-    assert_eq!(link.open_turns, 1);
-    assert!(actor.config.values().computer_settings("work").enabled);
 }
 
 /// Catches a link that stays ended after the instance was updated, which closes the app's stream,
 /// and a working one that the reconnection stops.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_reconnection_starts_an_ended_link_again() {
-    let ended = LinkState::Ended {
-        reason: LinkEndReason::UpdateInstance,
-        message: "Update the instance".to_owned(),
-    };
-    for (state, starts) in [(ended, true), (LinkState::Connected, false)] {
-        let folder = TempDir::new().expect("temp dir");
-        let (mut actor, _events) = actor_with_link(&folder, None, state);
-        actor.headless = false;
-        let (_commands, mut commands) = tokio_mpsc::unbounded_channel();
-        let connected = InternalEvent::SseConnected {
-            generation: 1,
-            connected: true,
-        };
-        actor.handle_internal(connected, &mut commands).await;
-        actor.sync_computers();
-        let link = &actor.computers.links["work"];
-        assert_eq!(link.run != 2, starts, "{:?}", link.state);
-    }
+    let instance = Instance::start("tok-work").await;
+    let folder = TempDir::new().expect("temp dir");
+    fs::write(folder.path().join("ended"), "update-instance").expect("write");
+    let app = App::launch(folder, on(&instance));
+    // The first stream is over, and the next one waits.
+    instance.wait_for("/api/changes", 2);
+    app.send(ComputerCommand::DeclineOffer);
+    app.wait("the end", |computer| {
+        computer.settings.answered && matches!(computer.link, LinkState::Ended { .. })
+    });
+    app.forget("ended");
+    let ended = app.links(1).len();
+
+    instance.take_back();
+    app.wait("the link", |computer| computer.link == LinkState::Connected);
+    let pid = app.pid(&instance.origin);
+    assert_eq!(app.links(1).len(), ended + 1);
+
+    instance.wait_for("/api/changes", 3);
+    let session = "/api/auth/session";
+    let read = instance.asked(session).len();
+    instance.take_back();
+    // The app reads its session again after it connected again.
+    instance.wait_for(session, read + 1);
+    app.send(ComputerCommand::SetName("Desk".to_owned()));
+    let renamed = app.wait("the next change", |computer| computer.name() == "Desk");
+    assert_eq!(renamed.link, LinkState::Connected);
+    assert!(is_alive(&pid));
+    assert_eq!(app.links(1).len(), ended + 1);
 }
 
 /// Catches a screenshot or a test run of the app that connects the member's computer.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn an_app_without_a_window_starts_no_link() {
-    let folder = TempDir::new().expect("temp dir");
-    let (mut actor, _events) = actor_with_link(&folder, None, LinkState::Connected);
-    for (headless, links) in [(true, 0), (false, 1)] {
-        actor.headless = headless;
-        actor.computers.mark_stale();
-        actor.sync_computers();
-        assert_eq!(actor.computers.links.len(), links);
-    }
+    let instance = Instance::start("tok-work").await;
+    let launch = Launch {
+        headless: true,
+        ..on(&instance)
+    };
+    let app = App::launch(TempDir::new().expect("temp dir"), launch);
+    // With a window, the link starts once the app has its session.
+    instance.wait_for("/api/changes", 1);
+    app.send(ComputerCommand::Check { again: true });
+    app.send(ComputerCommand::DeclineOffer);
+    let shown = app.wait("the answer", |computer| computer.settings.answered);
+    assert!(shown.settings.enabled);
+    assert_eq!(shown.link, LinkState::Off);
+    assert!(!shown.check.running);
+    assert!(!app.quit().path().join("started").exists());
 }
 
 /// Catches an instance that runs turns by an old report, one that is asked without a change, and a
 /// switch that stays on for a computer that its member removes here.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn the_instance_learns_of_changed_agents_and_of_a_removal() {
-    let (url, requests) = spawn_mock_http(|_| MockResponse::json(404, &json!({}))).await;
-    let asked = || {
-        let requests = requests.lock().expect("requests");
-        let asked = requests.iter();
-        let asked = asked.filter(|request| request.target.starts_with("/api/computers/"));
-        asked
-            .map(|request| format!("{} {}", request.method, request.target))
-            .collect::<Vec<_>>()
+    let instance = Instance::start("tok-work").await;
+    let app = App::launch(TempDir::new().expect("temp dir"), on(&instance));
+    let signed_out = |computer: &ThisComputer| {
+        let check = &computer.check;
+        let checked = !check.running && check.reports.is_some();
+        checked && computer.link == LinkState::Connected && !computer.is_signed_in()
     };
-    let folder = TempDir::new().expect("temp dir");
-    let client = UsineClient::new_remote(url, "device").expect("client");
-    let (mut actor, mut events) = actor_with_link(&folder, Some(client), LinkState::Connected);
-    let id = actor.computer_id();
-    let report = |available| HarnessReport {
-        harness: "codex".to_owned(),
-        found: true,
-        version: None,
-        minimum_version: "1.0.0".to_owned(),
-        meets_minimum: true,
-        signed_in: available,
-        sign_in: None,
-        problem: None,
-        models: Vec::new(),
-        available,
-        line: "A line".to_owned(),
-        path: None,
-    };
-    actor.computers.check.reports = Some(vec![report(false)]);
-    actor.on_checked(Ok(vec![report(false)]));
-    assert_eq!(actor.refreshes.in_flight_count(), 0);
-    actor.on_checked(Ok(vec![report(true)]));
-    let check = format!("POST /api/computers/{id}/check");
-    tokio::time::timeout(Duration::from_secs(20), async {
-        while asked().is_empty() {
-            events.recv().await;
-        }
-    })
-    .await
-    .expect("a request");
-    assert_eq!(asked(), [check]);
+    let id = app.wait("the first check", signed_out).id;
+    let pid = app.pid(&instance.origin);
+    // The app has its session, so it can ask.
+    instance.wait_for("/api/changes", 1);
 
-    actor.handle_computer_command(ComputerCommand::Remove {
+    let check = || {
+        app.send(ComputerCommand::Check { again: true });
+        app.wait("a check", |computer| computer.check.running);
+    };
+    check();
+    app.wait("the same agents", signed_out);
+    app.write("signed-in", "");
+    check();
+    app.wait("the changed agents", ThisComputer::is_signed_in);
+    let computers = "/api/computers/";
+    let checked = format!("POST /api/computers/{id}/check");
+    assert_eq!(instance.wait_for(computers, 1), std::slice::from_ref(&checked));
+
+    app.send(ComputerCommand::Remove {
         id: "studio".to_owned(),
     });
-    assert!(actor.config.values().computer_settings("work").enabled);
-    actor.handle_computer_command(ComputerCommand::Remove { id: id.clone() });
-    assert!(!actor.config.values().computer_settings("work").enabled);
-    let removals = [
-        format!("DELETE /api/computers/{id}"),
-        "DELETE /api/computers/studio".to_owned(),
-    ];
-    eventually_async(|| {
-        let asked = asked();
-        removals.iter().all(|removal| asked.contains(removal))
-    })
-    .await;
-}
-
-async fn eventually_async(is: impl Fn() -> bool) {
-    let wait = async {
-        while !is() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(20), wait)
-        .await
-        .expect("in time");
+    let other = "DELETE /api/computers/studio".to_owned();
+    assert_eq!(
+        instance.wait_for(computers, 2),
+        [checked.clone(), other.clone()]
+    );
+    assert!(is_alive(&pid));
+    app.send(ComputerCommand::Remove { id: id.clone() });
+    app.wait("the switch off", |computer| {
+        !computer.settings.enabled && computer.link == LinkState::Off
+    });
+    wait_for_end(&pid);
+    let own = format!("DELETE /api/computers/{id}");
+    assert_eq!(instance.wait_for(computers, 3), [checked, other, own]);
 }

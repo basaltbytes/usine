@@ -541,13 +541,14 @@ impl RuntimeActor {
     }
 
     /// Turns the switch off when the instance at `origin` removed this computer, or adds the
-    /// computer under a new ID when the member turned the switch on since.
+    /// computer under a new ID when the member turned the switch on since. Until then it keeps the
+    /// removed ID, which the instance refuses again if the app stops before it saves the switch.
     fn on_removed(&mut self, connection: &str, origin: &str) {
         self.computers.stop_link(connection);
-        self.computers.ids.renew(origin);
         self.computers.mark_stale();
         if self.computers.turned_on.remove(connection) {
             info!(connection_id = %connection, "Adding this computer to the instance again");
+            self.computers.ids.renew(origin);
             return;
         }
         info!(connection_id = %connection, "A member removed this computer, so its switch is off");

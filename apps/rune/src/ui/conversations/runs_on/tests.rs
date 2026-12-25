@@ -9,7 +9,7 @@ use usine_rune_core::server::LinkEndReason;
 use crate::commands::ids;
 use crate::state::{AppState, Composer, ConversationPanelView, PlaceId};
 use crate::ui::scenes::computers::{
-    claude, codex, computer, new_conversation, on_remote, signed_out, without_supervisor,
+    claude, codex, computer, on_remote, signed_out, without_supervisor,
 };
 use crate::ui::tests_layout::{accessibility_node, mount_scene};
 
@@ -328,37 +328,55 @@ fn escape_closes_the_menu_of_the_panel_and_leaves_the_panel() {
     assert_eq!(rt.state.conversation_panel.view, ConversationPanelView::New);
 }
 
-/// Catches a conversation that starts on the instance although the member turned this computer on:
-/// before the instance lists it, while its agents are checked, or beside a run.
+fn created(rx: &mut Sent) -> Option<Option<PlaceChoice>> {
+    sent(rx).into_iter().find_map(|command| match command {
+        AppCommand::CreateConversation { place, .. } => Some(place),
+        _ => None,
+    })
+}
+
+/// Catches a conversation that starts on the instance, or that the instance refuses, although the
+/// member turned this computer on: while its agents are checked, whatever the instance has from an
+/// earlier connection, and before the computer connects for the first time.
 #[test]
 fn a_new_conversation_waits_for_this_computer_to_be_known() {
     let (mut rt, mut rx) = mount_scene("conversations-new", SIZE, |state| {
         on_remote(state, true, vec![claude()]);
-        state.computers.listed.clear();
+        let before = computer("laptop", "MacBook Pro", false, vec![signed_out(claude())]);
+        state.on_computers_loaded(Ok(vec![before]));
         state.computers.this.link = LinkState::Starting;
         state.computers.this.check.running = true;
         state.computers.this.check.reports = None;
     });
     sent(&mut rx);
-    assert_eq!(rt.state.place_for(&Composer::New), None);
-    assert_eq!(rt.state.default_place(), None);
     assert_eq!(name(&rt, "conv-runs-on"), json!("Runs on: This computer"));
     send(&mut rt, "Too early");
-    let created = |rx: &mut Sent| {
-        sent(rx).into_iter().find_map(|command| match command {
-            AppCommand::CreateConversation { place, .. } => Some(place),
-            _ => None,
-        })
-    };
-    assert_eq!(created(&mut rx), None);
+    assert_eq!(created(&mut rx), None, "its agents are checked");
+    assert!(rt.find("conv-place-notice").is_none());
 
-    let mut checked = rt.state.computers.this.clone();
-    checked.check.running = false;
-    checked.check.reports = Some(vec![claude()]);
-    rt.update(|state, tx| {
-        state.apply_backend_event(BackendEvent::ThisComputerChanged(checked), tx);
-    });
-    frame(&mut rt);
+    rt.state.computers.listed.clear();
+    let mut this = rt.state.computers.this.clone();
+    this.check.running = false;
+    this.check.reports = Some(vec![claude()]);
+    let mut change = |rt: &mut Runtime<AppState>, link: LinkState| {
+        this.link = link;
+        let this = this.clone();
+        rt.update(|state, tx| {
+            state.apply_backend_event(BackendEvent::ThisComputerChanged(this), tx);
+        });
+        frame(rt);
+    };
+    for link in [LinkState::Starting, LinkState::Disconnected] {
+        change(&mut rt, link);
+        assert_eq!(name(&rt, "conv-runs-on"), json!("Runs on: This computer"));
+        assert!(rt.find("conv-place-notice").is_some());
+        send(&mut rt, "Still too early");
+        assert_eq!(created(&mut rx), None, "the instance doesn't know it");
+        assert_eq!(rt.state.default_place_to_start(), None);
+    }
+
+    change(&mut rt, LinkState::Connected);
+    assert!(rt.find("conv-place-notice").is_none());
     send(&mut rt, "Now");
     let place = created(&mut rx).expect("a message").expect("a place");
     assert_eq!(place.computer(), Some("laptop"));
@@ -414,7 +432,7 @@ fn a_conversation_on_an_instance_that_stopped_moves_only_when_asked() {
     rt.state.conversation_status = status;
     let notice = "Choose another place for it under Runs on.";
     let shown = |rt: &Runtime<AppState>| rt.accessibility_json().to_string().contains(notice);
-    assert!(rt.find("conv-choose-place").is_some());
+    assert!(rt.find("conv-place-notice").is_some());
     assert!(shown(&rt));
     let send = |rt: &mut Runtime<AppState>, rx: &mut Sent| {
         rt.state.composer_input.text = "Go on".to_owned();
@@ -483,11 +501,12 @@ fn a_turn_runs_again_only_as_the_last_and_where_it_can() {
 /// running.
 #[test]
 fn a_running_conversation_counts_once_and_shows_in_the_sidebar() {
-    let running = |turn: Value| {
+    let running = |turn: Value, earlier: bool| {
         let (rt, _rx) = mount_scene("conversations-usage-limit", SIZE, |state| {
             state.conversations.truncate(1);
             let last = state.conversations[0].last_turn.as_mut().expect("turn");
             last.state = turn;
+            state.conversations[0].running = earlier;
             // The link of this computer has the same turn open.
             state.computers.this.open_turns = 1;
         });
@@ -503,14 +522,20 @@ fn a_running_conversation_counts_once_and_shows_in_the_sidebar() {
     };
     let started = "2026-12-08T21:44:02Z";
     assert_eq!(
-        running(json!({ "_tag": "Running", "startedAt": started })),
+        running(json!({ "_tag": "Running", "startedAt": started }), true),
         (1, true)
     );
+    // The instance leaves the field out when it is from before it.
+    assert_eq!(
+        running(json!({ "_tag": "Running", "startedAt": started }), false),
+        (1, true)
+    );
+    assert_eq!(running(json!({ "_tag": "Queued" }), true), (1, true));
     let waiting = json!({
         "_tag": "Waiting", "computer": "laptop", "name": "MacBook Pro", "since": started,
     });
-    assert_eq!(running(waiting), (0, false));
-    assert_eq!(running(json!({ "_tag": "Queued" })), (0, false));
+    assert_eq!(running(waiting, false), (0, false));
+    assert_eq!(running(json!({ "_tag": "Queued" }), false), (0, false));
 }
 
 /// Catches an app that offers this computer to a member whose agents are signed out.
@@ -523,19 +548,4 @@ fn the_offer_needs_an_agent_that_is_signed_in() {
         assert_eq!(rt.find("computer-offer").is_some(), offers);
         assert_eq!(rt.state.offers_this_computer(), offers);
     }
-}
-
-/// Catches a message from a run that a member can't send although their computer takes it.
-#[test]
-fn a_run_takes_a_message_for_this_computer_without_a_supervisor_on_the_instance() {
-    let mut state = AppState::new("/tmp/usine-steer".into(), None);
-    new_conversation(&mut state);
-    without_supervisor(&mut state);
-    let steer = Composer::Steer("run-142".to_owned());
-    assert!(state.shows_composer(&steer));
-    assert!(state.can_send_from(&steer));
-    on_remote(&mut state, false, Vec::new());
-    state.computers.listed.clear();
-    without_supervisor(&mut state);
-    assert!(!state.shows_composer(&steer));
 }

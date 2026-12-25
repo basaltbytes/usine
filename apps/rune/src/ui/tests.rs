@@ -656,6 +656,7 @@ fn conversation_panel_opens_steps_back_on_escape_and_pops_out_to_page() {
             place: Default::default(),
         },
         last_turn: None,
+        running: false,
         last_message: 2,
         last_activity: "2026-12-08T21:44:00Z".to_owned(),
         preview: "Checking loop status.".to_owned(),

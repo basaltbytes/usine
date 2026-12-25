@@ -183,6 +183,7 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
         ConversationListEntry {
             conversation: conv_1.clone(),
             last_turn: None,
+            running: false,
             last_message: 3,
             last_activity: "2026-12-08T21:44:00Z".to_owned(),
             preview: "Requesting permission to reset cycle budget on acme/core#139.".to_owned(),
@@ -192,6 +193,7 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
         ConversationListEntry {
             conversation: conv_2,
             last_turn: Some(conv_2_live_turn),
+            running: true,
             last_message: 1,
             last_activity: "2026-12-08T19:45:00Z".to_owned(),
             preview: "Inspecting local worker slot utilization.".to_owned(),

@@ -72,18 +72,30 @@ fn panel_footer_el(
     })
 }
 
-/// Says that the conversation stays where it can't run until the member chooses another place.
-fn choose_place_notice(state: &AppState, composer: &Composer, theme: &UsineTheme) -> Option<El> {
-    let place = state.place_for(composer)?;
-    (!state.takes_messages(&place)).then(|| {
-        text(Sentence::ChoosePlace.text())
+/// Says why the message can't go yet: its place can't run it until the member chooses another one,
+/// or the instance doesn't know this computer yet.
+pub(crate) fn place_notice(
+    state: &AppState,
+    composer: &Composer,
+    theme: &UsineTheme,
+) -> Option<El> {
+    let words = match state.place_for(composer) {
+        Some(place) if state.takes_messages(&place) => return None,
+        Some(_) => Sentence::ChoosePlace.text(),
+        None if state.awaits_first_connection() => {
+            "You can send once this computer connects to the instance."
+        }
+        None => return None,
+    };
+    Some(
+        text(words)
             .role("status")
-            .key("conv-choose-place")
+            .key("conv-place-notice")
             .font(theme.kit.ty.small)
             .color(theme.colors.text_muted)
             .wrap()
-            .w_full()
-    })
+            .w_full(),
+    )
 }
 
 /// The page's composer sits on the canvas, so its field takes the panel fill to stand out.
@@ -284,7 +296,7 @@ pub fn new_conversation_view(
         );
     }
     composer_col = composer_col
-        .children(choose_place_notice(state, &Composer::New, theme))
+        .children(place_notice(state, &Composer::New, theme))
         .child(with_files(
             textarea,
             Composer::New,
@@ -489,7 +501,7 @@ pub fn thread_composer_footer(
 
     let controls = super::runs_on::composer_row(state, &composer, in_panel, theme);
     composer_col = composer_col
-        .children(choose_place_notice(state, &composer, theme))
+        .children(place_notice(state, &composer, theme))
         .child(with_files(
             textarea,
             composer.clone(),

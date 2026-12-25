@@ -260,13 +260,12 @@ fn loaded_drawer_card(
             );
         } else if state.shows_composer(&steer) {
             let item_number = task_heading.as_ref().map(|t| t.number);
-            let sends = state.can_send_from(&steer);
             card = card.child(steer_footer(
+                state,
                 drawer,
                 detail,
                 &project,
                 item_number,
-                sends,
                 theme,
             ));
         }
@@ -572,11 +571,11 @@ fn trigger_tab_body(detail: &RunDetailView, raw_open: bool, theme: &UsineTheme) 
 }
 
 fn steer_footer(
+    state: &AppState,
     drawer: &RunDrawerState,
     detail: &RunDetailView,
     project: &str,
     item_number: Option<u64>,
-    sends: bool,
     theme: &UsineTheme,
 ) -> El {
     let proj_submit = project.to_owned();
@@ -589,9 +588,11 @@ fn steer_footer(
     let loop_btn = detail.run.loop_name.clone();
     let repo_btn = detail.run.repository.clone();
 
-    use crate::ui::conversations::attachments::with_files;
+    use crate::ui::conversations::{attachments::with_files, composer::place_notice};
     let empty_draft = !drawer.steer_files.can_send(&drawer.steer_input.text);
     let target = Composer::Steer(drawer.run_id.clone());
+    let sends = state.can_send_from(&target);
+    let notice = place_notice(state, &target, theme);
     let paste = target.clone();
     let sending = drawer.steer_sending;
 
@@ -636,6 +637,7 @@ fn steer_footer(
         .fill(theme.colors.panel)
         .corners([0.0, 0.0, theme.kit.radius.lg, theme.kit.radius.lg])
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
+        .children(notice.map(|notice| notice.pb(8.0)))
         .child(with_files(
             composer,
             target,

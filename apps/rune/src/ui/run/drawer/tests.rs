@@ -4,16 +4,17 @@ use rune::{Env, Runtime};
 use serde_json::json;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
-    AgentBrain, AgentSessionView, AttachmentUpload, AttemptOutcomeView, AttemptView, BrandMark,
-    Can, ConfigurationCapabilitiesView, ConversationStatusView, CostView, FailureView,
-    HarnessPresentationView, MarkDarkVariant, MarkDrawing, MarkFill, MarkPath, RunDetailView,
-    RunDurationView, RunPoolUsageView, RunUsageView, RunView, SessionUsageView,
-    TranscriptEventView, Uploads,
+    AgentBrain, AgentSessionView, AttachmentUpload, AttemptOutcomeView, AttemptView, BrainSpec,
+    BrandMark, Can, ConfigurationCapabilitiesView, ConversationStatusView, CostView, Effort,
+    FailureView, HarnessPresentationView, HarnessReport, MarkDarkVariant, MarkDrawing, MarkFill,
+    MarkPath, PlaceChoice, RunDetailView, RunDurationView, RunPoolUsageView, RunUsageView, RunView,
+    SessionUsageView, TranscriptEventView, Uploads,
 };
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin, RunActionKind};
 
 use crate::commands::ids;
 use crate::state::{AppState, Route, RunDrawerTab, RunState, scenes};
+use crate::ui::scenes::computers::{claude, on_remote, without_supervisor};
 use crate::ui::tests::run;
 use crate::ui::view;
 
@@ -594,6 +595,43 @@ fn drawer_steer_hides_without_conversations_and_sends_anchored_conversation_when
         ),
         "Steer must send anchored project CreateConversation with preamble + draft"
     );
+}
+
+/// Catches a message from a run that goes to an instance without a supervisor, or that a member
+/// can't send, although their computer takes it.
+#[test]
+fn a_message_from_a_run_goes_to_the_only_place_that_runs_it() {
+    let mounted = |enabled: bool, reports: Vec<HarnessReport>| {
+        let (mut rt, rx) = setup_drawer_runtime(sample_detail("run-steer", "Running"));
+        on_remote(&mut rt.state, enabled, reports);
+        rt.state
+            .computers
+            .listed
+            .retain(|computer| computer.id != "studio");
+        without_supervisor(&mut rt.state);
+        rt.state.run_drawer.as_mut().expect("a drawer").steer_input = rune::TextEdit::new("Why?");
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        (rt, rx)
+    };
+    let (mut rt, mut rx) = mounted(true, vec![claude()]);
+    click(&mut rt, "run-drawer-steer-send");
+    let place = std::iter::from_fn(|| rx.try_recv().ok()).find_map(|command| match command {
+        AppCommand::CreateConversation { place, .. } => Some(place),
+        _ => None,
+    });
+    let laptop = PlaceChoice::Computer {
+        computer: "laptop".to_owned(),
+        brain: BrainSpec {
+            harness: "claude".to_owned(),
+            model: "claude-opus-5-6".to_owned(),
+            effort: Effort::Medium,
+        },
+    };
+    assert_eq!(place, Some(Some(laptop)));
+
+    let (rt, _rx) = mounted(false, Vec::new());
+    assert!(rt.find("run-drawer-steer-footer").is_none(), "no place");
 }
 
 #[test]

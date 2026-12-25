@@ -315,6 +315,20 @@ fn inbox_row(
 }
 
 fn last_turn_badge(entry: &ConversationListEntry, theme: &UsineTheme) -> Option<El> {
+    if entry.is_running() {
+        return Some(
+            row()
+                .gap(4.0)
+                .center_y()
+                .shrink_by(0.0)
+                .child(usine_mark_running_el(11.0, theme))
+                .child(
+                    text("Running")
+                        .font(theme.kit.ty.small_medium)
+                        .color(theme.ink(theme.colors.run_active)),
+                ),
+        );
+    }
     let turn = entry.last_turn.as_ref()?;
     let unstarted = |label: String| {
         row()
@@ -331,18 +345,6 @@ fn last_turn_badge(entry: &ConversationListEntry, theme: &UsineTheme) -> Option<
     match turn.parsed_state() {
         TurnStateView::Queued => Some(unstarted("Queued".to_owned())),
         TurnStateView::Waiting { name, full, .. } => Some(unstarted(waiting_line(&name, full))),
-        TurnStateView::Running { .. } => Some(
-            row()
-                .gap(4.0)
-                .center_y()
-                .shrink_by(0.0)
-                .child(usine_mark_running_el(11.0, theme))
-                .child(
-                    text("Running")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.ink(theme.colors.run_active)),
-                ),
-        ),
         TurnStateView::Failed { .. } => Some(
             row()
                 .gap(4.0)
@@ -355,7 +357,8 @@ fn last_turn_badge(entry: &ConversationListEntry, theme: &UsineTheme) -> Option<
                         .color(theme.ink(theme.colors.run_failed)),
                 ),
         ),
-        TurnStateView::Succeeded { .. }
+        TurnStateView::Running { .. }
+        | TurnStateView::Succeeded { .. }
         | TurnStateView::Canceled { .. }
         | TurnStateView::Unknown(_) => None,
     }

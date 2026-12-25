@@ -1,15 +1,16 @@
 //! The IDs that this installation of the app has on its instances.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 
 use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::config::{DesktopPaths, atomic_write, normalize_origin};
 
-/// This installation has one ID, and another one on each instance that a member removed it from,
-/// since an instance never takes a removed ID back. The IDs aren't in `config.json`, which a member
+/// This installation has one ID, and another one on each instance that it was added to again after a
+/// removal, since an instance never takes a removed ID back. The IDs aren't in `config.json`, which a member
 /// can copy to another computer.
 pub(super) struct ComputerIds {
     first: String,
@@ -21,7 +22,7 @@ pub(super) struct ComputerIds {
 impl ComputerIds {
     pub(super) fn open(paths: &DesktopPaths) -> Self {
         let file = paths.data_dir.join("computer-ids.json");
-        let renewed = std::fs::read_to_string(&file).ok().and_then(|text| {
+        let renewed = read(&file).and_then(|text| {
             serde_json::from_str(&text)
                 .inspect_err(
                     |error| warn!(%error, "The renewed IDs of this computer can't be read"),
@@ -41,7 +42,7 @@ impl ComputerIds {
         renewed.unwrap_or(&self.first)
     }
 
-    /// Returns the ID that no instance has a removed computer for yet.
+    /// Returns the ID that this installation has on an instance until it gets another one there.
     pub(super) fn first(&self) -> &str {
         &self.first
     }
@@ -60,10 +61,22 @@ impl ComputerIds {
     }
 }
 
+/// Returns the text of `file`, or `None` when there is no file or the app can't read it.
+fn read(file: &Path) -> Option<String> {
+    match std::fs::read_to_string(file) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => {
+            warn!(file = %file.display(), %error, "The ID of this computer can't be read");
+            None
+        }
+    }
+}
+
 /// Returns the ID that this installation created first, and creates it once.
 fn first_id(paths: &DesktopPaths) -> String {
     let file = paths.data_dir.join("computer-id");
-    if let Ok(text) = std::fs::read_to_string(&file)
+    if let Some(text) = read(&file)
         && let Ok(id) = Uuid::parse_str(text.trim())
     {
         return id.to_string();

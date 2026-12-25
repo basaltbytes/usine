@@ -59,19 +59,27 @@ impl RuntimeActor {
         self.with_store(|store| store.set(&key(id), &secret))
     }
 
-    /// Deletes the token of the running connection, unless another server issued it.
-    pub(super) fn forget_active_token(&self) {
+    /// Forgets the token of the running connection, also one from the command line. A stored token
+    /// that another server issued stays.
+    pub(super) fn forget_active_token(&mut self) {
         let ActiveTarget::Remote {
-            connection_id: Some(id),
+            connection_id,
             origin,
+            cli_token,
             ..
-        } = &self.active_target
+        } = &mut self.active_target
         else {
             return;
         };
-        match self.stored_token(id) {
-            Ok(Some(stored)) if !same_origin(&stored.origin, origin) => {}
-            _ => self.delete_token(id),
+        *cli_token = None;
+        let (id, origin) = (connection_id.clone(), origin.clone());
+        self.computers.mark_stale();
+        let Some(id) = id else {
+            return;
+        };
+        match self.stored_token(&id) {
+            Ok(Some(stored)) if !same_origin(&stored.origin, &origin) => {}
+            _ => self.delete_token(&id),
         }
     }
 

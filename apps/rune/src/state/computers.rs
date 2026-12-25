@@ -182,10 +182,17 @@ impl ComputersState {
         brain_on(self.own_agents(), wish)
     }
 
-    /// Whether the app doesn't know yet which agents run here: the first check still goes on.
+    /// Whether the app doesn't know yet which agents run here. What the instance has from an earlier
+    /// connection doesn't count, since the member can have signed in or out since.
     fn awaits_agents(&self) -> bool {
         let check = &self.this.check;
-        check.reports.is_none() && check.error.is_none() && self.registered().is_none()
+        check.reports.is_none() && check.error.is_none()
+    }
+
+    /// Whether the instance knows this computer, and so keeps a message for it. It learns the ID when
+    /// the computer connects for the first time.
+    fn is_known(&self) -> bool {
+        self.this.link == LinkState::Connected || self.registered().is_some()
     }
 
     /// Returns the agents here: what the last check found, or else what the instance has.
@@ -356,18 +363,28 @@ impl AppState {
             && !matches!(this.link, LinkState::Ended { .. })
     }
 
+    /// Whether a new conversation waits until this computer connects to the instance for the first
+    /// time. The instance refuses a message for a computer that it doesn't know.
+    pub(crate) fn awaits_first_connection(&self) -> bool {
+        let computers = &self.computers;
+        self.starts_here()
+            && !computers.awaits_agents()
+            && !computers.is_known()
+            && computers.defaults().is_some()
+    }
+
     /// Returns where a new conversation starts: on this computer once the member turned that on,
-    /// on the instance, or on a computer when only that can run it. Returns `None` while the app
-    /// doesn't know yet whether an agent runs here, since the instance isn't what the member chose.
+    /// on the instance, or on a computer when only that can run it. Returns `None` while this
+    /// computer can't take it yet but can soon, since the instance isn't what the member chose.
     pub(crate) fn default_place(&self) -> Option<PlaceChoice> {
         let computers = &self.computers;
         if self.starts_here() {
+            if computers.awaits_agents() || self.awaits_first_connection() {
+                return None;
+            }
             if let Some(brain) = computers.defaults() {
                 let computer = computers.this.id.clone();
                 return Some(PlaceChoice::Computer { computer, brain });
-            }
-            if computers.awaits_agents() {
-                return None;
             }
         }
         if self.instance_takes_messages() {
@@ -438,7 +455,7 @@ impl AppState {
         self.takes_messages(&place) || places.any(|place| place.detail.available)
     }
 
-    /// Returns whether a new conversation has a place, or gets one once the agents here are checked.
+    /// Returns whether a new conversation has a place, or gets one once this computer can take it.
     pub fn can_start_conversation(&self) -> bool {
         let place = self.default_place();
         place.is_none_or(|place| self.takes_messages(&place))
@@ -541,8 +558,8 @@ impl AppState {
             .collect()
     }
 
-    /// Returns the place that the **Runs on** control shows for `composer`: this computer while its
-    /// agents are checked.
+    /// Returns the place that the **Runs on** control shows for `composer`: this computer while the
+    /// message waits for it.
     pub(crate) fn shown_place(&self, composer: &Composer) -> PlaceId {
         self.place_for(composer).as_ref().map_or_else(
             || PlaceId::Computer(self.computers.this.id.clone()),

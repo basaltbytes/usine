@@ -39,6 +39,7 @@ fn conversation(id: &str, title: &str, project: Option<&str>, at: &str) -> Conve
             place: Default::default(),
         },
         last_turn: None,
+        running: false,
         last_message: 1,
         last_activity: at.to_owned(),
         preview: String::new(),
