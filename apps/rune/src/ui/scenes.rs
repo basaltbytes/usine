@@ -112,6 +112,7 @@ static SCENES: &[SceneEntry] = &[
     ("run-tools", scene_run_tools),
     ("run-long-output", |s| run::long_output(s, false)),
     ("run-long-output-expanded", |s| run::long_output(s, true)),
+    ("run-ansi-output", run::ansi_output),
     ("loops", scene_loops),
     ("loops-drawer", scene_loops_drawer),
     ("loops-menu", detail::scene_loops_menu),

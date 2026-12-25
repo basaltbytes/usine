@@ -42,7 +42,7 @@ Use the `task-walkthrough`, `run-tools`, and `history` scenes to inspect syntax 
 
 The run page and drawer share reading positions, expanded transcript details, and unread counts. The app saves positions for up to 20 runs for 30 days in `reader.json`. On the run page, the outline follows the first visible entry. Select a checkpoint to scroll to it.
 
-Use `--scene run-earlier-stop`, `run-paused`, or `run-creating` to inspect waiting runs. Compare `run-token-read` with `run-token-write` and `run-long-output` with `run-long-output-expanded`. The `run-trigger` scene opens the copyable JSON payload.
+Use `--scene run-earlier-stop`, `run-paused`, or `run-creating` to inspect waiting runs. Compare `run-token-read` with `run-token-write` and `run-long-output` with `run-long-output-expanded`. The `run-ansi-output` scene shows terminal output in each ANSI color. The `run-trigger` scene opens the copyable JSON payload.
 
 ## Status bar and app settings
 
