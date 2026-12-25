@@ -425,6 +425,7 @@ describe("the supervisor's startup check", () => {
   );
 
   const noTar: Answer = { stdout: "", stderr: "sh: 1: tar: not found\n", exitCode: 127 };
+  const deniedPull: Answer = { stdout: "", stderr: "access denied", exitCode: 1 };
 
   /** A sandbox whose first check fails because of `failure`, which is gone from then on. */
   const failedOnce = (
@@ -468,7 +469,7 @@ describe("the supervisor's startup check", () => {
   // The clock stands still in these tests, so no scheduled check runs.
   for (const [cause, failure] of [
     ["a failed test container", { archive: noTar }],
-    ["a failed image pull", { pull: { stdout: "", stderr: "access denied", exitCode: 1 } }],
+    ["a failed image pull", { pull: deniedPull }],
   ] satisfies ReadonlyArray<[string, Partial<RuntimeState>]>) {
     it.effect(`runs again at once for a turn that arrives after ${cause}`, () =>
       withRoot((root) =>
@@ -661,26 +662,34 @@ describe("the supervisor's startup check", () => {
     ),
   );
 
+  const brokenInfo: Answer = { stdout: "", stderr: "podman is broken", exitCode: 125 };
+
   /**
    * A sandbox whose first check couldn't remove a container labeled `keeps` from Podman, and whose
-   * second check found only Docker.
+   * second check found only Docker, which still runs `dockerLeft` and can't remove them.
    */
-  const switchedRuntime = (root: string, keeps: string) =>
+  const switchedRuntime = (root: string, keeps: string, dockerLeft: ReadonlyArray<string> = []) =>
     Effect.gen(function* () {
       const calls: Array<ReadonlyArray<string>> = [];
-      const runtime: RuntimeState = { starts: true, keeps };
+      const podmanState: RuntimeState = { starts: true, keeps };
+      const dockerState: RuntimeState = { starts: true };
+      if (dockerLeft.length > 0) dockerState.keeps = "";
       const sandbox = yield* sandboxAt(root, { runtime: Option.none() }).pipe(
-        Effect.provide(podmanAndDocker(calls, keeps === "" ? ["left-1"] : [], runtime)),
+        Effect.provide(
+          podmanAndDocker(calls, {
+            podman: { state: podmanState, left: keeps === "" ? ["left-1"] : [] },
+            docker: { state: dockerState, left: dockerLeft },
+          }),
+        ),
       );
       const failed = yield* sandbox.checked;
       assert(Option.isSome(failed));
       const container = keeps === "" ? "left-1" : firstRun(calls);
-      runtime.info = { stdout: "", stderr: "podman is broken", exitCode: 125 };
+      podmanState.info = brokenInfo;
       const switched = yield* sandbox.recheck;
       assert(Option.isSome(switched), "a container remains on Podman");
       assert.include(switched.value.message, "earlier supervisor containers on podman");
-      delete runtime.keeps;
-      return { calls, container, sandbox };
+      return { calls, container, podmanState, dockerState, sandbox };
     });
 
   for (const [owner, keeps] of [
@@ -690,7 +699,8 @@ describe("the supervisor's startup check", () => {
     it.effect(`passes on another runtime only once the container of ${owner} is removed`, () =>
       withRoot((root) =>
         Effect.gen(function* () {
-          const { calls, container, sandbox } = yield* switchedRuntime(root, keeps);
+          const { calls, container, podmanState, sandbox } = yield* switchedRuntime(root, keeps);
+          delete podmanState.keeps;
           const before = calls.length;
           const recovered = yield* sandbox.recheck;
           assert.deepStrictEqual(recovered, Option.none());
@@ -704,9 +714,10 @@ describe("the supervisor's startup check", () => {
       withRoot((root) =>
         Effect.gen(function* () {
           const scope = yield* Scope.make();
-          const { calls, container } = yield* switchedRuntime(root, keeps).pipe(
+          const { calls, container, podmanState } = yield* switchedRuntime(root, keeps).pipe(
             Scope.provide(scope),
           );
+          delete podmanState.keeps;
           const before = calls.length;
           yield* Scope.close(scope, Exit.void);
           assert.deepStrictEqual(removals(calls.slice(before)), [container]);
@@ -714,6 +725,82 @@ describe("the supervisor's startup check", () => {
       ),
     );
   }
+
+  it.effect("refuses turns until neither runtime runs a container of an earlier process", () =>
+    withRoot((root) =>
+      Effect.gen(function* () {
+        const { podmanState, dockerState, sandbox } = yield* switchedRuntime(root, "", ["left-2"]);
+        delete podmanState.keeps;
+        const refused = yield* sandbox.recheck;
+        assert(Option.isSome(refused), "a container remains on Docker");
+        assert.include(refused.value.message, "earlier supervisor containers on docker;");
+        delete dockerState.keeps;
+        const recovered = yield* sandbox.recheck;
+        assert.deepStrictEqual(recovered, Option.none());
+      }),
+    ),
+  );
+
+  it.effect("removes the containers of an earlier process from both runtimes at shutdown", () =>
+    withRoot((root) =>
+      Effect.gen(function* () {
+        const scope = yield* Scope.make();
+        const { calls, podmanState, dockerState } = yield* switchedRuntime(root, "", [
+          "left-2",
+        ]).pipe(Scope.provide(scope));
+        delete podmanState.keeps;
+        delete dockerState.keeps;
+        const before = calls.length;
+        yield* Scope.close(scope, Exit.void);
+        const after = calls.slice(before);
+        assert.deepStrictEqual(removals(after), ["left-1"]);
+        assert.deepStrictEqual(removals(after, "docker"), ["left-2"]);
+      }),
+    ),
+  );
+
+  for (const [cause, failure] of [
+    ["a failed image pull", { pull: deniedPull }],
+    ["a failed test container", { archive: noTar }],
+  ] satisfies ReadonlyArray<[string, Partial<RuntimeState>]>)
+    it.effect(`recovers on Docker when Podman is uninstalled after ${cause}`, () =>
+      withRoot((root) =>
+        Effect.gen(function* () {
+          const podmanState: RuntimeState = { starts: true, ...failure };
+          const sandbox = yield* sandboxAt(root, { runtime: Option.none() }).pipe(
+            Effect.provide(
+              podmanAndDocker([], {
+                podman: { state: podmanState },
+                docker: { state: { starts: true } },
+              }),
+            ),
+          );
+          const failed = yield* sandbox.checked;
+          assert(Option.isSome(failed));
+          podmanState.missing = true;
+          const recovered = yield* sandbox.recheck;
+          assert.deepStrictEqual(recovered, Option.none());
+          yield* sandbox.open(turn).pipe(Effect.scoped);
+        }),
+      ),
+    );
+
+  it.effect("recovers on Docker when Podman is uninstalled after its containers were removed", () =>
+    withRoot((root) =>
+      Effect.gen(function* () {
+        const { podmanState, dockerState, sandbox } = yield* switchedRuntime(root, "");
+        delete podmanState.keeps;
+        dockerState.pull = deniedPull;
+        const denied = yield* sandbox.recheck;
+        assert(Option.isSome(denied));
+        assert.include(denied.value.message, "access denied");
+        podmanState.missing = true;
+        delete dockerState.pull;
+        const recovered = yield* sandbox.recheck;
+        assert.deepStrictEqual(recovered, Option.none());
+      }),
+    ),
+  );
 
   it.effect("looks for earlier containers once without a configured supervisor", () =>
     withRoot((root) =>

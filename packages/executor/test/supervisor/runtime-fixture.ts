@@ -101,6 +101,8 @@ export const spawning = (
   );
 
 export interface RuntimeState {
+  /** Whether the host doesn't have the runtime; `podmanAndDocker` reads it. */
+  missing?: boolean;
   /** Whether the model relay of a turn's sandbox, but not of the startup check's, accepts connections. */
   starts: boolean;
   /** Whether the model relay of the startup check's sandbox accepts connections; by default it does. */
@@ -258,19 +260,26 @@ export const podman = (
   );
 };
 
-/**
- * A host with Docker, and with a Podman in the state `relay` that lists `left` as the containers
- * that it still runs. Provides saved homes in memory too.
- */
+/** The state of one runtime of `podmanAndDocker`, and the containers that it still runs. */
+export interface HostRuntime {
+  readonly state: RuntimeState;
+  readonly left?: ReadonlyArray<string>;
+}
+
+/** A host with Podman and Docker, each with its own containers. Provides saved homes in memory too. */
 export const podmanAndDocker = (
   calls: Array<ReadonlyArray<string>>,
-  left: ReadonlyArray<string>,
-  relay: RuntimeState,
+  hosts: { readonly podman: HostRuntime; readonly docker: HostRuntime },
 ) => {
-  const answers = new Map([
-    ["podman", runtimeAnswers(left, relay)],
-    ["docker", runtimeAnswers([], { starts: true })],
-  ]);
+  const answers = new Map(
+    Object.entries(hosts).map(([runtime, { state, left = [] }]) => {
+      const answer = runtimeAnswers(left, state);
+      return [
+        runtime,
+        (args: ReadonlyArray<string>) => (state.missing === true ? undefined : answer(args)),
+      ];
+    }),
+  );
   return Layer.merge(
     spawning((command, args) => answers.get(command)?.(args), calls),
     memoryHomesLayer,
