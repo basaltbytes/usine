@@ -125,7 +125,7 @@ fn a_default_key_names_its_target_or_stays_free() {
             chord("mod+j").label()
         )]
     );
-    assert_eq!(commands.chord(greet.on("Ada")), Some(chord("mod+u")));
+    assert_eq!(rt.state.chord(greet.on("Ada")), Some(chord("mod+u")));
     assert_eq!(hears(&mut rt, 'u', &said), ["Hello Ada"]);
     assert_eq!(hears(&mut rt, 'j', &said), ["Synced"]);
 }

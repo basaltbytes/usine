@@ -304,7 +304,7 @@ fn a_screen_reader_hears_a_row_and_its_shortcut_as_one_item() {
     let (rt, _rx) = mount("sidebar");
     let row = node(&rt, "nav-new-conversation");
     assert_eq!(row["name"], "New conversation");
-    let chord = rt.state.commands.chord(ids::CONVERSATION_NEW);
+    let chord = rt.state.chord(ids::CONVERSATION_NEW);
     assert_eq!(row["shortcut"], chord.expect("bound by default").label());
     assert!(row["children"].as_array().is_none_or(Vec::is_empty));
 }

@@ -1,5 +1,5 @@
 use super::{follow_reference, sanitize_key_segment};
-use crate::commands::{Commands, ids, task_target};
+use crate::commands::{ids, task_target};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
@@ -33,7 +33,7 @@ pub(super) fn build_task_chip(
     place: ReferencePlace,
     key_prefix: &str,
     idx: usize,
-    commands: &Commands,
+    state: &AppState,
     theme: &UsineTheme,
 ) -> (El, f32) {
     let cell = place == ReferencePlace::Cell;
@@ -154,7 +154,7 @@ pub(super) fn build_task_chip(
         .min(MAX_TASK_CHIP_WIDTH);
 
     let command = task_target(&task.project_id, &task.repository, task.number);
-    let chord = commands.chord(command.clone());
+    let chord = state.chord(command.clone());
     let repository = task.repository.clone();
     let number = task.number;
     let preview = crate::state::TaskPreview {
@@ -205,7 +205,7 @@ pub(super) fn build_run_chip(
     run: &ResolvedRunRef,
     key_prefix: &str,
     idx: usize,
-    commands: &Commands,
+    state: &AppState,
     theme: &UsineTheme,
 ) -> (El, f32) {
     let short_id: String = run.run_id.chars().take(8).collect();
@@ -233,7 +233,7 @@ pub(super) fn build_run_chip(
         None => format!("Open run {short_id}"),
     };
     let run_id = run.run_id.clone();
-    let chord = commands.chord(ids::RUN_OPEN.on(run_id.as_str()));
+    let chord = state.chord(ids::RUN_OPEN.on(run_id.as_str()));
 
     let chip = Pill::new(label)
         .ink(theme.colors.text)

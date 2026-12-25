@@ -25,7 +25,7 @@ pub(super) fn task_row_memo_version(
     show_repository.hash(&mut hasher);
     has_live_elapsed.hash(&mut hasher);
     state.capabilities_revision.hash(&mut hasher);
-    state.commands.keys_revision().hash(&mut hasher);
+    state.keys_revision().hash(&mut hasher);
 
     t.item_key.hash(&mut hasher);
     t.kind.hash(&mut hasher);
@@ -316,7 +316,7 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
             short_loop_name(&handoff.fix_loop),
             short_prefix(&handoff.fix_run_id, 7)
         );
-        let chord = state.commands.chord(ids::RUN_OPEN.on(fix_id.as_str()));
+        let chord = state.chord(ids::RUN_OPEN.on(fix_id.as_str()));
         let link = row()
             .key(format!("task-ci-handoff-{fix_id}"))
             .radius(theme.kit.radius.xs)

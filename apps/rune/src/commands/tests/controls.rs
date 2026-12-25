@@ -539,7 +539,7 @@ const MORE_TOOLTIPS: &[(&str, Prepare, &[Control])] = &[
 ];
 
 /// Shows the conversation in the panel over another page.
-fn opens_the_panel(state: &mut AppState) {
+pub(super) fn opens_the_panel(state: &mut AppState) {
     let view = state.active_conversation.as_ref().expect("conversation");
     let id = view.conversation.id.clone();
     state.route = Route::Overview;
@@ -630,7 +630,7 @@ fn opened_by_a_run(state: &mut AppState) {
 
 /// Replaces the supervisor's first answer. The agents and the workers have names in it, as on the
 /// pages of the settings.
-fn says(state: &mut AppState, text: &str) {
+pub(super) fn says(state: &mut AppState, text: &str) {
     let mut settings = AppState::new("/tmp/usine-test".into(), None);
     let (_, show) = scenes()
         .iter()
@@ -770,23 +770,26 @@ fn a_link_in_a_text_shows_its_address_and_the_key_of_its_page() {
     assert_eq!(links(&rt), [loops, board.as_str(), docs]);
 }
 
+/// Adds #189 to the task page that offers to merge #188.
+pub(super) fn offers_two_merges(state: &mut AppState) {
+    let page = state.active_task.as_mut().expect("page");
+    let task = page.task.as_mut().expect("task");
+    let mut items = task.items.iter();
+    let mut second = items.find(|item| item.number == 188).expect("pull").clone();
+    second.number = 189;
+    second.item_key = "acme/core#189".to_owned();
+    task.items.push(second);
+    let mut check = page.merge.clone().expect("check");
+    page.merges.insert(188, check.clone());
+    check.pull_request = 189;
+    page.merges.insert(189, check);
+}
+
 /// Catches a **Merge** button that hides the key of `task.merge` though the key acts on its pull
 /// request, and one that shows the key though it acts on another pull request, or on none.
 #[test]
 fn the_key_of_merge_shows_on_the_pull_request_that_it_merges() {
-    let (mut rt, _sent) = mount_scene("task-refresh-failed", (1360.0, 860.0), |state| {
-        let page = state.active_task.as_mut().expect("page");
-        let task = page.task.as_mut().expect("task");
-        let mut items = task.items.iter();
-        let mut second = items.find(|item| item.number == 188).expect("pull").clone();
-        second.number = 189;
-        second.item_key = "acme/core#189".to_owned();
-        task.items.push(second);
-        let mut check = page.merge.clone().expect("check");
-        page.merges.insert(188, check.clone());
-        check.pull_request = 189;
-        page.merges.insert(189, check);
-    });
+    let (mut rt, _sent) = mount_scene("task-refresh-failed", (1360.0, 860.0), offers_two_merges);
     let config = OperatorConfig {
         keymap: json!({ "mod+j": "task.merge" }),
         ..Default::default()

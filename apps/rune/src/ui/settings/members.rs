@@ -196,7 +196,7 @@ fn binding_chip(state: &AppState, binding: &RoleBindingView, theme: &UsineTheme)
     };
     let safe_name = sanitize_key_segment(&binding.name);
     let label = format!("{} · {scope_text}", binding.role);
-    let chord = state.commands.chord(command.clone());
+    let chord = state.chord(command.clone());
     let chip = Pill::new(label.clone())
         .tone(tone)
         .max_w(220.0)

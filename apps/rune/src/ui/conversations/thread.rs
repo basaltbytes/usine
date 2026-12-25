@@ -367,7 +367,7 @@ fn thread_header(
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(ids::RUN_OPEN.on(run_id.as_str()), tx);
                 });
-            badge = with_shortcut_help(badge, state.commands.chord(ids::RUN_OPEN.on(reference)));
+            badge = with_shortcut_help(badge, state.chord(ids::RUN_OPEN.on(reference)));
         }
         facts = facts.child(badge);
     }

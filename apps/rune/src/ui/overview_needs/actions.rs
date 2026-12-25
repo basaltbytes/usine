@@ -428,7 +428,7 @@ fn need_actions(
                 let button =
                     open_run_button(Button::new(label).help(full_tip), &att.run_id, held, theme)
                         .key(format!("{prefix}-attempt-{need_id}-{}", att.attempt_id));
-                let chord = state.commands.chord(ids::RUN_OPEN.on(att.run_id.as_str()));
+                let chord = state.chord(ids::RUN_OPEN.on(att.run_id.as_str()));
                 actions = actions.child(with_shortcut_help(button, chord));
             }
         }

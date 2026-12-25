@@ -83,7 +83,7 @@ fn panel_window_controls(state: &AppState, theme: &UsineTheme) -> El {
         })
         .build(&theme.kit)
         .key("conv-panel-popout");
-    let chord = state.commands.chord(ids::SUPERVISOR_OPEN_PAGE);
+    let chord = state.chord(ids::SUPERVISOR_OPEN_PAGE);
     row()
         .gap(4.0)
         .center_y()

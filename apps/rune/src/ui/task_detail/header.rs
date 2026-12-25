@@ -322,7 +322,7 @@ fn move_to_dropdown(
             let item_key = task.current.clone();
             let to_lane = lane_id.clone();
             let call = ids::TASK_MOVE.on(lane_id);
-            let chord = state.commands.chord(call.clone());
+            let chord = state.chord(call.clone());
             let item = row()
                 .key(format!("task-move-lane-{lane_id}"))
                 .w_full()
@@ -482,7 +482,7 @@ fn opened_by_line(state: &AppState, opened_by: &TaskOpenedByView, theme: &UsineT
 
     let rid = opened_by.run_id.clone();
     let short_run = short_prefix(&opened_by.run_id, 8);
-    let chord = state.commands.chord(ids::RUN_OPEN.on(rid.as_str()));
+    let chord = state.chord(ids::RUN_OPEN.on(rid.as_str()));
     let run_pill = Pill::new(format!("Run {short_run}"))
         .pressable()
         .build(theme)
@@ -552,7 +552,7 @@ pub fn opened_issues_section(state: &AppState, task: &TaskView, theme: &UsineThe
                 );
         }
 
-        let chord = state.commands.chord(ids::RUN_OPEN.on(rid.as_str()));
+        let chord = state.chord(ids::RUN_OPEN.on(rid.as_str()));
         let run_pill = Pill::new(format!("Run {short_run}"))
             .pressable()
             .build(theme)

@@ -43,7 +43,7 @@ pub(super) fn step_menu_trigger_and_popover(
     // While the drawer is open, the keys mean its run.
     let keys_in_reach = state.run_drawer.is_none();
     let command = |id: CommandId| {
-        let chord = keys_in_reach.then(|| state.commands.chord(id.clone()));
+        let chord = keys_in_reach.then(|| state.chord(id.clone()));
         (id, chord.flatten())
     };
     if open || supplied {
@@ -53,7 +53,7 @@ pub(super) fn step_menu_trigger_and_popover(
             .gap(2.0);
 
         let open_run = ids::RUN_OPEN.on(run.id.as_str());
-        let chord = state.commands.chord(open_run.clone());
+        let chord = state.chord(open_run.clone());
         menu = menu.child(with_menu_shortcut(
             step_menu_item(
                 None,
@@ -73,7 +73,7 @@ pub(super) fn step_menu_trigger_and_popover(
         ));
 
         let run_page = run_page_target(Some(project_id), &run.id);
-        let chord = state.commands.chord(run_page.clone());
+        let chord = state.chord(run_page.clone());
         menu = menu.child(with_menu_shortcut(
             step_menu_item(
                 None,

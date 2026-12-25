@@ -68,7 +68,7 @@ pub(super) fn actions(
             "View history",
             &icons::HISTORY,
             can_view_history,
-            state.commands.chord(open_history.clone()),
+            state.chord(open_history.clone()),
             theme,
         ))
         .on_choose_tx(move |s: &mut AppState, _, action, tx| {

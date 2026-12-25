@@ -31,7 +31,7 @@ pub(super) fn render_inline_el(
     let theme = ctx.theme;
     let replacements = collect_inline_replacements(inl, ctx.scope, ctx.catalog);
     // The tooltip of a link has no keycaps, so its shortcut is text.
-    let with_key = |help: String, call: CommandCall| match ctx.state.commands.chord(call) {
+    let with_key = |help: String, call: CommandCall| match ctx.state.chord(call) {
         Some(chord) => format!("{help} ({})", chord.label()),
         None => help,
     };
@@ -161,14 +161,8 @@ pub(super) fn render_inline_el(
 
         match rep.resolved {
             ResolvedReference::Task(task_ref) => {
-                let (chip_el, width) = build_task_chip(
-                    &task_ref,
-                    place,
-                    key_prefix,
-                    chip_idx,
-                    &ctx.state.commands,
-                    theme,
-                );
+                let (chip_el, width) =
+                    build_task_chip(&task_ref, place, key_prefix, chip_idx, ctx.state, theme);
                 let at = out_text.len();
                 inline_boxes.push((
                     at,
@@ -178,7 +172,7 @@ pub(super) fn render_inline_el(
             }
             ResolvedReference::Run(run_ref) => {
                 let (chip_el, width) =
-                    build_run_chip(&run_ref, key_prefix, chip_idx, &ctx.state.commands, theme);
+                    build_run_chip(&run_ref, key_prefix, chip_idx, ctx.state, theme);
                 let at = out_text.len();
                 inline_boxes.push((
                     at,

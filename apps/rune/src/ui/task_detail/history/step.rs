@@ -66,7 +66,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         state_dot(verdict.state, theme)
     };
 
-    let chord = state.commands.chord(ids::RUN_OPEN.on(rid_loop.as_str()));
+    let chord = state.chord(ids::RUN_OPEN.on(rid_loop.as_str()));
     let loop_link = row()
         .key(format!("task-step-loop-{}", run.id))
         .px(4.0)

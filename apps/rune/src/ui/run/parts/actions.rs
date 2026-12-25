@@ -237,7 +237,7 @@ impl RunTarget {
     /// The key that runs `command` on this run. While the drawer is open, the keys mean its run.
     fn run_chord(self, state: &AppState, command: impl Into<CommandCall>) -> Option<Chord> {
         let in_reach = matches!(self, Self::Drawer) || state.run_drawer.is_none();
-        in_reach.then(|| state.commands.chord(command)).flatten()
+        in_reach.then(|| state.chord(command)).flatten()
     }
 }
 

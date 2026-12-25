@@ -189,7 +189,7 @@ fn pr_merge_control(
                 .build(&theme.kit)
                 .key(format!("task-merge-btn-{pr_num}"))
                 .label(a11y_label);
-            let chord = state.commands.chord_of_supplied(&merge);
+            let chord = state.chord_of_supplied(&merge);
 
             Some(
                 row()

@@ -169,7 +169,7 @@ Select your account at the bottom of the sidebar to open **Tokens**, **Connectio
 
 To take a conversation out of your lists, hover over it in the sidebar or the supervisor inbox and select the archive button, or right-click it and select **Archive**. The conversation leaves the lists at once, and returns with an error if the server refuses. It is archived only for you and marked read. When someone posts a message or a later turn fails, it returns to your lists. To return it yourself, turn on the **Archived** filter, hover over the conversation, and select the unarchive button, or right-click it and select **Unarchive**.
 
-The same menu has **Open** and **Copy link**, which copies the conversation's address in the web UI. While the menu is open, press the letter beside an entry to select it. If you set a shortcut for an entry of that conversation, the menu shows it before the letter, for example `Ctrl+J or O`. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry.
+The same menu has **Open** and **Copy link**, which copies the conversation's address in the web UI. While the menu is open, press the letter beside an entry to select it. If you set a shortcut for an entry of that conversation, the menu shows it before the letter, for example `Ctrl+J or O`. On the open conversation, the menu also shows a shortcut that you set without a conversation ID. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry.
 
 To filter the conversations, select the filter button beside **Conversations** in the sidebar or in the supervisor inbox:
 

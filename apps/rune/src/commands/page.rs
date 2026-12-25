@@ -115,14 +115,9 @@ pub(super) fn first<'a>(
     ready.next()?.call.as_ref()
 }
 
-/// Whether the command of `call` acts on this item when it has no target.
-pub(super) fn is_first(commands: &[PageCommand], call: &CommandCall) -> bool {
-    call.target.is_some() && first(commands, &call.id, false) == Some(call)
-}
-
-/// [`is_first`] among the commands that the page being built has supplied so far.
-pub(super) fn is_first_supplied(call: &CommandCall) -> bool {
-    provided::<Collector>().is_some_and(|commands| is_first(&commands.borrow(), call))
+/// [`first`] among the commands that the page being built has supplied so far.
+pub(super) fn first_supplied(id: &CommandId) -> Option<CommandCall> {
+    first(&provided::<Collector>()?.borrow(), id, false).cloned()
 }
 
 /// Puts the commands of a drawer before those of the page beside it.

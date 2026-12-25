@@ -113,7 +113,7 @@ pub(crate) fn archive_button(
     let id = entry.conversation.id.clone();
     let key = format!("{}-archive-{}", filter_key(list), sanitize_key_segment(&id));
     let call = archive.command.on(id);
-    let chord = state.commands.chord(call.clone());
+    let chord = state.chord(call.clone());
     let button = IconButton::new(archive.glyph)
         .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
@@ -263,7 +263,7 @@ fn row_menu(state: &AppState, entry: &ConversationListEntry, at: PointerPress) -
         let call = action.command.on(id.clone());
         let letter = action.access.to_ascii_uppercase();
         let usable = |chord: &Chord| !menu_takes(chord, &letters);
-        let shortcut = match state.commands.chords(&call).find(usable) {
+        let shortcut = match state.chords(&call).find(usable) {
             Some(chord) => format!("{} or {letter}", chord.label()),
             None => letter.to_string(),
         };
@@ -395,7 +395,7 @@ fn check_item(state: &AppState, label: &str, on: bool, call: CommandCall) -> Men
 
 /// Shows the key that runs `call`, the command of `item`.
 fn with_shortcut(item: MenuItem, state: &AppState, call: &CommandCall) -> MenuItem {
-    match state.commands.chord(call.clone()) {
+    match state.chord(call.clone()) {
         Some(chord) => item.shortcut(chord.label()),
         None => item,
     }

@@ -118,7 +118,7 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     }
     let update = updates::menu_entry(state, theme);
     let item = |key: &str, label: &str, glyph: &'static Icon, trailing, command: CommandId| {
-        let chord = state.commands.chord(command.clone());
+        let chord = state.chord(command.clone());
         (item(key, label, glyph, trailing, chord, theme), command)
     };
     let mut entries = Vec::new();

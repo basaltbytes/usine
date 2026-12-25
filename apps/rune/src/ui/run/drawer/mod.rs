@@ -281,7 +281,7 @@ fn drawer_window_controls(state: &AppState, theme: &UsineTheme) -> El {
         })
         .build(&theme.kit)
         .key("run-drawer-expand");
-    let chord = state.commands.chord(ids::RUN_OPEN_PAGE);
+    let chord = state.chord(ids::RUN_OPEN_PAGE);
     row()
         .gap(4.0)
         .center_y()

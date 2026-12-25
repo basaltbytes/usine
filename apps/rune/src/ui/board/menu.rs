@@ -102,7 +102,7 @@ pub fn mount_card_menu(
         let mut runs_col = col().w_full().gap(2.0);
         if let Some(current) = run {
             let open_run = ids::RUN_OPEN.on(current.id.as_str());
-            let chord = state.commands.chord(open_run.clone());
+            let chord = state.chord(open_run.clone());
             runs_col = runs_col.child(with_menu_shortcut(
                 menu_row(
                     "card-menu-open-run",
@@ -453,7 +453,7 @@ fn run_history_section(
         } else {
             for r in past_runs {
                 let open_run = ids::RUN_OPEN.on(r.id.as_str());
-                let chord = state.commands.chord(open_run.clone());
+                let chord = state.chord(open_run.clone());
                 let indicator = if r.state == "Running" {
                     usine_mark_running_el(12.0, theme)
                 } else {

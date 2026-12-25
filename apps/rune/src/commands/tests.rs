@@ -13,6 +13,7 @@ use crate::state::{AppState, Route, scenes};
 use crate::ui::tests::{build_scene_runtime, open_page, shortcut};
 
 mod controls;
+mod hints;
 mod loops;
 mod pages;
 mod presses;

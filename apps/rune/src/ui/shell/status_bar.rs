@@ -81,7 +81,7 @@ fn item(state: &AppState, id: &str, item: StatusItem, theme: &UsineTheme) -> El 
     }
     line = match press {
         Some(command) => {
-            let chord = state.commands.chord(command.clone());
+            let chord = state.chord(command.clone());
             let button = line
                 .role("button")
                 .hover_group()

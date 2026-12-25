@@ -31,7 +31,7 @@ fn share_a_key(rt: &mut Runtime<AppState>, said: &Said) {
 
 /// The key that the hints of a command show.
 fn hint(rt: &Runtime<AppState>, id: CommandId) -> Option<String> {
-    Some(rt.state.commands.chord(id)?.label())
+    Some(rt.state.chord(id)?.label())
 }
 
 /// A page other than the Overview.

@@ -26,7 +26,7 @@ pub(super) fn section(state: &AppState) -> El {
             })
             .build(&theme.kit)
             .key("nav-start-conversation");
-        let chord = state.commands.chord(ids::CONVERSATION_NEW_INSTANCE);
+        let chord = state.chord(ids::CONVERSATION_NEW_INSTANCE);
         with_shortcut_help(button, chord)
     });
     let filter = menu::filter_button(state, ConversationList::Sidebar, ControlSize::Small);

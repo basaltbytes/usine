@@ -32,7 +32,7 @@ pub(super) fn section(state: &AppState) -> El {
             })
             .build(&theme.kit)
             .key("nav-new-project");
-        with_shortcut_help(button, state.commands.chord(ids::PROJECT_NEW))
+        with_shortcut_help(button, state.chord(ids::PROJECT_NEW))
     });
     let run_listed = running::lists_open_run(state);
     let rows = state
@@ -84,7 +84,7 @@ fn project_rows(
     let head = head.build_with(format!("nav-project-{pid}"), theme, move |s, tx| {
         set_open(s, &fold_key, !open, tx);
     });
-    let mut rows = vec![with_shortcut_help(head, state.commands.chord(fold))];
+    let mut rows = vec![with_shortcut_help(head, state.chord(fold))];
     if !open {
         return rows;
     }

@@ -205,7 +205,7 @@ pub fn session_composer_view(
                 )
                 .build(&theme.kit)
                 .key("session-composer-interrupt"),
-            state.commands.chord(ids::SESSION_PAUSE),
+            state.chord(ids::SESSION_PAUSE),
         ));
     }
 
@@ -246,7 +246,7 @@ pub fn session_composer_view(
                 )
                 .build(&theme.kit)
                 .key("session-composer-release"),
-            state.commands.chord(ids::SESSION_RELEASE),
+            state.chord(ids::SESSION_RELEASE),
         ));
     }
 
