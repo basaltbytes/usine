@@ -187,15 +187,16 @@ describe("event-driven coordinator child recovery on SQLite", () => {
           Option.some(GatewayCredentialKind.make("subscription")),
         );
         // A resumed child doesn't receive the task prompt again.
-        const prompts = recording
+        const starts = recording
           .outbound()
           .slice(beforeRestart)
           .flatMap(({ payload }) =>
             payload._tag === "SessionEvent" && payload.event._tag === "SessionStarted"
-              ? [payload.event.prompt]
+              ? [{ prompt: payload.event.prompt, serverRestarted: payload.event.serverRestarted }]
               : [],
           );
-        assert.deepStrictEqual(prompts, [Option.none(), Option.none()]);
+        const restarted = { prompt: Option.none(), serverRestarted: true };
+        assert.deepStrictEqual(starts, [restarted, restarted]);
         assert.strictEqual(report.message, "Done after two restarts.");
         assertAdmitted(request.spec.attemptId, recording.outbound());
       }).pipe(Effect.scoped),
@@ -267,54 +268,63 @@ describe("event-driven coordinator child recovery on SQLite", () => {
         }).pipe(Effect.scoped),
     );
 
-  it.live("counts a child's continuations across restarts and interrupts it past the limit", () =>
-    Effect.gen(function* () {
-      const database = yield* temporaryDatabase;
-      const request = coordinated("recovery/continuation-limit", 1);
-      const recording = recordingSink();
-      const histories: Array<ReadonlyArray<number>> = [];
-      const sessions: Array<string> = [];
-      // A resumed child continues its turn under the harnesses' continuation limit.
-      const backend = launchingAfter((child, journal) =>
-        Effect.gen(function* () {
-          histories.push(child.continuations);
-          sessions.push(child.session.id);
-          if (Option.isNone(child.resume)) return;
-          const state = { held: child.held, paused: child.paused, idle: Option.isSome(child.idle) };
-          const now = yield* Clock.currentTimeMillis;
-          const plan = yield* Effect.fromResult(
-            continuationPlan(child.session, state, child.continuations, now),
+  it.live(
+    "keeps the count of a child's lost processes across restarts and interrupts it past the limit",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* temporaryDatabase;
+        const request = coordinated("recovery/continuation-limit", 1);
+        const recording = recordingSink();
+        const histories: Array<ReadonlyArray<number>> = [];
+        const sessions: Array<string> = [];
+        // Each resumed child loses its new process, which the harnesses' continuation limit counts.
+        const backend = launchingAfter((child, journal) =>
+          Effect.gen(function* () {
+            histories.push(child.continuations);
+            sessions.push(child.session.id);
+            if (Option.isNone(child.resume)) return;
+            const state = {
+              cause: "process-lost",
+              held: child.held,
+              paused: child.paused,
+              idle: Option.isSome(child.idle),
+            } as const;
+            const now = yield* Clock.currentTimeMillis;
+            const plan = yield* Effect.fromResult(
+              continuationPlan(child.session, state, child.continuations, now),
+            );
+            yield* journal.continued(plan.history);
+          }),
+        );
+        for (const restart of [0, 1, 2, 3]) {
+          const process = yield* orchestrator(
+            sqliteJournal(database).pipe(coordinatorOver(backend)),
           );
-          yield* journal.continued(plan.history);
-        }),
-      );
-      for (const restart of [0, 1, 2, 3]) {
-        const process = yield* orchestrator(sqliteJournal(database).pipe(coordinatorOver(backend)));
-        yield* process.execute(request, recording.sink);
-        const child = yield* process.nextChild;
-        if (restart === 0) {
-          yield* saveSession(child, request);
-          yield* sessionsStarted(recording, 2);
+          yield* process.execute(request, recording.sink);
+          const child = yield* process.nextChild;
+          if (restart === 0) {
+            yield* saveSession(child, request);
+            yield* sessionsStarted(recording, 2);
+          }
+          yield* process.stop;
         }
-        yield* process.stop;
-      }
-      const last = yield* orchestrator(sqliteJournal(database).pipe(coordinatorOver(backend)));
-      const failure = yield* last.attempts.execute(request, recording.sink).pipe(Effect.flip);
-      yield* last.stop;
+        const last = yield* orchestrator(sqliteJournal(database).pipe(coordinatorOver(backend)));
+        const failure = yield* last.attempts.execute(request, recording.sink).pipe(Effect.flip);
+        yield* last.stop;
 
-      assert.deepStrictEqual(
-        histories.map((history) => history.length),
-        [0, 0, 1, 2, 3],
-      );
-      assert.deepStrictEqual(histories[4]?.slice(0, 2), histories[3]);
-      assert.strictEqual(new Set(sessions).size, 1);
-      assert.strictEqual(failure._tag, "InfraFailure");
-      assert.strictEqual(
-        failure.message,
-        "Child 1 was interrupted and couldn't resume, and the 1-child budget has no room for a replacement: The child reached its limit of three continuations within ten minutes",
-      );
-      assertAdmitted(request.spec.attemptId, recording.outbound());
-    }).pipe(Effect.scoped),
+        assert.deepStrictEqual(
+          histories.map((history) => history.length),
+          [0, 0, 1, 2, 3],
+        );
+        assert.deepStrictEqual(histories[4]?.slice(0, 2), histories[3]);
+        assert.strictEqual(new Set(sessions).size, 1);
+        assert.strictEqual(failure._tag, "InfraFailure");
+        assert.strictEqual(
+          failure.message,
+          "Child 1 was interrupted and couldn't resume, and the 1-child budget has no room for a replacement: The child reached its limit of three continuations within ten minutes",
+        );
+        assertAdmitted(request.spec.attemptId, recording.outbound());
+      }).pipe(Effect.scoped),
   );
 
   const unresumable = {

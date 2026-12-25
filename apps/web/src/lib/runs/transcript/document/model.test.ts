@@ -844,6 +844,30 @@ describe("background work", () => {
     );
   });
 
+  it("marks where a restarted server reopened the session", () => {
+    const launch = (sequence: number, restarted: boolean) =>
+      record(
+        sequence,
+        AttemptChannel.SessionEvent.make({
+          event: SessionStarted.make({
+            session: child,
+            ...(restarted ? { serverRestarted: true } : {}),
+          }),
+        }),
+      );
+    const chapter = document(
+      [launch(1, false), said(2, "Starting the gate."), launch(3, true), said(4, "Continuing.")],
+      [attempt(null)],
+    ).chapters[0];
+    assert(chapter !== undefined);
+    assert.deepStrictEqual(
+      chapter.rows.map((row) =>
+        row._tag === "Note" || row._tag === "Message" ? row.text : row._tag,
+      ),
+      ["Starting the gate.", "Server restarted", "Continuing."],
+    );
+  });
+
   it("keeps a run of tool calls in one group and places the snapshots during it after the run", () => {
     const command = (sequence: number, callId: string, finished: boolean) =>
       record(

@@ -298,6 +298,46 @@ fn index_sessions_merges_session_state_tracks_controls_and_dedups_interventions(
 }
 
 #[test]
+fn a_restarted_session_leaves_a_note_between_its_messages() {
+    let child = child_session_json("child-1", "developer");
+    let event = |sequence, event| session_ev(sequence, "att-1", event);
+    let transcript = vec![
+        event(1, json!({ "_tag": "SessionStarted", "session": child })),
+        event(
+            2,
+            json!({ "_tag": "TextOutput", "session": child, "text": "Starting the gate." }),
+        ),
+        event(
+            3,
+            json!({ "_tag": "SessionStarted", "session": child, "serverRestarted": true }),
+        ),
+        event(
+            4,
+            json!({ "_tag": "TextOutput", "session": child, "text": "Continuing." }),
+        ),
+    ];
+    let detail = sample_detail(
+        vec![sample_attempt("att-1", 1, None)],
+        transcript,
+        Vec::new(),
+        Vec::new(),
+    );
+    let doc = build_reader_document(&detail, None, &harness_label);
+    let texts: Vec<_> = doc.chapters[0]
+        .rows
+        .iter()
+        .map(|row| match row {
+            ChapterRow::Message { text, .. } | ChapterRow::Note { text, .. } => text.as_str(),
+            other => panic!("expected messages and a note, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        ["Starting the gate.", "Server restarted", "Continuing."]
+    );
+}
+
+#[test]
 fn burst_grouping_splits_on_speaker_change_and_defers_background_work_updates() {
     let parent = parent_session_json();
     let child_a = child_session_json("child-a", "builder");
