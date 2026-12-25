@@ -100,11 +100,12 @@ impl AppState {
         }
     }
 
-    /// Ends the submission of the forms that edit the task of `run_id`. They close when the task was
-    /// `saved`. Otherwise they keep the draft and show `error`.
+    /// Ends the submission of the form that sent the edited task of `run_id`. The form closes when
+    /// the task was `saved`. Otherwise it keeps the draft and shows `error`. A form that sent
+    /// nothing doesn't change, because the result is that of another action on the run.
     fn finish_run_edits(&mut self, run_id: &str, saved: bool, error: Option<&str>) {
         self.retain_run_edits(|run, form| {
-            if run != run_id {
+            if run != run_id || !form.submitting {
                 return true;
             }
             form.submitting = false;
