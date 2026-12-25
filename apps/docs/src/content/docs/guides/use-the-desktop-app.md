@@ -258,17 +258,25 @@ Open a task from **Board** or **Tasks**. If the project has several repositories
 - On **Walkthrough**, code excerpts and file diffs use syntax highlighting for recognized file types. In **Unified** and **Split** views, a stronger background marks the words that changed.
 - On **Files**, compare the whole pull request or select an attempt that pushed commits. If only the whole pull request is available, the page tells you whether usine recorded any attempts for that pull request and whether they pushed new commits.
 
-### Ask about lines in a diff
+### Comment on lines of a diff
 
-When the supervisor is ready and you can post in the project, you can ask about either side of the diff on **Files**.
+On **Files**, write comments on either side of a diff, then send them together to the supervisor or to a run that works on the task. You can comment when the supervisor is ready and you can post in the project, or when the task has a running run that you can message.
 
 1. Click a line number. To select a range of up to 200 lines, drag across the line numbers or Shift-click the last one.
-2. Select **+** beside the selection and type your question. To change the quoted lines, select **+** beside another line or range. The box moves with your draft.
-3. Select **Send**, or press **Command+Enter** on macOS or **Ctrl+Enter** on Windows and Linux.
+2. Select **+** beside the selection, or press **C**, and type your comment. To change the lines, select **+** beside another line or range. The box moves with your text.
+3. To choose who gets the comment, select the name below the text. The box starts with the destination that you last used on the task. The first time, it starts with the newest run that changed the pull request, or with the supervisor.
+4. Press **Enter** or select **Add comment**. The comment waits below its last line until you send it. To start a new line, press **Shift+Enter**.
+5. To send all waiting comments, press **Command+Enter** on macOS or **Ctrl+Enter** on Windows and Linux, or select the send button above the diff. In the box, the shortcut adds the comment first. To send one comment, select **Send now** in its row.
 
-A note below the last line shows the status of your question. Select the note to read the answer. Select **Open conversation** to see all questions and quoted lines for the task in **Review: &lt;task title&gt;**.
+Each destination gets one message with its comments in the order of the diff. A run gets the message as guidance and continues to work. If the run stops before you send a comment, the comment stays in the diff. To send it elsewhere, select **Edit** and choose another destination.
 
-Members who can read the conversation can see the notes. If the quoted text changes or the lines disappear from the diff, the question and answer remain in the conversation.
+A note below the lines shows the status of a comment that you sent to the supervisor. Select the note to read the answer. Select **Open conversation** to see all comments and quoted lines for the task in **Review: &lt;task title&gt;**. Members who can read the conversation can see the notes. For a comment that you sent to a run, the row shows **Sent to** and the name of the run. Select the row to open the run and read its transcript. The row disappears after 30 days or when the lines change.
+
+If a message fails, its comments stay in the diff with the error. Select **Retry** to send one of them again. If the connection closes during a send, the app shows **Couldn't confirm that this was sent**. Before you select **Retry**, check the conversation or the run's transcript, because a comment that arrived would be sent again.
+
+To list the comments that you haven't sent, select the comment count above the diff. Select a comment to scroll to its lines. When new commits move the lines, their comments move with them. When new commits change or remove the lines, the comment is **Outdated** and shows only in the list, with the lines that you selected. You can still edit, send, or delete it.
+
+Comments that you haven't sent and the text of the open box stay on this computer. You find them again after you restart the app.
 
 ## Check when a page last updated
 
@@ -323,7 +331,7 @@ To apply your changes without restarting the app, open the command palette and r
 - The modifiers are `mod`, `ctrl`, `alt`, `shift`, and `cmd`. `mod` is **Command** on macOS and **Ctrl** on Windows and Linux.
 - The key is a letter, a digit, a punctuation character, or a name: `enter`, `escape`, `space`, `tab`, `backspace`, `up`, `down`, `left`, `right`, or `f1` to `f24`.
 - A shortcut you set stops running its default command. That command keeps its other shortcuts.
-- A default shortcut can do different things on different pages, but a shortcut that you set always runs the one command that you name.
+- A default shortcut can run different commands on different pages. For example, `mod+enter` saves the open editor in the settings and sends your comments on a diff. A shortcut that you set always runs the one command that you name.
 - To remove a shortcut, set it to `null`.
 - A shortcut without `mod`, `ctrl`, `alt`, or `cmd` does nothing while you type in a field.
 - Holding a shortcut runs its command once. Only the zoom commands repeat while you hold the key.
@@ -394,6 +402,13 @@ These commands work while the page or run drawer offers the action. For a comman
 | `editor.edit`, `editor.delete` | Edit or delete the open entity | None |
 | `task.move:<lane ID>` | Move the task to a lane | None |
 | `task.merge[:<pull request number>]` | Merge the task's pull request | None |
+| `diff.comment[:<destination>]` | Comment on the selected lines of a [diff](#comment-on-lines-of-a-diff). The destination is `supervisor` or a run ID. | `c` |
+| `diff.add-comment`, `diff.cancel` | Add the comment in the open box, or close the box | None |
+| `diff.send` | Send all comments that wait in the diff | `mod+enter` |
+| `diff.send-comment:<comment ID>`, `diff.edit-comment:<comment ID>`, `diff.delete-comment:<comment ID>` | Send, edit, or delete one comment | None |
+| `diff.undo-delete` | Bring back the comment that you just deleted | None |
+| `diff.show-comments` | Show or hide the list of comments that you haven't sent | None |
+| `diff.show-comment:<comment ID>` | Scroll to the lines of a comment | None |
 | `run.approve`, `run.retry`, `run.retry-with-current-agent`, `run.edit-and-retry`, `run.run-again`, `run.edit-and-run-again`, `run.resolve`, `run.cancel`, `run.apply-ci-labels` | Act on the open run, or on the newest run of a task | None |
 | `run.pick-outcome:<outcome>` | Pick the outcome of a run | None |
 | `session.send`, `session.pause`, `session.release` | Message, pause, or release a live session | None |
