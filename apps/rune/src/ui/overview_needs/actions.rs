@@ -5,6 +5,7 @@ use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::with_shortcut_help;
 use crate::ui::stall::{NoticeContext, render_notice_action_button};
 use rune::Tx;
+use usine_rune_core::api::types::Can;
 use usine_rune_core::commands::InterveneKind;
 
 /// The buttons of an entry's notice, in the server's order. The key of each ends with its index.
@@ -194,34 +195,39 @@ fn need_actions(
                 let nid_cancel = need_id.clone();
                 let cancel_title = format!("Cancel run · {title}");
                 let cancel = ids::NEED_CANCEL.on(&need_id);
-                let takes = page::takes(
-                    cancel.clone(),
-                    &cancel_title,
-                    held,
-                    need.can_entry("cancel").as_ref(),
+                let can_cancel = need.can_entry("cancel");
+                let takes = page::takes(cancel.clone(), &cancel_title, held, can_cancel.as_ref());
+                let mut cancel_btn = button(
+                    pending
+                        .filter(|action| matches!(action, NeedAction::Cancel(_)))
+                        .map_or("Cancel run", NeedAction::label),
+                )
+                .variant(ButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .page_action(
+                    cancel,
+                    cancel_title,
+                    takes,
+                    move |s: &mut AppState| {
+                        if compact {
+                            s.tray_confirm_cancel = Some(nid_cancel.clone());
+                        } else {
+                            s.overview_confirm_cancel = Some(nid_cancel.clone());
+                        }
+                    },
                 );
+                if let Some(reason) = can_cancel.as_ref().and_then(Can::reason_plain) {
+                    cancel_btn = cancel_btn.help(reason);
+                }
                 actions = actions
                     .child(
                         open_run_button(Button::new("Open run"), run_id, held, theme)
                             .key(format!("{prefix}-open-run-{need_id}")),
                     )
                     .child(
-                        button(
-                            pending
-                                .filter(|action| matches!(action, NeedAction::Cancel(_)))
-                                .map_or("Cancel run", NeedAction::label),
-                        )
-                        .variant(ButtonVariant::GhostMuted)
-                        .control_size(ControlSize::Small)
-                        .page_action(cancel, cancel_title, takes, move |s: &mut AppState| {
-                            if compact {
-                                s.tray_confirm_cancel = Some(nid_cancel.clone());
-                            } else {
-                                s.overview_confirm_cancel = Some(nid_cancel.clone());
-                            }
-                        })
-                        .build(&theme.kit)
-                        .key(format!("{prefix}-cancel-run-{need_id}")),
+                        cancel_btn
+                            .build(&theme.kit)
+                            .key(format!("{prefix}-cancel-run-{need_id}")),
                     );
             }
         }

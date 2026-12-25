@@ -1,7 +1,7 @@
 //! Shared stall reason note and action button (`StallAction`) reused across the Kanban Board,
 //! Overview `Stalled` table, and `TaskDetail` screen.
 
-use rune::{El, Span, Tx, col, rich, row, text};
+use rune::{Cursor, El, Span, Tx, col, rich, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Loader};
 use usine_rune_core::api::types::{Action, AgentBrain, StalledItemView};
 
@@ -96,6 +96,8 @@ pub fn stall_note_el(
 
 /// Renders the action that the server picked to unblock a [`StalledItemView`], matching
 /// `apps/web/src/components/stall/action.tsx`. Returns `None` when no click unblocks the item.
+/// Both appearances sit on a surface that opens the item, and a press on a disabled button goes to
+/// what is under it, so the button is wrapped in an element that keeps the press.
 pub fn stall_action_button(
     state: &AppState,
     item_key: &str,
@@ -108,13 +110,23 @@ pub fn stall_action_button(
         return None;
     }
     let prefix = appearance.key_prefix();
-    render_notice_action_button(
+    let button = render_notice_action_button(
         state,
         stalled.action.clone()?,
         format!("{prefix}-action-{item_key}-{}", stalled.loop_name),
         NoticeContext::Standalone { held: false },
         ButtonVariant::Outline,
         theme,
+    )?;
+    Some(
+        row()
+            .shrink()
+            .min_w(0.0)
+            .role("none")
+            .cursor(Cursor::Default)
+            .on_press_tx_any(|tx| tx.live_only())
+            .focusable(false)
+            .child(button),
     )
 }
 
@@ -241,68 +253,60 @@ pub(crate) fn render_notice_action_button(
 
 #[cfg(test)]
 mod tests {
-    use rune::{Cx, Env, Runtime, col};
     use serde_json::json;
-    use tokio::sync::mpsc;
+    use usine_rune_core::api::types::StallReasonView;
+    use usine_rune_core::commands::AppCommand;
 
-    use super::*;
+    use crate::ui::tests::build_scene_runtime;
     use crate::ui::tests_design::keyed;
 
-    fn view(state: &AppState, _: &mut Cx<AppState>) -> El {
-        let looks = [StallActionAppearance::Row, StallActionAppearance::Card];
-        let buttons = state.desk.not_moving.iter().flat_map(|stalled| {
-            let key = &stalled.item.item_key;
-            looks.map(|look| stall_action_button(state, key, stalled, look, false, &state.theme))
-        });
-        col().w(400.0).children(buttons.flatten())
-    }
-
-    /// Catches a stalled item that offers an action to a member whom the server refuses it.
+    /// Catches a stalled item that offers an action to a member whom the server refuses it, and a
+    /// press on the disabled button that opens the item under it.
     #[test]
-    fn a_viewer_sees_resume_and_reset_cycle_budget_disabled_with_the_reason() {
+    fn a_refused_action_shows_the_reason_and_opens_nothing_on_overview_and_the_board() {
         let refusal = "You need the operate permission on main.";
-        let paused = json!({"_tag": "LoopPaused"});
-        let budget = json!({"_tag": "CycleBudgetUsedUp", "ask": {"id": "ask", "itemKey": "reset",
-            "repository": "acme/repo", "loop": "main/work", "limit": 3}});
-        let actions = [
-            ("resume", "Resume", "usine.unpause", paused),
-            (
-                "reset",
-                "Reset cycle budget",
-                "usine.reset_cycle_budget",
-                budget,
-            ),
-        ];
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let mut state = AppState::new(Default::default(), Some(tx));
-        for (item, label, operation, reason) in &actions {
-            let stalled = serde_json::from_value(json!({
-                "repository": "acme/repo", "loop": "main/work", "reason": reason,
-                "item": {"itemKey": item, "kind": "issue", "number": 1, "title": "Item",
-                    "url": "https://github.com/acme/repo/issues/1", "state": "issue-open",
-                    "labels": [], "conflicting": false},
-                "action": {"_tag": "Operation", "label": label, "operation": operation,
-                    "parameters": {}, "can": {"allowed": false,
-                        "reason": {"code": "access.denied", "message": refusal}}}
-            }));
-            state.desk.not_moving.push(stalled.expect("stalled item"));
-        }
-        let mut rt = Runtime::new(state, view, (400.0, 300.0), Env::new(true, 1.0));
-        rt.frame(0.0);
-        let tree = rt.accessibility_tree();
-        for (item, label, ..) in &actions {
-            let refused = tree
-                .nodes
-                .iter()
-                .filter(|(_, node)| node.label() == Some(*label) && node.is_disabled());
-            assert_eq!(refused.count(), 2, "{label} should be disabled");
-            for look in ["row", "card"] {
-                let key = format!("{look}-stall-action-{item}-main/work");
-                let help = keyed(&rt.elements(), &key).help.clone();
-                assert_eq!(help.as_deref(), Some(refusal), "{key}");
-                rt.click(&key);
+        let resume = ("Resume", "usine.unpause", json!({"loop": "core/review"}));
+        let reset = (
+            "Reset cycle budget",
+            "usine.reset_cycle_budget",
+            json!({"askId": "ask-budget-9"}),
+        );
+        for (scene, look) in [("overview", "row"), ("board", "card")] {
+            for (label, operation, parameters) in [&resume, &reset] {
+                let (mut rt, mut rx) = build_scene_runtime(scene);
+                // Tall enough for the last table of Overview.
+                rt.set_viewport((1360.0, 2400.0), 1.0);
+                let stalled = &mut rt.state.desk.not_moving[0];
+                if *label == "Resume" {
+                    stalled.reason = StallReasonView::LoopPaused;
+                }
+                let action = json!({"_tag": "Operation", "label": label, "operation": operation,
+                    "parameters": parameters, "can": {"allowed": false,
+                        "reason": {"code": "access.denied", "message": refusal}}});
+                stalled.action = Some(serde_json::from_value(action).expect("action"));
+                rt.invalidate();
+                rt.frame(1.0 / 60.0);
+                rt.settle_all();
+                while rx.try_recv().is_ok() {}
+
+                let route = rt.state.route.clone();
+                let key = format!("{look}-stall-action-acme/core#139-core/review");
+                let button = keyed(&rt.elements(), &key).clone();
+                assert_eq!(button.label.as_deref(), Some(*label), "{scene}");
+                assert_eq!(button.help.as_deref(), Some(refusal), "{scene}: {label}");
+                let (x, y) = rt.find(&key).expect("the button");
+                rt.pointer_move(x, y);
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                rt.frame(1.0 / 60.0);
+                assert_eq!(rt.state.route, route, "{scene}: {label}");
+                assert!(rt.state.run_drawer.is_none(), "{scene}: {label}");
+                let sent = std::iter::from_fn(|| rx.try_recv().ok());
+                let sent: Vec<_> = sent
+                    .filter(|cmd| !matches!(cmd, AppCommand::HoverDetail { .. }))
+                    .collect();
+                assert!(sent.is_empty(), "{scene}: {label}: {sent:?}");
             }
         }
-        assert!(rx.try_recv().is_err());
     }
 }

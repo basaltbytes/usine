@@ -100,13 +100,23 @@ impl AppState {
                 (id, first)
             })
             .collect();
-        if self
-            .need_details_id
-            .as_ref()
-            .is_some_and(|id| !self.attention_first_seen.contains_key(id))
-        {
+        self.close_details_of_removed_entry();
+    }
+
+    /// Closes **Details** when the lists no longer have its entry.
+    fn close_details_of_removed_entry(&mut self) {
+        let Some(id) = &self.need_details_id else {
+            return;
+        };
+        if !self.needs().any(|need| need.attention_id() == *id) {
             self.need_details_id = None;
         }
+    }
+
+    /// The active entries, then the dismissed ones.
+    fn needs(&self) -> impl Iterator<Item = &NeedView> {
+        let overview = self.overview.iter();
+        overview.flat_map(|o| o.needs_you().iter().chain(o.dismissed_needs()))
     }
 
     /// Finds a run in the reads that every page keeps: projects, their boards, and the desk.
@@ -157,7 +167,7 @@ impl AppState {
         {
             NeedStatus::Pending(action)
         } else if need.run_id().is_some_and(|run| self.run_busy(run))
-            || need.ask_id().is_some_and(|ask| self.ask_busy(ask))
+            || self.need_operation_pending(need)
         {
             NeedStatus::Locked
         } else {
@@ -165,9 +175,21 @@ impl AppState {
         }
     }
 
+    /// Whether an entry that `call` belongs to waits for the result of a [`NeedAction`].
+    pub(super) fn need_action_pending(&self, call: &OperationCall) -> bool {
+        let mut pending = self.pending_needs.iter();
+        pending.any(|action| {
+            self.needs()
+                .any(|need| action.matches(need) && call.belongs_to(need))
+        })
+    }
+
     pub fn start_need_action(&mut self, action: NeedAction) {
         if self.pending_needs.contains(&action)
             || action.run_id().is_some_and(|run| self.run_busy(run))
+            || self
+                .needs()
+                .any(|need| action.matches(need) && self.need_operation_pending(need))
         {
             return;
         }
@@ -188,9 +210,13 @@ impl AppState {
         }
     }
 
-    fn send_attention_action(&mut self, command: AppCommand, label: &str) -> bool {
+    /// Sends `command` and returns whether it was sent. One that acts on a run shows `label` and
+    /// keeps the run busy until its result.
+    pub(super) fn send_attention_action(&mut self, command: AppCommand, label: &str) -> bool {
         let run_id = match &command {
-            AppCommand::RunAction { run_id, .. } => Some(run_id.clone()),
+            AppCommand::RunAction { run_id, .. } | AppCommand::RunAgainUnchanged { run_id, .. } => {
+                Some(run_id.clone())
+            }
             _ => None,
         };
         if !self
@@ -237,6 +263,7 @@ impl AppState {
             };
             entries.retain(|need| !action.matches(need));
         }
+        self.close_details_of_removed_entry();
         if let NeedAction::Cancel(id) = action {
             self.desk.not_moving.retain(|item| match &item.reason {
                 StallReasonView::AwaitingApproval { run } => run.id != id,
@@ -245,12 +272,15 @@ impl AppState {
         }
     }
 
-    /// Drops the entries and the stalled items on the run or cycle-budget ask of `call`, which
-    /// succeeded. Until the next refresh, they would still offer it.
+    /// Drops the active and dismissed entries and the stalled items on the run or cycle-budget ask
+    /// of `call`, which succeeded. Until the next refresh, they would still offer it.
     pub(super) fn drop_settled(&mut self, call: &OperationCall) {
-        if let Some((active, _)) = self.overview.as_mut().map(attention_lists) {
-            active.retain(|need| !call.acts_on(need.run_id(), need.ask_id()));
+        if let Some((active, dismissed)) = self.overview.as_mut().map(attention_lists) {
+            for entries in [active, dismissed] {
+                entries.retain(|need| !call.acts_on(need.run_id(), need.ask_id()));
+            }
         }
+        self.close_details_of_removed_entry();
         self.desk.not_moving.retain(|item| {
             let ask = match &item.reason {
                 StallReasonView::CycleBudgetUsedUp { ask } => Some(ask.id.as_str()),

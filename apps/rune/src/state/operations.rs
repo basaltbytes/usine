@@ -1,4 +1,5 @@
 use serde_json::{Map, Value};
+use usine_rune_core::api::types::{Action, NeedView};
 use usine_rune_core::commands::AppCommand;
 
 use super::AppState;
@@ -94,6 +95,25 @@ impl OperationCall {
         names("runId", run) || names("askId", ask)
     }
 
+    /// Whether this operation acts on the run or the cycle-budget ask of `need`, or is a button of
+    /// its notice.
+    pub(super) fn belongs_to(&self, need: &NeedView) -> bool {
+        let is_button = |action: &Action| match action {
+            Action::Operation {
+                operation,
+                parameters,
+                repository,
+                ..
+            } => {
+                *operation == self.operation
+                    && *parameters == self.parameters
+                    && *repository == self.repository
+            }
+            Action::Open { .. } | Action::Unknown => false,
+        };
+        self.acts_on(need.run_id(), need.ask_id()) || need.actions().iter().any(is_button)
+    }
+
     fn run_id(&self) -> Option<&str> {
         self.parameters.get("runId")?.as_str()
     }
@@ -158,10 +178,10 @@ impl AppState {
         self.pending_run(run).is_some()
     }
 
-    /// Whether an operation on the cycle-budget ask `ask` waits for its result.
-    pub(super) fn ask_busy(&self, ask: &str) -> bool {
+    /// Whether an operation of the entry `need` waits for its result.
+    pub(super) fn need_operation_pending(&self, need: &NeedView) -> bool {
         let mut pending = self.operations.pending.values();
-        pending.any(|call| call.acts_on(None, Some(ask)))
+        pending.any(|call| call.belongs_to(need))
     }
 
     pub fn operation_status(&self, call: &OperationCall) -> OperationStatus<'_> {
@@ -172,7 +192,11 @@ impl AppState {
                 .pending
                 .values()
                 .find(|active| active.same_target(call))
-                .map(PendingAction::Operation),
+                .map(PendingAction::Operation)
+                .or_else(|| {
+                    self.need_action_pending(call)
+                        .then_some(PendingAction::BuiltIn)
+                }),
         };
         match pending {
             Some(PendingAction::Operation(active)) if active.same_action(call) => {
@@ -257,8 +281,8 @@ mod tests {
     use rune::Tx;
     use serde_json::json;
     use tokio::sync::mpsc;
-    use usine_rune_core::api::types::{Action, Can, Message};
-    use usine_rune_core::commands::{BackendEvent, ServerPhase};
+    use usine_rune_core::api::types::{Can, Message};
+    use usine_rune_core::commands::{BackendEvent, RunActionKind, ServerPhase};
 
     fn call(run: &str, operation: &str) -> OperationCall {
         OperationCall {
@@ -374,6 +398,16 @@ mod tests {
             Ok(AppCommand::CallOperation { .. })
         ));
         state.start_need_action(NeedAction::Cancel("b".into()));
+        // The board's menu runs these two.
+        state.start_run_action("b", RunActionKind::Retry, "Retrying…");
+        state.run_again_unchanged("b", None, None);
+        assert!(rx.try_recv().is_err());
+
+        state.run_again_unchanged("c", None, Some("item".into()));
+        assert!(
+            matches!(rx.try_recv(), Ok(AppCommand::RunAgainUnchanged { run_id, .. }) if run_id == "c")
+        );
+        state.call_operation(call("c", "usine.run_again"));
         assert!(rx.try_recv().is_err());
     }
 
@@ -420,5 +454,31 @@ mod tests {
         assert!(
             matches!(rx.try_recv(), Ok(AppCommand::CallOperation { operation, .. }) if operation == "resolve")
         );
+    }
+
+    /// Catches a result that shows no toast, or a second one.
+    #[test]
+    fn the_result_of_an_operation_shows_one_toast() {
+        for (result, title) in [
+            (Ok(Message::default()), "Retry completed"),
+            (Err("Refused".to_owned()), "Retry failed: Refused"),
+        ] {
+            let (sender, mut rx) = mpsc::unbounded_channel();
+            let mut state = AppState::new(Default::default(), Some(sender));
+            state.call_operation(call("a", "retry"));
+            let Ok(AppCommand::CallOperation { request_id, .. }) = rx.try_recv() else {
+                panic!("expected an operation");
+            };
+            let event = BackendEvent::OperationResult {
+                request_id,
+                operation: "retry".into(),
+                label: "Retry".into(),
+                result,
+            };
+            state.apply_backend_event(event, &mut Tx::at(0.0));
+            let toasts = state.toast_stack.entries().iter();
+            let titles: Vec<_> = toasts.map(|toast| toast.options.title.as_str()).collect();
+            assert_eq!(titles, [title]);
+        }
     }
 }

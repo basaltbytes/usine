@@ -42,12 +42,15 @@ fn build_board_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppComma
     (rt, rx)
 }
 
-/// The server's action for an item that stalled on the run `run`.
-fn stall_action(label: &str, operation: &str, run: &str) -> Option<Action> {
+/// The server's action for a stalled item.
+fn stall_action(label: &str, operation: &str, parameters: &[(&str, &str)]) -> Option<Action> {
+    let parameters = parameters.iter();
     Some(Action::Operation {
         label: label.to_owned(),
         operation: operation.to_owned(),
-        parameters: serde_json::Map::from_iter([("runId".to_owned(), run.into())]),
+        parameters: parameters
+            .map(|(k, v)| ((*k).into(), (*v).into()))
+            .collect(),
         repository: None,
         confirm: false,
         can: Can::allowed(),
@@ -804,7 +807,11 @@ fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
             conflicting: false,
         },
         reason: StallReasonView::SuppressedForOperator { run: q_run },
-        action: stall_action("Mark answered", "usine.resolve_failure", "run-135"),
+        action: stall_action(
+            "Mark answered",
+            "usine.resolve_failure",
+            &[("runId", "run-135"), ("attemptId", "att-run-135")],
+        ),
     });
     rt.state.desk.not_moving.push(StalledItemView {
         repository: "acme/core".to_owned(),
@@ -826,7 +833,7 @@ fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
         action: stall_action(
             "Retry with current agent",
             "usine.retry_with_current_agent",
-            "run-151",
+            &[("runId", "run-151")],
         ),
     });
 
@@ -880,6 +887,7 @@ fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
         })
     };
     assert!(sent("usine.resolve_failure", "runId", "run-135"));
+    assert!(sent("usine.resolve_failure", "attemptId", "att-run-135"));
     assert!(sent("usine.retry_with_current_agent", "runId", "run-151"));
     assert!(sent("usine.reset_cycle_budget", "askId", "ask-budget-9"));
 
@@ -893,6 +901,104 @@ fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
         &rt.state,
     );
     assert!(desc.contains("Custom Runner · model-x"));
+}
+
+/// Stalls the card `number` for `reason`, with the server's action on its run.
+fn stall_card(
+    rt: &mut Runtime<AppState>,
+    number: u64,
+    label: &str,
+    operation: &str,
+    reason: fn(RunSummaryView) -> StallReasonView,
+) {
+    let item_key = format!("acme/core#{number}");
+    let lanes = &rt.state.projects["core"].board.lanes;
+    let mut cards = lanes.iter().flat_map(|lane| lane.items());
+    let card = cards.find(|card| card.item_key == item_key);
+    let run = card.and_then(|card| card.run.clone()).expect("a run");
+    let stalled = &mut rt.state.desk.not_moving;
+    stalled.truncate(1);
+    stalled[0].loop_name = "core/implement".to_owned();
+    stalled[0].item.item_key = item_key;
+    stalled[0].item.number = number;
+    stalled[0].action = stall_action(label, operation, &[("runId", &run.id)]);
+    stalled[0].reason = reason(run);
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+}
+
+/// Catches a stalled card that sends its action while the same action from its menu is on its way,
+/// and the reverse.
+#[test]
+fn a_stalled_card_and_its_menu_send_an_action_once() {
+    let failed = |run| StallReasonView::RunFailed {
+        run,
+        agent_changed_since_configuration_failure: false,
+    };
+    type Reason = fn(RunSummaryView) -> StallReasonView;
+    let unchanged: Reason = |run| StallReasonView::ClosedUnchanged { run };
+    for (number, label, operation, menu_key, reason) in [
+        (
+            139,
+            "Run again",
+            "usine.run_again",
+            "card-menu-run-again",
+            unchanged,
+        ),
+        (
+            135,
+            "Retry",
+            "usine.retry",
+            "card-menu-retry",
+            failed as Reason,
+        ),
+    ] {
+        let menu = format!("card-menu-btn-acme/core#{number}");
+        let button = format!("card-stall-action-acme/core#{number}-core/implement");
+        for menu_first in [true, false] {
+            let (mut rt, mut rx) = build_board_runtime();
+            stall_card(&mut rt, number, label, operation, reason);
+            drain_commands(&mut rx);
+            let route = rt.state.route.clone();
+            if menu_first {
+                click_key(&mut rt, &menu);
+                click_key(&mut rt, menu_key);
+                click_key(&mut rt, &button);
+            } else {
+                click_key(&mut rt, &button);
+                click_key(&mut rt, &menu);
+                assert!(rt.find("board-card-menu-body").is_some());
+                assert!(rt.find(menu_key).is_none(), "{label}: still in the menu");
+            }
+            let sent = drain_commands(&mut rx);
+            let mut acted = sent.iter().filter(|cmd| {
+                matches!(
+                    cmd,
+                    AppCommand::CallOperation { .. }
+                        | AppCommand::RunAgainUnchanged { .. }
+                        | AppCommand::RunAction { .. }
+                )
+            });
+            let first = acted.next().expect("the first press");
+            let from_menu = !matches!(first, AppCommand::CallOperation { .. });
+            assert_eq!(from_menu, menu_first, "{label}");
+            assert_eq!(acted.count(), 0, "{label}, menu first: {menu_first}");
+            assert_eq!(rt.state.route, route, "{label}: the press opened the item");
+        }
+    }
+}
+
+/// Catches a held card that offers Retry both beside its failure and beside its stall.
+#[test]
+fn a_card_whose_configuration_is_held_has_one_retry() {
+    let (mut rt, _rx) = build_board_runtime();
+    stall_card(&mut rt, 135, "Retry", "usine.retry", |run| {
+        StallReasonView::ConfigurationHeld { run }
+    });
+    let elements = rt.elements().into_iter().filter(|el| !el.exiting);
+    let retries = elements.filter(|el| el.role == "button" && el.label.as_deref() == Some("Retry"));
+    assert_eq!(retries.count(), 1);
 }
 
 #[test]

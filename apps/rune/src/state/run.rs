@@ -401,13 +401,17 @@ impl RunState {
 }
 
 impl AppState {
-    /// Starts a new run like `run_id`. The new run opens in `project`, the project of the control.
+    /// Starts a new run like `run_id`, unless an action on that run waits for its result. The new
+    /// run opens in `project`, the project of the control.
     pub fn run_again_unchanged(
-        &self,
+        &mut self,
         run_id: &str,
         project: Option<&str>,
         item_key: Option<String>,
     ) {
+        if self.run_busy(run_id) {
+            return;
+        }
         let loaded = self
             .active_run
             .as_ref()
@@ -417,13 +421,14 @@ impl AppState {
                 task: detail.run.task.clone(),
                 agent: detail.run.agent.clone(),
             });
-        self.send(usine_rune_core::commands::AppCommand::RunAgainUnchanged {
+        let command = usine_rune_core::commands::AppCommand::RunAgainUnchanged {
             run_id: run_id.to_owned(),
             loaded,
             item_key,
             project: project.map(str::to_owned),
             open_on_claim: true,
-        });
+        };
+        self.send_attention_action(command, "Opening a run…");
     }
 
     /// Recomputes and stores the cached [`ReaderDocument`] on `self.active_run` when loaded.

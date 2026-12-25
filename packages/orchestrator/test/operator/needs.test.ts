@@ -638,8 +638,9 @@ describe("the buttons of the core's operations", () => {
     ]);
   });
 
-  // Catches a failed run without Retry for a member who may retry it, and with one for a viewer.
-  it.effect("offers Retry on a failed run to a member who may retry it, and not to a viewer", () =>
+  // Catches a Retry that follows another entry than the member's own on `operator.retry`, such as
+  // `operator.resolveFailure`, and one that ignores their entry of the operations route.
+  it.effect("offers Retry on a failed run by the reader's own entries of retry and the route", () =>
     Effect.gen(function* () {
       const needsYou = complete([
         RunFailureFact.make({
@@ -651,17 +652,27 @@ describe("the buttons of the core's operations", () => {
         }),
       ]);
       const instance = yield* accessInstance;
-      const operations = (role: "operator" | "viewer") => {
+      const operations = ({
+        role = "operator",
+        on = alpha,
+        member = true,
+        refuses,
+      }: {
+        readonly role?: "operator" | "viewer";
+        readonly on?: ProjectId;
+        readonly member?: boolean;
+        readonly refuses?: string;
+      }) => {
         const { permissions } = RoleBinding.make({
-          name: `alpha-${role}`,
+          name: `${on}-${role}`,
           member: GitHubUserId.make(7),
           role,
-          scope: ProjectScope.make({ project: alpha }),
+          scope: ProjectScope.make({ project: on }),
         });
         const reader: Viewer = {
           grants: permissions,
-          member: true,
-          admits: () => true,
+          member,
+          admits: (operation) => operation !== refuses,
           lists: () => true,
           instance,
           pluginOperations: new Map(),
@@ -673,8 +684,15 @@ describe("the buttons of the core's operations", () => {
           ),
         );
       };
-      assert.deepStrictEqual(operations("operator"), [["usine.retry", true]]);
-      assert.deepStrictEqual(operations("viewer"), []);
+      const enabled = [["usine.retry", true]];
+      const disabled = [["usine.retry", false]];
+      assert.deepStrictEqual(operations({}), enabled);
+      assert.deepStrictEqual(operations({ refuses: "operator.resolveFailure" }), enabled);
+      assert.deepStrictEqual(operations({ refuses: "operations.callOperation" }), disabled);
+      assert.deepStrictEqual(operations({ member: false }), disabled);
+      assert.deepStrictEqual(operations({ role: "viewer" }), []);
+      assert.deepStrictEqual(operations({ on: beta }), []);
+      assert.deepStrictEqual(operations({ refuses: "operator.retry" }), []);
     }),
   );
 

@@ -180,7 +180,7 @@ fn pending_scenes_show_the_action_in_progress() {
 
 #[test]
 fn run_again_unchanged_reuses_only_the_matching_loaded_run() {
-    let (rt, mut rx) = build_scene_runtime("run");
+    let (mut rt, mut rx) = build_scene_runtime("run");
     while rx.try_recv().is_ok() {}
     rt.state.run_again_unchanged("run-142", None, None);
     assert!(

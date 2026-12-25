@@ -3,12 +3,13 @@ use std::path::PathBuf;
 use rune::{Cx, El, Env, Runtime, col};
 use serde_json::json;
 use tokio::sync::mpsc;
-use usine_rune_core::api::types::{FactoryOverview, Message, NeedView};
+use usine_rune_core::api::types::{FactoryOverview, Message, NeedView, StallReasonView};
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 
 use super::{attention_section, need_accent_color, need_kind_label};
-use crate::state::AppState;
+use crate::state::{AppState, NeedAction};
 use crate::theme::UsineTheme;
+use crate::ui::scenes::sample_run_summary;
 use crate::ui::tests_design::keyed;
 
 fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
@@ -112,34 +113,66 @@ fn approval_disables_the_entry_until_failure_or_removes_it_on_success() {
     }
 }
 
-/// A failed run whose notice offers `actions`, for a member with `can` on its run.
-fn failed_run(can: serde_json::Value) -> NeedView {
-    let action = |label: &str, operation: &str, parameters: serde_json::Value| {
+const CI_REFUSAL: &str = "You can't apply CI labels on main.";
+const PICK_REFUSAL: &str = "You can't pick an outcome on main.";
+
+fn refused(reason: &str) -> serde_json::Value {
+    json!({"allowed":false, "reason":{"code":"access.denied", "message":reason}})
+}
+
+/// A failed run as the server sends it to an operator, or to a viewer: without Retry, and with
+/// the other operations refused.
+fn failed_run(viewer: bool) -> NeedView {
+    let action = |label: &str, operation: &str, parameters: serde_json::Value, refusal: &str| {
+        let can = if viewer {
+            refused(refusal)
+        } else {
+            json!({"allowed":true})
+        };
         json!({"_tag":"Operation", "label":label, "operation":operation,
             "parameters":parameters, "can":can})
     };
+    let mut actions = vec![
+        action(
+            "Apply CI labels",
+            "usine.apply_ci_labels",
+            json!({"runId":"run-9","attemptId":"a"}),
+            CI_REFUSAL,
+        ),
+        action(
+            "Pick ship",
+            "usine.pick_outcome",
+            json!({"runId":"run-9","attemptId":"a","outcome":"ship"}),
+            PICK_REFUSAL,
+        ),
+    ];
+    if !viewer {
+        actions.push(action("Retry", "usine.retry", json!({"runId":"run-9"}), ""));
+    }
+    let retry = if viewer {
+        refused("You can't retry.")
+    } else {
+        json!({"allowed":true})
+    };
     NeedView::from_raw(json!({
         "_tag":"RunFailureNeed", "id":"failure", "runId":"run-9",
-        "can":{"retry":can, "applyCiLabels":can, "pickOutcome":can, "dismissNeed":{"allowed":true}},
+        "can":{"retry":retry, "dismissNeed":{"allowed":true}},
         "outcomePick":{"attemptId":"a","outcomes":["ship"]},
         "unfinishedCiAttemptId":"a",
-        "notice":{"title":"main/work: failed", "message":"Checks did not pass.", "actions":[
-            action("Apply CI labels", "usine.apply_ci_labels", json!({"runId":"run-9","attemptId":"a"})),
-            action("Pick ship", "usine.pick_outcome", json!({"runId":"run-9","attemptId":"a","outcome":"ship"})),
-            action("Retry", "usine.retry", json!({"runId":"run-9"}))
-        ]}
+        "notice":{"title":"main/work: failed", "message":"Checks did not pass.", "actions":actions}
     }))
 }
 
-fn need_row(need: NeedView) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+fn need_rows(
+    needs: Vec<NeedView>,
+    compact: bool,
+) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
     let (tx, rx) = mpsc::unbounded_channel();
     let mut state = AppState::new(Default::default(), Some(tx));
     crate::ui::scenes::seed_ready_base(&mut state);
-    state
-        .overview
-        .as_mut()
-        .unwrap()
-        .set_attention(vec![need], vec![]);
+    let overview = state.overview.as_mut().unwrap();
+    overview.set_attention(needs, vec![]);
+    state.notification_tray_open = compact;
     (rows(state), rx)
 }
 
@@ -164,7 +197,7 @@ fn assert_disabled(rt: &Runtime<AppState>, label: &str) {
 /// Catches buttons that the desktop app builds from the need beside the server's own.
 #[test]
 fn a_failed_run_has_each_of_its_notices_actions_once() {
-    let (rt, _rx) = need_row(failed_run(json!({"allowed":true})));
+    let (rt, _rx) = need_rows(vec![failed_run(false)], false);
     let buttons = buttons(&rt);
     let labels: Vec<&str> = buttons.iter().map(|(label, _)| label.as_str()).collect();
     assert_eq!(
@@ -180,26 +213,72 @@ fn a_failed_run_has_each_of_its_notices_actions_once() {
     );
 }
 
-/// Catches a button that a viewer can press, only for the server to refuse it.
+/// Catches a button that a viewer can press, only for the server to refuse it, one that shows the
+/// reason of another, and a Retry that the server left out.
 #[test]
-fn a_viewer_sees_the_failed_runs_buttons_disabled_with_the_reason() {
-    let reason = "You need the operate permission on main.";
-    let (mut rt, mut rx) = need_row(failed_run(json!({
-        "allowed":false, "reason":{"code":"access.denied", "message":reason}
-    })));
-    for (index, label) in ["Apply CI labels", "Pick ship", "Retry"].iter().enumerate() {
-        assert_disabled(&rt, label);
-        let key = format!("need-notice-action-failure-{index}");
-        let help = keyed(&rt.elements(), &key).help.clone();
-        assert_eq!(help.as_deref(), Some(reason));
-        rt.click(&key);
+fn a_viewer_sees_the_failed_runs_buttons_disabled_each_with_its_reason() {
+    for compact in [false, true] {
+        let (mut rt, mut rx) = need_rows(vec![failed_run(true)], compact);
+        assert!(!buttons(&rt).iter().any(|(label, _)| label == "Retry"));
+        let prefix = if compact { "tray-need" } else { "need" };
+        for (index, label, reason) in [
+            (0, "Apply CI labels", CI_REFUSAL),
+            (1, "Pick ship", PICK_REFUSAL),
+        ] {
+            assert_disabled(&rt, label);
+            let key = format!("{prefix}-notice-action-failure-{index}");
+            let help = keyed(&rt.elements(), &key).help.clone();
+            assert_eq!(help.as_deref(), Some(reason));
+            rt.click(&key);
+        }
+        assert!(rx.try_recv().is_err());
     }
-    assert!(rx.try_recv().is_err());
+}
+
+/// Catches a disabled Cancel run that doesn't say why, or that gives the reason of Approve.
+#[test]
+fn a_refused_approval_and_cancellation_each_show_their_reason() {
+    for compact in [false, true] {
+        let approval = NeedView::from_raw(json!({
+            "_tag":"ApprovalNeed", "id":"review", "runId":"run-9",
+            "can":{"approve":refused("No approval access."), "cancel":refused("No cancel access.")},
+            "notice":{"title":"Review", "actions":[{"_tag":"Operation", "label":"Approve",
+                "operation":"usine.approve", "parameters":{"runId":"run-9"},
+                "can":refused("No approval access.")}]}
+        }));
+        let (mut rt, mut rx) = need_rows(vec![approval], compact);
+        let prefix = if compact { "tray-need" } else { "need" };
+        for (key, label, reason) in [
+            ("notice-action-review-0", "Approve", "No approval access."),
+            ("cancel-run-review", "Cancel run", "No cancel access."),
+        ] {
+            assert_disabled(&rt, label);
+            let key = format!("{prefix}-{key}");
+            let help = keyed(&rt.elements(), &key).help.clone();
+            assert_eq!(help.as_deref(), Some(reason), "{key}");
+            rt.click(&key);
+        }
+        assert!(!super::asks_to_confirm(&rt.state));
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+/// Catches an Overview that has nothing to show and says something else than the web app.
+#[test]
+fn an_empty_overview_says_nothing_needs_attention() {
+    let (mut rt, _rx) = crate::ui::tests::build_scene_runtime("overview");
+    let overview = rt.state.overview.as_mut().unwrap();
+    overview.set_attention(vec![], vec![]);
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    let texts = collect_text(&rt);
+    assert!(texts.iter().any(|t| t == "Nothing needs attention"));
 }
 
 #[test]
 fn an_action_on_the_failed_run_disables_the_others_until_its_result() {
-    let (mut rt, mut rx) = need_row(failed_run(json!({"allowed":true})));
+    let (mut rt, mut rx) = need_rows(vec![failed_run(false)], false);
     rt.click("need-notice-action-failure-1");
     assert!(
         matches!(rx.try_recv(), Ok(AppCommand::CallOperation {operation, ..})
@@ -212,7 +291,7 @@ fn an_action_on_the_failed_run_disables_the_others_until_its_result() {
     rt.click("need-dismiss-failure");
     assert!(rx.try_recv().is_err());
 
-    let (mut rt, mut rx) = need_row(failed_run(json!({"allowed":true})));
+    let (mut rt, mut rx) = need_rows(vec![failed_run(false)], false);
     rt.click("need-dismiss-failure");
     assert!(matches!(rx.try_recv(), Ok(AppCommand::DismissNeed { .. })));
     assert_disabled(&rt, "Pick ship");
@@ -278,6 +357,115 @@ fn discard_leftovers_sends_nothing_until_it_is_confirmed() {
         rt.settle_all();
         rt.click("operation-confirm-submit-btn");
         assert_eq!(discards(), 1);
+    }
+}
+
+/// Catches an entry that can be dismissed while its leftovers are being discarded, which would lose
+/// the error, and the reverse.
+#[test]
+fn discarding_and_dismissing_a_removed_worker_wait_for_each_other() {
+    for compact in [false, true] {
+        let prefix = if compact { "tray-need" } else { "need" };
+        let discard = format!("{prefix}-notice-action-need-worker-1-0");
+        let dismiss = format!("{prefix}-dismiss-need-worker-1");
+        let (mut rt, mut rx) = scene_rows("need-kinds", compact);
+        let entry = rt.state.overview.as_ref().unwrap().needs_you();
+        let entry = entry.iter().find(|need| need.id() == "need-worker-1");
+        let dismissal = NeedAction::Dismiss {
+            id: entry.unwrap().attention_id(),
+            revision: entry.unwrap().attention_revision(),
+            run_id: None,
+        };
+
+        rt.click(&discard);
+        let confirmed = rt.state.pending_operation_confirm.take();
+        let confirmed = confirmed.expect("a confirmation");
+        // The dismissal arrives before the entry renders again.
+        rt.update(|s, _| {
+            s.call_operation(confirmed.clone());
+            s.start_need_action(dismissal.clone());
+        });
+        let Ok(AppCommand::CallOperation { request_id, .. }) = rx.try_recv() else {
+            panic!("expected the discard");
+        };
+        rt.frame(1.0 / 60.0);
+        rt.click(&dismiss);
+        assert!(rx.try_recv().is_err());
+
+        finish(&mut rt, request_id, Err("The worker is busy".to_owned()));
+        assert!(collect_text(&rt).iter().any(|t| t == "The worker is busy"));
+        rt.click(&dismiss);
+        assert!(matches!(rx.try_recv(), Ok(AppCommand::DismissNeed { .. })));
+        rt.click(&discard);
+        assert!(rt.state.pending_operation_confirm.is_none());
+        // Confirmed on the Workers page, or before the entry renders again.
+        rt.update(|s, _| s.call_operation(confirmed.clone()));
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+/// Catches a result that locks or removes the entries of another run or cycle budget.
+#[test]
+fn an_operation_settles_only_the_entries_and_stalls_of_its_run_or_ask() {
+    let calls = [
+        ("run-1", "usine.retry", "runId"),
+        ("run-2", "usine.retry", "runId"),
+        ("ask-1", "usine.reset_cycle_budget", "askId"),
+        ("ask-2", "usine.reset_cycle_budget", "askId"),
+    ];
+    for (settled, ..) in calls {
+        let needs = calls.map(|(id, operation, parameter)| {
+            let mut need = json!({"_tag":"CycleBudgetNeed", "id":id, "ask":{"id":id},
+                "notice":{"title":id, "actions":[{"_tag":"Operation", "label":format!("Act on {id}"),
+                    "operation":operation, "parameters":{parameter:id}}]}});
+            if parameter == "runId" {
+                need["_tag"] = json!("RunFailureNeed");
+                need["runId"] = json!(id);
+                need["ask"] = json!(null);
+            }
+            NeedView::from_raw(need)
+        });
+        let (mut rt, mut rx) = need_rows(needs.to_vec(), false);
+        let template = rt.state.desk.not_moving[0].clone();
+        rt.state.desk.not_moving = calls
+            .map(|(id, _, parameter)| {
+                let mut stalled = template.clone();
+                stalled.item.item_key = id.to_owned();
+                stalled.reason = if parameter == "runId" {
+                    StallReasonView::RunFailed {
+                        run: sample_run_summary(id, "core/implement", "Failed"),
+                        agent_changed_since_configuration_failure: false,
+                    }
+                } else {
+                    let ask = json!({"_tag":"CycleBudgetUsedUp", "ask":{"id":id, "itemKey":id,
+                        "repository":"acme/core", "loop":"core/review", "limit":3}});
+                    serde_json::from_value(ask).unwrap()
+                };
+                stalled
+            })
+            .to_vec();
+
+        rt.click(&format!("need-notice-action-{settled}-0"));
+        let Ok(AppCommand::CallOperation { request_id, .. }) = rx.try_recv() else {
+            panic!("expected the operation on {settled}");
+        };
+        rt.frame(1.0 / 60.0);
+        for (id, ..) in calls {
+            let button = (format!("Act on {id}"), id == settled);
+            assert!(buttons(&rt).contains(&button), "{id} while {settled} runs");
+        }
+
+        finish(&mut rt, request_id, Ok(Message::default()));
+        let others: Vec<_> = calls
+            .map(|(id, ..)| id)
+            .into_iter()
+            .filter(|id| *id != settled)
+            .collect();
+        let needs = rt.state.overview.as_ref().unwrap().needs_you();
+        assert_eq!(needs.iter().map(NeedView::id).collect::<Vec<_>>(), others);
+        let stalled = rt.state.desk.not_moving.iter();
+        let stalled: Vec<_> = stalled.map(|s| s.item.item_key.as_str()).collect();
+        assert_eq!(stalled, others);
     }
 }
 

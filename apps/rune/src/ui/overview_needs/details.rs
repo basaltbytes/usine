@@ -222,6 +222,68 @@ mod tests {
         ));
     }
 
+    /// Catches Details that stays open on an entry whose action succeeded, where a second press
+    /// sends the action again, or that closes without giving the page its shortcuts back.
+    #[test]
+    fn a_successful_action_closes_details_and_keeps_the_other_entries() {
+        use tokio::sync::mpsc;
+        use usine_rune_core::api::types::Message;
+        use usine_rune_core::commands::{AppCommand, BackendEvent};
+
+        for dismissed in [false, true] {
+            let (sender, mut rx) = mpsc::unbounded_channel();
+            let mut state = AppState::new(Default::default(), Some(sender));
+            seed_ready_base(&mut state);
+            let failure = |id: &str| {
+                NeedView::from_raw(json!({
+                    "_tag": "RunFailureNeed", "id": id, "runId": id,
+                    "notice": {"title": id, "actions": [{"_tag": "Operation", "label": "Retry",
+                        "operation": "usine.retry", "parameters": {"runId": id}}]}
+                }))
+            };
+            let needs = vec![failure("run-1"), failure("run-2")];
+            let overview = state.overview.as_mut().expect("ready overview");
+            if dismissed {
+                overview.set_attention(vec![], needs);
+            } else {
+                overview.set_attention(needs, vec![]);
+            }
+            state.sync_attention();
+            state.need_details_id = Some("run-1".to_owned());
+            let mut rt = Runtime::new(state, view, (800.0, 680.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            for success in [false, true] {
+                rt.click("need-details-action-0");
+                let Ok(AppCommand::CallOperation { request_id, .. }) = rx.try_recv() else {
+                    panic!("expected a retry, dismissed: {dismissed}");
+                };
+                let result = if success {
+                    Ok(Message::default())
+                } else {
+                    Err("Retry refused".to_owned())
+                };
+                let finished = BackendEvent::OperationResult {
+                    request_id,
+                    operation: "usine.retry".into(),
+                    label: "Retry".into(),
+                    result,
+                };
+                rt.update(|s, tx| s.apply_backend_event(finished.clone(), tx));
+                rt.frame(1.0 / 60.0);
+                rt.settle_all();
+                assert_eq!(rt.find("need-details-action-0").is_some(), !success);
+                assert_eq!(crate::ui::shell::dialog_open(&rt.state), !success);
+            }
+            let overview = rt.state.overview.as_ref().expect("ready overview");
+            let left = overview
+                .needs_you()
+                .iter()
+                .chain(overview.dismissed_needs());
+            assert_eq!(left.map(NeedView::id).collect::<Vec<_>>(), ["run-2"]);
+        }
+    }
+
     #[test]
     fn overview_and_tray_open_the_supplied_item_urls_and_full_notice() {
         let approval_url = "https://github.com/acme/core/issues/42";

@@ -207,6 +207,54 @@ async fn refused_and_offline_dismissals_release_the_entry_and_report_the_error()
     }
 }
 
+/// Catches a second event for the result of an operation. The app shows a toast for
+/// `OperationResult`, and another for each `ActionFinished`.
+#[tokio::test]
+async fn an_operation_reports_its_result_in_one_event() {
+    let (url, _) = spawn_mock_http(|request| match request.target.as_str() {
+        "/api/operations/usine.retry" => MockResponse::json(
+            200,
+            &json!({"code":"core.retried","data":{},"message":"Done"}),
+        ),
+        _ => MockResponse::json(403, &json!({"message":"Operation refused"})),
+    })
+    .await;
+    let call = |operation: &str| AppCommand::CallOperation {
+        request_id: 7,
+        operation: operation.into(),
+        parameters: serde_json::Map::new(),
+        repository: None,
+        label: "Act".into(),
+    };
+    let reported = |sink: &RecordingSink| {
+        let events = sink.snapshot();
+        let [
+            BackendEvent::OperationResult {
+                request_id: 7,
+                result,
+                ..
+            },
+        ] = events.as_slice()
+        else {
+            panic!("expected one result, got {events:?}");
+        };
+        result.clone().map(|message| message.message)
+    };
+    for (operation, succeeds) in [("usine.retry", true), ("usine.approve", false)] {
+        let sink = Arc::new(RecordingSink::new());
+        mutation_context(&url, sink.clone())
+            .execute_mutation(call(operation), ActiveView::default())
+            .await;
+        assert_eq!(reported(&sink).is_ok(), succeeds, "{operation}");
+    }
+
+    let offline = Arc::new(RecordingSink::new());
+    let (mut actor, _) = test_actor(offline.clone());
+    actor.dispatch_mutation(call("usine.retry"));
+    let error = reported(&offline).expect_err("offline");
+    assert!(error.contains("server is not running"), "{error}");
+}
+
 /// Keeps each GET connection open until the test drops the server.
 async fn hold_reads() -> (String, mpsc::UnboundedReceiver<String>) {
     use crate::api::client::tests::read_http_request;

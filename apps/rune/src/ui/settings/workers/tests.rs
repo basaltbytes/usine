@@ -385,26 +385,58 @@ fn workers_list_renders_slots_preflight_button_and_removed_workers() {
         AppCommand::RunWorkerPreflight { worker } => assert_eq!(worker, "local"),
         _ => panic!("expected RunWorkerPreflight"),
     }
+}
 
-    // Click Discard leftovers on idle removed worker
-    rt.click("removed-worker-discard-retired-1");
-    rt.frame(1.0 / 60.0);
-    assert!(rx.try_recv().is_err(), "it must ask before it runs");
-    let asked = rt.state.pending_operation_confirm.take();
-    let asked = asked.expect("a confirmation");
-    assert_eq!(asked.label, "Discard leftovers");
-    rt.update(|s, _| s.call_operation(asked.clone()));
-    assert!(matches!(
-        rx.try_recv(),
-        Ok(AppCommand::CallOperation { operation, parameters, .. })
-            if operation == "usine.discard_leftovers" && parameters["worker"] == "retired-1"
-    ));
-    rt.frame(1.0 / 60.0);
-    rt.click("removed-worker-discard-retired-1");
-    assert!(
-        rt.state.pending_operation_confirm.is_none(),
-        "it still runs"
+/// Catches Discard leftovers, which deletes work, running without the member's consent, for
+/// another worker than the one they were asked about, on a busy worker, or twice.
+#[test]
+fn discard_leftovers_asks_about_its_worker_and_runs_once() {
+    let (mut rt, mut rx) = crate::ui::tests::build_scene_runtime("workers");
+    let removed = |name: &str, running| RemovedWorkerView {
+        name: name.to_owned(),
+        running,
+    };
+    let workers = rt.state.workers_ui.data.as_mut().expect("workers");
+    workers.removed_workers = vec![removed("retired-busy", 2), removed("retired-1", 0)];
+    // Tall enough for the last card of the page.
+    rt.set_viewport((1360.0, 2400.0), 1.0);
+    let mut click = |key: &str| {
+        rt.click(key);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        let asked = rt.find("operation-confirm-submit-btn").is_some();
+        let names_worker = rt
+            .elements()
+            .iter()
+            .any(|el| !el.exiting && el.text.as_deref() == Some("worker=retired-1"));
+        let sent = std::iter::from_fn(|| rx.try_recv().ok());
+        let discarded: Vec<_> = sent
+            .filter_map(|cmd| match cmd {
+                AppCommand::CallOperation {
+                    operation,
+                    parameters,
+                    ..
+                } => Some((operation, Value::Object(parameters))),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(asked, names_worker, "{key}");
+        (asked, discarded)
+    };
+    assert_eq!(
+        click("removed-worker-discard-retired-busy"),
+        (false, vec![])
     );
+    assert_eq!(click("removed-worker-discard-retired-1"), (true, vec![]));
+    assert_eq!(click("operation-confirm-cancel-btn"), (false, vec![]));
+    assert_eq!(click("removed-worker-discard-retired-1"), (true, vec![]));
+    let call = (
+        "usine.discard_leftovers".to_owned(),
+        json!({"worker": "retired-1"}),
+    );
+    assert_eq!(click("operation-confirm-submit-btn"), (false, vec![call]));
+    // It still runs.
+    assert_eq!(click("removed-worker-discard-retired-1"), (false, vec![]));
 }
 
 #[test]

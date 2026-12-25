@@ -174,9 +174,6 @@ impl AppState {
         open_on_claim: bool,
     ) {
         self.board_ui.pending_run_actions.remove(&run_id);
-        if let Some(ref ik) = item_key {
-            self.board_ui.pending_run_actions.remove(ik);
-        }
         if let Some(drawer) = self.run_drawer.as_mut()
             && drawer.run_id == run_id
         {

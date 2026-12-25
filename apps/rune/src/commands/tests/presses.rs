@@ -196,6 +196,65 @@ fn repeated_presses_without_a_target_act_on_one_entry() {
     }
 }
 
+/// Catches a documented shortcut that no longer reaches its button, and a Pick shortcut that picks
+/// another outcome.
+#[test]
+fn the_pick_and_discard_shortcuts_run_the_buttons_they_name() {
+    let keymap = json!({
+        "mod+e": "need.pick-outcome:ship/failure",
+        "mod+j": "need.discard-leftovers:removed",
+    });
+    let (mut rt, mut sent) = open("overview", keymap);
+    let pick = |outcome: &str| {
+        let parameters = json!({ "runId": "run-1", "attemptId": "a", "outcome": outcome });
+        action(&format!("Pick {outcome}"), "usine.pick_outcome", parameters)
+    };
+    let mut discard = action(
+        "Discard leftovers",
+        "usine.discard_leftovers",
+        json!({ "worker": "retired-1" }),
+    );
+    discard["confirm"] = json!(true);
+    let needs = [
+        json!({
+            "_tag": "RunFailureNeed", "id": "failure", "runId": "run-1",
+            "notice": { "title": "Failed", "actions": [pick("merge"), pick("ship")] },
+        }),
+        json!({
+            "_tag": "UnconfiguredWorkerNeed", "id": "removed", "worker": "retired-1",
+            "notice": { "title": "Removed", "actions": [discard] },
+        }),
+    ];
+    let overview = rt.state.overview.as_mut().expect("overview");
+    overview.set_attention(needs.map(NeedView::from_raw).to_vec(), vec![]);
+    rt.invalidate();
+    frame(&mut rt);
+    let mut called = move |rt: &mut Runtime<AppState>| {
+        frame(rt);
+        let sent = sent_commands(&mut sent).into_iter();
+        sent.filter_map(|cmd| match cmd {
+            AppCommand::CallOperation {
+                operation,
+                parameters,
+                ..
+            } => Some((operation, Value::Object(parameters))),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+    };
+
+    press(&mut rt, shortcut('e'));
+    let ship = json!({ "runId": "run-1", "attemptId": "a", "outcome": "ship" });
+    assert_eq!(called(&mut rt), [("usine.pick_outcome".to_owned(), ship)]);
+
+    press(&mut rt, shortcut('j'));
+    assert_eq!(called(&mut rt), []);
+    rt.click("operation-confirm-submit-btn");
+    let worker = json!({ "worker": "retired-1" });
+    let discarded = [("usine.discard_leftovers".to_owned(), worker)];
+    assert_eq!(called(&mut rt), discarded);
+}
+
 /// Catches a dismissal of the next entry while the first one asks whether to cancel its run.
 #[test]
 fn a_dismiss_key_waits_while_an_entry_asks_to_confirm() {
