@@ -4,17 +4,17 @@ mod admin;
 mod config;
 mod incoming;
 mod run;
+mod server;
 mod task;
 
 use rune::Tx;
 use usine_rune_core::api::types::{FactoryOverview, ProjectView, SetupIdentityOutcome};
-use usine_rune_core::commands::{
-    AppCommand, BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot,
-};
+use usine_rune_core::commands::{AppCommand, BackendEvent, BrowserAuthState, ServerPhase};
 
 use crate::ui::live_clock::arm_wake_if_needed;
 
 use super::{AppState, BoardMovePhase, LanePage, Route, SetupRead};
+use server::server_target_changed;
 
 const MAX_LOG_LINES: usize = 400;
 
@@ -416,6 +416,7 @@ impl AppState {
             BackendEvent::TaskReviewSent { request, result } => {
                 self.review_sent(request, result.map(|()| None))
             }
+            BackendEvent::ReviewCommentsSaved(result) => self.comments_saved(result),
             BackendEvent::ConversationsLoaded(list) => self.on_conversations_loaded(list),
             BackendEvent::ConversationsLoadFailed(error) => {
                 self.on_conversations_load_failed(error);
@@ -470,9 +471,11 @@ impl AppState {
                 folded_lanes,
                 folded_sidebar,
                 reader,
+                review_comments,
             } => {
                 self.sidebar_ui.folded = folded_sidebar;
                 self.reader_memory = reader;
+                self.load_comments(review_comments);
                 self.board_ui.fold_overrides = folded_lanes.into_iter().collect();
             }
             BackendEvent::PresenceLoaded(presence) => self.show_presence(presence),
@@ -676,6 +679,7 @@ impl AppState {
                 self.active_connection_id = active_connection_id;
                 self.running_connection_id = running_connection_id;
                 self.keychain_status = keychain_status;
+                self.forget_removed_connection();
                 let next_effective_id = self.effective_connection_id();
                 let next_is_none = next_effective_id.is_none();
                 let target_changed = next_effective_id != prev_effective_id.as_deref();
@@ -774,25 +778,5 @@ impl AppState {
             tracing::warn!(error = %err, label, "Could not open browser flow URL");
             self.push_toast_tx(format!("Could not open {label}: {err}"), true, tx);
         }
-    }
-}
-
-/// Returns `true` when `next` targets a different local instance folder or remote origin than `prev`.
-fn server_target_changed(prev: &ServerSnapshot, next: &ServerSnapshot) -> bool {
-    match (&prev.remote_origin, &next.remote_origin) {
-        (None, None) => prev.instance_dir != next.instance_dir,
-        (Some(prev_host), Some(next_host)) => {
-            if !prev_host.eq_ignore_ascii_case(next_host) {
-                return true;
-            }
-            match (prev.url.as_deref(), next.url.as_deref()) {
-                (Some(a), Some(b)) => !a
-                    .trim()
-                    .trim_end_matches('/')
-                    .eq_ignore_ascii_case(b.trim().trim_end_matches('/')),
-                _ => false,
-            }
-        }
-        (None, Some(_)) | (Some(_), None) => true,
     }
 }

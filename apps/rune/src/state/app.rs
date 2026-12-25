@@ -120,6 +120,7 @@ impl AppState {
             pending_operation_confirm: None,
             operations: Default::default(),
             review_requests: Default::default(),
+            diff_comments: Default::default(),
             agents: Vec::new(),
             refresh: Default::default(),
             loops_ui: crate::ui::loops::LoopsUiState::default(),
@@ -188,6 +189,8 @@ impl AppState {
     /// Clears all instance-scoped UI state when switching to a different instance directory or
     /// connection target.
     pub fn reset_instance_state(&mut self) {
+        self.interrupt_comments();
+        self.leave_comments();
         self.logs.clear();
         self.log_base_seq = 0;
         self.sse_live = false;

@@ -197,6 +197,7 @@ pub struct AppState {
     pub pending_operation_confirm: Option<OperationCall>,
     pub(crate) operations: operations::Operations,
     review_requests: rune::machine::Seq,
+    pub diff_comments: review::comments::DiffComments,
     pub agents: Vec<String>,
     pub refresh: refresh::RefreshStatus,
     pub loops_ui: crate::ui::loops::LoopsUiState,
