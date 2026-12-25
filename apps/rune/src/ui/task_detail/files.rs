@@ -57,6 +57,7 @@ pub fn dispatch_pr_files(
             .and_then(|e| e.data.clone());
         if let Some(data) = cached_ready {
             active.sync_pr_diff_state(pull_number, &data);
+            state.place_comments();
             false
         } else {
             let entry = active.pr_files.entry(key).or_default();
@@ -103,6 +104,17 @@ pub fn review_state_label(state: Option<&str>) -> &'static str {
     }
 }
 
+/// The pull request that the **Files** tab shows: the one picked there, the last one whose changes
+/// are open elsewhere on the page, or the last of the task.
+pub fn shown_pull<'a>(task: &'a TaskView, state: &TaskState) -> Option<&'a TaskItemView> {
+    let pulls = || task.items.iter().filter(|item| item.is_pull_request());
+    let picked = state.selected_pr_files;
+    pulls()
+        .find(|pull| picked == Some(pull.number))
+        .or_else(|| pulls().rfind(|pull| state.expanded_pr_changes.contains(&pull.number)))
+        .or_else(|| pulls().next_back())
+}
+
 /// Renders the full-height bounded `Files` tab for pull requests linked to `task`.
 pub fn view(
     state: &AppState,
@@ -117,16 +129,7 @@ pub fn view(
         .filter(|item| item.is_pull_request())
         .collect();
 
-    let Some(&active_pr) = task_state
-        .selected_pr_files
-        .and_then(|num| prs.iter().find(|pr| pr.number == num))
-        .or_else(|| {
-            prs.iter()
-                .rev()
-                .find(|pr| task_state.expanded_pr_changes.contains(&pr.number))
-        })
-        .or_else(|| prs.last())
-    else {
+    let Some(active_pr) = shown_pull(task, task_state) else {
         return col()
             .key("task-files-tab")
             .w_full()

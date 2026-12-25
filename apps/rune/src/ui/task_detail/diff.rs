@@ -1,11 +1,18 @@
 //! Virtualized native GPU diff viewer for the PR `Files` tab, backed by `rune_kit::diff::DiffView`.
 
+mod comment_list;
+mod comments;
 mod header;
 pub(super) mod review;
 
+use std::rc::Rc;
+
+use crate::commands::diff::viewport as viewport_key;
+use crate::commands::ids;
 use crate::state::{AppState, TaskState};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::compact_empty_state;
+use comments::Reviewing;
 use header::render_file_header;
 use rune::{Color, Cursor, El, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::diff::{
@@ -244,6 +251,7 @@ pub fn file_changes_view(
         .map(DiffState::wrap)
         .unwrap_or(task_state.diff_wrap);
 
+    let reviewing = Rc::new(Reviewing::new(state));
     let mode_segmented = render_mode_segmented(pull_number, active_mode, theme);
     let wrap_toggle = render_wrap_toggle(pull_number, active_wrap, theme);
 
@@ -339,7 +347,8 @@ pub fn file_changes_view(
                                 .build(&theme.kit)
                                 .key(format!("diff-collapse-all-{pull_number}")),
                         ),
-                ),
+                )
+                .children(comment_list::buttons(state, &reviewing, theme)),
         );
 
     let mut stack = col()
@@ -385,6 +394,7 @@ pub fn file_changes_view(
         changes.base.clone(),
         changes.head.clone(),
     );
+    let can_comment = !reviewing.destinations.is_empty();
     let repo_owned = repository.to_owned();
     let header_theme = theme.clone();
     let review_theme = theme.clone();
@@ -411,7 +421,7 @@ pub fn file_changes_view(
     .scroll_bar_styled(theme.scroll_bar())
     .header_height(FILE_HEADER_HEIGHT)
     .labels(|label| match label {
-        DiffLabel::CommentLine => Some("Ask the supervisor about these lines".into()),
+        DiffLabel::CommentLine => Some("Add comment".into()),
         DiffLabel::BinaryFile => Some("Patch omitted (binary or too large).".to_owned()),
         _ => None,
     })
@@ -426,16 +436,17 @@ pub fn file_changes_view(
             &header_theme,
         )
     })
-    .annotation(move |s, annotation| review::annotation(s, &annotation.id, &review_theme))
-    .on_select(move |_, _, tx| tx.focus(format!("pr-diff-viewport-{pull_number}"), false));
-    let diff_view = if state.can_ask_about_lines() {
-        let head = changes.head.clone();
-        diff_view.on_comment(move |s, range, tx| {
-            if let Some(task) = &mut s.active_task {
-                task.ask_about_lines(pull_number, &head, range);
-                tx.scroll_into_view(crate::state::review::QUESTION);
-                tx.focus_when_shown("review-input", false);
+    .annotation(move |s, annotation| {
+        review::annotation(s, &annotation.id, &reviewing, &review_theme)
+    })
+    .on_select(move |_, _, tx| tx.focus(viewport_key(pull_number), false));
+    let diff_view = if can_comment {
+        diff_view.on_comment(move |s: &mut AppState, range, tx| {
+            let task = s.active_task.as_mut();
+            if let Some(diff) = task.and_then(|task| task.pr_diff_states.get_mut(&pull_number)) {
+                diff.set_selection(Some(range));
             }
+            s.run_command(ids::DIFF_COMMENT, tx);
         })
     } else {
         diff_view
@@ -443,7 +454,7 @@ pub fn file_changes_view(
     .build(state, &theme.kit);
 
     let viewport = col()
-        .key(format!("pr-diff-viewport-{pull_number}"))
+        .key(viewport_key(pull_number))
         .w_full()
         .grow(1.0)
         .shrink()
@@ -452,11 +463,7 @@ pub fn file_changes_view(
         .focus_on_press()
         .no_focus_ring()
         .on_key(move |s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| {
-            if ev.key == rune::Key::Escape
-                && s.active_task
-                    .as_mut()
-                    .is_some_and(TaskState::dismiss_review)
-            {
+            if ev.key == rune::Key::Escape && s.dismiss_review() {
                 return true;
             }
             s.active_task

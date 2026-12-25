@@ -3,7 +3,7 @@
 use rune::{Chord, ChordKey, ChordMod, Tx};
 use usine_rune_core::commands::AppCommand;
 
-use super::{Command, CommandId, CommandScope, PageTarget, Section, Target, ids, pages};
+use super::{Command, CommandId, CommandScope, PageTarget, Section, Target, diff, ids, pages};
 use crate::state::{AppState, ConversationFilter, ScopeFilter};
 use crate::ui::components::open_external_url;
 use crate::ui::conversations::menu::{FILTER_LABEL, scope_filters};
@@ -23,6 +23,7 @@ pub(super) fn commands() -> Vec<Command> {
     commands.extend(row_commands());
     commands.extend(loop_commands());
     commands.extend(page_commands());
+    commands.extend(diff::commands());
     commands
 }
 

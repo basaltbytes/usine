@@ -193,7 +193,7 @@ pub fn view(
                 ),
             ),
             TaskTab::Files => {
-                diff::review::mount(task_state, theme, overlays);
+                diff::review::mount(state, theme, overlays);
                 (
                     "task-detail-files-layout",
                     files::view(state, task, task_state, project_id, theme),
