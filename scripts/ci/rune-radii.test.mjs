@@ -24,22 +24,26 @@ ${view}:2 uses radius 11.0. Use a theme radius token.
   );
 });
 
-test("quote characters and raw strings cannot hide a radius in Rust code", (t) => {
+test("quote characters, raw strings and continued strings cannot hide a radius in Rust code", (t) => {
   const { write, run } = repository(t, "rune-radii");
   write(
     view,
-    `fn render<'a>(out: &'a mut String) {
+    String.raw`fn render<'a>(out: &'a mut String) {
     out.push('"');
     let e = el().radius(5.0);
     out.push('"');
     let label = r##"quote "# and .radius(7.0)"##;
     e.radius(6.0);
+    let hint = "Allow the agent to push \
+        and wait for CI";
+    e.radius(9.0).child(text("Files"));
 }`,
   );
   const result = run();
   assert.equal(result.status, 1);
   assert.match(result.stderr, /diff\.rs:3 uses radius 5\.0/u);
   assert.match(result.stderr, /diff\.rs:6 uses radius 6\.0/u);
+  assert.match(result.stderr, /diff\.rs:9 uses radius 9\.0/u);
   assert.doesNotMatch(result.stderr, /radius 7\.0/u);
 });
 

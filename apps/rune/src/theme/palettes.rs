@@ -115,6 +115,13 @@ mod tests {
                 TEXT,
                 vec![("accent", c.accent)],
             ),
+            // The knob of a switch that is off, on its track.
+            (
+                "text",
+                c.text,
+                MARK,
+                vec![("surface_active", c.surface_active)],
+            ),
             ("text_faint", c.text_faint, MARK, vec![canvas]),
             ("accent", c.accent, MARK, vec![canvas]),
             ("info", c.info, MARK, vec![canvas]),
