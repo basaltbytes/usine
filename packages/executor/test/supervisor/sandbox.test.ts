@@ -4,6 +4,7 @@ import {
   spawning,
   podman,
   turnRuns,
+  untilCalled,
   type Answer,
   type Input,
   type RuntimeState,
@@ -127,11 +128,7 @@ describe("the supervisor sandbox's container runtime", () => {
         const sandbox = yield* sandboxOn(root).pipe(
           Effect.provide(podman(calls, ["left-1"], runtime)),
         );
-        yield* TestClock.withLive(
-          Effect.sleep("10 millis").pipe(
-            Effect.repeat({ until: () => calls.some(([, command]) => command === "info") }),
-          ),
-        );
+        yield* untilCalled(calls, ([, command]) => command === "info");
         yield* TestClock.adjust(wait);
         const failed = yield* sandbox.checked;
         assert.isTrue(Option.isSome(failed));
@@ -551,17 +548,53 @@ describe("a supervisor sandbox on a container runtime", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
-  it.live("refuses a runtime that ignores resource limits", () =>
+  it.live("fails the startup check on a runtime that ignores resource limits", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-unlimited-" });
-      yield* Effect.gen(function* () {
-        const sandbox = yield* sandboxAt(root);
-        const failure = yield* sandbox
-          .open(codexTurn("unlimited"))
-          .pipe(Effect.scoped, Effect.flip);
-        assert.include(failure.message, "did not enforce");
-      }).pipe(Effect.provide(podman([], [], { starts: true, rejectLimits: true })));
+      const sandbox = yield* sandboxAt(root);
+      const checked = yield* sandbox.checked;
+      assert(Option.isSome(checked));
+      assert.include(checked.value.message, "did not enforce");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([
+        NodeFileSystem.layer,
+        podman([], [], { starts: true, rejectLimits: "check" }),
+      ]),
+    ),
+  );
+
+  it.live("refuses a turn whose own container runs without its limits", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-unlimited-" });
+      const sandbox = yield* sandboxAt(root);
+      const checked = yield* sandbox.checked;
+      assert.deepStrictEqual(checked, Option.none());
+      const failure = yield* sandbox.open(codexTurn("unlimited")).pipe(Effect.scoped, Effect.flip);
+      assert.include(failure.message, "did not enforce");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([
+        NodeFileSystem.layer,
+        podman([], [], { starts: true, rejectLimits: "turn" }),
+      ]),
+    ),
+  );
+
+  it.live("starts no container for a conversation whose last container remains", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-remaining-" });
+      const calls: Array<ReadonlyArray<string>> = [];
+      const runtime: RuntimeState = { starts: true, keeps: "remaining" };
+      const sandbox = yield* sandboxAt(root).pipe(Effect.provide(podman(calls, [], runtime)));
+      yield* sandbox.open(codexTurn("remaining")).pipe(Effect.scoped);
+      const refused = yield* sandbox.open(codexTurn("remaining")).pipe(Effect.scoped, Effect.flip);
+      assert.include(refused.message, "container remains for this conversation");
+      assert.lengthOf(turnRuns(calls), 1);
+      yield* sandbox.open(codexTurn("other")).pipe(Effect.scoped);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 

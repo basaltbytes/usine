@@ -6,13 +6,13 @@ import {
   LinkedComputer,
   type RunSupervisorTurn,
   type SeatRequest,
-  type SupervisorPlacementService,
   type SupervisorAnswer,
   SupervisorSeat,
   SupervisorSessionMissing,
   type SupervisorTurn,
   SupervisorTurnError,
   SupervisorUnavailable,
+  type TurnPlacementService,
 } from "@usine/agents/supervisor";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { type AgentSessionEvent, HarnessSession } from "@usine/core/agent/session";
@@ -27,17 +27,7 @@ import {
   type TurnRequest,
 } from "@usine/api/computer/link";
 import { WorkerName } from "@usine/core/worker";
-import {
-  type Cause,
-  Duration,
-  Effect,
-  Option,
-  Queue,
-  Ref,
-  type Schema,
-  Semaphore,
-  Stream,
-} from "effect";
+import { type Cause, Duration, Effect, Option, Queue, Ref, type Schema, Semaphore } from "effect";
 import { type ComputerLink, type LinkedTurn, linkFrame } from "./link.ts";
 
 /** The worker name that a turn on a member's computer carries in logs. */
@@ -98,7 +88,7 @@ export const computerPlacement = (
   turn: Pick<Turn, "id" | "conversation">,
   brain: BrainSpec,
   label: string,
-): SupervisorPlacementService<"computer"> => {
+): TurnPlacementService<"computer"> => {
   const nameNow = Effect.map(Ref.get(link.computer), ({ name }) => name);
 
   /**
@@ -364,9 +354,7 @@ export const computerPlacement = (
     // Only the turns of the computer's own member get this placement.
     refusal: () => Option.none(),
     unavailable: connected,
-    changes: Stream.fromEffect(connected),
     checked: connected,
-    recheck: connected,
     brainUnavailable,
     open,
     run: runTurn,

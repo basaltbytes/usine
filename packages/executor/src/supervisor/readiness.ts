@@ -32,7 +32,7 @@ import { archiveHome, removeFuseStorage, restoreHome } from "./storage.ts";
 /** How long a turn waits for the startup check before it asks the member to retry. */
 const READY_TIMEOUT = "30 seconds";
 
-/** How long usine waits after a failed startup check or image preparation before it retries. */
+/** How long usine waits after a failed startup check before it retries. */
 const RETRY_INTERVAL = "1 minute";
 
 /** The model that the startup check's relay serves; the check requests none. */
@@ -61,7 +61,7 @@ export interface ReadinessOptions {
 
 /** Whether turns can run. */
 type Readiness =
-  /** The first startup check runs `step`, or waits for the image or a configuration. */
+  /** The first startup check runs `step`, or waits for a configuration. */
   | { readonly _tag: "Preparing"; readonly step: string }
   | { readonly _tag: "Ready"; readonly commands: SandboxCommands }
   /** The last startup check failed. The next one starts on schedule, or once `retry` completes. */
@@ -106,8 +106,8 @@ export const sandboxReadiness = Effect.fn("SupervisorSandbox.readiness")(functio
 
   /**
    * Starts a container with a turn's limits, in-memory home, and model relay, sends a request
-   * through the relay, and copies a home into the container and back out, so that a host problem
-   * fails this check and not a member's turn.
+   * through the relay, copies a home into the container and back out, and removes the container,
+   * so that a host problem fails this check and not a member's turn.
    */
   const checkContainer = Effect.fn("SupervisorSandbox.checkContainer")(
     function* (commands: SandboxCommands) {
@@ -116,6 +116,8 @@ export const sandboxReadiness = Effect.fn("SupervisorSandbox.readiness")(functio
       yield* confinedDirectory(fs, options.root, paths.workspace);
       const suffix = (yield* Random.nextIntBetween(0, 0xffffffff)).toString(16);
       const container = { runtime: runtime.runtime, name: `usine-supervisor-check-${suffix}` };
+      yield* Effect.annotateCurrentSpan({ container: container.name, runtime: runtime.runtime });
+      // Covers a check that fails or is interrupted; one that passes verifies the removal below.
       yield* Effect.addFinalizer(() => commands.cleanup(CHECK_CONVERSATION).pipe(Effect.asVoid));
       yield* commands.startContainer(
         container.name,
@@ -131,22 +133,29 @@ export const sandboxReadiness = Effect.fn("SupervisorSandbox.readiness")(functio
           main: relayMain,
         }),
       );
-      const bridge = yield* commands.relay(container.name, noModelRoute, CHECK_MODEL);
-      yield* checkRelay(commands.runtimeCommand, runtime.runtime, container.name, bridge);
-      yield* commands.verifyLimits(container.name);
-      yield* restoreHome(spawner, container, paths.root, Option.none(), [
-        [`${paths.home}/check`, "usine startup check\n"],
-      ]);
-      const archived = yield* Stream.runCollect(
-        archiveHome(spawner, container, paths.root, limits.conversationSizeMib),
-      );
-      yield* restoreHome(
-        spawner,
-        container,
-        paths.root,
-        Option.some(Stream.fromIterable(archived)),
-        [],
-      );
+      // The relay disconnects before the container's removal.
+      yield* Effect.gen(function* () {
+        const bridge = yield* commands.relay(container.name, noModelRoute, CHECK_MODEL);
+        yield* checkRelay(commands.runtimeCommand, runtime.runtime, container.name, bridge);
+        yield* commands.verifyLimits(container.name);
+        yield* restoreHome(spawner, container, paths.root, Option.none(), [
+          [`${paths.home}/check`, "usine startup check\n"],
+        ]);
+        const archived = yield* Stream.runCollect(
+          archiveHome(spawner, container, paths.root, limits.conversationSizeMib),
+        );
+        yield* restoreHome(
+          spawner,
+          container,
+          paths.root,
+          Option.some(Stream.fromIterable(archived)),
+          [],
+        );
+      }).pipe(Effect.scoped);
+      if (!(yield* commands.cleanup(CHECK_CONVERSATION)))
+        return yield* SupervisorUnavailable.make({
+          message: "usine can't remove the check's container",
+        });
     },
     Effect.scoped,
     Effect.timeoutOrElse({
@@ -212,33 +221,16 @@ export const sandboxReadiness = Effect.fn("SupervisorSandbox.readiness")(functio
     return commands;
   });
 
-  const imageReady = ({ runtime }: SandboxCommands) =>
-    prepareImage(
-      spawner,
-      runtime.runtime,
-      options.image,
-      Option.fromUndefinedOr(options.imagePullTimeout),
-    ).pipe(
-      Effect.tapError(({ message }) =>
-        Effect.logWarning("Supervisor image preparation failed; retrying in one minute", {
-          image: options.image,
-          message,
-        }).pipe(
-          Effect.andThen(
-            prepare(
-              `preparing the supervisor image, which failed and is retried every minute (${message})`,
-            ),
-          ),
-        ),
-      ),
-      Effect.retry({ schedule: Schedule.spaced(RETRY_INTERVAL) }),
-    );
-
   const check = Effect.fn("SupervisorSandbox.startupCheck")(function* () {
     yield* progress("looking for a container runtime");
     const commands = yield* findRuntime();
     yield* progress("preparing the supervisor image");
-    yield* imageReady(commands);
+    yield* prepareImage(
+      spawner,
+      commands.runtime.runtime,
+      options.image,
+      Option.fromUndefinedOr(options.imagePullTimeout),
+    );
     yield* progress("checking a test container");
     yield* checkContainer(commands);
     yield* Effect.logInfo("The supervisor's startup check passed", {
@@ -323,8 +315,13 @@ export const sandboxReadiness = Effect.fn("SupervisorSandbox.readiness")(functio
       // Does nothing while the scheduled check already runs, which this turn then waits for.
       yield* Deferred.succeed(seen.retry, undefined);
     }
-    yield* checkEnds(seen).pipe(Effect.timeoutOption(READY_TIMEOUT));
+    const ended = yield* checkEnds(seen).pipe(Effect.timeoutOption(READY_TIMEOUT));
     const current = yield* SubscriptionRef.get(readiness);
+    if (Option.isNone(ended))
+      yield* Effect.logWarning("Stopped waiting for the supervisor's startup check to end", {
+        timeout: READY_TIMEOUT,
+        reason: unavailableWhile(current).pipe(messageOf, Option.getOrNull),
+      });
     switch (current._tag) {
       case "Ready":
         return current.commands;
@@ -348,8 +345,16 @@ export const sandboxReadiness = Effect.fn("SupervisorSandbox.readiness")(functio
     /** `unavailable`, after a new startup check when the last one failed. */
     recheck: Effect.gen(function* () {
       const { _tag } = yield* SubscriptionRef.get(readiness);
-      if (_tag === "Failed") yield* Effect.ignore(ready);
+      if (_tag === "Failed")
+        yield* ready.pipe(
+          Effect.asVoid,
+          Effect.catchTag("SupervisorUnavailable", ({ message }) =>
+            Effect.logInfo("The supervisor is still unavailable after a recheck", {
+              reason: message,
+            }),
+          ),
+        );
       return yield* unavailable;
-    }),
+    }).pipe(Effect.withSpan("SupervisorSandbox.recheck")),
   };
 });

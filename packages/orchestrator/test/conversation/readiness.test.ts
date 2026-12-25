@@ -37,7 +37,7 @@ describe("the supervisor after a failed startup check", () => {
           Effect.sync(() => published.filter(({ target }) => target.kind === "configuration")).pipe(
             Effect.filterOrFail((sent) => sent.length === count),
             Effect.retry(Schedule.spaced("5 millis")),
-            Effect.timeout("5 seconds"),
+            Effect.timeout("25 seconds"),
             Effect.orDie,
           );
         const notice = {

@@ -15,12 +15,15 @@ import { TestClock } from "effect/testing";
 import { containerSandboxLayer } from "../../src/supervisor/container.ts";
 import { ConversationHomes } from "../../src/supervisor/homes/homes.ts";
 import { conversationKey } from "../../src/supervisor/names.ts";
-import { capBytes, memoryShortfall } from "../../src/supervisor/storage.ts";
+import { capBytes } from "../../src/supervisor/storage.ts";
 import {
+  type Answer,
+  CHECK_CONVERSATION,
   type Input,
   podman,
   type RuntimeState,
   turnRuns,
+  untilCalled,
   gatewayRoute,
 } from "./runtime-fixture.ts";
 
@@ -33,11 +36,11 @@ const turn = SeatRequest.make({
   sources: [],
 });
 
-const sandboxAt = (root: string, limits = SupervisorLimits.make({})) =>
+const sandboxAt = (root: string, limits = SupervisorLimits.make({}), configured = true) =>
   containerSandboxLayer({
     root,
     image: ContainerImage.make("node:22-slim"),
-    configured: Stream.make(true),
+    configured: Stream.make(configured),
     runtime: Option.some("podman"),
     limits,
     route: gatewayRoute({
@@ -82,17 +85,23 @@ const withRoot = <A, E, R>(test: (root: string) => Effect.Effect<A, E, R>) =>
   }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer));
 
 describe("supervisor conversation storage", () => {
-  it("refuses limits whose in-memory files could take more than half of the memory", () => {
-    assert.deepStrictEqual(memoryShortfall(SupervisorLimits.make({})), Option.none());
-    const starved = memoryShortfall(
-      SupervisorLimits.make({
-        memoryMib: ContainerMemoryMib.make(1024),
-        conversationSizeMib: ContainerScratchMib.make(512),
-      }),
-    );
-    assert(Option.isSome(starved));
-    assert.include(starved.value, "conversation_size_mib (512) plus tmpfs_size_mib (64)");
-  });
+  it.live(
+    "refuses turns with limits whose in-memory files could take over half of the memory",
+    () =>
+      withRoot((root) =>
+        Effect.gen(function* () {
+          const calls: Array<ReadonlyArray<string>> = [];
+          const limits = SupervisorLimits.make({
+            memoryMib: ContainerMemoryMib.make(1024),
+            conversationSizeMib: ContainerScratchMib.make(512),
+          });
+          const sandbox = yield* sandboxAt(root, limits).pipe(Effect.provide(podman(calls)));
+          const refused = yield* sandbox.open(turn).pipe(Effect.scoped, Effect.flip);
+          assert.include(refused.message, "conversation_size_mib (512) plus tmpfs_size_mib (64)");
+          assert.isEmpty(calls);
+        }),
+      ),
+  );
 
   it.effect("stops reading an archive at the first chunk past the limit", () =>
     Effect.gen(function* () {
@@ -395,18 +404,22 @@ describe("the supervisor's startup check", () => {
     ),
   );
 
-  /** A sandbox whose first check fails on a missing `tar`, which is there from then on. */
-  const failedOnce = (root: string) =>
+  const noTar: Answer = { stdout: "", stderr: "sh: 1: tar: not found\n", exitCode: 127 };
+
+  /** A sandbox whose first check fails because of `failure`, which is gone from then on. */
+  const failedOnce = (
+    root: string,
+    failure: Partial<Pick<RuntimeState, "archive" | "pull">> = { archive: noTar },
+  ) =>
     Effect.gen(function* () {
       const calls: Array<ReadonlyArray<string>> = [];
-      const runtime: RuntimeState = {
-        starts: true,
-        archive: { stdout: "", stderr: "sh: 1: tar: not found\n", exitCode: 127 },
-      };
+      const runtime: RuntimeState = { starts: true, ...failure };
       const sandbox = yield* sandboxAt(root).pipe(Effect.provide(podman(calls, [], runtime)));
       const failed = yield* sandbox.checked;
-      assert.isTrue(Option.isSome(failed));
+      assert(Option.isSome(failed));
+      assert.include(failed.value.message, "usine retries every minute.");
       delete runtime.archive;
+      delete runtime.pull;
       return { calls, sandbox };
     });
 
@@ -432,22 +445,154 @@ describe("the supervisor's startup check", () => {
     ),
   );
 
-  it.effect("runs again at once for a turn that arrives after a failure", () =>
+  // The clock stands still in these tests, so no scheduled check runs.
+  for (const [cause, failure] of [
+    ["a failed test container", { archive: noTar }],
+    ["a failed image pull", { pull: { stdout: "", stderr: "access denied", exitCode: 1 } }],
+  ] satisfies ReadonlyArray<[string, Partial<RuntimeState>]>) {
+    it.effect(`runs again at once for a turn that arrives after ${cause}`, () =>
+      withRoot((root) =>
+        Effect.gen(function* () {
+          const { sandbox } = yield* failedOnce(root, failure);
+          yield* sandbox.open(turn).pipe(Effect.scoped);
+        }),
+      ),
+    );
+
+    it.effect(`runs again at once for a recheck after ${cause}`, () =>
+      withRoot((root) =>
+        Effect.gen(function* () {
+          const { sandbox } = yield* failedOnce(root, failure);
+          const unavailable = yield* sandbox.recheck;
+          assert.deepStrictEqual(unavailable, Option.none());
+        }),
+      ),
+    );
+  }
+
+  it.effect("fails a check that hangs for two minutes, and recovers", () =>
     withRoot((root) =>
       Effect.gen(function* () {
-        const { sandbox } = yield* failedOnce(root);
-        // The clock stands still, so no scheduled check runs.
+        const calls: Array<ReadonlyArray<string>> = [];
+        const runtime: RuntimeState = { starts: true, archive: "hang" };
+        const sandbox = yield* sandboxAt(root).pipe(Effect.provide(podman(calls, [], runtime)));
+        yield* untilCalled(calls, (args) => args.includes("tar") && args.includes("-c"));
+        yield* TestClock.adjust("2 minutes");
+        const failed = yield* sandbox.checked;
+        assert.deepStrictEqual(
+          Option.map(failed, ({ message }) => message),
+          Option.some(
+            "The supervisor's startup check failed: the check didn't finish within 2 minutes. usine retries every minute.",
+          ),
+        );
+        delete runtime.archive;
         yield* sandbox.open(turn).pipe(Effect.scoped);
       }),
     ),
   );
 
-  it.effect("runs again at once for a recheck after a failure", () =>
+  it.effect("emits a changed reason once, and nothing for a retry with the same reason", () =>
     withRoot((root) =>
       Effect.gen(function* () {
-        const { sandbox } = yield* failedOnce(root);
+        const runtime: RuntimeState = { starts: true, archive: noTar };
+        const sandbox = yield* sandboxAt(root).pipe(Effect.provide(podman([], [], runtime)));
+        yield* sandbox.checked;
+        const changes = yield* sandbox.changes.pipe(
+          Stream.map(Option.map(({ message }) => message)),
+          Stream.takeUntil(Option.isNone),
+          Stream.runCollect,
+          Effect.forkChild({ startImmediately: true }),
+        );
+        const same = yield* sandbox.recheck;
+        runtime.archive = { stdout: "", stderr: "tar: broken\n", exitCode: 2 };
+        const other = yield* sandbox.recheck;
+        delete runtime.archive;
+        yield* sandbox.recheck;
+        const seen = yield* Fiber.join(changes);
+        assert.deepStrictEqual(seen, [
+          Option.map(same, ({ message }) => message),
+          Option.map(other, ({ message }) => message),
+          Option.none(),
+        ]);
+      }),
+    ),
+  );
+
+  it.effect("answers a recheck during the first check without waiting for its end", () =>
+    withRoot((root) =>
+      Effect.gen(function* () {
+        const calls: Array<ReadonlyArray<string>> = [];
+        const sandbox = yield* sandboxAt(root).pipe(
+          Effect.provide(podman(calls, [], { starts: true, pull: "hang" })),
+        );
+        yield* untilCalled(calls, ([, command]) => command === "pull");
+        // The clock stands still, so a recheck that waits never returns.
         const unavailable = yield* sandbox.recheck;
-        assert.deepStrictEqual(unavailable, Option.none());
+        assert(Option.isSome(unavailable));
+        assert.include(unavailable.value.message, "preparing the supervisor image");
+      }),
+    ),
+  );
+
+  it.effect("removes the containers of an earlier process before a retry passes", () =>
+    withRoot((root) =>
+      Effect.gen(function* () {
+        const calls: Array<ReadonlyArray<string>> = [];
+        const runtime: RuntimeState = { starts: true, keeps: "" };
+        const sandbox = yield* sandboxAt(root).pipe(
+          Effect.provide(podman(calls, ["left-1"], runtime)),
+        );
+        const removals = () => calls.filter(([, command]) => command === "rm").length;
+        yield* sandbox.checked;
+        const again = yield* sandbox.recheck;
+        assert(Option.isSome(again));
+        assert.include(again.value.message, "earlier process remain");
+        assert.strictEqual(removals(), 2);
+        delete runtime.keeps;
+        const recovered = yield* sandbox.recheck;
+        assert.deepStrictEqual(recovered, Option.none());
+      }),
+    ),
+  );
+
+  it.effect("retries while the check's own container can't be removed", () =>
+    withRoot((root) =>
+      Effect.gen(function* () {
+        const calls: Array<ReadonlyArray<string>> = [];
+        const runtime: RuntimeState = { starts: true, keeps: CHECK_CONVERSATION };
+        const sandbox = yield* sandboxAt(root).pipe(Effect.provide(podman(calls, [], runtime)));
+        const failed = yield* sandbox.checked;
+        assert.deepStrictEqual(
+          Option.map(failed, ({ message }) => message),
+          Option.some(
+            "The supervisor's startup check failed: usine can't remove the check's container. usine retries every minute.",
+          ),
+        );
+        const left = calls.find(([, command]) => command === "run")!;
+        delete runtime.keeps;
+        const before = calls.length;
+        const recovered = yield* sandbox.recheck;
+        assert.deepStrictEqual(recovered, Option.none());
+        assert.isTrue(
+          calls
+            .slice(before)
+            .some(
+              ([, command, , name]) =>
+                command === "rm" && name === left[left.indexOf("--name") + 1],
+            ),
+        );
+      }),
+    ),
+  );
+
+  it.effect("removes the containers of an earlier process without a configured supervisor", () =>
+    withRoot((root) =>
+      Effect.gen(function* () {
+        const calls: Array<ReadonlyArray<string>> = [];
+        yield* sandboxAt(root, SupervisorLimits.make({}), false).pipe(
+          Effect.provide(podman(calls, ["left-1"])),
+        );
+        yield* untilCalled(calls, ([, command, , name]) => command === "rm" && name === "left-1");
       }),
     ),
   );

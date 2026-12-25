@@ -4,6 +4,7 @@
 import { existsSync } from "node:fs";
 import { type Duration, Effect, Layer, PlatformError, Redacted, Sink, Stream } from "effect";
 import { ChildProcessSpawner, type CommandLine } from "effect/process";
+import { TestClock } from "effect/testing";
 import { memoryHomesLayer } from "../../src/supervisor/homes/memory.ts";
 import type { ModelRoute, SupervisorRoute } from "../../src/supervisor/route.ts";
 
@@ -116,7 +117,10 @@ export interface RuntimeState {
   bridge?: (conversation: string) => Answer;
   /** Whether `run` of a turn's sandbox, but not of the startup check's, never exits. */
   hangStart?: boolean;
-  rejectLimits?: boolean;
+  /** Whose sandbox, the startup check's or a turn's, runs without its resource limits. */
+  rejectLimits?: "check" | "turn";
+  /** Whose containers `rm` fails to remove: a conversation's, or `""` for those in `left`. */
+  keeps?: string;
   /** How `info` answers; by default Podman runs without root. */
   info?: Answer;
   image?: Answer;
@@ -126,6 +130,24 @@ export interface RuntimeState {
   /** How `tar -x` in a sandbox answers; by default it exits with 0. */
   restore?: Answer;
 }
+
+/** The conversation label of the startup check's container. */
+export const CHECK_CONVERSATION = "usine-startup-check";
+
+/**
+ * Waits in real time until `calls` holds a command that `matches`, for less than the package's
+ * 30-second test timeout.
+ */
+export const untilCalled = (
+  calls: ReadonlyArray<ReadonlyArray<string>>,
+  matches: (args: ReadonlyArray<string>) => boolean,
+) =>
+  TestClock.withLive(
+    Effect.sleep("10 millis").pipe(
+      Effect.repeat({ until: () => calls.some(matches) }),
+      Effect.timeout("25 seconds"),
+    ),
+  );
 
 /** The arguments of a `podman exec` after its options: the container and the command. */
 const execCommand = (args: ReadonlyArray<string>) => {
@@ -181,15 +203,17 @@ export const podman = (
             return {
               stdout: "",
               exitCode: (
-                containers.get(name!) === "usine-startup-check"
+                containers.get(name!) === CHECK_CONVERSATION
                   ? (relay.checkStarts ?? true)
                   : relay.starts
               )
                 ? 0
                 : 1,
             };
-          if (program === "sh" && flag === "-ec")
-            return { stdout: "", exitCode: relay.rejectLimits === true ? 1 : 0 };
+          if (program === "sh" && flag === "-ec") {
+            const sandbox = containers.get(name!) === CHECK_CONVERSATION ? "check" : "turn";
+            return { stdout: "", exitCode: relay.rejectLimits === sandbox ? 1 : 0 };
+          }
           if (program === "tar" && flag === "-c")
             return relay.archive ?? { stdout: "archive", exitCode: 0 };
           if (program === "tar" && flag === "-x")
@@ -197,7 +221,7 @@ export const podman = (
           return { stdout: "", exitCode: 0 };
         }
         if (args[0] === "rm") {
-          if (!removes)
+          if (!removes || (relay.keeps !== undefined && relay.keeps === containers.get(args[2]!)))
             return { stdout: "", stderr: "Error: cannot remove container", exitCode: 125 };
           containers.delete(args[2]!);
         }
@@ -219,7 +243,7 @@ export const podman = (
             .find((arg) => arg.startsWith("usine.supervisor.conversation="))!
             .slice("usine.supervisor.conversation=".length);
           containers.set(name, conversation);
-          if (relay.hangStart === true && conversation !== "usine-startup-check") return "hang";
+          if (relay.hangStart === true && conversation !== CHECK_CONVERSATION) return "hang";
         }
         return { stdout: "", exitCode: 0 };
       },
@@ -235,7 +259,7 @@ export const podman = (
 export const turnRuns = (calls: ReadonlyArray<ReadonlyArray<string>>) =>
   calls.filter(
     (args) =>
-      args[1] === "run" && !args.includes("usine.supervisor.conversation=usine-startup-check"),
+      args[1] === "run" && !args.includes(`usine.supervisor.conversation=${CHECK_CONVERSATION}`),
   );
 
 /** A route through a worker gateway that opens as `route` and can't tell which credentials it holds. */

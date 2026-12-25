@@ -23,7 +23,7 @@ import {
   containerSandboxLayer,
   type ContainerSandboxOptions,
 } from "../../src/supervisor/container.ts";
-import { podman, type RuntimeState, gatewayRoute } from "./runtime-fixture.ts";
+import { podman, type RuntimeState, gatewayRoute, untilCalled } from "./runtime-fixture.ts";
 
 const image = ContainerImage.make("docker.io/library/node:22-slim");
 const pullCommand = ["podman", "pull", image];
@@ -79,9 +79,8 @@ describe("supervisor image preparation", () => {
         assert.deepInclude(releases, inspect);
         assert.deepStrictEqual(warnings, [
           [
-            "Supervisor image preparation failed; retrying in one minute",
+            "The supervisor's startup check failed; retrying in one minute",
             {
-              image,
               message: "Cannot prepare the supervisor image: Operation timed out after '15s'",
             },
           ],
@@ -225,9 +224,8 @@ describe("supervisor image preparation", () => {
           assert.strictEqual(drainedBytes, 32 * 2000 * "progress".length);
           assert.deepStrictEqual(warnings, [
             [
-              "Supervisor image preparation failed; retrying in one minute",
+              "The supervisor's startup check failed; retrying in one minute",
               {
-                image,
                 message: `Cannot pull the supervisor image: ${(progress + denial).slice(-8192).trim()}`,
               },
             ],
@@ -311,6 +309,45 @@ describe("supervisor image preparation", () => {
           calls.filter(([, command]) => command === "pull"),
           2,
         );
+      }).pipe(Effect.scoped, Effect.provide(podman(calls, [], runtime, true, releases)));
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.effect("keeps a retried pull running while turns stop waiting for it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const calls: Array<ReadonlyArray<string>> = [];
+      const releases: Array<ReadonlyArray<string>> = [];
+      const runtime: RuntimeState = {
+        starts: true,
+        pull: { stdout: "", stderr: "registry access denied", exitCode: 1 },
+      };
+      const pulls = () => calls.filter(([, command]) => command === "pull");
+      yield* Effect.gen(function* () {
+        const sandbox = yield* sandboxAt(root);
+        yield* sandbox.checked;
+        const released = releases.length;
+        runtime.pull = { stdout: "", exitCode: 0, duration: "5 minutes" };
+        const opening = yield* sandbox
+          .open(codexTurn("waiting"))
+          .pipe(Effect.scoped, Effect.flip, Effect.forkChild({ startImmediately: true }));
+        yield* untilCalled(calls, () => pulls().length === 2);
+        yield* TestClock.adjust("30 seconds");
+        const refused = yield* Fiber.join(opening);
+        assert.strictEqual(
+          refused.message,
+          "Cannot pull the supervisor image: registry access denied. usine retries every minute.",
+        );
+        assert.notDeepInclude(releases.slice(released), pullCommand);
+        const rechecking = yield* sandbox.recheck.pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* TestClock.adjust("30 seconds");
+        yield* Fiber.join(rechecking);
+        yield* TestClock.adjust("4 minutes");
+        yield* sandbox.open(codexTurn("pulled")).pipe(Effect.scoped);
+        assert.lengthOf(pulls(), 2);
       }).pipe(Effect.scoped, Effect.provide(podman(calls, [], runtime, true, releases)));
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );

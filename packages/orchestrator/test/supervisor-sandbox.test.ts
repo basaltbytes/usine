@@ -304,12 +304,11 @@ for (const settings of [
           1,
         );
         yield* TestClock.adjust(pullTimeout === undefined ? "541 seconds" : "61 seconds");
+        yield* sandbox.changes.pipe(Stream.filter(Option.isNone), Stream.runHead);
         assert.lengthOf(
           calls.filter(([, command]) => command === "pull"),
           pullTimeout === undefined ? 1 : 2,
         );
-        const checked = yield* sandbox.checked;
-        assert.deepStrictEqual(checked, Option.none());
         const check = calls.find(([, command]) => command === "run") ?? [];
         assert.isTrue(check.some((arg) => arg.includes(`tmpfs-size=${73 * 1024 ** 2}`)));
       }).pipe(Effect.scoped, Effect.provide([NodeFileSystem.layer, NodeCrypto.layer])),

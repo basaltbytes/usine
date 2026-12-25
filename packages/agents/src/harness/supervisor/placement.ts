@@ -160,9 +160,7 @@ export type RunSupervisorTurn = <Tools extends Record<string, Tool.Any>>(
  * there, reports whether turns can run and why not, and keeps what a turn saves. Callers never ask
  * which placement runs.
  */
-export interface SupervisorPlacementService<
-  Kind extends SupervisorPlacementKind | "computer" = SupervisorPlacementKind,
-> {
+export interface TurnPlacementService<Kind extends SupervisorPlacementKind | "computer"> {
   readonly kind: Kind;
   /** The harness tools that every turn keeps here. */
   readonly tools: SupervisorTools;
@@ -179,15 +177,8 @@ export interface SupervisorPlacementService<
    * schedule.
    */
   readonly unavailable: Effect.Effect<Option.Option<SupervisorUnavailable>>;
-  /** Emits `unavailable` now, and again each time that sessions can run or the reason changes. */
-  readonly changes: Stream.Stream<Option.Option<SupervisorUnavailable>>;
   /** Waits for the first startup check to end, then returns `unavailable`. */
   readonly checked: Effect.Effect<Option.Option<SupervisorUnavailable>>;
-  /**
-   * Returns `unavailable`. When the last startup check failed, first starts a new one, or joins the
-   * one that runs, and waits up to 30 seconds for its end.
-   */
-  readonly recheck: Effect.Effect<Option.Option<SupervisorUnavailable>>;
   /**
    * Returns why sessions of `brain` can't reach their model from this placement, with the fix,
    * or `None` when they can or the placement can tell only by calling the model. Never calls the
@@ -215,10 +206,19 @@ export interface SupervisorPlacementService<
   readonly save: (seat: SupervisorSeat) => Effect.Effect<void, SupervisorUnavailable>;
 }
 
+/** The placement of turns on the instance, whose readiness can change while usine runs. */
+export interface SupervisorPlacementService extends TurnPlacementService<SupervisorPlacementKind> {
+  /** Emits `unavailable` now, and again each time that sessions can run or the reason changes. */
+  readonly changes: Stream.Stream<Option.Option<SupervisorUnavailable>>;
+  /**
+   * Returns `unavailable`. When the last startup check failed, first starts a new one, or joins the
+   * one that runs, and waits up to 30 seconds for its end.
+   */
+  readonly recheck: Effect.Effect<Option.Option<SupervisorUnavailable>>;
+}
+
 /** A supervisor placement of any kind. */
-export type AnySupervisorPlacement = SupervisorPlacementService<
-  SupervisorPlacementKind | "computer"
->;
+export type AnySupervisorPlacement = TurnPlacementService<SupervisorPlacementKind | "computer">;
 
 /**
  * Returns why turns of the supervisor that runs `brain` can't run on `placement` now: the

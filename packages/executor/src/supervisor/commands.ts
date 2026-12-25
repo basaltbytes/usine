@@ -158,6 +158,7 @@ export const sandboxCommands = Effect.fn("SupervisorSandbox.commands")(function*
     name: string,
     args: ReadonlyArray<string>,
   ) {
+    yield* Effect.annotateCurrentSpan({ container: name, runtime: runtime.runtime });
     const started = yield* runtimeCommand(args).pipe(
       Effect.mapError(unavailableBecause("start the supervisor sandbox")),
     );
@@ -192,6 +193,7 @@ export const sandboxCommands = Effect.fn("SupervisorSandbox.commands")(function*
 
   /** Fails unless the runtime applied the configured CPU, memory, swap and PID limits to `name`. */
   const verifyLimits = Effect.fn("SupervisorSandbox.verifyLimits")(function* (name: string) {
+    yield* Effect.annotateCurrentSpan({ container: name, runtime: runtime.runtime });
     const enforced = yield* runtimeCommand([
       "exec",
       name,
@@ -242,6 +244,8 @@ export const sandboxCommands = Effect.fn("SupervisorSandbox.commands")(function*
   const removeLabeled = Effect.fn("SupervisorSandbox.removeLabeled")(function* (
     conversation?: string,
   ) {
+    yield* Effect.annotateCurrentSpan({ root, runtime: runtime.runtime });
+    if (conversation !== undefined) yield* Effect.annotateCurrentSpan({ conversation });
     const containers = yield* listContainers(conversation);
     yield* Effect.forEach(containers, removeContainer, { discard: true });
     return (yield* listContainers(conversation)).length === 0;
