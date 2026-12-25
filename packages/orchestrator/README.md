@@ -462,7 +462,7 @@ Needs attention includes `UnresponsiveWorkerNeed` after three consecutive unansw
 | --- | --- | --- |
 | POST | `/api/configuration/loops/check` | Checks a loop draft without saving. |
 | POST | `/api/configuration/loops/preview` | Matches stored items and renders a sample prompt without opening runs. |
-| GET | `/api/configuration/capabilities` | Supported harnesses and efforts. |
+| GET | `/api/configuration/capabilities` | Supported harnesses and suggested efforts. |
 | GET | `/api/configuration/repositories` | Repository names accessible to the GitHub App installation. |
 | GET | `/api/configuration/labels/:repository` | Live repository labels with names, colors, and descriptions. |
 | GET | `/api/configuration/revisions` | Newest revision summaries, with optional `project`, `kind`, `identifier`, `before`, and `limit` query parameters. |

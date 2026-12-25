@@ -14,7 +14,7 @@ Supported harness IDs in the catalog are `claude`, `codex`, `opencode`, and `pi`
 | name | kebab-case string | required | Unique instance-level agent name. |
 | `harness` | `claude`, `codex`, `opencode`, or `pi` | required | Coding-agent harness used for child sessions. |
 | `model` | non-blank string | required | Model ID for the harness (`provider/model` for Pi, and for non-OpenAI OpenCode providers; see [OpenCode children](#opencode-children)). Unsupported models fail after one attempt; see [Unsupported models](/guides/retry-a-run/#unsupported-models). |
-| `effort` | effort | required | Reasoning effort (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`). |
+| `effort` | effort | required | Reasoning effort, as text of 1 to 64 characters that usine passes to the harness. See [Reasoning effort](#reasoning-effort). |
 | `decision` | `{ model, effort }` | omitted | Optional decision brain on the same harness for evaluating child reports. See [Coordinator](#coordinator). |
 | persona | non-blank Markdown | required | Standing instructions sent with every child prompt. |
 
@@ -26,7 +26,13 @@ Run the required checks, push the branch, and record blockers on the item.
 Do not merge pull requests.
 ```
 
-Effort mapping by harness: Claude Code disables thinking for `off` and maps `minimal` to `low`; Codex maps `off` to `none` and checks model support; OpenCode selects the matching model variant (`none` for `off`); Pi uses the value as its thinking level.
+### Reasoning effort
+
+usine passes `effort` and `decision.effort` to the harness as written, without a list of allowed values. The values that work depend on the harness, its version, and the model, so a level that a new harness version adds works without a usine upgrade. The web and desktop apps suggest common values and accept any other.
+
+usine gives one value a meaning: `off` turns thinking off for Claude Code.
+
+If the harness refuses the value, the attempt fails with the harness's own message. A harness can also ignore a value that it doesn't know and use another level without an error.
 
 ## Coordinator
 
@@ -70,8 +76,7 @@ Local Codex launches use file credential storage (`~/.codex/auth.json` or `$CODE
 
 - **Billing pools**: Every session records its billing pool at launch (`claudePlan`, `chatgptPlan`, or `apiKeys`). Claude Code subscription sessions report 5-hour and 7-day plan windows (triggering **Needs attention** warnings at 80%); Pi does not report ChatGPT rate windows.
 - **Session persistence and recovery**: On Linux SSH workers, Claude Code and Codex run under a per-child process owner (requiring `/proc` and Node.js) with a two-minute heartbeat lease, so transient SSH disconnects reconnect without losing the turn. Across orchestrator restarts or process exits, Claude Code, Codex, and Pi resume saved conversations (replaying unread operator guidance and up to three continuation turns within ten minutes) while preserving cumulative token totals, operator holds, and pauses.
-- For **Claude models**, the harness rejects unsupported efforts before sending the first message. It checks the capabilities that Claude Code reports for the model. For example, Claude Opus 5.6 requires thinking, so `effort: off` causes a configuration error. Use a supported level such as `effort: high`. The harness treats `minimal` as `low`.
-- **Codex models**: Before a Codex child starts, usine checks its model and effort against the models that Codex lists. With a ChatGPT login through the gateway, Codex lists the login's catalog, which includes models newer than the CLI release, such as `gpt-6.3-astra`. With any other login or key, Codex lists the catalog bundled in the CLI, and a model outside it fails with an unknown-model error that names the CLI version and the offered models. If Codex lists no models at all, for example because the catalog request failed, the child starts without the check and logs a warning.
+- **Codex models**: Before a Codex child starts, usine checks its model against the models that Codex lists. With a ChatGPT login through the gateway, Codex lists the login's catalog, which includes models newer than the CLI release, such as `gpt-6.3-astra`. With any other login or key, Codex lists the catalog bundled in the CLI, and a model outside it fails with an unknown-model error that names the CLI version and the offered models. If Codex lists no models at all, for example because the catalog request failed, the child starts without the check and logs a warning.
 - **Background work**: Claude Code children report background tasks and wait for them to finish (up to [`settings.max_background_wait_minutes`](/reference/configuration/settings/#background-work)).
 - **Checkout isolation and attribution**: Children run without approval prompts and ignore untrusted project-local harness config/hooks (while still reading repository agent instructions). Claude Code disables default commit/PR attribution unless repository instructions request it; Codex attribution is controlled by your ChatGPT account settings (API-key runs add no attribution).
 
@@ -88,7 +93,7 @@ Each child uses isolated OpenCode data, config, state, and cache directories ins
 
 ## Preflight
 
-Configuration saves and startup validate every agent's brain against every configured worker (checking role capabilities, placements, credential routes, model providers, binaries, versions, and OpenCode efforts) without installing harnesses. See [Run worker preflight](/guides/run-worker-preflight/).
+Configuration saves and startup validate every agent's brain against every configured worker (checking role capabilities, placements, credential routes, model providers, binaries, and versions) without installing harnesses. See [Run worker preflight](/guides/run-worker-preflight/).
 
 ### Model warnings
 
