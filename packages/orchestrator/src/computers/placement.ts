@@ -26,6 +26,7 @@ import {
   type TurnMessage,
   type TurnRequest,
 } from "@usine/api/computer/link";
+import { sentence } from "@usine/api/computer/sentences";
 import { WorkerName } from "@usine/core/worker";
 import { type Cause, Duration, Effect, Option, Queue, Ref, type Schema, Semaphore } from "effect";
 import { type ComputerLink, type LinkedTurn, linkFrame } from "./link.ts";
@@ -37,8 +38,7 @@ const COMPUTER_WORKER = WorkerName.make("computer");
 const TURN_MESSAGES = 16;
 
 /** The failure of a turn whose computer went away. */
-const disconnectedMessage = (name: ComputerName) =>
-  `${name} disconnected before the answer was complete.`;
+const disconnectedMessage = (name: ComputerName) => sentence("disconnected", { computer: name });
 
 const unavailable = (message: string) => SupervisorUnavailable.make({ message });
 

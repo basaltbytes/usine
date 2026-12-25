@@ -2,6 +2,7 @@ import { WarningIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { usePlaces } from "~/hooks/use-places";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 import { setupRequiredTitle } from "~/lib/conversations/strings";
 
@@ -18,23 +19,28 @@ export const SetupRequired = ({ reason }: SetupRequiredProps) => (
 type PanelFooterProps = {
   /** Why this member can't post here, or `undefined` when they can. */
   readonly readOnly: string | undefined;
+  /** Whether the conversation already runs on the member's computer, which takes its messages. */
+  readonly onComputer?: boolean;
   readonly children: ReactNode;
 };
 
 /**
  * Renders the panel's foot: the setup reason while the supervisor takes no messages, the
  * read-only note for a member who can't post, or why the supervisor's placement doesn't take this
- * member's messages, or else `children`, the composer.
+ * member's messages, or else `children`, the composer. A member whose computer can run the message
+ * gets the composer whatever the instance takes.
  */
-export const PanelFooter = ({ readOnly, children }: PanelFooterProps) => {
+export const PanelFooter = ({ readOnly, onComputer = false, children }: PanelFooterProps) => {
   const status = useQuery(conversationStatusQuery());
-  const refused = readOnly ?? status.data?.refusal ?? undefined;
+  const places = usePlaces();
+  const elsewhere = onComputer || (places.available && !places.instance.available);
+  const refused = readOnly ?? (elsewhere ? undefined : (status.data?.refusal ?? undefined));
   const content =
-    status.data?.state === "setup-required" ? (
+    status.data?.state === "setup-required" && !elsewhere ? (
       <SetupRequired reason={status.data.reason ?? ""} />
     ) : refused !== undefined ? (
       <p className="text-sm text-muted-foreground">{refused}</p>
-    ) : status.data === undefined ? null : (
+    ) : !places.loaded ? null : (
       children
     );
   return content === null ? null : (

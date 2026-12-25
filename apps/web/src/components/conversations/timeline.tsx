@@ -6,11 +6,13 @@ import {
   type SupervisorMessage,
 } from "@usine/core/conversation";
 import type { ProjectId } from "@usine/core/project";
+import { sentence } from "@usine/api/computer/sentences";
 import type { ReactNode } from "react";
 import { MessageAttachment } from "./attachment";
 import { Markdown } from "~/components/markdown";
 import { ReferenceScopeContext } from "~/components/references/scope";
 import { StateMark, StatusBadge } from "~/components/status-badge";
+import { Button } from "~/components/ui/button";
 import { TwoStepButton } from "~/components/two-step-button";
 import { Bubble, BubbleContent } from "~/components/ui/bubble";
 import { Marker, MarkerContent } from "~/components/ui/marker";
@@ -18,6 +20,7 @@ import { Message, MessageContent, MessageFooter, MessageHeader } from "~/compone
 import { MessageScrollerItem } from "~/components/ui/message-scroller";
 import { PermissionRequestBlock } from "~/components/conversations/permission-request";
 import { ConversationToolGroup } from "~/components/conversations/tools";
+import { ranOnLabel, type TurnAction, turnNotice } from "~/lib/conversations/computers";
 import {
   canceledLabel,
   cancelingTurnLabel,
@@ -31,11 +34,10 @@ import {
   queuedBehindLabel,
   queuedLabel,
   runningLabel,
-  waitingForComputerLabel,
   supervisorSpeaker,
   unsentLabel,
 } from "~/lib/conversations/strings";
-import { bodyText, markdownBody, type TurnEntry } from "~/lib/conversations/timeline";
+import { bodyText, isOpen, markdownBody, type TurnEntry } from "~/lib/conversations/timeline";
 import { dayTimeLabel, timestampLabel } from "~/lib/strings";
 import { cn } from "~/lib/utils";
 import { TextTooltip } from "~/components/text-tooltip";
@@ -98,24 +100,45 @@ type TurnStateProps = {
   readonly entry: TurnEntry;
   readonly cancel: (() => void) | undefined;
   readonly canceling: boolean;
+  readonly act: ((action: TurnAction) => void) | undefined;
+  readonly acting: boolean;
+  readonly onInstance: boolean;
 };
 
-const unstartedLabel = ({ turn: { state }, behind }: TurnEntry) => {
-  if (state._tag === "Waiting") return waitingForComputerLabel(state.name);
-  return behind ? queuedBehindLabel : queuedLabel;
-};
-
-const TurnState = ({ entry, cancel, canceling }: TurnStateProps) => {
+const TurnState = ({ entry, cancel, canceling, act, acting, onInstance }: TurnStateProps) => {
   const { state } = entry.turn;
+  const notice = turnNotice(entry.turn, new Date());
+  const buttons =
+    act === undefined
+      ? []
+      : (notice?.actions ?? []).flatMap((action) =>
+          action === "cancel" || (action === "runOnInstance" && !onInstance) ? [] : [action],
+        );
+  const actions = buttons.map((action) => (
+    <Button
+      key={action}
+      variant="outline"
+      size="sm"
+      className="pointer-coarse:h-11"
+      disabled={acting || canceling}
+      onClick={() => act?.(action)}
+    >
+      {sentence(action)}
+    </Button>
+  ));
   switch (state._tag) {
     case "Queued":
     case "Waiting":
       return (
         <MessageFooter variant="metadata" className="flex-wrap">
-          <StatusBadge state="Queued" label={unstartedLabel(entry)} />
+          <StatusBadge
+            state="Queued"
+            label={notice?.line ?? (entry.behind ? queuedBehindLabel : queuedLabel)}
+          />
+          {actions}
           {cancel !== undefined && (
             <TwoStepButton
-              label={cancelTurnLabel}
+              label={state._tag === "Waiting" ? sentence("cancel") : cancelTurnLabel}
               keepLabel={keepQueuedLabel}
               confirmLabel={confirmCancelLabel}
               pendingLabel={cancelingTurnLabel}
@@ -144,7 +167,8 @@ const TurnState = ({ entry, cancel, canceling }: TurnStateProps) => {
       return (
         <div className="rounded-lg border border-destructive/25 bg-destructive/8 px-3 pt-2 pb-2.5 text-sm">
           <p className="font-medium text-destructive">{failedLabel}</p>
-          <p className="wrap-anywhere">{failureReason(state.failure)}</p>
+          <p className="wrap-anywhere">{notice?.line ?? failureReason(state.failure)}</p>
+          {actions.length > 0 && <div className="mt-2 flex flex-wrap gap-2">{actions}</div>}
         </div>
       );
     case "Canceled":
@@ -169,6 +193,14 @@ type TurnMessagesProps = {
   /** Cancels the turn while it is queued, or `undefined` when the member may not cancel it. */
   readonly cancel: (() => void) | undefined;
   readonly canceling: boolean;
+  /**
+   * Moves the turn to the instance or posts its message again, or `undefined` when the turn isn't
+   * the member's, or isn't the last one.
+   */
+  readonly act?: ((action: TurnAction) => void) | undefined;
+  readonly acting?: boolean;
+  /** Whether the instance takes the member's messages, which **Run on the instance** needs. */
+  readonly onInstance?: boolean;
 };
 
 /**
@@ -184,7 +216,11 @@ export const TurnMessages = ({
   own,
   cancel,
   canceling,
+  act,
+  acting = false,
+  onInstance = false,
 }: TurnMessagesProps) => {
+  const ranOn = ranOnLabel(entry.turn.ranOn);
   const { message, outcomes, activity, reply } = entry;
   const align = own ? "end" : "start";
   return (
@@ -258,7 +294,17 @@ export const TurnMessages = ({
                 </div>
               )}
               {reply !== undefined && <MessageText message={reply} />}
-              <TurnState entry={entry} cancel={cancel} canceling={canceling} />
+              <TurnState
+                entry={entry}
+                cancel={cancel}
+                canceling={canceling}
+                act={act}
+                acting={acting}
+                onInstance={onInstance}
+              />
+              {ranOn !== undefined && !isOpen(entry.turn) && (
+                <MessageFooter variant="metadata">{ranOn}</MessageFooter>
+              )}
             </MessageContent>
           </Message>
         </MessageScrollerItem>

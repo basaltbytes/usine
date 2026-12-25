@@ -48,9 +48,9 @@ it("names the computer that a turn waits for, and cancels the turn from its row"
     session: sessionOf(operator, ada),
     overview,
   });
-  await expect.element(messages().getByText("Waiting for Laptop to connect")).toBeVisible();
+  await expect.element(messages().getByText("Waiting for Laptop to connect.")).toBeVisible();
   await expect.element(messages().getByText("Queued after the turn before it")).toBeVisible();
-  await messages().getByRole("button", { name: "Cancel turn" }).first().click();
+  await messages().getByRole("button", { name: "Cancel", exact: true }).click();
   await messages().getByRole("button", { name: "Confirm cancel" }).click();
   await expect
     .poll(() => browser.server.requests)

@@ -4,7 +4,7 @@ import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from "@usine/core/conversation"
 import type { Draft } from "~/lib/conversations/attachments";
 import { ErrorAlert } from "~/components/error-alert";
 import { Button } from "~/components/ui/button";
-import { type Ref, useId, useRef, useState } from "react";
+import { type ReactNode, type Ref, useId, useRef, useState } from "react";
 import {
   InputGroup,
   InputGroupAddon,
@@ -44,6 +44,8 @@ type PromptInputProps = {
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   /** The text of the empty box; by default it asks for a question or a follow-up. */
   readonly placeholder?: string;
+  /** The controls beside the send button, such as where the message runs. */
+  readonly controls?: ReactNode;
 };
 
 /**
@@ -61,6 +63,7 @@ export const PromptInput = ({
   stopping = false,
   inputRef,
   placeholder,
+  controls,
 }: PromptInputProps) => {
   const hint = useId();
   const picker = useRef<HTMLInputElement>(null);
@@ -180,6 +183,7 @@ export const PromptInput = ({
           >
             {composerHint}
           </InputGroupText>
+          <div className="ml-auto min-w-0">{controls}</div>
           {stop !== undefined && empty && !sending ? (
             <InputGroupButton
               appearance="round"
@@ -188,7 +192,7 @@ export const PromptInput = ({
               size="icon-sm"
               aria-label={stopping ? stoppingLabel : stopLabel}
               disabled={stopping}
-              className="ml-auto pointer-coarse:size-11 max-sm:size-11"
+              className="shrink-0 self-end pointer-coarse:size-11 max-sm:size-11"
               onClick={(event) => {
                 // The second click of a double-click on Send lands here once the draft clears.
                 if (event.detail > 1) return;
@@ -208,7 +212,7 @@ export const PromptInput = ({
               size="icon-sm"
               aria-label={sending ? sendingLabel : sendLabel}
               disabled={empty || sending}
-              className="ml-auto pointer-coarse:size-11 max-sm:size-11"
+              className="shrink-0 self-end pointer-coarse:size-11 max-sm:size-11"
             >
               {sending ? <Spinner /> : <ArrowUpIcon weight="bold" />}
             </InputGroupButton>

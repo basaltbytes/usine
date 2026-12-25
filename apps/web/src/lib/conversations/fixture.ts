@@ -19,7 +19,16 @@ import {
   HarnessSession,
   HarnessSessionId,
 } from "@usine/core/agent/session";
-import { ComputerId, ComputerName, instancePlace } from "@usine/core/computer";
+import {
+  ComputerId,
+  ComputerName,
+  ComputerPlace,
+  HarnessReport,
+  instancePlace,
+  OfferedModel,
+  type RanOn,
+  SignInLabel,
+} from "@usine/core/computer";
 import {
   Canceled,
   Conversation,
@@ -55,6 +64,7 @@ import {
   EVENTS_PAGE,
   TurnView,
 } from "@usine/api/conversation";
+import { ComputerView, ComputersView } from "@usine/api/computer";
 import { coreMessage } from "@usine/api/messages";
 import { DateTime, Option, Schema } from "effect";
 
@@ -68,6 +78,49 @@ export const grace = TurnMember.make({
   login: OperatorLogin.make("grace"),
 });
 export const conversationId = ConversationId.make("c-1");
+
+const signedIn = (harness: string, signIn: string, models: Readonly<Record<string, string>>) =>
+  HarnessReport.make({
+    harness: Harness.make(harness),
+    found: true,
+    version: Option.some("2.1.354"),
+    minimumVersion: "2.1.300",
+    meetsMinimum: true,
+    signedIn: true,
+    signIn: Option.some(SignInLabel.make(signIn)),
+    problem: Option.none(),
+    models: Object.entries(models).map(([id, label]) =>
+      OfferedModel.make({ id: ModelId.make(id), label }),
+    ),
+  });
+
+/** The connected computer of `ada`, with both agents signed in. */
+export const computerView: typeof ComputerView.Type = {
+  id: ComputerId.make("laptop"),
+  name: ComputerName.make("MacBook Pro"),
+  connected: true,
+  lastSeen: DateTime.makeUnsafe("2026-11-17T09:00:00.000Z"),
+  harnesses: [
+    signedIn("claude", "Claude Max", {
+      "claude-opus-5-6": "Opus 5.6",
+      "claude-sonnet-5-5": "Sonnet 5.5",
+    }),
+    signedIn("codex", "ChatGPT Plus", { "gpt-6-astra": "GPT-6 Astra" }),
+  ],
+};
+
+/** The place of `member`'s turns on `computerView`. */
+export const onLaptop = (member: TurnMember) =>
+  ComputerPlace.make({
+    computer: computerView.id,
+    name: computerView.name,
+    member: member.id,
+    brain: BrainSpec.make({
+      harness: Harness.make("codex"),
+      model: ModelId.make("gpt-6-astra"),
+      effort: "high",
+    }),
+  });
 
 const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 10, 17, 9, minute));
 const session = RoleSession.make({
@@ -88,6 +141,10 @@ type Post = {
   readonly minute: number;
   readonly state: TurnState;
   readonly answer?: string;
+  /** Where the turn runs, the instance by default. */
+  readonly place?: ComputerPlace;
+  /** Where the turn ran, or nothing before it starts. */
+  readonly ranOn?: RanOn;
   /** Whether the turn started a new session and sent the earlier messages again. */
   readonly restarted?: boolean;
   /** The source that the answer read. */
@@ -135,8 +192,8 @@ export const conversationOf = (
       message,
       reply: defaultFormat,
       queuedAt: at(post.minute),
-      place: instancePlace,
-      ranOn: null,
+      place: post.place ?? instancePlace,
+      ranOn: post.ranOn ?? null,
       state: post.state,
       notice: post.restarted === true ? coreMessage("conversation.session_restarted", {}) : null,
       answer: post.answer,
@@ -168,6 +225,7 @@ export const conversationOf = (
       anchor: Option.none(),
       createdBy: posts[0]?.member.login ?? ada.login,
       createdAt: at(posts[0]?.minute ?? 0),
+      place: posts.at(-1)?.place ?? instancePlace,
     }),
     messages,
     turns: turns.map(({ answer: _answer, sources: _sources, minute: _minute, ...turn }) => turn),
@@ -380,6 +438,8 @@ export interface ConversationServer {
   readonly reads: Map<string, number>;
   /** Lists for a credential without a member, whose rows have no unread or archived state. */
   memberless: boolean;
+  /** The computers of `ada`. */
+  computers: ReadonlyArray<typeof ComputerView.Type>;
   /** The conversations that `ada` archived. */
   readonly archives: Set<string>;
   readonly requests: Array<string>;
@@ -446,6 +506,7 @@ export const conversationServer = (
       ),
     reads: new Map(),
     memberless: false,
+    computers: [],
     archives: new Set(),
     requests: [],
   };
@@ -455,6 +516,21 @@ export const conversationServer = (
       globalThis.location.href,
     );
     const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (url.pathname.startsWith("/api/computers")) {
+      server.requests.push(`${method} ${url.pathname}`);
+      if (method === "GET") return encodedResponse(ComputersView, { computers: server.computers });
+      const [, , , id] = url.pathname.split("/");
+      if (method === "DELETE") {
+        server.computers = server.computers.filter((computer) => computer.id !== id);
+        return new Response(null, { status: 204 });
+      }
+      const { name } = await new Response(init?.body).json();
+      const renamed = { ...computerView, name: ComputerName.make(String(name)) };
+      server.computers = server.computers.map((computer) =>
+        computer.id === id ? renamed : computer,
+      );
+      return encodedResponse(ComputerView, renamed);
+    }
     if (!url.pathname.startsWith("/api/conversations")) return fallback(url, init);
     server.requests.push(`${method} ${url.pathname}${url.search}`);
     if (url.pathname === "/api/conversations/status")

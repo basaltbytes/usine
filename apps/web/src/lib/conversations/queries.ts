@@ -7,7 +7,7 @@ import type {
   TurnEvent,
 } from "@usine/core/conversation";
 import { type ConversationsView, EVENTS_PAGE } from "@usine/api/conversation";
-import { conversationApi } from "~/lib/api";
+import { computerApi, conversationApi } from "~/lib/api";
 
 /** Whether the supervisor takes messages on this instance, and why not. */
 export const conversationStatusQuery = () =>
@@ -19,6 +19,15 @@ export const conversationStatusQuery = () =>
       refreshLabel: "Supervisor status",
       read: { operation: "conversation.conversationStatus" },
     },
+  });
+
+/** The signed-in member's computers, by name. */
+export const computersQuery = () =>
+  queryOptions({
+    queryKey: ["computers"],
+    queryFn: () => computerApi((client) => client.computers()),
+    staleTime: 60_000,
+    meta: { refreshLabel: "Computers", read: { operation: "computer.computers" } },
   });
 
 /** Read markers have no change notice, so both inbox reads refresh when the tab becomes visible. */

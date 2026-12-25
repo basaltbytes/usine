@@ -146,6 +146,11 @@ export const conversationApi = <A, E>(
   request: (client: Clients["conversation"]) => Effect.Effect<A, E>,
 ): Promise<A> => run(Effect.flatMap(makeClient(), (client) => request(client.conversation)));
 
+/** Runs a request of the operator API's group of the member's computers, as `api` does. */
+export const computerApi = <A, E>(
+  request: (client: Clients["computer"]) => Effect.Effect<A, E>,
+): Promise<A> => run(Effect.flatMap(makeClient(), (client) => request(client.computer)));
+
 /** Runs a request of the operator API's walkthrough group, as `api` does, until `signal` aborts. */
 export const walkthroughApi = <A, E>(
   request: (client: Clients["walkthrough"]) => Effect.Effect<A, E>,
