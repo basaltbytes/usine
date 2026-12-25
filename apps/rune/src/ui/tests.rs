@@ -4,6 +4,7 @@ mod access;
 mod document;
 mod palette;
 mod review;
+mod run_edits;
 mod stacking;
 
 use std::path::PathBuf;

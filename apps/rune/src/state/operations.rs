@@ -118,11 +118,8 @@ impl OperationCall {
         self.parameters.get("runId")?.as_str()
     }
 
-    fn same_target(&self, other: &Self) -> bool {
-        if let Some(run) = self.run_id() {
-            return other.run_id() == Some(run);
-        }
-        self.repository == other.repository && self.parameters == other.parameters
+    fn ask_id(&self) -> Option<&str> {
+        self.parameters.get("askId")?.as_str()
     }
 
     fn same_action(&self, other: &Self) -> bool {
@@ -196,6 +193,16 @@ impl AppState {
         self.pending_run(run).is_some()
     }
 
+    /// Whether `a` and `b` wait for each other: they are the same call, they act on the same run or
+    /// cycle-budget ask, or one entry offers both.
+    fn share_a_lock(&self, a: &OperationCall, b: &OperationCall) -> bool {
+        a.same_action(b)
+            || a.acts_on(b.run_id(), b.ask_id())
+            || self
+                .needs()
+                .any(|need| a.belongs_to(need) && b.belongs_to(need))
+    }
+
     /// Whether an operation of the entry `need` waits for its result.
     pub(super) fn need_operation_pending(&self, need: &NeedView) -> bool {
         let mut pending = self.operations.pending.values();
@@ -209,7 +216,7 @@ impl AppState {
                 .operations
                 .pending
                 .values()
-                .find(|pending| pending.call.same_target(call))
+                .find(|pending| self.share_a_lock(&pending.call, call))
                 .map(|pending| PendingAction::Operation(&pending.call))
                 .or_else(|| {
                     self.need_action_pending(call)
@@ -238,10 +245,10 @@ impl AppState {
         if self.operation_status(&call).busy() || runs.iter().any(|run| self.run_busy(run)) {
             return None;
         }
+        let mut errors = std::mem::take(&mut self.operations.errors);
+        errors.retain(|(failed, _)| !self.share_a_lock(failed, &call));
         let operations = &mut self.operations;
-        operations
-            .errors
-            .retain(|(failed, _)| !failed.same_target(&call));
+        operations.errors = errors;
         operations.next_id += 1;
         let pending = PendingOperation { call, runs };
         operations.pending.insert(operations.next_id, pending);
@@ -274,6 +281,10 @@ impl AppState {
         self.operations.pending.clear();
         self.pending_needs.clear();
         self.board_ui.pending_run_actions.clear();
+        self.retain_run_edits(|_, form| {
+            form.submitting = false;
+            true
+        });
     }
 
     pub(crate) fn call_operation(&mut self, call: OperationCall) {

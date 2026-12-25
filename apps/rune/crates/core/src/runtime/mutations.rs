@@ -10,7 +10,8 @@ use crate::api::types::{
     EditAndRetryRequest, RunAgainResult, SetupIdentityOutcome, UpgradeRequest,
 };
 use crate::commands::{
-    AppCommand, AttentionTarget, BackendEvent, ConfigurationWriteError, RunActionKind,
+    AppCommand, AttentionTarget, BackendEvent, ConfigurationWriteError, InterveneKind,
+    RunActionKind,
 };
 use crate::flow::{execute_flow_saves, new_save_id, summarize_save_results};
 use crate::runtime::fetch::{ActiveView, FetchCtx, InternalEvent};
@@ -219,10 +220,28 @@ impl FetchCtx {
                 run_id,
                 attempt_id,
                 target,
+                action: action @ InterveneKind::ReturnAnswer,
+            } => {
+                let res = self
+                    .client
+                    .intervene(&run_id, &attempt_id, target, &action)
+                    .await;
+                let success = res.is_ok();
+                plan.attention = success;
+                plan.run_tail = success && view.run_id.as_deref() == Some(&run_id);
+                self.emit(BackendEvent::AttentionActionFinished {
+                    target: AttentionTarget::Answer(run_id),
+                    success,
+                });
+                self.finish_action("Return the answer", res.map(|_| ()));
+            }
+            AppCommand::Intervene {
+                run_id,
+                attempt_id,
+                target,
                 action,
             } => {
-                let clear_draft =
-                    matches!(action, crate::commands::InterveneKind::OperatorMessage(_));
+                let clear_draft = matches!(action, InterveneKind::OperatorMessage(_));
                 let res = self
                     .client
                     .intervene(&run_id, &attempt_id, target, &action)
@@ -235,7 +254,6 @@ impl FetchCtx {
                     error,
                 });
                 if res.is_ok() {
-                    plan.attention = matches!(action, crate::commands::InterveneKind::ReturnAnswer);
                     plan.run_tail = view.run_id.as_deref() == Some(&run_id);
                 }
                 self.finish_action("Send intervention", res.map(|_| ()));

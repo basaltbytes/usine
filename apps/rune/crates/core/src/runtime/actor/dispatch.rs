@@ -1,6 +1,6 @@
 use super::*;
 use crate::api::types::AttentionRef;
-use crate::commands::AttentionTarget;
+use crate::commands::{AttentionTarget, InterveneKind};
 
 fn mutation_family(command: &AppCommand) -> &'static str {
     match command {
@@ -171,12 +171,16 @@ impl RuntimeActor {
                 }
                 AppCommand::Intervene {
                     run_id,
+                    action: InterveneKind::ReturnAnswer,
+                    ..
+                } => self.attention_offline(AttentionTarget::Answer(run_id)),
+                AppCommand::Intervene {
+                    run_id,
                     attempt_id,
                     action,
                     ..
                 } => {
-                    let clear_draft =
-                        matches!(action, crate::commands::InterveneKind::OperatorMessage(_));
+                    let clear_draft = matches!(action, InterveneKind::OperatorMessage(_));
                     self.sink.emit(BackendEvent::InterveneFinished {
                         run_id,
                         attempt_id,

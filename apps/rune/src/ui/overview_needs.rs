@@ -13,7 +13,6 @@ use actions::{build_active_need_actions, open_run_button};
 use rune::{El, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{NeedView, OperatorView};
-use usine_rune_core::commands::AppCommand;
 
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton};

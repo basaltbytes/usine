@@ -163,47 +163,60 @@ async fn probing_an_available_name_returns_its_server_template_and_current_revis
 }
 
 #[tokio::test]
-async fn refused_and_offline_dismissals_release_the_entry_and_report_the_error() {
+async fn refused_and_offline_entry_actions_release_the_entry_and_report_the_error() {
     use crate::api::types::AttentionRef;
-    use crate::commands::AttentionTarget;
+    use crate::commands::{AttentionTarget, InterveneKind};
 
-    let (url, _) = spawn_mock_http(|request| {
-        assert_eq!(request.target, "/api/attention/dismiss");
-        MockResponse::json(403, &json!({"message":"Dismiss refused"}))
-    })
-    .await;
-    let dismiss = AppCommand::DismissNeed {
+    let (url, _) =
+        spawn_mock_http(|_| MockResponse::json(403, &json!({"message":"Entry action refused"})))
+            .await;
+    let entry = AttentionRef {
         id: "n".into(),
         revision: "v".into(),
     };
-    let refused = Arc::new(RecordingSink::new());
-    let plan = mutation_context(&url, refused.clone())
-        .execute_mutation(dismiss.clone(), ActiveView::default())
-        .await;
-    assert!(plan.is_empty());
-
-    let offline = Arc::new(RecordingSink::new());
-    let (mut actor, _) = test_actor(offline.clone());
-    actor.dispatch_mutation(dismiss);
-    for (sink, reason) in [
-        (refused, "Dismiss refused"),
-        (offline, "server is not running"),
+    let dismiss = AppCommand::DismissNeed {
+        id: entry.id.clone(),
+        revision: entry.revision.clone(),
+    };
+    let answer = AppCommand::Intervene {
+        run_id: "r".into(),
+        attempt_id: "a".into(),
+        target: None,
+        action: InterveneKind::ReturnAnswer,
+    };
+    for (action, target) in [
+        (dismiss, AttentionTarget::Entry(entry)),
+        (answer, AttentionTarget::Answer("r".into())),
     ] {
-        let events = sink.snapshot();
-        assert!(
-            events.iter().any(|event| matches!(event,
-                BackendEvent::AttentionActionFinished {
-                    target: AttentionTarget::Entry(AttentionRef { id, revision }), success: false
-                } if id == "n" && revision == "v"
-            )),
-            "{events:?}"
-        );
-        assert!(
-            events.iter().any(|event| matches!(event,
-                BackendEvent::ActionFinished { error: Some(error), .. } if error.contains(reason)
-            )),
-            "{events:?}"
-        );
+        let refused = Arc::new(RecordingSink::new());
+        let plan = mutation_context(&url, refused.clone())
+            .execute_mutation(action.clone(), ActiveView::default())
+            .await;
+        assert!(plan.is_empty());
+
+        let offline = Arc::new(RecordingSink::new());
+        let (mut actor, _) = test_actor(offline.clone());
+        actor.dispatch_mutation(action);
+        for (sink, reason) in [
+            (refused, "Entry action refused"),
+            (offline, "server is not running"),
+        ] {
+            let events = sink.snapshot();
+            assert!(
+                events.iter().any(|event| matches!(event,
+                    BackendEvent::AttentionActionFinished { target: ended, success: false }
+                        if *ended == target
+                )),
+                "{events:?}"
+            );
+            assert!(
+                events.iter().any(|event| matches!(event,
+                    BackendEvent::ActionFinished { error: Some(error), .. }
+                        if error.contains(reason)
+                )),
+                "{events:?}"
+            );
+        }
     }
 }
 

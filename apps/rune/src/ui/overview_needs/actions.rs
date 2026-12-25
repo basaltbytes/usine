@@ -6,7 +6,6 @@ use crate::ui::components::with_shortcut_help;
 use crate::ui::stall::{NoticeContext, render_notice_action_button};
 use rune::Tx;
 use usine_rune_core::api::types::Can;
-use usine_rune_core::commands::InterveneKind;
 
 /// The buttons of an entry's notice, in the server's order. The key of each ends with its index.
 pub(super) fn notice_buttons(
@@ -143,20 +142,19 @@ fn need_actions(
     let button = |label: &str| Button::new(label.to_owned()).disabled(held);
 
     if let Some((run, attempt, target)) = need.background_wait_target() {
-        let run_id = run.to_owned();
-        let attempt_id = attempt.to_owned();
+        let answer = NeedAction::ReturnAnswer {
+            run_id: run.to_owned(),
+            attempt_id: attempt.to_owned(),
+            target,
+        };
+        let label = pending
+            .filter(|action| **action == answer)
+            .map_or("Return the answer now", NeedAction::label);
         actions = actions.child(
-            button("Return the answer now")
+            button(label)
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
-                .on_press(move |s: &mut AppState| {
-                    s.send(AppCommand::Intervene {
-                        run_id: run_id.clone(),
-                        attempt_id: attempt_id.clone(),
-                        target: Some(target.clone()),
-                        action: InterveneKind::ReturnAnswer,
-                    });
-                })
+                .on_press(move |s: &mut AppState| s.start_need_action(answer.clone()))
                 .build(&theme.kit)
                 .key(format!("{prefix}-return-answer-{need_id}")),
         );

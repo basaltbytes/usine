@@ -1,12 +1,20 @@
 use chrono::{DateTime, Utc};
-use usine_rune_core::api::types::{FactoryOverview, NeedView, RunSummaryView, StallReasonView};
-use usine_rune_core::commands::{AppCommand, AttentionTarget, RunActionKind};
+use usine_rune_core::api::types::{
+    FactoryOverview, InterventionTarget, NeedView, RunSummaryView, StallReasonView,
+};
+use usine_rune_core::commands::{AppCommand, AttentionTarget, InterveneKind, RunActionKind};
 
 use super::{AppState, OperationCall};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NeedAction {
     Cancel(String),
+    /// Returns the answer of the session `target`, which waits for background work.
+    ReturnAnswer {
+        run_id: String,
+        attempt_id: String,
+        target: InterventionTarget,
+    },
     Dismiss {
         id: String,
         revision: String,
@@ -42,7 +50,7 @@ impl<'a> NeedStatus<'a> {
 impl NeedAction {
     pub(super) fn run_id(&self) -> Option<&str> {
         match self {
-            Self::Cancel(run) => Some(run),
+            Self::Cancel(run) | Self::ReturnAnswer { run_id: run, .. } => Some(run),
             Self::Dismiss { run_id, .. } | Self::Undo { run_id, .. } => run_id.as_deref(),
         }
     }
@@ -50,6 +58,7 @@ impl NeedAction {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Cancel(_) => "Cancelling…",
+            Self::ReturnAnswer { .. } => "Returning…",
             Self::Dismiss { .. } => "Dismissing…",
             Self::Undo { .. } => "Undoing…",
         }
@@ -58,6 +67,14 @@ impl NeedAction {
     fn matches(&self, need: &NeedView) -> bool {
         match self {
             Self::Cancel(run) => need.tag() == "ApprovalNeed" && need.run_id() == Some(run),
+            Self::ReturnAnswer {
+                run_id,
+                attempt_id,
+                target,
+            } => {
+                need.background_wait_target()
+                    == Some((run_id.as_str(), attempt_id.as_str(), target.clone()))
+            }
             Self::Dismiss { id, revision, .. } | Self::Undo { id, revision, .. } => {
                 need.attention_id() == *id && need.attention_revision() == *revision
             }
@@ -69,6 +86,16 @@ impl NeedAction {
             Self::Cancel(run_id) => AppCommand::RunAction {
                 run_id,
                 action: RunActionKind::Cancel,
+            },
+            Self::ReturnAnswer {
+                run_id,
+                attempt_id,
+                target,
+            } => AppCommand::Intervene {
+                run_id,
+                attempt_id,
+                target: Some(target),
+                action: InterveneKind::ReturnAnswer,
             },
             Self::Dismiss { id, revision, .. } => AppCommand::DismissNeed { id, revision },
             Self::Undo { id, revision, .. } => AppCommand::UndoDismissNeed { id, revision },
@@ -244,6 +271,9 @@ impl AppState {
             .iter()
             .position(|action| match (action, &target) {
                 (NeedAction::Cancel(run), AttentionTarget::Run(id)) => run == id,
+                (NeedAction::ReturnAnswer { run_id, .. }, AttentionTarget::Answer(id)) => {
+                    run_id == id
+                }
                 (
                     NeedAction::Dismiss { id, revision, .. }
                     | NeedAction::Undo { id, revision, .. },
