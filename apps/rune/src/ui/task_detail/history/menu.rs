@@ -479,33 +479,35 @@ pub(super) fn step_edit_form(
                 })
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Small)
-                .disabled(form.submitting || !valid)
+                .disabled(form.submitting || !valid || state.run_busy(&run.id))
                 .on_press(move |s: &mut AppState| {
-                    let payload = s
-                        .active_task
-                        .as_mut()
-                        .and_then(|a| a.step_editing.as_mut())
-                        .map(|(_, f)| {
-                            f.submitting = true;
-                            f.error = None;
-                            (f.task_edit.text.trim().to_owned(), f.agent.clone())
-                        });
-                    if let Some((task_text, agent_name)) = payload {
-                        let action = match intent {
-                            RunEditIntent::Retry => RunActionKind::EditAndRetry {
-                                task: task_text,
-                                agent: agent_name,
-                            },
-                            RunEditIntent::RunAgain => RunActionKind::RunAgain {
-                                task: task_text,
-                                agent: agent_name,
-                                project: Some(project.clone()),
-                            },
-                        };
-                        s.send(AppCommand::RunAction {
-                            run_id: rid.clone(),
-                            action,
-                        });
+                    let form = |s: &AppState| {
+                        let (_, form) = s.active_task.as_ref()?.step_editing.as_ref()?;
+                        Some((form.task_edit.text.trim().to_owned(), form.agent.clone()))
+                    };
+                    let Some((task, agent)) = form(s) else {
+                        return;
+                    };
+                    let (action, label) = match intent {
+                        RunEditIntent::Retry => {
+                            (RunActionKind::EditAndRetry { task, agent }, "Retrying…")
+                        }
+                        RunEditIntent::RunAgain => {
+                            let project = Some(project.clone());
+                            let action = RunActionKind::RunAgain {
+                                task,
+                                agent,
+                                project,
+                            };
+                            (action, "Opening a run…")
+                        }
+                    };
+                    if s.start_run_action(&rid, action, label)
+                        && let Some(active) = s.active_task.as_mut()
+                        && let Some((_, form)) = active.step_editing.as_mut()
+                    {
+                        form.submitting = true;
+                        form.error = None;
                     }
                 })
                 .build(&theme.kit)

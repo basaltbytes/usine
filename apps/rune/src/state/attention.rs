@@ -114,7 +114,7 @@ impl AppState {
     }
 
     /// The active entries, then the dismissed ones.
-    fn needs(&self) -> impl Iterator<Item = &NeedView> {
+    pub(super) fn needs(&self) -> impl Iterator<Item = &NeedView> {
         let overview = self.overview.iter();
         overview.flat_map(|o| o.needs_you().iter().chain(o.dismissed_needs()))
     }
@@ -198,16 +198,19 @@ impl AppState {
         }
     }
 
-    pub fn start_run_action(&mut self, run_id: &str, action: RunActionKind, label: &'static str) {
-        if !self.run_busy(run_id) {
-            self.send_attention_action(
-                AppCommand::RunAction {
-                    run_id: run_id.to_owned(),
-                    action,
-                },
-                label,
-            );
+    /// Sends `action` on the run `run_id` and returns whether it was sent. It isn't while another
+    /// action on the run waits for its result.
+    pub fn start_run_action(
+        &mut self,
+        run_id: &str,
+        action: RunActionKind,
+        label: &'static str,
+    ) -> bool {
+        if self.run_busy(run_id) {
+            return false;
         }
+        let run_id = run_id.to_owned();
+        self.send_attention_action(AppCommand::RunAction { run_id, action }, label)
     }
 
     /// Sends `command` and returns whether it was sent. One that acts on a run shows `label` and

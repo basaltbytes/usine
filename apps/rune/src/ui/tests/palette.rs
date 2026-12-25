@@ -9,6 +9,7 @@ use usine_rune_core::commands::{AppCommand, InterveneKind, RunActionKind};
 use super::build_scene_runtime;
 use crate::state::{AppState, BoardMovePhase, Route, RunDrawerTab};
 use crate::ui::scenes::sample_run_summary;
+use crate::ui::tests_design::is_disabled;
 
 fn commands(rt: &mut Runtime<AppState>, query: &str) -> Vec<String> {
     rt.state.palette_open = true;
@@ -148,6 +149,31 @@ fn submitting_a_history_edit_hides_retry_commands() {
     form.task_edit = TextEdit::new("Updated task");
     form.submitting = true;
     assert!(commands(&mut rt, "retry").is_empty());
+}
+
+/// Catches an edited task that is sent while another action on its run is on its way, or that locks
+/// the form without being sent.
+#[test]
+fn a_history_edit_waits_for_the_other_action_on_its_run() {
+    let (mut rt, mut rx) = build_scene_runtime("task");
+    *newest_run(&mut rt) = sample_run_summary("run-142", "core/implement", "Failed");
+    run(&mut rt, "Edit and retry");
+    let editing = &mut rt.state.active_task.as_mut().unwrap().step_editing;
+    editing.as_mut().unwrap().1.task_edit = TextEdit::new("Updated task");
+    // Tall enough for the whole form.
+    rt.set_viewport((1360.0, 1400.0), 1.0);
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    let submit = "task-step-edit-submit-run-142";
+    assert!(!is_disabled(&rt, submit));
+    rt.state
+        .start_run_action("run-142", RunActionKind::Retry, "Retrying…");
+    while rx.try_recv().is_ok() {}
+    rt.click(submit);
+    assert!(is_disabled(&rt, submit));
+    assert!(rx.try_recv().is_err());
+    let editing = &rt.state.active_task.as_ref().unwrap().step_editing;
+    assert!(!editing.as_ref().unwrap().1.submitting);
 }
 
 #[test]

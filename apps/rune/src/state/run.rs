@@ -144,7 +144,6 @@ pub struct RunDrawerState {
     pub usage_open: bool,
     pub actions_more_open: bool,
     pub raw_trigger_open: bool,
-    pub pending_action: Option<String>,
     pub action_error: Option<String>,
     pub cycle_blocked: bool,
     pub steer_input: TextEdit,
@@ -165,7 +164,6 @@ impl RunDrawerState {
             usage_open: false,
             actions_more_open: false,
             raw_trigger_open: false,
-            pending_action: None,
             action_error: None,
             cycle_blocked: false,
             steer_input: TextEdit::default(),
@@ -297,7 +295,6 @@ pub struct RunState {
     pub confirm_cancel: bool,
     pub usage_open: bool,
     pub actions_more_open: bool,
-    pub pending_action: Option<String>,
     pub action_error: Option<String>,
     pub cycle_blocked: bool,
 }
@@ -335,7 +332,6 @@ impl RunState {
             confirm_cancel: false,
             usage_open: false,
             actions_more_open: false,
-            pending_action: None,
             action_error: None,
             cycle_blocked: false,
         }
@@ -623,7 +619,6 @@ impl AppState {
         let prev_confirm = prev.is_some_and(|r| r.confirm_cancel);
         let prev_usage = prev.is_some_and(|r| r.usage_open);
         let prev_more = prev.is_some_and(|r| r.actions_more_open);
-        let prev_pending = prev.and_then(|r| r.pending_action.clone());
         let prev_error = prev.and_then(|r| r.action_error.clone());
         let prev_blocked = prev.is_some_and(|r| r.cycle_blocked);
         let prev_return_to = prev.and_then(|r| r.return_to_attempt.clone());
@@ -738,7 +733,6 @@ impl AppState {
             confirm_cancel: prev_confirm,
             usage_open: prev_usage,
             actions_more_open: prev_more,
-            pending_action: prev_pending,
             action_error: prev_error,
             cycle_blocked: prev_blocked,
         });

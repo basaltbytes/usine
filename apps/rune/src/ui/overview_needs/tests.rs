@@ -1,3 +1,5 @@
+mod pending;
+
 use std::path::PathBuf;
 
 use rune::{Cx, El, Env, Runtime, col};
@@ -10,7 +12,7 @@ use super::{attention_section, need_accent_color, need_kind_label};
 use crate::state::{AppState, NeedAction};
 use crate::theme::UsineTheme;
 use crate::ui::scenes::sample_run_summary;
-use crate::ui::tests_design::keyed;
+use crate::ui::tests_design::{is_disabled, keyed};
 
 fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -176,6 +178,24 @@ fn need_rows(
     (rows(state), rx)
 }
 
+/// Shows `needs` on Overview, or in the notification tray above it.
+fn screen(
+    needs: Vec<NeedView>,
+    tray: bool,
+) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+    let (mut rt, rx) = crate::ui::tests::build_scene_runtime("overview");
+    let overview = rt.state.overview.as_mut().unwrap();
+    overview.set_attention(needs, vec![]);
+    rt.state.sync_attention();
+    rt.state.notification_tray_open = tray;
+    // Tall enough for the last table of Overview.
+    rt.set_viewport((1360.0, 2400.0), 1.0);
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    (rt, rx)
+}
+
 /// The labels of the entry's buttons, with whether each is disabled.
 fn buttons(rt: &Runtime<AppState>) -> Vec<(String, bool)> {
     let tree = rt.accessibility_tree();
@@ -218,17 +238,19 @@ fn a_failed_run_has_each_of_its_notices_actions_once() {
 #[test]
 fn a_viewer_sees_the_failed_runs_buttons_disabled_each_with_its_reason() {
     for compact in [false, true] {
-        let (mut rt, mut rx) = need_rows(vec![failed_run(true)], compact);
+        let (mut rt, mut rx) = screen(vec![failed_run(true)], compact);
         assert!(!buttons(&rt).iter().any(|(label, _)| label == "Retry"));
+        while rx.try_recv().is_ok() {}
         let prefix = if compact { "tray-need" } else { "need" };
         for (index, label, reason) in [
             (0, "Apply CI labels", CI_REFUSAL),
             (1, "Pick ship", PICK_REFUSAL),
         ] {
-            assert_disabled(&rt, label);
             let key = format!("{prefix}-notice-action-failure-{index}");
-            let help = keyed(&rt.elements(), &key).help.clone();
-            assert_eq!(help.as_deref(), Some(reason));
+            let button = keyed(&rt.elements(), &key).clone();
+            assert_eq!(button.label.as_deref(), Some(label));
+            assert_eq!(button.help.as_deref(), Some(reason));
+            assert!(is_disabled(&rt, &key), "{key}");
             rt.click(&key);
         }
         assert!(rx.try_recv().is_err());

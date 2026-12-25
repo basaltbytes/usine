@@ -148,8 +148,14 @@ impl OperationStatus<'_> {
 #[derive(Default)]
 pub(crate) struct Operations {
     next_id: u64,
-    pending: std::collections::HashMap<u64, OperationCall>,
+    pending: std::collections::HashMap<u64, PendingOperation>,
     errors: Vec<(OperationCall, String)>,
+}
+
+struct PendingOperation {
+    call: OperationCall,
+    /// The runs that stay busy until the result.
+    runs: Vec<String>,
 }
 
 enum PendingAction<'a> {
@@ -170,8 +176,20 @@ impl AppState {
         self.operations
             .pending
             .values()
-            .find(|call| call.run_id() == Some(run))
-            .map(PendingAction::Operation)
+            .find(|pending| pending.runs.iter().any(|id| id == run))
+            .map(|pending| PendingAction::Operation(&pending.call))
+    }
+
+    /// The run that `call` names. For a call that names none, such as a workflow rerun, the runs of
+    /// the entries that offer it.
+    fn runs_of(&self, call: &OperationCall) -> Vec<String> {
+        if let Some(run) = call.run_id() {
+            return vec![run.to_owned()];
+        }
+        let offering = self.needs().filter(|need| call.belongs_to(need));
+        offering
+            .filter_map(|need| need.run_id().map(str::to_owned))
+            .collect()
     }
 
     pub fn run_busy(&self, run: &str) -> bool {
@@ -181,7 +199,7 @@ impl AppState {
     /// Whether an operation of the entry `need` waits for its result.
     pub(super) fn need_operation_pending(&self, need: &NeedView) -> bool {
         let mut pending = self.operations.pending.values();
-        pending.any(|call| call.belongs_to(need))
+        pending.any(|pending| pending.call.belongs_to(need))
     }
 
     pub fn operation_status(&self, call: &OperationCall) -> OperationStatus<'_> {
@@ -191,8 +209,8 @@ impl AppState {
                 .operations
                 .pending
                 .values()
-                .find(|active| active.same_target(call))
-                .map(PendingAction::Operation)
+                .find(|pending| pending.call.same_target(call))
+                .map(|pending| PendingAction::Operation(&pending.call))
                 .or_else(|| {
                     self.need_action_pending(call)
                         .then_some(PendingAction::BuiltIn)
@@ -216,7 +234,8 @@ impl AppState {
     }
 
     pub(crate) fn begin_operation(&mut self, call: OperationCall) -> Option<u64> {
-        if self.operation_status(&call).busy() {
+        let runs = self.runs_of(&call);
+        if self.operation_status(&call).busy() || runs.iter().any(|run| self.run_busy(run)) {
             return None;
         }
         let operations = &mut self.operations;
@@ -224,7 +243,8 @@ impl AppState {
             .errors
             .retain(|(failed, _)| !failed.same_target(&call));
         operations.next_id += 1;
-        operations.pending.insert(operations.next_id, call);
+        let pending = PendingOperation { call, runs };
+        operations.pending.insert(operations.next_id, pending);
         Some(operations.next_id)
     }
 }
@@ -237,7 +257,7 @@ impl Operations {
 
     /// Ends the call `request_id` and returns it, or keeps `error` for its button.
     pub(super) fn finish(&mut self, request_id: u64, error: Option<&str>) -> Option<OperationCall> {
-        let call = self.pending.remove(&request_id)?;
+        let PendingOperation { call, .. } = self.pending.remove(&request_id)?;
         let Some(message) = error else {
             return Some(call);
         };

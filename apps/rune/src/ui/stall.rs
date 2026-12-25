@@ -258,7 +258,7 @@ mod tests {
     use usine_rune_core::commands::AppCommand;
 
     use crate::ui::tests::build_scene_runtime;
-    use crate::ui::tests_design::keyed;
+    use crate::ui::tests_design::{is_disabled, keyed};
 
     /// Catches a stalled item that offers an action to a member whom the server refuses it, and a
     /// press on the disabled button that opens the item under it.
@@ -294,6 +294,7 @@ mod tests {
                 let button = keyed(&rt.elements(), &key).clone();
                 assert_eq!(button.label.as_deref(), Some(*label), "{scene}");
                 assert_eq!(button.help.as_deref(), Some(refusal), "{scene}: {label}");
+                assert!(is_disabled(&rt, &key), "{scene}: {label}");
                 let (x, y) = rt.find(&key).expect("the button");
                 rt.pointer_move(x, y);
                 rt.pointer_down(x, y);

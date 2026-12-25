@@ -284,6 +284,57 @@ mod tests {
         }
     }
 
+    /// Catches Details that closes when an action on another entry succeeds.
+    #[test]
+    fn details_stays_open_when_another_entrys_action_succeeds() {
+        use tokio::sync::mpsc;
+        use usine_rune_core::api::types::Message;
+        use usine_rune_core::commands::{AppCommand, BackendEvent};
+
+        let (sender, mut rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new(Default::default(), Some(sender));
+        seed_ready_base(&mut state);
+        let need = |tag: &str, id: &str, label: &str, operation: &str| {
+            NeedView::from_raw(json!({
+                "_tag": tag, "id": id, "runId": id,
+                "notice": {"title": id, "actions": [{"_tag": "Operation", "label": label,
+                    "operation": operation, "parameters": {"runId": id}}]}
+            }))
+        };
+        let needs = vec![
+            need("ApprovalNeed", "run-1", "Approve", "usine.approve"),
+            need("RunFailureNeed", "run-2", "Retry", "usine.retry"),
+        ];
+        let overview = state.overview.as_mut().expect("ready overview");
+        overview.set_attention(needs, vec![]);
+        state.sync_attention();
+        let mut rt = Runtime::new(state, view, (800.0, 680.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.click("need-notice-action-run-1-0");
+        let Ok(AppCommand::CallOperation { request_id, .. }) = rx.try_recv() else {
+            panic!("expected the approval");
+        };
+        rt.click("need-details-run-2");
+        rt.settle_all();
+        let approved = BackendEvent::OperationResult {
+            request_id,
+            operation: "usine.approve".into(),
+            label: "Approve".into(),
+            result: Ok(Message::default()),
+        };
+        rt.update(|s, tx| s.apply_backend_event(approved.clone(), tx));
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        assert!(rt.find("need-notice-action-run-1-0").is_none());
+        assert_eq!(rt.state.need_details_id.as_deref(), Some("run-2"));
+        rt.click("need-details-action-0");
+        assert!(
+            matches!(rx.try_recv(), Ok(AppCommand::CallOperation { parameters, .. })
+            if parameters["runId"] == "run-2")
+        );
+    }
+
     #[test]
     fn overview_and_tray_open_the_supplied_item_urls_and_full_notice() {
         let approval_url = "https://github.com/acme/core/issues/42";
