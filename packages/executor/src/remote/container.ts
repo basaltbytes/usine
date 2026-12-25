@@ -26,6 +26,7 @@ import {
 import { Duration, Effect, Option, Redacted, Ref, Schema } from "effect";
 import { type ExecutorOperation, ExecutorOperationError } from "../executor.ts";
 import type { RemoteCommands } from "./commands.ts";
+import { directChildren } from "./sweep.ts";
 import { type ContainerRuntime, runtimeOptions } from "./runtime.ts";
 import { readKilledProcesses } from "./memory.ts";
 
@@ -88,6 +89,8 @@ const INSTANCE_ID_LABEL = "dev.usine.instance-id";
 const PROCESS_LABEL = "dev.usine.process";
 const WORKER_LABEL = "dev.usine.worker";
 const ATTEMPT_LABEL = "dev.usine.attempt";
+/** The machine directory mounted at the container's `/tmp`, which is removed with the container. */
+const TEMPORARY_LABEL = "dev.usine.temporary-directory";
 /** The label of a preflight's container, which removes itself and never needs a sweep. */
 const PREFLIGHT_LABEL = "dev.usine.preflight";
 /** The lifetime of a preflight's container if no process removes it, in seconds. */
@@ -107,7 +110,6 @@ export interface ContainerSettings {
   readonly image: ContainerImage;
   readonly limits: ContainerLimits;
   readonly shmSizeMib: ContainerScratchMib;
-  readonly tmpfsSizeMib: ContainerScratchMib;
   /** The value of the instance label, which the instances that share a GitHub App share too. */
   readonly instance: string;
   /** The value of the instance ID label, which tells apart the instances that share the App. */
@@ -134,6 +136,71 @@ export const attemptContainerName = (attemptId: AttemptId): string =>
 export const containerCheckoutMarker = (workerDirectory: string, attemptId: AttemptId): string =>
   `${workerDirectory}/container-checkouts/${safeSegment(attemptId)}`;
 
+/**
+ * The directory in a Worker directory that holds the `/tmp` of each Attempt container. Its
+ * children are named by instance ID, because instances that share a machine can share the Worker
+ * directory too.
+ */
+export const TEMPORARY_DIRECTORIES = "container-tmp";
+
+const instanceTemporaryDirectories = (workerDirectory: string, instanceId: InstanceId): string =>
+  `${workerDirectory}/${TEMPORARY_DIRECTORIES}/${instanceId}`;
+
+/** Returns the machine directory mounted at `/tmp` in `attemptId`'s container. */
+export const attemptTemporaryDirectory = (
+  workerDirectory: string,
+  instanceId: InstanceId,
+  attemptId: AttemptId,
+): string =>
+  `${instanceTemporaryDirectories(workerDirectory, instanceId)}/${safeSegment(attemptId)}`;
+
+/**
+ * A shell function that removes a directory. An Attempt can leave directories without write
+ * permission, such as a Go module cache, which `rm` can't empty until they have it.
+ */
+const REMOVE_TREE = String.raw`
+remove_tree() {
+  rm -rf "$1" 2>/dev/null && return
+  chmod -R u+rwX "$1" || true
+  rm -rf "$1"
+}
+`.trim();
+
+/** A script that removes each directory in `$@`. Fails if one remains. */
+const REMOVE_TEMPORARY_SCRIPT = String.raw`
+${REMOVE_TREE}
+status=0
+for directory in "$@"; do remove_tree "$directory" || status=1; done
+exit "$status"
+`.trim();
+
+/**
+ * A script that creates the empty directory `$1`, writable for every user as `/tmp` is, in a
+ * parent that only the SSH user can enter.
+ */
+const CREATE_TEMPORARY_SCRIPT = String.raw`
+set -e
+${REMOVE_TREE}
+remove_tree "$1"
+(umask 077 && mkdir -p "$(dirname "$1")")
+mkdir "$1"
+chmod 1777 "$1"
+`.trim();
+
+/** A script that prints each path directly under `$1`, NUL-terminated, or nothing if it's missing. */
+const LIST_TEMPORARY_SCRIPT =
+  '[ -d "$1" ] || exit 0; exec find "$1" -mindepth 1 -maxdepth 1 -print0';
+
+/**
+ * Returns the mount of `source` at `/tmp`. Docker has no `exec`, `nosuid`, or `nodev` option for a
+ * bind mount and refuses them, so there the mount has the options of the filesystem of `source`.
+ */
+const temporaryMount = (source: string, runtime: ContainerRuntime): string =>
+  [
+    bindMount(source, "/tmp", "writable"),
+    ...(runtime === "podman" ? ["exec", "nosuid", "nodev"] : []),
+  ].join(",");
+
 /** A script that creates the empty file `$1` and its directory. */
 const MARK_SCRIPT = 'mkdir -p "$(dirname "$1")" && : > "$1"';
 
@@ -155,6 +222,11 @@ export interface ContainerSpec {
    * it, which is an empty directory in the container for the children's PID files.
    */
   readonly checkout: Option.Option<{ readonly path: string; readonly parent: string }>;
+  /**
+   * The machine directory mounted at `/tmp`: empty when the container starts, and removed with it.
+   * If `None`, `/tmp` is in the container's own writable layer.
+   */
+  readonly temporaryDirectory: Option.Option<string>;
   /** Machine directories mounted read-only at their own paths. */
   readonly readOnly: ReadonlyArray<string>;
   /** Machine directories of the Attempt mounted read-write, each of which must exist. */
@@ -231,12 +303,12 @@ const OOM_KILL_LINE = /^oom_kill (\d+)$/mu;
 const decodeContainerId = Schema.decodeUnknownEffect(ContainerId);
 
 /**
- * A script that lists the containers with both labels `$2` and `$3`, one `<name> <process>` line
- * each. Prints nothing if the machine has no container CLI.
+ * A script that lists the containers with both labels `$2` and `$3`, one `<name> <process>
+ * <temporary directory>` line each. Prints nothing if the machine has no container CLI.
  */
 const LIST_SCRIPT = String.raw`
 command -v "$1" >/dev/null 2>&1 || exit 0
-exec "$1" ps --all --filter "label=$2" --filter "label=$3" --format '{{.Names}} {{.Label "dev.usine.process"}}'
+exec "$1" ps --all --filter "label=$2" --filter "label=$3" --format '{{.Names}} {{.Label "dev.usine.process"}} {{.Label "dev.usine.temporary-directory"}}'
 `.trim();
 
 /**
@@ -367,16 +439,49 @@ export const containersFor = (commands: RemoteCommands) => {
     }
   });
 
+  /**
+   * Removes the directories that were mounted at `/tmp` in removed containers. Logs a failure,
+   * since the next sweep tries again.
+   */
+  const removeTemporary = Effect.fn("RemoteExecutor.removeTemporaryDirectories")(function* (
+    shell: RemoteHost,
+    directories: ReadonlyArray<string>,
+  ) {
+    const fields = { host: shell.destination, directories: directories.join(",") };
+    yield* Effect.annotateCurrentSpan(fields);
+    if (directories.length === 0) return;
+    yield* commands
+      .run("cleanup", shell, "sh", ["-c", REMOVE_TEMPORARY_SCRIPT, "sh", ...directories])
+      .pipe(
+        Effect.tap(() =>
+          Effect.logInfo("Removed the temporary directories of removed containers", fields),
+        ),
+        Effect.tapError((error) =>
+          Effect.logWarning(
+            "Could not remove the temporary directories of removed containers; the next process that uses the Worker removes them",
+            { ...fields, message: error.message },
+          ),
+        ),
+        Effect.ignore,
+      );
+  });
+
+  /**
+   * Removes the container `name`, then the directory mounted at its `/tmp`. Keeps the directory if
+   * the container can't be removed, since its processes can still use it.
+   */
   const remove = Effect.fn("RemoteExecutor.removeContainer")(function* (
     shell: RemoteHost,
     name: string,
     runtime: ContainerRuntime,
+    temporaryDirectory: Option.Option<string>,
   ) {
     yield* Effect.annotateCurrentSpan({ host: shell.destination, container: name });
     yield* commands.run("cleanup", shell, runtime, ["rm", "--force", "--volumes", name]).pipe(
       Effect.tap(() =>
         Effect.logInfo("Removed the container", { host: shell.destination, container: name }),
       ),
+      Effect.andThen(removeTemporary(shell, Option.toArray(temporaryDirectory))),
       Effect.tapError((error) =>
         Effect.logWarning(
           "Could not remove the container; the next process that uses the Worker removes it",
@@ -389,7 +494,8 @@ export const containersFor = (commands: RemoteCommands) => {
 
   /**
    * Starts the container of `spec` on the machine of `shell`, replacing one with the same name,
-   * and removes it when the caller's scope closes. Returns the shell that runs commands in it.
+   * with an empty `/tmp`, and removes it when the caller's scope closes. Returns the shell that
+   * runs commands in it.
    * Fails if a writable directory of `spec` is missing on the machine; skips a missing read-only
    * path or login file.
    */
@@ -461,12 +567,16 @@ export const containersFor = (commands: RemoteCommands) => {
           `${WORKER_LABEL}=${spec.worker}`,
           `${PROCESS_LABEL}=${spec.settings.process}`,
           `${ATTEMPT_LABEL}=${attemptId}`,
+          ...Option.toArray(spec.temporaryDirectory).map((path) => `${TEMPORARY_LABEL}=${path}`),
         ],
         options: [],
         command: [],
       }),
     });
     const mounts = [
+      ...Option.toArray(spec.temporaryDirectory).map((path) =>
+        temporaryMount(path, spec.settings.runtime),
+      ),
       ...Option.match(spec.checkout, {
         onNone: () => [],
         onSome: ({ path, parent }) => [
@@ -508,8 +618,6 @@ export const containersFor = (commands: RemoteCommands) => {
       String(spec.settings.limits.pids),
       "--shm-size",
       `${spec.settings.shmSizeMib}m`,
-      "--tmpfs",
-      `/tmp:rw,exec,nosuid,nodev,size=${spec.settings.tmpfsSizeMib}m,mode=1777`,
       "--env-file",
       "/dev/stdin",
       ...SHARED_CACHES.flatMap(({ mount }) => ["--volume", mount]),
@@ -518,8 +626,15 @@ export const containersFor = (commands: RemoteCommands) => {
       ...lifetime.command,
     ];
     yield* Effect.addFinalizer(() =>
-      remove(shell, spec.name, spec.settings.runtime).pipe(Effect.orDie),
+      remove(shell, spec.name, spec.settings.runtime, spec.temporaryDirectory).pipe(Effect.orDie),
     );
+    if (Option.isSome(spec.temporaryDirectory))
+      yield* commands.run(operation, shell, "sh", [
+        "-c",
+        CREATE_TEMPORARY_SCRIPT,
+        "sh",
+        spec.temporaryDirectory.value,
+      ]);
     yield* commands
       .runWithInput(
         operation,
@@ -532,7 +647,7 @@ export const containersFor = (commands: RemoteCommands) => {
     yield* Effect.logInfo("Started the container", {
       ...fields,
       shmSizeMib: spec.settings.shmSizeMib,
-      tmpfsSizeMib: spec.settings.tmpfsSizeMib,
+      temporaryDirectory: Option.getOrUndefined(spec.temporaryDirectory),
       logins: found.map(({ file }) => file).join(","),
       readOnly: readOnly.join(","),
     });
@@ -748,17 +863,24 @@ export const containersFor = (commands: RemoteCommands) => {
 
   /**
    * Removes the containers labeled with `instance` and `instanceId` on the machine of `shell`
-   * whose process label is not in `kept`. Returns the names removed.
+   * whose process label is not in `kept`, with their temporary directories, and the temporary
+   * directories in `workerDirectory` that no container uses. Returns the container names removed.
    */
   const sweep = Effect.fn("RemoteExecutor.sweepContainers")(function* (
     shell: RemoteHost,
     instance: string,
     instanceId: InstanceId,
     worker: WorkerName,
+    workerDirectory: string,
     kept: ReadonlySet<string>,
     runtime: ContainerRuntime,
   ) {
     yield* Effect.annotateCurrentSpan({ host: shell.destination, worker, instance, instanceId });
+    // Listed before the containers, so a container that starts in between keeps its directory.
+    const temporaryRoot = instanceTemporaryDirectories(workerDirectory, instanceId);
+    const directories = yield* commands
+      .run("cleanup", shell, "sh", ["-c", LIST_TEMPORARY_SCRIPT, "sh", temporaryRoot])
+      .pipe(Effect.flatMap((output) => directChildren("cleanup", temporaryRoot, output)));
     const listed = (yield* commands.run("cleanup", shell, "sh", [
       "-c",
       LIST_SCRIPT,
@@ -769,10 +891,21 @@ export const containersFor = (commands: RemoteCommands) => {
     ]))
       .split("\n")
       .flatMap((line) => {
-        const [name, owner = ""] = line.trim().split(" ");
-        return name === undefined || name === "" ? [] : [{ name, owner }];
+        // The directory comes last, because its path can have spaces.
+        const [name, owner = "", ...temporary] = line.trim().split(" ");
+        return name === undefined || name === ""
+          ? []
+          : [{ name, owner, temporary: temporary.join(" ") }];
       });
-    const left = listed.filter(({ owner }) => !kept.has(owner)).map(({ name }) => name);
+    const removed = listed.filter(({ owner }) => !kept.has(owner));
+    const left = removed.map(({ name }) => name);
+    const used = new Set(
+      listed.filter(({ owner }) => kept.has(owner)).map(({ temporary }) => temporary),
+    );
+    const unused = new Set([
+      ...removed.map(({ temporary }) => temporary).filter((path) => path !== ""),
+      ...directories.filter((path) => !used.has(path)),
+    ]);
     if (left.length === 0) {
       yield* Effect.logDebug("No earlier process left a container on the Worker's machine", {
         worker,
@@ -780,6 +913,7 @@ export const containersFor = (commands: RemoteCommands) => {
         instanceId,
         running: listed.length,
       });
+      yield* removeTemporary(shell, [...unused]);
       return left;
     }
     yield* commands.run("cleanup", shell, runtime, ["rm", "--force", "--volumes", ...left]);
@@ -789,6 +923,7 @@ export const containersFor = (commands: RemoteCommands) => {
       instanceId,
       containers: left.join(","),
     });
+    yield* removeTemporary(shell, [...unused]);
     return left;
   });
 

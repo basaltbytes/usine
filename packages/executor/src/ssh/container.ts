@@ -228,13 +228,10 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
       limits: limits.limits,
       shmSizeMib: ContainerScratchMib.make(
         Math.min(
-          Option.getOrElse(machine.address.container.shmSizeMib, () => 2048),
-          limits.limits.memoryMib,
-        ),
-      ),
-      tmpfsSizeMib: ContainerScratchMib.make(
-        Math.min(
-          Option.getOrElse(machine.address.container.tmpfsSizeMib, () => 2048),
+          machine.address.container.shmSizeMib.pipe(
+            Option.orElse(() => machine.address.container.tmpfsSizeMib),
+            Option.getOrElse(() => 2048),
+          ),
           limits.limits.memoryMib,
         ),
       ),
@@ -250,7 +247,6 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
       image,
       ...limitFields(limits),
       shmSizeMib: settings.shmSizeMib,
-      tmpfsSizeMib: settings.tmpfsSizeMib,
     });
     return { settings, limits };
   });
@@ -426,6 +422,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
       worker: machine.address.name,
       attemptId: Option.none(),
       checkout: Option.none(),
+      temporaryDirectory: Option.none(),
       readOnly: [],
       writable: [],
       logins,
@@ -447,6 +444,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
         instance,
         instanceId,
         worker,
+        machine.workerDirectory,
         new Set([process]),
         runtime.value,
       );

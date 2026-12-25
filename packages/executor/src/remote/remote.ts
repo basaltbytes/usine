@@ -35,6 +35,7 @@ import { cacheDirectoryName, type CheckoutOps } from "../provision.ts";
 import {
   type AttemptIsolation,
   attemptContainerName,
+  attemptTemporaryDirectory,
   containerCheckoutMarker,
   type ContainerSettings,
   containersFor,
@@ -233,6 +234,9 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
       worker: attempt.worker,
       attemptId: Option.some(attempt.attemptId),
       checkout: Option.some({ path: worktree, parent: `${machine.workerDirectory}/attempts` }),
+      temporaryDirectory: Option.some(
+        attemptTemporaryDirectory(machine.workerDirectory, settings.instanceId, attempt.attemptId),
+      ),
       readOnly: [cachePath(machine, attempt.repository), ...access.readOnlyPaths],
       writable: access.writableMounts,
       logins,
@@ -653,6 +657,13 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
                     machine.shell,
                     attemptContainerName(attemptId),
                     current.settings.runtime,
+                    Option.some(
+                      attemptTemporaryDirectory(
+                        machine.workerDirectory,
+                        current.settings.instanceId,
+                        attemptId,
+                      ),
+                    ),
                   ),
                 ),
               )

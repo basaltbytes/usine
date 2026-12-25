@@ -1,4 +1,5 @@
 import { singleAttemptWindows } from "../windows.ts";
+import { type FakeContainer, respondToTemporaryDirectories } from "./fake-containers.ts";
 import { catalog } from "@usine/agents/harness";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
@@ -146,23 +147,6 @@ interface RemoteCall {
   readonly container?: string;
 }
 
-/** A container on the fake machine. */
-interface FakeContainer {
-  /** The ID that its `docker run` printed. */
-  readonly id: string;
-  /** The arguments of its `docker run`. */
-  readonly args: ReadonlyArray<string>;
-  readonly labels: ReadonlyMap<string, string>;
-  /** The `--env-file` content read from standard input. */
-  readonly environment: string;
-  /** Whether its init runs. */
-  running: boolean;
-  /** Whether the kernel killed its init for memory, if it stopped. */
-  initKilledForMemory: boolean;
-  /** The processes that the kernel killed for memory since it started, which `memory.events` counts. */
-  oomKills: number;
-}
-
 /** A fake SSH client that forwards a local port to a Gateway's admin API. */
 interface FakeForward {
   readonly command: ChildProcess.StandardCommand;
@@ -302,6 +286,8 @@ interface FakeMachineState {
   linkedCheckout: boolean;
   /** The container markers on the machine, by path. */
   readonly markers: Set<string>;
+  /** The directories on the machine that containers mount at `/tmp`. */
+  readonly temporaryDirectories: Set<string>;
   /** The files the executor wrote on the orchestrator's machine, such as host keys, by path. */
   readonly localFiles: Map<string, string>;
   /** Each write to `localFiles`, with the number of commands that ran before it. */
@@ -447,6 +433,7 @@ export const fakeMachine = () => {
     homeFiles: new Set([".claude/.credentials.json", ".claude.json"]),
     linkedCheckout: false,
     markers: new Set(),
+    temporaryDirectories: new Set(),
     localFiles: new Map(),
     localWrites: [],
   };
@@ -756,12 +743,15 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
       return oneShotHandle(
         listed
           .map(
-            ([name, container]) => `${name} ${container.labels.get("dev.usine.process") ?? ""}\n`,
+            ([name, container]) =>
+              `${name} ${container.labels.get("dev.usine.process") ?? ""} ${container.labels.get("dev.usine.temporary-directory") ?? ""}\n`,
           )
           .join(""),
         0,
       );
     }
+    const temporary = respondToTemporaryDirectories(state.temporaryDirectories, line, words);
+    if (temporary !== undefined) return oneShotHandle(temporary, 0);
     if (line.includes(': > "$1"')) {
       state.markers.add(words.at(-1) ?? "");
       return oneShotHandle("", 0);

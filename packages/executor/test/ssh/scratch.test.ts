@@ -8,22 +8,24 @@ import {
   ADDRESS,
   executorLayer,
   fakeMachine,
+  INSTANCE_ID,
   mintingProvider,
   noGateway,
   request,
+  WORKER_ROOT,
 } from "./support.ts";
 
 const cases = [
-  { setting: "default", memory: 4096, shm: undefined, tmpfs: undefined, expected: [2048, 2048] },
-  { setting: "configured", memory: 4096, shm: 512, tmpfs: 768, expected: [512, 768] },
-  { setting: "capped", memory: 256, shm: 4096, tmpfs: 8192, expected: [256, 256] },
+  { setting: "default", memory: 4096, shm: undefined, tmpfs: undefined, expected: 2048 },
+  { setting: "tmpfs_size_mib", memory: 4096, shm: undefined, tmpfs: 768, expected: 768 },
   {
-    setting: "default capped",
-    memory: 256,
-    shm: undefined,
-    tmpfs: undefined,
-    expected: [256, 256],
+    setting: "shm_size_mib over tmpfs_size_mib",
+    memory: 4096,
+    shm: 512,
+    tmpfs: 768,
+    expected: 512,
   },
+  { setting: "capped", memory: 256, shm: undefined, tmpfs: 8192, expected: 256 },
 ];
 
 // The runtime doesn't change the limits, so the cases alternate between Docker and Podman.
@@ -31,7 +33,8 @@ it.effect.each([
   { runtime: "docker", ...cases[0]! },
   { runtime: "podman", ...cases[1]! },
   { runtime: "docker", ...cases[2]! },
-])("creates $runtime containers with $setting memory-backed scratch storage", (entry) => {
+  { runtime: "podman", ...cases[3]! },
+])("creates $runtime containers with /tmp on disk and the $setting /dev/shm size", (entry) => {
   const machine = fakeMachine();
   if (entry.runtime === "docker") machine.state.docker = "running";
   else
@@ -61,11 +64,11 @@ it.effect.each([
     const container = [...machine.state.containers.values()][0];
     assert(container !== undefined);
     const { args, environment } = container;
-    assert.strictEqual(args[args.indexOf("--shm-size") + 1], `${entry.expected[0]}m`);
-    assert.strictEqual(
-      args[args.indexOf("--tmpfs") + 1],
-      `/tmp:rw,exec,nosuid,nodev,size=${entry.expected[1]}m,mode=1777`,
-    );
+    assert.strictEqual(args[args.indexOf("--shm-size") + 1], `${entry.expected}m`);
+    const source = `${WORKER_ROOT}/container-tmp/${INSTANCE_ID}/remote-run_execute_1`;
+    // Docker refuses these options on a bind mount.
+    const options = entry.runtime === "podman" ? ",exec,nosuid,nodev" : "";
+    assert.include(args, `type=bind,"source=${source}","destination=/tmp"${options}`);
     assert.include(environment, "TMPDIR=/tmp\n");
   }).pipe(
     Effect.scoped,

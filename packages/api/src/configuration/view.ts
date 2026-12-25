@@ -321,9 +321,9 @@ export class ContainerView extends Schema.Class<
   memoryMib: Schema.NullOr(ContainerMemoryMib),
   /** The process limit per attempt container, or null for the derived default. */
   pids: Schema.NullOr(ContainerPids),
-  /** The shared-memory capacity in MiB, or null for the default. */
+  /** The `/dev/shm` capacity in MiB, or null for `tmpfsSizeMib`. */
   shmSizeMib: Schema.NullOr(ContainerScratchMib),
-  /** The temporary-file capacity in MiB, or null for the default. */
+  /** The `/dev/shm` capacity in MiB if `shmSizeMib` is null, or null for the default. */
   tmpfsSizeMib: Schema.NullOr(ContainerScratchMib),
 }) {}
 

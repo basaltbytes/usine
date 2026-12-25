@@ -5,7 +5,7 @@ import type { InstanceId } from "@usine/core/instance";
 import { Effect, Option } from "effect";
 import { ExecutorOperationError } from "../../executor.ts";
 import type { RemoteCommands } from "../../remote/commands.ts";
-import { containersFor } from "../../remote/container.ts";
+import { containersFor, TEMPORARY_DIRECTORIES } from "../../remote/container.ts";
 import type { SshMachine } from "../model.ts";
 import { detectRuntime } from "../runtime.ts";
 
@@ -56,6 +56,7 @@ export const machineResetFor = (
       instance,
       instanceId,
       worker,
+      machine.workerDirectory,
       new Set(),
       runtime.value,
     );
@@ -72,6 +73,7 @@ export const machineResetFor = (
         "credentials",
         "gh",
         "container-checkouts",
+        TEMPORARY_DIRECTORIES,
         ...catalog.descriptors
           .filter(({ worker }) => worker.hasAttemptHome)
           .map(({ id }) => safeSegment(id)),

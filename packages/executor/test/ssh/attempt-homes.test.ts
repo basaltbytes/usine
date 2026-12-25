@@ -268,7 +268,6 @@ describe.skipIf(process.platform !== "linux")("Claude container sessions (Linux 
             pids: ContainerPids.make(128),
           }),
           shmSizeMib: ContainerScratchMib.make(256),
-          tmpfsSizeMib: ContainerScratchMib.make(256),
           instance: "test",
           instanceId: INSTANCE_ID,
         };
@@ -295,6 +294,7 @@ describe.skipIf(process.platform !== "linux")("Claude container sessions (Linux 
               path: checkout,
               parent: `${machine.workerDirectory}/attempts`,
             }),
+            temporaryDirectory: Option.none(),
             readOnly: [],
             writable,
             logins: [harness],
