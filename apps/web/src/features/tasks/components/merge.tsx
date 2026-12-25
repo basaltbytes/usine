@@ -59,12 +59,65 @@ export const MergeButton = ({ task, item, several, merge }: MergeButtonProps) =>
     />
   );
 
-/** The merge that the member asked to confirm. */
+/**
+ * Where the confirmation is. `head-moved` and `method-changed` closed it, and the header shows them
+ * until a later check supersedes them.
+ */
+type ConfirmationState =
+  | { readonly kind: "open" }
+  | { readonly kind: "closed" }
+  | { readonly kind: "head-moved"; readonly head: CommitSha }
+  | { readonly kind: "method-changed"; readonly method: MergeMethod };
+
+/** The merge as the dialog described it when the member opened it. */
 type Confirmation = {
+  readonly title: string;
   readonly head: CommitSha;
   readonly method: MergeMethod;
-  /** False once a check stopped supporting the merge, so that a later check can't reopen it. */
-  readonly open: boolean;
+  readonly state: ConfirmationState;
+};
+
+/**
+ * Returns `confirmation` as the check at `head` leaves it, or null when nothing of it still applies.
+ * `offered` is the method of an allowed merge, null for a refusal or an error, and undefined while
+ * the check loads.
+ */
+const afterCheck = (
+  confirmation: Confirmation,
+  head: CommitSha,
+  offered: MergeMethod | null | undefined,
+): Confirmation | null => {
+  const { state } = confirmation;
+  switch (state.kind) {
+    case "closed":
+      return confirmation;
+    case "open":
+      if (head !== confirmation.head)
+        return { ...confirmation, state: { kind: "head-moved", head } };
+      if (offered === confirmation.method) return confirmation;
+      return offered === null || offered === undefined
+        ? null
+        : { ...confirmation, state: { kind: "method-changed", method: offered } };
+    case "head-moved":
+      return state.head === head && offered !== null ? confirmation : null;
+    case "method-changed":
+      return confirmation.head === head && state.method === offered ? confirmation : null;
+  }
+};
+
+/** Returns the header's note about what closed the confirmation, if a check did. */
+const changeNote = (state: ConfirmationState | undefined) => {
+  switch (state?.kind) {
+    case "head-moved":
+      return { note: mergeHeadMovedWhileConfirming(state.head), detail: mergeHeadMovedDetail };
+    case "method-changed":
+      return {
+        note: mergeMethodChangedWhileConfirming(state.method),
+        detail: mergeMethodChangedDetail,
+      };
+    default:
+      return undefined;
+  }
 };
 
 type CheckedMergeProps = MergeButtonProps & { readonly head: CommitSha };
@@ -73,12 +126,10 @@ type CheckedMergeProps = MergeButtonProps & { readonly head: CommitSha };
 const CheckedMerge = ({ task, item, head, several, merge }: CheckedMergeProps) => {
   const check = useQuery(mergeCheckQuery(task.repository, item.number, head));
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const offered = check.isSuccess && check.data.can.merge.allowed ? check.data.method : null;
-  if (
-    confirmation?.open === true &&
-    (confirmation.head !== head || confirmation.method !== offered)
-  )
-    setConfirmation({ ...confirmation, open: false });
+  const allowed = check.isSuccess && check.data.can.merge.allowed ? check.data.method : null;
+  const offered = check.isPending ? undefined : allowed;
+  const checked = confirmation === null ? null : afterCheck(confirmation, head, offered);
+  if (checked !== confirmation) setConfirmation(checked);
   if (check.isPending)
     return <MergeControl item={item} several={several} merge={merge} note={mergeChecking} />;
   if (check.isError)
@@ -102,13 +153,11 @@ const CheckedMerge = ({ task, item, head, several, merge }: CheckedMergeProps) =
       />
     );
   // The dialog keeps what the member read, also while it closes.
-  const shown = confirmation ?? { head, method };
-  const change =
-    shown.head !== head
-      ? { note: mergeHeadMovedWhileConfirming(head), detail: mergeHeadMovedDetail }
-      : shown.method !== method
-        ? { note: mergeMethodChangedWhileConfirming(method), detail: mergeMethodChangedDetail }
-        : undefined;
+  const shown = confirmation ?? { title: item.title, head, method };
+  const change = changeNote(confirmation?.state);
+  const close = () => {
+    if (confirmation !== null) setConfirmation({ ...confirmation, state: { kind: "closed" } });
+  };
   return (
     <>
       <MergeControl
@@ -117,19 +166,19 @@ const CheckedMerge = ({ task, item, head, several, merge }: CheckedMergeProps) =
         merge={merge}
         note={change?.note}
         detail={change?.detail}
-        open={() => setConfirmation({ head, method, open: true })}
+        open={() => setConfirmation({ title: item.title, head, method, state: { kind: "open" } })}
       />
       <AlertDialog
-        open={confirmation?.open ?? false}
+        open={confirmation?.state.kind === "open"}
         onOpenChange={(open) => {
-          if (!open) setConfirmation(null);
+          if (!open) close();
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{mergeConfirmTitle(item.number)}</AlertDialogTitle>
             <AlertDialogDescription>
-              {mergeConfirmDescription(item.number, item.title, shown.method, shown.head)}{" "}
+              {mergeConfirmDescription(item.number, shown.title, shown.method, shown.head)}{" "}
               {mergeBranchDeleted}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -137,7 +186,7 @@ const CheckedMerge = ({ task, item, head, several, merge }: CheckedMergeProps) =
             <AlertDialogCancel>{mergeCancel}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                setConfirmation(null);
+                close();
                 merge.mutate({
                   pullRequest: item.number,
                   head: shown.head,
