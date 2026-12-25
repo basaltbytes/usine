@@ -1,66 +1,51 @@
 import type { ComputerView } from "@usine/api/computer";
+import type { AvailabilityView } from "@usine/api/computer/agents";
 import { sentence } from "@usine/api/computer/sentences";
 import type { ConversationStatusView, PlacePayload } from "@usine/api/conversation";
 import { BrainSpec, type Effort, type Harness } from "@usine/core/agent/brain";
 import {
   type ComputerId,
-  type HarnessReport,
+  type ComputerPlace,
   instancePlace,
+  type InstancePlace,
   type Place,
 } from "@usine/core/computer";
-import type { TurnMember } from "@usine/core/conversation";
+import type { TurnMember, Waiting } from "@usine/core/conversation";
 import { DateTime, Option } from "effect";
-import { dayLabel } from "~/lib/strings";
+import { agoLabel, dayLabel } from "~/lib/strings";
 import type { Turn } from "./timeline";
 
 export type Computer = typeof ComputerView.Type;
-export type PlaceChoice = typeof PlacePayload.Type;
+/** Where a message runs. A computer keeps its name, which outlives its place in the list. */
+export type PlaceChoice =
+  | InstancePlace
+  | Pick<ComputerPlace, "_tag" | "computer" | "name" | "brain">;
 type SupervisorStatus = typeof ConversationStatusView.Type;
 
-/** Returns the name of an agent that a computer reports. */
-export const agentLabel = (harness: Harness): string => {
-  if (harness === "claude") return sentence("agentClaude");
-  return harness === "codex" ? sentence("agentCodex") : harness;
-};
-
-/** Returns whether the agent of `report` can run a turn. */
-const canRun = ({ meetsMinimum, signedIn, models }: HarnessReport) =>
-  meetsMinimum && signedIn && models.length > 0;
-
-export const runnableAgents = (computer: Computer): ReadonlyArray<HarnessReport> =>
-  computer.harnesses.filter(canRun);
+/** Returns the agents of `computer` that can run a turn. The server decides which ones can. */
+export const runnableAgents = (computer: Computer): Computer["harnesses"] =>
+  computer.harnesses.filter(({ available }) => available);
 
 /** What the **Runs on** control says under a place, and whether a member can choose the place. */
-export interface PlaceDetail {
-  readonly line: string;
-  readonly available: boolean;
-}
-
-/** Returns the line of an agent, or why it can't run. */
-const reportLine = ({ harness, found, meetsMinimum, signIn }: HarnessReport): string => {
-  if (!found) return sentence("notInstalled");
-  if (!meetsMinimum) return sentence("updateRequired");
-  return Option.match(signIn, {
-    onNone: () => sentence("notSignedIn"),
-    onSome: (label) => sentence("ready", { agent: agentLabel(harness), signIn: label }),
-  });
-};
-
-/** How close an agent is to running: signed out, then old, then not installed. */
-const distance = ({ found, meetsMinimum }: HarnessReport) => (meetsMinimum ? 0 : found ? 1 : 2);
+export type PlaceDetail = AvailabilityView;
 
 /** Returns what the member reads about `computer`, whose turns `chosen` runs, if it can. */
 export const computerDetail = (computer: Computer, chosen?: Harness): PlaceDetail => {
-  if (!computer.connected) return { line: sentence("notConnected"), available: false };
-  const agents = runnableAgents(computer);
-  const agent = agents.find(({ harness }) => harness === chosen) ?? agents[0];
-  if (agent !== undefined) return { line: reportLine(agent), available: true };
-  const [nearest] = [...computer.harnesses].sort((a, b) => distance(a) - distance(b));
+  const agent = runnableAgents(computer).find(({ harness }) => harness === chosen);
   return {
-    line: nearest === undefined ? sentence("notInstalled") : reportLine(nearest),
-    available: false,
+    line: computer.available && agent !== undefined ? agent.line : computer.line,
+    available: computer.available,
   };
 };
+
+/** Returns what the list of computers says about `computer` at `now`, in milliseconds. */
+export const listedLine = (
+  { connected, lastSeen, line }: Pick<Computer, "connected" | "lastSeen" | "line">,
+  now: number,
+): string =>
+  connected
+    ? sentence("connectedWith", { line })
+    : sentence("lastSeen", { time: agoLabel(DateTime.formatIso(lastSeen), now) });
 
 /** Returns what the member reads about the instance: nothing while it takes their messages. */
 export const instanceDetail = (status: SupervisorStatus | undefined): PlaceDetail => {
@@ -89,11 +74,23 @@ export const brainOn = (
   });
 };
 
+/** Returns `computer` as the place of a message that `brain` answers. */
+export const onComputer = ({ id, name }: Computer, brain: BrainSpec): PlaceChoice => ({
+  _tag: "Computer",
+  computer: id,
+  name,
+  brain,
+});
+
+/** Returns `place` as a message names it, without what the server already knows. */
+export const placePayload = (place: PlaceChoice): typeof PlacePayload.Type =>
+  place._tag === "Computer"
+    ? { _tag: "Computer", computer: place.computer, brain: place.brain }
+    : place;
+
 /** Returns where a message of `member` runs in a conversation at `place`, without a choice. */
 export const placeOf = (place: Place, member: TurnMember | undefined): PlaceChoice =>
-  place._tag === "Computer" && place.member === member?.id
-    ? { _tag: "Computer", computer: place.computer, brain: place.brain }
-    : instancePlace;
+  place._tag === "Computer" && place.member === member?.id ? place : instancePlace;
 
 /** Returns where a new conversation runs: the instance, or a computer when only that can run it. */
 export const firstPlace = (
@@ -102,8 +99,8 @@ export const firstPlace = (
 ): PlaceChoice => {
   if (instance.available) return instancePlace;
   for (const computer of computers) {
-    const brain = computer.connected ? brainOn(computer) : undefined;
-    if (brain !== undefined) return { _tag: "Computer", computer: computer.id, brain };
+    const brain = computer.available ? brainOn(computer) : undefined;
+    if (brain !== undefined) return onComputer(computer, brain);
   }
   return instancePlace;
 };
@@ -134,6 +131,10 @@ const resetTime = (at: DateTime.Utc, now: Date, timeZone: Zone): string => {
   return day === dayLabel(local(now)) ? time : sentence("timeOnDay", { time, day });
 };
 
+/** Returns what a waiting turn waits for: its computer, or a free place on it. */
+export const waitingLine = ({ name, full }: Waiting): string =>
+  sentence(full === true ? "waitingForPlace" : "waiting", { computer: name });
+
 /**
  * Returns what a waiting turn, a turn that failed on a computer, or one that reached a usage limit
  * says, and what its member can do. Returns `undefined` for any other turn.
@@ -143,12 +144,9 @@ export const turnNotice = (
   now: Date,
   timeZone?: Zone,
 ): TurnNotice | undefined => {
-  const onComputer = place._tag === "Computer";
+  const remote = place._tag === "Computer";
   if (state._tag === "Waiting")
-    return {
-      line: sentence("waiting", { computer: state.name }),
-      actions: ["runOnInstance", "cancel"],
-    };
+    return { line: waitingLine(state), actions: ["runOnInstance", "cancel"] };
   if (state._tag !== "Failed") return undefined;
   const { failure } = state;
   if (failure._tag === "LimitReached")
@@ -157,9 +155,9 @@ export const turnNotice = (
         onNone: () => failure.message,
         onSome: (at) => sentence("limitReached", { time: resetTime(at, now, timeZone) }),
       }),
-      actions: onComputer ? ["tryAgain", "runOnInstance"] : ["tryAgain"],
+      actions: remote ? ["tryAgain", "runOnInstance"] : ["tryAgain"],
     };
-  return failure._tag === "TurnError" && onComputer
+  return failure._tag === "TurnError" && remote
     ? { line: failure.message, actions: ["tryAgain"] }
     : undefined;
 };

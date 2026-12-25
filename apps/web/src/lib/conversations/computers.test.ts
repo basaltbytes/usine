@@ -1,23 +1,24 @@
 import { ConversationStatusView } from "@usine/api/conversation";
-import { HarnessReports, instancePlace, type Place, RanOn } from "@usine/core/computer";
+import { Harness } from "@usine/core/agent/brain";
+import { instancePlace, type Place, RanOn } from "@usine/core/computer";
 import { TurnState } from "@usine/core/conversation";
-import { Schema } from "effect";
-import { expect, it } from "vitest";
+import { DateTime, Schema } from "effect";
+import { assert, expect, it } from "vitest";
 // oxlint-disable-next-line usine/web-import-direction -- Both apps read the cases of the package that owns the sentences.
 import cases from "../../../../../packages/api/test/fixtures/computer-sentences.json" with { type: "json" };
 import {
-  type Computer,
+  brainOn,
   computerDetail,
   firstPlace,
   instanceDetail,
+  listedLine,
   ranOnLabel,
   turnNotice,
 } from "./computers";
-import { ada, computerView, onLaptop } from "./fixture";
+import { ada, computerView, computerWith, onLaptop } from "./fixture";
 
 const decodeState = Schema.decodeUnknownSync(TurnState.pipe(Schema.toCodecJson));
 const decodeRanOn = Schema.decodeUnknownSync(RanOn);
-const decodeHarnesses = Schema.decodeUnknownSync(HarnessReports);
 const decodeStatus = Schema.decodeUnknownSync(ConversationStatusView);
 
 // The desktop app reads the same cases in `conversations/computers.rs`, so both say the same.
@@ -31,13 +32,34 @@ it.each(cases.ranOn)("says $line", ({ ranOn, line }) => {
   expect(ranOnLabel(decodeRanOn(ranOn))).toBe(line);
 });
 
-it.each(cases.computers)(
-  "says $line about a computer",
-  ({ connected, harnesses, line, available }) => {
-    const computer = { ...computerView, connected, harnesses: decodeHarnesses(harnesses) };
-    expect(computerDetail(computer)).toEqual({ line, available });
-  },
-);
+it.each(cases.listed)("lists a computer as $shows", ({ connected, line, lastSeen, shows }) => {
+  const computer = { connected, line, lastSeen: DateTime.makeUnsafe(lastSeen) };
+  expect(listedLine(computer, Date.parse(cases.now))).toBe(shows);
+});
+
+it("says what the server says about a computer, or about its chosen agent", () => {
+  expect(computerDetail(computerView)).toEqual({
+    line: "Claude Code · Claude Max",
+    available: true,
+  });
+  expect(computerDetail(computerView, Harness.make("codex"))).toEqual({
+    line: "Codex · ChatGPT Plus",
+    available: true,
+  });
+  const away = computerWith({ connected: false });
+  expect(computerDetail(away, Harness.make("codex"))).toEqual({
+    line: "Not connected",
+    available: false,
+  });
+});
+
+it("runs only the agents that the server calls available", () => {
+  const [claude, codex] = computerView.harnesses;
+  assert(claude !== undefined && codex !== undefined);
+  const refused = { ...claude, available: false, line: "Update required" };
+  expect(brainOn({ ...computerView, harnesses: [refused, codex] })?.harness).toBe("codex");
+  expect(brainOn({ ...computerView, harnesses: [refused] })).toBeUndefined();
+});
 
 it.each(cases.instance)(
   "says '$line' about the instance",
@@ -52,7 +74,7 @@ it("starts a conversation on a computer only when the instance can't run it", ()
     instanceDetail(
       decodeStatus({ state, reason: null, placement: null, tools: null, refusal: null }),
     );
-  const away: Computer = { ...computerView, connected: false };
+  const away = computerWith({ connected: false });
   expect(firstPlace(status("ready"), [computerView])).toEqual(instancePlace);
   expect(firstPlace(status("setup-required"), [away])).toEqual(instancePlace);
   expect(firstPlace(status("setup-required"), [away, computerView])).toMatchObject({

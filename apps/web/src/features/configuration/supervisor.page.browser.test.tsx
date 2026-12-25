@@ -51,11 +51,11 @@ it("lists the member's computers, and renames and removes one", async () => {
 
   await list.getByRole("button", { name: "Remove" }).click();
   await list.getByRole("button", { name: "Confirm remove" }).click();
+  await expect.poll(() => list.elements()).toHaveLength(0);
   await expect
     .element(
       page.getByText("Turn on a computer in the Usine desktop app, under Settings → Supervisor."),
     )
     .toBeVisible();
-  expect(list.elements()).toHaveLength(0);
   expect(browser.queryClient.getQueryData(computersQuery().queryKey)?.computers).toEqual([]);
 });

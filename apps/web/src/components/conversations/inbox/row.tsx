@@ -1,4 +1,3 @@
-import { sentence } from "@usine/api/computer/sentences";
 import { DotsThreeIcon } from "@phosphor-icons/react";
 import type { ConversationId } from "@usine/core/conversation";
 import { DateTime } from "effect";
@@ -15,6 +14,7 @@ import {
 } from "~/components/ui/dropdown-menu";
 import { useScopeName } from "~/hooks/use-conversation-access";
 import { useCopyConversationLink } from "~/hooks/use-copy-conversation-link";
+import { waitingLine } from "~/lib/conversations/computers";
 import type { ConversationRow } from "~/lib/conversations/queries";
 import {
   conversationActionsLabel,
@@ -32,7 +32,7 @@ const shownState = (row: ConversationRow) => {
     case "Queued":
       return { state: "Queued", label: queuedLabel };
     case "Waiting":
-      return { state: "Queued", label: sentence("waiting", { computer: row.lastTurn.state.name }) };
+      return { state: "Queued", label: waitingLine(row.lastTurn.state) };
     case "Running":
       return { state: "Running", label: runningLabel };
     case "Failed":

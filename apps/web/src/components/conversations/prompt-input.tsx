@@ -38,6 +38,8 @@ type PromptInputProps = {
   readonly change: (value: string) => void;
   readonly send: (draft: Draft, clear: () => void) => void;
   readonly sending: boolean;
+  /** Whether the message can't be sent yet, for example without a place to run. */
+  readonly blocked?: boolean;
   /** Cancels the running turn, or `undefined` when no turn runs or the member may not cancel. */
   readonly stop?: (() => void) | undefined;
   readonly stopping?: boolean;
@@ -59,6 +61,7 @@ export const PromptInput = ({
   change,
   send,
   sending,
+  blocked = false,
   stop,
   stopping = false,
   inputRef,
@@ -96,7 +99,7 @@ export const PromptInput = ({
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        if (empty || sending) return;
+        if (empty || sending || blocked) return;
         setTooLarge(false);
         send({ text: value, files }, () => setFiles([]));
         event.currentTarget.querySelector("textarea")?.focus();
@@ -211,7 +214,7 @@ export const PromptInput = ({
               variant="default"
               size="icon-sm"
               aria-label={sending ? sendingLabel : sendLabel}
-              disabled={empty || sending}
+              disabled={empty || sending || blocked}
               className="shrink-0 self-end pointer-coarse:size-11 max-sm:size-11"
             >
               {sending ? <Spinner /> : <ArrowUpIcon weight="bold" />}

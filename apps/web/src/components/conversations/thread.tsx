@@ -1,6 +1,7 @@
 import { KanbanIcon, LinkSimpleIcon, SquaresFourIcon, UserIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ConversationId, defaultFormat, type TurnId } from "@usine/core/conversation";
+import { sentence } from "@usine/api/computer/sentences";
 import { isApiError } from "@usine/api/errors";
 import { DateTime } from "effect";
 import { type RefObject, useState } from "react";
@@ -24,15 +25,15 @@ import { useMember, useReadOnlyReason, useScopeName } from "~/hooks/use-conversa
 import { useConversationFilter } from "~/components/conversations/filter/provider";
 import { useMarkRead } from "~/hooks/use-mark-read";
 import { usePlaces } from "~/hooks/use-places";
+import { useRefreshConversation } from "~/hooks/use-refresh-conversation";
 import { useTurnActions } from "~/hooks/use-turn-actions";
 import { type Draft, draftText, messageBody } from "~/lib/conversations/attachments";
 import { conversationApi, rejectionMessage } from "~/lib/api";
-import { firstPlace, type PlaceChoice, placeOf } from "~/lib/conversations/computers";
+import { type PlaceChoice, placeOf, placePayload } from "~/lib/conversations/computers";
 import {
   conversationEventsQuery,
   conversationKey,
   conversationQuery,
-  conversationsQuery,
 } from "~/lib/conversations/queries";
 import {
   conversationMissing,
@@ -116,18 +117,11 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
   const places = usePlaces();
   const [picked, setPicked] = useState<PlaceChoice>();
   const current = placeOf(record.conversation.place, member);
-  // A conversation on an instance that can't run its messages goes on where they can run.
-  const chosen =
-    picked ??
-    (current._tag === "Instance" && !places.instance.available && places.available
-      ? firstPlace(places.instance, places.computers)
-      : undefined);
+  const place = picked ?? current;
+  // Only the member moves a conversation, so a message waits for their choice.
+  const unplaced = place._tag === "Instance" && !places.instance.available;
   const timeline = conversationTimeline(record, events.data ?? []);
-  const refresh = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: conversationKey(id) }),
-      queryClient.invalidateQueries({ queryKey: conversationsQuery().queryKey }),
-    ]);
+  const refresh = useRefreshConversation(id);
   const post = useMutation({
     mutationFn: async ({ place, ...draft }: Post) => {
       const body = await messageBody(id, draft);
@@ -139,7 +133,7 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
             format: defaultFormat,
             reply: { format: defaultFormat },
             // Without a choice, the conversation keeps its place.
-            ...(place !== undefined && { place }),
+            ...(place !== undefined && { place: placePayload(place) }),
           },
         }),
       );
@@ -160,7 +154,11 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
         queryClient.setQueryData(conversationKey(id), context.previous);
       setDraft((current) => (current === "" ? text : current));
     },
-    onSettled: refresh,
+    onSettled: async (_posted, error, { place }) => {
+      await refresh();
+      // The conversation has this place now. A choice made since then is for the next message.
+      if (error === null) setPicked((latest) => (latest === place ? undefined : latest));
+    },
   });
   const { cancel, run } = useTurnActions(id);
   const failure = post.isError ? notReadyMessage(post.error) : undefined;
@@ -215,21 +213,16 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
           {failure !== undefined && <ErrorAlert {...failure} />}
           {cancel.isError && <ErrorAlert message={rejectionMessage(cancel.error)} />}
           {run.isError && <ErrorAlert {...notReadyMessage(run.error)} />}
+          {unplaced && <p className="text-sm text-muted-foreground">{sentence("choosePlace")}</p>}
           <PromptInput
             inputRef={composerRef}
             context={context}
             value={draft}
             change={setDraft}
             sending={post.isPending}
-            send={(draft, clear) => post.mutate({ ...draft, place: chosen }, { onSuccess: clear })}
-            controls={
-              <RunsOn
-                places={places}
-                value={chosen ?? current}
-                change={setPicked}
-                disabled={post.isPending}
-              />
-            }
+            blocked={unplaced}
+            send={(draft, clear) => post.mutate({ ...draft, place: picked }, { onSuccess: clear })}
+            controls={<RunsOn places={places} value={place} change={setPicked} />}
             stop={
               readOnly === undefined && running !== undefined
                 ? () => cancel.mutate(running.id)

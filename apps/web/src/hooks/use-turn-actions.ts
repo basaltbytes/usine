@@ -1,16 +1,10 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { type ConversationId, defaultFormat, type TurnId } from "@usine/core/conversation";
 import { instancePlace } from "@usine/core/computer";
+import { useRefreshConversation } from "~/hooks/use-refresh-conversation";
 import { conversationApi } from "~/lib/api";
-import type { PlaceChoice, TurnAction } from "~/lib/conversations/computers";
-import { conversationKey, conversationsQuery } from "~/lib/conversations/queries";
+import { placePayload, type TurnAction } from "~/lib/conversations/computers";
 import type { TurnEntry } from "~/lib/conversations/timeline";
-
-/** Returns where `turn` ran, for a message that runs there again. */
-const samePlace = ({ place }: TurnEntry["turn"]): PlaceChoice =>
-  place._tag === "Computer"
-    ? { _tag: "Computer", computer: place.computer, brain: place.brain }
-    : instancePlace;
 
 /**
  * Returns what the member can do about the turns of the conversation `id`. **Try again** posts the
@@ -18,12 +12,7 @@ const samePlace = ({ place }: TurnEntry["turn"]): PlaceChoice =>
  * the message of a failed one again there.
  */
 export const useTurnActions = (id: ConversationId) => {
-  const queryClient = useQueryClient();
-  const onSettled = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: conversationKey(id) }),
-      queryClient.invalidateQueries({ queryKey: conversationsQuery().queryKey }),
-    ]);
+  const onSettled = useRefreshConversation(id);
   const cancel = useMutation({
     mutationFn: (turn: TurnId) =>
       conversationApi((client) => client.cancelTurn({ params: { conversation: id, turn } })),
@@ -46,7 +35,7 @@ export const useTurnActions = (id: ConversationId) => {
             body: message.body,
             format: message.format,
             reply: { format: defaultFormat },
-            place: action === "tryAgain" ? samePlace(turn) : instancePlace,
+            place: action === "tryAgain" ? placePayload(turn.place) : instancePlace,
           },
         }),
       );

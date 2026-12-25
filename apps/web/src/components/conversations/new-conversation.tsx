@@ -16,7 +16,7 @@ import { RunsOn } from "~/components/conversations/runs-on";
 import { INSTANCE_CHOICE, useMember, useScopeChoices } from "~/hooks/use-conversation-access";
 import { usePlaces } from "~/hooks/use-places";
 import { type Draft, draftText, firstMessage } from "~/lib/conversations/attachments";
-import { firstPlace, type PlaceChoice } from "~/lib/conversations/computers";
+import { firstPlace, type PlaceChoice, placePayload } from "~/lib/conversations/computers";
 import { conversationApi, rejectionMessage } from "~/lib/api";
 import { conversationStatusQuery, conversationsQuery } from "~/lib/conversations/queries";
 import {
@@ -64,7 +64,7 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
         client.startConversation({
           payload: {
             scope,
-            message: { ...message, place },
+            message: { ...message, place: placePayload(place) },
             ...initial,
           },
         }),

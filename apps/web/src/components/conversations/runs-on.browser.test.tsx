@@ -1,10 +1,16 @@
 // @module-tag timing
 import { PermissionGrant } from "@usine/core/access";
-import { ComputerId, ComputerName, RanOn, SignInLabel } from "@usine/core/computer";
-import { Failed, LimitReached } from "@usine/core/conversation";
-import { DateTime, Option } from "effect";
-import { afterEach, beforeEach, expect, it } from "vitest";
-import { page } from "vitest/browser";
+import {
+  ComputerName,
+  HarnessReport,
+  instancePlace,
+  RanOn,
+  SignInLabel,
+} from "@usine/core/computer";
+import { Conversation, Failed, LimitReached } from "@usine/core/conversation";
+import { DateTime, Option, Schema } from "effect";
+import { afterEach, assert, beforeEach, expect, it } from "vitest";
+import { page, userEvent } from "vitest/browser";
 import {
   conversationBrowser,
   type ConversationBrowser,
@@ -13,14 +19,18 @@ import { seedViews } from "~/features/projects/views-fixture";
 import {
   ada,
   answered,
+  claudeReport,
   computerView,
+  computerWith,
   conversationId,
   conversationOf,
   conversationProject,
   grace,
   onLaptop,
+  takePosts,
   waiting,
 } from "~/lib/conversations/fixture";
+import { conversationKey } from "~/lib/conversations/queries";
 import { taskOverview } from "~/lib/tasks/fixture";
 import { sessionOf } from "~/lib/testing/access";
 import "~/index.css";
@@ -84,12 +94,7 @@ const ranOnLaptop = RanOn.make({
 it("sends a new conversation to the chosen computer with its agent, model, and effort", async () => {
   browser.server.computers = [
     computerView,
-    {
-      ...computerView,
-      id: ComputerId.make("studio"),
-      name: ComputerName.make("Studio"),
-      connected: false,
-    },
+    computerWith({ id: "studio", name: "Studio", connected: false }),
   ];
   await visit("/tokens?conversation=new");
   await expect.element(runsOn().getByText("Instance")).toBeVisible();
@@ -114,18 +119,17 @@ it("sends a new conversation to the chosen computer with its agent, model, and e
     })
     .toBeVisible();
   await page.getByRole("combobox", { name: "Effort" }).click();
-  await page.getByRole("option", { name: /xhigh/u }).click();
+  await page.getByRole("option", { name: "Extra high" }).click();
+  await expect
+    .element(page.getByRole("combobox", { name: "Effort" }).getByText("Extra high"))
+    .toBeVisible();
   await send("What needs me?");
   await expect.poll(() => posted).toHaveLength(1);
-  expect(posted[0]?.body).toMatchObject({
-    message: {
-      body: "What needs me?",
-      place: {
-        _tag: "Computer",
-        computer: "laptop",
-        brain: { harness: "codex", model: "gpt-6-astra", effort: "xhigh" },
-      },
-    },
+  expect(posted[0]?.body).toHaveProperty("message.body", "What needs me?");
+  expect(posted[0]?.body).toHaveProperty("message.place", {
+    _tag: "Computer",
+    computer: "laptop",
+    brain: { harness: "codex", model: "gpt-6-astra", effort: "xhigh" },
   });
 });
 
@@ -140,8 +144,166 @@ it("offers the member's computer while the instance has no supervisor", async ()
   await expect.element(instance.getByText("Not set up on this instance")).toBeVisible();
 });
 
+it("disables a computer whose agents can't run, and says why", async () => {
+  const reporting = (change: Partial<HarnessReport>) => ({
+    reports: [HarnessReport.make({ ...claudeReport, ...change })],
+  });
+  browser.server.computers = [
+    computerWith({ id: "old", name: "Old", ...reporting({ meetsMinimum: false }) }),
+    computerWith({
+      id: "out",
+      name: "Signed out",
+      ...reporting({ signedIn: false, signIn: Option.none(), models: [] }),
+    }),
+    computerWith({ id: "empty", name: "Empty", ...reporting({ models: [] }) }),
+  ];
+  await visit("/tokens?conversation=new");
+  await runsOn().click();
+  for (const [name, line] of [
+    [/^Old/u, "Update required"],
+    [/^Signed out/u, "Not signed in"],
+    [/^Empty/u, "No models available"],
+  ] as const) {
+    const option = page.getByRole("option", { name });
+    await expect.element(option).toHaveAttribute("aria-disabled", "true");
+    await expect.element(option.getByText(line)).toBeVisible();
+  }
+});
+
+/** Shows a conversation that ran on the laptop, or on the instance without `place`. */
+const continued = (place?: ReturnType<typeof onLaptop>) => {
+  browser.server.conversations.set(
+    conversationId,
+    conversationOf([
+      {
+        turn: "t-1",
+        member: ada,
+        text: "First question",
+        minute: 1,
+        state: answered(1),
+        answer: "An answer.",
+        ...(place !== undefined && { place }),
+      },
+    ]),
+  );
+  takePosts(browser.server);
+};
+const choose = async (name: RegExp) => {
+  await runsOn().click();
+  await page.getByRole("option", { name }).click();
+};
+const Placed = Schema.Struct({ place: Schema.optionalKey(Schema.Json) });
+const placesPosted = () => posted.map(({ body }) => Schema.decodeUnknownSync(Placed)(body).place);
+
+it.each([
+  ["the last computer", []],
+  ["one of the computers", [computerWith({ id: "studio", name: "Studio" })]],
+])("lets a conversation leave %s after its removal", async (_name, computers) => {
+  browser.server.computers = computers;
+  continued(onLaptop(ada));
+  await visit();
+  await expect.element(runsOn().getByText("MacBook Pro")).toBeVisible();
+  await runsOn().click();
+  const removed = page.getByRole("option", { name: /MacBook Pro/u });
+  await expect.element(removed).toHaveAttribute("aria-disabled", "true");
+  await expect.element(removed.getByText("Not connected")).toBeVisible();
+  await page.getByRole("option", { name: "Instance" }).click();
+  await send("Go on");
+  await expect.poll(placesPosted).toEqual([{ _tag: "Instance" }]);
+});
+
+it("replies on a chosen computer with a chosen model, then keeps the conversation's place", async () => {
+  browser.server.computers = [computerView];
+  continued();
+  await visit();
+  await choose(/MacBook Pro/u);
+  await page.getByRole("combobox", { name: "Model" }).click();
+  await page.getByRole("option", { name: "Sonnet 5.5" }).click();
+  await send("On my computer");
+  await expect.poll(placesPosted).toEqual([
+    {
+      _tag: "Computer",
+      computer: "laptop",
+      brain: { harness: "claude", model: "claude-sonnet-5-5", effort: "medium" },
+    },
+  ]);
+  await expect.element(messages().getByText("On my computer")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Send" })).toBeVisible();
+
+  // The member moves the conversation back to the instance in another tab.
+  const record = browser.server.conversations.get(conversationId);
+  assert(record !== undefined);
+  browser.server.conversations.set(conversationId, {
+    ...record,
+    conversation: Conversation.make({ ...record.conversation, place: instancePlace }),
+  });
+  await browser.queryClient.invalidateQueries({ queryKey: conversationKey(conversationId) });
+  await expect.element(runsOn().getByText("Instance")).toBeVisible();
+  await send("And here?");
+  await expect.poll(placesPosted).toHaveLength(2);
+  expect(placesPosted()[1]).toBeUndefined();
+});
+
+it("keeps a place that the member chooses while a message is on its way", async () => {
+  browser.server.computers = [computerView, computerWith({ id: "studio", name: "Studio" })];
+  continued();
+  const { post } = browser.server;
+  let release = () => {};
+  const sent = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  browser.server.post = async (id, body) => {
+    await sent;
+    return post(id, body);
+  };
+  await visit();
+  await choose(/MacBook Pro/u);
+  await send("First");
+  await expect.poll(placesPosted).toHaveLength(1);
+  await choose(/Studio/u);
+  release();
+  await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await expect.element(runsOn().getByText("Studio")).toBeVisible();
+  await send("Second");
+  await expect.poll(placesPosted).toHaveLength(2);
+  expect(placesPosted()).toMatchObject([{ computer: "laptop" }, { computer: "studio" }]);
+});
+
+it("asks where a message runs when its conversation's instance can't run it", async () => {
+  browser.server.status = notSetUp;
+  browser.server.computers = [computerView];
+  continued();
+  await visit();
+  await expect.element(runsOn().getByText("Instance")).toBeVisible();
+  const ask = page.getByText(
+    "The instance can't run this message. Choose another place for it under Runs on.",
+  );
+  await expect.element(ask).toBeVisible();
+  const box = page.getByRole("textbox", { name: "Message" });
+  await box.fill("Go on");
+  await expect.element(page.getByRole("button", { name: "Send" })).toBeDisabled();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(box).toHaveValue("Go on");
+  expect(posted).toEqual([]);
+
+  await choose(/MacBook Pro/u);
+  await expect.element(ask).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect.poll(placesPosted).toMatchObject([{ _tag: "Computer", computer: "laptop" }]);
+});
+
+it("takes a message for a computer that isn't connected on an instance without a supervisor", async () => {
+  browser.server.status = notSetUp;
+  browser.server.computers = [computerWith({ connected: false })];
+  continued(onLaptop(ada));
+  await visit();
+  await expect.element(runsOn().getByText("MacBook Pro")).toBeVisible();
+  await send("For later");
+  await expect.poll(placesPosted).toEqual([undefined]);
+});
+
 it("moves a waiting turn to the instance", async () => {
-  browser.server.computers = [{ ...computerView, connected: false }];
+  browser.server.computers = [computerWith({ connected: false })];
   browser.server.conversations.set(
     conversationId,
     conversationOf([
@@ -162,18 +324,81 @@ it("moves a waiting turn to the instance", async () => {
   await expect
     .poll(() => posted.map(({ path }) => path))
     .toEqual([`/api/conversations/${conversationId}/turns/t-1/move`]);
+  await expect.element(messages().getByText("Queued", { exact: true })).toBeVisible();
+  await expect
+    .element(messages().getByText("Waiting for MacBook Pro to connect."))
+    .not.toBeInTheDocument();
+  expect(browser.server.conversations.get(conversationId)?.turns[0]).toMatchObject({
+    state: { _tag: "Queued" },
+    place: { _tag: "Instance" },
+  });
+});
+
+const limited = Failed.make({
+  startedAt: DateTime.makeUnsafe("2026-11-17T09:02:00.000Z"),
+  endedAt: DateTime.makeUnsafe("2026-11-17T09:03:00.000Z"),
+  usage: Option.none(),
+  failure: LimitReached.make({
+    message: "You've hit your limit.",
+    resetsAt: Option.some(DateTime.nowUnsafe()),
+  }),
+});
+
+it("doesn't offer the instance for a turn while it takes no messages", async () => {
+  browser.server.status = notSetUp;
+  browser.server.computers = [computerWith({ connected: false })];
+  const own = { member: ada, place: onLaptop(ada) };
+  browser.server.conversations.set(
+    conversationId,
+    conversationOf([
+      { ...own, turn: "t-1", text: "First question", minute: 1, state: waiting("MacBook Pro", 1) },
+      { ...own, turn: "t-2", text: "Second question", minute: 2, state: limited },
+    ]),
+  );
+  await visit();
+  await expect.element(messages().getByRole("button", { name: "Cancel" })).toBeVisible();
+  await expect.element(messages().getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect.poll(() => browser.server.requests).toContain("GET /api/conversations/status");
+  expect(messages().getByRole("button", { name: "Run on the instance" }).elements()).toHaveLength(
+    0,
+  );
+});
+
+it("runs only the last message again, and once", async () => {
+  browser.server.computers = [computerView];
+  const own = { member: ada, place: onLaptop(ada), ranOn: ranOnLaptop, state: limited };
+  browser.server.conversations.set(
+    conversationId,
+    conversationOf([
+      { ...own, turn: "t-1", text: "First question", minute: 1 },
+      { ...own, turn: "t-2", text: "Second question", minute: 2 },
+    ]),
+  );
+  takePosts(browser.server);
+  const { post } = browser.server;
+  let release = () => {};
+  const sent = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  browser.server.post = async (id, body) => {
+    await sent;
+    return post(id, body);
+  };
+  await visit();
+  const again = messages().getByRole("button", { name: "Try again" });
+  await expect.element(again).toBeVisible();
+  expect(again.elements()).toHaveLength(1);
+  await again.click();
+  await expect.element(again).toBeDisabled();
+  await expect
+    .element(messages().getByRole("button", { name: "Run on the instance" }))
+    .toBeDisabled();
+  release();
+  await expect.element(again).not.toBeInTheDocument();
+  expect(posted.map(({ body }) => body)).toMatchObject([{ body: "Second question" }]);
 });
 
 it("runs a message again where it reached the usage limit, or on the instance", async () => {
-  const limited = Failed.make({
-    startedAt: DateTime.makeUnsafe("2026-11-17T09:02:00.000Z"),
-    endedAt: DateTime.makeUnsafe("2026-11-17T09:03:00.000Z"),
-    usage: Option.none(),
-    failure: LimitReached.make({
-      message: "You've hit your limit.",
-      resetsAt: Option.some(DateTime.nowUnsafe()),
-    }),
-  });
   browser.server.computers = [computerView];
   browser.server.conversations.set(
     conversationId,

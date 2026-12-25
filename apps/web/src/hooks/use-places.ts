@@ -1,11 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMember } from "~/hooks/use-conversation-access";
-import {
-  type Computer,
-  instanceDetail,
-  type PlaceDetail,
-  runnableAgents,
-} from "~/lib/conversations/computers";
+import { type Computer, instanceDetail, type PlaceDetail } from "~/lib/conversations/computers";
 import { computersQuery, conversationStatusQuery } from "~/lib/conversations/queries";
 
 export interface Places {
@@ -32,8 +27,6 @@ export const usePlaces = (): Places => {
     loaded: status.data !== undefined && !own.isLoading,
     instance,
     computers,
-    available:
-      instance.available ||
-      computers.some((computer) => computer.connected && runnableAgents(computer).length > 0),
+    available: instance.available || computers.some(({ available }) => available),
   };
 };

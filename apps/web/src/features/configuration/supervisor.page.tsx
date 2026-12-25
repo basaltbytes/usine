@@ -13,10 +13,10 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "~/co
 import { ConfigurationPage } from "~/features/configuration/components/section";
 import { useNow } from "~/hooks/use-now";
 import { computerApi, rejectionMessage } from "~/lib/api";
-import { type Computer, computerDetail } from "~/lib/conversations/computers";
+import { type Computer, listedLine } from "~/lib/conversations/computers";
 import { computersQuery } from "~/lib/conversations/queries";
 import { computersCopy } from "~/lib/conversations/strings";
-import { agoLabel, timestampLabel } from "~/lib/strings";
+import { timestampLabel } from "~/lib/strings";
 
 const isName = Schema.is(ComputerName);
 
@@ -88,10 +88,10 @@ const ComputerRow = ({ computer, now }: ComputerRowProps) => {
             <ItemTitle>{computer.name}</ItemTitle>
             <ItemDescription>
               {computer.connected ? (
-                `${sentence("connected")} · ${computerDetail(computer).line}`
+                listedLine(computer, now)
               ) : (
                 <TextTooltip text={timestampLabel(seen)}>
-                  <time dateTime={seen}>{sentence("lastSeen", { time: agoLabel(seen, now) })}</time>
+                  <time dateTime={seen}>{listedLine(computer, now)}</time>
                 </TextTooltip>
               )}
             </ItemDescription>

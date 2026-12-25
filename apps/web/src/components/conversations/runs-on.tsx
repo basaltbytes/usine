@@ -1,5 +1,7 @@
+import { agentLabel } from "@usine/api/computer/agents";
+import { effortChoices, effortLabel } from "@usine/api/computer/efforts";
 import { sentence } from "@usine/api/computer/sentences";
-import { type BrainSpec, Effort } from "@usine/core/agent/brain";
+import type { BrainSpec } from "@usine/core/agent/brain";
 import { instancePlace } from "@usine/core/computer";
 import {
   Select,
@@ -10,11 +12,11 @@ import {
 } from "~/components/ui/select";
 import type { Places } from "~/hooks/use-places";
 import {
-  agentLabel,
   brainOn,
   type Computer,
   computerDetail,
   computerOf,
+  onComputer,
   type PlaceChoice,
   runnableAgents,
 } from "~/lib/conversations/computers";
@@ -76,6 +78,8 @@ const Control = ({ label, value, choices, disabled, choose }: ControlProps) => (
   </Select>
 );
 
+const efforts = effortChoices.map(({ id, label }) => ({ value: id, label }));
+
 type BrainControlsProps = {
   readonly computer: Computer;
   readonly brain: BrainSpec;
@@ -118,11 +122,15 @@ const BrainControls = ({ computer, brain, disabled, change }: BrainControlsProps
       <Control
         label={sentence("effort")}
         value={brain.effort}
-        choices={Effort.literals.map((effort) => ({ value: effort, label: effort }))}
+        choices={
+          effortChoices.some(({ id }) => id === brain.effort)
+            ? efforts
+            : [{ value: brain.effort, label: effortLabel(brain.effort) }, ...efforts]
+        }
         disabled={disabled}
         choose={(next) => {
-          const effort = Effort.literals.find((literal) => literal === next);
-          if (effort !== undefined) set({ effort });
+          const effort = effortChoices.find(({ id }) => id === next);
+          if (effort !== undefined) set({ effort: effort.id });
         }}
       />
     </>
@@ -133,18 +141,19 @@ type RunsOnProps = {
   readonly places: Places;
   readonly value: PlaceChoice;
   readonly change: (place: PlaceChoice) => void;
-  readonly disabled: boolean;
+  readonly disabled?: boolean;
 };
 
 /**
  * Chooses where a message runs, and with a computer chosen, its agent, model, and effort. It lists
- * the instance and the member's computers, with why one can't run a message. Renders nothing for a
- * member without a computer, who has no choice.
+ * the instance and the member's computers, with why one can't run a message. A chosen computer that
+ * is no longer in the list stays as a choice that can't run. Renders nothing for a member without a
+ * computer, who has no choice.
  */
-export const RunsOn = ({ places, value, change, disabled }: RunsOnProps) => {
+export const RunsOn = ({ places, value, change, disabled = false }: RunsOnProps) => {
   const { computers, instance } = places;
-  if (computers.length === 0) return null;
   const chosen = value._tag === "Computer" ? value : undefined;
+  if (computers.length === 0 && chosen === undefined) return null;
   const computer = chosen && computerOf(computers, chosen.computer);
   return (
     <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
@@ -168,6 +177,16 @@ export const RunsOn = ({ places, value, change, disabled }: RunsOnProps) => {
               disabled: !available,
             };
           }),
+          ...(chosen !== undefined && computer === undefined
+            ? [
+                {
+                  value: valueOf(chosen),
+                  label: chosen.name,
+                  detail: sentence("notConnected"),
+                  disabled: true,
+                },
+              ]
+            : []),
         ]}
         disabled={disabled}
         choose={(next) => {
@@ -175,8 +194,7 @@ export const RunsOn = ({ places, value, change, disabled }: RunsOnProps) => {
           if (next === INSTANCE) return change(instancePlace);
           const target = computers.find(({ id }) => `computer:${id}` === next);
           const brain = target && brainOn(target, chosen?.brain);
-          if (target !== undefined && brain !== undefined)
-            change({ _tag: "Computer", computer: target.id, brain });
+          if (target !== undefined && brain !== undefined) change(onComputer(target, brain));
         }}
       />
       {chosen !== undefined && computer !== undefined && (

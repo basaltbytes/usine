@@ -8,8 +8,10 @@ import { PromptInput } from "~/components/conversations/prompt-input";
 import { ErrorAlert } from "~/components/error-alert";
 import { useReadOnlyReason } from "~/hooks/use-conversation-access";
 import { useOpenConversation } from "~/hooks/use-open-conversation";
+import { usePlaces } from "~/hooks/use-places";
 import { type Draft, firstMessage } from "~/lib/conversations/attachments";
 import { conversationApi, rejectionMessage } from "~/lib/api";
+import { firstPlace, placePayload } from "~/lib/conversations/computers";
 import { conversationsQuery } from "~/lib/conversations/queries";
 import { steerPlaceholder, steerPreamble, steerTitle } from "~/lib/runs/strings";
 
@@ -22,17 +24,20 @@ type SteerProps = {
 
 /**
  * A message box that starts a supervisor conversation about the Run, anchored to it, and opens the
- * conversation. Renders nothing for a member who can't post in the Run's project.
+ * conversation. It runs where a new conversation does. Renders nothing for a member who can't post
+ * in the Run's project.
  */
 export const Steer = ({ run, project, item }: SteerProps) => {
   const queryClient = useQueryClient();
   const open = useOpenConversation();
   const scope = ProjectScope.make({ project });
   const readOnly = useReadOnlyReason(scope);
+  const places = usePlaces();
+  const place = firstPlace(places.instance, places.computers);
   const [draft, setDraft] = useState("");
   const start = useMutation({
     mutationFn: async ({ text, files }: Draft) => {
-      const initial = await firstMessage({
+      const { message, ...initial } = await firstMessage({
         text: `${steerPreamble(run.loop, run.repository, run.id)}\n\n${text}`,
         files,
       });
@@ -40,6 +45,7 @@ export const Steer = ({ run, project, item }: SteerProps) => {
         client.startConversation({
           payload: {
             scope,
+            message: { ...message, place: placePayload(place) },
             ...initial,
             anchor: { kind: AnchorKind.make("run"), reference: AnchorReference.make(run.id) },
             title: ConversationTitle.make(steerTitle(run.loop, item)),
@@ -61,6 +67,7 @@ export const Steer = ({ run, project, item }: SteerProps) => {
         value={draft}
         change={setDraft}
         sending={start.isPending}
+        blocked={!places.loaded}
         send={(draft, clear) => start.mutate(draft, { onSuccess: clear })}
         placeholder={steerPlaceholder}
       />

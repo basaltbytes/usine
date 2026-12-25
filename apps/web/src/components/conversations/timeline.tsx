@@ -136,9 +136,20 @@ const TurnState = ({ entry, cancel, canceling, act, acting, onInstance }: TurnSt
             label={notice?.line ?? (entry.behind ? queuedBehindLabel : queuedLabel)}
           />
           {actions}
-          {cancel !== undefined && (
+          {cancel !== undefined && state._tag === "Waiting" && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="pointer-coarse:h-11"
+              disabled={acting || canceling}
+              onClick={cancel}
+            >
+              {canceling ? cancelingTurnLabel : sentence("cancel")}
+            </Button>
+          )}
+          {cancel !== undefined && state._tag === "Queued" && (
             <TwoStepButton
-              label={state._tag === "Waiting" ? sentence("cancel") : cancelTurnLabel}
+              label={cancelTurnLabel}
               keepLabel={keepQueuedLabel}
               confirmLabel={confirmCancelLabel}
               pendingLabel={cancelingTurnLabel}
