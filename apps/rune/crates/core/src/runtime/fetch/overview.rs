@@ -3,13 +3,18 @@ use crate::api::types::FactoryOverview;
 
 impl FetchCtx {
     pub async fn fetch_overview(&self, upgrade_member_if_ready: bool) -> Option<FactoryOverview> {
+        let start = self.read_start();
         match self.client.overview().await {
             Ok(overview) => {
                 self.reads.navigation.clear().await;
                 self.reads.attention.clear().await;
                 let is_ready = !overview.is_needs_setup();
                 self.emit(BackendEvent::ErrorBanner(None));
-                self.emit(BackendEvent::OverviewLoaded(overview.clone()));
+                let loaded = BackendEvent::OverviewLoaded(overview.clone());
+                if !self.emit_read(start, "Overview", loaded) {
+                    // The app keeps its own entries when it merges a shell.
+                    self.emit(BackendEvent::OverviewShellLoaded(overview.clone()));
+                }
                 if is_ready && upgrade_member_if_ready {
                     let _ = self.ensure_member_session().await;
                 }
@@ -62,6 +67,7 @@ impl FetchCtx {
     }
 
     pub async fn fetch_attention(&self) -> bool {
+        let start = self.read_start();
         match self
             .reads
             .attention
@@ -70,10 +76,14 @@ impl FetchCtx {
         {
             Ok(None) => info!(slot = "Attention", status = 304, "Read unchanged"),
             Ok(Some(attention)) => {
-                self.emit(BackendEvent::AttentionLoaded {
+                let loaded = BackendEvent::AttentionLoaded {
                     needs_you: attention.needs_you,
                     dismissed_needs: attention.dismissed_needs,
-                });
+                };
+                if !self.emit_read(start, "Attention", loaded) {
+                    // The server must not answer "unchanged" about a list that the app never got.
+                    self.reads.attention.clear().await;
+                }
             }
             Err(err) => {
                 self.observe_api_error(&err);
