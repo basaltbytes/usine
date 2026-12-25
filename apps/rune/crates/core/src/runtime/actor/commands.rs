@@ -792,6 +792,7 @@ impl RuntimeActor {
                     });
                 }
             }
+            AppCommand::SendReview(send) => self.send_review(*send),
             mutation => self.dispatch_mutation(mutation),
         }
         true

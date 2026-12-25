@@ -2,7 +2,7 @@
 
 use usine_rune_core::api::types::{ConversationView, InterventionTarget};
 use usine_rune_core::commands::{
-    AppCommand, ConversationCreateOrigin, InterveneKind, ReviewOutcome, TaskKey,
+    AppCommand, ConversationCreateOrigin, InterveneKind, ReviewOutcome, ReviewSend, TaskKey,
 };
 use usine_rune_core::config::{Destination, ReviewKey};
 use uuid::Uuid;
@@ -97,8 +97,7 @@ impl AppState {
                 comment.state = CommentState::Sending;
             }
         }
-        // On disk before the messages go out: after a crash the app then doesn't send them again.
-        self.comments_changed();
+        self.show_changed_comments();
         let has_conversation = self.active_task.as_ref().is_some_and(|task| {
             task.review.conversation.is_some() || matches!(task.review.lookup, Lookup::Ready(_))
         });
@@ -125,14 +124,26 @@ impl AppState {
     }
 
     fn send_batch(&mut self, request: u64) {
-        let sent = self.message_command(request).is_some_and(|command| {
-            self.cmd_tx
-                .as_ref()
-                .is_some_and(|tx| tx.send(command).is_ok())
-        });
-        if !sent {
-            self.review_sent(request, ReviewOutcome::Refused(DISCONNECTED.into()));
+        if let Err(error) = self.try_send_batch(request) {
+            tracing::warn!(request, %error, "Can't send comments on diff lines");
+            self.review_sent(request, ReviewOutcome::Refused(error));
         }
+    }
+
+    /// Hands the actor the message with the comments as they are now, which it saves first.
+    fn try_send_batch(&self, request: u64) -> Result<(), String> {
+        let message = self.message_command(request).ok_or(DISCONNECTED)?;
+        let comments = self
+            .diff_comments
+            .saved()
+            .map_err(|error| format!("Couldn't save your comments: {error}"))?;
+        let send = AppCommand::SendReview(Box::new(ReviewSend {
+            request,
+            comments,
+            message,
+        }));
+        let tx = self.cmd_tx.as_ref().ok_or(DISCONNECTED)?;
+        tx.send(send).map_err(|_| DISCONNECTED.to_owned())
     }
 
     fn message_command(&self, request: u64) -> Option<AppCommand> {

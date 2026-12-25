@@ -9,6 +9,7 @@ use crate::api::types::{
     CreateIssuePayload, CreateTokenRequest, FileChangesScope, InterventionTarget,
     SetTokenScopesRequest, StatisticsWindow, Uploads,
 };
+use crate::config::ReviewComments;
 use crate::flow::EntitySave;
 use crate::version_gate::UpdateChannel;
 use crate::walkthrough::WalkthroughReviewState;
@@ -16,6 +17,16 @@ use crate::walkthrough::WalkthroughReviewState;
 use super::{
     ConfigSection, ConversationCreateOrigin, InterveneKind, PermissionAnswer, RunActionKind,
 };
+
+/// A message with comments on diff lines.
+#[derive(Clone)]
+pub struct ReviewSend {
+    pub request: u64,
+    /// All comments, with those of the message as [`Sending`](crate::config::CommentState::Sending).
+    pub comments: ReviewComments,
+    /// The command that posts the message and answers `request`.
+    pub message: AppCommand,
+}
 
 /// Commands dispatched from UI interactions to the background Tokio actor.
 #[derive(Clone)]
@@ -119,7 +130,10 @@ pub enum AppCommand {
         number: u64,
     },
     SaveReaderMemory(crate::config::ReaderMemory),
-    SaveReviewComments(crate::config::ReviewComments),
+    SaveReviewComments(ReviewComments),
+    /// Saves the comments, then posts the message. If the save fails, nothing goes out, and
+    /// `TaskReviewSent` answers with a refusal.
+    SendReview(Box<ReviewSend>),
     SetLaneFolded {
         project: String,
         lane_id: String,

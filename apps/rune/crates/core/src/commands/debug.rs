@@ -7,6 +7,11 @@ impl std::fmt::Debug for AppCommand {
         match self {
             Self::SaveReaderMemory(_) => f.write_str("SaveReaderMemory"),
             Self::SaveReviewComments(_) => f.write_str("SaveReviewComments"),
+            Self::SendReview(send) => f
+                .debug_struct("SendReview")
+                .field("request", &send.request)
+                .field("message", &send.message)
+                .finish_non_exhaustive(),
             Self::SaveProviderKey {
                 target, provider, ..
             } => f

@@ -153,7 +153,14 @@ impl TaskReview {
 
     /// Puts under each line its notes, the lines sent to a run, the other comments, and the box.
     fn annotate(&self, pull: u64, review: Option<&PullComments>, diff: &mut DiffState) {
-        let mut annotations = Vec::new();
+        // A note keeps the lines of its message, which new commits can move.
+        let notes = self.notes.iter().filter(|n| n.quote.range.pull == pull);
+        let mut annotations: Vec<_> = notes
+            .filter_map(|note| {
+                let (file, lines) = note.quote.place_in(diff)?;
+                Some(Annotation::new(file, lines.last_line(), note.id.key()))
+            })
+            .collect();
         let mut show = |quote: &Quote, key: String| {
             if quote.range.pull == pull
                 && let Some(file) = quote.file_in(diff)
@@ -161,9 +168,6 @@ impl TaskReview {
                 annotations.push(Annotation::new(file, quote.range.last_line(), key));
             }
         };
-        for note in &self.notes {
-            show(&note.quote, note.id.key());
-        }
         let Some(review) = review else {
             diff.set_annotations(annotations);
             return;

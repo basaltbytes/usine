@@ -173,10 +173,15 @@ impl Quote {
         })
     }
 
+    /// Finds the quoted lines in the file of the same path, as [`Self::locate`] does.
+    pub fn place_in(&self, diff: &DiffState) -> Option<(usize, Selection)> {
+        let file = diff.file_index(&self.range.path)?;
+        Some((file, self.locate(diff, file)?))
+    }
+
     /// Moves to the lines of `diff` that hold the quoted text. Returns whether it has any.
     pub fn follow(&mut self, diff: &DiffState, head: &str) -> bool {
-        let file = diff.file_index(&self.range.path);
-        let Some(range) = file.and_then(|file| self.locate(diff, file)) else {
+        let Some((_, range)) = self.place_in(diff) else {
             return false;
         };
         self.range = range;

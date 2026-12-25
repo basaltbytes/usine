@@ -342,8 +342,8 @@ fn a_comment_does_not_move_to_lines_of_two_hunks() {
     assert!(rt.find(&row(&rt, 0)).is_none());
 }
 
-/// Catches a comment on a commit that no message can name, and a save that leaves out a comment
-/// that it can't write, so that the disk loses it.
+/// Catches a comment on a commit that no message can name, a save that leaves out a comment that it
+/// can't write, so that the disk loses it, and a message that goes out without the save.
 #[test]
 fn a_head_that_is_no_commit_takes_no_comment_and_replaces_no_file() {
     const NO_COMMIT: &str = "abc1234";
@@ -359,4 +359,14 @@ fn a_head_that_is_no_commit_takes_no_comment_and_replaces_no_file() {
     assert_eq!(saved(&mut rx), None);
     assert_eq!(rt.state.toast_count(), 1);
     assert_eq!(texts(&rt), ["Why sort?"]);
+    press_send(&mut rt);
+    let commands = sent(&mut rx);
+    assert!(
+        !commands
+            .iter()
+            .any(|command| matches!(command, AppCommand::Intervene { .. })),
+        "{commands:?}"
+    );
+    assert!(matches!(comments(&rt)[0].state, CommentState::Failed(_)));
+    assert!(shows(&rt, "Retry"));
 }

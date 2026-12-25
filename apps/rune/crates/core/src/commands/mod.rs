@@ -15,7 +15,7 @@ use crate::api::types::{
 
 use crate::config::InstanceRef;
 
-pub use app_command::AppCommand;
+pub use app_command::{AppCommand, ReviewSend};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum DetailKey {

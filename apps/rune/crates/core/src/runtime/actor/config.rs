@@ -23,14 +23,16 @@ impl RuntimeActor {
         }
     }
 
-    pub(super) fn save_review_comments(&mut self, comments: &ReviewComments) {
+    /// Saves the comments, and emits whether that worked.
+    pub(super) fn save_review_comments(&mut self, comments: &ReviewComments) -> Result<(), String> {
         let result = self.review_comments.save(comments);
         if let Err(error) = &result {
             warn!(%error, "Failed to save the comments on diff lines");
         }
-        self.sink.emit(BackendEvent::ReviewCommentsSaved(
-            result.map_err(|error| error.to_string()),
-        ));
+        let result = result.map_err(|error| error.to_string());
+        self.sink
+            .emit(BackendEvent::ReviewCommentsSaved(result.clone()));
+        result
     }
 
     /// Emits the preferences that the sidebar, the board, and the run reader start from.

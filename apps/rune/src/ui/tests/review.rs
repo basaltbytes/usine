@@ -86,7 +86,11 @@ fn sign_in(rt: &mut Runtime<AppState>, member: u64) {
 /// What the app sent, without the saves of the comments.
 fn sent(rx: &mut Commands) -> Vec<AppCommand> {
     std::iter::from_fn(|| rx.try_recv().ok())
-        .filter(|command| !matches!(command, AppCommand::SaveReviewComments(_)))
+        .filter_map(|command| match command {
+            AppCommand::SaveReviewComments(_) => None,
+            AppCommand::SendReview(send) => Some(send.message),
+            command => Some(command),
+        })
         .collect()
 }
 
@@ -106,6 +110,7 @@ fn saved(rx: &mut Commands) -> Option<ReviewComments> {
     let commands = std::iter::from_fn(|| rx.try_recv().ok());
     let saves = commands.filter_map(|command| match command {
         AppCommand::SaveReviewComments(saved) => Some(saved),
+        AppCommand::SendReview(send) => Some(send.comments),
         _ => None,
     });
     saves.last()
@@ -848,6 +853,6 @@ fn a_late_files_lookup_cannot_route_the_next_tasks_question_to_the_previous_thre
         );
     });
     assert!(
-        matches!(rx.try_recv(),Ok(AppCommand::CreateConversation {anchor:Some(anchor),..}) if anchor.reference == "acme/core#143")
+        matches!(&sent(&mut rx)[..], [AppCommand::CreateConversation {anchor:Some(anchor),..}, ..] if anchor.reference == "acme/core#143")
     );
 }

@@ -291,7 +291,11 @@ pub(in crate::ui::task_detail) fn mount(
     let Some(note) = review.notes.iter().find(|note| note.id == open) else {
         return;
     };
-    let quote = &note.quote.range;
+    let shown = state
+        .diff_on_screen()
+        .filter(|shown| shown.pull == note.quote.range.pull);
+    let moved = shown.and_then(|shown| note.quote.place_in(shown.diff));
+    let quote = moved.map_or_else(|| note.quote.range.clone(), |(_, lines)| lines);
     let mut body = col()
         .w_full()
         .gap(12.0)

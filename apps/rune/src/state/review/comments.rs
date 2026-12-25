@@ -651,10 +651,14 @@ impl AppState {
 
     /// Shows a change of the comments, and saves it.
     pub(super) fn comments_changed(&mut self) {
+        self.show_changed_comments();
+        self.save_comments();
+    }
+
+    pub(super) fn show_changed_comments(&mut self) {
         self.diff_comments.destinations_open = false;
         self.diff_comments.list_open &= self.has_listed();
         self.place_comments();
-        self.save_comments();
     }
 }
 

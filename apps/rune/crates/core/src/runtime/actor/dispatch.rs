@@ -1,6 +1,6 @@
 use super::*;
 use crate::api::types::AttentionRef;
-use crate::commands::{AttentionTarget, ConversationCreateOrigin, ReviewOutcome};
+use crate::commands::{AttentionTarget, ConversationCreateOrigin, ReviewOutcome, ReviewSend};
 
 fn mutation_family(command: &AppCommand) -> &'static str {
     match command {
@@ -64,6 +64,26 @@ impl RuntimeActor {
             label: "Server action".to_owned(),
             error: Some("Local server is not running".to_owned()),
         });
+    }
+
+    /// Posts a message with comments once the disk has them as on their way. Otherwise the app would
+    /// take them for unsent after a restart, and send them again.
+    pub(super) fn send_review(&mut self, send: ReviewSend) {
+        let ReviewSend {
+            request,
+            comments,
+            message,
+        } = send;
+        if let Err(error) = self.save_review_comments(&comments) {
+            warn!(request, %error, "Held back comments on diff lines that aren't on disk");
+            let error = format!("Couldn't save your comments: {error}");
+            self.sink.emit(BackendEvent::TaskReviewSent {
+                request,
+                outcome: ReviewOutcome::Refused(error),
+            });
+            return;
+        }
+        self.dispatch_mutation(message);
     }
 
     pub(super) fn dispatch_mutation(&mut self, mutation: AppCommand) {

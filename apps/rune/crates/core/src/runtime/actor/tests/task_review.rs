@@ -3,7 +3,7 @@ use super::reads::notice;
 use super::*;
 use crate::api::client::tests::{MockResponse, read_http_request, spawn_mock_http};
 use crate::api::types::{ConversationAnchorPayload, InterventionTarget};
-use crate::commands::{ConversationCreateOrigin, InterveneKind, ReviewOutcome};
+use crate::commands::{ConversationCreateOrigin, InterveneKind, ReviewOutcome, ReviewSend};
 use crate::config::{
     CommentState, Destination, DiffSide, InstanceRef, ReviewComments, ReviewKey, ReviewedTask,
     SavedComment, SavedLines, SavedQuote, SavedReview,
@@ -407,24 +407,35 @@ fn saved_review(instance: &str) -> SavedReview {
     }
 }
 
+type Loaded = Option<ReviewComments>;
+
+/// An actor that starts with the comments in `dir`, and what it loaded from there.
+fn start_in(
+    dir: &std::path::Path,
+) -> (
+    RuntimeActor,
+    mpsc::UnboundedReceiver<InternalEvent>,
+    Arc<RecordingSink>,
+    Loaded,
+) {
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, internal) = test_actor(sink.clone());
+    actor.review_comments = ReviewCommentsFile::new(dir);
+    actor.emit_saved_state();
+    let loaded = sink.snapshot().into_iter().find_map(|event| match event {
+        BackendEvent::PreferencesLoaded {
+            review_comments, ..
+        } => review_comments,
+        _ => None,
+    });
+    (actor, internal, sink, loaded)
+}
+
 /// Catches a save that never reaches the disk, and one that keeps only the instance on screen.
 #[tokio::test]
 async fn comments_of_every_instance_come_back_after_a_restart_of_the_actor() {
     let dir = tempfile::tempdir().unwrap();
-    let start = || {
-        let sink = Arc::new(RecordingSink::new());
-        let (mut actor, internal) = test_actor(sink.clone());
-        actor.review_comments = ReviewCommentsFile::new(dir.path());
-        actor.emit_saved_state();
-        let loaded = sink.snapshot().into_iter().find_map(|event| match event {
-            BackendEvent::PreferencesLoaded {
-                review_comments, ..
-            } => review_comments,
-            _ => None,
-        });
-        (actor, internal, sink, loaded)
-    };
-    let (mut actor, _internal, sink, loaded) = start();
+    let (mut actor, _internal, sink, loaded) = start_in(dir.path());
     assert_eq!(loaded, Some(ReviewComments::default()));
     let comments = ReviewComments(vec![
         saved_review("https://one.example"),
@@ -439,5 +450,76 @@ async fn comments_of_every_instance_come_back_after_a_restart_of_the_actor() {
         Some(BackendEvent::ReviewCommentsSaved(Ok(())))
     ));
     drop(actor);
-    assert_eq!(start().3, Some(comments));
+    assert_eq!(start_in(dir.path()).3, Some(comments));
+}
+
+/// Catches a message that goes out although the disk still has its comments as unsent, so that the
+/// app sends them a second time after a restart.
+#[tokio::test]
+async fn a_review_goes_out_only_once_the_disk_has_it_as_on_its_way() {
+    for message in review_messages() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("review-comments.json");
+        let at_post = file.clone();
+        let (url, requests) = spawn_mock_http(move |_| {
+            let saved = std::fs::read_to_string(&at_post).unwrap();
+            let status = if saved.contains("Sending") { 403 } else { 500 };
+            MockResponse::json(status, &json!({"message": "Posting denied"}))
+        })
+        .await;
+        let (mut actor, _internal, sink, _) = start_in(dir.path());
+        actor.client = Some(Arc::new(UsineClient::new_remote(url, "device").unwrap()));
+        let mut commands = mpsc::unbounded_channel().1;
+        let pending = ReviewComments(vec![saved_review("https://one.example")]);
+        let save = AppCommand::SaveReviewComments(pending.clone());
+        actor.handle_command(save, &mut commands).await;
+
+        let mut going = pending.clone();
+        going.0[0].comments[0].state = CommentState::Sending;
+        let send = AppCommand::SendReview(Box::new(ReviewSend {
+            request: 43,
+            comments: going,
+            message,
+        }));
+        let outcomes = || {
+            let events = sink.snapshot().into_iter();
+            let outcomes = events.filter_map(|event| match event {
+                BackendEvent::TaskReviewSent { outcome, .. } => Some(outcome),
+                _ => None,
+            });
+            outcomes.collect::<Vec<_>>()
+        };
+        // A folder in the place of the file refuses the write, also to the superuser.
+        let aside = dir.path().join("aside");
+        std::fs::rename(&file, &aside).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        actor.handle_command(send.clone(), &mut commands).await;
+        assert!(
+            matches!(&outcomes()[..], [ReviewOutcome::Refused(error)]
+                if error.starts_with("Couldn't save your comments")),
+            "{:?}",
+            outcomes()
+        );
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::rename(&aside, &file).unwrap();
+        assert_eq!(start_in(dir.path()).3, Some(pending));
+
+        actor.handle_command(send, &mut commands).await;
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while outcomes().len() < 2 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(
+            matches!(&outcomes()[1], ReviewOutcome::Refused(error) if error.contains("Posting denied")),
+            "{:?}",
+            outcomes()
+        );
+        assert_eq!(requests.lock().unwrap().len(), 1);
+        let restarted = start_in(dir.path()).3.unwrap();
+        let state = &restarted.0[0].comments[0].state;
+        assert!(matches!(state, CommentState::Unconfirmed(_)), "{state:?}");
+    }
 }

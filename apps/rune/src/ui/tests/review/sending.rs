@@ -84,27 +84,35 @@ fn a_send_leaves_out_deleted_comments_and_the_one_under_edit() {
     assert_eq!(texts(&rt), ["Edited", "Kept"]);
 }
 
-/// Catches a crash after the message went out that leaves the comment waiting on disk, so that the
-/// app sends it again.
+/// Catches a message without the save that keeps the app from sending it again after a crash.
 #[test]
-fn the_disk_knows_that_a_comment_is_on_its_way_before_the_server_does() {
+fn a_message_takes_along_that_its_comments_are_on_their_way() {
     let (mut rt, mut rx) = page_in_conversation(|s| {
         comment(s, (REDUCER, 115, 115), supervisor(), "Why sort?");
+        comment(s, (REDUCER, 117, 117), run_144(), "Use a set.");
     });
     click(&mut rt, "review-send");
-    let commands: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
-    let message = commands
-        .iter()
-        .position(|command| matches!(command, AppCommand::SendConversationMessage { .. }));
-    let mut saves = commands[..message.unwrap()].iter().filter_map(|command| {
-        let AppCommand::SaveReviewComments(saved) = command else {
-            return None;
-        };
-        Some(saved.0[0].comments[0].state.clone())
-    });
+    let commands = std::iter::from_fn(|| rx.try_recv().ok());
+    let states: Vec<Vec<_>> = commands
+        .filter_map(|command| match command {
+            AppCommand::SendReview(send) => Some(send.comments),
+            _ => None,
+        })
+        .map(|saved| {
+            saved.0[0]
+                .comments
+                .iter()
+                .map(|c| c.state.clone())
+                .collect()
+        })
+        .collect();
+    let sending = usine_rune_core::config::CommentState::Sending;
     assert_eq!(
-        saves.next_back(),
-        Some(usine_rune_core::config::CommentState::Sending)
+        states,
+        [
+            [sending.clone(), sending.clone()],
+            [sending.clone(), sending]
+        ]
     );
 }
 
@@ -293,7 +301,7 @@ fn a_note_confirms_no_comment_that_waits_or_that_a_run_got() {
 }
 
 /// Catches a comment that no later read of the conversation confirms, because a push moved its
-/// lines after the message went out.
+/// lines after the message went out, and one that goes without a note in its place.
 #[test]
 fn a_comment_that_moved_goes_once_the_conversation_has_the_original() {
     let (mut rt, mut rx) = page_in_conversation(|s| {
@@ -314,6 +322,13 @@ fn a_comment_that_moved_goes_once_the_conversation_has_the_original() {
         assert_eq!(texts(rt), ["Faster?"]);
         load_review(rt, request, Some(conversation(&body)));
         assert!(comments(rt).is_empty());
+        let line = rt.presented("df0.n118/line").unwrap().0;
+        let note = rt.presented("review-note-1-0").unwrap().0;
+        assert!((line[1] + line[3] - note[1]).abs() < 1.);
+        click(rt, "review-note-1-0");
+        assert!(rt.find("review-answer").is_some());
+        let place = "src/state/transcript_reducer.rs · new lines 118–118";
+        assert!(shows(rt, place));
     }
 }
 

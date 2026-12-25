@@ -596,7 +596,10 @@ impl RuntimeActor {
                     warn!(%error, "Failed to save run reading positions");
                 }
             }
-            AppCommand::SaveReviewComments(comments) => self.save_review_comments(comments),
+            AppCommand::SaveReviewComments(comments) => {
+                // The event says whether it worked.
+                self.save_review_comments(comments).ok();
+            }
             AppCommand::SetLaneFolded {
                 project,
                 lane_id,
