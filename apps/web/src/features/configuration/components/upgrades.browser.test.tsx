@@ -71,6 +71,7 @@ it.each(["idle", "now"] satisfies ReadonlyArray<UpgradeTiming>)(
       await expect
         .element(page.getByRole("link", { name: "View changes" }))
         .toHaveAttribute("href", "https://github.com/basaltbytes/usine/compare/abcdef0...1234567");
+      await expect.element(page.getByText("Pre-release", { exact: true })).toBeVisible();
       await page
         .getByRole("button", {
           name: timing === "idle" ? "Upgrade when idle" : "Upgrade now",

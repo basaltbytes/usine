@@ -1,8 +1,9 @@
 import type { SupervisorPlacementKind } from "@usine/core/agent";
 import { WebPages } from "@usine/core/configuration";
+import { upgradeChannelChoices } from "~/features/configuration/lib/upgrade-channels";
 import { chooseLabel } from "~/lib/configuration/strings";
 import type { LoopApproval, LoopPermissions } from "@usine/core/loop";
-import { UpgradeChannel, UpgradeMode } from "@usine/core/upgrade";
+import { UpgradeMode } from "@usine/core/upgrade";
 import { CONTAINER_LIMITS, type ContainerLimit, type WorkerKind } from "@usine/core/worker";
 import type {
   ContainerView,
@@ -474,7 +475,7 @@ export const settingsFormFields = [
   {
     path: "settings.upgrade_channel",
     label: "Upgrade channel",
-    options: UpgradeChannel.literals,
+    labeledOptions: upgradeChannelChoices,
     description: "npm channel used to check for upgrades.",
   },
   {

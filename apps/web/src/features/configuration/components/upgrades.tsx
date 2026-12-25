@@ -3,6 +3,7 @@ import type { UpgradeTiming } from "@usine/core/upgrade";
 import { UpgradeRequest } from "@usine/api/upgrade";
 import { Option } from "effect";
 import { CommandButton } from "~/components/command-palette/button";
+import { upgradeChannelNames } from "~/features/configuration/lib/upgrade-channels";
 import { upgradeQuery } from "~/features/configuration/queries";
 import {
   upgradeCancel,
@@ -59,7 +60,7 @@ export const Upgrades = () => {
         <dt className="text-muted-foreground">{upgradeRunningLabel}</dt>
         <dd className="font-mono text-xs">{data.running}</dd>
         <dt className="text-muted-foreground">{upgradeChannelLabel}</dt>
-        <dd>{data.channel}</dd>
+        <dd>{upgradeChannelNames[data.channel]}</dd>
         <dt className="text-muted-foreground">{upgradeModeLabel}</dt>
         <dd>{data.mode}</dd>
       </dl>
