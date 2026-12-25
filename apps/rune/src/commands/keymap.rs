@@ -35,6 +35,27 @@ enum SkipReason {
 }
 
 impl Commands {
+    /// Binds a chord to a command from code. The binding goes before the default chords and an
+    /// earlier binding of the same chord, and after the operator's own `keymap`. It can name a
+    /// command that is registered later.
+    pub fn bind(&mut self, owner: Owner, chord: Chord, call: impl Into<CommandCall>) {
+        self.keymap.bind(owner, chord, Some(call.into()));
+        self.keymap.rebuild(&self.registered);
+    }
+
+    /// Takes a chord from the default command and from an earlier binding, so that no command
+    /// has it. It ranks as a binding from [`Self::bind`], and [`Self::unbind`] removes it.
+    pub fn free(&mut self, owner: Owner, chord: Chord) {
+        self.keymap.bind(owner, chord, None);
+        self.keymap.rebuild(&self.registered);
+    }
+
+    /// Removes a binding of `owner`, and puts back what the chord ran before it.
+    pub fn unbind(&mut self, owner: &Owner, chord: &Chord) {
+        self.keymap.unbind(owner, chord);
+        self.keymap.rebuild(&self.registered);
+    }
+
     /// Does what [`Self::register_for`] does for each of `commands`, and then [`Self::bind`] for
     /// each of `keys`, or [`Self::free`] for a chord without a command. The keymap follows once.
     pub(crate) fn register_all(
@@ -244,13 +265,8 @@ impl Keymap {
         self.bindings.extend(defaults);
     }
 
-    /// The chords that run `call`, with the one to show first.
-    pub(super) fn chords(&self, call: &CommandCall) -> impl Iterator<Item = Chord> {
-        let hints = self.hints.iter();
-        hints.filter_map(move |(shown, chord)| (shown == call).then_some(*chord))
-    }
-
-    /// Each chord in effect with its call, in the order of [`Self::chords`].
+    /// Each chord in effect with its call. Of several that do the same, the first is the one to
+    /// show.
     pub(super) fn hints(&self) -> impl Iterator<Item = (&CommandCall, Chord)> {
         self.hints.iter().map(|(call, chord)| (call, *chord))
     }

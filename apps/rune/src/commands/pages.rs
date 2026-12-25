@@ -325,6 +325,7 @@ fn row_commands() -> Vec<Command> {
             s.open_run(SCOPE, project, run, tx);
         })
         .target_form(names_run)
+        .full_target(full_run)
         .open_to_plugins(),
         opens(ids::LOOP_OPEN, |s, name, tx| {
             let Some(project) = loop_project_target(s, name) else {
@@ -411,6 +412,7 @@ fn surface_commands() -> Vec<Command> {
             s.open_page(SCOPE, Route::RunDetail { project, run_id }, tx);
         })
         .target_form(names_run)
+        .full_target(full_run)
         .default_target(|s| {
             let (project, run) = s.drawer_run()?;
             run_page_target(project.as_deref(), run).target
@@ -491,6 +493,12 @@ fn run_and_project(state: &AppState, target: &str) -> (Option<String>, String) {
             (project, target.to_owned())
         }
     }
+}
+
+/// Writes `target` with the project that [`run_and_project`] reads from it.
+fn full_run(state: &AppState, target: &str) -> String {
+    let (project, run) = run_and_project(state, target);
+    run_in(project.as_deref(), &run)
 }
 
 /// Names a task for [`ids::TASK_OPEN`], as `core/acme/app#142`.
