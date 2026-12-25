@@ -2144,6 +2144,7 @@ fn full_mode_backend_events_update_stores_and_reset_clears_them() {
                 phase: "idle".to_owned(),
                 target: None,
                 message: None,
+                effect: None,
                 outcome: None,
             })),
             tx,

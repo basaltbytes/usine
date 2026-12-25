@@ -142,7 +142,7 @@ fn loaded_drawer_card(
         header = header.child(row().w_full().child(chip));
     }
 
-    header = header.child(run_state_line_el(detail, theme));
+    header = header.child(run_state_line_el(detail, state, theme));
 
     let mut facts = row()
         .key("run-drawer-facts")

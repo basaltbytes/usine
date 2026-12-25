@@ -404,6 +404,36 @@ fn disconnect_polls_the_active_view_each_minute_until_reconnected() {
 }
 
 #[test]
+fn a_run_reconnects_through_a_restart_and_then_says_that_it_resumed() {
+    let resumed = "Resumed; the command in progress was stopped";
+    let (mut rt, _commands) = mount_scene("run-reconnecting", SIZE, |_| {});
+    assert!(shows(&rt, "Running, attempt 2"));
+    assert!(shows(&rt, "Reconnecting"));
+    assert!(!shows(&rt, resumed));
+
+    // The new server answers before the attempt resumed.
+    let reconnection = |s: &mut AppState, active| {
+        let detail = s.active_run.as_mut().unwrap().detail.as_mut().unwrap();
+        detail.run.reconnection.as_mut().unwrap().active = active;
+    };
+    rt.update(|s, tx| {
+        reconnection(s, true);
+        s.apply_backend_event(BackendEvent::SseConnectionChanged(true), tx);
+    });
+    rt.settle_all();
+    assert!(shows(&rt, "Reconnecting"));
+    rt.update(|s, _| reconnection(s, false));
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    assert!(shows(&rt, "Running, attempt 2"));
+    assert!(!shows(&rt, "Reconnecting"));
+
+    let (rt, _commands) = mount_scene("run-resumed", SIZE, |_| {});
+    assert!(shows(&rt, resumed));
+}
+
+#[test]
 fn refresh_warnings_do_not_follow_navigation_or_late_responses() {
     let (mut rt, _commands) = mount_scene("board", SIZE, |_| {});
     let fail = || BackendEvent::ProjectLoadFailed {

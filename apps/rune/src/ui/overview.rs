@@ -872,6 +872,7 @@ mod tests {
                     ci_wait: None,
                     handoff: None,
                     upgrade_wait: None,
+                    reconnection: None,
                     provider_retry: None,
                     machine_wait: None,
                     loop_paused: false,
@@ -904,6 +905,7 @@ mod tests {
                     salvage: None,
                     start: None,
                     reattached_at: None,
+                    reattached_line: None,
                     out_of_memory: None,
                 },
                 item: Some(BoardItemLink {

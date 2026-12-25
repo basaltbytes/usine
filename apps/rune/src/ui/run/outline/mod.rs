@@ -338,15 +338,17 @@ fn chapter_entry_el(
                     .w_full(),
             );
         }
-        if let Some(reattached) = attempt.reattached_at.as_deref() {
+        if let (Some(reattached), Some(line)) =
+            (attempt.reattached_at.as_deref(), &attempt.reattached_line)
+        {
             header = header.child(
-                text("Reattached after a restart")
+                text(line.clone())
                     .pl(16.0)
                     .font(theme.kit.ty.small)
                     .color(theme.ink(theme.colors.warning))
-                    .truncate()
+                    .wrap()
                     .w_full()
-                    .help(format!("Reattached {}", full_time_label(reattached))),
+                    .help(format!("Resumed {}", full_time_label(reattached))),
             );
         }
         let span_el = if chapter.live {

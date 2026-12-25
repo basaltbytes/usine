@@ -187,6 +187,7 @@ fn sample_run(id: &str, loop_name: &str, state: &str) -> RunSummaryView {
         ci_wait: None,
         handoff: None,
         upgrade_wait: None,
+        reconnection: None,
         provider_retry: None,
         machine_wait: None,
         loop_paused: false,

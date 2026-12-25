@@ -140,7 +140,7 @@ fn workspace_header(
         .gap(12.0)
         .center_y()
         .flex_wrap()
-        .child(run_state_line_el(detail, theme));
+        .child(run_state_line_el(detail, state, theme));
 
     let has_task_heading = task_heading.is_some();
     if let Some(task) = task_heading {
@@ -682,6 +682,7 @@ mod tests {
                 ci_wait: None,
                 handoff: None,
                 upgrade_wait: None,
+                reconnection: None,
                 provider_retry: None,
                 machine_wait: None,
                 loop_paused: false,
@@ -714,6 +715,7 @@ mod tests {
                         salvage: None,
                         start: Some(AttemptStartView::Event),
                         reattached_at: None,
+                        reattached_line: None,
                         out_of_memory: None,
                     },
                     AttemptView {
@@ -737,6 +739,7 @@ mod tests {
                             operator: Some("alice".to_owned()),
                         }),
                         reattached_at: None,
+                        reattached_line: None,
                         out_of_memory: None,
                     },
                 ],

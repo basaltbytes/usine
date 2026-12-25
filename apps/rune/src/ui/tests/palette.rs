@@ -427,7 +427,7 @@ fn instance_settings_distinguish_provider_targets_and_upgrade_timings() {
     rt.state.upgrade_ui.can_check = true;
     assert_eq!(
         commands(&mut rt, "upgrade"),
-        ["Check for upgrades", "Upgrade when idle", "Upgrade now"]
+        ["Check for upgrades", "Upgrade now"]
     );
     run(
         &mut rt,
@@ -436,7 +436,7 @@ fn instance_settings_distinguish_provider_targets_and_upgrade_timings() {
     assert!(
         matches!(rx.try_recv(), Ok(AppCommand::DisconnectProvider {target, provider}) if target == "worker:eu-hetzner-1" && provider == "primary-provider")
     );
-    run(&mut rt, "Upgrade when idle");
+    run(&mut rt, "Wait for running attempts");
     assert!(matches!(rx.try_recv(), Ok(AppCommand::StartUpgrade {timing, ..}) if timing == "idle"));
     assert!(commands(&mut rt, "Upgrade now").is_empty());
 }

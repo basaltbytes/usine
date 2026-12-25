@@ -2,7 +2,7 @@ use super::{detail::sample_run_detail, seed_ready_base};
 use crate::state::{AppState, DisclosureState, OutlineSelection, Route, RunState};
 use usine_rune_core::api::types::{
     AttemptOutcomeView, Can, FailureView, MachineQuotaWaitView, MachineView, PersonalTokenNotice,
-    ProviderRetryView, RunDetailView, UnconfirmedStopView, UpgradeWaitView,
+    ProviderRetryView, ReconnectionView, RunDetailView, UnconfirmedStopView, UpgradeWaitView,
 };
 
 pub(super) fn waiting(
@@ -75,6 +75,37 @@ pub(super) fn upgrade(state: &mut AppState) {
             since: detail.run.opened_at.clone(),
         });
     });
+}
+
+/// The app lost the server that restarts, and keeps the run as it last read it.
+pub(super) fn reconnecting(state: &mut AppState) {
+    super::scene_run(state);
+    state.sse_live = false;
+    if let Some(detail) = state
+        .active_run
+        .as_mut()
+        .and_then(|run| run.detail.as_mut())
+    {
+        detail.run.reconnection = Some(ReconnectionView {
+            line: "Reconnecting".into(),
+            active: false,
+        });
+    }
+}
+
+/// The same run after the restart.
+pub(super) fn resumed(state: &mut AppState) {
+    reconnecting(state);
+    state.sse_live = true;
+    if let Some(attempt) = state
+        .active_run
+        .as_mut()
+        .and_then(|run| run.detail.as_mut())
+        .and_then(|detail| detail.run.attempts.last_mut())
+    {
+        attempt.reattached_at = Some("2026-12-08T21:38:00Z".into());
+        attempt.reattached_line = Some("Resumed; the command in progress was stopped".into());
+    }
 }
 
 pub(super) fn capacity(state: &mut AppState, tested_by_another_run: bool) {

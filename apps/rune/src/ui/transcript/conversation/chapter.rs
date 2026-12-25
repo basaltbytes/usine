@@ -270,10 +270,12 @@ pub(super) fn chapter_header_el(
             );
         }
 
-        if let Some(reattached) = attempt.reattached_at.as_deref() {
+        if let (Some(reattached), Some(line)) =
+            (attempt.reattached_at.as_deref(), &attempt.reattached_line)
+        {
             meta = meta.child(
-                tone_pill("Reattached", theme.colors.warning, theme)
-                    .help(format!("Reattached {}", full_time_label(reattached))),
+                tone_pill(line, theme.colors.warning, theme)
+                    .help(format!("Resumed {}", full_time_label(reattached))),
             );
         }
 

@@ -150,6 +150,15 @@ pub enum RunAgainResult {
     },
 }
 
+/// How a running run looks while its server restarts.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct ReconnectionView {
+    /// The line to show beside the run's state while it reconnects.
+    pub line: String,
+    /// Whether the server still resumes the run's attempt after its own start.
+    pub active: bool,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunSummaryView {
@@ -167,6 +176,8 @@ pub struct RunSummaryView {
     pub handoff: Option<HandedOffView>,
     #[serde(default)]
     pub upgrade_wait: Option<UpgradeWaitView>,
+    #[serde(default)]
+    pub reconnection: Option<ReconnectionView>,
     #[serde(default)]
     pub provider_retry: Option<ProviderRetryView>,
     #[serde(default)]
@@ -236,6 +247,9 @@ pub struct AttemptSummaryView {
     pub start: Option<AttemptStartView>,
     #[serde(default)]
     pub reattached_at: Option<String>,
+    /// The server's sentence about the restart that the attempt resumed after.
+    #[serde(default)]
+    pub reattached_line: Option<String>,
     #[serde(default)]
     pub out_of_memory: Option<OutOfMemoryKillsView>,
 }
@@ -261,6 +275,8 @@ pub struct RunView {
     pub handoff: Option<HandedOffView>,
     #[serde(default)]
     pub upgrade_wait: Option<UpgradeWaitView>,
+    #[serde(default)]
+    pub reconnection: Option<ReconnectionView>,
     #[serde(default)]
     pub provider_retry: Option<ProviderRetryView>,
     #[serde(default)]
@@ -319,6 +335,9 @@ pub struct AttemptView {
     pub start: Option<AttemptStartView>,
     #[serde(default)]
     pub reattached_at: Option<String>,
+    /// The server's sentence about the restart that the attempt resumed after.
+    #[serde(default)]
+    pub reattached_line: Option<String>,
     #[serde(default)]
     pub out_of_memory: Option<OutOfMemoryKillsView>,
 }
