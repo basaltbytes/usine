@@ -218,11 +218,18 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
     return ComputerPlace.make({ computer: id, name: computer.name, member, brain });
   });
 
-  /** Refuses a turn that this instance's supervisor can't run for a poster with `grants`. */
+  /**
+   * Refuses a turn that this instance's supervisor can't run for a poster with `grants`. After a
+   * failed startup check, the supervisor checks again first, since its cause can be gone.
+   */
   const requireInstance = Effect.fn("Conversations.requireInstance")(function* (
     grants: ReadonlyArray<PermissionGrant>,
   ) {
-    const current = yield* status;
+    let current = yield* status;
+    if (current._tag !== "SupervisorReady") {
+      yield* onInstance.recheck;
+      current = yield* status;
+    }
     if (current._tag !== "SupervisorReady") {
       yield* Effect.logInfo("Supervisor message refused: setup required", {
         reason: current.reason,

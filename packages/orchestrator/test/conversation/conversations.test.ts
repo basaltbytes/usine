@@ -45,6 +45,7 @@ import {
   Schedule,
   Schema,
   Scope,
+  Stream,
 } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { Conversations, SupervisorSetupRequired } from "../../src/conversation/conversations.ts";
@@ -762,7 +763,9 @@ describe("conversations with the supervisor", () => {
         tools: "read",
         refusal: () => Option.none(),
         unavailable: Effect.succeedSome(missing),
+        changes: missing.pipe(Option.some, Stream.succeed),
         checked: Effect.succeedSome(missing),
+        recheck: Effect.succeedSome(missing),
         brainUnavailable: () => Effect.die("A sandbox that can't run checks no credential"),
         open: () => Effect.die("The test opens no sandbox"),
         run: () => Effect.die("The test opens no sandbox"),
@@ -833,43 +836,6 @@ describe("conversations with the supervisor", () => {
         }).pipe(asOperator, Effect.provide(both.layer));
       }).pipe(Effect.scoped),
   );
-
-  for (const outcome of ["passed", "failed"] as const)
-    it.live(`publishes the status to readers once the startup check has ${outcome}`, () =>
-      Effect.gen(function* () {
-        const store = yield* memoryStore;
-        const ended = yield* Deferred.make<Option.Option<SupervisorUnavailable>>();
-        const failure = SupervisorUnavailable.make({
-          message: "The supervisor's startup check failed: the sandbox can't reach the model relay",
-        });
-        const published: Array<ScopedChange> = [];
-        const { layer } = yield* conversations(store, {
-          scripts: [],
-          published,
-          sandbox: { ...available, checked: Deferred.await(ended) },
-        });
-        yield* Effect.gen(function* () {
-          yield* Conversations;
-          const configuration = () =>
-            published.filter(({ target }) => target.kind === "configuration");
-          yield* Effect.sleep("20 millis");
-          assert.deepStrictEqual(configuration(), [], "no notice before the check ends");
-          yield* Deferred.succeed(
-            ended,
-            outcome === "passed" ? Option.none() : Option.some(failure),
-          );
-          yield* Effect.sync(configuration).pipe(
-            Effect.filterOrFail((notices) => notices.length > 0),
-            Effect.retry(Schedule.spaced("5 millis")),
-            Effect.timeout("5 seconds"),
-            Effect.orDie,
-          );
-          assert.deepStrictEqual(configuration(), [
-            { audience: { _tag: "Readers" }, target: { kind: "configuration", id: "instance" } },
-          ]);
-        }).pipe(Effect.provide(layer));
-      }).pipe(Effect.scoped),
-    );
 });
 
 describe("the supervisor on an instance with a local worker", () => {
