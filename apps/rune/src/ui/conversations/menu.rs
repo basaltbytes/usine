@@ -393,9 +393,19 @@ fn check_item(state: &AppState, label: &str, on: bool, call: CommandCall) -> Men
         })
 }
 
-/// Shows the key that runs `call`, the command of `item`.
+/// Shows the first key with Cmd, Ctrl, or Alt that runs `call`, the command of `item`, unless the
+/// filter menu [takes](menu_takes) it. The menu can take any other key, also with Hyper held, which
+/// Rune's menus don't read.
 fn with_shortcut(item: MenuItem, state: &AppState, call: &CommandCall) -> MenuItem {
-    match state.chord(call.clone()) {
+    // Off macOS, `cmd` in the keymap is the Super key.
+    let mods = [
+        ChordMod::Primary,
+        ChordMod::Super,
+        ChordMod::Ctrl,
+        ChordMod::Alt,
+    ];
+    let usable = |chord: &Chord| mods.iter().any(|m| chord.has(*m)) && !menu_takes(chord, &[]);
+    match state.chords(call).find(usable) {
         Some(chord) => item.shortcut(chord.label()),
         None => item,
     }

@@ -215,13 +215,8 @@ impl Keymap {
         self.bindings.extend(defaults);
     }
 
-    /// The chords that run `call`, with the one to show first.
-    pub(super) fn chords(&self, call: &CommandCall) -> impl Iterator<Item = Chord> {
-        let hints = self.hints.iter();
-        hints.filter_map(move |(shown, chord)| (shown == call).then_some(*chord))
-    }
-
-    /// Each chord in effect with its call, in the order of [`Self::chords`].
+    /// Each chord in effect with its call. Of several that do the same, the first is the one to
+    /// show.
     pub(super) fn hints(&self) -> impl Iterator<Item = (&CommandCall, Chord)> {
         self.hints.iter().map(|(call, chord)| (call, *chord))
     }
