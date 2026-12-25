@@ -431,10 +431,15 @@ impl AppState {
         needs.iter().find(|need| action.matches(need)).map(need_key)
     }
 
-    fn send_attention_action(&mut self, command: AppCommand, label: &str) -> bool {
-        let run_id = match &command {
-            AppCommand::RunAction { run_id, .. } => Some(run_id.clone()),
-            _ => None,
+    /// Sends `command`, and tells whether it did. `label` shows on its run, and on the item that
+    /// it names, until the action ends.
+    pub(super) fn send_attention_action(&mut self, command: AppCommand, label: &str) -> bool {
+        let (run_id, item_key) = match &command {
+            AppCommand::RunAction { run_id, .. } => (Some(run_id.clone()), None),
+            AppCommand::RunAgainUnchanged {
+                run_id, item_key, ..
+            } => (Some(run_id.clone()), item_key.clone()),
+            _ => (None, None),
         };
         if !self
             .cmd_tx
@@ -444,10 +449,8 @@ impl AppState {
             self.push_toast(DISCONNECTED, true);
             return false;
         }
-        if let Some(run_id) = run_id {
-            self.board_ui
-                .pending_run_actions
-                .insert(run_id, label.into());
+        for key in run_id.into_iter().chain(item_key) {
+            self.board_ui.pending_run_actions.insert(key, label.into());
         }
         true
     }

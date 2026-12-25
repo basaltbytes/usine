@@ -191,12 +191,6 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme,
                 move |s: &mut AppState, _: &mut Tx| {
                     close_step_menu(s);
-                    if s.run_busy(&rid) {
-                        return;
-                    }
-                    s.board_ui
-                        .pending_run_actions
-                        .insert(rid.clone(), "Opening a run…".to_owned());
                     s.run_again_unchanged(&rid, Some(&project), None);
                 },
             ));

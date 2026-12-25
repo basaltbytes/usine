@@ -190,9 +190,6 @@ pub fn mount_card_menu(
                 theme,
                 move |s: &mut AppState, _tx: &mut Tx| {
                     close_menu(s);
-                    s.board_ui
-                        .pending_run_actions
-                        .insert(item_key.clone(), "Opening a run…".to_owned());
                     s.run_again_unchanged(&rid, Some(&project_id), Some(item_key.clone()));
                 },
             ));
