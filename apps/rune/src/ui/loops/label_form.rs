@@ -316,7 +316,7 @@ fn label_edit_form_body(state: &AppState, scene: &FlowSceneData, theme: &UsineTh
     );
 
     page::dialog_command(ids::EDITOR_SAVE, "Save changes", move |s: &mut AppState| {
-        if !s.loops_ui.saving && apply_label_form_submit(s, &names) {
+        if !s.loops_ui.is_saving() && apply_label_form_submit(s, &names) {
             save_flow_changes(s);
         }
     });

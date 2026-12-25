@@ -17,7 +17,7 @@ use crate::ui::loops::state::LoopsAccess;
 use crate::ui::loops::{LoopsViewMode, open_loop_drawer};
 use crate::ui::tests::open_page;
 
-const ID: &str = "core/implement";
+pub(super) const ID: &str = "core/implement";
 const REVIEW: &str = "core/review";
 
 /// The controls that change a loop in the drawer of `core/implement`.
@@ -36,7 +36,7 @@ const DRAWER_CONTROLS: [&str; 12] = [
     "drawer-step-input",
 ];
 
-fn refresh(rt: &mut Runtime<AppState>) {
+pub(super) fn refresh(rt: &mut Runtime<AppState>) {
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     rt.settle_all();
@@ -49,17 +49,17 @@ fn shows_text(rt: &Runtime<AppState>, expected: &str) -> bool {
         .any(|element| element.text.as_deref() == Some(expected))
 }
 
-fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
+pub(super) fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
     rt.update(|s, tx| s.apply_backend_event(event, tx));
     refresh(rt);
 }
 
-fn implement(rt: &Runtime<AppState>) -> ConfigurationEntityView {
+pub(super) fn implement(rt: &Runtime<AppState>) -> ConfigurationEntityView {
     stored_entity("loop", ID, &rt.state.loops_ui.stored_loops[ID].0)
 }
 
 /// Delivers a read of the page. The read of the project's entity failed when `project` is `None`.
-fn read(
+pub(super) fn read(
     rt: &mut Runtime<AppState>,
     project: Option<ConfigurationEntityView>,
     entity: ConfigurationEntityView,
@@ -327,7 +327,7 @@ fn keys_in_the_source_of_a_loop_change_nothing_for_a_viewer() {
 }
 
 /// Returns the next revision of the open loop, as another member saves it.
-fn next_revision(rt: &Runtime<AppState>, prompt: &str) -> ConfigurationEntityView {
+pub(super) fn next_revision(rt: &Runtime<AppState>, prompt: &str) -> ConfigurationEntityView {
     let mut entity = implement(rt);
     entity.number += 1;
     entity.text.push_str(prompt);
@@ -400,33 +400,6 @@ fn a_form_draft_is_saved_without_the_yaml_that_a_viewer_read() {
                 .any(|command| matches!(command, AppCommand::SaveLoopText { .. }))
         );
     }
-}
-
-/// Catches a read of the saved revision that drops the member's reversal, because the text is again
-/// the one that the edit started from.
-#[test]
-fn an_edit_undone_during_its_save_outlasts_the_read_of_the_save() {
-    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
-    click_key(&mut rt, "drawer-mode-seg/segment1");
-    refresh(&mut rt);
-    let original = rt.state.loops_ui.yaml_edit.text.clone();
-    click_key(&mut rt, "drawer-yaml-editor");
-    rt.key(KeyEvent::from(Key::Text("x".into())));
-    refresh(&mut rt);
-    let mut saved = implement(&rt);
-    saved.number += 1;
-    saved.text = rt.state.loops_ui.yaml_edit.text.clone();
-    assert_ne!(saved.text, original);
-    click_key(&mut rt, "drawer-yaml-save-btn");
-    click_key(&mut rt, "drawer-yaml-editor");
-    rt.key(KeyEvent::from(Key::Backspace));
-    refresh(&mut rt);
-    assert_eq!(rt.state.loops_ui.yaml_edit.text, original);
-
-    let project = project_entity(&rt.state);
-    read(&mut rt, Some(project), saved);
-    assert_eq!(rt.state.loops_ui.yaml_edit.text, original);
-    assert!(rt.state.loops_ui.has_unsaved_changes());
 }
 
 /// Catches unsaved YAML that a later read drops because the member lost access in between, also when

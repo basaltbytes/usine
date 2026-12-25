@@ -497,7 +497,7 @@ fn yaml_mode_panel(
                         Button::new("Save YAML")
                             .variant(ButtonVariant::Contrast)
                             .control_size(ControlSize::Small)
-                            .disabled(!is_dirty || state.loops_ui.saving)
+                            .disabled(!is_dirty || state.loops_ui.is_saving())
                             .on_press(save_flow_changes)
                             .build(&theme.kit)
                             .key("drawer-yaml-save-btn"),

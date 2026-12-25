@@ -5,6 +5,7 @@ mod drawer;
 mod menu;
 mod read_only;
 mod source;
+mod yaml;
 
 use std::path::PathBuf;
 

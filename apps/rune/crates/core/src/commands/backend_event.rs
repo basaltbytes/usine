@@ -221,10 +221,14 @@ pub enum BackendEvent {
         error: String,
     },
     LoopTextSaved {
+        save: String,
         project: String,
         name: String,
         revision: u64,
         text: String,
+    },
+    LoopTextSaveFailed {
+        save: String,
     },
     LoopCheckLoaded {
         request_id: u64,

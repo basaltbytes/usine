@@ -3,7 +3,6 @@
 use rune::{Key, KeyEvent, TextEdit, Tx};
 use rune_kit::{NumberFieldState, SelectState};
 use serde_json::Value;
-use usine_rune_core::api::types::ConfigurationEntityView;
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{
     FLOW_SIZES, FlowLabel, FlowLayout, FlowLoop, Focus, LayoutNode, LoopEdit, MomentRef,
@@ -19,94 +18,6 @@ use crate::ui::loops::state::{
 };
 
 impl LoopsUiState {
-    fn yaml_base(&self, id: &str) -> Option<(u64, &str)> {
-        if let Some((revision, text)) = self.saved_yaml.get(id) {
-            return Some((*revision, text));
-        }
-        let (stored, _) = self.stored_loops.get(id)?;
-        Some((stored.number, &stored.text))
-    }
-
-    pub fn is_yaml_dirty(&self) -> bool {
-        self.drawer_mode == DrawerEditorMode::Yaml && self.has_yaml_edits()
-    }
-
-    /// Returns whether the drawer's YAML differs from the loop's, also while the form shows.
-    pub(super) fn has_yaml_edits(&self) -> bool {
-        self.drawer_loop
-            .as_deref()
-            .and_then(|id| self.yaml_base(id))
-            .is_some_and(|(_, text)| self.yaml_edit.text != text)
-    }
-
-    /// Returns whether the loop's YAML is the text of the drawer's pending save. Another text in the
-    /// drawer is then a later edit, also when it equals the text from before the save.
-    pub(super) fn stores_sent_yaml(&self, loop_id: &str) -> bool {
-        self.yaml_base(loop_id)
-            .is_some_and(|(_, text)| self.sent_yaml.as_deref() == Some(text))
-    }
-
-    /// Replaces the drawer's YAML with the loop's, and leaves the form as it is.
-    pub(super) fn sync_yaml_buffer(&mut self, loop_id: &str) {
-        if let Some((_, text)) = self.yaml_base(loop_id)
-            && self.yaml_edit.text != text
-        {
-            self.yaml_edit = TextEdit::new(text.to_owned());
-            self.sent_yaml = None;
-        }
-    }
-
-    pub fn handle_loop_text_saved(
-        &mut self,
-        project: &str,
-        name: String,
-        revision: u64,
-        text: String,
-    ) {
-        if self.project.as_deref() != Some(project)
-            || self
-                .saved_yaml
-                .get(&name)
-                .is_some_and(|(saved, _)| *saved > revision)
-        {
-            return;
-        }
-        if self.sent_yaml.as_ref() == Some(&text) {
-            self.sent_yaml = None;
-        }
-        self.head_number = self.head_number.max(revision);
-        self.save_errors.remove(&format!("loop:{name}"));
-        self.loop_problems.remove(&name);
-        self.check_errors.remove(&name);
-        self.drafts.loops.remove(&name);
-        if self
-            .stored_loops
-            .get(&name)
-            .is_some_and(|(stored, _)| stored.number >= revision)
-        {
-            if self.drawer_loop.as_ref() == Some(&name) && self.yaml_edit.text == text {
-                self.sync_drawer_buffers(&name);
-            }
-        } else {
-            self.saved_yaml.insert(name, (revision, text));
-        }
-    }
-
-    pub(super) fn reconcile_saved_yaml(&mut self, entity: &ConfigurationEntityView) {
-        let id = &entity.key.identifier;
-        if let Some((revision, text)) = self.saved_yaml.get(id)
-            && entity.number >= *revision
-        {
-            if self.drawer_loop.as_ref() == Some(id) && self.yaml_edit.text == *text {
-                self.yaml_edit = TextEdit::new(entity.text.clone());
-            }
-            self.saved_yaml.remove(id);
-            if !self.drafts.loops.contains_key(id) {
-                self.drafts.reload_loop(entity);
-            }
-        }
-    }
-
     pub fn sync_drawer_buffers(&mut self, loop_id: &str) {
         let Some((_, stored_loop)) = self.stored_loops.get(loop_id) else {
             return;
@@ -282,7 +193,7 @@ pub fn open_loop_drawer(state: &mut AppState, loop_id: &str) {
     state.loops_ui.drawer_loop = Some(loop_id.to_owned());
     state.loops_ui.drawer_mode = DrawerEditorMode::Form;
     state.loops_ui.writing_sheet_open = false;
-    state.loops_ui.sync_drawer_buffers(loop_id);
+    state.loops_ui.load_drawer_buffers(loop_id);
 
     if !outside_canvas && let Some(project) = state.loops_ui.project.clone() {
         let scene = state
@@ -486,8 +397,9 @@ pub fn save_flow_changes(state: &mut AppState) {
     {
         let raw = state.loops_ui.yaml_edit.text.clone();
         let original_text = original_text.to_owned();
-        state.loops_ui.sent_yaml = Some(raw.clone());
+        let save = state.loops_ui.start_yaml_save(original_text.clone());
         state.send(AppCommand::SaveLoopText {
+            save,
             project,
             name: loop_id,
             expected,
@@ -516,7 +428,7 @@ pub fn discard_flow_changes(state: &mut AppState) {
     state.loops_ui.open_moment = None;
     state.loops_ui.open_label = None;
     if let Some(open_id) = state.loops_ui.drawer_loop.clone() {
-        state.loops_ui.sync_drawer_buffers(&open_id);
+        state.loops_ui.load_drawer_buffers(&open_id);
     }
 }
 
@@ -630,7 +542,7 @@ pub(crate) fn can_save(state: &AppState) -> bool {
         && state.can_read_overview()
         && state.loops_ui.can_edit()
         && state.loops_ui.has_unsaved_changes()
-        && !state.loops_ui.saving
+        && !state.loops_ui.is_saving()
 }
 
 /// Releases the Space-pan shield when the Space key comes up.

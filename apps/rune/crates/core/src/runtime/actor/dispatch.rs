@@ -324,6 +324,13 @@ impl RuntimeActor {
                         )),
                     });
                 }
+                AppCommand::SaveLoopText { save, .. } => {
+                    self.sink.emit(BackendEvent::LoopTextSaveFailed { save });
+                    self.sink.emit(BackendEvent::ActionFinished {
+                        label: "Save loop".to_owned(),
+                        error: Some("Local server is not running".to_owned()),
+                    });
+                }
                 AppCommand::DeleteConfigurationEntity {
                     kind,
                     identifier,
