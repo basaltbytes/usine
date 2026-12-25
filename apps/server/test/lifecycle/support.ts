@@ -212,6 +212,7 @@ if (args[0] === "print") {
 } else if (args[0] === "bootout") {
   writeFileSync(file("launchctl-unloaded"), "");
   if (pid() !== 0) process.kill(pid(), "SIGTERM");
+  if (flag("launchctl-in-progress")) process.exit(36);
 } else if (args[0] === "bootstrap") {
   if (!flag("launchctl-unloaded")) process.exit(5);
   rmSync(file("launchctl-unloaded"));
