@@ -1,9 +1,10 @@
-use super::surface_card;
+use super::{field_row, surface_card};
+use crate::commands::CommandId;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, tone_border};
 use crate::ui::markdown::sanitize_key_segment;
-use rune::{Cursor, El, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{Cursor, El, Tx, el, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Switch};
 use std::rc::Rc;
 /// Reusable two-step destructive action control (`Idle -> Confirm / Cancel`) for Delete, Remove,
 /// Revoke, and Revert flows.
@@ -55,6 +56,64 @@ pub fn two_step_danger_button(
                 .build(&theme.kit)
                 .key(format!("{safe_key}-confirm")),
         )
+}
+
+/// A row whose switch runs a command. A press anywhere on the row moves the switch.
+pub(crate) struct SwitchRow {
+    label: &'static str,
+    on: bool,
+    command: CommandId,
+    disabled: bool,
+    autofocus: bool,
+}
+
+impl SwitchRow {
+    pub(crate) fn new(label: &'static str, on: bool, command: CommandId) -> Self {
+        Self {
+            label,
+            on,
+            command,
+            disabled: false,
+            autofocus: false,
+        }
+    }
+
+    pub(crate) fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Gives the switch the focus when its dialog opens.
+    pub(crate) fn autofocus(mut self) -> Self {
+        self.autofocus = true;
+        self
+    }
+
+    pub(crate) fn build(self, theme: &UsineTheme) -> El {
+        let command = self.command;
+        let toggle = move |s: &mut AppState, tx: &mut Tx| {
+            s.run_command(command.clone(), tx);
+        };
+        let mut switch = Switch::new(self.on)
+            .label(self.label)
+            .hide_label()
+            .disabled(self.disabled)
+            .on_toggle_tx(toggle.clone())
+            .build(&theme.kit);
+        if self.autofocus {
+            switch = switch.autofocus();
+        }
+        let row = field_row(self.label, None, switch, theme);
+        if self.disabled {
+            return row;
+        }
+        row.cursor(Cursor::Pointer)
+            .on_press_tx(toggle)
+            // The switch is the one control that the keyboard and assistive technology reach.
+            .role("group")
+            .focusable(false)
+            .a11y_actions(&[])
+    }
 }
 
 /// Native pill toggle switch (`36×20` track, crisp `16×16` circular thumb, accent when checked,
