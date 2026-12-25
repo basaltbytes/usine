@@ -92,7 +92,7 @@ fn switch(state: &mut AppState, id: &str, stream: FlowStream) {
             );
         }
     }
-    state.loops_ui.sync_form_buffers(id);
+    state.loops_ui.sync_drawer_buffers(id);
     state.loops_ui.save_summary = None;
     trigger_loop_check(state, id, None);
 }

@@ -146,10 +146,8 @@ pub struct FlowSceneData {
 
 mod access;
 mod hover;
-mod yaml;
 pub use access::LoopsAccess;
 pub use hover::LoopsLiveHover;
-use yaml::LoopSource;
 
 /// Complete client state for the Loops Flow canvas, popovers, drawer, and modals.
 pub struct LoopsUiState {
@@ -199,11 +197,7 @@ pub struct LoopsUiState {
     pub prompt_edit: TextEdit,
     pub yaml_edit: TextEdit,
     // The PUT returns only the revision. The project refresh supplies the parsed form.
-    saved_yaml: HashMap<String, LoopSource>,
-    /// The revision that the text in `yaml_edit` comes from.
-    yaml_base: Option<LoopSource>,
-    /// The texts that the YAML editor sent to the server since it loaded `yaml_base`.
-    yaml_sent: Vec<String>,
+    pub(super) saved_yaml: HashMap<String, (u64, String)>,
     pub approval_cel_edit: TextEdit,
     pub check_edit: TextEdit,
     pub priority_edit: TextEdit,
@@ -278,8 +272,6 @@ impl Default for LoopsUiState {
             prompt_edit: TextEdit::default(),
             yaml_edit: TextEdit::default(),
             saved_yaml: HashMap::new(),
-            yaml_base: None,
-            yaml_sent: Vec::new(),
             approval_cel_edit: TextEdit::default(),
             check_edit: TextEdit::default(),
             priority_edit: TextEdit::default(),
@@ -410,18 +402,30 @@ impl LoopsUiState {
                 }
             }
         }
-        // Keep any loop that currently has unsaved user edits if a transient GET failed.
-        let edited_yaml = self.loop_with_edited_yaml(config);
-        for dirty_id in self.drafts.loops.keys().cloned().chain(edited_yaml) {
-            if !next_loops.contains_key(&dirty_id)
-                && let Some(prev) = self.stored_loops.get(&dirty_id)
+        // Keep any loop that currently has unsaved user drafts if a transient GET failed.
+        for dirty_id in self.drafts.loops.keys() {
+            if !next_loops.contains_key(dirty_id)
+                && let Some(prev) = self.stored_loops.get(dirty_id)
             {
-                next_loops.insert(dirty_id, prev.clone());
+                next_loops.insert(dirty_id.clone(), prev.clone());
             }
         }
         self.stored_loops = next_loops;
 
-        self.refresh_drawer();
+        if let Some(open_id) = self.drawer_loop.clone() {
+            if !self.stored_loops.contains_key(&open_id) {
+                self.drawer_loop = None;
+                self.writing_sheet_open = false;
+                self.open_moment = None;
+                self.open_moment_anchor = None;
+                self.drawer_overlay = None;
+                if matches!(&self.selected, Some(Focus::Loop(sel)) if sel == &open_id) {
+                    self.selected = None;
+                }
+            } else if !self.drafts.loops.contains_key(&open_id) && !self.is_yaml_dirty() {
+                self.sync_drawer_buffers(&open_id);
+            }
+        }
 
         if was_first_hydration && self.viewport_measured {
             let scene = self.build_scene_data(project, config);

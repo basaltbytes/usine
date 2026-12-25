@@ -17,7 +17,7 @@ use crate::ui::loops::state::LoopsAccess;
 use crate::ui::loops::{LoopsViewMode, open_loop_drawer};
 use crate::ui::tests::open_page;
 
-pub(super) const ID: &str = "core/implement";
+const ID: &str = "core/implement";
 const REVIEW: &str = "core/review";
 
 /// The controls that change a loop in the drawer of `core/implement`.
@@ -36,7 +36,7 @@ const DRAWER_CONTROLS: [&str; 12] = [
     "drawer-step-input",
 ];
 
-pub(super) fn refresh(rt: &mut Runtime<AppState>) {
+fn refresh(rt: &mut Runtime<AppState>) {
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     rt.settle_all();
@@ -49,17 +49,17 @@ fn shows_text(rt: &Runtime<AppState>, expected: &str) -> bool {
         .any(|element| element.text.as_deref() == Some(expected))
 }
 
-pub(super) fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
+fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
     rt.update(|s, tx| s.apply_backend_event(event, tx));
     refresh(rt);
 }
 
-pub(super) fn implement(rt: &Runtime<AppState>) -> ConfigurationEntityView {
+fn implement(rt: &Runtime<AppState>) -> ConfigurationEntityView {
     stored_entity("loop", ID, &rt.state.loops_ui.stored_loops[ID].0)
 }
 
 /// Delivers a read of the page. The read of the project's entity failed when `project` is `None`.
-pub(super) fn read(
+fn read(
     rt: &mut Runtime<AppState>,
     project: Option<ConfigurationEntityView>,
     entity: ConfigurationEntityView,
