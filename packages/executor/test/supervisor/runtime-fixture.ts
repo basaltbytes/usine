@@ -117,6 +117,8 @@ export interface RuntimeState {
   /** Whether `run` of a turn's sandbox, but not of the startup check's, never exits. */
   hangStart?: boolean;
   rejectLimits?: boolean;
+  /** How `info` answers; by default Podman runs without root. */
+  info?: Answer;
   image?: Answer;
   pull?: Answer;
   /** How `tar -c` in a sandbox answers; by default it prints `archive` and exits with 0. */
@@ -154,7 +156,7 @@ export const podman = (
         if (command !== "podman") return undefined;
         if (args[0] === "image") return relay.image ?? { stdout: "", exitCode: 1 };
         if (args[0] === "pull") return relay.pull ?? { stdout: "", exitCode: 0 };
-        if (args[0] === "info") return { stdout: "true", exitCode: 0 };
+        if (args[0] === "info") return relay.info ?? { stdout: "true", exitCode: 0 };
         if (args[0] === "ps") {
           const filter = args.find((arg) => arg.startsWith("label=usine.supervisor.conversation="));
           return {

@@ -6,6 +6,7 @@ import {
   turnRuns,
   type Answer,
   type Input,
+  type RuntimeState,
 } from "./runtime-fixture.ts";
 import { conversationKey, directoryName } from "../../src/supervisor/names.ts";
 import { memoryHomesLayer } from "../../src/supervisor/homes/memory.ts";
@@ -28,6 +29,7 @@ import type { GatewaySlot } from "@usine/core/agent/provider";
 import { ContainerImage } from "@usine/core/worker";
 import {
   Context,
+  type Duration,
   Layer,
   Logger,
   Effect,
@@ -65,6 +67,18 @@ const unusedRoute: ModelRoute = {
 };
 
 describe("the supervisor sandbox's container runtime", () => {
+  const sandboxOn = (root: string) =>
+    containerSandboxLayer({
+      root,
+      image: ContainerImage.make("docker.io/library/node:22-slim"),
+      configured: Stream.make(true),
+      runtime: Option.none(),
+      route: gatewayRoute(unusedRoute),
+    }).pipe(
+      Layer.build,
+      Effect.map((context) => Context.get(context, SupervisorPlacement)),
+    );
+
   it.effect("is unavailable, with the reason, on a host without Podman or Docker", () =>
     Effect.gen(function* () {
       const detected = yield* detectSandboxRuntime(Option.none());
@@ -75,19 +89,13 @@ describe("the supervisor sandbox's container runtime", () => {
       );
 
       // The orchestrator still starts: the sandbox reports why, and every turn fails with it.
-      const sandbox = yield* SupervisorPlacement.pipe(
-        Effect.provide(
-          containerSandboxLayer({
-            root: "/unused",
-            image: ContainerImage.make("docker.io/library/node:22-slim"),
-            configured: Stream.make(true),
-            runtime: Option.none(),
-            route: gatewayRoute(unusedRoute),
-          }),
-        ),
+      const sandbox = yield* sandboxOn("/unused");
+      const unavailable = yield* sandbox.checked;
+      const reason = `${detected.failure.message}. usine retries every minute.`;
+      assert.deepStrictEqual(
+        Option.map(unavailable, ({ message }) => message),
+        Option.some(reason),
       );
-      const unavailable = yield* sandbox.unavailable;
-      assert.deepStrictEqual(unavailable, Option.some(detected.failure));
       const refused = yield* sandbox
         .open(
           SeatRequest.make({
@@ -98,9 +106,41 @@ describe("the supervisor sandbox's container runtime", () => {
           }),
         )
         .pipe(Effect.scoped, Effect.flip);
-      assert.deepStrictEqual(refused, detected.failure);
-    }).pipe(Effect.provide([runtimes({}), NodeFileSystem.layer, memoryHomesLayer])),
+      assert.strictEqual(refused.message, reason);
+    }).pipe(Effect.scoped, Effect.provide([runtimes({}), NodeFileSystem.layer, memoryHomesLayer])),
   );
+
+  for (const [state, info, wait] of [
+    [
+      "can't reach its daemon",
+      { stdout: "", stderr: "Cannot connect to the daemon", exitCode: 1 },
+      0,
+    ],
+    ["doesn't answer", "hang", "15 seconds"],
+  ] satisfies ReadonlyArray<[string, Answer, Duration.Input]>)
+    it.effect(`becomes ready without a restart after a runtime that ${state} at startup`, () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-slow-runtime-" });
+        const calls: Array<ReadonlyArray<string>> = [];
+        const runtime: RuntimeState = { starts: true, info };
+        const sandbox = yield* sandboxOn(root).pipe(
+          Effect.provide(podman(calls, ["left-1"], runtime)),
+        );
+        yield* TestClock.withLive(
+          Effect.sleep("10 millis").pipe(
+            Effect.repeat({ until: () => calls.some(([, command]) => command === "info") }),
+          ),
+        );
+        yield* TestClock.adjust(wait);
+        const failed = yield* sandbox.checked;
+        assert.isTrue(Option.isSome(failed));
+        delete runtime.info;
+        yield* TestClock.adjust("1 minute");
+        yield* sandbox.changes.pipe(Stream.filter(Option.isNone), Stream.runHead);
+        assert.deepInclude(calls, ["podman", "rm", "--force", "left-1"]);
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+    );
 
   it.effect("says why an installed runtime can't run containers", () =>
     Effect.gen(function* () {
@@ -333,6 +373,7 @@ describe("a supervisor sandbox on a container runtime", () => {
         const warnings: Array<unknown> = [];
         yield* Effect.gen(function* () {
           const sandbox = yield* sandboxAt(root);
+          yield* sandbox.checked;
           assert.deepStrictEqual(
             calls.filter(([, command]) => command === "ps" || command === "rm").slice(0, 3),
             [
@@ -767,7 +808,7 @@ describe("a supervisor sandbox on the orchestrator host's model route", () => {
       assert(Option.isSome(checked));
       assert.strictEqual(
         checked.value.message,
-        "The supervisor's startup check failed: The supervisor sandbox's model relay didn't start: the relay's bridge ended with exit code 126: Error response from daemon: container is not running",
+        "The supervisor's startup check failed: The supervisor sandbox's model relay didn't start: the relay's bridge ended with exit code 126: Error response from daemon: container is not running. usine retries every minute.",
       );
       const run = calls.find(
         (args) =>
@@ -818,7 +859,7 @@ describe("a supervisor sandbox on the orchestrator host's model route", () => {
       assert(Option.isSome(checked));
       assert.strictEqual(
         checked.value.message,
-        "The supervisor's startup check failed: the sandbox can't reach the model relay: the request through port 8787 failed with ECONNRESET; the relay's bridge ended with exit code 137: Error: read EPIPE",
+        "The supervisor's startup check failed: the sandbox can't reach the model relay: the request through port 8787 failed with ECONNRESET; the relay's bridge ended with exit code 137: Error: read EPIPE. usine retries every minute.",
       );
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );

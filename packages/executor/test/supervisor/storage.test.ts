@@ -10,7 +10,8 @@ import {
   ContainerScratchMib,
   SupervisorLimits,
 } from "@usine/core/worker";
-import { Context, Effect, FileSystem, Layer, Logger, Option, Stream } from "effect";
+import { Context, Effect, Fiber, FileSystem, Layer, Logger, Option, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { containerSandboxLayer } from "../../src/supervisor/container.ts";
 import { ConversationHomes } from "../../src/supervisor/homes/homes.ts";
 import { conversationKey } from "../../src/supervisor/names.ts";
@@ -317,6 +318,7 @@ describe("supervisor conversation storage", () => {
           yield* fs.symlink(outside, `${root}/conversations/${imageless}/home/link`);
           const removals: Array<unknown> = [];
           yield* sandboxAt(root).pipe(
+            Effect.flatMap(({ checked }) => checked),
             Effect.provide([
               podman([]),
               Logger.layer([
@@ -376,7 +378,7 @@ describe("the supervisor's startup check", () => {
         assert.deepStrictEqual(
           Option.map(checked, ({ message }) => message),
           Option.some(
-            "The supervisor's startup check failed: Can't save the conversation's home: sh: 1: tar: not found",
+            "The supervisor's startup check failed: Can't save the conversation's home: sh: 1: tar: not found. usine retries every minute.",
           ),
         );
         assert(Option.isSome(checked));
@@ -390,6 +392,63 @@ describe("the supervisor's startup check", () => {
           }),
         ),
       ),
+    ),
+  );
+
+  /** A sandbox whose first check fails on a missing `tar`, which is there from then on. */
+  const failedOnce = (root: string) =>
+    Effect.gen(function* () {
+      const calls: Array<ReadonlyArray<string>> = [];
+      const runtime: RuntimeState = {
+        starts: true,
+        archive: { stdout: "", stderr: "sh: 1: tar: not found\n", exitCode: 127 },
+      };
+      const sandbox = yield* sandboxAt(root).pipe(Effect.provide(podman(calls, [], runtime)));
+      const failed = yield* sandbox.checked;
+      assert.isTrue(Option.isSome(failed));
+      delete runtime.archive;
+      return { calls, sandbox };
+    });
+
+  it.effect("runs again a minute after a failure, and turns open once it passes", () =>
+    withRoot((root) =>
+      Effect.gen(function* () {
+        const { calls, sandbox } = yield* failedOnce(root);
+        const checks = () => calls.filter(([, command]) => command === "run").length;
+        yield* TestClock.adjust("59 seconds");
+        assert.strictEqual(checks(), 1);
+        const reasons = yield* sandbox.changes.pipe(
+          Stream.takeUntil(Option.isNone),
+          Stream.runCollect,
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* TestClock.adjust("1 second");
+        const seen = yield* Fiber.join(reasons);
+        assert.lengthOf(seen, 2, "the reason of the failure stays until the next check ends");
+        const unavailable = yield* sandbox.unavailable;
+        assert.deepStrictEqual(unavailable, Option.none());
+        yield* sandbox.open(turn).pipe(Effect.scoped);
+      }),
+    ),
+  );
+
+  it.effect("runs again at once for a turn that arrives after a failure", () =>
+    withRoot((root) =>
+      Effect.gen(function* () {
+        const { sandbox } = yield* failedOnce(root);
+        // The clock stands still, so no scheduled check runs.
+        yield* sandbox.open(turn).pipe(Effect.scoped);
+      }),
+    ),
+  );
+
+  it.effect("runs again at once for a recheck after a failure", () =>
+    withRoot((root) =>
+      Effect.gen(function* () {
+        const { sandbox } = yield* failedOnce(root);
+        const unavailable = yield* sandbox.recheck;
+        assert.deepStrictEqual(unavailable, Option.none());
+      }),
     ),
   );
 

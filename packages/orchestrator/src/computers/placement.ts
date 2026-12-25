@@ -27,7 +27,17 @@ import {
   type TurnRequest,
 } from "@usine/api/computer/link";
 import { WorkerName } from "@usine/core/worker";
-import { type Cause, Duration, Effect, Option, Queue, Ref, type Schema, Semaphore } from "effect";
+import {
+  type Cause,
+  Duration,
+  Effect,
+  Option,
+  Queue,
+  Ref,
+  type Schema,
+  Semaphore,
+  Stream,
+} from "effect";
 import { type ComputerLink, type LinkedTurn, linkFrame } from "./link.ts";
 
 /** The worker name that a turn on a member's computer carries in logs. */
@@ -354,7 +364,9 @@ export const computerPlacement = (
     // Only the turns of the computer's own member get this placement.
     refusal: () => Option.none(),
     unavailable: connected,
+    changes: Stream.fromEffect(connected),
     checked: connected,
+    recheck: connected,
     brainUnavailable,
     open,
     run: runTurn,

@@ -287,14 +287,14 @@ describe("supervisor image preparation", () => {
           configured: Stream.make(true),
           imagePullTimeout: Duration.minutes(5),
         });
-        const preparing = yield* sandbox.unavailable;
-        assert(Option.isSome(preparing));
-        assert.include(preparing.value.message, "preparing the supervisor image");
         yield* TestClock.withLive(
           Effect.sleep("10 millis").pipe(
             Effect.repeat({ until: () => calls.some(([, command]) => command === "pull") }),
           ),
         );
+        const preparing = yield* sandbox.unavailable;
+        assert(Option.isSome(preparing));
+        assert.include(preparing.value.message, "preparing the supervisor image");
         const waiting = yield* sandbox
           .open(codexTurn("waiting"))
           .pipe(Effect.scoped, Effect.flip, Effect.forkChild);

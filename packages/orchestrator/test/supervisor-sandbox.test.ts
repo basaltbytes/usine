@@ -42,7 +42,7 @@ import {
 import { TestClock } from "effect/testing";
 import { assert, describe, it } from "@effect/vitest";
 import { type SupervisorPlacementService, SupervisorUnavailable } from "@usine/agents/supervisor";
-import { DateTime, Effect, Logger, Option, Redacted, Schedule } from "effect";
+import { DateTime, Effect, Logger, Option, Redacted, Schedule, Stream } from "effect";
 import { reportSupervisorAvailability } from "../src/supervisor-sandbox.ts";
 import { accessProblemText } from "../src/github-access/explanation.ts";
 import { instanceModelRoute } from "../src/model-route.ts";
@@ -62,7 +62,9 @@ const unavailable: SupervisorPlacementService = {
   tools: "read",
   refusal: () => Option.none(),
   unavailable: Effect.succeedSome(missing),
+  changes: missing.pipe(Option.some, Stream.succeed),
   checked: Effect.succeedSome(missing),
+  recheck: Effect.succeedSome(missing),
   brainUnavailable: () => Effect.die("the test checks no credential"),
   open: () => Effect.die("the test opens no sandbox"),
   run: () => Effect.die("the test opens no sandbox"),
