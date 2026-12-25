@@ -167,7 +167,7 @@ impl AppState {
             match result {
                 Ok(data) => {
                     if matches_active_compare || !active.pr_diff_states.contains_key(&pull_number) {
-                        active.sync_pr_diff_state(pull_number, &data);
+                        active.sync_pr_diff_state(cache_key.clone(), &data);
                     }
                     let cache = active.pr_files.entry(cache_key).or_default();
                     cache.loading = false;

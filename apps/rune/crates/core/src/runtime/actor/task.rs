@@ -67,9 +67,16 @@ impl RuntimeActor {
         source: RefreshSource,
     ) {
         let active = self.active_view.task.as_ref() == Some(&requested);
-        if !active && source != RefreshSource::Prefetch {
-            info!(?requested, "Dropped task response after navigation");
-            return;
+        if !active {
+            info!(
+                ?requested,
+                ?source,
+                "Skipped the linked reads of a task that is not open"
+            );
+            // Its page needs them when it opens, also if this read hasn't ended by then.
+            self.refreshes
+                .freshness
+                .forget(&RefreshSlot::Task(requested.clone()));
         }
         let (canonical, links, etag) = match task {
             TaskRead::Modified(body) => {

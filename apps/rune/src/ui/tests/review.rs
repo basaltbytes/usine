@@ -1,6 +1,14 @@
 use super::*;
+use crate::state::PrFilesKey;
 use crate::ui::scenes::review::conversation;
 use rune_kit::diff::{LineRange, LineRef, Side};
+use usine_rune_core::api::types::{FileChangesScope, FileChangesView};
+
+/// The comparison of the whole pull request `number`.
+fn whole(number: u64, changes: &FileChangesView) -> PrFilesKey {
+    let scope = FileChangesScope::PullRequestFiles;
+    (number, scope, changes.base.clone(), changes.head.clone())
+}
 
 fn settle(rt: &mut Runtime<AppState>) {
     rt.invalidate();
@@ -322,7 +330,7 @@ fn files_restores_stacked_questions_and_hides_both_after_a_line_changes() {
     {
         *text = text.replace("extend(incoming)", "extend(more)");
     }
-    task.sync_pr_diff_state(188, &changes);
+    task.sync_pr_diff_state(whole(188, &changes), &changes);
     settle(&mut rt);
     assert!(rt.find("review-note-1").is_none());
     assert!(rt.find("review-note-3").is_none());
@@ -335,7 +343,7 @@ fn identical_lines_in_another_pull_request_do_not_inherit_the_note() {
     let (mut rt, _) = build_scene_runtime("task-files-note");
     let task = rt.state.active_task.as_mut().unwrap();
     let changes = task.pr_files.values().next().unwrap().data.clone().unwrap();
-    task.sync_pr_diff_state(189, &changes);
+    task.sync_pr_diff_state(whole(189, &changes), &changes);
     assert_eq!(task.pr_diff_states[&188].annotations().len(), 1);
     assert!(task.pr_diff_states[&189].annotations().is_empty());
 }
@@ -401,7 +409,7 @@ fn a_late_files_lookup_cannot_route_the_next_tasks_question_to_the_previous_thre
         );
     });
     let task = rt.state.active_task.as_mut().unwrap();
-    task.sync_pr_diff_state(188, &changes);
+    task.sync_pr_diff_state(whole(188, &changes), &changes);
     let line = LineRef::new(Side::New, 115);
     task.ask_about_lines(
         188,

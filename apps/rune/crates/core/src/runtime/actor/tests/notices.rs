@@ -365,7 +365,7 @@ async fn late_pull_response_cannot_redirect_item_notices_to_the_previous_task() 
     actor.handle_change_notice(notice(&["item"]));
     finish_reads(&mut actor, &mut rx).await;
 
-    let loaded: Vec<_> = sink
+    let mut loaded: Vec<_> = sink
         .snapshot()
         .into_iter()
         .filter_map(|event| match event {
@@ -373,7 +373,9 @@ async fn late_pull_response_cannot_redirect_item_notices_to_the_previous_task() 
             _ => None,
         })
         .collect();
-    assert_eq!(loaded, [150, 150]);
+    loaded.sort();
+    // The pull request 188 belongs to the task 142.
+    assert_eq!(loaded, [142, 150, 150]);
     let requests = requests.lock().expect("requests");
     let mut targets: Vec<_> = requests.iter().map(|r| r.target.as_str()).collect();
     targets.sort();

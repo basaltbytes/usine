@@ -227,6 +227,8 @@ pub(super) struct DrawnPage {
     offsets: Offsets,
     /// The key of the diff on the page.
     diff: Option<String>,
+    /// Whether an error or a placeholder takes the place of the page.
+    replaced: bool,
 }
 
 fn same(a: [f32; 2], b: [f32; 2]) -> bool {
@@ -267,7 +269,7 @@ impl AppState {
     /// The key of the diff on screen, if the task shows its **Files** and they are loaded.
     fn diff_on_screen(&self) -> Option<String> {
         let task = self.active_task.as_ref()?;
-        let view = task.task.as_ref()?;
+        let view = task.shown_task()?;
         let files = matches!(self.route, Route::TaskDetail { .. })
             && task_detail::resolve_active_tab(view, task.active_tab) == TaskTab::Files;
         files.then(|| task_detail::files::shown_diff_key(view, task))?
@@ -277,7 +279,21 @@ impl AppState {
         DrawnPage {
             offsets: self.offsets(),
             diff: self.diff_on_screen(),
+            replaced: matches!(self.route, Route::TaskDetail { .. })
+                && self
+                    .active_task
+                    .as_ref()
+                    .is_none_or(|task| task.shown_task().is_none()),
         }
+    }
+
+    /// Whether the content of the page is back after an error or a placeholder.
+    fn page_is_back(&self) -> bool {
+        let drawn = self.workspace.drawn.borrow();
+        drawn.as_ref().is_some_and(|drawn| {
+            let next = self.page_to_draw();
+            drawn.replaced && !next.replaced && drawn.offsets.is(&next.offsets)
+        })
     }
 
     /// Notes which page the window draws now, so that its positions are read before it leaves.
@@ -301,7 +317,8 @@ impl AppState {
             self.with_positions(tx, |_, _| {});
         }
         let diff = self.diff_on_screen();
-        if std::mem::take(&mut self.workspace.restore_positions) {
+        let back = self.page_is_back();
+        if std::mem::take(&mut self.workspace.restore_positions) || back {
             self.offsets().restore(diff.as_deref(), tx);
         } else {
             self.offsets().ask_again(diff.as_deref(), tx);
@@ -328,15 +345,18 @@ impl AppState {
     ) {
         let drawn = self.workspace.drawn.borrow().clone();
         let next = self.page_to_draw();
-        let Some(DrawnPage { offsets, diff }) =
-            drawn.filter(|drawn| drawn.diff.is_some() || !drawn.offsets.is(&next.offsets))
+        let Some(DrawnPage {
+            offsets,
+            diff,
+            replaced,
+        }) = drawn.filter(|drawn| drawn.diff.is_some() || !drawn.offsets.is(&next.offsets))
         else {
             return then(self, tx);
         };
         let page_leaves = !offsets.is(&next.offsets);
         let diff_leaves = page_leaves || diff != next.diff;
         tx.read_elements(move |state: &mut Self, elements, tx| {
-            if page_leaves {
+            if page_leaves && !replaced {
                 offsets.leave_areas(elements);
             }
             match diff {

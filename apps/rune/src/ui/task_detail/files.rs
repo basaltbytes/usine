@@ -56,7 +56,7 @@ pub fn dispatch_pr_files(
             .filter(|e| !e.loading && !force && !e.stale_head)
             .and_then(|e| e.data.clone());
         if let Some(data) = cached_ready {
-            active.sync_pr_diff_state(pull_number, &data);
+            active.sync_pr_diff_state(key, &data);
             false
         } else {
             let entry = active.pr_files.entry(key).or_default();

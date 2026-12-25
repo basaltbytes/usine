@@ -92,13 +92,13 @@ pub fn view(
 
     if let Some(active) = matching_state
         && let Some(error) = &active.load_error
-        && (matches!(error, ReadError::NotFound) || active.task.is_none())
+        && active.shown_task().is_none()
     {
         return crate::ui::components::read::task_error(state, project_id, number, error, theme);
     }
 
     let Some((task_state, task)) =
-        matching_state.and_then(|t| t.task.as_ref().map(|task| (t, task)))
+        matching_state.and_then(|t| t.shown_task().map(|task| (t, task)))
     else {
         if let Some(preview) = matching_state.and_then(|t| t.preview.as_ref()) {
             let mut meta = row().gap(6.0).center_y().flex_wrap();

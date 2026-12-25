@@ -253,14 +253,15 @@ pub(crate) fn files_at(state: &mut AppState, head: &str) {
             total: Some(3),
             next_offset: None,
         };
-        ts.sync_pr_diff_state(188, &changes);
+        let key = (
+            188,
+            FileChangesScope::PullRequestFiles,
+            "main".to_owned(),
+            head.to_owned(),
+        );
+        ts.sync_pr_diff_state(key.clone(), &changes);
         ts.pr_files.insert(
-            (
-                188,
-                FileChangesScope::PullRequestFiles,
-                "main".to_owned(),
-                head.to_owned(),
-            ),
+            key,
             PrFilesCache {
                 loading: false,
                 data: Some(changes),

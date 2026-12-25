@@ -1,7 +1,8 @@
 //! When the tabs are saved, and what comes back from them.
 
 use serde_json::Value;
-use usine_rune_core::api::types::FileChangesScope;
+use usine_rune_core::api::types::{FileChangesScope, FilePatchView};
+use usine_rune_core::commands::ReadError;
 
 use super::*;
 use crate::state::PendingConnectionSwitch;
@@ -403,6 +404,20 @@ fn the_changes_of_an_attempt_open_at_their_top() {
     assert!((top(&rt, LINE) - start_of_diff).abs() < 1.0);
 }
 
+/// The same task and files, with the pull request at another head.
+fn at_head((mut task, mut files): Loaded, new_head: &str) -> Loaded {
+    if let BackendEvent::TaskLoaded { task, .. } = &mut task {
+        let mut items = task.items.iter_mut();
+        let pull = items.find_map(|item| item.pull_request.as_mut());
+        pull.expect("a pull request").head = new_head.to_owned();
+    }
+    if let BackendEvent::PullRequestFilesLoaded { head, result, .. } = &mut files {
+        *head = new_head.to_owned();
+        result.as_mut().expect("loaded files").head = new_head.to_owned();
+    }
+    (task, files)
+}
+
 /// Catches a row that is asked for while the files of a new head still load, and a diff that then
 /// starts at its top and is saved there.
 #[test]
@@ -411,19 +426,7 @@ fn a_diff_comes_back_at_its_row_on_a_new_head() {
         let (mut rt, mut rx) = open("task-files", 540.0, |state| {
             state.open_behind(Route::Overview.into());
         });
-        let (mut task, mut files) = task_and_files(&rt.state, 188);
-        let new_head = "ea5274fe";
-        if let BackendEvent::TaskLoaded { task, .. } = &mut task {
-            let mut pulls = task
-                .items
-                .iter_mut()
-                .filter_map(|i| i.pull_request.as_mut());
-            pulls.next().expect("a pull request").head = new_head.to_owned();
-        }
-        if let BackendEvent::PullRequestFilesLoaded { head, result, .. } = &mut files {
-            *head = new_head.to_owned();
-            result.as_mut().expect("loaded files").head = new_head.to_owned();
-        }
+        let (task, files) = at_head(task_and_files(&rt.state, 188), "ea5274fe");
         start(&mut rt, "one", WorkspaceMemory::default());
         let left = scroll_diff(&mut rt);
         saves(&mut rx);
@@ -476,4 +479,102 @@ fn each_comparison_of_a_pull_request_has_its_own_row() {
     // The files of the attempt are there already.
     click(&mut rt, "pr-compare-attempt-att-run-142-1");
     assert!((top(&rt, LINE) - start_of_diff).abs() < 1.0);
+}
+
+/// Catches the code of the head before, under a pull request that went back to commits whose files
+/// are there already.
+#[test]
+fn a_pull_request_that_returns_to_an_earlier_head_shows_the_code_of_that_head() {
+    const FIRST: &str = "extend(incoming)";
+    const SECOND: &str = "second_patch()";
+    for on_screen_meanwhile in [false, true] {
+        let (mut rt, mut rx) = open("task-files", 860.0, |state| {
+            state.open_behind(Route::Overview.into());
+        });
+        let (first, _) = task_and_files(&rt.state, 188);
+        let (second, mut files) = at_head(task_and_files(&rt.state, 188), "ea5274fe");
+        if let BackendEvent::PullRequestFilesLoaded { result, .. } = &mut files
+            && let FilePatchView::Text { text, .. } =
+                &mut result.as_mut().expect("loaded files").files[0].patch
+        {
+            *text = text.replace(FIRST, SECOND);
+        }
+        assert!(on_screen(&rt, FIRST));
+        apply(&mut rt, second);
+        apply(&mut rt, files);
+        assert!(on_screen(&rt, SECOND) && !on_screen(&rt, FIRST));
+
+        sent(&mut rx);
+        if on_screen_meanwhile {
+            apply(&mut rt, first);
+        } else {
+            press(&mut rt, shortcut('2'));
+            apply(&mut rt, first);
+            press(&mut rt, shortcut('1'));
+        }
+        assert!(
+            on_screen(&rt, FIRST) && !on_screen(&rt, SECOND),
+            "on screen meanwhile: {on_screen_meanwhile}"
+        );
+        let reads_files = |cmd: &AppCommand| matches!(cmd, AppCommand::LoadPullRequestFiles { .. });
+        assert!(!sent(&mut rx).iter().any(reads_files));
+    }
+}
+
+/// Catches a position that is asked for while an error has the place of the task, and that is then
+/// lost when the task is back.
+#[test]
+fn a_task_comes_back_in_place_after_it_was_not_found() {
+    for (scene, area, line) in [
+        ("task-files", DIFF, LINE),
+        ("task", "task-detail-scroll", "task-detail-content"),
+    ] {
+        // Whether the operator visits Overview before the error, and while it shows.
+        for (before, during) in [(false, false), (false, true), (true, true)] {
+            let (mut rt, mut rx) = open(scene, 540.0, |state| {
+                state.open_behind(Route::Overview.into());
+            });
+            let shown = rt.state.active_task.as_ref().expect("a task");
+            let key = shown.key.clone();
+            let task = BackendEvent::TaskLoaded {
+                key: key.clone(),
+                task: shown.task.clone().expect("a loaded task"),
+                item: None,
+                merge: None,
+                etag: None,
+            };
+            start(&mut rt, "one", WorkspaceMemory::default());
+            let start_of_area = top(&rt, line);
+            wheel_over(&mut rt, area, 120.0);
+            let left = top(&rt, line);
+            assert!(left < start_of_area - 60.0, "{area} scrolls");
+            quit(&mut rt);
+            let saved = saves(&mut rx).pop().expect("a save");
+
+            if before {
+                press(&mut rt, shortcut('2'));
+                press(&mut rt, shortcut('1'));
+            }
+            let error = ReadError::NotFound;
+            apply(&mut rt, BackendEvent::TaskLoadFailed { key, error });
+            if during {
+                press(&mut rt, shortcut('2'));
+                press(&mut rt, shortcut('1'));
+            }
+            assert!(on_screen(&rt, "Task not found"));
+            deliver(&mut rt, task);
+            let back = top(&rt, line);
+            assert!(
+                (back - left).abs() < 1.0,
+                "{area}, visits {before} {during}, {back} instead of {left}"
+            );
+            rt.state.save_workspace();
+            quit(&mut rt);
+            let visit = |memory: &WorkspaceMemory| {
+                memory.get("one").expect("the tabs").panes[0].tabs[0]["visits"][0].clone()
+            };
+            let again = saves(&mut rx).pop().expect("a save");
+            assert_eq!(visit(&again), visit(&saved));
+        }
+    }
 }

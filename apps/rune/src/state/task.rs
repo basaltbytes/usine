@@ -39,6 +39,9 @@ pub enum PrCompareChoice {
     },
 }
 
+/// A pull request and the comparison of its files: scope, base, and head.
+pub type PrFilesKey = (u64, FileChangesScope, String, String);
+
 /// Cached PR or commit-range file diff payload.
 #[derive(Clone, Debug, Default)]
 pub struct PrFilesCache {
@@ -256,9 +259,11 @@ pub struct TaskState {
     pub expanded_pr_changes: HashSet<u64>,
     pub selected_pr_files: Option<u64>,
     pub pr_compare: HashMap<u64, PrCompareChoice>,
-    pub pr_files: HashMap<(u64, FileChangesScope, String, String), PrFilesCache>,
+    pub pr_files: HashMap<PrFilesKey, PrFilesCache>,
     pub review: super::review::TaskReview,
     pub pr_diff_states: HashMap<u64, DiffState>,
+    /// The comparison that each of `pr_diff_states` holds.
+    pr_diff_sources: HashMap<u64, PrFilesKey>,
     pub diff_mode: DiffMode,
     pub diff_wrap: bool,
     pub expanded_diff_files: HashSet<String>,
@@ -301,6 +306,7 @@ impl TaskState {
             pr_files: HashMap::new(),
             review: Default::default(),
             pr_diff_states: HashMap::new(),
+            pr_diff_sources: HashMap::new(),
             diff_mode: DiffMode::Unified,
             diff_wrap: false,
             expanded_diff_files: HashSet::new(),
@@ -425,12 +431,45 @@ impl TaskState {
             files.stale_head = false;
         }
         next.task = Some(task);
+        next.sync_moved_diffs();
         next
     }
 
-    /// Builds or refreshes the virtualized [`DiffState`] for `pull_number` from `changes`,
-    /// applying persisted `diff_mode`, `diff_wrap`, and per-file collapse states.
-    pub fn sync_pr_diff_state(&mut self, pull_number: u64, changes: &FileChangesView) {
+    /// The task that the page shows, or `None` while an error or a preview takes its place.
+    pub fn shown_task(&self) -> Option<&TaskView> {
+        let missing = matches!(self.load_error, Some(ReadError::NotFound));
+        self.task.as_ref().filter(|_| !missing)
+    }
+
+    /// Fills the diff of each pull request whose comparison changed from the files that are already
+    /// there. No read follows that would do it.
+    fn sync_moved_diffs(&mut self) {
+        let items = self.task.iter().flat_map(|task| &task.items);
+        let moved: Vec<_> = items
+            .filter(|item| item.is_pull_request())
+            .filter_map(|pull| {
+                let meta = pull.pull_request.as_ref()?;
+                let (scope, base, head) =
+                    crate::ui::task_detail::files::resolve_pr_compare(self, pull.number, meta);
+                let key = (pull.number, scope, base, head);
+                if self.pr_diff_sources.get(&pull.number) == Some(&key) {
+                    return None;
+                }
+                let files = self.pr_files.get(&key)?.data.clone()?;
+                Some((key, files))
+            })
+            .collect();
+        for (key, files) in moved {
+            tracing::info!(task = ?self.key, comparison = ?key, "Showing the kept files of a moved pull request");
+            self.sync_pr_diff_state(key, &files);
+        }
+    }
+
+    /// Builds or refreshes the virtualized [`DiffState`] of the pull request in `key` from
+    /// `changes`, the files of that comparison, applying persisted `diff_mode`, `diff_wrap`, and
+    /// per-file collapse states.
+    pub fn sync_pr_diff_state(&mut self, key: PrFilesKey, changes: &FileChangesView) {
+        let pull_number = key.0;
         let total_files = changes.files.len();
         let expanded_flags: Vec<bool> = changes
             .files
@@ -454,6 +493,7 @@ impl TaskState {
         state.set_wrap(diff_wrap);
         state.set_files(file_diffs);
         self.review.annotate(pull_number, state);
+        self.pr_diff_sources.insert(pull_number, key);
         for (idx, expanded) in expanded_flags.into_iter().enumerate() {
             state.set_collapsed(idx, !expanded);
         }

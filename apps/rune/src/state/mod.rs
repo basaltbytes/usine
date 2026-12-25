@@ -89,9 +89,9 @@ pub use settings::{
 };
 pub use sidebar::{CONVERSATIONS, RUNNING, SidebarUiState};
 pub use task::{
-    BlobLoadCache, CachedFileDiff, PrCompareChoice, PrFilesCache, RunTextCache, StepOutputCache,
-    TaskState, TaskTab, WalkthroughDiffMode, WalkthroughReviewCache, WalkthroughUiState,
-    compute_cached_file_diff,
+    BlobLoadCache, CachedFileDiff, PrCompareChoice, PrFilesCache, PrFilesKey, RunTextCache,
+    StepOutputCache, TaskState, TaskTab, WalkthroughDiffMode, WalkthroughReviewCache,
+    WalkthroughUiState, compute_cached_file_diff,
 };
 pub use toasts_notify::{TOAST_ERROR_SECS, TOAST_INFO_SECS, ToastPayload};
 pub use workspace::{OpenIn, Side, Tab, TabId, Workspace};
