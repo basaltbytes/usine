@@ -54,25 +54,6 @@ pub enum DrawerOverlay {
     ConfirmDelete,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ApprovalMode {
-    #[default]
-    None,
-    Required,
-    Condition,
-}
-
-impl ApprovalMode {
-    /// Returns the mode of a loop's `approval` value, which is a CEL condition in the last case.
-    pub fn of(approval: &str) -> Self {
-        match approval {
-            "none" => Self::None,
-            "required" => Self::Required,
-            _ => Self::Condition,
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PendingLeave {
     To(Destination),
@@ -145,8 +126,10 @@ pub struct FlowSceneData {
 }
 
 mod access;
+mod approval;
 mod hover;
 pub use access::LoopsAccess;
+pub use approval::ApprovalMode;
 pub use hover::LoopsLiveHover;
 
 /// Complete client state for the Loops Flow canvas, popovers, drawer, and modals.
