@@ -1,6 +1,7 @@
 //! What a member can change on the Loops page.
 
-use usine_rune_core::api::types::ConfigurationEntityView;
+use tracing::info;
+use usine_rune_core::api::types::{ConfigurationEntityKey, ConfigurationEntityView};
 
 use super::LoopsUiState;
 
@@ -28,6 +29,21 @@ impl LoopsUiState {
     /// Returns whether the member can change the project's loops, labels, and lanes.
     pub fn can_edit(&self) -> bool {
         self.access == LoopsAccess::Edit
+    }
+
+    /// Drops the access that an earlier read gave when the project's entity can't be read again.
+    pub(crate) fn handle_entity_reload_failed(
+        &mut self,
+        project: &str,
+        key: &ConfigurationEntityKey,
+    ) {
+        if key.kind == "project" && self.project.as_deref() == Some(project) {
+            info!(
+                project,
+                "The Loops page is read-only: the project's reload failed"
+            );
+            self.access = LoopsAccess::ReadOnly;
+        }
     }
 
     /// Closes the forms and pickers that change a loop or a label.

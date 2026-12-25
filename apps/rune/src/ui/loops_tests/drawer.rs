@@ -196,6 +196,8 @@ fn second_yaml_save_uses_the_acknowledged_revision_before_the_refresh() {
     rt.state.loops_ui.drawer_mode = DrawerEditorMode::Yaml;
     let saved = format!("{}Add tests.", rt.state.loops_ui.yaml_edit.text);
     let next = format!("{saved} Check formatting.");
+    rt.state.loops_ui.yaml_edit.text = saved.clone();
+    save_flow_changes(&mut rt.state);
     rt.state.loops_ui.yaml_edit.text = next.clone();
     rt.update(|s, tx| {
         s.apply_backend_event(

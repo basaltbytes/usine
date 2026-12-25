@@ -203,6 +203,25 @@ async fn loops_reports_a_failed_project_read_alongside_the_loaded_revision() {
     )));
 }
 
+/// Catches a failed reload that the Loops page can't tell from the failure of any other action.
+#[tokio::test]
+async fn a_failed_flow_reload_names_its_project_and_entity() {
+    let (url, _) =
+        spawn_mock_http(|_| MockResponse::json(503, &json!({"message":"Project unavailable"})))
+            .await;
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, _internal) = test_actor(sink.clone());
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").unwrap()));
+    let session = actor.fetch_ctx().unwrap();
+    session.fetch_flow_entity("core", "project", "core").await;
+    assert!(sink.snapshot().iter().any(|e| matches!(e,
+        BackendEvent::FlowEntityReloadFailed { project, key, error }
+            if project == "core"
+                && (key.kind.as_str(), key.identifier.as_str()) == ("project", "core")
+                && error.contains("Project unavailable")
+    )));
+}
+
 #[tokio::test]
 async fn unchanged_navigation_emits_no_event_and_a_new_generation_drops_its_validator() {
     let (url, requests) = spawn_mock_http(|request| {

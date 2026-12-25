@@ -2,6 +2,7 @@
 
 mod admin;
 mod config;
+mod flow;
 mod incoming;
 mod run;
 mod task;
@@ -340,6 +341,11 @@ impl AppState {
                 self.loops_ui
                     .handle_entity_reloaded(&project, entity, self.configuration.as_ref());
             }
+            BackendEvent::FlowEntityReloadFailed {
+                project,
+                key,
+                error,
+            } => self.on_flow_entity_reload_failed(&project, &key, &error),
             BackendEvent::LoopTextSaved {
                 project,
                 name,
@@ -365,12 +371,7 @@ impl AppState {
                 project,
                 results,
                 summary,
-            } => {
-                let had_error = self
-                    .loops_ui
-                    .handle_save_finished(&project, &results, &summary);
-                self.push_toast(summary, had_error);
-            }
+            } => self.on_flow_save_finished(&project, &results, summary),
             BackendEvent::LoopCreated {
                 project,
                 name,

@@ -3,7 +3,9 @@
 use rune::{Key, KeyEvent, Runtime};
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
-use usine_rune_core::api::types::{Can, ConfigurationEntityView, FactoryOverview, ProjectView};
+use usine_rune_core::api::types::{
+    Can, ConfigurationEntityKey, ConfigurationEntityView, FactoryOverview, ProjectView,
+};
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 use usine_rune_core::flow::Focus;
 
@@ -11,11 +13,12 @@ use super::drawer::click_in_drawer;
 use super::{build_loops_runtime, can, click_key, project_entity, stored_entity};
 use crate::commands::ids;
 use crate::state::{AppState, Route};
-use crate::ui::loops::LoopsViewMode;
 use crate::ui::loops::state::LoopsAccess;
+use crate::ui::loops::{LoopsViewMode, open_loop_drawer};
 use crate::ui::tests::open_page;
 
-const ID: &str = "core/implement";
+pub(super) const ID: &str = "core/implement";
+const REVIEW: &str = "core/review";
 
 /// The controls that change a loop in the drawer of `core/implement`.
 const DRAWER_CONTROLS: [&str; 12] = [
@@ -33,7 +36,7 @@ const DRAWER_CONTROLS: [&str; 12] = [
     "drawer-step-input",
 ];
 
-fn refresh(rt: &mut Runtime<AppState>) {
+pub(super) fn refresh(rt: &mut Runtime<AppState>) {
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     rt.settle_all();
@@ -46,17 +49,17 @@ fn shows_text(rt: &Runtime<AppState>, expected: &str) -> bool {
         .any(|element| element.text.as_deref() == Some(expected))
 }
 
-fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
+pub(super) fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
     rt.update(|s, tx| s.apply_backend_event(event, tx));
     refresh(rt);
 }
 
-fn implement(rt: &Runtime<AppState>) -> ConfigurationEntityView {
+pub(super) fn implement(rt: &Runtime<AppState>) -> ConfigurationEntityView {
     stored_entity("loop", ID, &rt.state.loops_ui.stored_loops[ID].0)
 }
 
 /// Delivers a read of the page. The read of the project's entity failed when `project` is `None`.
-fn read(
+pub(super) fn read(
     rt: &mut Runtime<AppState>,
     project: Option<ConfigurationEntityView>,
     entity: ConfigurationEntityView,
@@ -69,6 +72,14 @@ fn read(
         loop_entities: vec![entity],
     };
     apply(rt, loaded);
+}
+
+fn reload_failure(project: &str, kind: &str, identifier: &str) -> BackendEvent {
+    BackendEvent::FlowEntityReloadFailed {
+        project: project.into(),
+        key: ConfigurationEntityKey::new(kind, identifier),
+        error: "forbidden".into(),
+    }
 }
 
 /// Returns the project of the page with other answers on what the member can create.
@@ -315,89 +326,79 @@ fn keys_in_the_source_of_a_loop_change_nothing_for_a_viewer() {
     }
 }
 
-/// Catches a new revision that shows up as an edit of the member, or that replaces a real one.
-#[test]
-fn a_new_revision_refreshes_the_source_and_keeps_edits() {
-    let revise = |rt: &mut Runtime<AppState>| {
-        let project = project_entity(&rt.state);
-        let mut entity = implement(rt);
-        entity.number += 1;
-        entity.text.push_str("Add tests.\n");
-        entity.value["body"] = json!("Add tests.");
-        let text = entity.text.clone();
-        read(rt, Some(project), entity);
-        text
-    };
-    let source = |rt: &Runtime<AppState>| rt.state.loops_ui.yaml_edit.text.clone();
-
-    let (mut rt, _rx) = build_loops_runtime("loops-drawer-read-only");
-    click_key(&mut rt, "drawer-mode-seg/segment1");
-    let revised = revise(&mut rt);
-    assert_eq!(source(&rt), revised);
-    click_key(&mut rt, "loops-view-switch/segment1");
-    refresh(&mut rt);
-    assert!(rt.find("leave-guard-discard-btn").is_none());
-    assert!(rt.find("loops-list-view").is_some());
-
-    // An edit in the form isn't an edit of the source.
-    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
-    click_key(&mut rt, "drawer-trig-without-rm-blocked");
-    click_key(&mut rt, "drawer-mode-seg/segment1");
-    let revised = revise(&mut rt);
-    assert_eq!(source(&rt), revised);
-    assert!(rt.state.loops_ui.drafts.is_dirty());
-
-    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
-    click_key(&mut rt, "drawer-mode-seg/segment1");
-    refresh(&mut rt);
-    click_key(&mut rt, "drawer-yaml-editor");
-    rt.paste("# Mine");
-    refresh(&mut rt);
-    let edited = source(&rt);
-    revise(&mut rt);
-    assert_eq!(source(&rt), edited);
-    assert!(rt.find("loops-save-btn").is_some());
-}
-
-/// Catches a form that outlives the permission to edit on one of the two reads that deliver it.
+/// Catches a form or a picker that outlives the permission to edit on one of the reads that deliver
+/// it, or that comes back with the permission.
 #[test]
 fn losing_access_closes_each_open_form() {
-    for (scene, opens, form) in [
+    #[derive(Clone, Copy, Debug)]
+    enum Loss {
+        DeniedReload,
+        FailedReload,
+        DeniedRead,
+    }
+    let cases = [
+        (ID, "drawer-row-core/implement-start", "change-editor-body"),
+        (ID, "drawer-prompt-expand-btn", "flow-writing-sheet"),
+        (ID, "drawer-prompt-preview", "drawer-prompt-editor"),
+        (ID, "drawer-condition-fields-btn", "payload-field-status"),
         (
-            "loops-drawer",
-            Some("drawer-row-core/implement-start"),
-            "change-editor-body",
+            ID,
+            "drawer-trig-start-add-btn",
+            "drawer-trig-start-pick-review",
         ),
-        (
-            "loops-drawer",
-            Some("drawer-prompt-expand-btn"),
-            "flow-writing-sheet",
-        ),
-        ("loops-label-edit", None, "label-form-apply"),
-    ] {
-        for reloads_lanes in [true, false] {
-            let (mut rt, _rx) = build_loops_runtime(scene);
-            if let Some(button) = opens {
-                click_in_drawer(&mut rt, button);
+        (REVIEW, "drawer-add-outcome-btn", "outcome-form"),
+        (ID, "flow-label-ready", "label-form-apply"),
+    ];
+    for (id, opens, form) in cases {
+        for loss in [Loss::DeniedReload, Loss::FailedReload, Loss::DeniedRead] {
+            let (mut rt, _rx) = build_loops_runtime("loops");
+            rt.state.capabilities.streams.clear();
+            if opens.starts_with("flow-") {
+                click_key(&mut rt, opens);
+            } else {
+                open_loop_drawer(&mut rt.state, id);
                 refresh(&mut rt);
+                click_in_drawer(&mut rt, opens);
             }
+            refresh(&mut rt);
             assert!(rt.find(form).is_some(), "{form} doesn't open");
 
-            let mut project = project_entity(&rt.state);
-            project.can = Some(can(false, true));
-            if reloads_lanes {
-                let reloaded = BackendEvent::FlowEntityReloaded {
-                    project: "core".into(),
-                    entity: project,
-                };
-                apply(&mut rt, reloaded);
-            } else {
-                let entity = implement(&rt);
-                read(&mut rt, Some(project), entity);
+            let allowed = project_entity(&rt.state);
+            let mut denied = allowed.clone();
+            denied.can = Some(can(false, true));
+            let reload = |entity| BackendEvent::FlowEntityReloaded {
+                project: "core".into(),
+                entity,
+            };
+            match loss {
+                Loss::DeniedReload => apply(&mut rt, reload(denied)),
+                Loss::FailedReload => apply(&mut rt, reload_failure("core", "project", "core")),
+                Loss::DeniedRead => {
+                    let entity = stored_entity("loop", id, &rt.state.loops_ui.stored_loops[id].0);
+                    read(&mut rt, Some(denied), entity);
+                }
             }
-            assert!(rt.find(form).is_none(), "{form}, {reloads_lanes}");
+            assert!(rt.find(form).is_none(), "{form}, {loss:?}");
+            apply(&mut rt, reload(allowed));
+            assert!(rt.state.loops_ui.can_edit());
+            assert!(rt.find(form).is_none(), "{form} is back, {loss:?}");
         }
     }
+}
+
+/// Catches editing that a failed **Reload lanes** leaves on, or that the failure of another reload
+/// ends.
+#[test]
+fn only_a_failed_reload_of_the_open_project_ends_editing() {
+    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+    for (project, kind, identifier) in [("core", "loop", ID), ("other", "project", "other")] {
+        apply(&mut rt, reload_failure(project, kind, identifier));
+        assert!(rt.find("drawer-condition-input").is_some(), "{kind}");
+    }
+    apply(&mut rt, reload_failure("core", "project", "core"));
+    assert!(rt.find("flow-new-label").is_none());
+    assert!(rt.find("drawer-condition-input").is_none());
+    assert!(shows_text(&rt, "Reload project core: forbidden"));
 }
 
 /// Catches a save of the drafts that a member made before losing access.

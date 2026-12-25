@@ -1,9 +1,8 @@
-//! Camera operations, drawer buffer sync, draft mutation dispatchers, and Loops keyboard handling.
+//! Camera operations, form buffer sync, draft mutation dispatchers, and Loops keyboard handling.
 
 use rune::{Key, KeyEvent, TextEdit, Tx};
 use rune_kit::{NumberFieldState, SelectState};
 use serde_json::Value;
-use usine_rune_core::api::types::ConfigurationEntityView;
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{
     FLOW_SIZES, FlowLabel, FlowLayout, FlowLoop, Focus, LayoutNode, LoopEdit, MomentRef,
@@ -19,110 +18,12 @@ use crate::ui::loops::state::{
 };
 
 impl LoopsUiState {
-    fn yaml_base(&self, id: &str) -> Option<(u64, &str)> {
-        if let Some((revision, text)) = self.saved_yaml.get(id) {
-            return Some((*revision, text));
-        }
-        let (stored, _) = self.stored_loops.get(id)?;
-        Some((stored.number, &stored.text))
-    }
-
-    pub fn is_yaml_dirty(&self) -> bool {
-        self.drawer_mode == DrawerEditorMode::Yaml && self.yaml_edited()
-    }
-
-    /// Returns whether the drawer's YAML differs from the stored source, also while the form shows.
-    pub(super) fn yaml_edited(&self) -> bool {
-        self.drawer_loop
-            .as_deref()
-            .and_then(|id| self.yaml_base(id))
-            .is_some_and(|(_, text)| self.yaml_edit.text != text)
-    }
-
-    /// Shows the loops of a new read in the open drawer, except where the member has edits.
-    /// `yaml_edited` is [`Self::yaml_edited`] from before the read replaced the stored source.
-    pub(super) fn refresh_drawer(&mut self, yaml_edited: bool) {
-        let Some(open_id) = self.drawer_loop.clone() else {
-            return;
-        };
-        if !self.stored_loops.contains_key(&open_id) {
-            self.drawer_loop = None;
-            self.writing_sheet_open = false;
-            self.open_moment = None;
-            self.open_moment_anchor = None;
-            self.drawer_overlay = None;
-            if matches!(&self.selected, Some(Focus::Loop(selected)) if *selected == open_id) {
-                self.selected = None;
-            }
-            return;
-        }
-        let keeps_yaml = yaml_edited && self.yaml_edited();
-        if self.drafts.loops.contains_key(&open_id) {
-            if !keeps_yaml && let Some((_, source)) = self.yaml_base(&open_id) {
-                self.yaml_edit = TextEdit::new(source.to_owned());
-            }
-        } else if !keeps_yaml || self.drawer_mode == DrawerEditorMode::Form {
-            self.sync_drawer_buffers(&open_id);
-        }
-    }
-
-    pub fn handle_loop_text_saved(
-        &mut self,
-        project: &str,
-        name: String,
-        revision: u64,
-        text: String,
-    ) {
-        if self.project.as_deref() != Some(project)
-            || self
-                .saved_yaml
-                .get(&name)
-                .is_some_and(|(saved, _)| *saved > revision)
-        {
-            return;
-        }
-        self.head_number = self.head_number.max(revision);
-        self.save_errors.remove(&format!("loop:{name}"));
-        self.loop_problems.remove(&name);
-        self.check_errors.remove(&name);
-        self.drafts.loops.remove(&name);
-        if self
-            .stored_loops
-            .get(&name)
-            .is_some_and(|(stored, _)| stored.number >= revision)
-        {
-            if self.drawer_loop.as_ref() == Some(&name) && self.yaml_edit.text == text {
-                self.sync_drawer_buffers(&name);
-            }
-        } else {
-            self.saved_yaml.insert(name, (revision, text));
-        }
-    }
-
-    pub(super) fn reconcile_saved_yaml(&mut self, entity: &ConfigurationEntityView) {
-        let id = &entity.key.identifier;
-        if let Some((revision, text)) = self.saved_yaml.get(id)
-            && entity.number >= *revision
-        {
-            if self.drawer_loop.as_ref() == Some(id) && self.yaml_edit.text == *text {
-                self.yaml_edit = TextEdit::new(entity.text.clone());
-            }
-            self.saved_yaml.remove(id);
-            if !self.drafts.loops.contains_key(id) {
-                self.drafts.reload_loop(entity);
-            }
-        }
-    }
-
-    pub fn sync_drawer_buffers(&mut self, loop_id: &str) {
+    /// Fills the fields of the drawer's form, and closes its pickers and menus.
+    pub(super) fn sync_form_buffers(&mut self, loop_id: &str) {
         let Some((_, stored_loop)) = self.stored_loops.get(loop_id) else {
             return;
         };
-        let Some((_, text)) = self.yaml_base(loop_id) else {
-            return;
-        };
         let flow = self.drafts.effective_loop(loop_id, stored_loop);
-        self.yaml_edit = TextEdit::new(text.to_owned());
         self.trigger_inputs.clear();
         self.condition_edit = TextEdit::new(flow.condition.clone().unwrap_or_default());
         self.prompt_edit = TextEdit::new(flow.body.clone());
@@ -484,26 +385,14 @@ pub fn trigger_loop_check(state: &mut AppState, loop_id: &str, text_override: Op
 }
 
 pub fn save_flow_changes(state: &mut AppState) {
-    let ui = &state.loops_ui;
-    if ui.saving || !ui.can_edit() || !ui.has_unsaved_changes() {
+    if !can_save(state) {
         return;
     }
     let Some(project) = state.loops_ui.project.clone() else {
         return;
     };
-    if state.loops_ui.is_yaml_dirty()
-        && let Some(loop_id) = state.loops_ui.drawer_loop.clone()
-        && let Some((expected, original_text)) = state.loops_ui.yaml_base(&loop_id)
-    {
-        let raw = state.loops_ui.yaml_edit.text.clone();
-        state.send(AppCommand::SaveLoopText {
-            project,
-            name: loop_id,
-            expected,
-            original_text: original_text.to_owned(),
-            text: raw,
-            message: None,
-        });
+    if let Some(save) = state.loops_ui.yaml_save(&project) {
+        state.send(save);
         return;
     }
     let saves = plan_flow_saves(&state.loops_ui.drafts);
@@ -633,6 +522,7 @@ pub(crate) fn covers_flow(state: &AppState) -> bool {
         || ui.writing_sheet_open
 }
 
+/// Whether the member can save the unsaved edits on screen.
 pub(crate) fn can_save(state: &AppState) -> bool {
     matches!(state.route, Route::Loops { .. })
         && state.can_read_overview()
