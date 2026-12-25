@@ -327,6 +327,7 @@ export const computer = Effect.gen(function* () {
     const parent = yield* Effect.scope;
     const scope = yield* Scope.fork(parent);
     const path = yield* Config.String("PATH");
+    const input = yield* Deferred.make<void>();
     const handle = yield* spawner
       .spawn(
         ChildProcess.make(
@@ -356,7 +357,9 @@ export const computer = Effect.gen(function* () {
               OPENAI_API_KEY: "sk-not-for-the-harness",
             },
             extendEnv: false,
-            stdin: Stream.make(new TextEncoder().encode(`${Redacted.value(token)}\n`)),
+            stdin: Stream.make(new TextEncoder().encode(`${Redacted.value(token)}\n`)).pipe(
+              Stream.concat(Stream.drain(Stream.fromEffect(Deferred.await(input)))),
+            ),
           },
         ),
       )
@@ -371,6 +374,8 @@ export const computer = Effect.gen(function* () {
     return {
       /** The lines of standard output, as they come. */
       lines: handle.stdout.pipe(Stream.decodeText(), Stream.splitLines),
+      /** Closes standard input, as the end of the app that started the process does. */
+      closeInput: Deferred.succeed(input, undefined),
       /** Ends the process as a crash does. */
       kill: Effect.ignore(handle.kill({ killSignal: "SIGKILL" })).pipe(
         Effect.andThen(Scope.close(scope, Exit.void)),

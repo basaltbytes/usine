@@ -298,7 +298,7 @@ Loads `/api/openapi.json` and the token's session at startup, exposing only the 
 | `--codex` | path | `codex` on your login shell's `PATH` | Codex binary to run. |
 | `--data` | folder | `~/.usine/computer/<hash>`, with a hash of the instance's scheme, host, and port | Folder for the computer's ID, conversation folders, sources, and the home folder of usine's Codex. usine removes only files that it made there. |
 | `--id` | letters, digits, `-`, and `_`, up to 100 characters | created once in the data folder | ID of the computer on the instance. |
-| `--report` | flag | off | Writes each change of the connection to standard output, as one JSON object per line: `Connected`, `Disconnected`, `Turns` with the number of open turns, and `Ended` with a `reason` and a `message`. The desktop app uses it. |
+| `--report` | flag | off | Writes each change of the connection to standard output, as one JSON object per line: `Connected`, `Disconnected`, `Turns` with the number of open turns, and `Ended` with a `reason` and a `message`. The command also ends when its standard input closes. The desktop app uses it. |
 
 ```sh
 printf '%s\n' "$USINE_TOKEN" | usine computer https://usine.example.com

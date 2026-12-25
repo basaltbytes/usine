@@ -60,6 +60,13 @@ const readToken = Effect.gen(function* () {
   return Redacted.make(token.value);
 });
 
+/** Ends when standard input closes, as it does when the app that started the command is gone. */
+const inputClosed = Effect.gen(function* () {
+  const stdio = yield* Stdio.Stdio;
+  yield* Effect.ignore(Stream.runDrain(stdio.stdin));
+  yield* Effect.logInfo("Standard input closed. Stopping usine computer");
+});
+
 const ComputerIdFromText = Schema.Trim.pipe(Schema.decodeTo(ComputerId));
 
 /** Returns the ID in the data folder, or writes a new one there. */
@@ -153,7 +160,7 @@ export const computerCommand = Effect.fnUntraced(
       instance.sources(id),
       SOURCE_LIMITS,
     );
-    return yield* keepLinked(
+    const linked = keepLinked(
       { origin, token, id, name, version },
       { seats, downloads, instance },
       instance,
@@ -163,6 +170,7 @@ export const computerCommand = Effect.fnUntraced(
         report({ _tag: "Ended", reason, message }),
       ),
     );
+    return yield* command.report ? Effect.raceFirst(linked, inputClosed) : linked;
   },
   Effect.scoped,
   Effect.provide([

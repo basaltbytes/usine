@@ -89,6 +89,24 @@ describe("usine computer for the app that starts it", () => {
   );
 
   it.live(
+    "ends when the app that started it is gone",
+    () =>
+      Effect.gen(function* () {
+        const instance = yield* serve;
+        const laptop = yield* computer;
+        const { token } = yield* instance.signIn(alice);
+        const started = yield* laptop.start(instance.origin, token, ["--report"]);
+        const { next } = yield* reportsOf(started.lines);
+        const connected = yield* next;
+        assert.strictEqual(connected._tag, "Connected");
+        yield* started.closeInput;
+        const [code] = yield* started.ended.pipe(Effect.timeout("30 seconds"));
+        assert.strictEqual(code, 0);
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  it.live(
     "checks the agents without an instance",
     () =>
       Effect.gen(function* () {
