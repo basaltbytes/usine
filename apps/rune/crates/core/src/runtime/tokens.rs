@@ -10,6 +10,7 @@ use crate::commands::{BackendEvent, ServerPhase};
 use crate::config::{MovedConnection, normalize_origin, same_origin};
 use crate::keychain::{SecretStore, SecretStoreError};
 use crate::runtime::actor::RuntimeActor;
+use crate::runtime::computer::IdChanges;
 use crate::runtime::connections::ActiveTarget;
 
 /// The JSON value of a secret-store item. An item of another form, such as the token alone, is never
@@ -19,10 +20,10 @@ struct StoredToken {
     /// The server that issued the token.
     origin: String,
     token: String,
-    /// The ID of this computer for the connection, while `computer-ids.json` can't be saved. The
+    /// The changes that `computer-ids.json` doesn't have yet, while one is for the connection. The
     /// connection would get another ID after the next start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    computer_id: Option<String>,
+    computer_ids: Option<IdChanges>,
 }
 
 fn key(connection_id: &str) -> String {
@@ -56,7 +57,7 @@ impl RuntimeActor {
         let stored = StoredToken {
             origin: normalize_origin(origin),
             token: token.to_owned(),
-            computer_id: self.computers.unsaved_id(id),
+            computer_ids: self.computers.unsaved_ids(id),
         };
         let secret = serde_json::to_string(&stored)
             .map(Zeroizing::new)
@@ -114,7 +115,7 @@ impl RuntimeActor {
                 }
             }
         }
-        // A token takes along the computer ID that can't be saved.
+        // A token takes along the changes of computer IDs that can't be saved.
         self.computers.follow(moved);
         let mut done = Vec::new();
         for (from, to, origin, token) in &moves {
@@ -137,6 +138,33 @@ impl RuntimeActor {
                 self.delete_token(from);
             }
         }
+        self.update_kept_ids();
+    }
+
+    /// Gives the sign-ins that keep unsaved computer IDs the changes since. An earlier edit would
+    /// otherwise bring back a name that a later one replaced.
+    fn update_kept_ids(&self) {
+        for connection in &self.config.values().connections {
+            let id = &connection.id;
+            let Some(changes) = self.computers.unsaved_ids(id) else {
+                continue;
+            };
+            let updated = match self.stored_token(id) {
+                Ok(Some(stored))
+                    if stored
+                        .computer_ids
+                        .as_ref()
+                        .is_some_and(|kept| *kept != changes) =>
+                {
+                    self.store_token(id, &stored.origin, &stored.token)
+                }
+                Ok(_) => Ok(()),
+                Err(error) => Err(error),
+            };
+            if let Err(error) = updated {
+                warn!(connection_id = %id, %error, "A sign-in keeps old changes of this computer's IDs");
+            }
+        }
     }
 
     /// Returns the token of connection `id` if `origin` issued it. Also gives the connection the
@@ -154,9 +182,9 @@ impl RuntimeActor {
         let Some(stored) = stored.filter(issued_here) else {
             return Ok(None);
         };
-        // The sign-in forgets the ID once it's saved, so that it can't undo a later change.
-        if let Some(computer) = &stored.computer_id
-            && self.computers.restore_id(id, computer)
+        // The sign-in forgets the changes once they're saved, so that it can't undo a later one.
+        if let Some(changes) = &stored.computer_ids
+            && self.computers.restore_ids(id, changes)
             && let Err(error) = self.store_token(id, origin, &stored.token)
         {
             warn!(connection_id = %id, %error, "A sign-in still keeps the saved ID of this computer");

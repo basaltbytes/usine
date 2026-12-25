@@ -280,6 +280,124 @@ fn renamed_connections_keep_their_ids_when_the_app_quits_before_it_saves_them() 
     assert_eq!(started, [link("tok-twin", &old), link("tok-work", LATER)]);
 }
 
+const PENDING: &str = "00000000-0000-4000-8000-000000000022";
+const RESTORED: &str = "00000000-0000-4000-8000-000000000033";
+
+/// Gives the connection `work` a later ID, applies `edits` to `config.json` while the app can't save
+/// the IDs, and quits. Returns the folder, where nothing is in the way of the file anymore.
+fn quit_with_unsaved_ids(edits: &[Value]) -> (TempDir, Arc<MemorySecretStore>) {
+    let folder = TempDir::new().expect("temp dir");
+    let file = ids_file(folder.path());
+    fs::create_dir_all(file.parent().expect("folder")).expect("data dir");
+    fs::write(&file, json!({ "work": PENDING }).to_string()).expect("write");
+    let connections = json!([
+        connection("work", ORIGIN, true),
+        connection("twin", OTHER_ORIGIN, true)
+    ]);
+    let app = App::launch(
+        folder,
+        Launch {
+            connections,
+            ..Launch::default()
+        },
+    );
+    app.wait("the link", |computer| computer.link == LinkState::Connected);
+    app.ids(2);
+
+    fs::remove_file(&file).expect("remove");
+    fs::create_dir(&file).expect("a folder");
+    for connections in edits {
+        app.edit(connections);
+        let id = connections[0]["id"].as_str();
+        app.wait("the problem", |computer| {
+            computer.connection_id.as_deref() == id
+                && computer.link == LinkState::NoId { file: file.clone() }
+        });
+    }
+    let store = app.store.clone();
+    let folder = app.quit();
+    fs::remove_dir(&file).expect("remove");
+    fs::remove_file(folder.path().join("started")).expect("remove");
+    (folder, store)
+}
+
+/// Catches a start that finishes an earlier rename over an ID which a member restored while the app
+/// was closed, which strands the conversations of that ID.
+#[test]
+fn a_rename_from_an_earlier_start_keeps_the_ids_that_are_in_the_file_by_then() {
+    let connections = json!([
+        connection("office", ORIGIN, true),
+        connection("twin", OTHER_ORIGIN, true)
+    ]);
+    for restored in [json!({ "office": RESTORED }), json!({ "work": RESTORED })] {
+        let (mut folder, store) = quit_with_unsaved_ids(std::slice::from_ref(&connections));
+        let file = ids_file(folder.path());
+        let no_id = LinkState::NoId { file: file.clone() };
+        let text = restored.to_string();
+        fs::write(&file, &text).expect("write");
+        let launch = || Launch {
+            connections: connections.clone(),
+            store: Some(store.clone()),
+            ..Launch::default()
+        };
+        // The next start has the same conflict.
+        for start in 1..=2 {
+            let app = App::launch(folder, launch());
+            app.wait("the problem", |computer| computer.link == no_id);
+            app.send(ComputerCommand::Check { again: true });
+            app.send(ComputerCommand::SetName(format!("Desk {start}")));
+            let still = app.wait("the name", |computer| {
+                computer.name() == format!("Desk {start}")
+            });
+            assert_eq!(still.link, no_id, "{text}");
+            assert_eq!(fs::read_to_string(&file).expect("the file"), text);
+            let started = app.ids(start);
+            assert!(started.iter().all(|(token, _)| token == "tok-twin"));
+            folder = app.quit();
+        }
+
+        let app = App::launch(folder, launch());
+        app.wait("the problem", |computer| computer.link == no_id);
+        fs::remove_file(&file).expect("remove");
+        app.send(ComputerCommand::Check { again: true });
+        let back = app.wait("the link", |computer| computer.link == LinkState::Connected);
+        assert_eq!(back.id, PENDING, "{text}");
+        assert_eq!(saved_ids(&file)["office"], PENDING);
+    }
+}
+
+/// Catches two connections with one ID, when the sign-in of one still has the first of two edits.
+#[test]
+fn a_start_finishes_only_the_last_of_two_renames() {
+    let edit = |name: &str| {
+        json!([
+            connection(name, ORIGIN, true),
+            // This connection takes the name that the first edit frees.
+            connection("work", OTHER_ORIGIN, true)
+        ])
+    };
+    let (folder, store) = quit_with_unsaved_ids(&[edit("office"), edit("desk")]);
+    let file = ids_file(folder.path());
+    let old = first_id_in(&folder);
+    fs::write(&file, json!({ "work": PENDING }).to_string()).expect("write");
+    let mut connections = edit("desk");
+    // The sign-in with the first edit is the first one that the app reads.
+    connections.as_array_mut().expect("connections").reverse();
+    let app = App::launch(
+        folder,
+        Launch {
+            connections,
+            store: Some(store),
+            ..Launch::default()
+        },
+    );
+    let mut started = app.ids(2);
+    started.sort();
+    let link = |token: &str, id: &str| (token.to_owned(), id.to_owned());
+    assert_eq!(started, [link("tok-twin", &old), link("tok-work", PENDING)]);
+    assert_eq!(saved_ids(&file), json!({ "desk": PENDING }));
+}
+
 /// Catches an app that takes another ID when it can't read its own, which adds a removed computer
 /// again, and one that doesn't recover once the file is back.
 #[test]

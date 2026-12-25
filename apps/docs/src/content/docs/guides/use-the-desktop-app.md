@@ -658,6 +658,8 @@ If you remove this computer in the web UI or in another app, the switch turns of
 
 The app keeps the ID of this computer in `computer-id` in its data folder, and the new IDs in `computer-ids.json` beside it. If it can't use one of these files, or can't save a new ID, it doesn't connect this computer, and **Supervisor** shows the path of the file. Make sure that you can read and write the file and its folder, or restore the file from a backup, and select **Check again**. If the file is damaged, delete it. This computer then gets a new ID.
 
+If you give a connection another `id` in `config.json` while the app can't save `computer-ids.json`, its sign-in keeps the change, and the app saves it later, also after a restart. If the file has a different ID for the connection by then, the app changes nothing and doesn't connect this computer. To use the ID that the connection had, remove the entries of its old and new `id` from the file, and select **Check again**. To use the ID in the file, disconnect, quit the app, open it again, and sign in.
+
 If the instance refuses this computer, **Supervisor** says why and what to do, such as which side to update. After you fix the cause, select **Check again**. The app also tries again when it reconnects to the instance. If the instance says that the token has less access than you, see the [prerequisites](/guides/run-the-supervisor-on-your-computer/#prerequisites).
 
 The app saves the switch, the name, and the defaults for each connection as `computer`, in its entry under `connections` in `usine-rune/config.json`. It saves the paths for all connections as `harnesses.claude.path` and `harnesses.codex.path`.

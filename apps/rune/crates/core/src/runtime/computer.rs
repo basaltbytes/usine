@@ -30,6 +30,7 @@ mod ids;
 mod link;
 
 use ids::ComputerIds;
+pub(super) use ids::IdChanges;
 pub(crate) use link::Restart;
 use link::{CliSource, keep_link};
 
@@ -124,19 +125,18 @@ impl Computers {
         }
     }
 
-    /// Returns the ID that `connection` gets once the app can save it, if one waits.
-    pub(super) fn unsaved_id(&self, connection: &str) -> Option<String> {
-        let ids = self.ids.as_ref().ok()?;
-        ids.unsaved(connection).map(ToOwned::to_owned)
+    /// Returns the ID changes that wait for a save, if one of them is for `connection`.
+    pub(super) fn unsaved_ids(&self, connection: &str) -> Option<IdChanges> {
+        self.ids.as_ref().ok()?.unsaved(connection).cloned()
     }
 
-    /// Gives `connection` the `id` that its sign-in kept. Returns whether it's saved now.
-    pub(super) fn restore_id(&mut self, connection: &str, id: &str) -> bool {
+    /// Makes the ID changes that the sign-in of `connection` kept. Returns whether its own is saved.
+    pub(super) fn restore_ids(&mut self, connection: &str, changes: &IdChanges) -> bool {
         let Ok(ids) = &mut self.ids else {
             return false;
         };
         let before = ids.of(connection).map(ToOwned::to_owned);
-        let saved = ids.restore(connection, id);
+        let saved = ids.restore(connection, changes);
         if ids.of(connection) != before.as_deref() {
             self.mark_stale();
         }

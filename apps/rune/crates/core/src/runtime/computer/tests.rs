@@ -134,8 +134,10 @@ fn paths_in(root: &Path) -> DesktopPaths {
     )
 }
 
+/// Writes `config.json`, whose open connection is the first one.
 fn write_config(file: &Path, connections: &Value) {
-    let config = json!({ "connections": connections, "active_connection_id": "work" });
+    let active = &connections[0]["id"];
+    let config = json!({ "connections": connections, "active_connection_id": active });
     fs::create_dir_all(file.parent().expect("folder")).expect("config dir");
     fs::write(file, config.to_string()).expect("config");
 }

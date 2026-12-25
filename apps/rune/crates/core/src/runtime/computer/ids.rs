@@ -1,14 +1,26 @@
 //! The IDs that this installation of the app has on its instances.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::config::{DesktopPaths, MovedConnection, atomic_write};
+
+/// A change of the entry of one connection in `computer-ids.json`, where `None` is no entry.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(in crate::runtime) struct IdChange {
+    before: Option<String>,
+    after: Option<String>,
+}
+
+/// The changes that aren't in the file yet, by connection. A rename is two of them: one takes the ID
+/// from the old name, and the other gives it to the new one.
+pub(in crate::runtime) type IdChanges = BTreeMap<String, IdChange>;
 
 /// This installation has one ID, and another one for each connection that it was added to again after
 /// a removal, since an instance never takes a removed ID back from the same member. The IDs aren't in
@@ -17,8 +29,8 @@ pub(super) struct ComputerIds {
     first: String,
     /// The later IDs, by connection. Two connections can sign two members in to one instance.
     renewed: BTreeMap<String, String>,
-    /// What `renewed` becomes once it's saved, after a save that failed.
-    unsaved: Option<BTreeMap<String, String>>,
+    /// What changes in `renewed` once it's saved, after a save that failed.
+    unsaved: IdChanges,
     /// The file that has `renewed`.
     pub(super) file: PathBuf,
 }
@@ -32,7 +44,7 @@ impl ComputerIds {
         Ok(Self {
             first: first_id(paths.data_dir.join("computer-id"))?,
             renewed: renewed.unwrap_or_default(),
-            unsaved: None,
+            unsaved: IdChanges::new(),
             file,
         })
     }
@@ -40,19 +52,18 @@ impl ComputerIds {
     /// Returns the ID of this computer for `connection`, or `None` while a change of it isn't saved.
     /// Conversations would stay with an ID that is gone after the next start.
     pub(super) fn of(&self, connection: &str) -> Option<&str> {
-        let saved = self.renewed.get(connection);
-        let unsaved = self.unsaved.as_ref();
-        if unsaved.is_some_and(|ids| ids.get(connection) != saved) {
+        if self.unsaved.contains_key(connection) {
             return None;
         }
-        Some(saved.unwrap_or(&self.first))
+        Some(self.renewed.get(connection).unwrap_or(&self.first))
     }
 
-    /// Returns the ID that `connection` gets once it's saved, or `None` when no change of it waits.
-    pub(super) fn unsaved(&self, connection: &str) -> Option<&str> {
-        let ids = self.unsaved.as_ref()?;
-        let waits = ids.get(connection) != self.renewed.get(connection);
-        waits.then(|| ids.get(connection).unwrap_or(&self.first).as_str())
+    /// Returns every change that waits for a save, or `None` when none is for `connection`. The
+    /// changes of one edit depend on each other.
+    pub(super) fn unsaved(&self, connection: &str) -> Option<&IdChanges> {
+        self.unsaved
+            .contains_key(connection)
+            .then_some(&self.unsaved)
     }
 
     /// Returns the ID that this installation has for a connection until it gets another one there.
@@ -66,7 +77,7 @@ impl ComputerIds {
         info!(connection_id = %connection, "This computer gets a new ID on an instance that removed it");
         let mut ids = self.latest();
         ids.insert(connection.to_owned(), id);
-        self.save(ids);
+        self.change(&ids);
     }
 
     /// Keeps the IDs of connections that got another ID in `config.json`.
@@ -79,76 +90,117 @@ impl ComputerIds {
             .collect();
         if !taken.is_empty() {
             ids.extend(taken);
-            self.save(ids);
+            self.change(&ids);
         }
     }
 
-    /// Gives `connection` the `id` that an earlier start of the app couldn't save for it, and takes
-    /// it from the name that the connection had. Returns whether the file has it.
-    pub(super) fn restore(&mut self, connection: &str, id: &str) -> bool {
-        let mut ids = self.latest();
-        if ids.get(connection).unwrap_or(&self.first) != id {
-            info!(connection_id = %connection, "Saving the ID that a renamed connection had");
-            ids.retain(|_, other| other != id);
-            ids.insert(connection.to_owned(), id.to_owned());
-            self.save(ids);
+    /// Makes the `changes` that an earlier start of the app couldn't save, which the sign-in of
+    /// `connection` kept. Returns whether the change of `connection` is in the file.
+    pub(super) fn restore(&mut self, connection: &str, changes: &IdChanges) -> bool {
+        // What this start changed is newer than what the sign-in has.
+        if self.unsaved.contains_key(connection) {
+            return false;
         }
-        self.of(connection) == Some(id)
+        let waits = |(name, change): &(&String, &IdChange)| {
+            self.renewed.get(*name) != change.after.as_ref()
+        };
+        let waiting: IdChanges = changes
+            .iter()
+            .filter(waits)
+            .map(|(name, change)| (name.clone(), change.clone()))
+            .collect();
+        // Another sign-in of the same edit can have made them, and its connection can have got a
+        // later ID since.
+        if !waiting.contains_key(connection) {
+            return true;
+        }
+        info!(connection_id = %connection, "Saving the computer IDs that an earlier start couldn't save");
+        for (name, change) in waiting {
+            self.unsaved.entry(name).or_insert(change);
+        }
+        self.save();
+        !self.unsaved.contains_key(connection)
     }
 
     /// Tries a save that failed again. Returns whether there was one.
     pub(super) fn retry_save(&mut self) -> bool {
-        let Some(ids) = self.unsaved.take() else {
+        if self.unsaved.is_empty() {
             return false;
-        };
+        }
         info!(file = %self.file.display(), "Saving the new IDs of this computer again");
-        self.save(ids);
+        self.save();
         true
     }
 
+    /// Returns the later IDs with the changes that aren't saved.
     fn latest(&self) -> BTreeMap<String, String> {
-        self.unsaved.as_ref().unwrap_or(&self.renewed).clone()
+        let mut ids = self.renewed.clone();
+        apply(&mut ids, &self.unsaved);
+        ids
     }
 
-    /// Uses `ids` once they are in the file, and keeps them for [`Self::retry_save`] until then.
-    fn save(&mut self, ids: BTreeMap<String, String>) {
-        match self.write(&ids) {
+    /// Changes the later IDs to `ids`. A connection that changes again before a save keeps what the
+    /// file is expected to have.
+    fn change(&mut self, ids: &BTreeMap<String, String>) {
+        let latest = self.latest();
+        let names: BTreeSet<_> = latest.keys().chain(ids.keys()).collect();
+        for name in names {
+            let after = ids.get(name);
+            if latest.get(name) == after {
+                continue;
+            }
+            let before = match self.unsaved.remove(name) {
+                Some(earlier) => earlier.before,
+                None => self.renewed.get(name).cloned(),
+            };
+            if before.as_ref() != after {
+                let after = after.cloned();
+                self.unsaved
+                    .insert(name.clone(), IdChange { before, after });
+            }
+        }
+        self.save();
+    }
+
+    /// Uses the changes once they are in the file, and keeps them for [`Self::retry_save`] until then.
+    fn save(&mut self) {
+        match self.write() {
             Ok(saved) => {
                 self.renewed = saved;
-                self.unsaved = None;
+                self.unsaved.clear();
             }
             Err(error) => {
                 warn!(file = %self.file.display(), %error, "The new IDs of this computer can't be saved, so their connections get no link");
-                self.unsaved = Some(ids);
             }
         }
     }
 
-    /// Changes in the file only what `ids` changes, and returns what the file has then. Fails when
-    /// the app can't read the file, or when the file has another ID in the place of a change: a
-    /// member can restore it at any time.
-    fn write(&self, ids: &BTreeMap<String, String>) -> Result<BTreeMap<String, String>, String> {
-        let found = read(&self.file, renewed_ids)
-            .map_err(|_| "the app can't use the file".to_owned())?
-            .unwrap_or_else(|| self.renewed.clone());
-        let mut merged = found.clone();
-        for connection in self.renewed.keys().chain(ids.keys()) {
-            let (old, new) = (self.renewed.get(connection), ids.get(connection));
-            let there = found.get(connection);
-            if old == new || there == new {
-                continue;
-            }
-            if there.is_some() && there != old {
+    /// Makes only the changes in the file, and returns what the file has then. Fails when the app
+    /// can't read the file, or when the file has another ID in the place of a change: a member can
+    /// restore it at any time, also while the app is closed.
+    fn write(&self) -> Result<BTreeMap<String, String>, String> {
+        let found =
+            read(&self.file, renewed_ids).map_err(|_| "the app can't use the file".to_owned())?;
+        for (connection, IdChange { before, after }) in &self.unsaved {
+            let there = found.as_ref().and_then(|ids| ids.get(connection));
+            if there.is_some() && there != before.as_ref() && there != after.as_ref() {
                 return Err(format!("the file has another ID for {connection}"));
             }
-            match new {
-                Some(id) => merged.insert(connection.clone(), id.clone()),
-                None => merged.remove(connection),
-            };
         }
-        let text = serde_json::to_vec(&merged).map_err(|error| error.to_string())?;
+        let mut ids = found.unwrap_or_else(|| self.renewed.clone());
+        apply(&mut ids, &self.unsaved);
+        let text = serde_json::to_vec(&ids).map_err(|error| error.to_string())?;
         atomic_write(&self.file, &text).map_err(|error| error.to_string())?;
-        Ok(merged)
+        Ok(ids)
+    }
+}
+
+fn apply(ids: &mut BTreeMap<String, String>, changes: &IdChanges) {
+    for (connection, change) in changes {
+        match &change.after {
+            Some(id) => ids.insert(connection.clone(), id.clone()),
+            None => ids.remove(connection),
+        };
     }
 }
 
