@@ -6,7 +6,7 @@ import {
   SalvagePushed,
 } from "@usine/core/attempt/salvage";
 import { RepositoryName, CommitSha, safeSegment } from "@usine/core/repository";
-import { Cause, Data, DateTime, Deferred, Effect, Exit, Option, Ref, Result, Schema } from "effect";
+import { Data, DateTime, Deferred, Effect, Exit, Option, Ref, Result, Schema } from "effect";
 import {
   ExecutorOperationError,
   AttemptWorkspace,
@@ -264,9 +264,9 @@ const cleanupFor =
  * worktree stays. `waitLimit` is the background wait limit, in minutes, that the Attempt's children
  * ran with. `checkedOut` contains the base commit once a worktree exists.
  *
- * A reattached worktree has a `reattachment`, whose `confirmStop` precedes its salvage. It stays on
- * disk until its launch installs a salvage recorder, and when the launch is interrupted, so that
- * the next try or process can reattach it.
+ * A reattached worktree has a `reattachment`, whose `confirmStop` precedes its salvage. If the scope
+ * fails or is interrupted before the launch installs a salvage recorder, the worktree stays on disk,
+ * so that the next try or process can reattach it.
  */
 const registerRelease = Effect.fn("Executor.registerRelease")(function* <E extends Error>(
   options: ReleaseOptions<E>,
@@ -340,11 +340,10 @@ const registerRelease = Effect.fn("Executor.registerRelease")(function* <E exten
         repository: request.repository,
         host: options.host,
       });
-      const interrupted = Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause);
       const launchedWith = yield* Ref.get(recorder);
       const requested = yield* Ref.get(kept);
       const keptFor = Option.orElse(requested, () =>
-        Option.isSome(reattachment) && (interrupted || Option.isNone(launchedWith))
+        Option.isSome(reattachment) && Exit.isFailure(exit) && Option.isNone(launchedWith)
           ? Option.some<KeptFor>("reattach")
           : Option.none(),
       );
