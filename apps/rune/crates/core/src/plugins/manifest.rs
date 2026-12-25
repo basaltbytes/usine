@@ -43,6 +43,7 @@ const APP_AREAS: &[&str] = &[
     "sidebar",
     "supervisor",
     "task",
+    "theme",
     "tray",
     "updates",
     "upgrade",

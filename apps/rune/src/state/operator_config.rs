@@ -40,8 +40,8 @@ impl AppState {
         }
     }
 
-    /// Names the entries of `config.json` that don't fit any command or slot entry registered by
-    /// now, in one notice. The script host calls this after it loaded the scripts. The log also
+    /// Names what `config.json` holds that no command, slot entry, or theme registered by now has,
+    /// in one notice. The script host calls this after it loaded the scripts. The log also
     /// names the key bindings of the app and the scripts that have no effect.
     pub fn report_unknown_ids(&mut self, tx: &mut Tx) {
         self.report(&[], Vec::new(), Vec::new(), tx);
@@ -64,7 +64,12 @@ impl AppState {
         keymap.extend(unresolved.filter(|binding| !explained(binding.unknown_command())));
         let unresolved = self.slots.unresolved().into_iter();
         layout.extend(unresolved.filter(|entry| !explained(entry.unknown_entry())));
-        self.notify_skipped(file, &keymap, &layout, tx);
+        let file: Vec<_> = file
+            .iter()
+            .cloned()
+            .chain(self.themes.unresolved())
+            .collect();
+        self.notify_skipped(&file, &keymap, &layout, tx);
     }
 
     fn notify_skipped(

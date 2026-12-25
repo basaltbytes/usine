@@ -10,6 +10,7 @@ use usine_rune_core::conversations::requests::NO_ISSUE_LANE;
 
 use crate::state::{AppState, IssueDraft, IssueMenu, IssuePhase};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::reveal_current_option;
 
 pub(super) fn allowed(project: &ProjectView) -> bool {
     project.id.is_some()
@@ -87,7 +88,7 @@ pub(super) fn mount_dialog(
                 draft.to_lane.as_deref().unwrap_or_default(),
             ),
         };
-        Select::options(key, options)
+        let field = Select::options(key, options)
             .appearance(SelectAppearance::Field)
             .fill()
             .match_trigger_width()
@@ -116,7 +117,9 @@ pub(super) fn mount_dialog(
                     draft.menu = None;
                 }
             })
-            .build(&theme.kit, &mut menus)
+            .build(&theme.kit, &mut menus);
+        reveal_current_option(&mut menus, key, value);
+        field
     };
     let title = TextInput::new(&draft.title)
         .width(None)
@@ -157,7 +160,7 @@ pub(super) fn mount_dialog(
             text(message.clone())
                 .role("alert")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap_anywhere(),
         );
     }

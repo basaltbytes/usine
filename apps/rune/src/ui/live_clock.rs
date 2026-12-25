@@ -2,14 +2,15 @@
 //! + keyed `WakeKey` timers.
 //!
 //! Clocks registered during `view()` tick in place via `LiveText::set(...)` without returning
-//! `true` from `poll`, so 1-second running timers trigger zero full view rebuilds.
+//! `true` from `poll`, so 1-second running timers trigger zero full view rebuilds. Only a clock that
+//! outgrows its element, such as one that passes 100 hours, has the view built again.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use rune::{LiveText, Tx, WakeKey};
+use rune::{El, LiveText, Tx, WakeKey, text};
 use rune_kit::{ToastEffect, ToastEvent};
 
 use crate::state::{AppState, duration_label_web};
@@ -54,15 +55,15 @@ impl LiveClockKind {
         }
     }
 
-    /// Worst-case layout reservation string for `El::live_text` so ticking values never clip
-    /// horizontally inside their fixed layout box.
-    pub const fn placeholder(self) -> &'static str {
+    /// The text whose width a clock of this kind takes at least, so that it seldom changes size.
+    const fn placeholder(self) -> &'static str {
         match self {
             Self::RunDuration => "10 h 59 min",
             Self::ToolElapsed => "59m 59s",
-            Self::AgoSeconds | Self::OverviewAgo => "2026-12-08",
-            Self::LastActivityPrefix => "Last activity 2026-12-08",
-            Self::CheckedPrefix => "Checked 2026-12-08",
+            Self::AgoSeconds => "999d ago",
+            Self::LastActivityPrefix => "Last activity 999d ago",
+            Self::OverviewAgo => "2026-12-08",
+            Self::CheckedPrefix => "Checked 999d ago",
             Self::BoardElapsed => "999d",
         }
     }
@@ -94,13 +95,25 @@ impl LiveClockKind {
     }
 }
 
-/// Worst-case reservation string for a `LiveClockKind::RunDuration` label with optional
-/// `prefix` (such as `"at least "`) and `suffix` (such as `"*"`).
-pub fn duration_placeholder(prefix: &str, suffix: &str) -> String {
-    format!(
-        "{prefix}{}{suffix}",
-        LiveClockKind::RunDuration.placeholder()
-    )
+/// A clock bound for the current view.
+#[derive(Clone, Debug)]
+pub struct LiveClock {
+    text: LiveText,
+    reserved: String,
+}
+
+impl LiveClock {
+    /// The text element of the clock. It keeps its width while the clock ticks: `El::live_text`
+    /// cuts what doesn't fit, so the box is as wide as the longest text of the clock so far.
+    #[track_caller]
+    pub fn el(&self) -> El {
+        text(self.reserved.clone()).live_text(&self.text)
+    }
+
+    /// What the clock shows now.
+    pub fn label(&self) -> String {
+        self.text.get().to_string()
+    }
 }
 
 fn format_tool_elapsed_secs(seconds: u64) -> String {
@@ -187,6 +200,8 @@ fn format_board_elapsed(secs: u64) -> String {
 #[derive(Clone, Debug)]
 struct ClockEntry {
     handle: LiveText,
+    /// The text whose width the element of the clock takes.
+    reserved: String,
     since_ms: Option<i64>,
     fallback_date: String,
     kind: LiveClockKind,
@@ -198,6 +213,22 @@ struct ClockEntry {
 }
 
 impl ClockEntry {
+    fn clock(&self) -> LiveClock {
+        LiveClock {
+            text: self.handle.clone(),
+            reserved: self.reserved.clone(),
+        }
+    }
+
+    /// Widens the clock when `shown` doesn't fit its element. Returns whether it did.
+    fn fit(&mut self, shown: &str) -> bool {
+        let outgrown = shown.chars().count() > self.reserved.chars().count();
+        if outgrown {
+            shown.clone_into(&mut self.reserved);
+        }
+        outgrown
+    }
+
     fn cadence(&self) -> Option<Duration> {
         self.since_ms?;
         Some(self.cadence_override.unwrap_or_else(|| self.kind.cadence()))
@@ -235,6 +266,7 @@ struct LiveClockInner {
     entries: HashMap<String, ClockEntry>,
     view_generation: u64,
     hint_armed_at_view_gen: Option<u64>,
+    width_revision: u64,
 }
 
 /// UI-thread store of active `LiveText` handles refreshed out-of-band by `poll_live_timers`.
@@ -270,6 +302,12 @@ impl LiveClockStore {
         inner.hint_armed_at_view_gen = None;
     }
 
+    /// Changes when a clock needs a wider element. Memoized content that shows a clock is built
+    /// again on it.
+    pub fn width_revision(&self) -> u64 {
+        self.inner.borrow().width_revision
+    }
+
     /// Number of active live clock handles currently bound to the rendered tree.
     pub fn active_count(&self) -> usize {
         self.inner.borrow().entries.len()
@@ -285,25 +323,25 @@ impl LiveClockStore {
             .min()
     }
 
-    /// Binds (or reuses) a `LiveText` handle ticking from `since_iso` with `kind`.
+    /// Binds (or reuses) a clock ticking from `since_iso` with `kind`.
     pub fn bind(
         &self,
         key: impl Into<String>,
         since_iso: &str,
         kind: LiveClockKind,
         fallback_now_ms: Option<i64>,
-    ) -> LiveText {
+    ) -> LiveClock {
         self.bind_full(key, since_iso, kind, 0, "", "", None, fallback_now_ms)
     }
 
-    /// Binds (or reuses) a `LiveClockKind::BoardElapsed` handle for the age of settled work: it
+    /// Binds (or reuses) a `LiveClockKind::BoardElapsed` clock for the age of settled work: it
     /// ticks each minute during the first hour, then at [`AGE_CADENCE`].
     pub fn bind_age(
         &self,
         key: impl Into<String>,
         since_iso: &str,
         fallback_now_ms: Option<i64>,
-    ) -> LiveText {
+    ) -> LiveClock {
         let now_ms = fallback_now_ms.unwrap_or_else(|| Utc::now().timestamp_millis());
         let recent = DateTime::parse_from_rfc3339(since_iso)
             .is_ok_and(|since| now_ms - since.timestamp_millis() < 3_600_000);
@@ -325,7 +363,7 @@ impl LiveClockStore {
         )
     }
 
-    /// Binds (or reuses) a `LiveClockKind::RunDuration` handle with an accumulated `base_ms`
+    /// Binds (or reuses) a `LiveClockKind::RunDuration` clock with an accumulated `base_ms`
     /// offset, optional prefix/suffix (such as `"at least "` or `"*"`), and optional cadence
     /// override (e.g. `15s` on Overview or `30s` on Tasks/TaskDetail).
     #[allow(clippy::too_many_arguments)]
@@ -338,7 +376,7 @@ impl LiveClockStore {
         suffix: &'static str,
         cadence_override: Option<Duration>,
         fallback_now_ms: Option<i64>,
-    ) -> LiveText {
+    ) -> LiveClock {
         self.bind_full(
             key,
             since_iso,
@@ -362,7 +400,7 @@ impl LiveClockStore {
         suffix: &'static str,
         cadence_override: Option<Duration>,
         fallback_now_ms: Option<i64>,
-    ) -> LiveText {
+    ) -> LiveClock {
         let parsed = DateTime::parse_from_rfc3339(since_iso).ok();
         let since_ms = parsed.map(|dt| dt.timestamp_millis());
         let fallback_date = parsed
@@ -382,6 +420,7 @@ impl LiveClockStore {
 
         let key = key.into();
         let mut inner = self.inner.borrow_mut();
+        let inner = &mut *inner;
         if let Some(entry) = inner.entries.get_mut(&key) {
             entry.since_ms = since_ms;
             entry.fallback_date = fallback_date;
@@ -391,43 +430,51 @@ impl LiveClockStore {
             entry.suffix = suffix;
             entry.cadence_override = cadence_override;
             entry.seen = true;
+            if entry.fit(&formatted) {
+                inner.width_revision += 1;
+            }
             if entry.handle.get().as_ref() != formatted.as_str() {
                 let _ = entry.handle.set(formatted);
             }
-            return entry.handle.clone();
+            return entry.clock();
         }
 
-        let handle = LiveText::new(formatted);
-        inner.entries.insert(
-            key,
-            ClockEntry {
-                handle: handle.clone(),
-                since_ms,
-                fallback_date,
-                kind,
-                base_ms,
-                prefix,
-                suffix,
-                cadence_override,
-                seen: true,
-            },
-        );
-        handle
+        let mut entry = ClockEntry {
+            handle: LiveText::new(formatted.clone()),
+            reserved: format!("{prefix}{}{suffix}", kind.placeholder()),
+            since_ms,
+            fallback_date,
+            kind,
+            base_ms,
+            prefix,
+            suffix,
+            cadence_override,
+            seen: true,
+        };
+        entry.fit(&formatted);
+        let clock = entry.clock();
+        inner.entries.insert(key, entry);
+        clock
     }
 
     /// Updates all active handles for `now_ms`, calling `LiveText::set(...)` only when the
     /// formatted text changed, and returns `(updated_count, tightest_cadence)`.
     pub fn tick_at(&self, now_ms: i64) -> (usize, Option<Duration>) {
-        let inner = self.inner.borrow();
+        let mut inner = self.inner.borrow_mut();
+        let inner = &mut *inner;
         let mut updated = 0usize;
         let mut tightest: Option<Duration> = None;
 
-        for entry in inner.entries.values() {
+        for entry in inner.entries.values_mut() {
             if let Some(next) = entry.format_at(now_ms)
                 && entry.handle.get().as_ref() != next.as_str()
-                && entry.handle.set(next)
             {
-                updated += 1;
+                if entry.fit(&next) {
+                    inner.width_revision += 1;
+                }
+                if entry.handle.set(next) {
+                    updated += 1;
+                }
             }
             if let Some(cadence) = entry.cadence_at(now_ms) {
                 tightest = Some(match tightest {
@@ -514,8 +561,9 @@ fn poll_toast_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 }
 
 /// `AppSpec::poll` callback refreshing every active `LiveText` clock in place without triggering
-/// a full `view()` rebuild, remembering the macOS window frame once, and advancing `ToastStack`
-/// timers and refresh deadlines. Returns whether the view must be built again.
+/// a full `view()` rebuild unless a clock needs a wider element, remembering the macOS window frame
+/// once, and advancing `ToastStack` timers and refresh deadlines. Returns whether the view must be
+/// built again.
 pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     state.last_clock = now;
     crate::ui::settings::editor::poll_draft(state, now, tx);
@@ -542,7 +590,9 @@ pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     }
 
     let now_ms = Utc::now().timestamp_millis();
+    let widths = state.live_clocks.width_revision();
     let (_, registered) = state.live_clocks.tick_at(now_ms);
+    let outgrown = state.live_clocks.width_revision() != widths;
     let expected = state.expected_live_clock_cadence();
 
     let next_cadence = {
@@ -583,7 +633,7 @@ pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         None => tx.cancel_wake(LIVE_CLOCK_WAKE),
     }
 
-    toast_changed || refresh_changed || scripts_changed || image_decoded
+    toast_changed || refresh_changed || scripts_changed || image_decoded || outgrown
 }
 
 #[cfg(test)]
@@ -700,16 +750,16 @@ mod tests {
         store.end_frame();
 
         assert_eq!(store.active_count(), 2);
-        assert_eq!(tool_h.get().as_ref(), "5s");
-        assert_eq!(board_h.get().as_ref(), "now");
+        assert_eq!(tool_h.label(), "5s");
+        assert_eq!(board_h.label(), "now");
         assert_eq!(store.active_cadence(), Some(Duration::from_secs(1)));
 
         // Tick 10 seconds later -> tool updates to 15s, board stays "now" (unchanged -> 1 update).
         let (updated, cadence) = store.tick_at(base_ms + 15_000);
         assert_eq!(updated, 1);
         assert_eq!(cadence, Some(Duration::from_secs(1)));
-        assert_eq!(tool_h.get().as_ref(), "15s");
-        assert_eq!(board_h.get().as_ref(), "now");
+        assert_eq!(tool_h.label(), "15s");
+        assert_eq!(board_h.label(), "now");
 
         // Tick again at same timestamp -> 0 updates.
         let (updated_same, _) = store.tick_at(base_ms + 15_000);
@@ -725,7 +775,7 @@ mod tests {
         );
         store.end_frame();
         assert_eq!(store.active_count(), 1);
-        assert_eq!(board_h2.get().as_ref(), "2m");
+        assert_eq!(board_h2.label(), "2m");
         assert_eq!(store.active_cadence(), Some(Duration::from_secs(30)));
 
         // Empty frame prunes everything.
@@ -736,7 +786,7 @@ mod tests {
     }
 
     #[test]
-    fn poll_live_timers_never_requests_rebuild_and_cancels_wake_when_idle_or_deterministic() {
+    fn poll_live_timers_rebuilds_only_for_an_outgrown_clock_and_stops_when_idle_or_deterministic() {
         let mut state = AppState::new(PathBuf::from("/tmp/usine-clock-test"), None);
         let mut tx = Tx::default();
 
@@ -756,19 +806,32 @@ mod tests {
             Some(now_ms - 9_000),
         );
         state.live_clocks.end_frame();
-        assert_eq!(handle.get().as_ref(), "1s");
+        assert_eq!(handle.label(), "1s");
 
         let mut tx_active = Tx::default();
         assert!(!poll_live_timers(&mut state, 1.0, &mut tx_active));
         // Updated to ~10s (not 1s).
-        assert_ne!(handle.get().as_ref(), "1s");
+        assert_ne!(handle.label(), "1s");
+
+        // A clock that needs a wider element than it has builds the view again, once.
+        let days_ago = DateTime::from_timestamp_millis(now_ms - 1_423_800_000)
+            .unwrap()
+            .to_rfc3339();
+        let kind = LiveClockKind::ToolElapsed;
+        let long = state
+            .live_clocks
+            .bind("attempt", &days_ago, kind, Some(now_ms - 1_423_799_000));
+        assert_eq!(long.label(), "1s");
+        assert!(poll_live_timers(&mut state, 2.0, &mut Tx::default()));
+        assert_eq!(long.label(), "395h 30m");
+        assert!(!poll_live_timers(&mut state, 3.0, &mut Tx::default()));
 
         // Deterministic scenes cancel wake and do not mutate handles.
         state.deterministic_now_ms = Some(now_ms);
-        let frozen = handle.get().to_string();
+        let frozen = handle.label();
         let mut tx_det = Tx::default();
         assert!(!poll_live_timers(&mut state, 2.0, &mut tx_det));
-        assert_eq!(handle.get().as_ref(), frozen.as_str());
+        assert_eq!(handle.label(), frozen.as_str());
     }
 
     #[test]
@@ -961,68 +1024,51 @@ mod tests {
         );
     }
 
+    /// Catches a clock that moves its neighbors while it ticks.
     #[test]
-    fn live_text_placeholder_renders_initial_value_and_reserves_full_width() {
-        use rune::{Cx, El, Env, Runtime, col, text};
+    fn a_clock_keeps_its_width_while_it_ticks() {
+        use rune::{Cx, Env, Runtime, col};
 
-        use crate::theme::UsineTheme;
-
-        struct Probe {
-            handle: LiveText,
-        }
-        fn probe_view(s: &Probe, _: &mut Cx<Probe>) -> El {
-            let theme = UsineTheme::mocha();
-            col()
-                .w(400.0)
-                .h(120.0)
-                .gap(8.0)
-                .child(
-                    text(LiveClockKind::ToolElapsed.placeholder())
-                        .key("live-clock")
-                        .font(theme.mono_sm())
-                        .live_text(&s.handle),
-                )
-                .child(
-                    text(LiveClockKind::ToolElapsed.placeholder())
-                        .key("ref-clock")
-                        .font(theme.mono_sm()),
-                )
-        }
-
-        let handle = LiveText::new("5s");
-        let mut rt = Runtime::new(
-            Probe {
-                handle: handle.clone(),
-            },
-            probe_view,
-            (400.0, 120.0),
-            Env::new(true, 1.0),
-        );
+        let store = LiveClockStore::new();
+        let start = DateTime::from_timestamp_millis(0).unwrap().to_rfc3339();
+        let clock = store.bind("clock", &start, LiveClockKind::ToolElapsed, Some(5_000));
+        let view = |clock: &LiveClock, _: &mut Cx<LiveClock>| col().child(clock.el().key("clock"));
+        let mut rt = Runtime::new(clock, view, (400.0, 120.0), Env::new(true, 1.0));
         rt.frame(0.0);
+        let width = |rt: &Runtime<LiveClock>| rt.presented("clock").expect("clock").0[2];
+        let before = width(&rt);
+        assert!(rt.a11y_json().contains("\"5s\""));
 
-        let live_rect = rt.presented("live-clock").expect("live-clock rect").0;
-        let ref_rect = rt.presented("ref-clock").expect("ref-clock rect").0;
-        assert!(
-            (live_rect[2] - ref_rect[2]).abs() < 0.5,
-            "live_text must reserve full placeholder width ({} vs ref {})",
-            live_rect[2],
-            ref_rect[2]
-        );
-        let a11y = rt.a11y_json();
-        assert!(
-            a11y.contains("\"5s\""),
-            "frame 0 must render initial handle value '5s' inside placeholder box; a11y={a11y}"
-        );
-
-        // Updating to the worst-case string fits inside the reserved box without changing width.
-        handle.set("59m 59s");
+        store.tick_at(3_599_000);
         rt.frame(1.0 / 60.0);
-        let live_rect_after = rt.presented("live-clock").expect("live-clock rect after").0;
-        assert!(
-            (live_rect_after[2] - live_rect[2]).abs() < 0.5,
-            "live_text width must stay stable across ticks"
-        );
         assert!(rt.a11y_json().contains("\"59m 59s\""));
+        assert_eq!(width(&rt), before);
+    }
+
+    /// Catches a memoized row that keeps the width of a clock that outgrew it, and cuts the clock.
+    #[test]
+    fn a_kept_row_makes_room_for_a_longer_clock() {
+        use rune::Runtime;
+
+        use crate::ui::tests_layout::mount_scene;
+
+        const HOUR: i64 = 3_600_000;
+        let hours = |state: &mut AppState, hours: i64| {
+            let since = DateTime::parse_from_rfc3339("2026-12-08T21:36:00Z").unwrap();
+            state.deterministic_now_ms = Some(since.timestamp_millis() + hours * HOUR + HOUR / 2);
+        };
+        let (mut rt, _rx) = mount_scene("run", (1360.0, 860.0), |state| hours(state, 9));
+        let clock = |rt: &Runtime<AppState>, text: &str| {
+            let mut elements = rt.elements().into_iter();
+            let clock = elements.find(|el| {
+                el.path.contains("/chapter-header-att-142-2/") && el.text.as_deref() == Some(text)
+            });
+            clock.unwrap_or_else(|| panic!("no {text}")).rect[2]
+        };
+        let narrow = clock(&rt, "9h 30m");
+        rt.update(|state, _| hours(state, 1_000));
+        rt.frame(1.0 / 60.0);
+        assert!(clock(&rt, "1000h 30m") > narrow);
     }
 
     #[test]

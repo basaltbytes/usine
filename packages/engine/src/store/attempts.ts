@@ -111,7 +111,17 @@ export const attemptOperations = Effect.gen(function* () {
         StepResult.make({ ...decision.harvested.value, attemptId: Option.some(attempt.id) }),
       );
     }
-    if (decision._tag === "RetryAttempt") return;
+    if (decision._tag === "RetryAttempt") {
+      yield* tx.activity.appendForRun(runId, {
+        event: {
+          type: "attempt.failed",
+          details: { number: attempt.number, failure: decision.outcome.failure._tag },
+        },
+        at: endedAt,
+        actor: Option.some({ kind: "agent", name: attempt.agent }),
+      });
+      return;
+    }
     yield* tx.updateState(runId, decision.state, endedAt);
   });
 

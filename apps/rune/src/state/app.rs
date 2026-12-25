@@ -1,16 +1,19 @@
 use crate::ui::shell::inspector::Inspector;
-use rune::{Image, ImageCache, Pixels, TextEdit, Tx};
+use rune::{Image, ImageCache, Pixels, Provided, TextEdit, Tx, WindowHandle};
 use rune_kit::ToastStack;
 use rune_kit::diff::DiffState;
 use rune_kit::shell::PaneState;
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 use usine_rune_core::api::types::{
     Action, ConfigurationCapabilitiesView, DeskView, NeedView, OperatorView, ProjectView,
 };
-use usine_rune_core::commands::{AppCommand, BrowserAuthState, ServerSnapshot, SetupManifestState};
+use usine_rune_core::commands::{
+    AppCommand, BackendEvent, BrowserAuthState, ServerSnapshot, SetupManifestState,
+};
 use usine_rune_core::config::SavedConnection;
 use usine_rune_core::keychain::KeychainStatus;
 use usine_rune_core::references::ReferenceCatalog;
@@ -22,15 +25,19 @@ use usine_rune_core::version_gate::{
 use super::{
     AccessUiState, AppState, BoardUiState, ConfigCatalogState, ConversationPanelState,
     ConversationUiState, EntityEditorState, HistoryUiState, MembersUiState, OperationCall,
-    OwnerAvatarEntry, Route, StatisticsUiState, TokensUiState, UpgradeUiState, WorkersUiState,
+    OwnerAvatarEntry, Route, StatisticsUiState, Themes, TokensUiState, UpgradeUiState,
+    WorkersUiState,
 };
 use crate::theme::UsineTheme;
 use crate::ui::live_clock::{AGE_CADENCE, LiveClockKind, LiveClockStore};
 
 impl AppState {
     pub fn new(instance_dir: PathBuf, cmd_tx: Option<UnboundedSender<AppCommand>>) -> Self {
+        let themes = Themes::default();
         Self {
-            theme: UsineTheme::mocha(),
+            theme: Provided::new(UsineTheme::new(themes.active())),
+            themes,
+            theme_select: Default::default(),
             cmd_tx,
             avatar_cache: None,
             decoding: Vec::new(),
@@ -112,6 +119,7 @@ impl AppState {
             configuration: None,
             capabilities: ConfigurationCapabilitiesView::default(),
             capabilities_revision: 0,
+            catalog_revision: 0,
             server_versions: None,
             plugins: None,
             plugins_loading: false,
@@ -170,6 +178,7 @@ impl AppState {
             frame_remembered: false,
             is_scene_fixture: false,
             desk_loaded: false,
+            window: None,
             dock_badge: Default::default(),
             dismissed_expanded: false,
             tray_dismissed_expanded: false,
@@ -178,6 +187,13 @@ impl AppState {
             deterministic_now_ms: None,
             empty_diff_state: DiffState::default(),
         }
+    }
+
+    /// Takes the window that carries the badge and follows the theme. Call on the UI thread.
+    pub fn attach_window(&mut self, window: WindowHandle) {
+        window.set_color_scheme(self.color_scheme());
+        self.dock_badge.show(Some(&window));
+        self.window = Some(window);
     }
 
     /// Marks this state as a deterministic headless scene/fixture so platform hooks (AppKit
@@ -232,6 +248,7 @@ impl AppState {
         self.configuration = None;
         self.capabilities = ConfigurationCapabilitiesView::default();
         self.capabilities_revision = self.capabilities_revision.wrapping_add(1);
+        self.catalog_revision += 1;
         self.server_versions = None;
         self.plugins = None;
         self.plugins_loading = false;
@@ -698,8 +715,33 @@ impl AppState {
             projects_full: Some(&self.projects_full),
             desk: Some(&self.desk),
             configuration: self.configuration.as_ref(),
-            shows_configuration: self.shows_view(OperatorView::Configuration) && self.is_admin(),
+            shows_configuration: self.shows_configuration_links(),
         }
+    }
+
+    fn shows_configuration_links(&self) -> bool {
+        self.shows_view(OperatorView::Configuration) && self.is_admin()
+    }
+
+    /// Changes the catalog's version with an event that carries a part of it.
+    pub(super) fn observe_catalog(&mut self, event: &BackendEvent) {
+        if matches!(
+            event,
+            BackendEvent::OverviewLoaded(_)
+                | BackendEvent::OverviewShellLoaded(_)
+                | BackendEvent::DeskLoaded(_)
+                | BackendEvent::ProjectLoaded(_)
+                | BackendEvent::ProjectFullLoaded(_)
+                | BackendEvent::ConfigurationLoaded(_)
+        ) {
+            self.catalog_revision += 1;
+        }
+    }
+
+    /// Part of the version of memoized prose: it changes when a reference can resolve to something
+    /// else, such as a task that has moved on.
+    pub(crate) fn catalog_version(&self) -> impl Hash {
+        (self.catalog_revision, self.shows_configuration_links())
     }
 }
 

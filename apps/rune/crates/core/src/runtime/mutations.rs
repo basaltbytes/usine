@@ -20,7 +20,6 @@ use crate::walkthrough::WalkthroughReviewState;
 mod admin;
 mod attachments;
 mod board;
-pub(super) use attachments::read_uploads;
 
 impl RefreshPlan {
     fn navigation() -> Self {

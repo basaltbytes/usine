@@ -138,14 +138,7 @@ jobs:
       # Compares the packed @usine/api's openapi.json and messages/en.json with the latest on npm.
       - run: node scripts/ci/api-compatibility.mjs
       - run: pnpm test:scripts
-      - run: node scripts/ci/test-tags.mjs
-      - run: node scripts/ci/github-writes.mjs
-      - run: node scripts/ci/name-prefixes.mjs
-      - run: node scripts/ci/download-pins.mjs
-      - run: node scripts/ci/effect-suppressions.mjs
-      - run: node scripts/ci/rust-file-size.mjs
-      - run: node scripts/ci/rune-radii.mjs
-      - run: node scripts/ci/rust-module-shape.mjs
+      - run: node scripts/ci/static-checks.mjs
       - name: Keep this commit's builds in the turbo cache
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: node scripts/ci/turbo-cache.mjs prune

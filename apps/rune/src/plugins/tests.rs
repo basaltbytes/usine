@@ -648,13 +648,17 @@ setTimeout(() => {}, 60);"#;
 #[test]
 fn an_unknown_id_is_named_after_the_scripts_started() {
     let (mut rt, _sent) = mount_scene("overview", (1360.0, 860.0), |_| {});
+    let theme = BackendEvent::ThemeLoaded(Some("acme.midnight".to_owned()));
+    apply(&mut rt, theme);
     let keymap = json!({ "mod+u": "user.failed", "mod+shift+y": "user.typo" });
     configure(&mut rt, keymap, json!({}));
     assert!(!rt.state.has_toast("user."));
+    assert!(!rt.state.has_toast("acme.midnight"));
     let loaded = all(vec![user_script(COUNTS_FAILED)], &[]);
     apply(&mut rt, BackendEvent::PluginFilesLoaded(loaded));
     frame(&mut rt);
     assert!(rt.state.has_toast("user.typo"));
+    assert!(rt.state.has_toast("acme.midnight"));
     assert!(!rt.state.has_toast("user.failed"));
 
     let (mut rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {

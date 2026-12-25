@@ -134,7 +134,7 @@ fn script_row(
         .center_y()
         .radius(theme.kit.radius.sm)
         .cursor(Cursor::Pointer)
-        .hover(theme.colors.surface)
+        .hover(theme.colors.hover_subtle)
         .focusable(true)
         .focus_ring(2.0, -2.0, theme.kit.c.border_focus)
         .child(glyph(script, theme))
@@ -409,8 +409,8 @@ fn logs(script: &HostedScript, theme: &UsineTheme) -> El {
     let shown = lines.into_iter().map(|line| {
         let color = match line.level {
             LogLevel::Info => theme.colors.text_secondary,
-            LogLevel::Warn => theme.colors.warning,
-            LogLevel::Error => theme.colors.run_failed,
+            LogLevel::Warn => theme.ink(theme.colors.warning),
+            LogLevel::Error => theme.ink(theme.colors.run_failed),
         };
         text(line.text)
             .font(theme.mono_sm())

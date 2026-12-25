@@ -104,7 +104,9 @@ const instancePlacement = (opened: Array<string>): SupervisorPlacementService =>
   tools: "read",
   refusal: () => Option.none(),
   unavailable: Effect.succeedNone,
+  changes: Stream.succeed(Option.none()),
   checked: Effect.succeedNone,
+  recheck: Effect.succeedNone,
   brainUnavailable: () => Effect.succeedNone,
   open: ({ conversation }) =>
     Effect.suspend(() => {

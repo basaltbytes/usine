@@ -10,7 +10,6 @@ use usine_rune_core::api::types::{
 use crate::state::{AppState, duration_label_web};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Pill, brand_mark_el, external_pill, state_dot};
-use crate::ui::live_clock::duration_placeholder;
 
 use super::harness_label_for;
 
@@ -355,7 +354,7 @@ pub fn run_who_el(agent: &str, brain: &AgentBrain, state: &AppState, theme: &Usi
         .children(spec.map(|s| {
             text(s)
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .truncate()
                 .shrink()
                 .min_w(0.0)
@@ -398,11 +397,11 @@ pub fn duration_fact_el(
             None,
             state.deterministic_now_ms,
         );
-        return text(duration_placeholder(prefix, ""))
+        return handle
+            .el()
             .font(theme.mono_sm())
             .color(theme.colors.text_muted)
-            .help(tooltip)
-            .live_text(&handle);
+            .help(tooltip);
     }
 
     let formatted = if duration.ended_millis == 0 {
@@ -480,7 +479,7 @@ pub fn run_issues_strip_el(
             .lead(
                 text(format!("#{}", issue.number))
                     .font(theme.mono_sm())
-                    .color(theme.colors.accent)
+                    .color(theme.ink(theme.colors.accent))
                     .shrink_by(0.0),
             )
             .ink(theme.colors.text)

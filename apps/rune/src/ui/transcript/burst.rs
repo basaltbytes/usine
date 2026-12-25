@@ -92,7 +92,7 @@ fn burst_el(
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface.alpha(0.65))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             scope.toggle_open(s, &toggle_key);
@@ -128,7 +128,7 @@ fn burst_el(
             .child(
                 text(duration_label_web(ms))
                     .font(theme.mono_sm())
-                    .color(theme.colors.text_faint)
+                    .color(theme.detail_ink)
                     .nowrap()
                     .shrink_by(0.0),
             );
@@ -155,7 +155,7 @@ fn burst_el(
                 .child(
                     text(verb)
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_active)
+                        .color(theme.ink(theme.colors.run_active))
                         .nowrap()
                         .shrink_by(0.0),
                 );
@@ -176,19 +176,19 @@ fn burst_el(
                     state.deterministic_now_ms,
                 );
                 active_line = active_line.child(
-                    text(LiveClockKind::ToolElapsed.placeholder())
+                    handle
+                        .el()
                         .align(Align::End)
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint)
-                        .shrink_by(0.0)
-                        .live_text(&handle),
+                        .color(theme.detail_ink)
+                        .shrink_by(0.0),
                 );
             }
             if running > 1 {
                 active_line = active_line.child(
                     text(format!("+{} more", running - 1))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint)
+                        .color(theme.detail_ink)
                         .nowrap()
                         .shrink_by(0.0),
                 );
@@ -204,7 +204,7 @@ fn burst_el(
                     .child(
                         text(format!("{running} running"))
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.run_active)
+                            .color(theme.ink(theme.colors.run_active))
                             .nowrap(),
                     ),
             );

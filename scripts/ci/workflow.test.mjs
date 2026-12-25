@@ -900,21 +900,21 @@ test("static checks have the merge base and run after the script tests", () => {
   assert.equal(steps[0].with["fetch-depth"], 0);
   const scripts = steps.findIndex(({ run }) => run === "pnpm test:scripts");
   assert.ok(scripts >= 0);
-  for (const check of [
-    "name-prefixes",
-    "download-pins",
-    "effect-suppressions",
-    "rust-file-size",
-    "rust-module-shape",
-  ]) {
-    assert.ok(steps.findIndex(({ run }) => run === `node scripts/ci/${check}.mjs`) > scripts);
-  }
+  const checks = steps.findIndex(({ run }) => run === "node scripts/ci/static-checks.mjs");
+  assert.ok(checks > scripts);
 });
 
-test("CI checks timing tags and requires the repeat gate on pull requests", () => {
-  const steps = workflow.jobs.static.steps;
-  const scripts = steps.findIndex(({ run }) => run === "pnpm test:scripts");
-  assert.equal(steps[scripts + 1].run, "node scripts/ci/test-tags.mjs");
+test("the static job runs no check that pnpm gate leaves out", () => {
+  // These two need a build or the network, so the gate doesn't run them.
+  const ciOnly = ["turbo-cache", "api-compatibility"];
+  const scripts = workflow.jobs.static.steps.flatMap(({ run }) =>
+    Array.from((run ?? "").matchAll(/scripts\/ci\/([\w-]+)\.mjs/gu), ([, name]) => name),
+  );
+  const unlisted = scripts.filter((name) => name !== "static-checks" && !ciOnly.includes(name));
+  assert.deepEqual(unlisted, [], "add the check to staticChecks in scripts/ci/static-checks.mjs");
+});
+
+test("CI requires the repeat gate on pull requests", () => {
   const job = workflow.jobs.flake;
   assert.equal(job.if, "github.event_name == 'pull_request'");
   assert.equal(job["timeout-minutes"], 25);

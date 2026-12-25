@@ -110,6 +110,8 @@ pub struct LaunchOptions {
     pub no_plugins: bool,
     /// Plugin folders to add for this launch.
     pub plugin_dirs: Vec<PathBuf>,
+    /// The ID of the theme for this launch, in place of the saved one.
+    pub theme: Option<String>,
 }
 
 impl Default for LaunchOptions {
@@ -124,6 +126,7 @@ impl Default for LaunchOptions {
             allow_version_mismatch: false,
             no_plugins: false,
             plugin_dirs: Vec::new(),
+            theme: None,
         }
     }
 }
@@ -243,6 +246,17 @@ impl LaunchOptions {
                             Some("--plugin-dir requires a non-empty folder"),
                         )?;
                         opts.plugin_dirs.push(normalize_path(Path::new(&val), cwd));
+                        continue;
+                    }
+                    // Rune's own tooling takes `--theme`, for a light or dark system.
+                    "--color-theme" => {
+                        let val = flag_val(
+                            inline,
+                            &mut iter,
+                            "--color-theme requires a theme ID",
+                            Some("--color-theme requires a theme ID"),
+                        )?;
+                        opts.theme = Some(val);
                         continue;
                     }
                     _ if arg.starts_with('-') => {
@@ -414,6 +428,9 @@ pub struct PersistedConfig {
     /// The scripts that the user turned on or off, by ID.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub plugins: BTreeMap<String, PluginSettings>,
+    /// The ID of the theme that the operator chose. Only the app knows which themes exist.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
     #[serde(skip)]
     pub operator: OperatorConfig,
 }

@@ -1,18 +1,6 @@
 use super::*;
-use crate::runtime::mutations::read_uploads;
 
 impl RuntimeActor {
-    pub(in crate::runtime) fn spawn_attachment_read(&self, request: u64, paths: Vec<PathBuf>) {
-        let sink = Arc::clone(&self.sink);
-        tokio::spawn(async move {
-            let result = tokio::task::spawn_blocking(move || read_uploads(paths))
-                .await
-                .map_err(|e| e.to_string())
-                .and_then(|r| r);
-            sink.emit(BackendEvent::AttachmentsRead { request, result });
-        });
-    }
-
     pub(super) async fn handle_command(
         &mut self,
         cmd: AppCommand,
@@ -141,6 +129,7 @@ impl RuntimeActor {
                 self.persist_sidebar_folded(key, folded);
             }
             AppCommand::SetPresence(presence) => self.persist_presence(presence),
+            AppCommand::SetTheme(id) => self.persist_theme(id),
             AppCommand::ReloadConfig => self.reload_config(),
             cmd @ (AppCommand::LoadDesktopPlugins { .. }
             | AppCommand::SetPluginEnabled { .. }

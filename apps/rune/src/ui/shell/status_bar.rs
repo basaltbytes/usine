@@ -107,17 +107,17 @@ fn item(state: &AppState, id: &str, item: StatusItem, theme: &UsineTheme) -> El 
             .color(theme.colors.text_secondary),
         (Some(_), tone) => words
             .font(theme.kit.ty.small_medium)
-            .color(theme.colors.tone(tone)),
+            .color(theme.ink(theme.colors.tone(tone))),
         (None, tone) => words
             .font(theme.tabular_xs())
-            .color(theme.colors.tone(tone)),
+            .color(theme.ink(theme.colors.tone(tone))),
     };
     line.children(mark.and_then(|mark| draw_mark(mark, theme)))
         .child(words)
         .children(detail.map(|detail| {
             text(detail)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
+                .color(theme.ink(theme.colors.text_muted))
                 .group_color(theme.colors.text)
                 .truncate()
                 .shrink()

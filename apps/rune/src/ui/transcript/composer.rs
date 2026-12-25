@@ -290,7 +290,7 @@ pub fn session_composer_view(
             text(hold_notice)
                 .font(theme.kit.ty.small)
                 .color(if held || paused {
-                    theme.colors.needs_you
+                    theme.ink(theme.colors.needs_you)
                 } else {
                     theme.colors.text_muted
                 })

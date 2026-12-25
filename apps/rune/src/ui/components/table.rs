@@ -126,7 +126,7 @@ impl<const N: usize> DataTable<'_, N> {
             };
             text(label)
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.text_muted)
+                .color(theme.ink(theme.colors.text_muted))
                 .align(align)
         });
         let header = self

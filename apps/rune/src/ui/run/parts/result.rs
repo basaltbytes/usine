@@ -202,7 +202,7 @@ pub fn out_of_memory_el(oom: &OutOfMemoryKillsView, theme: &UsineTheme) -> El {
         .child(
             text(headline)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.warning)
+                .color(theme.ink(theme.colors.warning))
                 .wrap()
                 .w_full(),
         );
@@ -211,7 +211,7 @@ pub fn out_of_memory_el(oom: &OutOfMemoryKillsView, theme: &UsineTheme) -> El {
         let mut procs = col().w_full().gap(2.0).child(
             text("Killed processes (kernel task names)")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.warning),
+                .color(theme.ink(theme.colors.warning)),
         );
         for proc_entry in &oom.processes {
             procs = procs.child(
@@ -220,7 +220,7 @@ pub fn out_of_memory_el(oom: &OutOfMemoryKillsView, theme: &UsineTheme) -> El {
                     proc_entry.command, proc_entry.pid
                 ))
                 .font(theme.mono_sm())
-                .color(theme.colors.warning),
+                .color(theme.ink(theme.colors.warning)),
             );
         }
         box_el = box_el.child(procs);
@@ -235,7 +235,7 @@ pub fn out_of_memory_el(oom: &OutOfMemoryKillsView, theme: &UsineTheme) -> El {
                 "Process details unavailable for {missing} {kill_noun}."
             ))
             .font(theme.kit.ty.small)
-            .color(theme.colors.warning),
+            .color(theme.ink(theme.colors.warning)),
         );
     }
 

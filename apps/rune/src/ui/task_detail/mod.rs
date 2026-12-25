@@ -4,6 +4,7 @@
 //! `TaskOutputs`, and `TaskHistory`.
 
 pub mod diff;
+mod file_mark;
 pub mod files;
 pub mod header;
 pub mod history;
@@ -527,7 +528,7 @@ fn task_result_card(
                 .child(
                     text(checks_label)
                         .font(theme.kit.ty.small_medium)
-                        .color(checks_tone),
+                        .color(theme.ink(checks_tone)),
                 ),
         );
 
@@ -570,7 +571,7 @@ fn description_error(error: &str, theme: &UsineTheme) -> El {
     text(format!("Could not load the description: {error}"))
         .role("alert")
         .font(theme.kit.ty.ui)
-        .color(theme.colors.run_failed)
+        .color(theme.ink(theme.colors.run_failed))
         .wrap()
 }
 
@@ -729,7 +730,7 @@ fn entry_card(entry: &ItemEntryView, theme: &UsineTheme) -> El {
         .child(
             text(when)
                 .font(theme.tabular_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .shrink_by(0.0),
         );
 
@@ -737,7 +738,7 @@ fn entry_card(entry: &ItemEntryView, theme: &UsineTheme) -> El {
         header = col().w_full().gap(4.0).child(header).child(
             text(path.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.accent)
+                .color(theme.ink(theme.colors.accent))
                 .truncate()
                 .w_full()
                 .help(path.clone()),
