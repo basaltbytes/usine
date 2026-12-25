@@ -837,7 +837,8 @@ fn a_failed_approval_is_posted_only_out_of_focus_and_its_click_opens_the_entry()
     state.assume_menu_bar(Some(true));
     let posted = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let system = posted.clone();
-    state.notifier.post = Some(Box::new(move |notification| {
+    state.is_scene_fixture = false;
+    state.post_through(Box::new(move |notification| {
         system.borrow_mut().push(notification.clone());
     }));
     let mut refuse = |state: &mut AppState| {
@@ -869,7 +870,14 @@ fn a_failed_approval_is_posted_only_out_of_focus_and_its_click_opens_the_entry()
     state.on_close_request(&mut focus);
     assert!(state.window_hidden());
     assert_eq!(refuse(&mut state), [expected]);
+    // The system shows the window again without the app, as a press on the Dock icon does.
+    state.on_window_visibility(false);
+    state.on_window_visibility(true);
+    state.on_window_focus(true, &mut focus);
+    assert_eq!(refuse(&mut state), []);
 
+    state.on_close_request(&mut focus);
+    assert!(state.window_hidden());
     let info = [("kind", "run"), ("run_id", "run-3"), ("project", "core")];
     let click = rune_notify::Click {
         id: "usine-refused-need-3".to_owned(),
@@ -882,6 +890,29 @@ fn a_failed_approval_is_posted_only_out_of_focus_and_its_click_opens_the_entry()
         run_id: "run-3".to_owned(),
     };
     assert_eq!(state.route, run);
+}
+
+/// Catches a notification service that holds up the window while it starts, a notification that
+/// overtakes an earlier one, and one that is lost because the system refused the one before.
+#[test]
+fn a_slow_notification_service_gets_every_notification_in_order_without_a_wait() {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+    const LIMIT: Duration = Duration::from_secs(10);
+    let (start, started) = channel();
+    let (service, received) = channel();
+    let post = super::toasts_notify::post_in_background(move |notification| {
+        started.recv_timeout(LIMIT).expect("start");
+        service.send(notification.clone()).expect("test");
+        false
+    });
+    let sent = ["first", "second"].map(|id| rune_notify::Notification::new(id, "Approve"));
+    sent.iter().for_each(post);
+    assert!(received.try_recv().is_err());
+    for expected in sent {
+        start.send(()).expect("service");
+        assert_eq!(received.recv_timeout(LIMIT), Ok(expected));
+    }
 }
 
 /// Catches a badge that keeps an old count when the operator turns it off, or back on.

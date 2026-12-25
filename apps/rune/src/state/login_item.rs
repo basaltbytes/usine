@@ -13,31 +13,39 @@ pub(super) struct LoginItem {
     status: Option<LoginItemStatus>,
     /// What the operator chose while the system doesn't have it yet.
     wanted: Option<bool>,
-    /// A change is on its way to the system. A second one waits for its answer.
+    /// A change is on its way to the system. A second one waits for its answer, and no read starts
+    /// before it.
     changing: bool,
-    /// Grows with each change that the system gets. The answer to a read from before one is old,
-    /// and no read starts until the change has its own answer.
-    changes: u64,
-    /// Asks the system. Without it, in tests, scenes, and headless runs, no question has an answer.
-    ask: Option<Box<dyn Fn(Question)>>,
+    /// The number of the last question. The system can answer two reads in any order, and only the
+    /// last question tells what it holds now.
+    asked: u64,
+    /// Without it, in tests, scenes, and headless runs, no question has an answer.
+    ask: Option<Ask>,
 }
+
+/// Asks the system without waiting for the answer.
+pub(crate) type Ask = Box<dyn Fn(Question)>;
 
 /// What the app asks the system, which can take a while to answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Question {
+pub(crate) enum Question {
     /// Whether usine opens at login. [`AppState::on_login_status`] takes the answer, with the
-    /// number of `changes` at the time of the question.
-    Status { changes: u64 },
+    /// `number` of the question.
+    Status { number: u64 },
     /// To open usine at login, or no longer. [`AppState::on_login_change`] takes the answer.
     Change { on: bool },
+}
+
+pub(crate) fn ask_through(app: AppHandle<AppState>) -> Ask {
+    Box::new(move |question| ask_system(&app, question))
 }
 
 fn ask_system(app: &AppHandle<AppState>, question: Question) {
     let answer = app.clone();
     let spawned = rune::task::spawn("usine-login-item", move || match question {
-        Question::Status { changes } => {
+        Question::Status { number } => {
             let status = login_item::status_with(&options());
-            answer.update(move |state, _| state.on_login_status(changes, status));
+            answer.update(move |state, _| state.on_login_status(number, status));
         }
         Question::Change { on } => {
             let result = login_item::set_enabled_with(on, &options());
@@ -81,8 +89,8 @@ impl AppState {
         self.opens_at_login() && self.login_item.status == Some(LoginItemStatus::RequiresApproval)
     }
 
-    pub(crate) fn ask_system_about_login(&mut self, app: AppHandle<AppState>) {
-        self.login_item.ask = Some(Box::new(move |question| ask_system(&app, question)));
+    pub(crate) fn ask_about_login_through(&mut self, ask: Ask) {
+        self.login_item.ask = Some(ask);
     }
 
     /// Asks the system again, because the user can change the setting there.
@@ -91,15 +99,16 @@ impl AppState {
             info!("Didn't read whether usine opens at login: the answer to a change tells it");
             return;
         }
+        self.login_item.asked += 1;
         if let Some(ask) = &self.login_item.ask {
             ask(Question::Status {
-                changes: self.login_item.changes,
+                number: self.login_item.asked,
             });
         }
     }
 
-    fn on_login_status(&mut self, changes: u64, status: LoginItemStatus) {
-        if self.login_item.changes != changes {
+    fn on_login_status(&mut self, number: u64, status: LoginItemStatus) {
+        if self.login_item.asked != number {
             info!(?status, "Ignored an old answer about opening at login");
             return;
         }
@@ -121,7 +130,7 @@ impl AppState {
             return;
         };
         self.login_item.changing = true;
-        self.login_item.changes += 1;
+        self.login_item.asked += 1;
         ask(Question::Change { on });
     }
 
@@ -192,7 +201,7 @@ mod tests {
         let questions = Questions::default();
         let asked = questions.clone();
         let ask = move |question| asked.borrow_mut().push(question);
-        state.login_item.ask = Some(Box::new(ask));
+        state.ask_about_login_through(Box::new(ask));
         state.assume_login_item(Disabled);
         (state, questions)
     }
@@ -201,10 +210,10 @@ mod tests {
         state.run_command(ids::LOGIN_ITEM_TOGGLE, &mut Tx::at(1.0))
     }
 
-    /// The number of changes in the one question that waits, which asks for the status.
+    /// The number of the one question that waits, which asks for the status.
     fn status_question(questions: &Questions) -> u64 {
         match questions.take()[..] {
-            [Question::Status { changes }] => changes,
+            [Question::Status { number }] => number,
             ref other => panic!("expected one question for the status: {other:?}"),
         }
     }
@@ -220,8 +229,8 @@ mod tests {
         state.on_login_change(true, Err(refused));
         assert!(!state.opens_at_login());
         assert!(state.has_error_toast("a policy forbids it"));
-        let changes = status_question(&questions);
-        state.on_login_status(changes, RequiresApproval);
+        let number = status_question(&questions);
+        state.on_login_status(number, RequiresApproval);
         assert!(state.opens_at_login() && state.login_off_in_system());
 
         for outside in [NotFound, Unsupported] {
@@ -251,6 +260,26 @@ mod tests {
         let after = status_question(&questions);
         state.on_login_status(after, Disabled);
         assert!(!state.opens_at_login());
+    }
+
+    /// Catches a slow read that puts back what the user changed in the settings of the system since.
+    #[test]
+    fn of_two_reads_only_the_last_one_moves_the_switch() {
+        for slow_read_ends_last in [true, false] {
+            let (mut state, questions) = waiting();
+            app_settings::open(&mut state);
+            let slow = status_question(&questions);
+            app_settings::open(&mut state);
+            let fresh = status_question(&questions);
+            let mut answers = [(slow, Disabled), (fresh, Enabled)];
+            if slow_read_ends_last {
+                answers.reverse();
+            }
+            for (number, status) in answers {
+                state.on_login_status(number, status);
+            }
+            assert!(state.opens_at_login(), "{slow_read_ends_last}");
+        }
     }
 
     /// Catches a second press during a change that is lost, or sent before the first has its answer.

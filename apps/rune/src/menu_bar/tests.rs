@@ -9,13 +9,14 @@ use usine_rune_core::api::types::NeedView;
 use usine_rune_core::commands::{AppCommand, BackendEvent, RunActionKind, ServerPhase};
 use usine_rune_core::config::{Presence, PresenceChange};
 
-use super::MenuLine;
 use super::icon::{name, numbered};
 use super::model::{menu, tray_items};
 use super::window::Window;
+use super::{MenuLine, System};
 use crate::commands::ids;
+use crate::state::login_item::Question;
 use crate::state::{AppState, Route, scenes};
-use crate::ui::tests_layout::mount_scene;
+use crate::ui::tests_layout::{accessibility_node, mount_scene};
 
 type Sent = UnboundedReceiver<AppCommand>;
 
@@ -137,10 +138,18 @@ impl Window for Requests {
     }
 }
 
-/// The menu that the system got last.
-fn published(state: &AppState) -> Vec<String> {
+/// The items of the menu that the system got last. See [`drawn`].
+fn published(state: &AppState) -> Vec<(String, String, bool)> {
     let look = state.menu_bar.icon.as_ref().expect("icon").look();
-    labels(&tray_items(&look.lines, 0))
+    drawn(&tray_items(&look.lines, 0))
+}
+
+/// The item that approves the run of issue `number`, below the line of its entry.
+fn approve_item(state: &AppState, number: u64) -> (String, String, bool) {
+    let mut items = published(state).into_iter();
+    let entry = format!("#{number} ");
+    let found = items.find(|(_, label, _)| label.starts_with(&entry));
+    found.and_then(|_| items.next()).expect("entry")
 }
 
 fn approvals(sent: &mut Sent) -> Vec<String> {
@@ -259,8 +268,11 @@ fn a_member_who_cannot_approve_gets_a_disabled_line() {
         }],
     });
     let (mut state, mut sent) = state_with([approval(9, false), in_notice]);
-    let menu = lines(&state);
-    assert_eq!([&menu[2], &menu[4]], ["(Approve #9)", "(Approve #12)"]);
+    state.assume_menu_bar(Some(true));
+    for number in [9, 12] {
+        let (_, label, enabled) = approve_item(&state, number);
+        assert_eq!((label, enabled), (format!("Approve #{number}"), false));
+    }
     for entry in ["need-9", "need-12"] {
         assert!(!state.approve_need(entry), "{entry}");
     }
@@ -506,7 +518,7 @@ fn close(rt: &mut Runtime<AppState>) -> CloseResponse {
     answer.expect("answer")
 }
 
-/// Catches an approval that needs its button on screen, one of another run, one that is sent twice
+/// Catches an approval that needs its button on screen, an item that approves another run, one that is sent twice
 /// or reports a lost connection the second time, one for an entry that is gone from a menu that was
 /// already open, and one of an entry that isn't an approval.
 #[test]
@@ -521,11 +533,13 @@ fn an_approval_from_the_menu_is_sent_once_while_no_page_shows_the_entry() {
         });
         assert_eq!(close(&mut rt), CloseResponse::Defer);
         approvals(&mut sent);
-        pick(&mut rt, "need.approve:need-12");
+        let (approve, label, enabled) = approve_item(&rt.state, 12);
+        assert_eq!((label.as_str(), enabled), ("Approve #12", true), "{scene}");
+        pick(&mut rt, &approve);
         assert_eq!(approvals(&mut sent), ["run-12"], "{scene}");
-        let menu = published(&rt.state);
-        let entry = menu.iter().position(|line| line.starts_with("#12 "));
-        assert_eq!(menu[entry.expect("entry") + 1], "Approving…", "{scene}");
+        let (_, label, enabled) = approve_item(&rt.state, 12);
+        assert_eq!((label.as_str(), enabled), ("Approving…", false), "{scene}");
+        assert!(approve_item(&rt.state, 9).2, "{scene}");
 
         rt.update(|s, _| {
             set_needs(s, [approval(9, true), approval(12, true), failed.clone()]);
@@ -550,8 +564,8 @@ fn an_approval_from_the_window_shows_in_the_menu_at_once() {
     approvals(&mut sent);
     rt.click("need-approve-need-12");
     assert_eq!(approvals(&mut sent), ["run-12"]);
-    let menu = published(&rt.state);
-    assert_eq!([&menu[2], &menu[4]], ["Approve #9", "Approving…"]);
+    let label = |number| approve_item(&rt.state, number).1;
+    assert_eq!([9, 12].map(label), ["Approve #9", "Approving…"]);
 }
 
 /// Catches an approval that goes around the question whether to cancel the run, and one that the
@@ -592,6 +606,64 @@ fn an_approval_from_the_menu_waits_while_the_window_asks_whether_to_cancel_the_r
 
     pick(&mut rt, "need.open:need-12");
     assert_eq!(rt.state.route, run_page("run-12"));
+    pick(&mut rt, "need.approve:need-9");
+    assert_eq!(approvals(&mut sent), ["run-9"]);
+}
+
+/// Catches an approval that goes around the question in the notification tray, above a page that
+/// has the entry too or not, a question that holds back another run, and a button under the tray
+/// that looks ready and does nothing.
+#[test]
+fn an_approval_from_the_menu_waits_while_the_notification_tray_asks_whether_to_cancel_the_run() {
+    for scene in ["overview", "agent-detail"] {
+        let mut window = None;
+        let (mut rt, mut sent) = mount_scene(scene, (1360.0, 860.0), |state| {
+            set_needs(state, [approval(9, true), approval(12, true)]);
+            state.assume_menu_bar(Some(true));
+            window = Some(Requests::attach(state));
+        });
+        let window = window.expect("window");
+        for button in ["toolbar-notifications", "tray-need-cancel-run-need-9"] {
+            rt.click(button);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+        }
+        approvals(&mut sent);
+        pick(&mut rt, "need.approve:need-9");
+        assert!(approvals(&mut sent).is_empty(), "{scene}");
+        assert_eq!(window.take(), ["open"], "{scene}");
+        assert!(rt.find("tray-need-confirm-cancel-need-9").is_some());
+        if scene == "overview" {
+            let under_tray = |key| accessibility_node(&rt, key)["states"].to_string();
+            assert!(under_tray("need-approve-need-9").contains("disabled"));
+            assert!(!under_tray("need-approve-need-12").contains("disabled"));
+        }
+        pick(&mut rt, "need.approve:need-12");
+        assert_eq!(approvals(&mut sent), ["run-12"], "{scene}");
+
+        rt.click("tray-need-keep-running-need-9");
+        pick(&mut rt, "need.approve:need-9");
+        assert_eq!(approvals(&mut sent), ["run-9"], "{scene}");
+    }
+}
+
+/// Catches a question that nobody can answer any more and that still holds back the approval.
+#[test]
+fn an_approval_from_the_menu_is_sent_once_the_page_that_asked_is_gone() {
+    let (mut rt, mut sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+        set_needs(state, [approval(9, true)]);
+        state.assume_menu_bar(Some(true));
+    });
+    rt.click("need-cancel-run-need-9");
+    approvals(&mut sent);
+    let mut setup = AppState::new(PathBuf::from("/tmp/usine-menu-bar-test"), None);
+    let scene = scenes().iter().find(|(name, _)| *name == "setup");
+    scene.expect("scene").1(&mut setup);
+    let shell = setup.overview.expect("overview");
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::OverviewShellLoaded(shell), tx));
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.route, Route::Setup);
     pick(&mut rt, "need.approve:need-9");
     assert_eq!(approvals(&mut sent), ["run-9"]);
 }
@@ -783,6 +855,61 @@ fn quitting_asks_only_when_it_stops_a_server_with_runs() {
     let desk = usine_rune_core::api::types::DeskView::default();
     rt.update(|s, tx| s.apply_backend_event(BackendEvent::DeskLoaded(desk), tx));
     assert!(!rt.state.asks_to_quit());
+}
+
+/// Catches an app that never asks the system whether it opens at login, and one that posts no
+/// notification of a new entry or of a refused approval.
+#[test]
+fn the_window_of_a_started_app_brings_the_services_of_the_system() {
+    let (mut state, _sent) = state_with([]);
+    state.is_scene_fixture = false;
+    let questions = Rc::new(RefCell::new(Vec::new()));
+    let posted = Rc::new(RefCell::new(Vec::new()));
+    let (asked, shown) = (questions.clone(), posted.clone());
+    let system = System {
+        post: Box::new(move |notification| shown.borrow_mut().push(notification.clone())),
+        ask_about_login: Box::new(move |question| asked.borrow_mut().push(question)),
+    };
+    state.start_outside_window(Box::new(Requests::default()), Some(system));
+    assert!(matches!(questions.take()[..], [Question::Status { .. }]));
+
+    let mut tx = rune::Tx::at(1.0);
+    let mut load = |state: &mut AppState, numbers: &[u64]| {
+        let need = |number: &u64| NeedView::from_raw(approval(*number, true));
+        let loaded = BackendEvent::AttentionLoaded {
+            needs_you: numbers.iter().map(need).collect(),
+            dismissed_needs: Vec::new(),
+        };
+        state.apply_backend_event(loaded, &mut tx);
+        posted.take()
+    };
+    let about_run_12 = |id: &str, title: &str, body: &str| {
+        rune_notify::Notification::new(id, title)
+            .body(body)
+            .info("kind", "run")
+            .info("run_id", "run-12")
+            .info("project", "core")
+            .info("repository", "acme/core")
+            .info("number", "12")
+    };
+    assert_eq!(load(&mut state, &[9]), []);
+    let need = NeedView::from_raw(approval(12, true));
+    let new = about_run_12("need-12", &need.title(), &need.summary());
+    assert_eq!(load(&mut state, &[9, 12]), [new]);
+
+    assert!(state.approve_need("need-12"));
+    let refused = BackendEvent::RunActionFinished {
+        run_id: "run-12".to_owned(),
+        label: "Approve".to_owned(),
+        error: Some("The branch is gone".to_owned()),
+    };
+    state.apply_backend_event(refused, &mut rune::Tx::at(2.0));
+    let refusal = about_run_12(
+        "usine-refused-need-12",
+        "Couldn't approve #12",
+        "The branch is gone",
+    );
+    assert_eq!(posted.take(), [refusal]);
 }
 
 /// Catches a choice that is lost at the next start, or that is saved as the other one.

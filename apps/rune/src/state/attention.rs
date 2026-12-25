@@ -6,6 +6,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, AttentionTarget, RunActionKind};
 
 use super::AppState;
+use crate::ui::overview_needs::asks_to_cancel_run_of;
 
 const DISCONNECTED: &str = "The desktop app is disconnected.";
 
@@ -208,17 +209,19 @@ impl AppState {
     }
 
     /// Approves the run that `entry` waits for, and tells whether it sent the approval. It sends
-    /// none for an entry that is gone or isn't an approval, when the member may not approve, and
-    /// while the run is busy.
+    /// none for an entry that is gone or isn't an approval, when the member may not approve, while
+    /// the run is busy, and while the window asks whether to cancel it.
     pub fn approve_need(&mut self, entry: &str) -> bool {
         let run = self.active_need(entry).and_then(|need| {
-            let ready = may_approve(need) && !self.need_status(need).busy();
+            let ready = may_approve(need)
+                && !self.need_status(need).busy()
+                && !asks_to_cancel_run_of(self, need);
             need.run_id().filter(|_| ready).map(str::to_owned)
         });
         let Some(run) = run else {
             info!(
                 entry,
-                "Sent no approval: the entry is gone, busy, or not allowed"
+                "Sent no approval: the entry is gone, busy, not allowed, or asks whether to cancel"
             );
             return false;
         };

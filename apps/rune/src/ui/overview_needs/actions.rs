@@ -1,7 +1,7 @@
 use super::*;
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton, Takes};
-use crate::state::{Route, permission};
+use crate::state::permission;
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::with_shortcut_help;
 use crate::ui::stall::NoticeContext;
@@ -102,18 +102,12 @@ pub(crate) fn asks_to_confirm(state: &AppState) -> bool {
     asked.any(|id| needs.iter().any(|need| asks_to_cancel(need, id)))
 }
 
-/// Whether the window asks whether to cancel the run of `entry`, or does so once it shows again.
-pub(crate) fn asks_to_cancel_run_of(state: &AppState, entry: &str) -> bool {
-    let on_overview = state.overview_confirm_cancel.as_deref();
-    let in_tray = state.tray_confirm_cancel.as_deref();
-    let asked = [
-        on_overview.filter(|_| state.route == Route::Overview),
-        in_tray.filter(|_| state.notification_tray_open),
-    ];
+/// Whether Overview or the notification tray asks whether to cancel the run of `need`, or does so
+/// once the window shows again.
+pub(crate) fn asks_to_cancel_run_of(state: &AppState, need: &NeedView) -> bool {
+    let asked = [&state.overview_confirm_cancel, &state.tray_confirm_cancel];
     let mut asked = asked.into_iter().flatten();
-    state
-        .active_need(entry)
-        .is_some_and(|need| asked.any(|id| asks_to_cancel(need, id)))
+    asked.any(|id| asks_to_cancel(need, id))
 }
 
 fn asks_to_cancel(need: &NeedView, asked: &str) -> bool {
@@ -137,8 +131,9 @@ pub(super) fn build_active_need_actions(
     };
     let asks = asked.as_deref().is_some_and(|id| asks_to_cancel(need, id));
     let busy = state.need_status(need).busy();
+    let held = busy || asks_to_cancel_run_of(state, need);
     // Built while it asks too, to supply the commands that wait for the answer.
-    let actions = need_actions(need, state, prefix, title, compact, busy || asks, theme);
+    let actions = need_actions(need, state, prefix, title, compact, held, theme);
     match need.run_id() {
         Some(run_id) if asks && !busy => {
             confirm_cancel_actions(run_id, &need_id, prefix, compact, theme)

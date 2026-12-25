@@ -9,7 +9,7 @@ mod destination;
 mod dock_badge;
 mod events;
 mod formatting;
-mod login_item;
+pub(crate) mod login_item;
 mod operations;
 mod operator_config;
 mod preview;
@@ -22,7 +22,7 @@ mod run;
 mod settings;
 mod sidebar;
 mod task;
-mod toasts_notify;
+pub(crate) mod toasts_notify;
 
 #[cfg(test)]
 mod tests;

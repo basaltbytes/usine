@@ -1,9 +1,12 @@
 //! Toast stack lifecycle, interaction pause tracking, and `rune-notify` attention notifications.
 
 use std::collections::HashSet;
+use std::ops::ControlFlow;
+use std::sync::mpsc;
 
 use rune::Tx;
 use rune_kit::{ToastEvent, ToastTimer};
+use tracing::warn;
 use usine_rune_core::api::types::NeedView;
 
 use super::attention::need_number;
@@ -27,12 +30,35 @@ pub struct ToastPayload {
     pub(crate) clock_anchored: bool,
 }
 
-type Post = Box<dyn Fn(&rune_notify::Notification)>;
+/// Hands a notification to the system without waiting for it.
+pub(crate) type Post = Box<dyn Fn(&rune_notify::Notification)>;
+
+/// Calls `post` for each notification, in order, on a thread of its own: on Linux, the first one
+/// waits for the desktop's notification service. `post` tells whether the system took it.
+pub(crate) fn post_in_background(
+    post: impl Fn(&rune_notify::Notification) -> bool + Send + 'static,
+) -> Post {
+    let (queue, queued) = mpsc::channel();
+    let each = move |notification: rune_notify::Notification| {
+        if !post(&notification) {
+            warn!("The system didn't take a notification");
+        }
+        ControlFlow::Continue(())
+    };
+    if let Err(err) = rune::task::serve("usine-notifications", queued, each) {
+        warn!(error = %err, "Could not start the thread that posts notifications");
+    }
+    Box::new(move |notification| {
+        if queue.send(notification.clone()).is_err() {
+            warn!("Dropped a notification: the thread that posts them is gone");
+        }
+    })
+}
 
 /// Where system notifications go, and whether the operator would miss a toast.
 #[derive(Default)]
 pub(super) struct Notifier {
-    pub(super) post: Option<Post>,
+    post: Option<Post>,
     pub(super) window_focused: bool,
 }
 
@@ -249,15 +275,11 @@ impl AppState {
         }
     }
 
-    /// Hands the notifications of the running app to the system. A scene, a test, or a headless run
-    /// posts none.
-    pub(crate) fn post_to_system(&mut self) {
-        if self.is_scene_fixture {
-            return;
+    /// Without this, as in a headless run, the app posts no notification. A scene never does.
+    pub(crate) fn post_through(&mut self, post: Post) {
+        if !self.is_scene_fixture {
+            self.notifier.post = Some(post);
         }
-        self.notifier.post = Some(Box::new(|notification| {
-            let _ = rune_notify::post(notification);
-        }));
     }
 
     fn record_notified_attention_id(&mut self, id: &str, active_needs: &[NeedView]) {

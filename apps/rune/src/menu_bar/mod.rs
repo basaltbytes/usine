@@ -17,7 +17,7 @@ use usine_rune_core::commands::{AppCommand, ServerPhase};
 use usine_rune_core::config::{Presence, PresenceChange};
 
 use crate::commands::{CommandCall, ids};
-use crate::state::AppState;
+use crate::state::{AppState, login_item, toasts_notify};
 use crate::ui::overview_needs::asks_to_cancel_run_of;
 use crate::ui::shell;
 use icon::{Icon, Look};
@@ -66,17 +66,37 @@ impl Default for MenuBar {
     }
 }
 
+/// The services of the system that need the running app. The tests record what they get.
+struct System {
+    post: toasts_notify::Post,
+    ask_about_login: login_item::Ask,
+}
+
+impl System {
+    fn of(app: &AppHandle<AppState>) -> Self {
+        Self {
+            post: toasts_notify::post_in_background(rune_notify::post),
+            ask_about_login: login_item::ask_through(app.clone()),
+        }
+    }
+}
+
 impl AppState {
     /// Takes the window, which carries the app badge, and the handle of the running app, which the
     /// icon, notifications, and **Open at login** need. Call on the UI thread.
     pub fn attach_window(&mut self, window: WindowHandle, app: Option<AppHandle<AppState>>) {
         self.show_badge_on(window.clone());
-        self.menu_bar.window = Some(Box::new(window));
-        if let Some(app) = &app {
-            self.post_to_system();
-            self.ask_system_about_login(app.clone());
-        }
+        let system = app.as_ref().map(System::of);
         self.menu_bar.app = app;
+        self.start_outside_window(Box::new(window), system);
+    }
+
+    fn start_outside_window(&mut self, window: Box<dyn Window>, system: Option<System>) {
+        self.menu_bar.window = Some(window);
+        if let Some(system) = system {
+            self.post_through(system.post);
+            self.ask_about_login_through(system.ask_about_login);
+        }
         self.sync_presence();
         self.read_login_item();
     }
@@ -200,8 +220,8 @@ impl AppState {
                 shell::make_room_for_dialog(self);
             }
         }
-        let entry = call.target.as_deref();
-        if call.id == ids::NEED_APPROVE && entry.is_some_and(|e| asks_to_cancel_run_of(self, e)) {
+        let need = call.target.as_deref().and_then(|e| self.active_need(e));
+        if call.id == ids::NEED_APPROVE && need.is_some_and(|n| asks_to_cancel_run_of(self, n)) {
             info!("Showing the window: it asks whether to cancel the run");
             self.show_window(None);
         }

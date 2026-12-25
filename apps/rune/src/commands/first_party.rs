@@ -8,7 +8,6 @@ use crate::menu_bar::PLACE;
 use crate::state::{AppState, ConversationFilter, ScopeFilter};
 use crate::ui::components::open_external_url;
 use crate::ui::conversations::menu::{FILTER_LABEL, scope_filters};
-use crate::ui::overview_needs::asks_to_cancel_run_of;
 use crate::ui::{app_settings, connections, loops, notification_tray, palette, shell, updates};
 
 const fn key(c: char) -> Chord {
@@ -335,7 +334,7 @@ fn page_commands() -> Vec<Command> {
     let others = others
         .into_iter()
         .map(|(id, target)| Command::on_page(id, target));
-    let approve = Command::on_page(ids::NEED_APPROVE, Optional)
-        .off_page(|s, entry, _| !asks_to_cancel_run_of(s, entry) && s.approve_need(entry));
+    let approve =
+        Command::on_page(ids::NEED_APPROVE, Optional).off_page(|s, entry, _| s.approve_need(entry));
     [save, approve].into_iter().chain(others).collect()
 }
