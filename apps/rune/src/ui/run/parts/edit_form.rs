@@ -5,7 +5,7 @@ use rune_kit::{
     Button, ButtonVariant, ControlSize, Select, SelectAppearance, SelectOption, TextArea,
 };
 use usine_rune_core::api::types::RunView;
-use usine_rune_core::commands::{AppCommand, RunActionKind};
+use usine_rune_core::commands::RunActionKind;
 
 use crate::state::{AppState, RunEditFormState, RunEditIntent};
 use crate::theme::UsineTheme;
@@ -208,7 +208,7 @@ pub fn edit_and_retry_el(
     })
     .variant(ButtonVariant::Contrast)
     .control_size(ControlSize::Small)
-    .disabled(form.submitting || !valid)
+    .disabled(form.submitting || !valid || state.run_busy(&run.id))
     .on_press(move |s: &mut AppState| {
         let Some((task_text, chosen_agent)) = target
             .edit_form_mut(s)
@@ -217,15 +217,10 @@ pub fn edit_and_retry_el(
                     && !f.task_edit.text.trim().is_empty()
                     && roster_for_submit.iter().any(|name| name == &f.agent)
             })
-            .map(|f| {
-                f.submitting = true;
-                f.error = None;
-                (f.task_edit.text.clone(), f.agent.clone())
-            })
+            .map(|f| (f.task_edit.text.clone(), f.agent.clone()))
         else {
             return;
         };
-        target.clear_cycle_blocked(s);
         let action = match intent {
             RunEditIntent::Retry => RunActionKind::EditAndRetry {
                 task: task_text,
@@ -237,10 +232,12 @@ pub fn edit_and_retry_el(
                 project: target.project(s),
             },
         };
-        s.send(AppCommand::RunAction {
-            run_id: rid_submit.clone(),
-            action,
-        });
+        if target.start_action(s, &rid_submit, action, busy_label)
+            && let Some(form) = target.edit_form_mut(s)
+        {
+            form.submitting = true;
+            form.error = None;
+        }
     })
     .build(&theme.kit)
     .key(format!("{prefix}-edit-submit"));

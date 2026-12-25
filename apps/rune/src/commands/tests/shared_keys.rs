@@ -459,7 +459,7 @@ fn texts_in(rt: &Runtime<AppState>, key: &str) -> Vec<String> {
 
 /// Checks the letter that a menu item shows with ⌘ after its label, on screen and to a screen
 /// reader.
-fn assert_item_shows(rt: &Runtime<AppState>, key: &str, letter: Option<char>) {
+pub(super) fn assert_item_shows(rt: &Runtime<AppState>, key: &str, letter: Option<char>) {
     let label = letter.map(|letter| chord(&format!("mod+{letter}")).label());
     assert_eq!(shortcut_of(rt, key), json!(label), "{key}");
     let texts = texts_in(rt, key);

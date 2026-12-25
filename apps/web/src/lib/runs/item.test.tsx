@@ -11,7 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { overviewQuery } from "~/lib/overview";
 import { LaneName, type SettledItemState } from "@usine/core/project";
 import { AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   ChildSession,
@@ -105,7 +105,7 @@ const itemKey = sourceItemKey(PluginName.make("github"), [
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5"),
-  effort: "high",
+  effort: Effort.make("high"),
 });
 const attemptId = AttemptId.make("attempt-1");
 const attempt = (outcome: AttemptView["outcome"], salvage: AttemptView["salvage"] = null) =>
@@ -407,7 +407,7 @@ describe("Run work facts", () => {
       id: AgentSessionId.make(id),
       parentId: AgentSessionId.make("parent"),
       agent: AgentName.make(agent),
-      brain: BrainSpec.make({ harness, model: ModelId.make(model), effort: "high" }),
+      brain: BrainSpec.make({ harness, model: ModelId.make(model), effort: Effort.make("high") }),
     });
   const parentSession = ParentSession.make({
     id: AgentSessionId.make("parent"),
@@ -415,7 +415,7 @@ describe("Run work facts", () => {
     brain: BrainSpec.make({
       harness: Harness.make("pi"),
       model: ModelId.make("openai/gpt-5.5"),
-      effort: "high",
+      effort: Effort.make("high"),
     }),
   });
   const cost = (usd: number, estimate: boolean) =>

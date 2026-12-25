@@ -1,6 +1,6 @@
 import { NodeHttpServer } from "@effect/platform-node";
 import { assert } from "@effect/vitest";
-import { BrainSpec, Harness } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness } from "@usine/core/agent/brain";
 import { AgentSessionId, HarnessSession, type AgentSessionEvent } from "@usine/core/agent/session";
 import { jsonKey } from "@usine/core/json-key";
 import { WorkerName } from "@usine/core/worker";
@@ -297,7 +297,7 @@ export const scriptedTurn = Effect.fn("test.scriptedTurn")(function* (
       brain: BrainSpec.make({
         harness: id,
         model: yield* offeredModel(id, environment),
-        effort: "low",
+        effort: Effort.make("low"),
       }),
       seat: SupervisorSeat.make({
         host: LocalProcess.make(),

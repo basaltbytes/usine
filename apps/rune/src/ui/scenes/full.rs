@@ -427,6 +427,16 @@ pub(crate) fn scene_agent_unsaved(state: &mut AppState) {
     ed.dirty = true;
 }
 
+/// Agent detail with an effort that no suggestion has, typed and not saved yet.
+pub(crate) fn scene_agent_effort(state: &mut AppState) {
+    scene_agent_detail(state);
+    let ed = &mut state.entity_editor;
+    ed.form_value["effort"] = json!("persistent");
+    ed.form_inputs
+        .insert("agent.effort".to_owned(), TextEdit::new("persistent"));
+    ed.dirty = true;
+}
+
 fn demo_revisions(kind: &str, identifier: &str) -> Vec<ConfigurationRevisionSummary> {
     [
         (18, Some("Alex"), "2026-12-10T17:48:00Z"),

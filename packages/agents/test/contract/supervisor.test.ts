@@ -6,7 +6,7 @@ import { CodexAppServer } from "../../src/harness/codex/app-server.ts";
 import { codexRuntime } from "../../src/harness/codex/codex.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import type { BillingPool } from "@usine/core/agent/pool";
 import {
   AgentSessionId,
@@ -101,7 +101,7 @@ const seat = SupervisorSeat.make({
 const claudeBrain = BrainSpec.make({
   harness: Harness.make("claude"),
   model: ModelId.make("claude-sonnet-5-5"),
-  effort: "low",
+  effort: Effort.make("low"),
 });
 
 const conversation = AgentSessionId.make("supervisor:conversation");
@@ -396,7 +396,7 @@ describe("the supervisor role", () => {
           brain: BrainSpec.make({
             harness: codex.id,
             model: ModelId.make("gpt-5.6-terra"),
-            effort: "low",
+            effort: Effort.make("low"),
           }),
           seat,
           saved: Option.none(),
@@ -620,7 +620,7 @@ describe("the supervisor role", () => {
         BrainSpec.make({
           harness: Harness.make(provider),
           model: ModelId.make("probe"),
-          effort: "low",
+          effort: Effort.make("low"),
         }),
         "gateway",
       );

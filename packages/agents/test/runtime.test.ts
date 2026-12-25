@@ -18,7 +18,6 @@ import {
   SessionOperationError,
   toAttemptFailure,
   UnknownModelError,
-  UnsupportedEffortError,
 } from "../src/runtime.ts";
 
 describe("agent runtime contract", () => {
@@ -57,12 +56,6 @@ describe("agent runtime contract", () => {
         model: ModelId.make("github-copilot/gpt-5.6-sol"),
         pool: apiKeys.id,
         message: "Pi model github-copilot/gpt-5.6-sol must use an API key",
-      }),
-      UnsupportedEffortError.make({
-        harness: Harness.make("codex"),
-        model: ModelId.make("gpt-5.6-terra"),
-        effort: "max",
-        message: 'Codex model "gpt-5.6-terra" doesn\'t support effort max',
       }),
       AgentResultError.make({ sessionId, message: "ran out of turns" }),
     ];

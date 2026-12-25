@@ -1,3 +1,4 @@
+import { Effort } from "../src/agent/brain.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, DateTime, Option, Result, Schema } from "effect";
 import { Agent, AgentPersona, AgentName } from "../src/agent/agent.ts";
@@ -31,7 +32,7 @@ const agent = Agent.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("claude-sonnet-4-6"),
-    effort: "high",
+    effort: Effort.make("high"),
   }),
   persona: AgentPersona.make("Implement the task and sign every GitHub comment."),
 });
@@ -182,7 +183,7 @@ describe("attempt channel", () => {
           brain: BrainSpec.make({
             harness: Harness.make("pi"),
             model: parentModel,
-            effort: "high",
+            effort: Effort.make("high"),
           }),
         });
         const envelope = AttemptChannel.OutboundEnvelope.make({
@@ -355,7 +356,7 @@ describe("attempt channel", () => {
         brain: BrainSpec.make({
           harness: Harness.make("pi"),
           model: ModelId.make("openai-codex/gpt-5"),
-          effort: "high",
+          effort: Effort.make("high"),
         }),
       });
       const child = ChildSession.make({
@@ -438,7 +439,7 @@ describe("attempt channel", () => {
           brain: BrainSpec.make({
             harness: Harness.make("pi"),
             model: parentModel,
-            effort: "high",
+            effort: Effort.make("high"),
           }),
         }),
       }),

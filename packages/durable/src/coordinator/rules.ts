@@ -94,7 +94,7 @@ export class ChildFailed extends Schema.TaggedClass<
   message: Schema.NonEmptyString,
 }) {}
 
-/** The harness of child `child` doesn't offer the Agent's model or reasoning effort. */
+/** The harness of child `child` doesn't offer the Agent's model. */
 export class ChildMisconfigured extends Schema.TaggedClass<
   ChildMisconfigured,
   Brand.Brand<"@usine/durable/coordinator/rules/ChildMisconfigured">

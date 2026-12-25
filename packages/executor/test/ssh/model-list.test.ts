@@ -1,6 +1,6 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessModels } from "@usine/core/agent/capability";
 import { Agent } from "@usine/core/agent";
 import { anthropic, CredentialUpstream, openai, opencodeGo } from "@usine/core/agent/provider";
@@ -53,7 +53,7 @@ const codexModels = [
 const codex = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: "low",
+  effort: Effort.make("low"),
 });
 
 /** The progress of a preflight whose Codex check fails after Claude Code listed its models. */
@@ -477,11 +477,11 @@ describe("model lists of an SSH Worker's preflight", () => {
         variants: [{ id: "low" }],
       });
       machine.state.models = { opencode: [go("glm-5.3", true), go("glm-off", false)] };
-      const brain = (model: string, effort: BrainSpec["effort"] = "low") =>
+      const brain = (model: string) =>
         BrainSpec.make({
           harness: Harness.make("opencode"),
           model: ModelId.make(`${opencodeGo.id}/${model}`),
-          effort,
+          effort: Effort.make("low"),
         });
       const gateway = fakeGateway(machine, openCodeGoProviders("go-key"));
       return Effect.gen(function* () {
@@ -509,17 +509,12 @@ describe("model lists of an SSH Worker's preflight", () => {
         );
         const missing = yield* prepare(brain("glm-missing"));
         assert.include(missing.message, 'OpenCode has no model "glm-missing"');
-        const refused: ReadonlyArray<readonly [BrainSpec, string]> = [
-          [brain("glm-off"), "turned it off"],
-          [brain("glm-5.3", "high"), "has no variant for effort high"],
-        ];
-        for (const [selected, reason] of refused) {
-          const checked = yield* executor.preflight(WORKER, [selected], 1).pipe(Effect.flip);
-          const prepared = yield* prepare(selected);
-          for (const error of [checked, prepared]) {
-            assert(error._tag === "WorkerCapabilityError");
-            assert.include(error.message, reason);
-          }
+        const off = brain("glm-off");
+        const checked = yield* executor.preflight(WORKER, [off], 1).pipe(Effect.flip);
+        const prepared = yield* prepare(off);
+        for (const error of [checked, prepared]) {
+          assert(error._tag === "WorkerCapabilityError");
+          assert.include(error.message, "turned it off");
         }
       }).pipe(
         Effect.scoped,

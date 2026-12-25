@@ -1,3 +1,4 @@
+import { Effort } from "../../src/agent/brain.ts";
 import { reportedIssues } from "../../src/loop.ts";
 import { jsonKey } from "../../src/json-key.ts";
 import { DateTime, Effect, Logger, Option, Schema } from "effect";
@@ -24,7 +25,7 @@ export const spec: HarvestSpec = {
     brain: BrainSpec.make({
       harness: Harness.make("claude"),
       model: ModelId.make("claude-sonnet-4-6"),
-      effort: "high",
+      effort: Effort.make("high"),
     }),
     persona: AgentPersona.make("Implement the issue."),
   }),

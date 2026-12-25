@@ -5,7 +5,7 @@ import type { CloudflareWorkerAddress } from "../../src/cloudflare/model.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert } from "@effect/vitest";
 import { RemoteShell, sshArguments } from "@usine/agents/child-host";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { Agent } from "@usine/core/agent";
 import { InfraFailure } from "@usine/core/attempt/failure";
 import { CloudflareImageName, WorkerName } from "@usine/core/worker";
@@ -95,7 +95,7 @@ export const sink = {
 export const brain = (harness: Harness) =>
   Agent.make({
     ...request.agent,
-    brain: BrainSpec.make({ harness, model: ModelId.make("model"), effort: "high" }),
+    brain: BrainSpec.make({ harness, model: ModelId.make("model"), effort: Effort.make("high") }),
   });
 
 export const executor = (

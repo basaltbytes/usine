@@ -10,7 +10,7 @@ import { checkedPreflight } from "../../src/harness/runtime.ts";
 import { CapabilityProfile, Lacking } from "../../src/harness/capability.ts";
 import { catalog } from "../../src/harness/catalog.ts";
 import { assert, describe, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   ChildSession,
@@ -52,7 +52,7 @@ const request = (harness: Harness) =>
       brain: BrainSpec.make({
         harness,
         model: ModelId.make(`${harness}-model`),
-        effort: "high",
+        effort: Effort.make("high"),
       }),
     }),
     cwd: WorkingDirectory.make("/workspace/repo"),
@@ -199,7 +199,7 @@ describe("harness runtime registration", () => {
       const brain = BrainSpec.make({
         harness,
         model: ModelId.make(`${harness}-model`),
-        effort: "high",
+        effort: Effort.make("high"),
       });
       return SessionSpec.make({
         session: RoleSession.make({

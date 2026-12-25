@@ -1,6 +1,6 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { codexRuntime } from "../../src/harness/codex/codex.ts";
 import { ProbeTarget } from "../../src/harness/runtime.ts";
 import { WorkerName } from "@usine/core/worker";
@@ -63,7 +63,7 @@ it.live(
             BrainSpec.make({
               harness: Harness.make("codex"),
               model: ModelId.make("gpt-5.6-terra"),
-              effort: "low",
+              effort: Effort.make("low"),
             }),
             ProbeTarget.make({
               host: LocalProcess.make(),
@@ -86,7 +86,7 @@ it.live(
             BrainSpec.make({
               harness: Harness.make("codex"),
               model: ModelId.make("gpt-5.6-terra"),
-              effort: "low",
+              effort: Effort.make("low"),
             }),
             ProbeTarget.make({
               host: LocalProcess.make(),
