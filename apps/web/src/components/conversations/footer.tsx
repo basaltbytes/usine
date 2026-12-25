@@ -16,6 +16,17 @@ export const SetupRequired = ({ reason }: SetupRequiredProps) => (
   </Alert>
 );
 
+/**
+ * Says why the instance takes no message of this member: its supervisor isn't set up, or its
+ * placement refuses them. Renders nothing while the instance takes them.
+ */
+export const SupervisorUnavailable = () => {
+  const { data } = useQuery(conversationStatusQuery());
+  if (data?.state === "setup-required") return <SetupRequired reason={data.reason ?? ""} />;
+  const refusal = data?.refusal ?? null;
+  return refusal === null ? null : <p className="text-sm text-muted-foreground">{refusal}</p>;
+};
+
 type PanelFooterProps = {
   /** Why this member can't post here, or `undefined` when they can. */
   readonly readOnly: string | undefined;
@@ -34,12 +45,14 @@ export const PanelFooter = ({ readOnly, onComputer = false, children }: PanelFoo
   const status = useQuery(conversationStatusQuery());
   const places = usePlaces();
   const elsewhere = onComputer || (places.available && !places.instance.available);
-  const refused = readOnly ?? (elsewhere ? undefined : (status.data?.refusal ?? undefined));
+  const refused = !elsewhere && (status.data?.refusal ?? null) !== null;
   const content =
     status.data?.state === "setup-required" && !elsewhere ? (
-      <SetupRequired reason={status.data.reason ?? ""} />
-    ) : refused !== undefined ? (
-      <p className="text-sm text-muted-foreground">{refused}</p>
+      <SupervisorUnavailable />
+    ) : readOnly !== undefined ? (
+      <p className="text-sm text-muted-foreground">{readOnly}</p>
+    ) : refused ? (
+      <SupervisorUnavailable />
     ) : !places.loaded ? null : (
       children
     );

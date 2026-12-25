@@ -4,7 +4,7 @@ import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api
 import { StaleOn, staleOn } from "../changes.ts";
 import { ComputerNotConnected, ComputerNotFound, StoreFailed } from "../errors/errors.ts";
 import { OperatorHttpPolicy } from "../operator/policy.ts";
-import { AgentView, AvailabilityView } from "./agents.ts";
+import { AgentViews, AvailabilityView } from "./agents.ts";
 
 /** One of the calling member's computers, whose harness can run their supervisor turns. */
 export const ComputerView = Schema.Struct({
@@ -17,7 +17,7 @@ export const ComputerView = Schema.Struct({
   /** Whether a turn can run on the computer now, and why not. */
   ...AvailabilityView.fields,
   /** What the computer last reported about Claude Code and Codex. */
-  harnesses: Schema.Array(AgentView),
+  harnesses: AgentViews,
 }).annotate({ title: "Computer" });
 
 export const ComputersView = Schema.Struct({

@@ -4,6 +4,7 @@ import { AnchorKind, AnchorReference, ConversationTitle } from "@usine/core/conv
 import type { ProjectId } from "@usine/core/project";
 import type { RunView } from "@usine/api/run";
 import { useState } from "react";
+import { SupervisorUnavailable } from "~/components/conversations/footer";
 import { PromptInput } from "~/components/conversations/prompt-input";
 import { ErrorAlert } from "~/components/error-alert";
 import { useReadOnlyReason } from "~/hooks/use-conversation-access";
@@ -24,8 +25,8 @@ type SteerProps = {
 
 /**
  * A message box that starts a supervisor conversation about the Run, anchored to it, and opens the
- * conversation. It runs where a new conversation does. Renders nothing for a member who can't post
- * in the Run's project.
+ * conversation. It runs where a new conversation does, and says why when no place can run it. Renders
+ * nothing for a member who can't post in the Run's project.
  */
 export const Steer = ({ run, project, item }: SteerProps) => {
   const queryClient = useQueryClient();
@@ -63,14 +64,18 @@ export const Steer = ({ run, project, item }: SteerProps) => {
   return (
     <div className="shrink-0 space-y-2 border-t px-5 py-3">
       {start.isError && <ErrorAlert message={rejectionMessage(start.error)} />}
-      <PromptInput
-        value={draft}
-        change={setDraft}
-        sending={start.isPending}
-        blocked={!places.loaded}
-        send={(draft, clear) => start.mutate(draft, { onSuccess: clear })}
-        placeholder={steerPlaceholder}
-      />
+      {places.loaded && !places.available ? (
+        <SupervisorUnavailable />
+      ) : (
+        <PromptInput
+          value={draft}
+          change={setDraft}
+          sending={start.isPending}
+          blocked={!places.loaded}
+          send={(draft, clear) => start.mutate(draft, { onSuccess: clear })}
+          placeholder={steerPlaceholder}
+        />
+      )}
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import { AgentView } from "@usine/api/computer/agents";
-import { ComputerName } from "@usine/core/computer";
+import { ComputerName, harnessReportChecks, MAX_REPORTED_HARNESSES } from "@usine/core/computer";
 import { Console, Effect, Schema } from "effect";
 import { LinkEndReason } from "./errors.ts";
 
@@ -36,8 +36,8 @@ export const CheckedAgents = Schema.Array(
     ...AgentView.fields,
     /** The program that a turn runs, or null when there is none. */
     path: Schema.NullOr(Schema.String),
-  }),
-);
+  }).check(...harnessReportChecks),
+).check(Schema.isMaxLength(MAX_REPORTED_HARNESSES));
 
 /** Writes what a check found as a line of standard output. */
 export const writeAgents = line(CheckedAgents);

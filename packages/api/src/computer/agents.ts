@@ -1,5 +1,5 @@
 import type { Harness } from "@usine/core/agent/brain";
-import { HarnessReport } from "@usine/core/computer";
+import { HarnessReport, harnessReportChecks, MAX_REPORTED_HARNESSES } from "@usine/core/computer";
 import { Option, Schema } from "effect";
 import { sentence } from "./sentences.ts";
 
@@ -36,10 +36,13 @@ export const AvailabilityView = Schema.Struct(detail).annotate({ title: "Availab
 export type AvailabilityView = typeof AvailabilityView.Type;
 
 /** An agent of a computer: the computer's last report, and whether it can run a turn. */
-export const AgentView = Schema.Struct({ ...HarnessReport.fields, ...detail }).annotate({
-  title: "Agent",
-});
+export const AgentView = Schema.Struct({ ...HarnessReport.fields, ...detail })
+  .check(...harnessReportChecks)
+  .annotate({ title: "Agent" });
 export type AgentView = typeof AgentView.Type;
+
+/** The agents of one computer. */
+export const AgentViews = Schema.Array(AgentView).check(Schema.isMaxLength(MAX_REPORTED_HARNESSES));
 
 /** Returns the view of the agent of `report`. */
 export const agentView = (report: HarnessReport): AgentView => {

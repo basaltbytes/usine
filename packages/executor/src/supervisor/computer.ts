@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's FileSystem can't check whether this process can run a file.
+import { access, constants } from "node:fs/promises";
 import { LocalProcess } from "@usine/agents/child-host";
 import { Harnesses, ProbeTarget } from "@usine/agents/harness/node";
 import { SupervisorUnavailable } from "@usine/agents/supervisor";
@@ -64,14 +66,32 @@ const loginShellPath = Effect.fn("SupervisorComputer.loginShellPath")(function* 
 /** What separates the folders of a `PATH`. */
 const pathDelimiter = Effect.map(Path.Path, ({ sep }) => (sep === "\\" ? ";" : ":"));
 
-/** Whether `file` is a program that this computer can run. Windows has no mode that says so. */
+/** Whether `file` is a program that this process can run. Logs why a file can't be read. */
 const isProgram = Effect.fn("SupervisorComputer.isProgram")(function* (file: string) {
+  yield* Effect.annotateCurrentSpan({ file });
   const fs = yield* FileSystem.FileSystem;
-  const { sep } = yield* Path.Path;
-  const info = yield* Effect.option(fs.stat(file));
-  return Option.exists(
-    info,
-    ({ type, mode }) => type === "File" && (sep === "\\" || (mode & 0o111) !== 0),
+  const isFile = yield* fs.stat(file).pipe(
+    Effect.map(({ type }) => type === "File"),
+    Effect.catchTag("PlatformError", ({ reason }) =>
+      reason._tag === "NotFound"
+        ? Effect.succeed(false)
+        : Effect.logWarning("Can't tell whether a file is a program", {
+            file,
+            reason: reason._tag,
+          }).pipe(Effect.as(false)),
+    ),
+  );
+  if (!isFile) return false;
+  return yield* Effect.tryPromise({
+    try: () => access(file, constants.X_OK),
+    catch: (cause) => ({ reason: cause instanceof Error ? cause.message : String(cause) }),
+  }).pipe(
+    Effect.as(true),
+    Effect.catch(({ reason }) =>
+      Effect.logInfo("Passed over a file that this process can't run", { file, reason }).pipe(
+        Effect.as(false),
+      ),
+    ),
   );
 });
 
@@ -91,38 +111,47 @@ const requirePrograms = Effect.fn("SupervisorComputer.requirePrograms")(function
   }
 });
 
+/** Returns a shell script that becomes `binary`, so that no other program runs when it can't. */
+const launcherOf = (binary: string) =>
+  `#!/bin/sh\nexec '${binary.replaceAll("'", `'\\''`)}' "$@"\n`;
+
 /**
- * Links each binary that the member set under its harness's name, in a new directory under `root`
- * that the scope removes, and returns that directory.
+ * Writes a launcher for each binary that the member set, under its harness's name, in a new
+ * directory under `root` that the scope removes, and returns that directory. A search of `PATH`
+ * goes on after a program that can't start, such as a script without its interpreter, and would run
+ * another binary of the harness. It ends at a launcher, which always starts.
  */
-const linkBinaries = Effect.fn("SupervisorComputer.linkBinaries")(function* (
+const launchBinaries = Effect.fn("SupervisorComputer.launchBinaries")(function* (
   root: string,
   binaries: ReadonlyMap<Harness, string>,
 ) {
   const fs = yield* FileSystem.FileSystem;
+  const { sep } = yield* Path.Path;
   yield* fs.makeDirectory(root, { recursive: true });
   // The member can choose a `root` that has other files, so only this new directory is usine's.
   const directory = yield* fs.makeTempDirectoryScoped({ directory: root, prefix: "binaries-" });
-  yield* Effect.forEach(
-    binaries,
-    ([harness, binary]) =>
-      fs
-        .symlink(binary, `${directory}/${harness}`)
-        .pipe(
-          Effect.andThen(
-            Effect.logInfo("Using the harness binary that the member set", { harness, binary }),
-          ),
-        ),
-    { discard: true },
-  );
+  for (const [harness, binary] of binaries) {
+    // Windows finds only an `.exe` by its name, and doesn't search on after it.
+    if (sep === "\\") yield* fs.symlink(binary, `${directory}/${harness}.exe`);
+    else {
+      const launcher = `${directory}/${harness}`;
+      yield* fs.writeFileString(launcher, launcherOf(binary), { mode: 0o700 });
+      if (!(yield* isProgram(launcher)))
+        return yield* SupervisorUnavailable.make({
+          message: `Programs can't run from ${root}. Choose another data folder`,
+        });
+    }
+    yield* Effect.logInfo("Using the harness binary that the member set", { harness, binary });
+  }
   return directory;
 });
 
 /**
  * The environment of a harness on a member's computer: the variables that every harness session
  * gets, without the model keys and base URLs that the member's shell can hold, so the harness uses
- * its stored sign-in. `PATH` is the login shell's, after the binaries that the member set, whose
- * links last until the scope closes. It fails when a path that the member set has no program.
+ * its stored sign-in. `PATH` is the login shell's, after the launchers of the binaries that the
+ * member set, which last until the scope closes. It fails when a path that the member set has no
+ * program.
  */
 export const computerEnvironment = Effect.fn("SupervisorComputer.environment")(function* ({
   root,
@@ -132,7 +161,7 @@ export const computerEnvironment = Effect.fn("SupervisorComputer.environment")(f
   const path = yield* loginShellPath(environment);
   if (binaries.size === 0) return { ...environment, PATH: path };
   yield* requirePrograms(binaries);
-  const directory = yield* linkBinaries(root, binaries);
+  const directory = yield* launchBinaries(root, binaries);
   return { ...environment, PATH: `${directory}${yield* pathDelimiter}${path}` };
 });
 

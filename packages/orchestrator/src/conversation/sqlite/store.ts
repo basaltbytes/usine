@@ -67,6 +67,7 @@ const decodeSummaries = Schema.decodeUnknownEffect(
     Schema.Struct({
       value: ConversationJson,
       lastTurn: Schema.NullOr(TurnJson),
+      running: Schema.Int,
       lastMessage: Schema.NullOr(MessageJson),
       unread: Schema.Int,
       archived: Schema.Int,
@@ -366,10 +367,11 @@ export const sqliteConversationStoreLayer = Layer.effect(
         // dropped.
         const member = Option.getOrElse(reader, () => 0);
         const lastTurn = sql`(SELECT t.value FROM usine_conversation_turns t WHERE t.conversation_id = c.id ORDER BY t.message_sequence DESC LIMIT 1)`;
+        const running = sql`EXISTS (SELECT 1 FROM usine_conversation_turns t WHERE t.conversation_id = c.id AND t.state = 'Running')`;
         const lastMessage = sql`(SELECT m.value FROM usine_conversation_messages m WHERE m.conversation_id = c.id ORDER BY m.sequence DESC LIMIT 1)`;
         const { reads, unread } = unreadActivity(member);
         const { archives, archived } = archivedFor(member);
-        const summaries = sql`SELECT c.value AS value, ${lastTurn} AS "lastTurn", ${lastMessage} AS "lastMessage", ${unread} AS unread, ${archived} AS archived FROM usine_conversations c ${reads} ${archives}`;
+        const summaries = sql`SELECT c.value AS value, ${lastTurn} AS "lastTurn", ${running} AS running, ${lastMessage} AS "lastMessage", ${unread} AS unread, ${archived} AS archived FROM usine_conversations c ${reads} ${archives}`;
         const rows = yield* Option.match(key, {
           onNone: () => sql`${summaries} ORDER BY c.created_at DESC, c.id DESC`,
           onSome: (anchor) =>
@@ -382,6 +384,7 @@ export const sqliteConversationStoreLayer = Layer.effect(
           ConversationSummary.make({
             conversation: row.value,
             lastTurn: Option.fromNullOr(row.lastTurn),
+            running: row.running === 1,
             lastMessage: Option.fromNullOr(row.lastMessage),
             unread: Option.map(reader, () => row.unread === 1),
             archived: Option.map(reader, () => row.archived === 1),

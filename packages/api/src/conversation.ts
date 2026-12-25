@@ -155,6 +155,8 @@ export const ConversationSummaryView = Schema.Struct({
   conversation: Conversation,
   /** The latest turn in message order, or null before the first. */
   lastTurn: Schema.NullOr(TurnView),
+  /** Whether a turn runs now. `lastTurn` can be a later one that waits behind it. */
+  running: Schema.Boolean,
   /** The sequence of the latest message. Marking the conversation read through it clears `unread`. */
   lastMessage: MessageSequence,
   /** When the latest message, turn start, or turn end happened. */

@@ -19,6 +19,7 @@ import {
   Schedule,
   Scope,
 } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 import { makeComputerSeats } from "../../src/supervisor/supervisor.ts";
 
@@ -109,6 +110,17 @@ const seatsWith = (
       ConfigProvider.layer(ConfigProvider.fromEnv({ env })),
     ]),
   );
+
+/** Runs `claude` as a harness does, by its name on `PATH`, and returns what it wrote. */
+const run = Effect.fn(function* (
+  environment: Readonly<Record<string, string>>,
+  ...args: ReadonlyArray<string>
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  return yield* spawner.string(
+    ChildProcess.make("claude", args, { env: { ...environment }, extendEnv: false }),
+  );
+});
 
 describe("the supervisor on a member's computer", () => {
   it.live(
@@ -218,12 +230,12 @@ describe("the supervisor on a member's computer", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.live("runs the binary that the member set, and removes only its own link", () =>
+  it.live("runs the binary that the member set, and removes only its own launcher", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "computer-" });
-      const chosen = `${root}/claude-next`;
-      yield* fs.writeFileString(chosen, "#!/bin/sh\n");
+      const chosen = `${root}/ada's claude`;
+      yield* fs.writeFileString(chosen, '#!/bin/sh\necho "$0: $*"\n');
       yield* fs.chmod(chosen, 0o755);
       yield* fs.makeDirectory(`${root}/bin`);
       yield* fs.writeFileString(`${root}/bin/unrelated`, "#!/bin/sh\n");
@@ -237,15 +249,39 @@ describe("the supervisor on a member's computer", () => {
       const { environment } = yield* Effect.scoped(seats.open(request));
       const [directory, ...inherited] = String(environment["PATH"]).split(":");
       assert.deepStrictEqual(inherited, ["/usr/bin", "/bin"]);
-      const linked = yield* fs.readLink(`${directory}/claude`);
-      assert.strictEqual(linked, chosen);
+      const ran = yield* run(environment, "a b", "c");
+      assert.strictEqual(ran, `${chosen}: a b c\n`);
+      assert.isTrue(yield* fs.exists(String(directory)));
       const shown = yield* seats.binaryOf(claude);
       assert.deepStrictEqual(shown, Option.some(chosen));
       yield* Scope.close(process, Exit.void);
       const left = yield* fs.readDirectory(root);
-      assert.sameMembers(left, ["bin", "claude-next", "conversations"]);
+      assert.sameMembers(left, ["bin", "ada's claude", "conversations"]);
       const program = yield* fs.exists(`${root}/bin/unrelated`);
       assert.isTrue(program, "the member's own programs stay");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // Catches a search of PATH that goes on after the member's own binary can't start.
+  it.live("never runs the binary on PATH when the one that the member set can't start", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "computer-" });
+      const chosen = `${root}/claude-next`;
+      yield* fs.writeFileString(chosen, `#!${root}/no-interpreter\n`);
+      yield* fs.chmod(chosen, 0o755);
+      yield* fs.makeDirectory(`${root}/bin`);
+      yield* fs.writeFileString(`${root}/bin/claude`, "#!/bin/sh\necho another\n");
+      yield* fs.chmod(`${root}/bin/claude`, 0o755);
+      const env = {
+        HOME: "/home/ada",
+        SHELL: `${root}/missing-shell`,
+        PATH: `${root}/bin:/usr/bin:/bin`,
+      };
+      const seats = yield* seatsWith(root, env, [], new Map([[claude, chosen]]));
+      const { environment } = yield* Effect.scoped(seats.open(request));
+      const ran = yield* run(environment, "--version");
+      assert.strictEqual(ran, "", "the member's binary has no interpreter, so nothing runs");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

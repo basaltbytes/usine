@@ -359,15 +359,21 @@ export const computersLayer = Layer.effect(
         yield* notify(member);
         return result;
       }, changes.withPermit),
-      remove: Effect.fn("Computers.remove")(function* (member, id) {
-        yield* Effect.annotateCurrentSpan({ member, computer: id });
-        const link = linkOf(member, id);
-        if (Option.isSome(link)) yield* end(link.value, "removed");
-        if (!(yield* store.remove(member, id)))
-          return yield* ComputerNotFound.make({ computer: id });
-        yield* Effect.logInfo("Removed a member's computer", { member, computer: id });
-        yield* notify(member);
-      }, changes.withPermit),
+      remove: Effect.fn("Computers.remove")(
+        function* (member, id) {
+          yield* Effect.annotateCurrentSpan({ member, computer: id });
+          // The store first: a computer that hears of its removal must not come back after a restart.
+          if (!(yield* store.remove(member, id)))
+            return yield* ComputerNotFound.make({ computer: id });
+          const link = linkOf(member, id);
+          if (Option.isSome(link)) yield* end(link.value, "removed");
+          yield* Effect.logInfo("Removed a member's computer", { member, computer: id });
+          yield* notify(member);
+          // An interruption between the two would leave the link of a removed computer open.
+        },
+        Effect.uninterruptible,
+        changes.withPermit,
+      ),
       check: Effect.fn("Computers.check")(function* (member, id) {
         yield* Effect.annotateCurrentSpan({ member, computer: id });
         yield* get(member, id);

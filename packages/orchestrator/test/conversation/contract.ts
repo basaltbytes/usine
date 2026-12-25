@@ -410,7 +410,12 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           const second = yield* store.post(postTo(conversation, "t2", 2, "second"));
           const queued = yield* queuedOf(created.turns[0]);
           const running = startTurn(queued, at(3), onInstance);
+          const runs = Effect.map(store.list(Option.none(), Option.none()), (all) =>
+            all.map((summary) => summary.running),
+          );
+          assert.deepStrictEqual(yield* runs, [false]);
           yield* store.transition(queued, running);
+          assert.deepStrictEqual(yield* runs, [true], "a turn runs while a later one waits");
           const stale = yield* store
             .transition(queued, startTurn(queued, at(4), onInstance))
             .pipe(Effect.flip);
@@ -437,6 +442,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           );
           assert.strictEqual(answer.sequence, 3);
           assert.strictEqual(answer.turn, running.id);
+          assert.deepStrictEqual(yield* runs, [false]);
           const repeated = yield* store
             .answer(
               running,

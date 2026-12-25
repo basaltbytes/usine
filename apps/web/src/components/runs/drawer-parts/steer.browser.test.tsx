@@ -133,3 +133,23 @@ it.each([
     },
   ]);
 });
+
+// Catches a message that goes to an instance that refuses it, and a member who isn't told why.
+it.each([
+  {
+    state: "setup-required",
+    reason: "The factory names no supervisor.",
+    refusal: null,
+    line: "The factory names no supervisor.",
+  },
+  { state: "ready", reason: null, refusal: "Only admins can post.", line: "Only admins can post." },
+] as const)("says why no place runs a message while the instance is $state", async (instance) => {
+  const { line, ...status } = instance;
+  const { server } = browser;
+  server.status = { ...server.status, ...status };
+  server.computers = [{ ...computerView, connected: false, available: false }];
+  await openDrawer();
+  const drawer = page.getByRole("dialog");
+  await expect.element(drawer.getByText(line)).toBeVisible();
+  await expect.element(drawer.getByRole("button", { name: "Send" })).not.toBeInTheDocument();
+});

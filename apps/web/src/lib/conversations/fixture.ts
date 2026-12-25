@@ -540,6 +540,7 @@ const summaryOf = (
   return {
     conversation: record.conversation,
     lastTurn: record.turns.at(-1) ?? null,
+    running: record.turns.some(({ state }) => state._tag === "Running"),
     lastMessage: last?.sequence ?? MessageSequence.make(1),
     lastActivity: times.reduce((latest, time) => DateTime.max(latest, time)),
     preview: Schema.is(Schema.String)(body)

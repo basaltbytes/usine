@@ -57,6 +57,8 @@ export class ConversationSummary extends Schema.Class<
 >("@usine/orchestrator/ConversationSummary")({
   conversation: Conversation,
   lastTurn: Schema.Option(Turn),
+  /** Whether a turn runs now, which later ones can wait behind. */
+  running: Schema.Boolean,
   lastMessage: Schema.Option(Message),
   /** Whether the conversation is unread for the reader that the list was for, if any. */
   unread: Schema.Option(Schema.Boolean),

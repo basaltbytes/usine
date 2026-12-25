@@ -105,6 +105,7 @@ const previewOf = (body: MessageBody): string => {
 export const summaryView = (summary: ConversationSummary): typeof ConversationSummaryView.Type => ({
   conversation: summary.conversation,
   lastTurn: Option.getOrNull(Option.map(summary.lastTurn, turnView)),
+  running: summary.running,
   lastMessage: Option.match(summary.lastMessage, {
     onNone: () => MessageSequence.make(1),
     onSome: ({ sequence }) => sequence,

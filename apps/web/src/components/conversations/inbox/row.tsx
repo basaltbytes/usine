@@ -26,15 +26,14 @@ import {
 import { elapsedLabel, timestampLabel } from "~/lib/strings";
 import { cn } from "~/lib/utils";
 
-/** The last turn's state when the row shows it: only while it waits, runs, or has failed. */
+/** The state that the row shows: that a turn runs, or that the last one waits or failed. */
 const shownState = (row: ConversationRow) => {
+  if (row.running) return { state: "Running", label: runningLabel };
   switch (row.lastTurn?.state._tag) {
     case "Queued":
       return { state: "Queued", label: queuedLabel };
     case "Waiting":
       return { state: "Queued", label: waitingLine(row.lastTurn.state) };
-    case "Running":
-      return { state: "Running", label: runningLabel };
     case "Failed":
       return { state: "Failed", label: failedLabel };
     default:
