@@ -232,23 +232,6 @@ impl Keymap {
     }
 }
 
-/// Whether a press of a [plain](is_plain) chord can type `typed`, which is in lowercase, on some
-/// keyboard layout. Rune tells the layout only with a press, and the operator can switch it.
-pub(crate) fn may_type(chord: &Chord, typed: char) -> bool {
-    let ChordKey::Char(key) = chord.key() else {
-        return false;
-    };
-    typed == key
-        // On a layout without Latin letters, a chord goes by the place of its key.
-        || key.is_ascii() && !typed.is_ascii()
-        // With Shift, the layout decides which sign a digit or a sign types. Only its own digit
-        // can come from the key of a digit, as on a French keyboard.
-        || chord.has(ChordMod::Shift)
-            && !key.is_ascii_alphabetic()
-            && !typed.is_alphabetic()
-            && !(key.is_ascii_digit() && typed.is_ascii_digit())
-}
-
 /// Whether a chord holds no modifier but Shift, so that a text field types it.
 pub(crate) fn is_plain(chord: &Chord) -> bool {
     let mods = chord.mods_on(KeyPlatform::current());

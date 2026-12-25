@@ -1,17 +1,16 @@
 //! The filters of the conversation lists, and the menu of one of their rows.
 
-use rune::{Chord, ChordKey, ChordMod, El, Icon, Key, KeyEvent, PointerPress, Tx, el, icon, row};
+use rune::{Chord, ChordKey, ChordMod, El, Icon, PointerPress, Tx, el, icon, row};
 use rune_kit::{
     ControlSize, IconButton, IconButtonVariant, Menu, MenuItem, Placement, context_menu,
 };
 use usine_rune_core::api::types::ConversationListEntry;
 
-use crate::commands::{CommandCall, CommandId, ids, is_plain, may_type};
+use crate::commands::{CommandCall, CommandId, ids, is_plain};
 use crate::state::{AppState, ConversationFilter, ConversationList, ConversationMenu, ScopeFilter};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{repository_mark_with_pixels, with_shortcut_help};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::shell::on_key;
 
 pub(crate) const FILTER_LABEL: &str = "Filter conversations";
 
@@ -212,56 +211,15 @@ pub(crate) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     menu.min_width(MENU_WIDTH)
         .on_close(|s: &mut AppState| s.conversation_ui.menu = None)
         .mount(theme, overlays);
-    if let Some(ConversationMenu::Filter(_)) = &state.conversation_ui.menu
-        && let Some(surface) = overlays.pop()
-    {
-        overlays.push(surface.chain_on_key_preview(type_in_filter_menu));
-    }
-}
-
-/// Moves the highlight of the filter menu to the name being typed, and leaves every other character
-/// to the commands. Rune would do the same, but it keeps one name for all the lists of the window
-/// and doesn't show it to the app, so the menu couldn't tell which keys still run a command.
-fn type_in_filter_menu(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let mods = ev.mods;
-    if mods.cmd || mods.ctrl || mods.alt || mods.logo {
-        return false;
-    }
-    let typed = match &ev.key {
-        Key::Text(typed) if !typed.trim().is_empty() => typed,
-        Key::Up | Key::Down | Key::Home | Key::End | Key::PageUp | Key::PageDown if !mods.shift => {
-            state.conversation_ui.type_select.clear();
-            return false;
-        }
-        _ => return false,
-    };
-    let entries = filter_entries(state);
-    let labels: Vec<&str> = entries.iter().map(|(_, label)| label.as_str()).collect();
-    let focused = tx.focused();
-    let current = entries
-        .iter()
-        .position(|(key, _)| Some(key.as_str()) == focused);
-    let names = &mut state.conversation_ui.type_select;
-    match names.typed(typed, &labels, current, tx) {
-        Some(found) => {
-            let (key, _) = &entries[found];
-            tx.focus(key.clone(), true);
-            tx.scroll_into_view(key.clone());
-        }
-        None => {
-            on_key(state, ev, tx);
-        }
-    }
-    true
 }
 
 const MENU_WIDTH: f32 = 208.0;
 /// The side of an icon in a menu of Rune Kit. A mark of that side lines up with the icons.
 const MENU_ICON: f32 = 14.0;
 
-/// Whether an open menu uses `chord` itself, so that the chord runs no command. The characters in
-/// `taken` pick or highlight an entry. Rune leaves every other key to the commands.
-fn menu_takes(chord: &Chord, taken: &[char]) -> bool {
+/// Whether an open menu whose entries have the access keys `letters` uses `chord` itself, so that
+/// the chord runs no command. Rune leaves every other key to the commands.
+fn menu_takes(chord: &Chord, letters: &[char]) -> bool {
     let shift = chord.has(ChordMod::Shift);
     is_plain(chord)
         && match chord.key() {
@@ -275,7 +233,8 @@ fn menu_takes(chord: &Chord, taken: &[char]) -> bool {
             | ChordKey::Enter
             | ChordKey::Char(' ') => !shift,
             ChordKey::Tab | ChordKey::Escape => true,
-            ChordKey::Char(_) => taken.iter().any(|typed| may_type(chord, *typed)),
+            // Shift doesn't change an access key.
+            ChordKey::Char(c) => letters.contains(&c),
             _ => false,
         }
 }
@@ -331,44 +290,14 @@ fn row_menu(state: &AppState, entry: &ConversationListEntry, at: PointerPress) -
     }
 }
 
-const UNREAD_LABEL: &str = "Unread";
-const ARCHIVED_LABEL: &str = "Archived";
-const CLEAR_LABEL: &str = "Clear filters";
-const CLEAR_KEY: &str = "clear";
-
-fn filter_entry_key(name: &str) -> String {
-    format!("conversation-filter-{name}")
-}
-
-fn scope_key(scope: &ScopeFilter) -> String {
-    filter_entry_key(&format!("scope-{}", sanitize_key_segment(&scope.target())))
-}
-
-/// The key and the label of each entry of the filter menu, in the order of the menu.
-fn filter_entries(state: &AppState) -> Vec<(String, String)> {
-    let filters = [
-        (ConversationFilter::UNREAD, UNREAD_LABEL),
-        (ConversationFilter::ARCHIVED, ARCHIVED_LABEL),
-    ];
-    let clear = state.conversation_ui.filter.is_on();
-    let clear = clear.then_some((CLEAR_KEY, CLEAR_LABEL));
-    let fixed = |(name, label): (&str, &str)| (filter_entry_key(name), label.to_owned());
-    let scopes = scope_filters(state).into_iter();
-    filters
-        .into_iter()
-        .map(fixed)
-        .chain(scopes.map(|(scope, label)| (scope_key(&scope), label)))
-        .chain(clear.map(fixed))
-        .collect()
-}
-
 fn filter_menu(state: &AppState, list: ConversationList) -> Menu {
     let theme = &state.theme;
     let filter = &state.conversation_ui.filter;
-    let scopes = scope_filters(state);
-    let entries = filter_entries(state);
-    let labels: Vec<&str> = entries.iter().map(|(_, label)| label.as_str()).collect();
-    let taken = state.conversation_ui.type_select.next_chars(&labels);
+    let toggle = |label: &str, glyph: &'static Icon, target: &'static str, on: bool| {
+        check_item(state, label, on, ids::CONVERSATION_TOGGLE_FILTER.on(target))
+            .icon(glyph)
+            .key(target)
+    };
     // Beside the sidebar's button and at the right of the panel, so that the titles of the list it
     // filters stay in view.
     let placement = match list {
@@ -383,41 +312,37 @@ fn filter_menu(state: &AppState, list: ConversationList) -> Menu {
         .item(
             check_item(
                 state,
-                UNREAD_LABEL,
+                "Unread",
                 filter.unread,
                 ids::CONVERSATION_TOGGLE_FILTER.on(ConversationFilter::UNREAD),
-                &taken,
             )
             .lead(unread_lead(theme))
-            .key(filter_entry_key(ConversationFilter::UNREAD)),
+            .key(ConversationFilter::UNREAD),
         )
-        .item(
-            check_item(
-                state,
-                ARCHIVED_LABEL,
-                filter.archived,
-                ids::CONVERSATION_TOGGLE_FILTER.on(ConversationFilter::ARCHIVED),
-                &taken,
-            )
-            .icon(&icons::ARCHIVE)
-            .key(filter_entry_key(ConversationFilter::ARCHIVED)),
-        )
+        .item(toggle(
+            "Archived",
+            &icons::ARCHIVE,
+            ConversationFilter::ARCHIVED,
+            filter.archived,
+        ))
         .separator();
-    let menu = scopes.iter().fold(menu, |menu, (scope, label)| {
-        let call = ids::CONVERSATION_FILTER_PROJECT.on(scope.target());
-        let item =
-            check_item(state, label, filter.scope == *scope, call, &taken).key(scope_key(scope));
-        menu.item(match scope_lead(state, scope, theme) {
-            ScopeLead::Glyph(glyph) => item.icon(glyph),
-            ScopeLead::Mark(mark) => item.lead(mark),
-        })
-    });
+    let menu = scope_filters(state)
+        .into_iter()
+        .fold(menu, |menu, (scope, label)| {
+            let key = format!("scope-{}", sanitize_key_segment(&scope.target()));
+            let call = ids::CONVERSATION_FILTER_PROJECT.on(scope.target());
+            let item = check_item(state, &label, filter.scope == scope, call).key(key);
+            menu.item(match scope_lead(state, &scope, theme) {
+                ScopeLead::Glyph(glyph) => item.icon(glyph),
+                ScopeLead::Mark(mark) => item.lead(mark),
+            })
+        });
     if !filter.is_on() {
         return menu;
     }
     let clear = CommandCall::from(ids::CONVERSATION_CLEAR_FILTERS);
-    let item = with_shortcut(MenuItem::new(CLEAR_LABEL), state, &clear, &taken)
-        .key(filter_entry_key(CLEAR_KEY))
+    let item = with_shortcut(MenuItem::new("Clear filters"), state, &clear)
+        .key("clear")
         .icon(&icons::CLOSE)
         .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.conversation_ui.menu = None;
@@ -460,24 +385,18 @@ fn scope_lead(state: &AppState, scope: &ScopeFilter, theme: &UsineTheme) -> Scop
 }
 
 /// An entry with a check while it is on. The menu stays open, so that filters can be combined.
-fn check_item(
-    state: &AppState,
-    label: &str,
-    on: bool,
-    call: CommandCall,
-    taken: &[char],
-) -> MenuItem {
-    with_shortcut(MenuItem::new(label), state, &call, taken)
+fn check_item(state: &AppState, label: &str, on: bool, call: CommandCall) -> MenuItem {
+    with_shortcut(MenuItem::new(label), state, &call)
         .checked(on)
         .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(call.clone(), tx);
         })
 }
 
-/// Shows the first key that runs `call`, the command of `item`, and that the filter menu doesn't
-/// [take](menu_takes) while the characters in `taken` move its highlight.
-fn with_shortcut(item: MenuItem, state: &AppState, call: &CommandCall, taken: &[char]) -> MenuItem {
-    let usable = |chord: &Chord| !menu_takes(chord, taken);
+/// Shows the first key with a modifier that runs `call`, the command of `item`, unless the filter
+/// menu [takes](menu_takes) it. A key without one can move the highlight of the menu instead.
+fn with_shortcut(item: MenuItem, state: &AppState, call: &CommandCall) -> MenuItem {
+    let usable = |chord: &Chord| !is_plain(chord) && !menu_takes(chord, &[]);
     match state.chords(call).find(usable) {
         Some(chord) => item.shortcut(chord.label()),
         None => item,

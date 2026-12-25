@@ -433,7 +433,7 @@ fn a_project_named_like_a_scope_has_its_own_filter() {
         ),
     ] {
         click(&mut rt, "nav-filter-conversations");
-        click(&mut rt, &format!("conversation-filter-scope-{entry}"));
+        click(&mut rt, &format!("scope-{entry}"));
         assert_eq!(listed(&rt, SIDEBAR), expected, "{label}");
         rt.key(KeyEvent::from(Key::Escape));
         rt.state.filter_conversations_by(ScopeFilter::default());
