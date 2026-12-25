@@ -352,6 +352,7 @@ fn dispatch_control_action(
         attempt_id: attempt_id.to_owned(),
         target: Some(target),
         action,
+        review_request: None,
     });
 }
 

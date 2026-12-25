@@ -129,7 +129,9 @@ impl RuntimeActor {
                     });
                 }
             }
-            cmd @ AppCommand::SaveReaderMemory(_) => self.record_view_intent(&cmd),
+            cmd @ (AppCommand::SaveReaderMemory(_) | AppCommand::SaveReviewComments(_)) => {
+                self.record_view_intent(&cmd);
+            }
             AppCommand::SetLaneFolded {
                 project,
                 lane_id,

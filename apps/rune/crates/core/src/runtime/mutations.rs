@@ -237,6 +237,7 @@ impl FetchCtx {
                 attempt_id,
                 target,
                 action,
+                review_request,
             } => {
                 let clear_draft =
                     matches!(action, crate::commands::InterveneKind::OperatorMessage(_));
@@ -244,18 +245,24 @@ impl FetchCtx {
                     .client
                     .intervene(&run_id, &attempt_id, target, &action)
                     .await;
-                let error = res.as_ref().err().map(ToString::to_string);
-                self.emit(BackendEvent::InterveneFinished {
-                    run_id: run_id.clone(),
-                    attempt_id,
-                    clear_draft,
-                    error,
-                });
+                if review_request.is_none() {
+                    let error = res.as_ref().err().map(ToString::to_string);
+                    self.emit(BackendEvent::InterveneFinished {
+                        run_id: run_id.clone(),
+                        attempt_id,
+                        clear_draft,
+                        error,
+                    });
+                }
                 if res.is_ok() {
                     plan.attention = matches!(action, crate::commands::InterveneKind::ReturnAnswer);
                     plan.run_tail = view.run_id.as_deref() == Some(&run_id);
                 }
-                self.finish_action("Send intervention", res.map(|_| ()));
+                let res = res.map(|_| ());
+                match review_request {
+                    Some(request) => self.finish_review(request, res),
+                    None => self.finish_action("Send intervention", res),
+                }
             }
             AppCommand::ToggleLoopPause { loop_name, pause } => {
                 let label = if pause { "Pause loop" } else { "Resume loop" };
@@ -686,6 +693,19 @@ impl FetchCtx {
                 "Timed out waiting for runtime activation".to_owned(),
             )));
         }
+    }
+
+    /// Answers comments on diff lines. The rows of the comments show the outcome, so it has no
+    /// `ActionFinished`, which would show a toast.
+    fn finish_review(&self, request: u64, result: Result<(), ApiError>) {
+        if let Err(err) = &result {
+            self.observe_api_error(err);
+            warn!(request, error = %err, "Failed to send comments on diff lines");
+        }
+        self.emit(BackendEvent::TaskReviewSent {
+            request,
+            result: result.map_err(|err| err.to_string()),
+        });
     }
 
     pub(super) fn finish_action(&self, label: &str, result: Result<(), ApiError>) {

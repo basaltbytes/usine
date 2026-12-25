@@ -119,6 +119,7 @@ pub enum AppCommand {
         number: u64,
     },
     SaveReaderMemory(crate::config::ReaderMemory),
+    SaveReviewComments(crate::config::ReviewComments),
     SetLaneFolded {
         project: String,
         lane_id: String,
@@ -231,6 +232,8 @@ pub enum AppCommand {
         attempt_id: String,
         target: Option<InterventionTarget>,
         action: InterveneKind,
+        /// Answers with `TaskReviewSent` instead of the events of the run page.
+        review_request: Option<u64>,
     },
     ToggleLoopPause {
         loop_name: String,

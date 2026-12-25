@@ -205,31 +205,38 @@ async fn creating_a_task_review_leaves_the_selected_conversation_open() {
     assert!(!plan.active_conversation);
 }
 
+/// Catches a refusal that leaves the comments on `Sending…`, clears the message field of the run
+/// page, or repeats in a toast what the rows show.
 #[tokio::test]
-async fn rejected_task_review_reply_reports_the_error_to_its_question() {
+async fn a_refused_review_answers_its_comments_and_nothing_else() {
+    use crate::api::types::InterventionTarget;
+    use crate::commands::InterveneKind;
+
     let (url, _) =
-        spawn_mock_http(
-            |request| match (request.method.as_str(), request.target.as_str()) {
-                ("POST", "/api/conversations/review/messages") => {
-                    MockResponse::json(403, &json!({"message":"Posting denied"}))
-                }
-                _ => MockResponse::json(404, &json!({})),
-            },
-        )
-        .await;
-    let sink = Arc::new(RecordingSink::new());
-    mutation_context(&url, sink.clone())
-        .execute_mutation(
-            AppCommand::SendConversationMessage {
-                conversation_id: "review".into(),
-                body: "Why?".into(),
-                uploads: Default::default(),
-                review_request: Some(43),
-            },
-            ActiveView::default(),
-        )
-        .await;
-    assert!(sink.snapshot().iter().any(|event| matches!(event,
-        BackendEvent::TaskReviewSent {request:43,result:Err(error)} if error.contains("Posting denied")
-    )));
+        spawn_mock_http(|_| MockResponse::json(403, &json!({"message":"Posting denied"}))).await;
+    let to_supervisor = AppCommand::SendConversationMessage {
+        conversation_id: "review".into(),
+        body: "Why?".into(),
+        uploads: Default::default(),
+        review_request: Some(43),
+    };
+    let to_run = AppCommand::Intervene {
+        run_id: "run-144".into(),
+        attempt_id: "att-1".into(),
+        target: Some(InterventionTarget::Parent),
+        action: InterveneKind::Steer("Why?".into()),
+        review_request: Some(43),
+    };
+    for command in [to_supervisor, to_run] {
+        let sink = Arc::new(RecordingSink::new());
+        mutation_context(&url, sink.clone())
+            .execute_mutation(command, ActiveView::default())
+            .await;
+        let events = sink.snapshot();
+        assert!(
+            matches!(&events[..], [BackendEvent::TaskReviewSent { request: 43, result: Err(error) }]
+                if error.contains("Posting denied")),
+            "{events:?}"
+        );
+    }
 }

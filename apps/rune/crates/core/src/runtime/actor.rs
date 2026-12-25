@@ -311,7 +311,7 @@ pub(crate) async fn run_actor(
 
     actor.emit_snapshot();
     actor.emit_connections_updated();
-    actor.emit_preferences();
+    actor.emit_saved_state();
     actor.emit_presence();
     actor.emit_operator_config();
     actor.start_updater();
@@ -592,6 +592,7 @@ impl RuntimeActor {
                     warn!(%error, "Failed to save run reading positions");
                 }
             }
+            AppCommand::SaveReviewComments(comments) => self.save_review_comments(comments),
             AppCommand::SetLaneFolded {
                 project,
                 lane_id,

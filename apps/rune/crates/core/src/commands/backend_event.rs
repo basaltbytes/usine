@@ -320,9 +320,13 @@ pub enum BackendEvent {
     },
     PreferencesLoaded {
         reader: crate::config::ReaderMemory,
+        /// `None` when the preferences are read again: the app then holds newer comments.
+        review_comments: Option<crate::config::ReviewComments>,
         folded_lanes: std::collections::BTreeMap<String, bool>,
         folded_sidebar: std::collections::BTreeSet<String>,
     },
+    /// Whether the comments on diff lines are safe on disk, after a save or a failed load.
+    ReviewCommentsSaved(Result<(), String>),
     /// How the app shows itself outside its window, at start and after an edit of `config.json`.
     PresenceLoaded(crate::config::Presence),
     /// The operator's own settings in `config.json`, or why the file could not be read.

@@ -1,6 +1,6 @@
 use super::*;
 use crate::api::types::AttentionRef;
-use crate::commands::AttentionTarget;
+use crate::commands::{AttentionTarget, ConversationCreateOrigin};
 
 fn mutation_family(command: &AppCommand) -> &'static str {
     match command {
@@ -177,6 +177,23 @@ impl RuntimeActor {
                     });
                 }
                 AppCommand::Intervene {
+                    review_request: Some(request),
+                    ..
+                }
+                | AppCommand::SendConversationMessage {
+                    review_request: Some(request),
+                    ..
+                }
+                | AppCommand::CreateConversation {
+                    origin: ConversationCreateOrigin::TaskReview(request),
+                    ..
+                } => {
+                    self.sink.emit(BackendEvent::TaskReviewSent {
+                        request,
+                        result: Err("Local server is not running".into()),
+                    });
+                }
+                AppCommand::Intervene {
                     run_id,
                     attempt_id,
                     action,
@@ -209,19 +226,12 @@ impl RuntimeActor {
                 AppCommand::CreateConversation { origin, .. } => {
                     let message = "Local server is not running".to_owned();
                     match origin {
-                        crate::commands::ConversationCreateOrigin::TaskReview(request) => {
-                            self.sink.emit(BackendEvent::TaskReviewSent {
-                                request,
-                                result: Err(message.clone()),
-                            });
-                        }
-                        crate::commands::ConversationCreateOrigin::RunDrawer => {
+                        ConversationCreateOrigin::RunDrawer => {
                             self.sink.emit(BackendEvent::ConversationCreateFailed {
                                 error: message.clone(),
                             });
                         }
-                        crate::commands::ConversationCreateOrigin::Page
-                        | crate::commands::ConversationCreateOrigin::Panel => {
+                        _ => {
                             self.sink.emit(BackendEvent::ConversationStartFailed {
                                 message: message.clone(),
                                 not_ready: true,
@@ -231,15 +241,6 @@ impl RuntimeActor {
                     self.sink.emit(BackendEvent::ActionFinished {
                         label: "Start conversation".to_owned(),
                         error: Some(message),
-                    });
-                }
-                AppCommand::SendConversationMessage {
-                    review_request: Some(request),
-                    ..
-                } => {
-                    self.sink.emit(BackendEvent::TaskReviewSent {
-                        request,
-                        result: Err("Local server is not running".into()),
                     });
                 }
                 AppCommand::SendConversationMessage {
