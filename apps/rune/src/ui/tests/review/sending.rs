@@ -561,6 +561,51 @@ fn a_refused_retry_leaves_no_comment_that_the_conversation_has() {
     assert!(rt.find("review-note-1-0").is_some());
 }
 
+/// Catches an **Undo** that puts a comment back beside its note, where **Retry** would send it again,
+/// because the conversation loaded while the comment was deleted.
+#[test]
+fn undo_brings_back_no_comment_that_the_conversation_has() {
+    /// What is saved after **Delete**, the conversation `view`, and **Undo**.
+    fn left(
+        (mut rt, mut rx): (Runtime<AppState>, Commands),
+        request: u64,
+        view: ConversationView,
+    ) -> usize {
+        answer(&mut rt, request, lost());
+        let delete = button(&rt, "delete", 0);
+        click(&mut rt, &delete);
+        let request = lookup(&mut rx).unwrap();
+        load_review(&mut rt, request, Some(view));
+        assert!(comments(&rt).is_empty() && rt.find("review-note-1-0").is_some());
+        rt.update(|s, tx| assert!(s.run_command(ids::DIFF_UNDO_DELETE, tx)));
+        let file = saved(&mut rx).unwrap();
+        let written = file.0.iter().map(|review| review.comments.len()).sum();
+        assert_eq!(comments(&rt).len(), written);
+        written
+    }
+    let sent_once = || {
+        let (mut rt, mut rx) = page_in_conversation(|s| {
+            comment(s, (REDUCER, 117, 117), supervisor(), "Faster?");
+        });
+        click(&mut rt, "review-send");
+        let (_, request, body) = messages(&mut rx).remove(0);
+        ((rt, rx), request, body)
+    };
+    let (page, request, body) = sent_once();
+    assert_eq!(left(page, request, conversation(&body)), 0);
+
+    for second_arrived in [false, true] {
+        let (rt, rx, first, request, second) = retried_after_a_push();
+        let arrived = if second_arrived { second } else { first };
+        assert_eq!(left((rt, rx), request, conversation(&arrived)), 0);
+    }
+
+    let (page, request, body) = sent_once();
+    let mut from_somebody_else = conversation(&body);
+    from_somebody_else.turns[0].member.id = MEMBER + 1;
+    assert_eq!(left(page, request, from_somebody_else), 1);
+}
+
 /// Catches a comment in doubt that goes because the conversation has a similar one, and one that
 /// stays because its lines moved while the message was on its way.
 #[test]

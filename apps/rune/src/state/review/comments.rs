@@ -540,6 +540,7 @@ impl AppState {
         true
     }
 
+    /// Brings back the comment that was deleted last, unless the supervisor's conversation has it.
     pub fn undo_delete(&mut self) -> bool {
         let Some(review) = self.review_mut() else {
             return false;
@@ -549,6 +550,8 @@ impl AppState {
         };
         let index = index.min(review.comments.len());
         review.comments.insert(index, comment);
+        // The conversation can have loaded while the comment was deleted.
+        self.confirm_comments();
         self.comments_changed();
         true
     }
