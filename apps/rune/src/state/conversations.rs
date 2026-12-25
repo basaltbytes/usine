@@ -587,7 +587,7 @@ impl AppState {
         }
         match origin {
             ConversationCreateOrigin::TaskReview(request) => {
-                self.review_sent(request, Ok(Some(conversation)))
+                self.review_started(request, &conversation);
             }
             ConversationCreateOrigin::RunDrawer => {
                 if let Some(drawer) = self.run_drawer.as_mut() {

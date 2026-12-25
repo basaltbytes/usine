@@ -82,10 +82,11 @@ impl FetchCtx {
                     .await
                 {
                     Ok(conv) => {
-                        if !matches!(
+                        let reviews = matches!(
                             origin,
                             crate::commands::ConversationCreateOrigin::TaskReview(_)
-                        ) {
+                        );
+                        if !reviews {
                             self.send_internal(InternalEvent::ConversationSelected {
                                 generation: self.my_gen,
                                 conversation_id: conv.conversation.id.clone(),
@@ -96,7 +97,9 @@ impl FetchCtx {
                             conversation: conv,
                             origin,
                         });
-                        self.finish_action("Start conversation", Ok(()));
+                        if !reviews {
+                            self.finish_action("Start conversation", Ok(()));
+                        }
                         plan.conversations = true;
                         plan.unread = true;
                     }
@@ -105,10 +108,8 @@ impl FetchCtx {
                         let message = err.to_string();
                         match origin {
                             crate::commands::ConversationCreateOrigin::TaskReview(request) => {
-                                self.emit(BackendEvent::TaskReviewSent {
-                                    request,
-                                    result: Err(message.clone()),
-                                });
+                                self.finish_review(request, Err(err));
+                                return plan;
                             }
                             crate::commands::ConversationCreateOrigin::RunDrawer => {
                                 self.emit(BackendEvent::ConversationCreateFailed {
@@ -141,11 +142,7 @@ impl FetchCtx {
                     .await;
                 let success = res.is_ok();
                 if let Some(request) = review_request {
-                    self.emit(BackendEvent::TaskReviewSent {
-                        request,
-                        result: res.as_ref().map(|_| ()).map_err(ToString::to_string),
-                    });
-                    self.finish_action("Send message", res.map(|_| ()));
+                    self.finish_review(request, res.map(|_| ()));
                 } else {
                     match res {
                         Ok(sequence) => {

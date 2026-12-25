@@ -194,6 +194,7 @@ mod tests {
         ] {
             let lanes: HashMap<_, _> = lanes.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect();
             let loaded = BackendEvent::PreferencesLoaded {
+                review_comments: None,
                 folded_lanes: lanes.clone().into_iter().collect(),
                 folded_sidebar: Default::default(),
                 reader: Default::default(),

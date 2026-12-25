@@ -22,7 +22,9 @@ impl AppState {
         self.session_operations = session.operations;
         self.session_loaded = true;
         self.signed_out = false;
-        self.set_member(session.member.as_ref().map(|member| member.id));
+        let member = session.member.as_ref().map(|member| member.id);
+        self.set_member(member);
+        self.identify_author(member);
         self.server.member_login = session.member.map(|member| member.login);
         if self.configuration.is_none() {
             self.load_sidebar_configuration();

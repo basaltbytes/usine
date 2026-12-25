@@ -15,7 +15,9 @@ use crate::commands::{
     AppCommand, BackendEvent, ConfigSection, ConfigurationWriteError, EventSink, ServerPhase,
     ServerSnapshot, TaskKey, TaskValidator,
 };
-use crate::config::{ConfigFile, DesktopPaths, LaunchOptions, resolve_instance_dir};
+use crate::config::{
+    ConfigFile, DesktopPaths, LaunchOptions, ReviewCommentsFile, resolve_instance_dir,
+};
 use crate::keychain::SecretStore;
 use crate::runtime::ActorStartConfig;
 use crate::runtime::browser_auth::PendingBrowserAuth;
@@ -202,6 +204,7 @@ pub(super) struct RuntimeActor {
     pub(super) last_setup_tag: Option<String>,
     pub(super) pending_loop_checks: HashMap<String, JoinHandle<()>>,
     pub(super) review_saves: ReviewSaveQueue,
+    pub(super) review_comments: ReviewCommentsFile,
     pub(super) refreshes: RefreshCoordinator,
     pending_sse_plan: refresh::RefreshBatch,
     pub(super) sse_flush_deadline: Option<tokio::time::Instant>,
@@ -266,6 +269,7 @@ pub(crate) async fn run_actor(
     }
     let mut actor = RuntimeActor {
         computers,
+        review_comments: ReviewCommentsFile::new(&paths.data_dir),
         options: config.options,
         paths,
         config: saved,
@@ -321,7 +325,7 @@ pub(crate) async fn run_actor(
 
     actor.emit_snapshot();
     actor.emit_connections_updated();
-    actor.emit_preferences();
+    actor.emit_saved_state();
     actor.emit_presence();
     actor.emit_theme();
     actor.emit_operator_config();
@@ -603,6 +607,10 @@ impl RuntimeActor {
                 if let Err(error) = memory.save(&self.paths.data_dir) {
                     warn!(%error, "Failed to save run reading positions");
                 }
+            }
+            AppCommand::SaveReviewComments(comments) => {
+                // The event says whether it worked.
+                self.save_review_comments(comments).ok();
             }
             AppCommand::SetLaneFolded {
                 project,

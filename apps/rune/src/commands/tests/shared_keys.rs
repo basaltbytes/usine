@@ -9,6 +9,7 @@ use super::scripts::{NOTHING, SYNC, Said, acme, chord, hears, says};
 use super::*;
 use crate::commands::{ids, page_call};
 use crate::state::ConversationMenu;
+use crate::ui::scenes::review::select;
 
 const LIST: CommandId = CommandId::new("acme.list");
 
@@ -582,4 +583,63 @@ fn a_field_gets_the_repeats_once_the_modifier_changes() {
     frame(&mut rt);
     assert_eq!(said.take(), ["Saved"]);
     assert_eq!(lines(&rt), before + 1);
+}
+
+/// A diff with a comment to a run, and the focus on the page.
+fn reviewed_diff(keymap: Value) -> (Runtime<AppState>, Sent) {
+    let (mut rt, mut sent) = open("task-files-comments-pending", keymap);
+    rt.click("task-tab-files");
+    rt.update(|_, tx| tx.blur());
+    frame(&mut rt);
+    sent_commands(&mut sent);
+    (rt, sent)
+}
+
+fn sends_comments(sent: &mut Sent) -> bool {
+    let mut sent = sent_commands(sent).into_iter();
+    sent.any(|command| {
+        matches!(command, AppCommand::SendReview(send)
+            if matches!(send.message, AppCommand::Intervene { .. }))
+    })
+}
+
+fn saves(sent: &mut Sent) -> bool {
+    let mut sent = sent_commands(sent).into_iter();
+    sent.any(|command| matches!(command, AppCommand::SaveConfigurationEntity { .. }))
+}
+
+/// Catches ⌘Enter that works on only one of its two pages, and `null` that takes it from one.
+#[test]
+fn command_enter_saves_in_the_editor_and_sends_in_the_diff() {
+    for (keymap, runs) in [(Value::Null, true), (json!({ "mod+enter": null }), false)] {
+        let (mut editor, mut sent) = open("agent-detail-unsaved", keymap.clone());
+        editor.click(PERSONA);
+        frame(&mut editor);
+        press(&mut editor, command_enter());
+        assert_eq!(saves(&mut sent), runs);
+
+        let (mut diff, mut sent) = reviewed_diff(keymap);
+        press(&mut diff, command_enter());
+        assert_eq!(sends_comments(&mut sent), runs);
+    }
+}
+
+/// Catches a plain key that works in the text of the box, behind the palette, or on the other
+/// tabs.
+#[test]
+fn the_comment_key_opens_the_box_only_while_the_diff_has_the_keys() {
+    let opens = |tab: Option<&str>, palette: bool| {
+        let (mut rt, _sent) = reviewed_diff(Value::Null);
+        select(&mut rt.state, 0, 117, 117);
+        if let Some(tab) = tab {
+            rt.click(tab);
+        }
+        rt.state.palette_open = palette;
+        frame(&mut rt);
+        press(&mut rt, letter("c"));
+        rt.find("review-input").is_some()
+    };
+    assert!(opens(None, false));
+    assert!(!opens(Some("task-tab-issue"), false));
+    assert!(!opens(None, true));
 }

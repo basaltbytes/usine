@@ -19,7 +19,7 @@ mod computer;
 mod connections;
 mod file;
 mod reader;
-pub use reader::{DisclosureState, ReaderBookmark, ReaderMemory, ReadingAnchor};
+mod review_comments;
 mod server_discovery;
 
 pub use crate::env::{REMOTE_TOKEN_ENV, SERVER_ENTRY_ENV};
@@ -28,6 +28,13 @@ pub use computer::{ComputerSettings, HarnessSettings, Harnesses, default_compute
 pub use connections::{ConnectionKind, SavedConnection, normalize_origin};
 pub(crate) use connections::{new_connection_id, same_origin};
 pub(crate) use file::{ConfigFile, MovedConnection, SaveError};
+pub use reader::{DisclosureState, ReaderBookmark, ReaderMemory, ReadingAnchor};
+pub(crate) use review_comments::ReviewCommentsFile;
+pub use review_comments::{
+    CommentState, Destination, DiffSide, InstanceRef, InvalidQuote, LinesProblem, MAX_QUOTED_LINES,
+    ReviewComments, ReviewKey, ReviewedTask, SHORT_COMMIT, SavedComment, SavedDraft, SavedLines,
+    SavedQuote, SavedReview, SavedTarget,
+};
 pub(crate) use server_discovery::bundled_resource_dir_candidates;
 #[cfg(test)]
 use server_discovery::discover_server_entry_in;
