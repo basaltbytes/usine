@@ -9,7 +9,7 @@ import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, LoopLabels, PromptTemplate } from "@usine/config/loop";
 import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { CycleGeneration } from "@usine/core/cycle-budget";
 import { Source } from "@usine/core/expression";
 import { ItemKey } from "@usine/core/item";
@@ -70,7 +70,7 @@ const agent = AgentFile.make({
   name: AgentName.make("developer"),
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: "high",
+  effort: Effort.make("high"),
   persona: AgentPersona.make("Implement the issue."),
 });
 

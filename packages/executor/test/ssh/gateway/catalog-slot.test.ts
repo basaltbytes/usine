@@ -17,7 +17,7 @@ import {
 } from "@usine/agents/harness";
 import { harnessesLiveFrom } from "@usine/agents/harness/node";
 import { Agent } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   anthropic,
   ApiKeyCredential,
@@ -463,7 +463,7 @@ const GO_KEY = "go-key-for-executor-tests-0123456789";
 const GO_BRAIN = BrainSpec.make({
   harness: Harness.make("opencode"),
   model: ModelId.make("opencode-go/glm-5.3"),
-  effort: "low",
+  effort: Effort.make("low"),
 });
 
 describe("the OpenCode Go slot", () => {

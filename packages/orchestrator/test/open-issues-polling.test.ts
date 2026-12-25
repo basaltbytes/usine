@@ -14,7 +14,7 @@ import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
 import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceDirectory } from "@usine/core/instance";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
@@ -75,7 +75,7 @@ const agent = AgentFile.make({
   name: AgentName.make("developer"),
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: "high",
+  effort: Effort.make("high"),
   persona: AgentPersona.make("Implement the issue."),
 });
 const loop = LoopFile.make({

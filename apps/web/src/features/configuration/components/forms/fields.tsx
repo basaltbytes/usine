@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { ChoiceSelect, type LabeledOption } from "~/components/configuration/choice-select";
 import { LabeledField } from "~/components/configuration/labeled-field";
+import { SuggestedInput } from "~/components/configuration/suggested-input";
 import { Input } from "~/components/ui/input";
 import { NativeSelect } from "~/components/ui/native-select";
 import { Textarea } from "~/components/ui/textarea";
@@ -20,6 +21,7 @@ export type FieldDefinition = {
   readonly options?: readonly string[];
   /** Choices with a label each; a choice's `leading` node, such as a mark, goes before its label. */
   readonly labeledOptions?: readonly LabeledOption[];
+  /** Values to offer for a text field, which accepts any other. */
   readonly suggestions?: readonly string[];
   readonly readOnly?: boolean;
   readonly optional?: boolean;
@@ -93,20 +95,10 @@ export const FormField = ({
         </NativeSelect>
       ) : kind === "textarea" ? (
         <Textarea {...props} className="min-h-36 min-w-0 [field-sizing:fixed]" />
+      ) : suggestions !== undefined ? (
+        <SuggestedInput {...props} suggestions={suggestions} />
       ) : (
-        <Input
-          {...props}
-          type={kind === "number" ? "number" : "text"}
-          step="any"
-          list={suggestions === undefined ? undefined : `${id}-options`}
-        />
-      )}
-      {suggestions !== undefined && (
-        <datalist id={`${id}-options`}>
-          {suggestions.map((suggestion) => (
-            <option key={suggestion} value={suggestion} />
-          ))}
-        </datalist>
+        <Input {...props} type={kind === "number" ? "number" : "text"} step="any" />
       )}
     </LabeledField>
   );

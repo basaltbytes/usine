@@ -9,6 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page } from "vitest/browser";
 import { seedViews } from "~/features/projects/views-fixture";
+import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import {
   capabilitiesFixture,
@@ -18,6 +19,7 @@ import {
 import { configurationQuery } from "~/lib/configuration/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { adminAccess, adminSession } from "~/lib/testing/access";
+import { suggestionsOf } from "~/lib/testing/suggestions";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -122,4 +124,23 @@ it("shows the sentences above the form of the agent, and none on another agent's
   await mount("/configuration/agents/reviewer");
   await expect.element(page.getByRole("heading", { name: "reviewer" })).toBeVisible();
   expect(page.getByText(/No connected worker/u).elements()).toEqual([]);
+});
+
+it("saves an effort that isn't suggested, and shows it in the agents list and in the form", async () => {
+  await mount("/configuration/agents/developer");
+  const effort = page.getByRole("combobox", { name: "Effort", exact: true });
+  await expect.element(effort).toHaveValue("high");
+  expect(suggestionsOf(effort.element())).toEqual(capabilitiesJson.efforts);
+  await effort.fill("persistent");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
+  expect((await commands.configurationEditorRequests())[0]?.payload).toMatchObject({
+    value: { effort: "persistent" },
+  });
+  await mount("/configuration/agents");
+  await expect
+    .element(page.getByRole("row", { name: /developer/u }).getByText("persistent", { exact: true }))
+    .toBeVisible();
+  await mount("/configuration/agents/developer");
+  await expect.element(effort).toHaveValue("persistent");
 });

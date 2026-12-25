@@ -10,7 +10,7 @@ import { assert } from "@effect/vitest";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { type ChildHost, LocalProcess } from "@usine/agents/child-host";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { type AgentSessionEvent, ChildSessionBudget, TokenCount } from "@usine/core/agent/session";
 import { AttemptId, AttemptTask } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
@@ -26,7 +26,7 @@ const agent = Agent.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("claude-sonnet-4-6"),
-    effort: "high",
+    effort: Effort.make("high"),
   }),
   persona: AgentPersona.make("Implement the issue carefully."),
 });
@@ -163,7 +163,7 @@ export const handlerSession = HandlerSession.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("claude-haiku-4-5"),
-    effort: "low",
+    effort: Effort.make("low"),
   }),
   route: "host-login",
   pool: BillingPool.make("claudePlan"),

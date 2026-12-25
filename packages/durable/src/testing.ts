@@ -3,6 +3,7 @@ import {
   AgentCapacityError,
   AgentQuestionError,
   type AgentReport,
+  type HarnessRefusedError,
   harnessFailure,
   type AgentSessionError,
   ChildBackend,
@@ -15,7 +16,6 @@ import {
   SessionOperationError,
   SessionResult,
   type UnknownModelError,
-  type UnsupportedEffortError,
 } from "@usine/agents/runtime";
 import {
   type AgentSessionEvent,
@@ -94,10 +94,10 @@ export interface StubChild {
   readonly crash: (message: string) => Effect.Effect<void>;
   /**
    * Ends without a result because the harness refuses the session: it doesn't offer the Agent's
-   * model or effort, or the Worker has no credential for the model's pool.
+   * model, the Worker has no credential for the model's pool, or it refused a request.
    */
   readonly refuse: (
-    error: UnknownModelError | UnsupportedEffortError | PoolUnavailableError,
+    error: UnknownModelError | PoolUnavailableError | HarnessRefusedError,
   ) => Effect.Effect<void>;
   /** Completes when the coordinator interrupts the child (abort, cancel, or shutdown). */
   readonly interrupted: Effect.Effect<void>;
@@ -216,7 +216,7 @@ const launchStub = Effect.fn("StubChildBackend.launch")(function* (request: Chil
       yield* Deferred.fail(result, error);
       yield* Queue.fail(events, error);
     });
-  const refuse = (error: UnknownModelError | UnsupportedEffortError | PoolUnavailableError) =>
+  const refuse = (error: UnknownModelError | PoolUnavailableError | HarnessRefusedError) =>
     Deferred.fail(result, error).pipe(Effect.andThen(Queue.fail(events, error)));
   // A message to an idle or paused child starts its next turn; a working child queues it.
   const intervene = (action: AttemptChannel.OperatorAction, onDelivery: OnDelivery) =>

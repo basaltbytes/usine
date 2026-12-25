@@ -13,7 +13,7 @@ import { ConfigParser } from "@usine/config/parser";
 import { Trigger } from "@usine/config/stream";
 import type { ActivityActor } from "@usine/core/activity";
 import { AgentName, AgentPersona } from "@usine/core/agent";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceDirectory } from "@usine/core/instance";
 import { LoopName } from "@usine/core/loop";
 import { ActingMember, OperatorLogin } from "@usine/core/operator";
@@ -87,7 +87,7 @@ const agent = AgentFile.make({
   name: AgentName.make("developer"),
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-6-astra"),
-  effort: "medium",
+  effort: Effort.make("medium"),
   persona: AgentPersona.make("Implement the issue."),
 });
 const instance = Effect.gen(function* () {

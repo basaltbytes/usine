@@ -1,4 +1,10 @@
-import { type AgentSessionError, ChildBackend } from "@usine/agents/runtime";
+import {
+  type AgentSessionError,
+  ChildBackend,
+  type ChildRequest,
+  ChildSessionJournal,
+  type SessionOperationError,
+} from "@usine/agents/runtime";
 import {
   type AgentSessionId,
   HarnessSession,
@@ -238,6 +244,31 @@ export const afterApplying = (
                   .pipe(Effect.flatMap((applied) => after(applied, running.session.id, action))),
             })),
           ),
+      });
+    }),
+  ).pipe(Layer.provide(stubChildBackendLayer));
+
+/** Stub children whose launch runs `before` first, with the delegation's session journal. */
+export const launchingAfter = (
+  before: (
+    child: ChildRequest,
+    journal: ChildSessionJournal["Service"],
+  ) => Effect.Effect<void, AgentSessionError>,
+  stop: (child: ChildRequest) => Effect.Effect<void, SessionOperationError> = () => Effect.void,
+) =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const services = yield* Effect.context<ChildBackend | StubChildren>();
+      const backend = Context.get(services, ChildBackend);
+      return Context.add(services, ChildBackend, {
+        ...backend,
+        launch: (child) =>
+          Effect.gen(function* () {
+            const journal = yield* ChildSessionJournal;
+            yield* before(child, journal);
+            return yield* backend.launch(child);
+          }),
+        stop: (child) => backend.stop(child).pipe(Effect.andThen(stop(child))),
       });
     }),
   ).pipe(Layer.provide(stubChildBackendLayer));

@@ -1,5 +1,5 @@
 import { AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ParentSession, type AgentSessionEvent } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, AttemptTask, TranscriptSequence } from "@usine/core/attempt";
 import { SessionEvent } from "@usine/core/attempt/channel";
@@ -20,7 +20,7 @@ export const parent = ParentSession.make({
   brain: BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("gpt-5"),
-    effort: "high",
+    effort: Effort.make("high"),
   }),
 });
 export const record = (sequence: number, event: AgentSessionEvent) =>

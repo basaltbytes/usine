@@ -1,5 +1,5 @@
 import { HarnessPresentation } from "@usine/core/agent";
-import { Effort, Harness } from "@usine/core/agent/brain";
+import { Harness } from "@usine/core/agent/brain";
 import { PoolDescriptor } from "@usine/core/agent/pool";
 import { ConfigurationEntityKind } from "@usine/core/configuration";
 import { WorkerKind } from "@usine/core/worker";
@@ -13,7 +13,7 @@ export const KeyedProviderView = Schema.Struct({
 });
 export type KeyedProviderView = typeof KeyedProviderView.Type;
 
-/** What the configuration forms offer: the closed lists that a client draws its choices from. */
+/** What the configuration forms offer: the lists that a client draws its choices from. */
 export class ConfigurationCapabilitiesView extends Schema.Class<
   ConfigurationCapabilitiesView,
   Brand.Brand<"@usine/api/configuration/capabilities/ConfigurationCapabilitiesView">
@@ -22,7 +22,8 @@ export class ConfigurationCapabilitiesView extends Schema.Class<
   harnessDetails: Schema.Array(HarnessPresentation),
   /** The harnesses, in catalog order, that saving `settings.supervisor` admits. */
   supervisorHarnesses: Schema.Array(Harness),
-  efforts: Schema.Array(Effort),
+  /** Efforts to suggest. An agent can have any other effort, which its harness interprets. */
+  efforts: Schema.Array(Schema.String),
   pools: Schema.Array(PoolDescriptor),
   /** The entity kinds that have a form; every other kind is edited as text. */
   formKinds: Schema.Array(ConfigurationEntityKind),

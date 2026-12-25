@@ -22,7 +22,7 @@ import {
   SupervisorPlacement,
   SupervisorSource,
 } from "@usine/agents/supervisor";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId } from "@usine/core/agent/session";
 import { jsonKey } from "@usine/core/json-key";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
@@ -734,7 +734,11 @@ describe("a supervisor sandbox on the orchestrator host's model route", () => {
       sources: [],
     });
   const brain = (harness: string) =>
-    BrainSpec.make({ harness: Harness.make(harness), model: ModelId.make("m"), effort: "low" });
+    BrainSpec.make({
+      harness: Harness.make(harness),
+      model: ModelId.make("m"),
+      effort: Effort.make("low"),
+    });
   const hostServices = Layer.mergeAll(
     NodeFileSystem.layer,
     NodeCrypto.layer,

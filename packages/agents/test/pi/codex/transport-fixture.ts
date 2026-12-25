@@ -1,4 +1,4 @@
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
 import { AgentName } from "@usine/core/agent";
 import { WorkerName } from "@usine/core/worker";
@@ -30,7 +30,7 @@ export const request = ChildRequest.make({
     brain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-5.6-terra"),
-      effort: "medium",
+      effort: Effort.make("medium"),
     }),
   }),
   cwd: WorkingDirectory.make("/workspace/repo"),

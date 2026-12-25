@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { CHILD_KILL_SCRIPT, RemoteShell } from "@usine/agents/child-host";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessModels } from "@usine/core/agent/capability";
 import { anthropic, openai } from "@usine/core/agent/provider";
 import type { AttemptRequest } from "@usine/durable/attempt-runtime";
@@ -184,7 +184,7 @@ describe("exe.dev launch", () => {
       const decision = BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make("gpt-5.6-sol"),
-        effort: "low",
+        effort: Effort.make("low"),
       });
       return Effect.gen(function* () {
         const executor = yield* Executor;

@@ -1,5 +1,5 @@
 use super::form::agent_form_body;
-use super::{build_agent_json, effort_tone, harness_badge_el};
+use super::{build_agent_json, harness_badge_el};
 use crate::commands::{OpensPage, ids};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
@@ -9,9 +9,12 @@ use crate::ui::settings::editor::{
     EditorLayout, create_entity_panel, dispatch_entity_save, settings_page, settings_page_header,
     status_pill,
 };
+use crate::ui::settings::effort::effort_pill;
 use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{AgentConfigSummary, InvalidAgentView, Message};
+
+const EFFORT_W: f32 = 92.0;
 
 // ---------------------------------------------------------------------------
 // List View Components
@@ -115,7 +118,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
             Column::Flex("Agent", 160.0),
             Column::Left("Harness", 150.0),
             Column::Left("Model", 208.0),
-            Column::Left("Effort", 92.0),
+            Column::Left("Effort", EFFORT_W),
             Column::Left("Loops", 200.0),
         ],
     );
@@ -172,11 +175,9 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                             .min_w(0.0),
                     )
                     .children(model_warning_mark(agent, theme)),
-                row().center_y().child(status_pill(
-                    &agent.effort,
-                    effort_tone(&agent.effort, theme),
-                    theme,
-                )),
+                row()
+                    .center_y()
+                    .child(effort_pill(&agent.effort, EFFORT_W, theme)),
                 row().child(
                     text(loops_text)
                         .font(theme.body_sm())

@@ -16,6 +16,9 @@ use crate::ui::settings::editor::{
     choice_pills, ensure_nested_object, field_block, field_divider, field_problem, field_row,
     settings_card, toggle_switch,
 };
+use crate::ui::settings::effort::{EFFORT_HINT, EffortControl, effort_control};
+
+const SUPERVISOR_EFFORT: &str = "settings.supervisor.effort";
 
 fn ensure_root_object(state: &mut AppState) -> &mut Map<String, Value> {
     if !state.entity_editor.form_value.is_object() {
@@ -99,36 +102,6 @@ pub(crate) fn supervisor_harness_options(
             .filter(|l| !l.trim().is_empty())
             .unwrap_or_else(|| trimmed.to_owned());
         options.push((trimmed.to_owned(), label));
-    }
-    options
-}
-
-fn capitalize_word(value: &str) -> String {
-    let mut chars = value.chars();
-    match chars.next() {
-        Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
-        None => String::new(),
-    }
-}
-
-/// Builds dynamic `(id, label)` choices for Supervisor reasoning effort from `capabilities.efforts`.
-pub(crate) fn effort_options(
-    capabilities: &ConfigurationCapabilitiesView,
-    current: &str,
-) -> Vec<(String, String)> {
-    let mut options: Vec<(String, String)> = capabilities
-        .efforts
-        .iter()
-        .map(|effort| (effort.clone(), capitalize_word(effort)))
-        .collect();
-    if options.is_empty() {
-        for fallback in ["low", "medium", "high"] {
-            options.push((fallback.to_owned(), capitalize_word(fallback)));
-        }
-    }
-    let trimmed = current.trim();
-    if !trimmed.is_empty() && !options.iter().any(|(id, _)| id == trimmed) {
-        options.push((trimmed.to_owned(), capitalize_word(trimmed)));
     }
     options
 }
@@ -579,9 +552,9 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
                         }),
                     );
                 }
-                s.entity_editor
-                    .form_inputs
-                    .remove("settings.supervisor.model");
+                for key in ["settings.supervisor.model", SUPERVISOR_EFFORT] {
+                    s.entity_editor.form_inputs.remove(key);
+                }
                 s.entity_editor.changed();
             },
             theme,
@@ -591,16 +564,9 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
 
     if supervisor_enabled {
         let selected_harness = string_field_from_value(val, &["settings", "supervisor", "harness"]);
-        let selected_effort_raw =
-            string_field_from_value(val, &["settings", "supervisor", "effort"]);
-        let selected_effort = if selected_effort_raw.trim().is_empty() {
-            "medium".to_owned()
-        } else {
-            selected_effort_raw
-        };
+        let selected_effort = string_field_from_value(val, &["settings", "supervisor", "effort"]);
 
         let harness_opts = supervisor_harness_options(&state.capabilities, &selected_harness);
-        let effort_opts = effort_options(&state.capabilities, &selected_effort);
 
         let placement = state
             .configuration
@@ -672,19 +638,24 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
                     )
                     .child(col().grow(1.0).shrink().min_w(240.0).child(field_block(
                         "Effort",
-                        None,
-                        field_problem(state, "settings.supervisor.effort"),
-                        choice_pills(
-                            "instance-supervisor-effort",
-                            &effort_opts,
-                            &selected_effort,
-                            disabled,
-                            |s: &mut AppState, next: String| {
+                        Some(EFFORT_HINT),
+                        field_problem(state, SUPERVISOR_EFFORT),
+                        effort_control(
+                            state,
+                            EffortControl {
+                                pills_key: "instance-supervisor-effort",
+                                field_key: "instance-field-settings.supervisor.effort",
+                                input_key: SUPERVISOR_EFFORT,
+                                label: "Effort",
+                                current: &selected_effort,
+                                invalid: field_problem(state, SUPERVISOR_EFFORT).is_some(),
+                                disabled,
+                            },
+                            |s: &mut AppState, value: String| {
                                 let root = ensure_root_object(s);
                                 let settings = ensure_nested_object(root, "settings");
-                                let sup = ensure_nested_object(settings, "supervisor");
-                                sup.insert("effort".to_owned(), Value::String(next));
-                                s.entity_editor.changed();
+                                ensure_nested_object(settings, "supervisor")
+                                    .insert("effort".to_owned(), Value::String(value));
                             },
                             theme,
                         ),

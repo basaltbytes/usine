@@ -2,7 +2,7 @@
 import { recordContracts } from "../replay/record.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { describe, it } from "@effect/vitest";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { env } from "node:process";
 import { Config, Effect, Schema, Layer } from "effect";
 import { ChildBackend, ChildSessionJournal } from "../../src/runtime.ts";
@@ -18,7 +18,7 @@ const brain = Effect.gen(function* () {
   return BrainSpec.make({
     harness: Harness.make("pi"),
     model: decodedValue1,
-    effort: "low",
+    effort: Effort.make("low"),
   });
 });
 

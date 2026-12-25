@@ -6,7 +6,7 @@ import { runState } from "~/lib/testing/run-state";
 import { LabelLaneSource, LaneName, StateLaneSource } from "@usine/core/project";
 import { GitHubLabelName } from "@usine/core/label";
 import { AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptId, AttemptNumber } from "@usine/core/attempt";
 import { PullRequestNumber, sourceItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
@@ -68,7 +68,7 @@ const item = (
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: "high",
+  effort: Effort.make("high"),
 });
 
 const attempt = (

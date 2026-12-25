@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use rune::accesskit::Role;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, col};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
     ConfigProjectView, ConfigurationCapabilitiesView, ConfigurationEntityKey,
@@ -564,6 +564,59 @@ fn disabling_the_supervisor_preserves_edited_instructions_and_event_budget() {
         result["settings"]
             .get("supervisor_event_turns_per_day")
             .is_none()
+    );
+}
+
+/// Saves the instance settings and returns the supervisor that the save sends.
+fn saved_supervisor(
+    rt: &mut Runtime<AppState>,
+    rx: &mut mpsc::UnboundedReceiver<AppCommand>,
+) -> Value {
+    rt.click("entity-save-settings-instance");
+    rt.frame(1.0 / 60.0);
+    let AppCommand::SaveConfigurationEntity { replacement, .. } =
+        rx.try_recv().expect("expected settings save")
+    else {
+        panic!("expected settings save");
+    };
+    replacement.value.expect("settings")["settings"]["supervisor"].clone()
+}
+
+/// The server rejects a blank effort, so a save must not keep the stored effort instead.
+#[test]
+fn a_blank_supervisor_effort_is_sent_blank_and_a_padded_one_is_trimmed() {
+    for (typed, sent) in [("   ", ""), ("  persistent  ", "persistent")] {
+        let (state, mut rx) = make_instance_state();
+        let mut rt = Runtime::new(state, host_view, (1080.0, 3600.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        replace_text(&mut rt, "instance-field-settings.supervisor.effort", typed);
+        assert_eq!(
+            saved_supervisor(&mut rt, &mut rx),
+            json!({ "harness": "harness-a", "model": "model-alpha", "effort": sent })
+        );
+    }
+}
+
+/// A supervisor that is disabled and enabled again starts from the defaults, not from the text
+/// typed for the one before.
+#[test]
+fn enabling_the_supervisor_again_drops_its_unsaved_model_and_effort() {
+    let (state, mut rx) = make_instance_state();
+    let mut rt = Runtime::new(state, host_view, (1080.0, 3600.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    replace_text(&mut rt, "instance-field-settings.supervisor.model", "typed");
+    replace_text(
+        &mut rt,
+        "instance-field-settings.supervisor.effort",
+        "persistent",
+    );
+    for _ in 0..2 {
+        rt.click("instance-supervisor-enabled");
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(
+        saved_supervisor(&mut rt, &mut rx),
+        json!({ "harness": "harness-a", "model": "", "effort": "medium" })
     );
 }
 

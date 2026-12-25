@@ -1,7 +1,7 @@
 // @module-tag timing
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { WorkerName } from "@usine/core/worker";
 import { Effect, FileSystem, Layer, Option, Ref, Sink, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
@@ -58,7 +58,7 @@ const runPreflight = (environment: Readonly<Record<string, string>>) =>
       BrainSpec.make({
         harness: Harness.make("opencode"),
         model: ModelId.make("gpt-test"),
-        effort: "low",
+        effort: Effort.make("low"),
       }),
       ProbeTarget.make({
         host: LocalProcess.make(),

@@ -9,7 +9,7 @@ import { assert, describe, it } from "@effect/vitest";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, RoleName, RoleSession } from "@usine/core/agent/session";
 import { WorkerName } from "@usine/core/worker";
 import { Effect, FileSystem, Layer, Option, Schema, Stream } from "effect";
@@ -54,7 +54,7 @@ const role = RoleSpec.make({
 const brain = BrainSpec.make({
   harness: Harness.make("pi"),
   model: ModelId.make("openai/gpt-5.6-luna"),
-  effort: "low",
+  effort: Effort.make("low"),
 });
 
 const spec = SessionSpec.make({

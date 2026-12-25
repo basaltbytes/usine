@@ -830,6 +830,13 @@ mod tests {
             "remote"
         );
         click(&mut rt, "instance-supervisor-effort-high");
+        assert_eq!(
+            rt.state.entity_editor.form_value["settings"]["supervisor"]["effort"],
+            "high"
+        );
+        click(&mut rt, "instance-field-settings.supervisor.effort");
+        rt.key(crate::ui::tests::shortcut('a'));
+        rt.paste("persistent");
         click(&mut rt, "instance-field-settings.supervisor.model");
         rt.paste("  model-a  ");
         click(&mut rt, "setup-activate-btn");
@@ -847,7 +854,7 @@ mod tests {
             json!({"version": 2, "settings":{
                 "web_pages":"all", "upgrade_channel":"latest", "upgrade_mode":"propose",
                 "ci_poll_interval":90,
-                "supervisor":{"harness":"remote","model":"model-a","effort":"high"}
+                "supervisor":{"harness":"remote","model":"model-a","effort":"persistent"}
             }})
         );
     }

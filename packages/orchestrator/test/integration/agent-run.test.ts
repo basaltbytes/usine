@@ -19,7 +19,7 @@ import { LoopName } from "@usine/core/loop";
 import { Selector } from "@usine/config/selector";
 import { UsineConfig } from "@usine/config/factory";
 import { ConfigParser } from "@usine/config/parser";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceDirectory } from "@usine/core/instance";
 import { RunEngine } from "@usine/engine/engine";
 import { localSqliteLayer } from "@usine/engine/local-sqlite";
@@ -157,7 +157,7 @@ const makeInstance = (options: {
       name: AgentName.make("live-contract-agent"),
       harness: Harness.make("claude"),
       model: options.childModel,
-      effort: "low",
+      effort: Effort.make("low"),
       persona: AgentPersona.make(
         "Act conservatively. Perform only the requested GitHub operation and report its result.",
       ),

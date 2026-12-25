@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Agent, AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { ProviderCapacityFailure } from "@usine/core/attempt/failure";
 import {
@@ -42,7 +42,7 @@ const codexAgent = Agent.make({
   brain: BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("gpt-test"),
-    effort: "high",
+    effort: Effort.make("high"),
   }),
 });
 

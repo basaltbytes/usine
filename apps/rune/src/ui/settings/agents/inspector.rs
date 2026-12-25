@@ -1,6 +1,6 @@
 //! The inspector of an agent's page: how the agent runs, and what uses it.
 
-use rune::{Color, Cursor, El, Tx, col, icon, row, text};
+use rune::{Cursor, El, Tx, col, icon, row, text};
 use usine_rune_core::api::types::{AgentConfigSummary, Message};
 
 use super::form::execution_section;
@@ -9,11 +9,12 @@ use crate::commands::{OpensPage, ids};
 use crate::slots::{Entry, InspectorSection};
 use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::Callout;
+use crate::ui::components::{Callout, INSPECTOR_PILL_MAX_W};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    EntityEditorConfig, can_replace_open, entity_entries, fact_row, shows_source, status_pill,
+    EntityEditorConfig, can_replace_open, entity_entries, fact_row, shows_source,
 };
+use crate::ui::settings::effort::effort_pill;
 
 pub(crate) fn entries() -> Vec<Entry<Vec<InspectorSection>>> {
     let mut entries = vec![
@@ -93,17 +94,6 @@ fn execution(state: &AppState) -> Vec<InspectorSection> {
     vec![section]
 }
 
-pub(super) fn effort_tone(effort: &str, theme: &UsineTheme) -> Color {
-    match effort {
-        "off" | "minimal" => theme.colors.text_muted,
-        "low" => theme.colors.info,
-        "medium" => theme.colors.run_active,
-        "high" => theme.colors.accent,
-        "xhigh" | "max" => theme.colors.warning,
-        _ => theme.colors.text_secondary,
-    }
-}
-
 fn execution_facts(
     state: &AppState,
     summary: Option<&AgentConfigSummary>,
@@ -133,7 +123,7 @@ fn execution_facts(
         ))
         .child(fact_row(
             "Reasoning effort",
-            status_pill(effort, effort_tone(effort, theme), theme),
+            effort_pill(effort, INSPECTOR_PILL_MAX_W, theme),
             theme,
         ));
     InspectorSection::new(facts).title("Model & execution")
