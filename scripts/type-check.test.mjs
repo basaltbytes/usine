@@ -1,18 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { workspacePackages } from "./ci/package-boundaries.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -72,57 +64,78 @@ test("a change to scripts/type-check.mjs invalidates every cached check", () => 
   }
 });
 
-test("the type check uses two checkers, emits nothing, and fails on a type error", (t) => {
-  // Under node_modules, so that the compiler resolves the repository's TypeScript.
+/** A folder under node_modules, so that the compiler resolves the repository's TypeScript. */
+const fixture = (t, source) => {
   mkdirSync(join(root, "node_modules/.cache"), { recursive: true });
   const cwd = mkdtempSync(join(root, "node_modules/.cache/type-check-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const check = (source, ...args) => {
-    writeFileSync(join(cwd, "main.ts"), source);
-    return spawnSync(process.execPath, [script, "--noEmit", ...args, "main.ts"], {
+  writeFileSync(join(cwd, "main.ts"), source);
+  writeFileSync(
+    join(cwd, "tsconfig.check.json"),
+    JSON.stringify({ compilerOptions: { noEmit: true }, files: ["main.ts"] }),
+  );
+  return cwd;
+};
+
+test("a type error fails the type check", (t) => {
+  const cwd = fixture(t, 'export const count: number = "one";\n');
+  const failed = spawnSync(process.execPath, [script, "-p", "tsconfig.check.json"], {
+    cwd,
+    encoding: "utf8",
+  });
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stdout, /TS2322/u);
+});
+
+for (const { name, args } of [
+  { name: "a package's check", args: ["-p", "tsconfig.check.json"] },
+  { name: "a caller's own number", args: ["--noEmit", "--Checkers", "4", "main.ts"] },
+]) {
+  test(`the type check uses two checkers and emits nothing with ${name}`, (t) => {
+    const cwd = fixture(t, "export const count: number = 1;\n");
+    const passed = spawnSync(process.execPath, [script, ...args, "--generateTrace", "trace"], {
       cwd,
       encoding: "utf8",
     });
-  };
-  const failed = check('export const count: number = "one";\n');
-  assert.notEqual(failed.status, 0);
-  assert.match(failed.stdout, /TS2322/u);
+    assert.equal(passed.status, 0, passed.stdout + passed.stderr);
+    const legend = JSON.parse(readFileSync(join(cwd, "trace/legend.json"), "utf8"));
+    assert.equal(new Set(legend.map(({ checkerId }) => checkerId)).size, 2);
+    assert.ok(!existsSync(join(cwd, "main.js")), "the compiler emits nothing");
+  });
+}
 
-  const passed = check(
-    "export const count: number = 1;\n",
-    "--Checkers",
-    "4",
-    "--generateTrace",
-    "trace",
-  );
-  assert.equal(passed.status, 0, passed.stdout + passed.stderr);
-  const legend = JSON.parse(readFileSync(join(cwd, "trace/legend.json"), "utf8"));
-  assert.equal(new Set(legend.map(({ checkerId }) => checkerId)).size, 2);
-  assert.ok(!existsSync(join(cwd, "main.js")), "--noEmit reaches the compiler");
+test("a compiler that doesn't start fails the type check", () => {
+  // The argument is added inside the process, because it's too long to start any process with.
+  const run = `process.argv.push(${JSON.stringify(script)}, "x".repeat(2 ** 21));
+    await import(${JSON.stringify(pathToFileURL(script).href)});`;
+  const failed = spawnSync(process.execPath, ["--input-type=module", "--eval", run], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /E2BIG/u);
 });
 
-test("a compiler that doesn't start or is killed fails the type check", (t) => {
-  // A copy of the script resolves the compiler from this folder's node_modules.
-  const cwd = mkdtempSync(join(tmpdir(), "type-check-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const copy = join(cwd, "type-check.mjs");
-  copyFileSync(script, copy);
-  const compiler = join(cwd, "tsc");
-  const tsgo = join(cwd, "node_modules/@effect/tsgo");
-  mkdirSync(tsgo, { recursive: true });
-  writeFileSync(
-    join(tsgo, "package.json"),
-    JSON.stringify({ type: "module", exports: { "./lib/getExePath": "./getExePath.js" } }),
-  );
-  writeFileSync(join(tsgo, "getExePath.js"), `export default () => ${JSON.stringify(compiler)};\n`);
-  const check = () => spawnSync(process.execPath, [copy], { cwd, encoding: "utf8" });
-
-  const missing = check();
-  assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /ENOENT/u);
-
-  writeFileSync(compiler, "#!/bin/sh\nkill -KILL $$\n", { mode: 0o755 });
-  const killed = check();
-  assert.equal(killed.status, 137);
-  assert.match(killed.stderr, /killed by SIGKILL/u);
+test("a killed compiler fails the type check", { timeout: 60_000 }, async (t) => {
+  const cwd = fixture(t, "export const count: number = 1;\n");
+  // Watch mode keeps the compiler running until the test kills it.
+  const wrapper = spawn(process.execPath, [script, "-p", "tsconfig.check.json", "--watch"], {
+    cwd,
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(() => {
+    if (wrapper.exitCode === null) process.kill(-wrapper.pid, "SIGKILL");
+  });
+  let stderr = "";
+  wrapper.stderr.setEncoding("utf8").on("data", (chunk) => {
+    stderr += chunk;
+  });
+  const closed = once(wrapper, "close");
+  await once(wrapper.stdout, "data");
+  const compiler = execFileSync("pgrep", ["-P", String(wrapper.pid)], { encoding: "utf8" });
+  process.kill(Number(compiler), "SIGKILL");
+  const [status] = await closed;
+  assert.equal(status, 137);
+  assert.match(stderr, /killed by SIGKILL/u);
 });
