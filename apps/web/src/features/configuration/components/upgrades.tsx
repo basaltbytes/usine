@@ -12,16 +12,12 @@ import {
   upgradeModeLabel,
   upgradeAvailable,
   upgradesTitle,
-  upgradeWhenIdle,
   upgradeNow,
+  upgradeAfterAttempts,
   upgradeChanges,
-  upgradeIdleHelp,
-  upgradeNowHelp,
   upgradeUnsupported,
   upgradeCurrent,
   upgradeOff,
-  upgradeWaiting,
-  upgradeInstalling,
   upgradeRolledBack,
 } from "~/features/configuration/strings";
 import { api, rejectionMessage } from "~/lib/api";
@@ -68,15 +64,13 @@ export const Upgrades = () => {
       ) : (
         <>
           <p role="status">
-            {data.phase === "waiting"
-              ? upgradeWaiting
-              : data.phase === "installing"
-                ? upgradeInstalling
-                : data.mode === "off"
-                  ? upgradeOff
-                  : data.available === null
-                    ? upgradeCurrent
-                    : upgradeAvailable(data.available)}
+            {busy
+              ? data.message
+              : data.mode === "off"
+                ? upgradeOff
+                : data.available === null
+                  ? upgradeCurrent
+                  : upgradeAvailable(data.available)}
           </p>
           {data.target !== null && <p>{upgradeTarget(data.target)}</p>}
           {data.phase === "waiting" && (
@@ -99,29 +93,29 @@ export const Upgrades = () => {
               {upgradeChanges}
             </a>
           )}
-          {data.available !== null && !busy && data.phase !== "failed" && (
-            <div className="flex flex-col gap-4 sm:flex-row sm:gap-8">
-              <div className="flex max-w-sm flex-col items-start gap-2">
-                <CommandButton
-                  command={upgradeWhenIdle}
-                  disabled={request.isPending}
-                  onClick={() => request.mutate("idle")}
-                >
-                  {upgradeWhenIdle}
-                </CommandButton>
-                <p className="text-xs text-muted-foreground">{upgradeIdleHelp}</p>
-              </div>
-              <div className="flex max-w-sm flex-col items-start gap-2">
+          {data.available !== null && !busy && (
+            <div className="flex flex-col items-start gap-3">
+              {data.effect !== null && <p>{data.effect.now}</p>}
+              <div className="flex flex-wrap gap-2">
                 <CommandButton
                   command={upgradeNow}
-                  variant="outline"
                   disabled={request.isPending}
                   onClick={() => request.mutate("now")}
                 >
                   {upgradeNow}
                 </CommandButton>
-                <p className="text-xs text-muted-foreground">{upgradeNowHelp}</p>
+                <CommandButton
+                  command={upgradeAfterAttempts}
+                  variant="outline"
+                  disabled={request.isPending}
+                  onClick={() => request.mutate("idle")}
+                >
+                  {upgradeAfterAttempts}
+                </CommandButton>
               </div>
+              {data.effect !== null && (
+                <p className="text-xs text-muted-foreground">{data.effect.idle}</p>
+              )}
             </div>
           )}
         </>
@@ -136,11 +130,8 @@ export const Upgrades = () => {
           {data.outcome.reason}
         </p>
       )}
-      {data.message !== null && (
-        <p
-          role={data.phase === "failed" ? "alert" : "status"}
-          className={data.phase === "failed" ? "text-destructive" : "text-muted-foreground"}
-        >
+      {data.phase === "failed" && (
+        <p role="alert" className="text-destructive">
           {data.message}
         </p>
       )}

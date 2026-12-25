@@ -178,17 +178,17 @@ export const Outline = ({
               </span>
               {Option.match(chapter.attempt, {
                 onNone: () => null,
-                onSome: ({ startedAt, start, reattachedAt }) => (
+                onSome: ({ startedAt, start, reattachedAt, reattachedLine }) => (
                   <>
                     {start !== null && (
                       <span className="block truncate text-xs text-muted-foreground">
                         {attemptStartLabel(start)}
                       </span>
                     )}
-                    {reattachedAt !== null && (
-                      <TextTooltip text={`Reattached ${timestampLabel(reattachedAt)}`}>
+                    {reattachedAt !== null && reattachedLine !== null && (
+                      <TextTooltip text={`Resumed ${timestampLabel(reattachedAt)}`}>
                         <span className="block truncate text-xs text-muted-foreground">
-                          Reattached after a restart
+                          {reattachedLine}
                         </span>
                       </TextTooltip>
                     )}

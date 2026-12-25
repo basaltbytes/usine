@@ -3,7 +3,7 @@ import { adminAccess } from "~/lib/testing/access";
 import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReleaseVersion, UpgradeRecord, type UpgradeTiming } from "@usine/core/upgrade";
-import { UpgradeView } from "@usine/api/upgrade";
+import { UpgradeEffect, UpgradeView } from "@usine/api/upgrade";
 import { Schema } from "effect";
 import { Suspense } from "react";
 import { flushSync } from "react-dom";
@@ -34,6 +34,10 @@ const available = UpgradeView.make({
   phase: "idle",
   message: null,
   outcome: null,
+  effect: UpgradeEffect.make({
+    now: "7 attempts stop their current command and resume.",
+    idle: "The upgrade waits until 7 attempts finish.",
+  }),
 });
 const json = Schema.encodeSync(Schema.fromJsonString(UpgradeView));
 
@@ -43,6 +47,7 @@ it.each(["idle", "now"] satisfies ReadonlyArray<UpgradeTiming>)(
     const progress = UpgradeView.make({
       ...available,
       phase: timing === "idle" ? "waiting" : "installing",
+      message: `The server's sentence for ${timing}.`,
     });
     await commands.upgradeResponses(json(available), json(progress), timing, "");
     const host = document.createElement("div");
@@ -65,7 +70,16 @@ it.each(["idle", "now"] satisfies ReadonlyArray<UpgradeTiming>)(
       );
       for (const width of [1280, 390]) {
         await page.viewport(width, 900);
-        await expect.element(page.getByRole("button", { name: "Upgrade when idle" })).toBeVisible();
+        const effect = page.getByText("7 attempts stop their current command and resume.");
+        await expect.element(effect).toBeVisible();
+        const [now, wait] = page
+          .getByRole("button", { name: /^(Upgrade now|Wait for)/u })
+          .elements();
+        expect(now?.textContent).toBe("Upgrade now");
+        expect(wait?.textContent).toBe("Wait for running attempts");
+        expect(effect.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+          now?.getBoundingClientRect().top ?? 0,
+        );
         expect(host.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
       }
       await expect
@@ -73,19 +87,12 @@ it.each(["idle", "now"] satisfies ReadonlyArray<UpgradeTiming>)(
         .toHaveAttribute("href", "https://github.com/basaltbytes/usine/compare/abcdef0...1234567");
       await page
         .getByRole("button", {
-          name: timing === "idle" ? "Upgrade when idle" : "Upgrade now",
+          name: timing === "idle" ? "Wait for running attempts" : "Upgrade now",
           exact: true,
         })
         .click();
       await expect
-        .element(
-          page.getByText(
-            timing === "idle"
-              ? "Waiting for running attempts to finish. No new attempts will start."
-              : "Installing and restarting. This page reconnects when the server answers.",
-            { exact: true },
-          ),
-        )
+        .element(page.getByText(`The server's sentence for ${timing}.`, { exact: true }))
         .toBeVisible();
     } finally {
       flushSync(() => root.unmount());
@@ -131,7 +138,7 @@ it("keeps the rollback reason visible and explains a refused retry", async () =>
       ),
     );
     await expect.element(page.getByText(/Restored 1.0.1-next.41.gabcdef0/)).toBeVisible();
-    await page.getByRole("button", { name: "Upgrade when idle" }).click();
+    await page.getByRole("button", { name: "Wait for running attempts" }).click();
     await expect
       .element(
         page.getByText(
@@ -180,7 +187,9 @@ it("cancels a waiting upgrade and reports a cancellation rejected after installa
       .toHaveTextContent('usine refused the upgrade request: "Installation already started."');
     await commands.upgradeResponses(json(waiting), json(available), "cancel", "");
     await page.getByRole("button", { name: "Cancel pending upgrade" }).click();
-    await expect.element(page.getByRole("button", { name: "Upgrade when idle" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Wait for running attempts" }))
+      .toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Cancel pending upgrade" }))
       .not.toBeInTheDocument();

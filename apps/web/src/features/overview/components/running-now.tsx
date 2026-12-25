@@ -19,6 +19,7 @@ import { agoLabel, dayTimeLabel, timestampLabel } from "~/lib/strings";
 import { nothingRunning, warningLine } from "~/features/overview/strings";
 import { EmptyLine, RunPageLink, RunRow } from "~/components/overview/section";
 import { TextTooltip } from "~/components/text-tooltip";
+import { useReconnection } from "~/hooks/runs/reconnection";
 
 /** Formats `instant` as a time when it is today, otherwise as a day and time. */
 const startLabel = (instant: string, now: number): string => {
@@ -42,6 +43,7 @@ type RunningRowProps = {
 const RunningRow = ({ running, overview, now }: RunningRowProps) => {
   const { run, attempt, item, lastActivityAt, warnings } = running;
   const origin = item === null ? null : itemIdentity(overview, item).origin;
+  const reconnection = useReconnection(run);
   return (
     <RunRow run={run}>
       <FillCell size="roomy" className="whitespace-normal align-top">
@@ -60,6 +62,11 @@ const RunningRow = ({ running, overview, now }: RunningRowProps) => {
             />
           )}
         </RunPageLink>
+        {reconnection !== null && (
+          <p role="status" className="mt-0.5 text-xs text-muted-foreground">
+            {reconnection}
+          </p>
+        )}
         {run.approvalReason !== null && (
           <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">{run.approvalReason}</p>
         )}
