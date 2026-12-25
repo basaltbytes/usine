@@ -206,20 +206,42 @@ async fn loops_reports_a_failed_project_read_alongside_the_loaded_revision() {
 /// Catches a failed reload that the Loops page can't tell from the failure of any other action.
 #[tokio::test]
 async fn a_failed_flow_reload_names_its_project_and_entity() {
-    let (url, _) =
-        spawn_mock_http(|_| MockResponse::json(503, &json!({"message":"Project unavailable"})))
-            .await;
-    let sink = Arc::new(RecordingSink::new());
-    let (mut actor, _internal) = test_actor(sink.clone());
+    let (url, _) = spawn_mock_http(|request| match request.target.as_str() {
+        "/api/configuration/entities/project/core" => {
+            MockResponse::json(503, &json!({"message":"Project unavailable"}))
+        }
+        _ => MockResponse::json(404, &json!({"message":"Not the project"})),
+    })
+    .await;
+    let (tx, mut events) = mpsc::unbounded_channel();
+    let (mut actor, _internal) = test_actor(Arc::new(EventChannel(tx)));
     actor.client = Some(Arc::new(UsineClient::new(&url, "token").unwrap()));
-    let session = actor.fetch_ctx().unwrap();
-    session.fetch_flow_entity("core", "project", "core").await;
-    assert!(sink.snapshot().iter().any(|e| matches!(e,
-        BackendEvent::FlowEntityReloadFailed { project, key, error }
-            if project == "core"
-                && (key.kind.as_str(), key.identifier.as_str()) == ("project", "core")
-                && error.contains("Project unavailable")
-    )));
+    let reload = AppCommand::ReloadFlowEntity {
+        project: "core".into(),
+        kind: "project".into(),
+        identifier: "core".into(),
+    };
+    let mut commands = mpsc::unbounded_channel().1;
+    actor.handle_command(reload, &mut commands).await;
+    let failure = tokio::time::timeout(Duration::from_secs(6), async {
+        loop {
+            if let Some(BackendEvent::FlowEntityReloadFailed {
+                project,
+                key,
+                error,
+            }) = events.recv().await
+            {
+                break (project, key, error);
+            }
+        }
+    });
+    let (project, key, error) = failure.await.expect("the failure of the reload");
+    assert_eq!(project, "core");
+    assert_eq!(
+        (key.kind.as_str(), key.identifier.as_str()),
+        ("project", "core")
+    );
+    assert!(error.contains("Project unavailable"));
 }
 
 #[tokio::test]
