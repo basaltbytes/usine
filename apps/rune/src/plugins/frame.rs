@@ -133,14 +133,14 @@ impl AppState {
                 continue;
             };
             // A newer version that is about to start takes its place.
-            let Some(again) = stop.again.as_ref().filter(|_| script.next.is_none()) else {
+            let Some(at) = stop.again.filter(|_| script.next.is_none()) else {
                 continue;
             };
-            if again.at <= now {
-                due.push((script.id().to_owned(), Rc::clone(&again.version)));
+            if at <= now {
+                due.push((script.id().to_owned(), Rc::clone(&stop.version)));
                 script.state = ScriptState::Starting;
             } else {
-                tx.wake_after(Duration::from_secs_f64(again.at - now));
+                tx.wake_after(Duration::from_secs_f64(at - now));
             }
         }
         for (id, version) in due {

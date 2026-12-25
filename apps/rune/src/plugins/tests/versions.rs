@@ -68,8 +68,27 @@ fn renamed(code: &str) -> ScriptFiles {
     plugin_from(PluginSource::Installed, "builds", &manifest, code)
 }
 
+/// Every text in the window.
+fn texts(rt: &Runtime<AppState>) -> Vec<String> {
+    let elements = rt.elements().into_iter();
+    elements.filter_map(|e| e.text).collect()
+}
+
+fn has(texts: &[String], text: &str) -> bool {
+    texts.iter().any(|shown| shown == text)
+}
+
+/// Opens the details of `id` in **Desktop plugins**.
+fn open_details(rt: &mut Runtime<AppState>, id: &str) {
+    rt.update(|state, tx| {
+        state.run_command(ids::DESKTOP_PLUGINS_OPEN.on(id), tx);
+    });
+    frame(rt);
+}
+
 /// Catches a retry that runs files which the app refused, or which don't compile, in place of the
-/// version that stopped, and a stop under the name of those files.
+/// version that stopped, and a stop under the name or the number of those files, also once the
+/// script stays stopped.
 #[test]
 fn a_script_that_stopped_starts_the_version_that_ran() {
     let refusal = "Builds requires contract 0.2. This version of usine has 0.1.";
@@ -94,6 +113,17 @@ fn a_script_that_stopped_starts_the_version_that_ran() {
             !log.iter().any(|line| line == "wrong version ran"),
             "{log:?}"
         );
+
+        // The second stop is final.
+        press(&mut rt, 'U');
+        wait(&mut rt, 2.3);
+        assert_eq!(entry(&rt, "builds.item"), None);
+        open_details(&mut rt, "builds");
+        let shown = texts(&rt);
+        for text in ["Builds", "0.1.0", "Stopped: it ran for too long"] {
+            assert!(has(&shown, text), "{text}: {shown:?}");
+        }
+        assert!(!has(&shown, "Next") && !has(&shown, "0.2.0"), "{shown:?}");
     }
 }
 
@@ -158,11 +188,6 @@ export default definePlugin({
   commands: { open: () => toast("old") },
   slots: { status_bar: { item: () => ({ text: "Old" }) } },
 });"#;
-    let texts = |rt: &Runtime<AppState>| -> Vec<String> {
-        let elements = rt.elements().into_iter();
-        elements.filter_map(|e| e.text).collect()
-    };
-    let has = |texts: &[String], text: &str| texts.iter().any(|shown| shown == text);
     let (mut rt, _sent) = mount(vec![opens("builds", "mod+shift+u", says)], &[]);
     save(&mut rt, renamed("const = 1;"));
     assert!(rt.state.has_error_toast("Couldn't reload Next: init.js:1"));
@@ -177,10 +202,7 @@ export default definePlugin({
     assert!(has(&shown, "Builds") && !has(&shown, "Next"), "{shown:?}");
     rt.state.palette_open = false;
 
-    rt.update(|state, tx| {
-        state.run_command(ids::DESKTOP_PLUGINS_OPEN.on("builds"), tx);
-    });
-    frame(&mut rt);
+    open_details(&mut rt, "builds");
     let shown = texts(&rt);
     assert!(has(&shown, "Builds") && has(&shown, "0.1.0"), "{shown:?}");
     assert!(!has(&shown, "Next") && !has(&shown, "0.2.0"), "{shown:?}");

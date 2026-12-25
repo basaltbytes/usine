@@ -13,7 +13,7 @@ use super::faults::{Limit, describe, notice};
 use super::snapshots::View;
 use super::version::Accepted;
 use super::watchdog::Watchdog;
-use super::{HostedScript, PluginHost, ScriptState, StartAgain, Stop};
+use super::{HostedScript, PluginHost, ScriptState, Stop};
 use crate::state::AppState;
 
 /// How long a script that a limit stopped stays stopped.
@@ -275,6 +275,7 @@ impl AppState {
             if let Some(script) = host.get_mut(id) {
                 wanted = std::mem::take(&mut script.wanted);
                 script.state = ScriptState::Stopped(Stop {
+                    version: Rc::clone(&job.version),
                     error: problem.clone(),
                     again: None,
                 });
@@ -307,10 +308,7 @@ impl AppState {
         };
         script.stops.retain(|at| now - at < STOPS_WITHIN_SECS);
         script.stops.push(now);
-        let again = (script.stops.len() < 2).then(|| StartAgain {
-            at: now + PAUSE_SECS,
-            version: Rc::clone(version),
-        });
+        let again = (script.stops.len() < 2).then_some(now + PAUSE_SECS);
         let reason = limit.words();
         warn!(plugin = %id, reason, starts_again = again.is_some(), "Script stopped");
         script.wanted.clear();
@@ -318,6 +316,7 @@ impl AppState {
             script.last = None;
         }
         script.state = ScriptState::Stopped(Stop {
+            version: Rc::clone(version),
             error: format!("Stopped: {reason}"),
             again,
         });

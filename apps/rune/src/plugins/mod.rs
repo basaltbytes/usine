@@ -166,15 +166,11 @@ pub(crate) enum ScriptState {
 }
 
 pub(crate) struct Stop {
-    error: String,
-    again: Option<StartAgain>,
-}
-
-/// The version that a limit stopped, which starts again by itself.
-struct StartAgain {
-    /// The clock at which it does.
-    at: f64,
+    /// The version that `error` is about. The files on disk can be a newer one.
     version: Rc<Accepted>,
+    error: String,
+    /// The clock at which the version starts again by itself.
+    again: Option<f64>,
 }
 
 /// The state of a script in **Desktop plugins**.
@@ -273,16 +269,14 @@ impl HostedScript {
         !matches!(self.state, ScriptState::Off)
     }
 
-    /// The version that runs, or that would.
+    /// The version that runs, that stopped, or that would run.
     fn current(&self) -> Option<&Rc<Accepted>> {
         match &self.state {
             ScriptState::Running(running) => Some(&running.version),
             ScriptState::Waiting(version, _) => Some(version),
             ScriptState::Starting => self.next.as_ref().map(|job| &job.version),
-            ScriptState::Stopped(Stop {
-                again: Some(again), ..
-            }) => Some(&again.version),
-            _ => self.on_disk.as_ref().ok(),
+            ScriptState::Stopped(stop) => Some(&stop.version),
+            ScriptState::Off | ScriptState::Refused(_) => self.on_disk.as_ref().ok(),
         }
     }
 
