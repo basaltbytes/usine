@@ -13,7 +13,9 @@ pnpm lint      # oxlint
 pnpm format    # oxfmt
 ```
 
-Run `pnpm gate` before you push. It runs lint, formatting checks, Knip, and type checks, fetches `origin/main`, checks file names, download pins, and Effect suppressions, and runs affected tests. Changes under `scripts/`, `tooling/`, `infra/`, `apps/docs/`, or `.github/` also run `pnpm test:scripts`. Use `pnpm gate --static` for the static checks alone with your local `origin/main` reference. If a step fails, the gate prints the last 60 lines of output and the path to the full log in `node_modules/.cache/gate/`.
+Run `pnpm gate` before you push. It runs lint, formatting checks, Knip, and type checks, fetches `origin/main`, runs the checks that `scripts/ci/static-checks.mjs` lists, and runs affected tests. Changes under `scripts/`, `tooling/`, `infra/`, `apps/docs/`, or `.github/` also run `pnpm test:scripts`. Use `pnpm gate --static` for the static checks alone with your local `origin/main` reference. If a step fails, the gate prints the last 60 lines of output and the path to the full log in `node_modules/.cache/gate/`.
+
+The `static` CI job runs the same list with `node scripts/ci/static-checks.mjs`. To add a check that needs no build and no network, add its name to `staticChecks` in that file, not a step to `ci.yml`.
 
 Keep files under `packages/`, `apps/`, and `tooling/` at 1,000 lines or fewer. Existing longer files have individual limits in `.oxlintrc.json`. In package and server source directories, group files with a shared prefix in a folder named after it, such as `loop/{trigger,matches}.ts`.
 
