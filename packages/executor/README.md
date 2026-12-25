@@ -222,7 +222,9 @@ Salvage inspection, staging, or snapshot failures keep the checkout, uncommitted
 
 ## SSH worker
 
-Attempt containers mount `/dev/shm` and `/tmp` in memory and set `TMPDIR=/tmp` for Docker and Podman. `SshWorkerContainer.shmSizeMib` and `tmpfsSizeMib` override each filesystem's default capacity of 2048 MiB. Each capacity is capped at the container memory limit; both filesystems and running processes share that limit. Temporary files are removed with the container. The executor logs the applied capacities when it records and starts a container.
+Attempt containers mount `/dev/shm` in memory, with a default capacity of 2048 MiB. `SshWorkerContainer.tmpfsSizeMib` overrides the default, and `shmSizeMib` overrides both. The capacity is capped at the container memory limit, which `/dev/shm` and running processes share. The executor logs the applied capacity when it records and starts a container.
+
+`/tmp` in an attempt container (`TMPDIR=/tmp`) is on the machine's disk: the executor bind-mounts `workers/<name>/container-tmp/<instance ID>/<attempt>`, which only the SSH user can reach on the machine. It creates the directory empty with mode 1777 before the container starts, and removes it after each removal of the container. The first use of a worker by a process also removes the directories that an earlier process left. Podman mounts it with `exec,nosuid,nodev`; Docker refuses these options on a bind mount, so there the mount has the options of the root's filesystem. The `/tmp` of a preflight's container is in the container's own writable layer.
 
 `@usine/executor/ssh` runs the same contract on any Linux machine that the orchestrator reaches over SSH; `infra/hetzner` creates one on Hetzner Cloud. Each worker has an SSH destination, an optional identity file and port, and a root under which it keeps `workers/<name>/repos`, `attempts`, and `credentials`. The machine needs Git, rootless Podman or Docker, and the roster's harness logins for the SSH user.
 

@@ -61,15 +61,16 @@ Fields belong to `container` on an SSH worker.
 | `cpus` | number > 0 | host CPUs ÷ slots | CPU quota per attempt (minimum `0.01`). |
 | `memory_mib` | integer ≥ 256 | (host MiB − 1024) ÷ slots | Memory limit per attempt. |
 | `pids` | integer ≥ 64 | (host process cap − 1024) ÷ slots | Process limit per attempt. |
-| `shm_size_mib` | integer ≥ 1 | `2048` | `/dev/shm` size in MiB (capped at `memory_mib`; shares container memory). |
-| `tmpfs_size_mib` | integer ≥ 1 | `2048` | `/tmp` size in MiB (capped at `memory_mib`; shares container memory; `TMPDIR=/tmp`). |
+| `shm_size_mib` | integer ≥ 1 | `tmpfs_size_mib` | `/dev/shm` size in MiB (capped at `memory_mib`; shares container memory). |
+| `tmpfs_size_mib` | integer ≥ 1 | `2048` | `/dev/shm` size in MiB when `shm_size_mib` is unset. Doesn't limit `/tmp`, which is on the worker's disk. |
 
 ```yaml
 container:
   memory_mib: 6144
-  shm_size_mib: 2048
   tmpfs_size_mib: 2048
 ```
+
+`/tmp` in the container (`TMPDIR=/tmp`) is a directory on the worker's disk, under `<root>/workers/<name>/container-tmp`. It has no size limit of its own, and the kernel frees the memory that caches its files when the container needs it. It's empty when the container starts, and usine removes it with the container. With Podman, it's mounted with `exec,nosuid,nodev`. Docker doesn't accept these options for a bind mount, so there `/tmp` has the mount options of the filesystem that holds `root`; don't mount that filesystem with `noexec`.
 
 **Instance > Workers** displays applied and derived limits. `/etc/usine/container-runtime` selects Podman or Docker (defaulting to Podman if both exist); without a container runtime, fixed SSH workers run in degraded shared-user mode.
 
@@ -77,7 +78,7 @@ Each container mounts only its attempt checkout, credentials, persistent session
 
 ### Free disk space and older images
 
-Preflight and attempt startup check free space on `root` and container image storage against `min_free_disk_gib` (default `10` GiB; `0` disables the check). Below the threshold (or on `ENOSPC`), **Needs attention** reports a `disk` error and blocks new attempts on that worker while retrying preflight (`1`, `2`, `5`, then every `10` minutes).
+Preflight and attempt startup check free space on `root`, which also holds the `/tmp` of each attempt container, and container image storage against `min_free_disk_gib` (default `10` GiB; `0` disables the check). Below the threshold (or on `ENOSPC`), **Needs attention** reports a `disk` error and blocks new attempts on that worker while retrying preflight (`1`, `2`, `5`, then every `10` minutes).
 
 After each image pull, usine prunes older tags in the attempt image repository, retaining the active image, the most recently built other image, and any image in use by a container.
 
