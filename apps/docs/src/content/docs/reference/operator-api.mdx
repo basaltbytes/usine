@@ -268,6 +268,8 @@ These are the events:
 
 usine adds the `item.moved` entry of a board move when GitHub has accepted the move. The labels that the move changed have a `labels.changed` entry of their own, with the member as the actor, so an accepted move gives two entries. When GitHub refuses a move, or usine stops before it stores GitHub's answer, the log has no `item.moved` for it; the labels that the move still changed are in `labels.changed`, also with the member.
 
+The label changes that usine sees in one read of an issue or a pull request are in one `labels.changed` entry for each actor and, when the actor is an agent, for each run. If two runs of the same agent changed labels, each run has its own entry, and `run` finds each change under the run that made it.
+
 usine compares what it reads from GitHub, so a label that somebody changes and changes back between two reads has no entry. GitHub doesn't tell usine who removed a label, or when: the entry has the time of the item's last update, and its actor is `null` unless a board move or an agent asked for the removal shortly before that time. usine credits an agent with a label change only after GitHub accepted it.
 
 Select entries with `category`, which you can repeat, `project`, `item`, `run`, and `failed`. You see the entries of the repositories that you can read. An entry without a repository, such as `loop.paused`, requires `read` on the instance.

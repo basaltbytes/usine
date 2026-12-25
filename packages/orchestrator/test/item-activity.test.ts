@@ -6,6 +6,7 @@ import { BoundEffect, EffectRefusedError, GITHUB_LABELS } from "@usine/core/effe
 import { InstanceDirectory } from "@usine/core/instance";
 import { type ItemKey, rawItemRef } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
+import { LoopName } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
@@ -17,6 +18,7 @@ import {
   type LoopLabelRecord,
   LoopEffects,
   type PreparedEffect,
+  type TemplateRun,
   templateRun,
 } from "@usine/engine/effects";
 import { RunEngine, Submission } from "@usine/engine/engine";
@@ -60,23 +62,31 @@ const endlessExecutor = Layer.succeed(StepExecutor)({
   execute: () => Effect.never,
 });
 
-/** Swaps `ready` for `In Progress` on the item. */
-const labelSwap = (itemKey: ItemKey): PreparedEffect => ({
+const labelEffect = (
+  itemKey: ItemKey,
+  args: { readonly add: ReadonlyArray<string>; readonly remove: ReadonlyArray<string> },
+): PreparedEffect => ({
   bound: BoundEffect.make({
     effect: GITHUB_LABELS,
-    args: { add: ["In Progress"], remove: ["ready"] },
+    args,
     target: Option.some(rawItemRef(itemKey)),
   }),
   idempotent: true,
   refusal: Option.none(),
 });
 
-/** Loops that make the swap when a run starts, and send it with `apply`. */
-const startLabels = (apply: LoopEffects["Service"]["apply"]) =>
+/** Swaps `ready` for `In Progress` on the item. */
+const labelSwap = (itemKey: ItemKey) =>
+  labelEffect(itemKey, { add: ["In Progress"], remove: ["ready"] });
+
+/** Loops that make the change, by default the swap, when a run starts, and send it with `apply`. */
+const startLabels = (
+  apply: LoopEffects["Service"]["apply"],
+  change: (run: TemplateRun) => PreparedEffect = ({ itemKey }) => labelSwap(itemKey),
+) =>
   Layer.succeed(LoopEffects)({
     ...LoopEffects.empty,
-    declared: ({ itemKey }, { moment }) =>
-      Effect.succeedSome(moment === "start" ? [labelSwap(itemKey)] : []),
+    declared: (run, { moment }) => Effect.succeedSome(moment === "start" ? [change(run)] : []),
     apply,
   });
 
@@ -340,6 +350,64 @@ describe("GitHub item activity", () => {
         ]);
       }),
       { effects: startLabels(accept) },
+    ),
+  );
+
+  // One entry for the agent would give the labels of both runs to the first run.
+  it.live("logs an entry for each run when two runs of one agent change labels in one read", () =>
+    withEngine(
+      Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const effects = yield* EffectApplications;
+        const itemKey = gitHubItemKey(repository, 7);
+        const now = yield* DateTime.now;
+        const created = DateTime.subtract(now, { days: 1 });
+        yield* observe("issue", 7, issue(created));
+        const start = Effect.fn("start")(function* (event: number, loop: string) {
+          const claimed = yield* engine.submit(
+            Submission.make({
+              ...submission(event),
+              repository,
+              itemKey,
+              loop: LoopName.make(loop),
+              itemMode: Option.some("shared"),
+            }),
+          );
+          assert(claimed._tag === "Claimed");
+          return String(claimed.runId);
+        });
+        const readyRun = yield* start(1, "ready");
+        const docsRun = yield* start(2, "docs");
+        const writes = yield* effects.onItem(itemKey, DateTime.makeUnsafe(0)).pipe(
+          Effect.repeat({
+            until: (sent) => sent.filter(({ state }) => state === "applied").length === 2,
+            schedule: Schedule.spaced("10 millis"),
+          }),
+          Effect.timeout("20 seconds"),
+        );
+        const setAt = writes.reduce((latest, { at }) => DateTime.max(latest, at), now);
+        const byUsine = setBy("usine-test", "Bot", setAt);
+        yield* observe(
+          "issue",
+          7,
+          issue(created, {
+            updatedAt: gitHubTime(setAt),
+            labels: labels("ready", "docs"),
+            labelEvents: { ready: byUsine, docs: byUsine },
+          }),
+        );
+        const entries = (yield* logged).map(({ details, by, run }) => ({ details, by, run }));
+        assert.sameDeepMembers(entries, [
+          { details: { added: ["ready"], removed: [] }, by: agentChange.by, run: readyRun },
+          { details: { added: ["docs"], removed: [] }, by: agentChange.by, run: docsRun },
+        ]);
+      }),
+      {
+        // Each loop adds the label of its own name.
+        effects: startLabels(accept, ({ itemKey, loop }) =>
+          labelEffect(itemKey, { add: [loop], remove: [] }),
+        ),
+      },
     ),
   );
 
