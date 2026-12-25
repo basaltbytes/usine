@@ -60,7 +60,9 @@ On **Overview** and in the notification tray, a pending action disables the othe
 
 Without [project access](../docs/src/content/docs/guides/use-the-desktop-app.md#visible-pages-and-essential-mode), the sidebar offers **Tokens** and **Connections…**. The app checks posting access for each conversation scope and intervention access for each live run. If permissions block every run action, the action bar shows the server's explanation.
 
-Use `--scene conversations-read-only`, `--scene run-without-intervene`, `--scene run-access-denied`, or `--scene no-project-access` to inspect these states.
+The **Loops** page is read-only when the project's configuration entity refuses `can.replaceConfigurationEntity`, and **New loop** needs the project's `can.createEntity.loop`. The drawer then shows each field as a fact and doesn't ask the server to check the loop.
+
+Use `--scene conversations-read-only`, `--scene loops-read-only`, `--scene loops-drawer-read-only`, `--scene run-without-intervene`, `--scene run-access-denied`, or `--scene no-project-access` to inspect these states.
 
 ## Supervisor conversations
 
