@@ -1,5 +1,7 @@
 //! Picks in the menu while the window behind the icon still has a dialog open.
 
+use usine_rune_core::server::HandoverSkip;
+
 use super::*;
 use crate::state::OperationCall;
 
@@ -73,4 +75,78 @@ fn a_pick_closes_the_details_and_the_question_about_an_operation() {
         assert!(!shows_details(&rt), "{label}");
         assert!(rt.find("operation-confirm-submit-btn").is_none(), "{label}");
     }
+}
+
+fn offers(rt: &Runtime<AppState>, label: &str) -> bool {
+    let mut elements = rt.elements().into_iter();
+    elements.any(|element| element.label.as_deref() == Some(label))
+}
+
+fn stopping(state: &AppState) -> BackendEvent {
+    let mut snapshot = state.server.clone();
+    snapshot.phase = ServerPhase::Stopping;
+    BackendEvent::ServerStatusChanged(snapshot)
+}
+
+/// Catches a quit that waits for minutes behind a hidden window, or one that offers no way to end
+/// the wait.
+#[test]
+fn a_quit_that_waits_for_the_server_shows_the_window_and_a_skip() {
+    let mut window = None;
+    let (mut rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+        state.server.pid = Some(4190);
+        state.assume_menu_bar(Some(true));
+        state.set_handover_skip(HandoverSkip::default());
+        window = Some(Requests::attach(state));
+    });
+    let window = window.expect("window");
+    assert_eq!(close(&mut rt), CloseResponse::Defer);
+    rt.update(|s, _| s.on_quitting());
+    assert_eq!(window.take(), ["hide"]);
+
+    rt.update(|s, tx| {
+        let event = stopping(s);
+        s.apply_backend_event(event, tx);
+    });
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    assert_eq!(window.take(), ["open"]);
+    assert!(offers(&rt, "Quit now"));
+
+    // Escape doesn't hide a wait that goes on.
+    rt.key(rune::Key::Escape.into());
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    rt.click("server-stop-skip-btn");
+    assert!(rt.state.skips_handover());
+
+    // Another quit joins the one that waits.
+    pick_label(&mut rt, "Quit usine");
+    assert!(!rt.state.asks_to_quit());
+}
+
+/// A switch to another folder stops the server too, and the app stays open.
+#[test]
+fn a_switch_that_waits_for_the_server_ends_with_its_next_phase() {
+    let (mut rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+        state.server.pid = Some(4190);
+    });
+    rt.update(|s, tx| {
+        let event = stopping(s);
+        s.apply_backend_event(event, tx);
+    });
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    assert!(offers(&rt, "Stop now"));
+    rt.click("server-stop-skip-btn");
+
+    rt.update(|s, tx| {
+        let mut next = s.server.clone();
+        next.phase = ServerPhase::Bootstrapping;
+        s.apply_backend_event(BackendEvent::ServerStatusChanged(next), tx);
+    });
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("server-stop-skip-btn").is_none());
+    assert!(!rt.state.skips_handover());
 }

@@ -1,4 +1,5 @@
-//! Shell-level confirmation dialogs: entity leave guard, plugin operations, sign-out, and quitting.
+//! Shell-level dialogs: entity leave guard, plugin operations, sign-out, quitting, and the wait for
+//! the local server to stop.
 
 use rune::{El, Tx, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
@@ -253,5 +254,51 @@ pub(super) fn mount_quit_dialog(state: &AppState, theme: &UsineTheme, overlays: 
                 .wrap(),
         )
         .footer(footer)
+        .mount(theme, overlays);
+}
+
+/// Covers the window while the local server hands its attempts over. Only the server or the
+/// operator's skip ends the wait, so the dialog has no other way out.
+pub(super) fn mount_server_stop_dialog(
+    state: &AppState,
+    theme: &UsineTheme,
+    overlays: &mut Vec<El>,
+) {
+    if !state.stops_server() {
+        return;
+    }
+    let (title, skip_label) = if state.quitting() {
+        ("Quitting usine…", "Quit now")
+    } else {
+        ("Stopping the local server…", "Stop now")
+    };
+    let skipped = state.skips_handover();
+    let body = if skipped {
+        "The local server skips the wait and closes."
+    } else {
+        "The local server finishes the short steps of its runs first, for 5 minutes at most. If you \
+         don't wait, the steps in progress are interrupted. The runs continue when you open this \
+         folder in usine again."
+    };
+    let mut skip_btn = Button::new(skip_label)
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Regular)
+        .disabled(skipped);
+    if !skipped {
+        skip_btn = skip_btn.on_press(AppState::skip_handover);
+    }
+    Dialog::new("server-stop", title)
+        .open(true)
+        .fit()
+        .body_padded(true)
+        .child(
+            text(body)
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.text_muted)
+                .wrap(),
+        )
+        .footer(dialog_footer(vec![
+            skip_btn.build(&theme.kit).key("server-stop-skip-btn"),
+        ]))
         .mount(theme, overlays);
 }

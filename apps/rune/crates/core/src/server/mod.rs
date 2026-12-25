@@ -1,6 +1,9 @@
 //! Managed local `@usine/server` child process lifecycle, log streaming, and crash supervision.
 
 mod logs;
+#[cfg(unix)]
+#[cfg(test)]
+pub(crate) mod stop_tests;
 mod supervise;
 #[cfg(test)]
 mod tests;
@@ -28,8 +31,8 @@ use crate::shell_env::{EnvError, resolve_node_binary};
 
 pub use logs::{LOG_RING_CAPACITY, MAX_LOG_FILE_BYTES, sanitize_log_line};
 pub use supervise::{
-    CrashDecision, CrashWindow, DEFAULT_CRASH_WINDOW, DEFAULT_MAX_CRASHES, stop_child_gracefully,
-    terminate_pid_sync,
+    CrashDecision, CrashWindow, DEFAULT_CRASH_WINDOW, DEFAULT_MAX_CRASHES, HandoverSkip, StopGrace,
+    stop_child_gracefully, terminate_pid_sync,
 };
 
 #[derive(Debug, Error)]
@@ -64,7 +67,10 @@ pub struct ServerTiming {
     pub poll_interval: Duration,
     pub ready_timeout: Duration,
     pub stderr_drain_timeout: Duration,
-    pub shutdown_timeout: Duration,
+    /// For a server that didn't start.
+    pub failed_start: StopGrace,
+    /// For a server that may run attempts.
+    pub stop: StopGrace,
     pub token_read_timeout: Duration,
 }
 
@@ -74,7 +80,8 @@ impl Default for ServerTiming {
             poll_interval: Duration::from_millis(150),
             ready_timeout: Duration::from_secs(30),
             stderr_drain_timeout: Duration::from_millis(150),
-            shutdown_timeout: Duration::from_secs(7),
+            failed_start: StopGrace::FAILED_START,
+            stop: StopGrace::HANDOVER,
             token_read_timeout: Duration::from_secs(2),
         }
     }
@@ -90,6 +97,8 @@ pub struct ServerLaunchSpec {
     pub env: HashMap<String, String>,
     pub log_file: PathBuf,
     pub timing: ServerTiming,
+    /// Lets the operator skip the handover when this server stops.
+    pub handover_skip: Option<watch::Receiver<()>>,
 }
 
 impl fmt::Debug for ServerLaunchSpec {
@@ -129,6 +138,7 @@ impl ServerLaunchSpec {
             env,
             log_file,
             timing: ServerTiming::default(),
+            handover_skip: None,
         }
     }
 
@@ -149,6 +159,7 @@ impl ServerLaunchSpec {
             env,
             log_file,
             timing: ServerTiming::default(),
+            handover_skip: None,
         }
     }
 
@@ -228,7 +239,8 @@ pub struct ManagedServer {
     log_file: PathBuf,
     log_buffer: Arc<Mutex<VecDeque<LogLine>>>,
     reader_tasks: Vec<JoinHandle<()>>,
-    shutdown_timeout: Duration,
+    stop_grace: StopGrace,
+    handover_skip: Option<watch::Receiver<()>>,
 }
 
 impl fmt::Debug for ManagedServer {
@@ -258,7 +270,7 @@ impl Drop for ManagedServer {
 impl ManagedServer {
     /// Spawns the server process, streams logs, waits for `/api/ready`, and reads the admin token.
     pub async fn start(
-        spec: ServerLaunchSpec,
+        mut spec: ServerLaunchSpec,
         sink: Option<Arc<dyn EventSink>>,
         mut cancel: Option<watch::Receiver<bool>>,
     ) -> Result<Self, ServerError> {
@@ -322,7 +334,8 @@ impl ManagedServer {
 
         loop {
             if cancel.as_ref().is_some_and(|rx| *rx.borrow()) {
-                stop_child_gracefully(&mut child, spec.timing.shutdown_timeout).await;
+                stop_child_gracefully(&mut child, spec.timing.stop, spec.handover_skip.as_mut())
+                    .await;
                 drain_readers(&mut reader_tasks, spec.timing.stderr_drain_timeout).await;
                 return Err(ServerError::Cancelled);
             }
@@ -337,7 +350,7 @@ impl ManagedServer {
             }
 
             if tokio::time::Instant::now() >= deadline {
-                stop_child_gracefully(&mut child, spec.timing.shutdown_timeout).await;
+                stop_child_gracefully(&mut child, spec.timing.failed_start, None).await;
                 drain_readers(&mut reader_tasks, spec.timing.stderr_drain_timeout).await;
                 return Err(ServerError::ReadyTimeout {
                     port: spec.port,
@@ -366,7 +379,7 @@ impl ManagedServer {
                         std::future::pending::<()>().await;
                     }
                 } => {
-                    stop_child_gracefully(&mut child, spec.timing.shutdown_timeout).await;
+                    stop_child_gracefully(&mut child, spec.timing.stop, spec.handover_skip.as_mut()).await;
                     drain_readers(&mut reader_tasks, spec.timing.stderr_drain_timeout).await;
                     return Err(ServerError::Cancelled);
                 }
@@ -380,7 +393,7 @@ impl ManagedServer {
         {
             Ok(token) => token,
             Err(err) => {
-                stop_child_gracefully(&mut child, spec.timing.shutdown_timeout).await;
+                stop_child_gracefully(&mut child, spec.timing.failed_start, None).await;
                 drain_readers(&mut reader_tasks, spec.timing.stderr_drain_timeout).await;
                 return Err(err);
             }
@@ -396,7 +409,8 @@ impl ManagedServer {
             log_file: spec.log_file,
             log_buffer,
             reader_tasks,
-            shutdown_timeout: spec.timing.shutdown_timeout,
+            stop_grace: spec.timing.stop,
+            handover_skip: spec.handover_skip,
         })
     }
 
@@ -441,14 +455,19 @@ impl ManagedServer {
         summarize_error_logs(&self.log_buffer)
     }
 
-    /// Gracefully stops the server via `SIGTERM`, waiting up to the configured shutdown timeout.
+    /// Gracefully stops the server via `SIGTERM`, waiting up to the configured [`StopGrace`].
     pub async fn stop(self) {
         let _ = self.stop_with_status().await;
     }
 
     /// Gracefully stops the server via `SIGTERM` and returns the observed process exit status.
     pub async fn stop_with_status(mut self) -> Option<ExitStatus> {
-        let status = stop_child_gracefully(&mut self.child, self.shutdown_timeout).await;
+        let status = stop_child_gracefully(
+            &mut self.child,
+            self.stop_grace,
+            self.handover_skip.as_mut(),
+        )
+        .await;
         self.pid = None;
         drain_readers(&mut self.reader_tasks, Duration::from_millis(150)).await;
         status

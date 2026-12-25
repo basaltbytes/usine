@@ -1711,6 +1711,8 @@ async fn version_gate_blocks_incompatible_before_any_followup_and_allows_compati
 mod hand_edits;
 mod preferences;
 mod reconnect;
+#[cfg(unix)]
+mod server_stop;
 mod tokens;
 
 #[tokio::test]

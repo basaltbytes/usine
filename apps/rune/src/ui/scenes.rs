@@ -196,6 +196,7 @@ static SCENES: &[SceneEntry] = &[
     ),
     ("app-settings-no-tray", app_settings::no_tray),
     ("quit-confirm", app_settings::quit_confirm),
+    ("quit-waits", app_settings::quit_waits),
     ("app-settings-themes", app_settings::themes),
     ("status-bar-usage", status_bar::priced),
     ("status-bar-usage-partial", status_bar::partial),

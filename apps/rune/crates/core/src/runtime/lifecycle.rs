@@ -24,6 +24,9 @@ use crate::runtime::setup_flow::PreflightError;
 use crate::server::{CrashDecision, ManagedServer, ServerError, ServerLaunchSpec};
 use crate::shell_env::load_runtime_env;
 
+/// Most stops take less, and a notice that shows for a moment only flickers.
+const STOPPING_NOTICE_DELAY: Duration = Duration::from_secs(1);
+
 impl RuntimeActor {
     /// Runs server boot, handling immediate connection switches and returning `false` on shutdown.
     pub(super) async fn boot_loop(
@@ -181,6 +184,7 @@ impl RuntimeActor {
         if self.allow_volatile_fallback {
             spec = spec.with_allow_volatile_instance();
         }
+        spec.handover_skip = Some(self.handover_skip.subscribe());
 
         self.snapshot.phase = ServerPhase::Starting;
         self.snapshot.port = Some(port);
@@ -205,9 +209,12 @@ impl RuntimeActor {
                         if cancel_tx.send(true).is_err() {
                             debug!("Cancel channel closed during server startup");
                         }
-                        if let Ok(server) = start_fut.await {
-                            server.stop().await;
-                        }
+                        self.stopping(async {
+                            if let Ok(server) = start_fut.await {
+                                server.stop().await;
+                            }
+                        })
+                        .await;
                         break Err(ServerError::Cancelled);
                     }
                 }
@@ -228,7 +235,7 @@ impl RuntimeActor {
                         let log_file = server.log_file().to_path_buf();
                         let server_port = server.port();
                         let fallback_ver = server.version().map(ToOwned::to_owned);
-                        server.stop().await;
+                        self.stopping(server.stop()).await;
                         self.active_pid.store(0, Ordering::SeqCst);
                         self.snapshot = ServerSnapshot {
                             phase: ServerPhase::Idle,
@@ -247,12 +254,12 @@ impl RuntimeActor {
                         return BootOutcome::Failed;
                     }
                     Err(PreflightError::Error(err)) => {
-                        server.stop().await;
+                        self.stopping(server.stop()).await;
                         self.enter_terminal_error(err, restart_attempt);
                         return BootOutcome::Failed;
                     }
                     Err(PreflightError::Interrupted(outcome)) => {
-                        server.stop().await;
+                        self.stopping(server.stop()).await;
                         return outcome;
                     }
                 };
@@ -261,7 +268,7 @@ impl RuntimeActor {
                 {
                     Ok(client) => Arc::new(client),
                     Err(err) => {
-                        server.stop().await;
+                        self.stopping(server.stop()).await;
                         self.enter_terminal_error(err.to_string(), restart_attempt);
                         return BootOutcome::Failed;
                     }
@@ -652,9 +659,22 @@ impl RuntimeActor {
         self.clear_refresh_state();
         self.sink.emit(BackendEvent::SseConnectionChanged(false));
         if let Some(server) = self.server.take() {
-            server.stop().await;
+            self.stopping(server.stop()).await;
         }
         self.active_pid.store(0, Ordering::SeqCst);
+    }
+
+    /// Awaits the stop of a server, and tells the operator about one that takes long. The callers
+    /// publish what follows it.
+    async fn stopping(&mut self, stop: impl Future<Output = ()>) {
+        let mut stop = std::pin::pin!(stop);
+        tokio::select! {
+            () = &mut stop => return,
+            () = tokio::time::sleep(STOPPING_NOTICE_DELAY) => {}
+        }
+        self.snapshot.phase = ServerPhase::Stopping;
+        self.emit_snapshot();
+        stop.await;
     }
 
     pub(super) async fn prepare_switch_instance(&mut self, raw_dir: PathBuf) {
@@ -742,8 +762,6 @@ impl RuntimeActor {
     }
 
     pub(super) async fn shutdown(&mut self) {
-        self.snapshot.phase = ServerPhase::Stopping;
-        self.emit_snapshot();
         self.stop_updater();
         self.cancel_pending_browser_auth_silent();
         self.cancel_pending_setup_manifest_silent();

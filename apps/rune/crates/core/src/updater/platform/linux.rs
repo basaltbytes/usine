@@ -15,6 +15,7 @@ use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use crate::config::atomic_write;
+use crate::runtime::SHUTDOWN_LIMIT;
 use crate::updater::platform::macos::wait_for_pid_exit;
 use crate::updater::platform::{
     PlatformError, StageRequest, StagedUpdate, clear_staged_receipt, is_cargo_target_exe,
@@ -27,7 +28,9 @@ use crate::updater::verify::verify_linux_ed25519;
 /// CLI flag invoking the detached Linux update-apply helper mode.
 pub const APPLY_LINUX_UPDATE_FLAG: &str = "--apply-linux-update";
 
-const DEFAULT_LINUX_PID_WAIT_TIMEOUT: Duration = Duration::from_secs(15);
+/// Longer than the app takes to hand its managed server over and quit.
+const DEFAULT_LINUX_PID_WAIT_TIMEOUT: Duration =
+    SHUTDOWN_LIMIT.saturating_add(Duration::from_secs(30));
 
 /// Binary filename installed inside `<data_dir>/versions/<version>/`.
 pub const LINUX_BINARY_NAME: &str = "usine-rune";

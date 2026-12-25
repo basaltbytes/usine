@@ -18,7 +18,9 @@ use usine_rune_core::commands::{AppCommand, BackendEvent, EventSink};
 use usine_rune_core::config::{
     DesktopPaths, LaunchOptions, PersistedConfig, display_origin_host, resolve_instance_dir,
 };
-use usine_rune_core::runtime::{RuntimeHandle, run_smoke_test, start_runtime_with_headless};
+use usine_rune_core::runtime::{
+    RuntimeHandle, SHUTDOWN_LIMIT, run_smoke_test, start_runtime_with_headless,
+};
 use usine_rune_core::updater::platform::run_apply_update_cli;
 
 /// Holds the active background Tokio runtime so `App::on_quit_cleanup` (a plain `fn` pointer)
@@ -156,7 +158,8 @@ fn register_desktop_url_scheme(
     }
 }
 
-fn handle_quit_cleanup(_state: &mut AppState, cleanup: QuitCleanup, _tx: &mut Tx) {
+fn handle_quit_cleanup(state: &mut AppState, cleanup: QuitCleanup, _tx: &mut Tx) {
+    state.on_quitting();
     let Some(runtime) = take_active_runtime() else {
         rune::release_instance();
         cleanup.finish();
@@ -197,6 +200,8 @@ impl Drop for RuntimeShutdownGuard {
     fn drop(&mut self) {
         if let Some(runtime) = take_active_runtime() {
             info!("Cleaning up managed local usine server via shutdown guard");
+            // No window can show the wait, and the system can end the process at any moment.
+            runtime.handover_skip().skip();
             runtime.shutdown_and_wait();
         }
         rune::release_instance();
@@ -391,6 +396,7 @@ fn main() -> ExitCode {
         });
         let runtime = start_runtime_with_headless(launch_options.clone(), sink, !gui_launch);
         let cmd_tx = runtime.sender();
+        let handover_skip = runtime.handover_skip();
         if gui_launch {
             register_desktop_url_scheme(&app_handle, cmd_tx.clone());
         }
@@ -401,10 +407,15 @@ fn main() -> ExitCode {
             tx.instant();
             state.attach_window(window, icon_handle);
             state.set_cmd_tx(cmd_tx);
+            state.set_handover_skip(handover_skip);
         });
     })
     .on_quit(|state, _| state.remember_run())
-    .on_quit_cleanup(Duration::from_secs(9), handle_quit_cleanup)
+    .on_quit_cleanup(
+        SHUTDOWN_LIMIT.saturating_add(Duration::from_secs(5)),
+        handle_quit_cleanup,
+    )
+    .keep_visible_during_quit_cleanup(true)
     .run();
 
     ExitCode::SUCCESS

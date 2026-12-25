@@ -28,11 +28,17 @@ use tracing::{debug, error, info, warn};
 use crate::commands::{AppCommand, EventSink};
 use crate::config::{DesktopPaths, LaunchOptions};
 use crate::keychain::{OsKeychainStore, SecretStore};
-use crate::server::terminate_pid_sync;
+use crate::server::{HandoverSkip, StopGrace, terminate_pid_sync};
 use crate::version_gate::{API_CONTRACT, CLIENT_VERSION};
 
 pub use fetch::is_valid_github_owner;
 pub use smoke::{SmokePluginSummary, SmokeTestSummary, run_smoke_test};
+
+/// The longest that [`RuntimeHandle::shutdown_and_wait`] takes: a stop of the managed server, and
+/// time to read its last output and to end the runtime.
+pub const SHUTDOWN_LIMIT: Duration = StopGrace::HANDOVER
+    .total()
+    .saturating_add(Duration::from_secs(10));
 
 const DEFAULT_SETUP_POLL_INTERVAL: Duration = Duration::from_secs(2);
 
@@ -82,6 +88,7 @@ pub struct RuntimeHandle {
     cmd_tx: mpsc::UnboundedSender<AppCommand>,
     join_handle: Mutex<Option<JoinHandle<()>>>,
     active_pid: Arc<AtomicU32>,
+    handover_skip: HandoverSkip,
 }
 
 impl RuntimeHandle {
@@ -93,6 +100,11 @@ impl RuntimeHandle {
     /// Returns a cloneable sender for dispatching commands from UI callbacks.
     pub fn sender(&self) -> mpsc::UnboundedSender<AppCommand> {
         self.cmd_tx.clone()
+    }
+
+    /// Lets the operator skip the handover of a managed server that stops.
+    pub fn handover_skip(&self) -> HandoverSkip {
+        self.handover_skip.clone()
     }
 
     /// Signals graceful shutdown and waits for the background runtime and local server to exit.
@@ -162,6 +174,8 @@ pub(crate) fn start_runtime_with_config(config: ActorStartConfig) -> RuntimeHand
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     let active_pid = Arc::new(AtomicU32::new(0));
     let pid_for_thread = Arc::clone(&active_pid);
+    let handover_skip = HandoverSkip::default();
+    let skip_for_thread = handover_skip.clone();
 
     let thread = std::thread::Builder::new()
         .name("usine-rune-runtime".to_owned())
@@ -177,7 +191,12 @@ pub(crate) fn start_runtime_with_config(config: ActorStartConfig) -> RuntimeHand
                     return;
                 }
             };
-            rt.block_on(actor::run_actor(config, cmd_rx, pid_for_thread));
+            rt.block_on(actor::run_actor(
+                config,
+                cmd_rx,
+                pid_for_thread,
+                skip_for_thread,
+            ));
         });
 
     let join_handle = match thread {
@@ -192,5 +211,6 @@ pub(crate) fn start_runtime_with_config(config: ActorStartConfig) -> RuntimeHand
         cmd_tx,
         join_handle: Mutex::new(join_handle),
         active_pid,
+        handover_skip,
     }
 }

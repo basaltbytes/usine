@@ -12,6 +12,7 @@ use chrono::Utc;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
+use crate::runtime::SHUTDOWN_LIMIT;
 use crate::updater::platform::{
     PlatformError, StageRequest, StagedUpdate, clear_staged_receipt, is_dir_writable,
     load_staged_receipt, save_staged_receipt,
@@ -30,7 +31,8 @@ pub const MACOS_BACKUP_PREFIX: &str = ".usine-update-prev-";
 /// CLI flag invoking the detached same-volume bundle swap helper.
 pub const APPLY_UPDATE_FLAG: &str = "--apply-update";
 
-const DEFAULT_PID_WAIT_TIMEOUT: Duration = Duration::from_secs(15);
+/// Longer than the app takes to hand its managed server over and quit.
+const DEFAULT_PID_WAIT_TIMEOUT: Duration = SHUTDOWN_LIMIT.saturating_add(Duration::from_secs(30));
 const PID_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 #[cfg(target_os = "macos")]

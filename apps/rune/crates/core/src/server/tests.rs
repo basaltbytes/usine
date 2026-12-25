@@ -76,9 +76,11 @@ async fn early_exit_captures_stderr_detail() {
             poll_interval: Duration::from_millis(50),
             ready_timeout: Duration::from_secs(5),
             stderr_drain_timeout: Duration::from_millis(300),
-            shutdown_timeout: Duration::from_secs(2),
+            failed_start: StopGrace::FAILED_START,
+            stop: StopGrace::HANDOVER,
             token_read_timeout: Duration::from_secs(1),
         },
+        handover_skip: None,
     };
 
     let err = ManagedServer::start(spec, None, None)
@@ -151,9 +153,11 @@ server.listen(port, '127.0.0.1', () => {
             poll_interval: Duration::from_millis(50),
             ready_timeout: Duration::from_secs(10),
             stderr_drain_timeout: Duration::from_millis(200),
-            shutdown_timeout: Duration::from_secs(5),
+            failed_start: StopGrace::FAILED_START,
+            stop: StopGrace::HANDOVER,
             token_read_timeout: Duration::from_secs(2),
         },
+        handover_skip: None,
     };
 
     let server = ManagedServer::start(spec, None, None)
