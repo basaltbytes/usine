@@ -845,14 +845,11 @@ describe("background work", () => {
   });
 
   it("marks where a restarted server reopened the session", () => {
-    const launch = (sequence: number, restarted: boolean) =>
+    const launch = (sequence: number, serverRestarted: boolean) =>
       record(
         sequence,
         AttemptChannel.SessionEvent.make({
-          event: SessionStarted.make({
-            session: child,
-            ...(restarted ? { serverRestarted: true } : {}),
-          }),
+          event: SessionStarted.make({ session: child, serverRestarted }),
         }),
       );
     const chapter = document(

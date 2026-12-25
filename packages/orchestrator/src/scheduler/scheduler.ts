@@ -1,3 +1,4 @@
+import { commitAuthorOf } from "./commit-author.ts";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { InstanceScope } from "@usine/core/access";
 import { ChangeBus, type ScopedChange } from "@usine/core/changes";
@@ -9,7 +10,6 @@ import type { UsineConfig, Worker as ConfigWorker } from "@usine/config/factory"
 import type { LoadedInstance } from "@usine/config/instance";
 import type { BrainSpec } from "@usine/core/agent/brain";
 import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
-import type { AttemptId } from "@usine/core/attempt";
 import { salvageRefFor } from "@usine/core/attempt/salvage";
 import type { ItemKey } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
@@ -21,14 +21,13 @@ import {
   CheckoutRequest,
   Executor,
   ExecutorError,
-  retryReattachment,
   writerLoginFor,
   type MachineHold,
   type WorkerMachines,
 } from "@usine/executor";
 import { CredentialHolders, type Submission } from "@usine/engine/engine";
 import { StepExecutor, type WorkerLease } from "@usine/engine/step-executor";
-import { GitHubIdentity, type GitHubError, isRefusal } from "@usine/github/identity";
+import { GitHubIdentity } from "@usine/github/identity";
 import {
   type Brand,
   Array as EffectArray,
@@ -229,14 +228,6 @@ const validateWorkers = (
 };
 
 const brainLabel = ({ harness, model, effort }: BrainSpec) => `${harness}/${model}/${effort}`;
-
-/** Returns the Attempt's failure for an unreadable writer account. A refusal isn't retried. */
-const writerAccountFailure = (error: GitHubError) => {
-  const message = `Can't read the GitHub account that authors the attempt's commits: ${error.message}`;
-  return isRefusal(error)
-    ? AgentFailure.make({ message })
-    : InfraFailure.make({ message, cause: error });
-};
 
 /**
  * Why the scheduler removes a Worker from its executor: `Removed` for a Worker that startup or an
@@ -956,45 +947,6 @@ export const stepExecutorLayer = (
         }
       });
 
-      /**
-       * Returns the account that authors every Attempt's commits: the App's bot account, or the
-       * operator's account with a personal identity.
-       */
-      const commitAuthorFor = (attemptId: AttemptId, writer = identity.writer) =>
-        writer.pipe(
-          Effect.tapError((error) =>
-            Effect.logWarning(
-              isRefusal(error)
-                ? "Could not read the GitHub writer account, which authors the Attempt's commits; the Attempt fails without an automatic retry"
-                : "Could not read the GitHub writer account, which authors the Attempt's commits; the Attempt fails with an infrastructure failure, which is retried",
-              {
-                attemptId,
-                errorTag: error._tag,
-                message: error.message,
-              },
-            ),
-          ),
-          Effect.mapBoth({ onFailure: writerAccountFailure, onSuccess: ({ account }) => account }),
-        );
-
-      // Every Worker kind commits as the identity's writer account; only exe.dev writes to GitHub
-      // through another bot.
-      const writerFor = Effect.fn("WorkerScheduler.writer")(function* ({
-        attempt,
-        reattach,
-      }: Parameters<StepExecutor["Service"]["execute"]>[0]) {
-        const fields = { attemptId: attempt.id, worker: attempt.worker };
-        yield* Effect.annotateCurrentSpan({ ...fields, reattach });
-        const commitAuthor = yield* commitAuthorFor(
-          attempt.id,
-          reattach
-            ? identity.writer.pipe(retryReattachment(fields, (error) => !isRefusal(error)))
-            : identity.writer,
-        );
-        const writerLogin = writerLoginFor(executor.kind, commitAuthor.login);
-        return { commitAuthor, writerLogin };
-      });
-
       const execute: StepExecutor["Service"]["execute"] = Effect.fn("WorkerScheduler.execute")(
         function* (execution, io) {
           yield* Effect.annotateCurrentSpan({
@@ -1018,7 +970,14 @@ export const stepExecutorLayer = (
                   toolBudget: loop.toolBudget,
                   toolStream: Option.some(loop.trigger.on),
                 };
-          const { commitAuthor, writerLogin } = yield* writerFor(execution);
+          const { attempt, reattach } = execution;
+          const commitAuthor = yield* commitAuthorOf(
+            identity,
+            { attemptId: attempt.id, worker: attempt.worker },
+            reattach,
+          );
+          // Only exe.dev writes to GitHub through another bot than the author of the commits.
+          const writerLogin = writerLoginFor(executor.kind, commitAuthor.login);
           yield* machineForAttempt(execution);
           const prepared = yield* executor
             .prepare(
@@ -1139,7 +1098,15 @@ export const stepExecutorLayer = (
         intervene: executor.intervene,
         recover: (attempt, record) =>
           executor
-            .recover(attempt, record, commitAuthorFor(attempt.attemptId))
+            .recover(
+              attempt,
+              record,
+              commitAuthorOf(
+                identity,
+                { attemptId: attempt.attemptId, worker: attempt.worker },
+                false,
+              ),
+            )
             .pipe(
               Effect.catchIf(Schema.is(ExecutorError), (error) =>
                 error.pipe(asAttemptFailure, Effect.fail),

@@ -143,8 +143,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   }
   if (message.type !== "user") return;
   const { content } = message.message;
-  const text =
-    typeof content === "string" ? content : content.map((part) => part.text ?? "").join("\n");
+  const text = Array.isArray(content) ? content.map((part) => part.text ?? "").join("\n") : content;
   messages += 1;
   readMessage = message.uuid;
   log({ message: text });

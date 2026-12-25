@@ -1745,10 +1745,9 @@ describe("SSH Worker with Docker", () => {
           yield* stopWhileRunning(machine, credentials, storage);
           machine.state.docker = change === "docker-installed" ? "running" : "absent";
           const before = machine.state.calls.length;
-          const failure = yield* Effect.gen(function* () {
-            const executor = yield* Executor;
-            return yield* executor.prepare(CheckoutRequest.make({ ...request, reattach: true }));
-          }).pipe(
+          const failure = yield* Effect.flatMap(Executor, (executor) =>
+            executor.prepare(CheckoutRequest.make({ ...request, reattach: true })),
+          ).pipe(
             Effect.flip,
             Effect.scoped,
             Effect.provide(runtime(machine, credentials, completes, storage)),
