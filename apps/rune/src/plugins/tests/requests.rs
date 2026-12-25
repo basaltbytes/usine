@@ -136,6 +136,108 @@ fn a_command_that_fails_after_it_filled_the_queue_says_why() {
     }
 }
 
+/// Whether the window shows `text` now, which a toast that newer ones hide doesn't.
+fn shows(rt: &Runtime<AppState>, text: &str) -> bool {
+    let mut texts = rt.elements().into_iter().filter_map(|e| e.text);
+    texts.any(|shown| shown == text)
+}
+
+/// Catches an error that is stored and never seen, because newer toasts take its place.
+#[test]
+fn the_error_of_a_command_stays_on_screen_whatever_else_is_said() {
+    let toasts = r#"for (const at of [1, 2, 3]) toast(`Step ${at}`, { tone: "bad" });"#;
+    let commands = r#"for (const at of [1, 2, 3]) commands.run("sidebar.says", String(at));"#;
+    let fails = r#"throw new Error("batch failed");"#;
+    let own = "Batch failed: init.js:4: batch failed";
+    let of_plugin = "More failed: init.js:2: batch failed";
+    for (run, error) in [
+        (format!("{toasts} {fails}"), own),
+        (
+            format!(r#"{toasts} commands.run("desktop-plugins.toggle", "user"); {fails}"#),
+            own,
+        ),
+        (
+            format!("setTimeout(() => {{ {toasts} }}, 500); {fails}"),
+            own,
+        ),
+        (format!("{commands} {fails}"), own),
+        (
+            format!(r#"commands.run("builds.more"); {commands} {toasts}"#),
+            of_plugin,
+        ),
+    ] {
+        let init = format!(
+            r#"import {{ addCommand }} from "@usine/desktop/init";
+import {{ commands, toast }} from "@usine/desktop";
+addCommand({{ id: "batch", title: "Batch", key: "mod+shift+y", run: () => {{
+  {run}
+}} }});"#
+        );
+        let builds = two_commands("() => {}", &format!("() => {{ {fails} }}"));
+        let (mut rt, _sent) = mount(vec![builds, user_script(&init)], &[]);
+        let id = crate::commands::CommandId::try_from("sidebar.says".to_owned()).expect("an ID");
+        let says = Command::on_target(id, |state: &mut AppState, at, tx: &mut rune::Tx| {
+            state.push_toast_tx(format!("App step {at}"), false, tx);
+        });
+        rt.state.commands.register(says);
+        // The plugin starts now, so that its command runs inside that of `init.js`.
+        press(&mut rt, 'U');
+        press(&mut rt, 'Y');
+        for tenth in 1..=75 {
+            assert!(shows(&rt, error), "{run}: hidden after {tenth} tenths");
+            rt.frame(0.1);
+        }
+    }
+}
+
+/// Catches an error that names another command than the one that ran, or only an ID, because the
+/// command changed meanwhile.
+#[test]
+fn an_error_names_the_command_as_it_was_asked_for() {
+    let replaces = r#"addCommand({ id: "build", title: "Cancel build", run: () => {} });"#;
+    let fails = r#"throw new Error("failed to launch");"#;
+    for run in [
+        format!("() => {{ {replaces} {fails} }}"),
+        format!("() => {{ remove(); {fails} }}"),
+        format!("async () => {{ await null; {replaces} {fails} }}"),
+        format!("async () => {{ remove(); await null; {fails} }}"),
+    ] {
+        let init = format!(
+            r#"import {{ addCommand }} from "@usine/desktop/init";
+const remove = addCommand({{ id: "build", title: "Start build", key: "mod+shift+u", run: {run} }});"#
+        );
+        let (mut rt, _sent) = mount(vec![user_script(&init)], &[]);
+        press(&mut rt, 'U');
+        frame(&mut rt);
+        let toast = "Start build failed: init.js:2: failed to launch";
+        assert!(shows(&rt, toast), "{run}");
+    }
+
+    // A save arrives between the press and the start.
+    let titled = |title: &str| {
+        let contributes = json!({
+            "commands": [{ "id": "open", "title": title, "key": "mod+shift+u" }],
+        });
+        let code = format!(
+            r#"import {{ definePlugin }} from "@usine/desktop";
+export default definePlugin({{ commands: {{ open: () => {{ {fails} }} }} }});"#
+        );
+        plugin("builds", "Builds", contributes, &code)
+    };
+    let ((mut rt, _sent), held) = mount_held(vec![titled("Start build")]);
+    frame(&mut rt);
+    press(&mut rt, 'U');
+    save(&mut rt, titled("Cancel build"));
+    compile(&held);
+    for _ in 0..3 {
+        frame(&mut rt);
+    }
+    assert!(shows(
+        &rt,
+        "Start build failed: init.js:2: failed to launch"
+    ));
+}
+
 /// Catches a command that fails more than once, and fills the window and the log.
 #[test]
 fn one_run_of_a_command_fails_once() {
@@ -325,15 +427,11 @@ fn a_timer_shows_its_notice_in_an_idle_window() {
     let init = r#"import { toast } from "@usine/desktop";
 setTimeout(() => toast("Timer ready"), 500);"#;
     let (mut rt, _sent) = mount(vec![user_script(init)], &[]);
-    let shows = |rt: &Runtime<AppState>| {
-        let mut texts = rt.elements().into_iter().filter_map(|e| e.text);
-        texts.any(|text| text == "init.js: Timer ready")
-    };
-    assert!(!shows(&rt));
+    assert!(!shows(&rt, "init.js: Timer ready"));
     for _ in 0..10 {
         rt.frame(0.1);
     }
-    assert!(shows(&rt));
+    assert!(shows(&rt, "init.js: Timer ready"));
 }
 
 /// Runs `work`, and returns what the app wrote to its log meanwhile.

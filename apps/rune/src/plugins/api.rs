@@ -34,6 +34,8 @@ pub(super) enum Request {
 /// A command of the script that threw, at once or in its promise.
 pub(super) struct Failure {
     pub command: String,
+    /// The title that the command had when it was asked for.
+    pub title: String,
     pub message: String,
 }
 
@@ -254,7 +256,8 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
     let failed = ctx.new_local_fn("failed", move |ctx, args| {
         failures.failures.borrow_mut().push(Failure {
             command: text(ctx, args.get(0)),
-            message: ctx.format_val(args.get(1)),
+            title: text(ctx, args.get(1)),
+            message: ctx.format_val(args.get(2)),
         });
         Ok(Val::UNDEFINED)
     });

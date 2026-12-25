@@ -84,6 +84,33 @@ fn a_script_that_stopped_starts_the_version_that_ran() {
     }
 }
 
+/// Catches a pause that a save cuts short although its version fails, and one that a save which
+/// works has to wait for.
+#[test]
+fn a_save_that_fails_in_the_pause_leaves_the_rest_of_it() {
+    for broken in ["const = 1;", "throw new Error('not yet');"] {
+        let (mut rt, _sent) = mount(vec![opens("builds", "mod+shift+u", LOOPS)], &[]);
+        press(&mut rt, 'U');
+        save(&mut rt, opens("builds", "mod+shift+u", broken));
+        assert!(
+            rt.state
+                .has_error_toast("Couldn't reload Builds: init.js:1")
+        );
+        wait(&mut rt, 1.5);
+        assert_eq!(entry(&rt, "builds.item"), None, "{broken}");
+        assert_eq!(status(&rt, "builds"), Status::Error, "{broken}");
+        wait(&mut rt, 0.8);
+        let shown = entry(&rt, "builds.item");
+        assert_eq!(shown.as_deref(), Some("First"), "{broken}");
+    }
+
+    let (mut rt, _sent) = mount(vec![opens("builds", "mod+shift+u", LOOPS)], &[]);
+    press(&mut rt, 'U');
+    let fixed = code("nav.board", "Fixed");
+    save(&mut rt, opens("builds", "mod+shift+u", &fixed));
+    assert_eq!(entry(&rt, "builds.item").as_deref(), Some("Fixed"));
+}
+
 /// Catches a retry that prefers the files on disk, although their code failed at its start.
 #[test]
 fn a_retry_does_not_run_code_that_failed_to_start() {

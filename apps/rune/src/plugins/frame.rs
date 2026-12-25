@@ -63,8 +63,9 @@ impl AppState {
             self.script_not_started(&id, &job, &error, tx);
             changed = true;
         }
-        self.start_again(now, tx);
         changed |= self.start_next(now, tx);
+        // After the newer versions, because one that fails leaves its script in the pause.
+        self.start_again(now, tx);
         self.report_ids_once(tx);
 
         self.update_snapshots();
@@ -127,7 +128,7 @@ impl AppState {
         let compiler = self.compiler();
         let host = &mut self.desktop_plugins;
         let mut due = Vec::new();
-        for script in &host.scripts {
+        for script in &mut host.scripts {
             let ScriptState::Stopped(stop) = &script.state else {
                 continue;
             };
@@ -137,6 +138,7 @@ impl AppState {
             };
             if again.at <= now {
                 due.push((script.id().to_owned(), Rc::clone(&again.version)));
+                script.state = ScriptState::Starting;
             } else {
                 tx.wake_after(Duration::from_secs_f64(again.at - now));
             }

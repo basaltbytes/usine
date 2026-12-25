@@ -241,9 +241,10 @@ impl AppState {
         // They all run in this frame, so they share one time limit.
         self.desktop_plugins.depth += 1;
         for command in wanted {
-            self.run_script_command(id, &command, tx);
+            self.run_wanted(id, command, tx);
         }
         self.desktop_plugins.depth -= 1;
+        self.show_failed_commands(tx);
     }
 
     /// Says why a version of `id` didn't start. The one that ran before goes on.
@@ -284,8 +285,7 @@ impl AppState {
             let words = format!("Couldn't reload {name}: {problem}");
             self.push_toast_tx(notice(&words), true, tx);
         } else if let Some(command) = wanted.first() {
-            let title = self.desktop_plugins.command_title(id, command);
-            let words = format!("{title} failed: {problem}");
+            let words = format!("{} failed: {problem}", command.title);
             self.push_toast_tx(notice(&words), true, tx);
         }
     }
@@ -361,7 +361,8 @@ impl PluginHost {
             return;
         };
         script.next = Some(job);
-        if script.running().is_none() {
+        // In a pause, the version that ran keeps its time to start again, should this one fail.
+        if !script.goes_on() {
             script.state = ScriptState::Starting;
         }
     }
@@ -372,12 +373,7 @@ impl PluginHost {
         let Some(script) = self.get_mut(id) else {
             return false;
         };
-        let goes_on = match &script.state {
-            ScriptState::Running(_) => true,
-            ScriptState::Stopped(stop) => stop.again.is_some(),
-            _ => false,
-        };
-        if !goes_on {
+        if !script.goes_on() {
             // Its engine ended with the connection, or with the start of the newer version.
             let Some(last) = script.last.clone() else {
                 return false;

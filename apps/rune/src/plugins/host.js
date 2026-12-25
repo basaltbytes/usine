@@ -295,13 +295,14 @@ return (host) => {
       entries: [...entries.values()].map(({ id, position }) => ({ id, position })),
       keys: keys.map(({ chord, command }) => ({ chord, command })),
     }),
-    run(id) {
+    // The title comes from the app, because the handler can change or remove its own command.
+    run(id, title) {
       // What a script returns can call this again and again.
       let told = false;
       const failed = (error) => {
         if (told) return;
         told = true;
-        host.failed(id, error);
+        host.failed(id, title, error);
       };
       try {
         const result = commands.get(id)?.run();

@@ -75,6 +75,8 @@ pub struct PluginHost {
     started_at: Option<f64>,
     /// How many commands run inside one another now, besides the first when the user ran it.
     depth: usize,
+    /// What to say about the commands that failed, once the scripts have what they asked for.
+    failed: Vec<String>,
     /// Whether the scripts were left out on purpose, with `--no-plugins`.
     left_out: bool,
     pub(crate) dialog_open: bool,
@@ -103,6 +105,7 @@ impl Default for PluginHost {
             shown: false,
             started_at: None,
             depth: 0,
+            failed: Vec::new(),
             left_out: false,
             dialog_open: false,
             detail: None,
@@ -128,10 +131,17 @@ pub(crate) struct HostedScript {
     /// When a limit stopped the script lately.
     stops: Vec<f64>,
     /// The commands that wait for the script to start.
-    wanted: Vec<String>,
+    wanted: Vec<Wanted>,
     /// When the script showed its latest toasts.
     toasts: Vec<f64>,
     spent: Spent,
+}
+
+/// A command of a script that the user or a script ran, with the title that it had then. The
+/// script can change or remove the command while it runs.
+pub(crate) struct Wanted {
+    command: String,
+    title: String,
 }
 
 /// What a script used of the current frame through the commands that scripts run.
@@ -303,6 +313,15 @@ impl HostedScript {
 
     fn note(&self, level: LogLevel, text: &str) {
         self.log.borrow_mut().push(level, text);
+    }
+
+    /// Whether the version that ran still does, or starts again after its pause.
+    fn goes_on(&self) -> bool {
+        match &self.state {
+            ScriptState::Running(_) => true,
+            ScriptState::Stopped(stop) => stop.again.is_some(),
+            _ => false,
+        }
     }
 
     fn running(&self) -> Option<&Running> {

@@ -2,7 +2,6 @@
 
 use rune::{Edge, El, Spring, TextStyle, Transition, col, el, icon, row, text};
 use rune_kit::headless::Toast;
-use rune_kit::toast_stack::VISIBLE as MAX_VISIBLE_TOASTS;
 use rune_kit::{Kit, ToastRegion};
 
 use crate::slots::Tone;
@@ -34,13 +33,12 @@ pub fn mount_toasts(state: &AppState, window_width: f32, bottom: f32, overlays: 
 
 /// Dismissible toasts with auto-dismissal and zero-rebuild hover / focus-within timer pause.
 fn toast_stack(state: &AppState, width: f32, bottom: f32, theme: &UsineTheme) -> Option<El> {
-    let entries = state.toast_stack.entries();
+    let entries = state.visible_toasts();
     if entries.is_empty() {
         return None;
     }
-    let start = entries.len().saturating_sub(MAX_VISIBLE_TOASTS);
     let mut region = ToastRegion::new().pin(None, None, Some(RIGHT), Some(bottom));
-    for entry in &entries[start..] {
+    for entry in entries {
         let id = entry.id;
         let toast = &entry.options;
         let glyph = match toast.tone {

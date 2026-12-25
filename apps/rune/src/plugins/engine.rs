@@ -259,6 +259,10 @@ impl Engine {
         &self.shared
     }
 
+    pub fn code(&self) -> &ScriptCode {
+        self.version.code()
+    }
+
     /// Changes whenever code of the script ran, but not when it drew an entry.
     pub fn version(&self) -> u64 {
         self.script.version()
@@ -285,9 +289,13 @@ impl Engine {
         }))
     }
 
-    /// Runs a command of the script. An error that it throws comes back as a request.
-    pub fn run(&self, command: &str, tx: &mut Tx) -> Result<(), Limit> {
-        self.spawn(&self.calls.run, &[Data::from(command)], tx)
+    /// Runs a command of the script. An error that it throws comes back as a [`Failure`] with
+    /// `title`.
+    ///
+    /// [`Failure`]: super::api::Failure
+    pub fn run(&self, command: &str, title: &str, tx: &mut Tx) -> Result<(), Limit> {
+        let args = [Data::from(command), Data::from(title)];
+        self.spawn(&self.calls.run, &args, tx)
     }
 
     /// Calls one of the script's listeners for `view`.

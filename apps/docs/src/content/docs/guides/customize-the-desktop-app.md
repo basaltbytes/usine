@@ -118,7 +118,7 @@ Scripts import these from `@usine/desktop`:
 | `data.overview()` | What **Overview** shows: `needs`, `running`, `recentRuns`, `stalled`, and `workers`. Returns `null` until the app has read it. |
 | `data.projects()` | The projects that you can see, each with `id`, `name`, and `repositories` |
 | `data.onChange(view, fn)` | Calls `fn` after `"overview"` or `"projects"` changes. Returns a function that stops this. |
-| `toast(text, { tone })` | Shows a notice that starts with the script's name. The app cuts it after 200 characters. `tone` sets its icon and color, and takes the same values as for a status bar entry. A script shows at most three in ten seconds. |
+| `toast(text, { tone })` | Shows a notice that starts with the script's name. The app cuts it after 200 characters. `tone` sets its icon and color, and takes the same values as for a status bar entry. A script shows at most three in ten seconds. The app has room for three messages, and its own, such as the error of a command, go before those of scripts. |
 | `app.route()` | The open page, as `{ page, project }` |
 | `app.onRoute(fn)` | Calls `fn` after another page opens. Returns a function that stops this. |
 | `app.connection()` | The connected instance, as `{ name, url }` |
