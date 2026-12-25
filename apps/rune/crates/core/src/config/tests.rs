@@ -16,6 +16,8 @@ fn parse_cli_args_handles_flags_and_positional_path() {
             "18444",
             "--server-entry=apps/server/dist/main.js",
             "--smoke-test",
+            "--color-theme",
+            "catppuccin-latte",
             "my-instance",
         ],
         tmp.path(),
@@ -23,6 +25,7 @@ fn parse_cli_args_handles_flags_and_positional_path() {
     .expect("parse args");
 
     assert_eq!(opts.preferred_port, 18444);
+    assert_eq!(opts.theme.as_deref(), Some("catppuccin-latte"));
     assert!(opts.smoke_test);
     assert_eq!(
         opts.instance_dir,
@@ -364,24 +367,25 @@ fn reload_writes_an_emptied_file_again_with_the_operators_settings() {
 /// Catches a wrong value that turns off a part of the presence, that a save erases, or that goes
 /// unreported.
 #[test]
-fn a_wrong_presence_value_is_named_stays_in_the_file_and_counts_as_on() {
+fn a_wrong_preference_is_named_stays_in_the_file_and_counts_as_absent() {
     let tmp = TempDir::new().expect("temp dir");
     let path = tmp.path().join("config.json");
-    fs::write(&path, r#"{ "app_badge": "no", "menu_bar": "no" }"#).expect("write config");
+    let config =
+        serde_json::json!({ "app_badge": "no", "menu_bar": "no", "theme": { "id": "latte" } });
+    fs::write(&path, config.to_string()).expect("write config");
 
     let mut file = ConfigFile::open(path.clone());
     let presence = file.values().presence();
     assert!(presence.app_badge && presence.menu_bar);
     let skipped = file.values().operator.skipped.join(" ");
-    for key in ["app_badge", "menu_bar"] {
+    for key in ["app_badge", "menu_bar", "theme (expected a string)"] {
         assert!(skipped.contains(key), "{skipped}");
     }
     file.keep(|config| config.set_sidebar_folded("agents".to_owned(), true));
     let saved = saved_config(&path);
-    assert_eq!(
-        (&saved["app_badge"], &saved["menu_bar"]),
-        (&"no".into(), &"no".into())
-    );
+    for key in ["app_badge", "menu_bar", "theme"] {
+        assert_eq!(saved[key], config[key], "{key}");
+    }
 }
 
 fn saved_config(path: &Path) -> Value {

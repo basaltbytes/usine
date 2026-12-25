@@ -101,7 +101,7 @@ fn brand_row(state: &AppState, theme: &UsineTheme) -> El {
         .children(state.server.member_login.as_ref().map(|login| {
             text(format!("@{login}"))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .truncate()
                 .shrink()
                 .min_w(0.0)

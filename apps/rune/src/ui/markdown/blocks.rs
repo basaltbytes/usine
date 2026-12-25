@@ -89,7 +89,7 @@ fn render_block(block: &Block, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
                     .child(
                         text(label)
                             .font(ctx.theme.kit.ty.ui)
-                            .color(ctx.theme.colors.accent)
+                            .color(ctx.theme.ink(ctx.theme.colors.accent))
                             .wrap_anywhere(),
                     )
             } else {
@@ -123,7 +123,7 @@ fn render_block(block: &Block, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
                         .child(
                             text(format!("{}.", n.saturating_add(idx as u64)))
                                 .font(ctx.theme.tabular_sm())
-                                .color(ctx.theme.colors.text_faint),
+                                .color(ctx.theme.detail_ink),
                         )
                 } else {
                     row().w(14.0).shrink_by(0.0).justify_end().pt(2.0).child(

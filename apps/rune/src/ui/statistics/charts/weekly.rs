@@ -7,17 +7,21 @@ use rune::{Cursor, El, Shape, canvas_with, canvas_with_live, col, el, memo, row,
 use usine_rune_core::api::types::StatisticsView;
 
 use super::{
-    ChartHoverState, DurationAxis, MINUTE_MS, bar_slot_index, clamp_tooltip_pos,
-    floating_chart_tooltip, push_bar_outline, push_dot, sampled_x_indices,
+    AXIS_GAP, ChartHoverState, DurationAxis, MINUTE_MS, Plot, bar_slot_index, clamp_tooltip_pos,
+    count_ticks, day_axis, floating_chart_tooltip, push_bar_outline, push_dot, sampled_days,
 };
 use crate::state::AppState;
 use crate::theme::UsineTheme;
 use crate::ui::statistics::{count_label, span_label, theme_fingerprint, utc_day_label};
 
-const WEEKLY_PLOT_H: f32 = 176.0;
 const WEEKLY_PAD_X: f32 = 8.0;
-const WEEKLY_PAD_TOP: f32 = 10.0;
-const WEEKLY_PAD_BOTTOM: f32 = 6.0;
+const LEFT_AXIS_W: f32 = 36.0;
+const RIGHT_AXIS_W: f32 = 44.0;
+const WEEKLY_PLOT: Plot = Plot {
+    height: 176.0,
+    top: 10.0,
+    bottom: 6.0,
+};
 const WEEKLY_TIP_W: f32 = 212.0;
 const WEEKLY_TIP_H: f32 = 72.0;
 
@@ -80,26 +84,26 @@ pub(super) fn weekly_tasks_chart(
         let grid_color = theme.colors.border_subtle;
         let bar_fill = theme.colors.run_active.alpha(0.45);
         let bar_cap = theme.colors.run_active;
-        let line_color = theme.colors.accent;
+        let line_color = theme.median_color();
         let halo_color = theme.colors.panel;
         let band_color = theme.colors.surface.alpha(0.45);
-        let active_dot = theme.colors.info;
+        let active_dot = line_color;
 
         let base_canvas = canvas_with(move |[w, h], _| {
             let mut shape =
                 Shape::with_capacity(4 + base_slots.len() * 4 + 1).view_box(w.max(1.0), h.max(1.0));
             let plot_w = (w - 2.0 * WEEKLY_PAD_X).max(1.0);
-            let plot_h = (h - WEEKLY_PAD_TOP - WEEKLY_PAD_BOTTOM).max(1.0);
+            let plot_h = (h - WEEKLY_PLOT.top - WEEKLY_PLOT.bottom).max(1.0);
 
-            for step in 0..=3 {
-                let y = WEEKLY_PAD_TOP + (step as f32 / 3.0) * plot_h;
+            for (tick, _) in count_ticks(max_tasks) {
+                let y = WEEKLY_PLOT.top + (1.0 - tick) * plot_h;
                 shape = shape.rect([0.0, y - 0.5, w, 1.0], grid_color);
             }
 
             let n = base_slots.len().max(1);
             let slot_w = plot_w / n as f32;
             let bar_w = (slot_w * 0.58).clamp(4.0, 26.0);
-            let baseline = WEEKLY_PAD_TOP + plot_h;
+            let baseline = WEEKLY_PLOT.top + plot_h;
 
             let mut line_pts: Vec<[f32; 2]> = Vec::with_capacity(base_slots.len());
             for (i, slot) in base_slots.iter().enumerate() {
@@ -119,7 +123,7 @@ pub(super) fn weekly_tasks_chart(
                     );
                 }
                 if let Some(mf) = slot.median_frac {
-                    let my = WEEKLY_PAD_TOP + (1.0 - mf) * plot_h;
+                    let my = WEEKLY_PLOT.top + (1.0 - mf) * plot_h;
                     line_pts.push([cx, my]);
                 }
             }
@@ -151,14 +155,14 @@ pub(super) fn weekly_tasks_chart(
             };
             let n = overlay_slots.len().max(1);
             let plot_w = (w - 2.0 * WEEKLY_PAD_X).max(1.0);
-            let plot_h = (h - WEEKLY_PAD_TOP - WEEKLY_PAD_BOTTOM).max(1.0);
+            let plot_h = (h - WEEKLY_PLOT.top - WEEKLY_PLOT.bottom).max(1.0);
             let slot_w = plot_w / n as f32;
             let slot_x = WEEKLY_PAD_X + idx as f32 * slot_w;
             let cx = slot_x + slot_w * 0.5;
             let bar_w = (slot_w * 0.58).clamp(4.0, 26.0);
-            let baseline = WEEKLY_PAD_TOP + plot_h;
+            let baseline = WEEKLY_PLOT.top + plot_h;
 
-            shape = shape.rounded_rect([slot_x, WEEKLY_PAD_TOP, slot_w, plot_h], 3.0, band_color);
+            shape = shape.rounded_rect([slot_x, WEEKLY_PLOT.top, slot_w, plot_h], 3.0, band_color);
             if slot.bar_frac > 0.0 {
                 let bh = (slot.bar_frac * plot_h).max(3.0);
                 let top = baseline - bh;
@@ -168,7 +172,7 @@ pub(super) fn weekly_tasks_chart(
                 shape = push_bar_outline(shape, bar_rect, 1.5, bar_cap);
             }
             if let Some(mf) = slot.median_frac {
-                let my = WEEKLY_PAD_TOP + (1.0 - mf) * plot_h;
+                let my = WEEKLY_PLOT.top + (1.0 - mf) * plot_h;
                 shape = push_dot(shape, [cx, my], 16.0, active_dot.alpha(0.28));
                 shape = push_dot(shape, [cx, my], 11.0, halo_color);
                 shape = push_dot(shape, [cx, my], 7.5, active_dot);
@@ -191,7 +195,7 @@ pub(super) fn weekly_tasks_chart(
             .key("stats-weekly-plot-wrap")
             .grow(1.0)
             .min_w(0.0)
-            .h(WEEKLY_PLOT_H)
+            .h(WEEKLY_PLOT.height)
             .cursor(Cursor::Pointer)
             .on_pointer_move_local(move |_: &mut AppState, p, tx| {
                 let hit = bar_slot_index(p.x, p.w, WEEKLY_PAD_X, move_slots.len());
@@ -200,13 +204,13 @@ pub(super) fn weekly_tasks_chart(
                 {
                     let n = move_slots.len().max(1);
                     let plot_w = (p.w - 2.0 * WEEKLY_PAD_X).max(1.0);
-                    let plot_h = (p.h - WEEKLY_PAD_TOP - WEEKLY_PAD_BOTTOM).max(1.0);
+                    let plot_h = (p.h - WEEKLY_PLOT.top - WEEKLY_PLOT.bottom).max(1.0);
                     let slot_w = plot_w / n as f32;
                     let cx = WEEKLY_PAD_X + (idx as f32 + 0.5) * slot_w;
                     let anchor_y = slot
                         .median_frac
-                        .map(|mf| WEEKLY_PAD_TOP + (1.0 - mf) * plot_h)
-                        .unwrap_or(WEEKLY_PAD_TOP + plot_h * 0.35);
+                        .map(|mf| WEEKLY_PLOT.top + (1.0 - mf) * plot_h)
+                        .unwrap_or(WEEKLY_PLOT.top + plot_h * 0.35);
                     let pos = clamp_tooltip_pos(cx, anchor_y, p.w, p.h, WEEKLY_TIP_W, WEEKLY_TIP_H);
                     let prev = hover_move.hovered.replace(Some(idx));
                     hover_move.tip_pos.set(pos);
@@ -242,70 +246,18 @@ pub(super) fn weekly_tasks_chart(
             .child(overlay)
             .child(tooltip);
 
-        let y_left = col()
-            .w(36.0)
-            .h(WEEKLY_PLOT_H)
-            .shrink_by(0.0)
-            .justify_between()
-            .py(4.0)
-            .child(
-                row().w_full().justify_end().child(
-                    text(max_tasks.to_string())
-                        .font(theme.tabular_xs())
-                        .color(theme.colors.text_faint),
-                ),
-            )
-            .child(
-                row().w_full().justify_end().child(
-                    text((max_tasks / 2).to_string())
-                        .font(theme.tabular_xs())
-                        .color(theme.colors.text_faint),
-                ),
-            )
-            .child(
-                row().w_full().justify_end().child(
-                    text("0")
-                        .font(theme.tabular_xs())
-                        .color(theme.colors.text_faint),
-                ),
-            );
+        let y_left = WEEKLY_PLOT.axis(LEFT_AXIS_W, count_ticks(max_tasks), theme.detail_ink, theme);
+        let median_ink = theme.ink(theme.median_color());
+        let ends = [axis.ticks.last(), axis.ticks.first()]
+            .into_iter()
+            .flatten();
+        let mut ends: Vec<_> = ends.map(|&(ms, label)| (axis.y_frac(ms), label)).collect();
+        ends.dedup();
+        let y_right = WEEKLY_PLOT.axis(RIGHT_AXIS_W, ends, median_ink, theme);
 
-        let top_dur = axis.ticks.last().map_or("1 h", |(_, lbl)| *lbl);
-        let bot_dur = axis.ticks.first().map_or("1 min", |(_, lbl)| *lbl);
-        let y_right = col()
-            .w(44.0)
-            .h(WEEKLY_PLOT_H)
-            .shrink_by(0.0)
-            .justify_between()
-            .py(4.0)
-            .child(
-                text(top_dur)
-                    .font(theme.tabular_xs())
-                    .color(theme.colors.accent.alpha(0.85)),
-            )
-            .child(
-                text(bot_dur)
-                    .font(theme.tabular_xs())
-                    .color(theme.colors.accent.alpha(0.85)),
-            );
-
-        let x_indices = sampled_x_indices(periods.len(), 6);
-        let mut x_axis = row()
-            .w_full()
-            .pl(24.0)
-            .pr(24.0)
-            .justify_between()
-            .center_y();
-        for idx in x_indices {
-            if let Some(period) = periods.get(idx) {
-                x_axis = x_axis.child(
-                    text(utc_day_label(&period.start))
-                        .font(theme.tabular_xs())
-                        .color(theme.colors.text_faint)
-                        .nowrap(),
-                );
-            }
-        }
+        let days: Vec<_> = periods.iter().map(|p| p.start.as_str()).collect();
+        let beside = [LEFT_AXIS_W, RIGHT_AXIS_W].map(|axis| axis + AXIS_GAP + WEEKLY_PAD_X);
+        let x_axis = day_axis(&sampled_days(&days, 6), days.len(), beside, theme);
 
         let legend = row()
             .w_full()
@@ -335,7 +287,7 @@ pub(super) fn weekly_tasks_chart(
                     .child(
                         el().size(8.0, 8.0)
                             .radius(theme.kit.radius.xs)
-                            .fill(theme.colors.accent)
+                            .fill(theme.median_color())
                             .a11y_hidden(),
                     )
                     .child(
@@ -347,12 +299,12 @@ pub(super) fn weekly_tasks_chart(
 
         col()
             .w_full()
-            .gap(8.0)
+            .gap(AXIS_GAP)
             .child(legend)
             .child(
                 row()
                     .w_full()
-                    .gap(8.0)
+                    .gap(AXIS_GAP)
                     .child(y_left)
                     .child(plot_wrap)
                     .child(y_right),

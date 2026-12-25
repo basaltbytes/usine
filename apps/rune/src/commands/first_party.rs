@@ -105,6 +105,17 @@ fn actions() -> Vec<Command> {
         Command::new(ids::APP_QUIT, "Quit usine", AppState::quit)
             .chord(primary('q'))
             .when(|_, _| true),
+        Command::on_target(ids::THEME_SELECT, |s, id, tx| s.choose_theme(id, tx))
+            .subtitle("Theme")
+            .targets(|s| {
+                let themes = s.themes.iter();
+                themes
+                    .map(|theme| Target {
+                        id: theme.id().to_owned(),
+                        title: theme.name().to_owned(),
+                    })
+                    .collect()
+            }),
         Command::new(ids::UPDATES_OPEN, "Updates…", |s, _| {
             updates::open_updates_modal(s);
         })

@@ -10,7 +10,7 @@ mod layout;
 #[cfg(test)]
 mod tests;
 
-pub use content::{InspectorSection, Mark, StatusItem, Tone};
+pub use content::{InspectorSection, Mark, SettingRow, StatusItem, Tone};
 use layout::AnySlot;
 pub use layout::SkippedEntry;
 
@@ -169,7 +169,7 @@ pub struct Slots {
     /// The page under the Overview header. An entry is a section with its own heading.
     pub overview: Slot<El>,
     /// The dialog with the preferences of the app on this computer. An entry is one row.
-    pub app_settings: Slot<El>,
+    pub app_settings: Slot<SettingRow>,
     /// The menu of the icon in the menu bar or system tray, above the items that are always last.
     /// An entry adds a group of lines.
     pub menu_bar: Slot<Vec<MenuLine>>,

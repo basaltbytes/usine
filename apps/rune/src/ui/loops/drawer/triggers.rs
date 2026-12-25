@@ -15,7 +15,6 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Pill, dot_mark, label_pill, surface_card};
 use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
-use crate::ui::loops::nodes::lifted_accent_color;
 use crate::ui::loops::state::{
     FlowSceneData, PayloadPickerTarget, edit_loop_field_and_check, edit_loop_labels_and_check,
 };
@@ -42,7 +41,7 @@ pub fn problems_list_el(messages: &[String], theme: &UsineTheme) -> Option<El> {
                 .child(
                     text(msg.clone())
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.run_failed)
+                        .color(theme.ink(theme.colors.run_failed))
                         .wrap_anywhere()
                         .shrink(),
                 ),
@@ -231,7 +230,7 @@ fn trigger_label_chips(
         chips = chips.child(
             text("None")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         );
     }
 
@@ -257,7 +256,7 @@ fn trigger_label_chips(
             let accent = all_labels
                 .iter()
                 .find(|l| same_label(&l.name, choice))
-                .map(|l| lifted_accent_color(&l.accent_hex))
+                .map(|l| theme.label_ink(&l.accent_hex))
                 .unwrap_or(theme.colors.text_secondary);
             pick_row = pick_row.child(
                 Pill::choice(choice.clone(), false, theme)

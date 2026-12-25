@@ -30,6 +30,11 @@ impl RuntimeActor {
         self.sink.emit(BackendEvent::PresenceLoaded(presence));
     }
 
+    pub(super) fn emit_theme(&self) {
+        let theme = self.config.values().theme.clone();
+        self.sink.emit(BackendEvent::ThemeLoaded(theme));
+    }
+
     /// Emits the operator's own settings, then why changes are not being saved, if they are not.
     pub(super) fn emit_operator_config(&self) {
         let failure = self.config.failure();
@@ -100,7 +105,8 @@ impl RuntimeActor {
         }
     }
 
-    /// Applies what a hand edit changed. Returns whether the operator's own settings are part of it.
+    /// Applies what a hand edit changed. Returns whether the notice about the values that the app
+    /// can't use needs an update.
     fn show_hand_edits(&mut self) -> bool {
         let edits = self.config.take_edits();
         for moved in &edits.moved {
@@ -124,14 +130,21 @@ impl RuntimeActor {
         if edits.presence {
             self.emit_presence();
         }
+        if edits.theme {
+            self.emit_theme();
+        }
         if edits.update_channel {
             self.start_updater();
         }
-        edits.operator
+        edits.operator || edits.theme
     }
 
     pub(super) fn persist_presence(&mut self, change: PresenceChange) {
         self.keep_preference(move |config| config.change_presence(change));
+    }
+
+    pub(super) fn persist_theme(&mut self, id: String) {
+        self.keep_preference(move |config| config.theme = Some(id.clone()));
     }
 
     pub(super) fn persist_sidebar_folded(&mut self, key: String, folded: bool) {

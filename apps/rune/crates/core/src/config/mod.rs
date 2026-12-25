@@ -106,6 +106,8 @@ pub struct LaunchOptions {
     pub server_entry: Option<PathBuf>,
     pub smoke_test: bool,
     pub allow_version_mismatch: bool,
+    /// The ID of the theme for this launch, in place of the saved one.
+    pub theme: Option<String>,
 }
 
 impl Default for LaunchOptions {
@@ -118,6 +120,7 @@ impl Default for LaunchOptions {
             server_entry: None,
             smoke_test: false,
             allow_version_mismatch: false,
+            theme: None,
         }
     }
 }
@@ -223,6 +226,17 @@ impl LaunchOptions {
                             Some("--server-entry requires a non-empty file path"),
                         )?;
                         opts.server_entry = Some(normalize_path(Path::new(&val), cwd));
+                        continue;
+                    }
+                    // Rune's own tooling takes `--theme`, for a light or dark system.
+                    "--color-theme" => {
+                        let val = flag_val(
+                            inline,
+                            &mut iter,
+                            "--color-theme requires a theme ID",
+                            Some("--color-theme requires a theme ID"),
+                        )?;
+                        opts.theme = Some(val);
                         continue;
                     }
                     _ if arg.starts_with('-') => {
@@ -389,6 +403,9 @@ pub struct PersistedConfig {
     pub app_badge: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub menu_bar: Option<bool>,
+    /// The ID of the theme that the operator chose. Only the app knows which themes exist.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
     #[serde(skip)]
     pub operator: OperatorConfig,
 }

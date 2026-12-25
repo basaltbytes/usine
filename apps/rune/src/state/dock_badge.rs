@@ -6,7 +6,6 @@ use super::AppState;
 
 /// Count on the app's Dock icon (macOS) or taskbar button (Windows).
 pub(super) struct DockBadge {
-    window: Option<WindowHandle>,
     count: u32,
     /// Whether the operator wants the badge.
     on: bool,
@@ -17,7 +16,6 @@ pub(super) struct DockBadge {
 impl Default for DockBadge {
     fn default() -> Self {
         Self {
-            window: None,
             count: 0,
             on: true,
             supported: cfg!(any(target_os = "macos", target_os = "windows")),
@@ -26,8 +24,8 @@ impl Default for DockBadge {
 }
 
 impl DockBadge {
-    fn show(&self) {
-        if let Some(window) = &self.window {
+    pub(super) fn show(&self, window: Option<&WindowHandle>) {
+        if let Some(window) = window {
             let noun = if self.count == 1 {
                 "item needs"
             } else {
@@ -41,12 +39,6 @@ impl DockBadge {
 }
 
 impl AppState {
-    /// Gives the badge the window that carries it. Call on the UI thread.
-    pub(crate) fn show_badge_on(&mut self, window: WindowHandle) {
-        self.dock_badge.window = Some(window);
-        self.dock_badge.show();
-    }
-
     /// Number shown on the Dock icon, 0 for no badge.
     pub fn dock_badge_count(&self) -> u32 {
         self.dock_badge.count
@@ -82,7 +74,7 @@ impl AppState {
         let count = u32::try_from(needs).unwrap_or(u32::MAX);
         if count != self.dock_badge.count {
             self.dock_badge.count = count;
-            self.dock_badge.show();
+            self.dock_badge.show(self.window.as_ref());
         }
     }
 }

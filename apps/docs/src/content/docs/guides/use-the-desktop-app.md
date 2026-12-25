@@ -80,6 +80,7 @@ Pass launch options after `--` when running through Cargo:
 | `--allow-version-mismatch` | Bypass the pre-flight version check during development against a server running another version. |
 | `--port <port>` | Preferred loopback port for the managed local server (defaults to `17332`; selects another free loopback port when busy). |
 | `--server-entry <path>` | Explicit path to `@usine/server/dist/main.js` (also configurable with `USINE_SERVER_ENTRY`). |
+| `--color-theme <theme>` | Use a [theme](#change-app-settings) for this launch, such as `catppuccin-latte`, and keep the saved one. |
 | `--token-file <path>` | Read a bearer device token from a file for `--origin` and keep it in memory only (also configurable with `USINE_TOKEN`). |
 
 For example, to connect to a remote development server running a different version:
@@ -163,7 +164,7 @@ The sidebar lists the connected instance as a tree:
 
 Select the arrow beside **Running**, **Conversations**, a project, **Agents**, or **Workers** to fold or unfold it. With the keyboard, press **Tab** to reach a row, **Left arrow** to fold it, and **Right arrow** to unfold it. The app saves what you folded in `usine-rune/config.json`.
 
-Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Settings…** on macOS and Windows, **Updates…**, or **Sign out**.
+Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Settings…**, **Updates…**, or **Sign out**.
 
 ### Archive and filter conversations
 
@@ -231,9 +232,26 @@ A change applies at once:
 
 - **Open at login** starts usine when you sign in to your computer. It is off by default. Your system keeps this setting, so you can also change it there. If you turned usine off in the settings of the system, a line under the switch says so. The switch doesn't show in a Flatpak sandbox, or on macOS when you run the app outside its app bundle.
 - **Show in menu bar** on macOS, or **Show in system tray** on Windows and Linux, shows the [icon with the menu](#use-usine-from-the-menu-bar-or-system-tray). It is on by default. While it is off, closing the window quits the app.
+- **Theme** sets the colors of the window. See [Themes](#themes).
 - **Show a badge on usine's icon** shows the number of entries that need you on the app's icon in the Dock or on the taskbar. It is on by default, on macOS and Windows only.
 
-The app saves the last two in `usine-rune/config.json`, as `menu_bar` and `app_badge`. Each is `true` or `false`.
+The app saves the last three in `usine-rune/config.json`, as `menu_bar`, `theme`, and `app_badge`. `menu_bar` and `app_badge` are `true` or `false`.
+
+#### Themes
+
+The app saves the ID of your theme as `theme`:
+
+| Theme | ID | Look |
+| --- | --- | --- |
+| **Catppuccin Mocha** (default) | `catppuccin-mocha` | Dark |
+| **Tokyo Night** | `tokyo-night` | Dark |
+| **Gruvbox Dark** | `gruvbox-dark` | Dark |
+| **Nord** | `nord` | Dark |
+| **Catppuccin Latte** | `catppuccin-latte` | Light |
+| **Solarized Light** | `solarized-light` | Light |
+| **Rosé Pine Dawn** | `rose-pine-dawn` | Light |
+
+You can also search for `theme` in the command palette and choose one there. If no theme has the ID in the file, the app names it in an error message, uses the default theme, and keeps your value in the file.
 
 ### Edit an agent or worker beside its settings
 
@@ -379,7 +397,7 @@ These commands work on any page where they apply:
 | `view.refresh` | Refresh all data | `mod+r` |
 | `sidebar.toggle` | Show or hide the sidebar | `mod+shift+b`, and `ctrl+cmd+s` on macOS |
 | `inspector.toggle` | Show or hide the inspector on an agent or worker page | `mod+alt+i` |
-| `config.reload` | Apply the `keymap` and `layout` in `config.json` | None |
+| `config.reload` | Apply the changes that you made in `config.json` | None |
 | `supervisor.toggle` | Show or hide the panel to ask the supervisor | None |
 | `tray.toggle` | Show or hide the **Needs attention** list in the toolbar | None |
 | `browser.open` | Open the web interface in your browser | None |
@@ -387,6 +405,7 @@ These commands work on any page where they apply:
 | `settings.open` | Open the [settings of the app](#change-app-settings) | `mod+,` |
 | `login-item.toggle` | Turn opening usine at login on or off | None |
 | `menu-bar.toggle` | Show or hide the icon in the menu bar or system tray | None |
+| `theme.select:<theme>`, such as `theme.select:catppuccin-latte` | Change the [theme](#change-app-settings) | None |
 | `app-badge.toggle` | Show or hide the badge on the app's icon, on macOS and Windows | None |
 | `window.show` | Show the window and bring it to the front | None |
 | `app.quit` | Quit the app, after a confirmation if that interrupts runs | `mod+q` |
@@ -483,7 +502,7 @@ This table lists the entries in their default order:
 | `inspector.agent` | `model-warning`, `execution`, `used-by`, `history`, `delete` |
 | `inspector.worker` | `settings`, `logins`, `history`, `delete` |
 | `overview` | `statistics`, `no-projects`, `needs-attention`, `running`, `stalled`, `recent-runs`, `workers` |
-| `app_settings` | `login-item`, `menu-bar`, `app-badge` |
+| `app_settings` | `login-item`, `menu-bar`, `theme`, `app-badge` |
 | `menu_bar` | `needs-attention`, `failed`, `running` |
 
 Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, `usage` shows while a run is running, `model-warning` shows while no connected worker offers the agent's model, `app-badge` shows on macOS and Windows, `login-item` shows where the system can open the app at login, and `instance` shows only the pages that you can open.

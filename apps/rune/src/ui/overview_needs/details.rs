@@ -41,7 +41,7 @@ pub(super) fn need_heading(
         .key(format!("{prefix}-item-{key}"))
         .role("link")
         .label(title)
-        .color(theme.colors.info)
+        .color(theme.ink(theme.colors.info))
         .cursor(Cursor::Pointer)
         .help(url.clone())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
@@ -109,7 +109,7 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
         .child(
             text(need.title())
                 .font(theme.kit.ty.body_medium)
-                .color(need_accent_color(need, theme))
+                .color(theme.ink(need_accent_color(need, theme)))
                 .wrap()
                 .w_full(),
         )

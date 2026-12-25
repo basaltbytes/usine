@@ -88,10 +88,10 @@ impl System {
 }
 
 impl AppState {
-    /// Takes the window, which carries the app badge, and the handle of the running app, which the
-    /// icon, notifications, and **Open at login** need. Call on the UI thread.
+    /// Takes the window, which carries the app badge and follows the theme, and the handle of the
+    /// running app, which the icon, notifications, and **Open at login** need. Call on the UI thread.
     pub fn attach_window(&mut self, window: WindowHandle, app: Option<AppHandle<AppState>>) {
-        self.show_badge_on(window.clone());
+        self.show_badge_and_theme_on(window.clone());
         self.start_outside_window(Box::new(window), app.map(System::of));
     }
 

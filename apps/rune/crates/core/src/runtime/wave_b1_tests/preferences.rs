@@ -297,7 +297,7 @@ async fn one_bad_value_does_not_drop_the_others() {
     let mut config = full_config();
     config["update_channel"] = json!("beta");
     config["connections"][0]["kind"] = json!("remotee");
-    config["theme"] = json!({ "accent": "teal" });
+    config["notes"] = json!({ "accent": "teal" });
     let text = config.to_string();
     let text = text.trim_end_matches('}');
     let layouts = r#""layout": { "status_bar": [] }, "layout": { "status_bar": ["running"] }"#;
@@ -323,7 +323,7 @@ async fn one_bad_value_does_not_drop_the_others() {
     let file = app.quit();
     assert_eq!(file["folded_sidebar"], json!(["agents", "project:core"]));
     assert_eq!(file["update_channel"], "beta");
-    assert_eq!(file["theme"], config["theme"]);
+    assert_eq!(file["notes"], config["notes"]);
     let connections = file["connections"].as_array().expect("connections");
     assert_eq!(connections.len(), 2);
     assert!(connections.contains(&config["connections"][0]));
@@ -448,6 +448,37 @@ async fn each_presence_choice_outlives_a_restart_and_keeps_a_hand_edit_of_the_ot
         assert_eq!(app.sink.wait_for(from, presence).await, (false, true));
         app.quit();
     }
+}
+
+/// Catches a theme that is lost after a restart, and an edit of the file that the app ignores.
+#[tokio::test]
+async fn the_theme_outlives_a_restart_and_follows_the_file() {
+    let theme = |event: &BackendEvent| match event {
+        BackendEvent::ThemeLoaded(theme) => Some(theme.clone()),
+        _ => None,
+    };
+    let tmp = TempDir::new().expect("temp dir");
+    let app = App::launch(&tmp, "{}");
+    assert_eq!(app.sink.wait_for(0, theme).await, None);
+    app.handle.send(AppCommand::SetTheme("latte".to_owned()));
+    let file = app.quit();
+
+    let app = App::launch(&tmp, &file.to_string());
+    assert_eq!(app.sink.wait_for(0, theme).await.as_deref(), Some("latte"));
+    let from = app.sink.len();
+    app.edit(r#"{ "theme": "typo" }"#);
+    // A save finds the edit too, and the app then names the theme that it doesn't have.
+    app.fold("agents");
+    assert_eq!(
+        app.sink.wait_for(from, theme).await.as_deref(),
+        Some("typo")
+    );
+    let named = |event: &BackendEvent| match event {
+        BackendEvent::OperatorConfigLoaded(_) => Some(()),
+        _ => None,
+    };
+    app.sink.wait_for(from, named).await;
+    app.quit();
 }
 
 /// Catches a saved preference that writes the key bindings or the layout of the launch over an edit

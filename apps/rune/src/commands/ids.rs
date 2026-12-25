@@ -28,6 +28,7 @@ ids! {
     LOGIN_ITEM_TOGGLE = "login-item.toggle";
     WINDOW_SHOW = "window.show";
     APP_QUIT = "app.quit";
+    THEME_SELECT = "theme.select";
     CONVERSATION_NEW = "conversation.new";
     CONVERSATION_NEW_INSTANCE = "conversation.new-instance";
     CONVERSATION_OPEN = "conversation.open";

@@ -4,6 +4,7 @@ import { catalog } from "@usine/agents/harness";
 import {
   refusingPlacement,
   SupervisorPlacement,
+  type SupervisorPlacementService,
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
 import { EnginePersistenceError } from "@usine/engine/engine";
@@ -29,6 +30,7 @@ import {
 } from "@usine/engine/repository-label-projection";
 import { fullPreflight, WorkerCapabilityError } from "@usine/executor";
 import {
+  Context,
   DateTime,
   Effect,
   FileSystem,
@@ -38,6 +40,7 @@ import {
   PlatformError,
   Result,
   Schema,
+  Stream,
 } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
@@ -621,7 +624,9 @@ describe("Configuration view", () => {
         tools: "read",
         refusal: () => Option.none(),
         unavailable: Effect.succeedNone,
+        changes: Stream.succeed(Option.none()),
         checked: Effect.succeedNone,
+        recheck: Effect.succeedNone,
         brainUnavailable: () => Effect.succeedNone,
         open: () => Effect.die("the view opens no sandbox"),
         run: () => Effect.die("the view opens no sandbox"),
@@ -664,7 +669,9 @@ describe("Configuration view", () => {
             tools: "read",
             refusal: () => Option.none(),
             unavailable: Effect.succeed(unavailable),
+            changes: Stream.succeed(unavailable),
             checked: Effect.succeed(unavailable),
+            recheck: Effect.succeed(unavailable),
             brainUnavailable: () => Effect.succeedSome(credential),
             open: () => Effect.die("the view opens no sandbox"),
             run: () => Effect.die("the view opens no sandbox"),
@@ -707,8 +714,12 @@ describe("Configuration view", () => {
     () =>
       Effect.gen(function* () {
         const reason =
-          "Supervisor sessions run in a container, and Podman or Docker isn't installed on the orchestrator host";
-        const read = (instanceFiles: ReadonlyArray<readonly [string, string]>) =>
+          "Supervisor sessions run in a container, and Podman or Docker isn't installed on the orchestrator host. usine retries every minute.";
+        /** Reads the view after `started` of the sandbox. */
+        const read = (
+          instanceFiles: ReadonlyArray<readonly [string, string]>,
+          started: (sandbox: SupervisorPlacementService) => Effect.Effect<unknown>,
+        ) =>
           Effect.gen(function* () {
             const warnings: Array<unknown> = [];
             const view = yield* readConfigurationOf(
@@ -717,6 +728,7 @@ describe("Configuration view", () => {
                 InstanceDirectory.make("/srv/instance"),
                 InstanceId.make("6f0d2a8e-3b9c-4f1e-9a7d-2c5b8e1f4a3d"),
               ).pipe(
+                Layer.tap((context) => started(Context.get(context, SupervisorPlacement))),
                 Layer.provide(
                   Layer.mergeAll(withoutContainerRuntime, NodeFileSystem.layer, NodeCrypto.layer),
                 ),
@@ -725,7 +737,7 @@ describe("Configuration view", () => {
             return { view, warnings };
           });
 
-        const configured = yield* read(supervisorFiles);
+        const configured = yield* read(supervisorFiles, ({ checked }) => checked);
         assert.strictEqual(configured.view.settings.supervisor?.unavailable, reason);
         assert.deepStrictEqual(
           configured.warnings.filter(
@@ -737,7 +749,7 @@ describe("Configuration view", () => {
         );
 
         // The instance starts without a supervisor too, and then nothing warns about it.
-        const unset = yield* read(files);
+        const unset = yield* read(files, () => Effect.void);
         assert.isNull(unset.view.settings.supervisor);
         assert.notInclude(
           jsonKey(unset.warnings),

@@ -58,6 +58,7 @@ import { CursorStore } from "../cursor/cursor.ts";
 import { LoopControl } from "../loop-control/loop-control.ts";
 import { LoopSubscriptions } from "../loop-subscriptions/loop-subscriptions.ts";
 import { CycleBudgets } from "../cycle-budget/cycle-budget.ts";
+import { ActivityLog } from "../activity/activity.ts";
 import { BoardMoves } from "../board-moves/board-moves.ts";
 import { PullRequestMerges } from "../pull-request-merges/pull-request-merges.ts";
 import { EffectApplications, LoopEffects } from "../effects/effects.ts";
@@ -572,6 +573,7 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
     DatabaseRequirements
   >,
 ): Layer.Layer<
+  | ActivityLog
   | AttentionAcknowledgements
   | BoardMoves
   | PullRequestMerges
@@ -626,6 +628,7 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
     runEngine,
     runner,
     Layer.effect(StepOutputStore, StepOutputStore).pipe(Layer.provide(database)),
+    ActivityLog.layer.pipe(Layer.provide(database)),
     AttentionAcknowledgements.layer.pipe(Layer.provide(database)),
     BoardMoves.layer.pipe(Layer.provide(database)),
     PullRequestMerges.layer.pipe(Layer.provide(database)),

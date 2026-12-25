@@ -15,7 +15,8 @@ use usine_rune_core::flow::{
 use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{Pill, surface_card};
+use crate::ui::components::code_lines::syntax_theme;
+use crate::ui::components::{Pill, reveal_current_option, surface_card};
 use crate::ui::loops::drawer::triggers::{field_problems, problems_list_el};
 use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::{
@@ -82,6 +83,7 @@ pub fn task_section(
             );
         })
         .build(&theme.kit, overlays);
+    reveal_current_option(overlays, "drawer-agent-select", &flow.agent);
 
     let edit_agent_el = (state.shows_view(OperatorView::Configuration)
         && state.is_admin()
@@ -129,7 +131,7 @@ pub fn task_section(
                         flow.agent
                     ))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.warning)
+                    .color(theme.ink(theme.colors.warning))
                     .wrap()
                     .shrink(),
                 ),
@@ -173,7 +175,7 @@ pub fn task_section(
                 .child(
                     text(counts_text)
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 ),
         )
         .child(
@@ -205,6 +207,7 @@ pub fn task_section(
             .child(
                 CodeEditor::new(&state.loops_ui.prompt_edit)
                     .language("markdown")
+                    .syntax_theme(syntax_theme(theme))
                     .line_numbers(true)
                     .wrap(true)
                     .height(200.0)
@@ -220,7 +223,7 @@ pub fn task_section(
                             Some(Value::String(body)),
                         );
                     })
-                    .build(&theme.kit)
+                    .build(&theme.detail_kit())
                     .on_key_preview(picker_shortcut(PayloadPickerTarget::Prompt))
                     .key("drawer-prompt-editor"),
             )
@@ -238,7 +241,7 @@ pub fn task_section(
         let preview_inner = if prompt_text.trim().is_empty() {
             text("Empty prompt — click to edit.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
         } else {
             Markdown::new(prompt_text)
                 .style(crate::ui::markdown::markdown_style(theme, false))
@@ -252,7 +255,7 @@ pub fn task_section(
             .w_full()
             .max_h(220.0)
             .padding(8.0)
-            .hover(theme.colors.surface.alpha(0.6))
+            .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .scroll(ScrollSpec {
                 stick_bottom: false,
@@ -306,7 +309,7 @@ pub fn labels_section(
         let mut empty = col().w_full().gap(8.0).child(
             text("No label changes")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         );
         if flow.has_top_level_outcomes {
             empty = empty.child(
@@ -315,7 +318,7 @@ pub fn labels_section(
                 )
                 .key("drawer-top-level-outcomes-note")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .wrap()
                 .w_full(),
             );
@@ -382,7 +385,7 @@ pub fn labels_section(
             text("Edit outcomes in YAML mode.")
                 .key("drawer-top-level-outcomes-note")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .wrap()
                 .w_full(),
         );
@@ -395,7 +398,7 @@ pub fn labels_section(
         sec = sec.child(
             text(msg)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .wrap()
                 .w_full(),
         );
@@ -442,7 +445,7 @@ pub fn labels_section(
         sec = sec.child(
             text("Enable Wait for CI in More settings.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .wrap(),
         );
     } else {
@@ -483,7 +486,7 @@ fn group_divider(label: &str, theme: &UsineTheme) -> El {
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         )
         .child(el().h(1.0).grow(1.0).fill(theme.colors.border_subtle))
 }
@@ -544,7 +547,7 @@ fn drawer_moment_row(
         changes = changes.child(
             text("No label changes")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         );
     } else {
         for add in &moment.change.add {
@@ -573,7 +576,7 @@ fn drawer_moment_row(
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface.alpha(0.7))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             open_moment_popover(

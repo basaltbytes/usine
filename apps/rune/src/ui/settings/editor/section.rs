@@ -54,11 +54,7 @@ impl FormSection {
     pub fn card(self, theme: &UsineTheme) -> El {
         let mut body = col().w_full().gap(12.0);
         if let Some(empty) = self.empty_card.filter(|_| self.groups.is_empty()) {
-            body = body.child(
-                text(empty)
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.text_faint),
-            );
+            body = body.child(text(empty).font(theme.kit.ty.small).color(theme.detail_ink));
         }
         for (i, group) in self.groups.into_iter().enumerate() {
             if i > 0 {
