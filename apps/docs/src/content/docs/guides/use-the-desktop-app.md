@@ -587,7 +587,9 @@ The first time you start a conversation with a signed-in agent while the switch 
 - **Agent**, **Model**, and **Effort** are the defaults for new conversations. The models come from the agent's own list.
 - **Computers** lists all of your computers on this instance, with the agent and sign-in that a connected one uses, such as **Connected · Claude Code · Claude Max**, or the time that it was last seen. **Remove** takes a computer off the list and stops its connection. If you remove this computer, its switch turns off too.
 
-If you remove this computer in the web UI or in another app, the switch turns off, and **Supervisor** says that the instance removed it. The computer returns only when you turn the switch on again.
+If you remove this computer in the web UI or in another app, the switch turns off, and **Supervisor** says that the instance removed it. The computer returns only when you turn the switch on again. It then has a new ID on that connection, and conversations that ran on it wait until you choose another place for them.
+
+The app keeps the ID of this computer in `computer-id` in its data folder, and the new IDs in `computer-ids.json` beside it. If it can't use one of these files, it doesn't connect this computer, and **Supervisor** shows the path of the file. Make sure that you can read and write the file, or restore it from a backup, and select **Check again**. If the file is damaged, delete it. This computer then gets a new ID.
 
 If the instance refuses this computer, **Supervisor** says why and what to do, such as which side to update. After you fix the cause, select **Check again**. The app also tries again when it reconnects to the instance. If the instance says that the token has less access than you, see the [prerequisites](/guides/run-the-supervisor-on-your-computer/#prerequisites).
 

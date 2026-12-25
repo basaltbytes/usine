@@ -7,10 +7,12 @@ use usine_rune_core::conversations::computers::TurnAction;
 use usine_rune_core::server::LinkEndReason;
 
 use crate::commands::ids;
-use crate::state::{AppState, Composer, ConversationPanelView, PlaceId};
+use crate::state::{AppState, Composer, ConversationPanelView, PlaceId, Route};
+use crate::ui::conversations::inbox::inbox_row_key;
 use crate::ui::scenes::computers::{
     claude, codex, computer, on_remote, signed_out, without_supervisor,
 };
+use crate::ui::tests_design::keyed;
 use crate::ui::tests_layout::{accessibility_node, mount_scene};
 
 type Sent = tokio::sync::mpsc::UnboundedReceiver<AppCommand>;
@@ -354,7 +356,9 @@ fn a_new_conversation_waits_for_this_computer_to_be_known() {
     assert_eq!(created(&mut rx), None, "its agents are checked");
     assert!(rt.find("conv-place-notice").is_none());
 
-    rt.state.computers.listed.clear();
+    // The instance knows another computer of the member, and not this one.
+    let studio = || computer("studio", "Studio", true, vec![codex()]);
+    rt.state.computers.listed = vec![studio()];
     let mut this = rt.state.computers.this.clone();
     this.check.running = false;
     this.check.reports = Some(vec![claude()]);
@@ -385,6 +389,24 @@ fn a_new_conversation_waits_for_this_computer_to_be_known() {
         Some(&place),
         "a conversation beside a run"
     );
+
+    // The instance knows this computer now, so a message waits for it there.
+    let laptop = computer("laptop", "MacBook Pro", false, vec![claude()]);
+    rt.state.computers.listed = vec![laptop, studio()];
+    rt.state.conversation_ui.creating_pending = None;
+    change(&mut rt, LinkState::Disconnected);
+    assert!(rt.find("conv-place-notice").is_none());
+    send(&mut rt, "Later");
+    assert_eq!(created(&mut rx), Some(Some(place)));
+
+    // Without an ID it's no place, and the instance's entry of it can't run a message either.
+    let file = "/data/computer-id".into();
+    change(&mut rt, LinkState::NoId { file });
+    let places = rt.state.places(&Composer::New);
+    let ids: Vec<_> = places.iter().map(|place| place.id.to_string()).collect();
+    assert_eq!(ids, ["instance", "computer:laptop", "computer:studio"]);
+    assert!(!places[1].detail.available);
+    assert_eq!(rt.state.default_place(), Some(PlaceChoice::Instance));
 
     // Its link can't come back by itself.
     rt.state.computers.this.link = LinkState::Ended {
@@ -500,7 +522,7 @@ fn a_turn_runs_again_only_as_the_last_and_where_it_can() {
 /// Catches a running answer that the window doesn't show, and a waiting one that it shows as
 /// running.
 #[test]
-fn a_running_conversation_counts_once_and_shows_in_the_sidebar() {
+fn a_running_conversation_counts_once_and_shows_in_the_sidebar_and_the_inbox() {
     let running = |turn: Value, earlier: bool| {
         let (rt, _rx) = mount_scene("conversations-usage-limit", SIZE, |state| {
             state.conversations.truncate(1);
@@ -509,12 +531,20 @@ fn a_running_conversation_counts_once_and_shows_in_the_sidebar() {
             state.conversations[0].running = earlier;
             // The link of this computer has the same turn open.
             state.computers.this.open_turns = 1;
+            state.route = Route::Overview;
+            state.toggle_conversation_panel();
         });
         let id = &rt.state.conversations[0].conversation.id;
         let row = accessibility_node(&rt, &format!("nav-conversation-{id}"));
         let marked = row["description"]
             .as_str()
             .is_some_and(|words| words.contains("Running"));
+        let elements = rt.elements();
+        let row = keyed(&elements, &inbox_row_key(id));
+        let badge = elements.iter().any(|element| {
+            element.path.starts_with(&row.path) && element.text.as_deref() == Some("Running")
+        });
+        assert_eq!(badge, marked, "the inbox and the sidebar agree");
         (
             rt.state.running_total() - rt.state.desk.running.len(),
             marked,

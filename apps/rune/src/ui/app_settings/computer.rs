@@ -186,7 +186,10 @@ fn link_state(state: &AppState, theme: &UsineTheme) -> Option<El> {
         LinkState::Starting => "Connecting…",
         LinkState::Connected => Sentence::Connected.text(),
         LinkState::Disconnected => "Not connected. Usine connects again by itself.",
-        LinkState::Off | LinkState::Ended { .. } | LinkState::Failed(_) => return None,
+        LinkState::Off
+        | LinkState::NoId { .. }
+        | LinkState::Ended { .. }
+        | LinkState::Failed(_) => return None,
     };
     Some(note(words, theme).role("status").key("computer-link-state"))
 }
@@ -233,6 +236,13 @@ fn link_problem(state: &AppState, theme: &UsineTheme) -> Option<El> {
         ),
         // The instance says why it refuses a member.
         LinkState::Ended { message, .. } => (message.clone(), false),
+        LinkState::NoId { file } => (
+            format!(
+                "Usine can't use the file with this computer's ID, {}. Make sure that you can read and write it, then check again. If it's damaged, delete it, and this computer gets a new ID.",
+                file.display(),
+            ),
+            false,
+        ),
         LinkState::Failed(failure) => {
             let ended = "Conversations can't run on this computer now. Usine tries again by itself.";
             (failure_line(failure, ended.to_owned()), false)

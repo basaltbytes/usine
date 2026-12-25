@@ -36,6 +36,10 @@ pub enum LinkState {
         reason: LinkEndReason,
         message: String,
     },
+    /// The app can't use the file that has the ID of this computer, so it starts no link.
+    NoId {
+        file: PathBuf,
+    },
     /// `usine computer` failed. The app tries again.
     Failed(CommandFailure),
 }
@@ -61,7 +65,8 @@ pub struct SignInError {
 pub struct ThisComputer {
     /// The saved remote connection that the settings are for, or `None` when there is none.
     pub connection_id: Option<String>,
-    /// The ID of this computer on the instance of the open connection.
+    /// The ID of this computer on the instance of the open connection, empty with
+    /// [`LinkState::NoId`].
     pub id: String,
     pub default_name: String,
     pub settings: ComputerSettings,

@@ -205,10 +205,15 @@ impl AppState {
         self.computers.this.connection_id.is_some() && !self.computers.unsupported
     }
 
+    /// Whether this computer is a place for conversations, which it isn't without an ID.
+    fn is_a_place(&self) -> bool {
+        self.can_use_this_computer() && !matches!(self.computers.this.link, LinkState::NoId { .. })
+    }
+
     /// Whether the app offers, once, to run the member's conversations here.
     pub fn offers_this_computer(&self) -> bool {
         let this = &self.computers.this;
-        self.can_use_this_computer()
+        self.is_a_place()
             && !this.settings.enabled
             && !this.settings.answered
             && this.is_signed_in()
@@ -279,7 +284,7 @@ impl AppState {
     fn member_computers(&self) -> Vec<ComputerView> {
         let computers = &self.computers;
         let mut all = Vec::new();
-        if self.can_use_this_computer() {
+        if self.is_a_place() {
             let this = &computers.this;
             let registered = computers.registered();
             let linked = registered.filter(|_| this.link == LinkState::Connected);
@@ -352,9 +357,7 @@ impl AppState {
     /// Whether new conversations start on this computer: its switch is on, and its link can come.
     fn starts_here(&self) -> bool {
         let this = &self.computers.this;
-        self.can_use_this_computer()
-            && this.settings.enabled
-            && !matches!(this.link, LinkState::Ended { .. })
+        self.is_a_place() && this.settings.enabled && !matches!(this.link, LinkState::Ended { .. })
     }
 
     /// Whether a new conversation waits until this computer connects to the instance for the first

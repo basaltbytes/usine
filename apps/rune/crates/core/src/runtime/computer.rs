@@ -2,6 +2,7 @@
 //! on this computer, and runs their sign-in.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -15,7 +16,8 @@ use crate::commands::{
     ThisComputer,
 };
 use crate::config::{
-    ComputerSettings, DesktopPaths, clean_computer_name, default_computer_name, same_origin,
+    ComputerSettings, DesktopPaths, MovedConnection, clean_computer_name, default_computer_name,
+    same_origin,
 };
 use crate::runtime::actor::RuntimeActor;
 use crate::runtime::connections::ActiveTarget;
@@ -70,7 +72,8 @@ struct SignIn {
 }
 
 pub(super) struct Computers {
-    ids: ComputerIds,
+    /// The IDs of this computer, or the file that keeps the app from having one. No link starts then.
+    ids: Result<ComputerIds, PathBuf>,
     /// Whether a connection, its token, or its settings changed since the links were last updated.
     stale: AtomicBool,
     links: HashMap<String, Link>,
@@ -114,6 +117,13 @@ impl Computers {
         self.stale.store(true, Ordering::Release);
     }
 
+    /// Follows connections to the IDs that an edit of `config.json` gave them.
+    pub(super) fn follow(&mut self, moved: &[MovedConnection]) {
+        if let Ok(ids) = &mut self.ids {
+            ids.follow(moved);
+        }
+    }
+
     /// Stops the link of `connection`, if there is one.
     fn stop_link(&mut self, connection: &str) {
         if let Some(link) = self.links.remove(connection) {
@@ -147,15 +157,13 @@ impl RuntimeActor {
         connection.is_remote().then(|| id.to_owned())
     }
 
-    /// Returns the ID of this computer on the instance of the open connection.
-    fn computer_id(&self) -> String {
-        let ids = &self.computers.ids;
+    /// Returns the ID of this computer on the instance of the open connection, or `None` when the app
+    /// can't use the file that has it.
+    fn computer_id(&self) -> Option<String> {
+        let ids = self.computers.ids.as_ref().ok()?;
         let connection = self.remote_connection();
-        let connection = connection.and_then(|id| self.config.values().connection_by_id(&id));
-        let origin = connection.and_then(|connection| connection.origin());
-        origin
-            .map_or(ids.first(), |origin| ids.of(origin))
-            .to_owned()
+        let id = connection.map_or(ids.first(), |connection| ids.of(&connection));
+        Some(id.to_owned())
     }
 
     /// Starts and stops links so that each connection with the switch on and a sign-in has one.
@@ -164,7 +172,9 @@ impl RuntimeActor {
             return;
         }
         let mut wanted = HashMap::new();
-        if !self.headless {
+        if !self.headless
+            && let Ok(ids) = &self.computers.ids
+        {
             let connections = self.config.values().connections.clone();
             for connection in connections {
                 let Some(origin) = connection.origin() else {
@@ -177,7 +187,7 @@ impl RuntimeActor {
                     let target = LinkTarget {
                         origin: origin.to_owned(),
                         token,
-                        id: self.computers.ids.of(origin).to_owned(),
+                        id: ids.of(&connection.id).to_owned(),
                         harnesses: self.config.values().harnesses.clone(),
                     };
                     wanted.insert(connection.id.clone(), (target, settings));
@@ -277,9 +287,19 @@ impl RuntimeActor {
         self.computers.links.insert(id, link);
     }
 
-    /// Starts the link of the open connection again when it ended for good, since its cause can be
-    /// gone. A removed computer has no link to start.
+    /// Reads the IDs of this computer again when the app couldn't use their file.
+    fn retry_ids(&mut self) {
+        if let Err(file) = &self.computers.ids {
+            info!(file = %file.display(), "Reading the ID of this computer again");
+            self.computers.ids = ComputerIds::open(&self.paths);
+            self.computers.mark_stale();
+        }
+    }
+
+    /// Starts the link of the open connection again when it ended for good or had no ID, since the
+    /// cause can be gone. A removed computer has no link to start.
     pub(super) fn retry_ended_link(&mut self) {
+        self.retry_ids();
         let Some(id) = self.remote_connection() else {
             return;
         };
@@ -294,12 +314,16 @@ impl RuntimeActor {
     pub(super) fn emit_this_computer(&self) {
         let computers = &self.computers;
         let connection_id = self.remote_connection();
-        let link = connection_id
-            .as_ref()
-            .and_then(|id| computers.links.get(id));
+        let link = match (&computers.ids, &connection_id) {
+            (Err(file), Some(_)) => LinkState::NoId { file: file.clone() },
+            (_, id) => {
+                let link = id.as_ref().and_then(|id| computers.links.get(id));
+                link.map(|link| link.state.clone()).unwrap_or_default()
+            }
+        };
         let config = self.config.values();
         let computer = ThisComputer {
-            id: self.computer_id(),
+            id: self.computer_id().unwrap_or_default(),
             default_name: default_computer_name(),
             settings: connection_id
                 .as_deref()
@@ -309,7 +333,7 @@ impl RuntimeActor {
             check: computers.check.clone(),
             signing_in: computers.sign_in.as_ref().map(|run| run.harness.clone()),
             sign_in_error: computers.sign_in_error.clone(),
-            link: link.map(|link| link.state.clone()).unwrap_or_default(),
+            link,
             removed: connection_id
                 .as_ref()
                 .is_some_and(|id| computers.removed.contains(id)),
@@ -345,6 +369,7 @@ impl RuntimeActor {
                     settings.answered = true;
                 });
                 if enabled {
+                    self.retry_ids();
                     self.check_agents(false);
                 }
             }
@@ -355,11 +380,10 @@ impl RuntimeActor {
                 let name = clean_computer_name(&name);
                 let shown = name.clone().unwrap_or_else(default_computer_name);
                 self.change_computer(move |settings| settings.name.clone_from(&name));
-                if self.client.is_some() {
-                    self.dispatch_mutation(AppCommand::RenameComputer {
-                        id: self.computer_id(),
-                        name: shown,
-                    });
+                if self.client.is_some()
+                    && let Some(id) = self.computer_id()
+                {
+                    self.dispatch_mutation(AppCommand::RenameComputer { id, name: shown });
                 }
             }
             ComputerCommand::SetDefaults(brain) => self.change_computer(move |settings| {
@@ -385,7 +409,7 @@ impl RuntimeActor {
                 }
             }
             ComputerCommand::Remove { id } => {
-                if id == self.computer_id() {
+                if self.computer_id().as_ref() == Some(&id) {
                     self.change_computer(|settings| settings.enabled = false);
                 }
                 self.dispatch_mutation(AppCommand::RemoveComputer { id });
@@ -533,22 +557,23 @@ impl RuntimeActor {
                 link.state = LinkState::Ended { reason, message };
                 link.open_turns = 0;
                 if reason == LinkEndReason::Removed {
-                    let origin = link.target.origin.clone();
-                    self.on_removed(connection, &origin);
+                    self.on_removed(connection);
                 }
             }
         }
     }
 
-    /// Turns the switch off when the instance at `origin` removed this computer, or adds the
+    /// Turns the switch off when the instance of `connection` removed this computer, or adds the
     /// computer under a new ID when the member turned the switch on since. Until then it keeps the
     /// removed ID, which the instance refuses again if the app stops before it saves the switch.
-    fn on_removed(&mut self, connection: &str, origin: &str) {
+    fn on_removed(&mut self, connection: &str) {
         self.computers.stop_link(connection);
         self.computers.mark_stale();
         if self.computers.turned_on.remove(connection) {
             info!(connection_id = %connection, "Adding this computer to the instance again");
-            self.computers.ids.renew(origin);
+            if let Ok(ids) = &mut self.computers.ids {
+                ids.renew(connection);
+            }
             return;
         }
         info!(connection_id = %connection, "A member removed this computer, so its switch is off");
@@ -571,10 +596,11 @@ impl RuntimeActor {
                 let id = self.remote_connection();
                 let link = id.and_then(|id| self.computers.links.get(&id));
                 // The instance runs turns by its own copy of the report.
-                if changed && link.is_some_and(|link| link.state == LinkState::Connected) {
-                    self.dispatch_mutation(AppCommand::ReportComputer {
-                        id: self.computer_id(),
-                    });
+                if changed
+                    && link.is_some_and(|link| link.state == LinkState::Connected)
+                    && let Some(id) = self.computer_id()
+                {
+                    self.dispatch_mutation(AppCommand::ReportComputer { id });
                 }
             }
             Err(failure) => {

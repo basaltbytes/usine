@@ -1,5 +1,7 @@
 #![cfg(unix)]
 
+mod ids;
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -29,8 +31,8 @@ const INSTANCE_VERSION: &str = "0.14.0";
 
 /// A `usine` CLI of a computer whose Codex is signed out until the browser step of its sign-in,
 /// the file `browser`, says `ok`. A link writes what it got, and runs until it is stopped. The
-/// files `fails`, `crash`, `crashes`, `ended`, `removed`, and `removed-id` end it in another way, and
-/// `floods` makes the next one report five open turns over and over.
+/// files `fails`, `crash`, `crashes`, `ended`, and `removed` end it in another way, as does
+/// `removed-id` with the token of a member and the ID that they removed. `floods` makes the next one report five open turns over and over.
 const CLI: &str = r#"#!/bin/sh
 cd "$STUB" || exit 1
 ended() { echo '{"_tag":"Ended","reason":"'"$1"'","message":"Refused here"}'; exit 1; }
@@ -53,7 +55,7 @@ case "$2" in
     read -r token
     echo "$token $*" >> started
     if test -f fails; then echo "The disk is full" >&2; exit 1; fi
-    if test -f removed-id && test "$(cat removed-id)" = "$4"; then ended removed; fi
+    if test -f removed-id && test "$(cat removed-id)" = "$token $4"; then ended removed; fi
     if test -f ended; then ended "$(cat ended)"; fi
     echo '{"_tag":"Connected","name":"Studio"}'
     if test -f floods; then rm floods; while :; do echo '{"_tag":"Turns","open":5}'; done; fi
@@ -189,17 +191,25 @@ impl App {
 
     /// Waits for `count` started links, and returns the token and the server of each.
     fn links(&self, count: usize) -> Vec<(String, String)> {
+        self.started(count, 2)
+    }
+
+    /// Waits for `count` started links, and returns the token and the ID of each.
+    fn ids(&self, count: usize) -> Vec<(String, String)> {
+        self.started(count, 4)
+    }
+
+    /// Returns the token of each started link, and its argument at `position`.
+    fn started(&self, count: usize, position: usize) -> Vec<(String, String)> {
         let started = eventually("the links", || {
             let text = fs::read_to_string(self.folder.path().join("started")).ok()?;
             (text.lines().count() >= count).then_some(text)
         });
         let words = started.lines().map(|line| {
-            let mut words = line.split(' ').map(str::to_owned);
-            (words.next(), words.nth(1))
+            let words: Vec<_> = line.split(' ').collect();
+            (words[0].to_owned(), words[position].to_owned())
         });
-        words
-            .map(|(token, origin)| (token.expect("token"), origin.expect("origin")))
-            .collect()
+        words.collect()
     }
 
     fn log(&self) -> String {
@@ -525,61 +535,6 @@ fn a_crashed_link_starts_again_and_a_removed_one_turns_the_switch_off() {
     assert_eq!(app.settings()["enabled"], false);
 }
 
-/// Catches a computer that comes back by itself after a member removed it while the app was closed,
-/// and one that its member can't add again.
-#[test]
-fn a_computer_removed_while_the_app_was_closed_returns_only_when_its_member_asks() {
-    let folder = TempDir::new().expect("temp dir");
-    let old = ComputerIds::open(&paths_in(folder.path()))
-        .first()
-        .to_owned();
-    fs::write(folder.path().join("removed-id"), &old).expect("write");
-    let start = |folder| {
-        App::launch(
-            folder,
-            Launch {
-                connections: json!([connection("work", ORIGIN, true)]),
-                ..Launch::default()
-            },
-        )
-    };
-    let is_off = |app: &App| {
-        // A start also checks the agents, which decide where the next conversation runs.
-        let removed = app.wait("the removal", |computer| {
-            computer.removed && computer.check.reports.is_some()
-        });
-        assert!(!removed.settings.enabled);
-        assert_eq!(removed.id, old);
-    };
-    let app = start(folder);
-    is_off(&app);
-    assert_eq!(app.links(1).len(), 1);
-
-    // The app stopped before it saved the switch, so the file still has it on.
-    let app = start(app.quit());
-    is_off(&app);
-    assert_eq!(app.links(2).len(), 2);
-
-    app.send(ComputerCommand::SetEnabled(true));
-    let back = app.wait("the link", |computer| computer.link == LinkState::Connected);
-    assert!(!back.removed);
-    assert_ne!(back.id, old);
-    let saved = ComputerIds::open(&paths_in(app.folder.path()));
-    assert_eq!(saved.of(ORIGIN), back.id);
-    assert_eq!(saved.of(OTHER_ORIGIN), old);
-
-    // The member removes this computer here, and then turns the switch on again.
-    app.write("removed-id", &back.id);
-    app.send(ComputerCommand::SetEnabled(false));
-    app.wait("no link", |computer| computer.link == LinkState::Off);
-    app.send(ComputerCommand::SetEnabled(true));
-    let again = app.wait("the next link", |computer| {
-        computer.link == LinkState::Connected
-    });
-    assert!(again.settings.enabled);
-    assert_ne!(again.id, back.id);
-}
-
 /// Catches a link that ended for good and that nothing but the switch starts again, and one that
 /// each change of the settings starts.
 #[test]
@@ -701,9 +656,18 @@ fn a_token_from_the_command_line_stays_with_its_connection() {
 }
 
 /// Catches a computer that runs conversations on after its member disconnected, with a token from
-/// the command line that the app still has, and a disconnection that stops another connection.
+/// the command line that the app still has, and a disconnection that stops another connection, or
+/// that forgets the token of another server.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_disconnection_stops_the_link_that_the_command_line_signed_in() {
+    for stored_elsewhere in [false, true] {
+        disconnect(stored_elsewhere).await;
+    }
+}
+
+/// Disconnects a connection that the command line signed in. Its stored token is of another server
+/// when it is `stored_elsewhere`.
+async fn disconnect(stored_elsewhere: bool) {
     let instance = Instance::start("cli").await;
     let both = json!([
         connection("work", &instance.origin, true),
@@ -714,6 +678,9 @@ async fn a_disconnection_stops_the_link_that_the_command_line_signed_in() {
     app.wait("the link", |computer| computer.link == LinkState::Connected);
     let work = app.pid(&instance.origin);
     let home = app.pid(OTHER_ORIGIN);
+    if stored_elsewhere {
+        save_token(&app.store, "work", OTHER_ORIGIN, "tok-elsewhere");
+    }
 
     let disconnect = AppCommand::SignOut {
         revoke_remote: false,
@@ -725,6 +692,8 @@ async fn a_disconnection_stops_the_link_that_the_command_line_signed_in() {
     app.wait("the next change", |computer| computer.settings.answered);
     assert!(is_alive(&home));
     assert_eq!(app.links(2).len(), 2);
+    let kept = app.store.get("connection:work").expect("the store");
+    assert_eq!(kept.is_some(), stored_elsewhere);
 }
 
 /// Catches an app that starts a command that keeps failing without a pause, and one that waits

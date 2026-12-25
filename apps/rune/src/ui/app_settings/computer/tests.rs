@@ -250,6 +250,9 @@ fn the_state_of_the_link_shows_below_its_switch() {
         let state = accessibility_node(&rt, "computer-link-state");
         assert_eq!(state["name"], json!(words));
     }
+    let no_id = LinkState::NoId {
+        file: "/data/computer-id".into(),
+    };
     let broken = CommandFailure::BrokenPath {
         harness: "codex".to_owned(),
         path: "/opt/codex".into(),
@@ -266,6 +269,10 @@ fn the_state_of_the_link_shows_below_its_switch() {
         (
             LinkState::Failed(broken),
             "There's no program at /opt/codex. Correct the path of Codex, or clear it.",
+        ),
+        (
+            no_id,
+            "Usine can't use the file with this computer's ID, /data/computer-id.",
         ),
         (
             ended(LinkEndReason::Replaced),
