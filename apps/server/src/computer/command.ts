@@ -17,10 +17,34 @@ export class ComputerCommand extends Schema.TaggedClass<
   data: Schema.Option(Schema.NonEmptyString),
   /** The binaries that replace those on the login shell's `PATH`. */
   binaries: Schema.ReadonlyMap(Harness, Schema.NonEmptyString),
+  /** Whether to write each `ComputerReport` to standard output, for the app that started it. */
+  report: Schema.Boolean,
 }) {}
 
+const local = {
+  /** The folder for the command's files; `None` is one in the home folder. */
+  data: Schema.Option(Schema.NonEmptyString),
+  /** The binaries that replace those on the login shell's `PATH`. */
+  binaries: Schema.ReadonlyMap(Harness, Schema.NonEmptyString),
+};
+
+/** Checks the harnesses on this computer once, without an instance. */
+export class ComputerCheckCommand extends Schema.TaggedClass<
+  ComputerCheckCommand,
+  Brand.Brand<"@usine/server/computer/command/ComputerCheckCommand">
+>()("ComputerCheckCommand", local) {}
+
+const SignInHarness = Schema.Literals(["claude", "codex"]);
+const isSignInHarness = Schema.is(SignInHarness);
+
+/** Runs the sign-in of a harness on this computer, as a member does in a terminal. */
+export class ComputerSignInCommand extends Schema.TaggedClass<
+  ComputerSignInCommand,
+  Brand.Brand<"@usine/server/computer/command/ComputerSignInCommand">
+>()("ComputerSignInCommand", { harness: SignInHarness, ...local }) {}
+
 /** The flags of `usine computer` don't parse. */
-class ComputerCommandError extends Schema.TaggedError<
+export class ComputerCommandError extends Schema.TaggedError<
   ComputerCommandError,
   Brand.Brand<"@usine/server/computer/command/ComputerCommandError">
 >()("ComputerCommandError", { message: Schema.String }) {}
@@ -31,20 +55,68 @@ const Flag = Schema.Literals(["--id", "--name", "--data", "--claude", "--codex"]
 type Flag = typeof Flag.Type;
 const isFlag = Schema.is(Flag);
 
-/** Parses the flags of `usine computer`, as `--name value` or `--name=value`. */
-export const parseComputerCommand = Effect.fn("ComputerCommand.parse")(function* (
-  origin: ServerOrigin,
+const REPORT = "--report";
+
+/** Reads the values of `flags`, and refuses a flag that isn't in `accepted`. */
+const readFlags = Effect.fnUntraced(function* (
   flags: ReadonlyArray<string>,
+  accepted: ReadonlyArray<Flag>,
 ) {
   const values = new Map<Flag, string>();
   for (let index = 0; index < flags.length; index += 1) {
     const [flag = "", joined] = (flags[index] ?? "").split(/=(.*)/su, 2);
     const value = joined ?? flags[(index += 1)];
-    if (!isFlag(flag)) return yield* invalid(`usine computer has no option ${flag}`);
+    if (!isFlag(flag) || !accepted.includes(flag))
+      return yield* invalid(`usine computer has no option ${flag}`);
     if (value === undefined || value === "") return yield* invalid(`${flag} needs a value`);
     if (values.has(flag)) return yield* invalid(`Pass ${flag} once`);
     values.set(flag, value);
   }
+  return values;
+});
+
+const binariesOf = (values: ReadonlyMap<Flag, string>) => {
+  const binaries = new Map<Harness, string>();
+  for (const harness of ["claude", "codex"] as const) {
+    const path = values.get(`--${harness}`);
+    if (path !== undefined) binaries.set(Harness.make(harness), resolve(path));
+  }
+  return binaries;
+};
+
+const parseLocal = Effect.fnUntraced(function* (flags: ReadonlyArray<string>) {
+  const values = yield* readFlags(flags, ["--data", "--claude", "--codex"]);
+  return { data: Option.fromUndefinedOr(values.get("--data")), binaries: binariesOf(values) };
+});
+
+/** Parses the flags of `usine computer check`. */
+export const parseComputerCheck = Effect.fn("ComputerCommand.parseCheck")(function* (
+  flags: ReadonlyArray<string>,
+) {
+  const options = yield* parseLocal(flags);
+  return ComputerCheckCommand.make(options);
+});
+
+/** Parses the harness and the flags of `usine computer sign-in`. */
+export const parseComputerSignIn = Effect.fn("ComputerCommand.parseSignIn")(function* ([
+  harness,
+  ...flags
+]: ReadonlyArray<string>) {
+  if (!isSignInHarness(harness))
+    return yield* invalid("Pass the agent to sign in to: usine computer sign-in claude|codex");
+  const options = yield* parseLocal(flags);
+  return ComputerSignInCommand.make({ harness, ...options });
+});
+
+/** Parses the flags of `usine computer`, as `--name value` or `--name=value`. */
+export const parseComputerCommand = Effect.fn("ComputerCommand.parse")(function* (
+  origin: ServerOrigin,
+  flags: ReadonlyArray<string>,
+) {
+  const values = yield* readFlags(
+    flags.filter((flag) => flag !== REPORT),
+    Flag.literals,
+  );
   const decoded = <A>(
     flag: Flag,
     decode: (value: string) => Effect.Effect<A, Schema.SchemaError>,
@@ -56,11 +128,13 @@ export const parseComputerCommand = Effect.fn("ComputerCommand.parse")(function*
     );
   const id = yield* decoded("--id", Schema.decodeEffect(ComputerId));
   const name = yield* decoded("--name", Schema.decodeEffect(ComputerName));
-  const binaries = new Map<Harness, string>();
-  for (const harness of ["claude", "codex"] as const) {
-    const path = values.get(`--${harness}`);
-    if (path !== undefined) binaries.set(Harness.make(harness), resolve(path));
-  }
   const data = Option.fromUndefinedOr(values.get("--data"));
-  return ComputerCommand.make({ origin, id, name, data, binaries });
+  return ComputerCommand.make({
+    origin,
+    id,
+    name,
+    data,
+    binaries: binariesOf(values),
+    report: flags.includes(REPORT),
+  });
 });

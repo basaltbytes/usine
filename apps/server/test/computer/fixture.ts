@@ -319,7 +319,11 @@ export const computer = Effect.gen(function* () {
   yield* fs.chmod(codex, 0o755);
 
   /** Starts `usine computer`, with model API keys in its environment. */
-  const start = Effect.fn(function* (origin: string, token: Redacted.Redacted<string>) {
+  const start = Effect.fn(function* (
+    origin: string,
+    token: Redacted.Redacted<string>,
+    flags: ReadonlyArray<string> = [],
+  ) {
     const parent = yield* Effect.scope;
     const scope = yield* Scope.fork(parent);
     const path = yield* Config.String("PATH");
@@ -341,6 +345,7 @@ export const computer = Effect.gen(function* () {
             codex,
             "--data",
             `${home}/data`,
+            ...flags,
           ],
           {
             cwd: home,
@@ -364,6 +369,8 @@ export const computer = Effect.gen(function* () {
       Effect.forkIn(scope),
     );
     return {
+      /** The lines of standard output, as they come. */
+      lines: handle.stdout.pipe(Stream.decodeText(), Stream.splitLines),
       /** Ends the process as a crash does. */
       kill: Effect.ignore(handle.kill({ killSignal: "SIGKILL" })).pipe(
         Effect.andThen(Scope.close(scope, Exit.void)),
@@ -372,6 +379,34 @@ export const computer = Effect.gen(function* () {
       ended: Effect.all([handle.exitCode, Deferred.await(errors)]),
     };
   });
+  /** Runs `usine computer <args>` with a Codex of `script`, and returns its exit code and output. */
+  const run = Effect.fn(function* (args: ReadonlyArray<string>, script?: string) {
+    const path = yield* Config.String("PATH");
+    const binary = script === undefined ? codex : `${home}/other-codex`;
+    if (script !== undefined) {
+      yield* fs.writeFileString(binary, `#!/bin/sh\n${script}\n`);
+      yield* fs.chmod(binary, 0o755);
+    }
+    const handle = yield* spawner.spawn(
+      ChildProcess.make(
+        process.execPath,
+        ["--experimental-strip-types", "--no-warnings", CLI, "computer", ...args].concat([
+          "--codex",
+          binary,
+          "--data",
+          `${home}/data`,
+        ]),
+        { cwd: home, env: { HOME: home, PATH: path, DISPLAY: ":7" }, extendEnv: false },
+      ),
+    );
+    const text = <E>(stream: Stream.Stream<Uint8Array, E>) =>
+      stream.pipe(Stream.decodeText(), Stream.mkString);
+    const [code, stdout, stderr] = yield* Effect.all(
+      [handle.exitCode, text(handle.stdout), text(handle.stderr)],
+      { concurrency: "unbounded" },
+    );
+    return { code, stdout, stderr };
+  }, Effect.scoped);
   /** What the scripted Codex logged, without its passive checks. */
   const log = Effect.gen(function* () {
     const file = `${home}/codex.log`;
@@ -383,7 +418,7 @@ export const computer = Effect.gen(function* () {
   });
   /** Has the scripted Codex remove its saved threads. */
   const forget = fs.writeFileString(`${home}/forgotten`, "");
-  return { start, log, forget };
+  return { start, run, log, forget };
 });
 
 /** Waits until the member's computer is connected. */
