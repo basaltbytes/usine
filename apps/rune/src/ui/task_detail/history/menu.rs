@@ -3,9 +3,9 @@ use std::rc::Rc;
 use crate::commands::page::{self, PageControl};
 use crate::commands::{CommandCall, CommandId, ids, run_page_target};
 use crate::state::{AppState, RunEditFormState, RunEditIntent, TaskState};
-use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
-use crate::ui::components::{MenuItemExt, reveal_current_option, surface_card};
+use crate::ui::components::{MenuItemExt, mount_with_pages, reveal_current_option, surface_card};
 use crate::ui::run::parts::short_prefix;
 use crate::ui::stall::retry_description;
 use rune::{El, TextEdit, Tx, col, row, text};
@@ -43,9 +43,13 @@ pub(super) fn step_menu(
     // While the drawer is open, the keys mean its run.
     let keys_in_reach = state.run_drawer.is_none();
     let menu_key = format!("task-step-menu-{}", run.id);
-    let item =
-        |slug: &str, label: &str| MenuItem::new(label).key(format!("step-menu-{slug}-{}", run.id));
+    let item_key = |slug: &str| format!("step-menu-{slug}-{}", run.id);
+    let item = |slug: &str, label: &str| MenuItem::new(label).key(item_key(slug));
     if open || supplied {
+        let open_run = ids::RUN_OPEN.on(run.id.as_str());
+        let run_page = run_page_target(Some(project_id), &run.id);
+        let pages = [("open", &open_run), ("page", &run_page)]
+            .map(|(slug, page)| (item_key(slug), page.clone()));
         let link = |slug: &str, label: &str, call: CommandCall| {
             item(slug, label)
                 .chord(state.chord(call.clone()))
@@ -61,12 +65,8 @@ pub(super) fn step_menu(
             .min_width(184.0)
             .open(open)
             .on_close(close_step_menu)
-            .item(link("open", "Open run", ids::RUN_OPEN.on(run.id.as_str())))
-            .item(link(
-                "page",
-                "Open run page",
-                run_page_target(Some(project_id), &run.id),
-            ));
+            .item(link("open", "Open run", open_run))
+            .item(link("page", "Open run page", run_page));
         let actions = if busy {
             Vec::new()
         } else {
@@ -93,7 +93,7 @@ pub(super) fn step_menu(
                 entry.on_select_tx(pick)
             });
         }
-        menu.mount(theme, overlays);
+        mount_with_pages(menu, pages, close_step_menu, theme, overlays);
     }
 
     let id = run.id.clone();
@@ -240,26 +240,27 @@ fn step_actions(state: &AppState, run: &RunSummaryView, project_id: &str) -> Vec
     actions
 }
 
-/// Opens the form that changes the task and the agent of `run` first.
+/// Opens the form that changes the task and the agent of `run` first, and reads that task.
 fn edit(run: &RunSummaryView, intent: RunEditIntent) -> impl Fn(&mut AppState) + use<> {
     let id = run.id.clone();
     let agent = run.agent.clone();
     move |s: &mut AppState| {
-        if let Some(active) = s.active_task.as_mut() {
-            active.step_confirm_cancel = None;
-            active.step_editing = Some((
-                id.clone(),
-                RunEditFormState {
-                    intent,
-                    task_edit: TextEdit::default(),
-                    agent: agent.clone(),
-                    agent_select: SelectState::default(),
-                    submitting: false,
-                    error: None,
-                },
-            ));
-        }
+        let Some(active) = s.active_task.as_mut() else {
+            return;
+        };
+        active.step_confirm_cancel = None;
+        let form = RunEditFormState {
+            intent,
+            task_edit: TextEdit::default(),
+            agent: agent.clone(),
+            agent_select: SelectState::default(),
+            submitting: false,
+            error: None,
+        };
+        active.step_editing = Some((id.clone(), form));
+        let task = active.key.clone();
         s.send(AppCommand::LoadRunText {
+            task,
             run_id: id.clone(),
             part: "task".to_owned(),
         });

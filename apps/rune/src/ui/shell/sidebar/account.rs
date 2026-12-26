@@ -6,8 +6,8 @@ use usine_rune_core::api::types::OperatorView;
 
 use crate::commands::{CommandId, ids};
 use crate::state::{AppState, Route};
-use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::MenuItemExt;
+use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{MenuItemExt, mount_with_pages};
 use crate::ui::shell::{instance_name, shows_shell};
 use crate::ui::{app_settings, connections, updates};
 
@@ -117,7 +117,7 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     }
     let item = |key: &str, label: &str, glyph: &'static Icon, command: CommandId| {
         MenuItem::new(label)
-            .key(format!("sidebar-account-menu-item-{key}"))
+            .key(entry_key(key))
             .icon(glyph)
             .chord(state.chord(command.clone()))
             .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -163,7 +163,12 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
             ids::ACCOUNT_SIGN_OUT,
         ));
     }
-    menu.mount(theme, overlays);
+    let tokens = (entry_key("tokens"), ids::NAV_TOKENS.into());
+    mount_with_pages(menu, [tokens], dismiss, theme, overlays);
+}
+
+fn entry_key(name: &str) -> String {
+    format!("sidebar-account-menu-item-{name}")
 }
 
 fn dismiss(state: &mut AppState) {

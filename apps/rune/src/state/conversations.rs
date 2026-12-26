@@ -9,7 +9,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin, ReadError};
 use usine_rune_core::conversations::PendingMessage;
 
-use super::{AppState, ConversationTarget, Destination, DisclosureState, Route};
+use super::{AppState, ConversationTarget, Destination, DisclosureState, OpenIn, Route};
 
 mod filter;
 pub use filter::{
@@ -47,6 +47,8 @@ pub struct ConversationUiState {
     /// synchronously so stale `ConversationLoaded` / `ConversationEventsLoaded` responses never
     /// clobber a newly selected thread.
     pub selected_conversation_id: Option<String>,
+    /// The conversation that the page showed last. The panel doesn't change it.
+    pub page_conversation: Option<String>,
     /// Explicit user scope choice (`None` = auto default, `Some(None)` = Instance, `Some(Some(project))` = Project).
     pub selected_scope: Option<Option<String>>,
     /// Place in [`AppState::listed_conversations`].
@@ -92,6 +94,7 @@ impl Default for ConversationUiState {
     fn default() -> Self {
         Self {
             selected_conversation_id: None,
+            page_conversation: None,
             selected_scope: None,
             inbox_focused_index: None,
             filter: Default::default(),
@@ -325,6 +328,8 @@ impl AppState {
         if in_panel {
             self.conversation_panel.open = true;
             self.conversation_panel.view = ConversationPanelView::Thread(conversation_id.clone());
+        } else {
+            self.conversation_ui.page_conversation = Some(conversation_id.clone());
         }
         self.select_conversation_thread(conversation_id);
     }
@@ -361,13 +366,13 @@ impl AppState {
         self.send(AppCommand::SelectConversation(conversation_id));
     }
 
-    /// Selects the conversation that loaded last when the page would show none.
+    /// Selects the conversation that the page showed last when the page would show none.
     pub fn resume_conversation(&mut self) {
         if !self.creating_conversation
             && self.conversation_ui.selected_conversation_id.is_none()
-            && let Some(active) = &self.active_conversation
+            && let Some(last) = self.conversation_ui.page_conversation.clone()
         {
-            self.select_conversation_thread(active.conversation.id.clone());
+            self.select_conversation_thread(last);
         }
     }
 
@@ -409,6 +414,7 @@ impl AppState {
         } else {
             self.creating_conversation = true;
             self.conversation_ui.selected_conversation_id = None;
+            self.conversation_ui.page_conversation = None;
         }
     }
 
@@ -483,6 +489,7 @@ impl AppState {
             self.conversation_panel.open = false;
             if self.route == Route::Conversations {
                 self.route = Route::Overview;
+                self.close_duplicate_tab();
                 self.send(AppCommand::EnterOverview);
             }
         }
@@ -592,12 +599,8 @@ impl AppState {
                     drawer.action_error = None;
                 }
                 self.close_run_drawer();
-                let created = ConversationTarget::Existing(cid.clone());
-                if self.guard_leave(&Destination::Conversation(created)) {
-                    return;
-                }
                 if self.route != Route::Conversations {
-                    self.enter(Route::Conversations);
+                    self.show_page(Route::Conversations, OpenIn::Current);
                 }
                 self.creating_conversation = false;
                 self.activate_created_conversation(conversation, &cid);
@@ -624,6 +627,8 @@ impl AppState {
                 self.creating_conversation = false;
                 if self.route == Route::Conversations {
                     self.activate_created_conversation(conversation, &cid);
+                } else {
+                    self.conversation_ui.page_conversation = Some(cid);
                 }
             }
         }

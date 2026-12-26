@@ -7,7 +7,7 @@ use rune::{Chord, ChordKey, ChordMod, KeyEvent, KeyPlatform, Tx};
 use serde_json::Value;
 use usine_rune_core::config::is_id_like;
 
-use super::{Command, CommandCall, PageTarget, Run, names_page_item, page_target};
+use super::{Command, CommandCall, PageTarget, Run, TargetError, names_page_item, page_target};
 use crate::registry::{Owner, Registry};
 
 /// A key binding that has no effect.
@@ -276,35 +276,26 @@ fn check(call: &CommandCall, commands: &Registry<Command>) -> Result<(), SkipRea
             SkipReason::Value("a string")
         });
     };
-    match (&command.run, &call.target) {
-        (Run::App(_), Some(target)) if !target.is_empty() && names_page_item(commands, call) => {
-            Ok(())
-        }
-        (Run::App(_) | Run::Page(PageTarget::None), Some(_)) => Err(SkipReason::TakesNoTarget(id)),
-        (
-            Run::On {
-                default: Some(_), ..
-            },
-            None,
-        ) => Ok(()),
-        (Run::On { .. }, None) if page_target(commands, &call.id) == Some(PageTarget::Optional) => {
-            Ok(())
-        }
-        (Run::On { .. } | Run::Page(PageTarget::Required), None) => {
-            Err(SkipReason::NeedsTarget(id))
-        }
-        (_, Some(target)) if target.is_empty() => Err(SkipReason::EmptyTarget(id)),
-        (_, Some(target))
-            if command
-                .target_form
-                .as_ref()
-                .is_some_and(|reads| !reads(target)) =>
-        {
-            let target = target.clone();
-            Err(SkipReason::Target { id, target })
-        }
-        _ => Ok(()),
+    // A command that covers one of a page takes what that one takes.
+    let covers = match (&command.run, call.target.as_deref()) {
+        (Run::App(_), Some(target)) => !target.is_empty() && names_page_item(commands, call),
+        (Run::On { .. }, None) => page_target(commands, &call.id) == Some(PageTarget::Optional),
+        _ => false,
+    };
+    if covers {
+        return Ok(());
     }
+    command
+        .check_target(call.target.as_deref())
+        .map_err(|error| match error {
+            TargetError::Missing => SkipReason::NeedsTarget(id),
+            TargetError::Unexpected => SkipReason::TakesNoTarget(id),
+            TargetError::Empty => SkipReason::EmptyTarget(id),
+            TargetError::Malformed => SkipReason::Target {
+                id,
+                target: call.target.clone().unwrap_or_default(),
+            },
+        })
 }
 
 fn same_keys(a: &Chord, b: &Chord) -> bool {

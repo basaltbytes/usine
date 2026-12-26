@@ -15,12 +15,14 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
-use crate::state::{AppState, BoardCancelConfirm, BoardMenuSub, elapsed_label, full_time_label};
+use crate::state::{
+    AppState, BoardCancelConfirm, BoardMenuSub, TaskRunHistoryCache, elapsed_label, full_time_label,
+};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::board::card::{current_run, origin_number, retry_description};
 use crate::ui::board::commit_board_move;
 use crate::ui::components::{
-    MenuItemExt, item_state_icon, open_external_url, usine_mark_running_el,
+    MenuItemExt, item_state_icon, mount_with_pages, open_external_url, usine_mark_running_el,
 };
 
 /// Formats an item kind + number for sentences, e.g. `issue #142` or `pull request #188`.
@@ -32,6 +34,8 @@ pub(crate) fn item_subject(kind: &str, number: u64) -> String {
     };
     format!("{noun} #{number}")
 }
+
+const OPEN_RUN: &str = "card-menu-open-run";
 
 fn menu_key(item: &BoardTaskView) -> String {
     format!("card-menu-{}", item.item_key)
@@ -79,11 +83,13 @@ pub fn mount_card_menu(
     let past_count = item.run_count.saturating_sub(u64::from(run.is_some()));
 
     let mut runs = Vec::new();
+    let mut pages = Vec::new();
     if let Some(current) = run {
         let open_run = ids::RUN_OPEN.on(current.id.as_str());
+        pages.push((OPEN_RUN.to_owned(), open_run.clone()));
         runs.push(
             MenuItem::new("Open run")
-                .key("card-menu-open-run")
+                .key(OPEN_RUN)
                 .chord(state.chord(open_run.clone()))
                 .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
                     close_menu(s);
@@ -93,6 +99,12 @@ pub fn mount_card_menu(
     }
     if past_count > 0 {
         runs.push(run_history(state, item, run, theme));
+        let past = cached_history(state, item).and_then(|cache| cache.runs.as_ref());
+        pages.extend(
+            past.into_iter()
+                .flatten()
+                .map(|run| (past_run_key(run), ids::RUN_OPEN.on(run.id.as_str()))),
+        );
     }
 
     let project_id = project.project_id();
@@ -123,7 +135,7 @@ pub fn mount_card_menu(
         }
         menu = group.into_iter().fold(menu, Menu::item);
     }
-    menu.mount(theme, overlays);
+    mount_with_pages(menu, pages, close_menu, theme, overlays);
 }
 
 fn close_menu(state: &mut AppState) {
@@ -284,6 +296,14 @@ fn with_submenu(
         .on_select(move |s: &mut AppState| click(s, true))
 }
 
+fn cached_history<'a>(
+    state: &'a AppState,
+    item: &BoardTaskView,
+) -> Option<&'a TaskRunHistoryCache> {
+    let task = (item.repository.clone(), origin_number(item));
+    state.board_ui.run_history.get(&task)
+}
+
 fn history_entries(
     state: &AppState,
     item: &BoardTaskView,
@@ -291,11 +311,7 @@ fn history_entries(
     theme: &UsineTheme,
 ) -> Vec<MenuEntry> {
     let number = origin_number(item);
-    let cache = state
-        .board_ui
-        .run_history
-        .get(&(item.repository.clone(), number));
-    let Some(cache) = cache.filter(|cache| !cache.loading) else {
+    let Some(cache) = cached_history(state, item).filter(|cache| !cache.loading) else {
         return vec![note("Loading runs…")];
     };
     if cache.error.is_some() {
@@ -326,6 +342,10 @@ fn note(label: &str) -> MenuEntry {
     MenuEntry::item(MenuItem::new(label).disabled(true))
 }
 
+fn past_run_key(run: &RunSummaryView) -> String {
+    format!("card-menu-history-run-{}", run.id)
+}
+
 fn past_run(state: &AppState, run: &RunSummaryView, theme: &UsineTheme) -> MenuItem {
     let open_run = ids::RUN_OPEN.on(run.id.as_str());
     let mark = if run.state == "Running" {
@@ -336,7 +356,7 @@ fn past_run(state: &AppState, run: &RunSummaryView, theme: &UsineTheme) -> MenuI
             .fill(theme.colors.state_tone(run.state.as_str()))
     };
     MenuItem::new(run.loop_name.clone())
-        .key(format!("card-menu-history-run-{}", run.id))
+        .key(past_run_key(run))
         .lead(row().size(14.0, 14.0).center().child(mark))
         .description(format!(
             "{} · {}",

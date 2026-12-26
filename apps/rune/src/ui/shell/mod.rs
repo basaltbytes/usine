@@ -8,12 +8,14 @@ pub(crate) mod inspector;
 pub(crate) mod sidebar;
 mod sidebar_toggle;
 pub(crate) mod status_bar;
+pub(crate) mod tabs;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use sidebar::{can_sign_out, lists_tokens};
 pub(crate) use status_bar::HEIGHT as STATUS_BAR_HEIGHT;
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
 use crate::ui::components::Callout;
@@ -24,7 +26,7 @@ use rune_kit::shell::{PaneMotion, SidebarPeek, SplitView, Toolbar};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, root};
 use usine_rune_core::commands::{AppCommand, ServerPhase};
 
-use crate::commands::{Press, dispatch, ids, page};
+use crate::commands::{OpensPage, Press, before_fields, dispatch, ids, page};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::{
@@ -33,6 +35,9 @@ use crate::ui::{
     connections, conversations, first_launch, loops, notification_tray, overview, overview_needs,
     palette, run, settings, setup, task_detail, tasks, updates,
 };
+
+/// The key of the page on screen, without the panel and the drawer that lie over it.
+pub(crate) const PAGE: &str = "page-container";
 
 /// Main Rune view entry point for `usine-rune`.
 pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
@@ -66,6 +71,8 @@ fn window(state: &AppState, cx: &mut Cx<AppState>) -> El {
     };
     mount_toasts(state, cx.window_size().0, bar_height + 20.0, &mut overlays);
     let tree = root(body, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    // A text field takes ⌘⌥← and ⌘⌥→ to move its caret, also one of the drawer or a panel.
+    let tree = before_fields(tree, [ids::TAB_NEXT, ids::TAB_PREVIOUS]);
     state.live_clocks.end_frame();
     tree
 }
@@ -128,11 +135,11 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
     }
 
     let main_body = page::collect(state, cx, |cx| main_content(state, theme, cx, overlays));
-    let toolbar = build_toolbar(state, theme);
+    let toolbar = build_toolbar(state, cx, theme);
 
     // What floats stacks in this order, whatever opened it:
     // 1. page popovers -> ConversationPanel -> RunDrawer and its popovers -> Board card menu and
-    //    DraggedCard -> NotificationTray -> CommandPalette -> account menu -> conversation menu -> toasts, as mounted;
+    //    DraggedCard -> NotificationTray -> CommandPalette -> account menu -> conversation menu -> tab menu -> toasts, as mounted;
     // 2. the sidebar while it floats over the page;
     // 3. modal dialogs of a page, the drawer, or the shell, which `Dialog::mount` raises. While one
     //    is open, the toasts lie between the scrim and the panel of the top one, beside the panel.
@@ -169,9 +176,9 @@ fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {
     app_settings::mount(state, theme, overlays);
     sidebar::mount_account_menu(state, theme, overlays);
     conversations::menu::mount_menu(state, theme, overlays);
+    tabs::mount_menu(state, theme, overlays);
     dialogs::mount_sign_out_dialog(state, theme, overlays);
-    dialogs::mount_entity_leave_guard_dialog(state, theme, overlays);
-    loops::mount_leave_guard_dialog(state, theme, overlays);
+    dialogs::mount_leave_guard_dialog(state, theme, overlays);
 }
 
 fn split_view(
@@ -256,8 +263,7 @@ pub(crate) fn dialog_open(state: &AppState) -> bool {
 /// Returns whether one of the dialogs and forms that the palette does not replace is open.
 pub(crate) fn dialog_blocks_palette(state: &AppState) -> bool {
     state.asks_to_quit()
-        || state.held_editor().is_some()
-        || state.loops_ui.leave_guard.is_some()
+        || state.leave_guard.is_some()
         || state.pending_operation_confirm.is_some()
         || state.need_details_id.is_some()
         || board::dialog_open(state)
@@ -273,11 +279,8 @@ fn dismiss_shell_dialog(state: &mut AppState) -> bool {
         state.stay();
         return true;
     }
-    if let Some(slot) = state.held_editor() {
-        state.editor_mut(slot).leave_guard = None;
-        return true;
-    }
-    if state.loops_ui.leave_guard.take().is_some() {
+    if state.leave_guard.is_some() {
+        state.keep_editing();
         return true;
     }
     if state.connections_modal_open {
@@ -554,6 +557,7 @@ fn main_content(
                             state.run_command(ids::NAV_SETUP, tx);
                         })
                         .build(&theme.kit)
+                        .opens_page(ids::NAV_SETUP)
                         .key("finish-setup"),
                 ),
         );
@@ -573,7 +577,24 @@ fn main_content(
         );
     }
 
-    container.child(page)
+    state.note_drawn_page();
+    container.child(
+        col()
+            .key(page_key(state))
+            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .child(page),
+    )
+}
+
+/// Names the page for Rune, which keeps the position of an area under the path of its keys. Two
+/// tabs that show the same kind of page would share the positions.
+fn page_key(state: &AppState) -> String {
+    let mut hasher = DefaultHasher::new();
+    state.route.tab_key().hash(&mut hasher);
+    format!("page-{}-{:x}", state.workspace.selected(), hasher.finish())
 }
 
 /// Stays for as long as the app can't save to `config.json`.
@@ -597,10 +618,12 @@ fn config_notice(state: &AppState) -> Option<El> {
     )
 }
 
+const BREADCRUMBS_TOP: f32 = 12.0;
+
 fn page_container(state: &AppState) -> El {
     let theme = &state.theme;
     let mut container = col()
-        .key("page-container")
+        .key(PAGE)
         .w_full()
         .grow(1.0)
         .shrink()
@@ -612,6 +635,18 @@ fn page_container(state: &AppState) -> El {
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .border_layout();
 
+    if state.can_read_overview() && breadcrumbs::shows_path(&state.route) {
+        container = container.child(
+            row()
+                .key("breadcrumbs")
+                .w_full()
+                .h(BREADCRUMBS_TOP + 24.0)
+                .pt(BREADCRUMBS_TOP)
+                .pl(24.0 - breadcrumbs::inset(&state.route))
+                .pr(24.0)
+                .child(breadcrumbs::build_breadcrumbs(state, theme)),
+        );
+    }
     if let Some(notice) = config_notice(state) {
         container = container.child(notice);
     }
@@ -622,8 +657,8 @@ fn page_container(state: &AppState) -> El {
     container
 }
 
-fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
-    let lead = breadcrumbs::build_breadcrumbs(state, theme);
+fn build_toolbar(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> Toolbar {
+    let lead = tabs::strip(state, cx, theme);
 
     let mut palette_btn = Button::new("Search")
         .icon(&icons::SEARCH)

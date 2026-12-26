@@ -85,9 +85,9 @@ impl Freshness {
         if matches!(
             slot,
             RefreshSlot::TaskReview(_)
-                | RefreshSlot::TaskItem(_)
+                | RefreshSlot::TaskItem { .. }
                 | RefreshSlot::TaskPrItem { .. }
-                | RefreshSlot::MergeCheck(_)
+                | RefreshSlot::MergeCheck { .. }
         ) {
             return;
         }

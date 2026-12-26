@@ -1,5 +1,5 @@
 use super::{RunFailure, retry_description, run_line_since, run_line_time_title};
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, BoardMovePhase, elapsed_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
@@ -185,6 +185,7 @@ pub(super) fn ci_handoff_line(
             .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .prefetch_run(&fix_run_id)
+            .opens_page(ids::RUN_OPEN.on(fix_run_id.as_str()))
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::RUN_OPEN.on(fix_run_id.as_str()), tx);
             });

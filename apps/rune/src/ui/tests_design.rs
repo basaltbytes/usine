@@ -129,6 +129,13 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             let main = keyed(&elements, "main-pane");
             let toolbar = keyed(&elements, "toolbar");
             let mut title_top = bottom(toolbar) + 21.0;
+            if let Some(path) = elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some("breadcrumbs"))
+            {
+                assert_eq!(path.rect[1], bottom(toolbar) + 1.0, "{context}");
+                title_top += path.rect[3];
+            }
             if scene == "setup-banner" {
                 let banner = keyed(&elements, "setup-banner");
                 assert_eq!(banner.rect[1], bottom(toolbar) + 1.0, "{context}");
@@ -202,7 +209,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             ) {
                 let tab = elements
                     .iter()
-                    .find(|e| e.role == "tab")
+                    .find(|e| e.role == "tab" && !e.path.contains("/tabs-list/"))
                     .expect("first settings tab");
                 let label = elements
                     .iter()

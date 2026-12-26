@@ -1,6 +1,6 @@
 use super::*;
 use crate::api::types::ItemView;
-use crate::runtime::refresh::{MergeOrigin, PullKey};
+use crate::runtime::refresh::MergeOrigin;
 
 /// Returns the highest sequence present in `detail.transcript` only.
 ///
@@ -148,6 +148,7 @@ impl FetchCtx {
     pub async fn fetch_task(
         &self,
         key: TaskKey,
+        read: u64,
         validator: Option<TaskValidator>,
         source: RefreshSource,
     ) -> bool {
@@ -157,7 +158,7 @@ impl FetchCtx {
             .task_conditional(&key.repository, key.number, etag)
             .await
         {
-            Ok(Conditional::Modified(body)) => TaskRead::Modified(Box::new(body)),
+            Ok(Conditional::Modified(body)) => Ok(TaskRead::Modified(Box::new(body))),
             Ok(Conditional::NotModified) => {
                 let Some(validator) = validator else {
                     warn!(?key, "Received 304 without a task validator");
@@ -168,32 +169,30 @@ impl FetchCtx {
                     status = 304,
                     "Task unchanged, refreshing linked items"
                 );
-                TaskRead::Unchanged(validator)
+                Ok(TaskRead::Unchanged(validator))
             }
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(repository = %key.repository, number = key.number, error = %err, "Failed to fetch task detail");
-                self.emit(BackendEvent::TaskLoadFailed {
-                    key,
-                    error: ReadError::from_api(&err, "usine.item_not_found"),
-                });
-                return false;
+                Err(ReadError::from_api(&err, "usine.item_not_found"))
             }
         };
+        let success = task.is_ok();
         self.send_internal(InternalEvent::TaskFetched {
             generation: ReadGeneration {
                 started: self.my_gen,
                 current: self.generation.clone(),
             },
             requested: key,
+            read,
             task,
             source,
         });
-        true
+        success
     }
 
-    pub async fn fetch_task_item(&self, key: TaskKey) {
-        if let Some(item) = self.task_description(&key, key.number).await {
+    pub async fn fetch_task_item(&self, key: TaskKey, number: u64) {
+        if let Some(item) = self.task_description(&key, number).await {
             self.emit(BackendEvent::TaskItemLoaded { key, item });
         }
     }
@@ -226,29 +225,29 @@ impl FetchCtx {
 
     pub async fn fetch_merge_check(
         &self,
-        task: Option<&TaskKey>,
-        pull: &PullKey,
+        task: &TaskKey,
+        pull_number: u64,
         head: Option<&str>,
         origin: MergeOrigin,
     ) {
         let result = match self
             .client
-            .check_merge(&pull.repository, pull.number, head)
+            .check_merge(&task.repository, pull_number, head)
             .await
         {
             Ok(merge) => {
                 self.emit(BackendEvent::MergeCheckLoaded {
-                    repository: pull.repository.clone(),
-                    pull_number: pull.number,
+                    task: task.clone(),
+                    pull_number,
                     merge,
                 });
                 Ok(())
             }
             Err(err) => {
-                info!(?task, pull_request = pull.number, error = %err, "Could not check the pull request");
+                info!(?task, pull_request = pull_number, error = %err, "Could not check the pull request");
                 self.emit(BackendEvent::MergeCheckFailed {
-                    repository: pull.repository.clone(),
-                    pull_number: pull.number,
+                    task: task.clone(),
+                    pull_number,
                     error: err.to_string(),
                 });
                 Err(err)

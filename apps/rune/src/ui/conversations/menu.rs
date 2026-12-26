@@ -8,8 +8,8 @@ use usine_rune_core::api::types::ConversationListEntry;
 
 use crate::commands::{CommandCall, CommandId, ids, is_plain};
 use crate::state::{AppState, ConversationFilter, ConversationList, ConversationMenu, ScopeFilter};
-use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::{repository_mark_with_pixels, with_shortcut_help};
+use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{mount_with_pages, repository_mark_with_pixels, with_shortcut_help};
 use crate::ui::markdown::sanitize_key_segment;
 
 pub(crate) const FILTER_LABEL: &str = "Filter conversations";
@@ -198,20 +198,30 @@ pub(crate) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     if !state.shows_conversations() {
         return;
     }
-    let menu = match &state.conversation_ui.menu {
-        Some(ConversationMenu::Filter(list)) => filter_menu(state, *list),
+    let (menu, conversation) = match &state.conversation_ui.menu {
+        Some(ConversationMenu::Filter(list)) => (filter_menu(state, *list), None),
         Some(ConversationMenu::Row { id, at }) => {
             let Some(entry) = row_entry(state, id) else {
                 return;
             };
-            row_menu(state, entry, *at)
+            (row_menu(state, entry, *at), Some(id))
         }
         None => return,
     };
-    menu.min_width(MENU_WIDTH)
-        .on_close(|s: &mut AppState| s.conversation_ui.menu = None)
-        .mount(theme, overlays);
+    let menu = menu.min_width(MENU_WIDTH).on_close(close_menu);
+    let pages = conversation.into_iter().flat_map(|id| {
+        [OPEN, OPEN_IN_TAB].map(|key| (key.to_owned(), ids::CONVERSATION_OPEN.on(id)))
+    });
+    mount_with_pages(menu, pages, close_menu, theme, overlays);
 }
+
+fn close_menu(state: &mut AppState) {
+    state.conversation_ui.menu = None;
+}
+
+/// The keys of the entries that open the conversation, which [`row_menu`] makes from their labels.
+const OPEN: &str = "open";
+const OPEN_IN_TAB: &str = "open-in-new-tab";
 
 const MENU_WIDTH: f32 = 208.0;
 /// The side of an icon in a menu of Rune Kit. A mark of that side lines up with the icons.
@@ -250,6 +260,12 @@ fn row_menu(state: &AppState, entry: &ConversationListEntry, at: PointerPress) -
         glyph: &icons::CONVERSATIONS,
         command: ids::CONVERSATION_OPEN,
     };
+    let open_in_tab = RowAction {
+        label: "Open in new tab",
+        access: 't',
+        glyph: &icons::EXTERNAL_SQUARE,
+        command: ids::TAB_OPEN,
+    };
     let copy_link = state.server.url.is_some().then_some(RowAction {
         label: "Copy link",
         access: 'c',
@@ -257,10 +273,21 @@ fn row_menu(state: &AppState, entry: &ConversationListEntry, at: PointerPress) -
         command: ids::CONVERSATION_COPY_LINK,
     });
     let archive = archive_action(entry);
-    let shown = [Some(&open), copy_link.as_ref(), archive.as_ref()];
+    let shown = [
+        Some(&open),
+        Some(&open_in_tab),
+        copy_link.as_ref(),
+        archive.as_ref(),
+    ];
     let letters: Vec<char> = shown.into_iter().flatten().map(|a| a.access).collect();
     let item = |action: RowAction| {
-        let call = action.command.on(id.clone());
+        let call = if action.command == ids::TAB_OPEN {
+            action
+                .command
+                .on(ids::CONVERSATION_OPEN.on(id.clone()).to_string())
+        } else {
+            action.command.on(id.clone())
+        };
         let letter = action.access.to_ascii_uppercase();
         let usable = |chord: &Chord| !menu_takes(chord, &letters);
         let shortcut = match state.chords(&call).find(usable) {
@@ -279,7 +306,8 @@ fn row_menu(state: &AppState, entry: &ConversationListEntry, at: PointerPress) -
     };
     let menu = context_menu(row_menu_key(id), el(), Some(at))
         .label(entry.conversation.title.clone())
-        .item(item(open));
+        .item(item(open))
+        .item(item(open_in_tab));
     let menu = match copy_link {
         Some(copy_link) => menu.item(item(copy_link)),
         None => menu,

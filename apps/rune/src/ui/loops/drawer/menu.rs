@@ -10,10 +10,11 @@ use usine_rune_core::flow::StoredEntity;
 use crate::commands::history_target;
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::MenuItemExt;
+use crate::ui::components::{MenuItemExt, mount_with_pages};
 use crate::ui::loops::{source, state::DrawerOverlay};
 
 const MENU: &str = "drawer-actions";
+const HISTORY: &str = "drawer-actions-menu-item-history";
 
 pub(super) fn actions(
     state: &AppState,
@@ -59,6 +60,7 @@ pub(super) fn actions(
         state.shows_view(OperatorView::ProjectConfiguration) && state.can_access_route(&history);
     let id = name.to_owned();
     let open_history = history_target(Some(project), "loop", name);
+    let pages = can_view_history.then(|| (HISTORY.to_owned(), open_history.clone()));
     let mut menu = Menu::new(MENU)
         .label("Loop actions")
         .placement(Placement::BottomEnd)
@@ -76,7 +78,7 @@ pub(super) fn actions(
         )
         .item(
             MenuItem::new("View history")
-                .key("drawer-actions-menu-item-history")
+                .key(HISTORY)
                 .icon(&icons::HISTORY)
                 .chord(state.chord(open_history.clone()))
                 .disabled(!can_view_history)
@@ -96,7 +98,7 @@ pub(super) fn actions(
                 }),
         );
     }
-    menu.mount(theme, overlays);
+    mount_with_pages(menu, pages, dismiss, theme, overlays);
     trigger
 }
 

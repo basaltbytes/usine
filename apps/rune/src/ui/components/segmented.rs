@@ -201,9 +201,9 @@ mod tests {
     fn letters(state: &AppState, _: &mut Cx<AppState>) -> El {
         let letters = |key, disabled| {
             let options = ["a", "b", "c"].map(|letter| (letter, letter.to_uppercase()));
-            SegmentedControl::new(key, "Letter", options, state.tasks_filter.text.as_str())
+            SegmentedControl::new(key, "Letter", options, state.palette_query.text.as_str())
                 .disabled(disabled)
-                .on_pick(|s, letter, _| s.tasks_filter.text = letter.to_owned())
+                .on_pick(|s, letter, _| s.palette_query.text = letter.to_owned())
                 .build(&state.theme)
         };
         col()
@@ -223,9 +223,9 @@ mod tests {
             rt.key(key.into());
             rt.key(Key::Enter.into());
             rt.frame(0.1);
-            assert_eq!(rt.state.tasks_filter.text, picked);
+            assert_eq!(rt.state.palette_query.text, picked);
         }
         rt.try_click("locked/segment1").ok();
-        assert_eq!(rt.state.tasks_filter.text, "a");
+        assert_eq!(rt.state.palette_query.text, "a");
     }
 }

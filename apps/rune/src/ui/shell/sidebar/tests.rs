@@ -10,7 +10,7 @@ use usine_rune_core::commands::{AppCommand, BackendEvent};
 
 use crate::commands::ids;
 use crate::state::{AppState, Route};
-use crate::ui::tests::{open_page, shortcut};
+use crate::ui::tests::{open_page, shifted, shortcut};
 use crate::ui::tests_layout::{accessibility_node as node, mount_scene};
 
 const SIZE: (f32, f32) = (1360.0, 1400.0);
@@ -107,6 +107,7 @@ fn a_conversation_shows_its_project_only_among_several() {
 fn a_saved_fold_of_instance_hides_nothing() {
     let (mut rt, _rx) = mount("sidebar");
     let saved = BackendEvent::PreferencesLoaded {
+        workspace: Default::default(),
         review_comments: None,
         folded_lanes: Default::default(),
         folded_sidebar: ["instance".to_owned()].into(),
@@ -170,6 +171,7 @@ fn folds_are_saved_and_come_back_with_the_preferences() {
     restarted.update(|state, tx| {
         state.apply_backend_event(
             BackendEvent::PreferencesLoaded {
+                workspace: Default::default(),
                 review_comments: None,
                 folded_lanes: Default::default(),
                 folded_sidebar: folded,
@@ -287,13 +289,17 @@ fn the_account_menu_closes_on_a_press_elsewhere_and_opens_tokens() {
 
 #[test]
 fn a_shortcut_that_opens_a_page_closes_the_account_menu() {
-    for (key, route) in [('n', Route::Conversations), ('1', Route::Overview)] {
+    for (key, route) in [
+        (shortcut('n'), Route::Conversations),
+        (shifted('o'), Route::Overview),
+    ] {
         let (mut rt, _rx) = mount("sidebar");
         open_page(&mut rt.state, Route::Plugins);
         refresh(&mut rt);
         click(&mut rt, "sidebar-account");
         assert!(rt.find("sidebar-account-menu-item-tokens").is_some());
-        command(&mut rt, key);
+        rt.key(key);
+        refresh(&mut rt);
         assert_eq!(rt.state.route, route);
         assert!(rt.find("sidebar-account-menu-item-tokens").is_none());
     }

@@ -7,12 +7,20 @@ use rune::{Env, Key, KeyEvent, Runtime, Tx};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::TaskOutputView;
-use usine_rune_core::commands::{AppCommand, BackendEvent};
+use usine_rune_core::commands::{AppCommand, BackendEvent, TaskKey};
 use usine_rune_core::walkthrough::{CodeView, ReviewMark, WalkthroughReviewState};
 
-use crate::state::{AppState, StepOutputCache, TaskTab, WalkthroughReviewCache, scenes};
+use crate::state::{AppState, StepOutputCache, TaskTab, WalkthroughMarks, scenes};
 use crate::ui::tests_design::keyed;
 use crate::ui::{on_key, view as app_view};
+
+/// The address of the page on screen.
+fn page_key() -> TaskKey {
+    TaskKey {
+        repository: "acme/core".to_owned(),
+        number: 142,
+    }
+}
 
 fn build_scene(scene_name: &str) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
     let (tx, rx) = mpsc::unbounded_channel();
@@ -58,28 +66,19 @@ fn build_with_payload(
             ("run-142".to_owned(), "walkthrough".to_owned()),
             StepOutputCache::from_walkthrough_json(payload),
         );
-        if review_ready {
-            ts.walkthrough.reviews.insert(
-                ("run-142".to_owned(), "walkthrough".to_owned()),
-                WalkthroughReviewCache {
-                    loading: false,
-                    ready: true,
-                    reconciled: true,
-                    state: Some(WalkthroughReviewState {
-                        version: 1,
-                        walkthrough: "walkthroughs/test.md".to_owned(),
-                        pr: Some(188),
-                        stamp: "a91f4c82d1b20e31".to_owned(),
-                        sections: BTreeMap::new(),
-                        files: BTreeMap::new(),
-                    }),
-                    persist_failed: false,
-                    reset_sections: Vec::new(),
-                    reset_files: Vec::new(),
-                    reset_dismissed: false,
-                },
-            );
-        }
+    }
+    if review_ready {
+        rt.state.walkthrough_marks.insert(
+            ("run-142".to_owned(), "walkthrough".to_owned()),
+            WalkthroughMarks::loaded(WalkthroughReviewState {
+                version: 1,
+                walkthrough: "walkthroughs/test.md".to_owned(),
+                pr: Some(188),
+                stamp: "a91f4c82d1b20e31".to_owned(),
+                sections: BTreeMap::new(),
+                files: BTreeMap::new(),
+            }),
+        );
     }
     rt.invalidate();
     rt.frame(1.0 / 60.0);
@@ -121,6 +120,15 @@ fn drain_commands(rx: &mut mpsc::UnboundedReceiver<AppCommand>) -> Vec<AppComman
         out.push(cmd);
     }
     out
+}
+
+/// The number of the last read of review marks that the app sent.
+fn marks_read(rx: &mut mpsc::UnboundedReceiver<AppCommand>) -> Option<u64> {
+    let mut commands = drain_commands(rx).into_iter().rev();
+    commands.find_map(|command| match command {
+        AppCommand::LoadWalkthroughReview { read, .. } => Some(read),
+        _ => None,
+    })
 }
 
 fn apply_event(rt: &mut Runtime<AppState>, event: BackendEvent) {
@@ -526,8 +534,9 @@ fn file_browser_groups_blob_load_unified_split_gap_expand_and_viewed() {
     assert!(
         cmds.iter().any(|c| matches!(
             c,
-            AppCommand::LoadProjectBlob { project, repository, sha }
-                if project == "core"
+            AppCommand::LoadProjectBlob { task, project, repository, sha }
+                if *task == page_key()
+                    && project == "core"
                     && repository == "acme/core"
                     && sha == "9999999999999999999999999999999999999999"
         )),
@@ -538,6 +547,7 @@ fn file_browser_groups_blob_load_unified_split_gap_expand_and_viewed() {
     apply_event(
         &mut rt,
         BackendEvent::ProjectBlobLoaded {
+            task: page_key(),
             sha: "9999999999999999999999999999999999999999".to_owned(),
             result: Ok(full_text),
         },
@@ -725,6 +735,9 @@ fn review_reconciliation_before_output_load_picker_escape_and_fr_decode_error() 
     rt.frame(1.0 / 60.0);
     assert!(rt.find("task-walkthrough-picker-menu").is_none());
 
+    rt.state
+        .load_walkthrough_marks("run-142".to_owned(), "walkthrough".to_owned());
+    let read = marks_read(&mut rx).expect("a read of the marks");
     // Deliver WalkthroughReviewLoaded BEFORE StepOutputLoaded with one stale hash and one matching hash.
     let mut stored_sections = BTreeMap::new();
     stored_sections.insert(
@@ -746,6 +759,7 @@ fn review_reconciliation_before_output_load_picker_escape_and_fr_decode_error() 
         BackendEvent::WalkthroughReviewLoaded {
             run_id: "run-142".to_owned(),
             name: "walkthrough".to_owned(),
+            read,
             result: Ok(Some(WalkthroughReviewState {
                 version: 1,
                 walkthrough: "walkthroughs/pr-188.md".to_owned(),
@@ -761,6 +775,7 @@ fn review_reconciliation_before_output_load_picker_escape_and_fr_decode_error() 
     apply_event(
         &mut rt,
         BackendEvent::StepOutputLoaded {
+            task: page_key(),
             run_id: "run-142".to_owned(),
             name: "walkthrough".to_owned(),
             pruned: false,
@@ -803,17 +818,19 @@ fn review_reconciliation_before_output_load_picker_escape_and_fr_decode_error() 
     let pick_cmds = drain_commands(&mut rx);
     assert!(pick_cmds.iter().any(|c| matches!(
         c,
-        AppCommand::LoadStepOutput { run_id, name } if run_id == "run-141" && name == "walkthrough"
+        AppCommand::LoadStepOutput { task, run_id, name }
+            if *task == page_key() && run_id == "run-141" && name == "walkthrough"
     )));
     assert!(pick_cmds.iter().any(|c| matches!(
         c,
-        AppCommand::LoadWalkthroughReview { run_id, name }
+        AppCommand::LoadWalkthroughReview { run_id, name, .. }
             if run_id == "run-141" && name == "walkthrough"
     )));
 
     apply_event(
         &mut rt,
         BackendEvent::StepOutputLoaded {
+            task: page_key(),
             run_id: "run-141".to_owned(),
             name: "walkthrough".to_owned(),
             pruned: false,
@@ -864,9 +881,6 @@ fn switching_walkthroughs_clears_transient_state_and_preserves_review_settings()
         }
         ts.active_tab = Some(TaskTab::Walkthrough);
         ts.walkthrough.hide_reviewed = true;
-        ts.walkthrough
-            .review_save_seqs
-            .insert(("run-2".to_owned(), "walkthrough".to_owned()), 7);
         ts.walkthrough.active_section = Some("sec-1".to_owned());
         ts.walkthrough.revealed_sections.insert("sec-1".to_owned());
         ts.walkthrough
@@ -910,13 +924,6 @@ fn switching_walkthroughs_clears_transient_state_and_preserves_review_settings()
     assert!(
         wt.hide_reviewed,
         "hide_reviewed preference must be preserved"
-    );
-    assert_eq!(
-        wt.review_save_seqs
-            .get(&("run-2".to_owned(), "walkthrough".to_owned()))
-            .copied(),
-        Some(7),
-        "review_save_seqs must be preserved across switches"
     );
 }
 
@@ -970,6 +977,7 @@ fn blob_failure_retry_via_button_and_reopen_redispatches_load_project_blob() {
     apply_event(
         &mut rt,
         BackendEvent::ProjectBlobLoaded {
+            task: page_key(),
             sha: sha.to_owned(),
             result: Err("503 temporary error".to_owned()),
         },
@@ -992,6 +1000,7 @@ fn blob_failure_retry_via_button_and_reopen_redispatches_load_project_blob() {
     apply_event(
         &mut rt,
         BackendEvent::ProjectBlobLoaded {
+            task: page_key(),
             sha: sha.to_owned(),
             result: Err("503 again".to_owned()),
         },
@@ -1217,7 +1226,7 @@ fn live_head_distance_triggers_stale_banner_and_complete_banner_renders_when_all
 }
 
 #[test]
-fn cross_task_stale_async_events_are_ignored_and_forced_review_retry_locks_marks() {
+fn answers_for_the_page_of_another_task_are_ignored() {
     let payload = json!({
         "format": 2,
         "walkthrough": 1,
@@ -1238,12 +1247,17 @@ fn cross_task_stale_async_events_are_ignored_and_forced_review_retry_locks_marks
         "sourcePath": "walkthroughs/guard.md"
     });
 
-    let (mut rt, mut rx) = build_with_payload(payload, true);
+    let (mut rt, _rx) = build_with_payload(payload, true);
 
-    // Stale events for a different run/task must be ignored completely.
+    // Answers for the page of another task must be ignored completely.
+    let other_page = TaskKey {
+        number: 148,
+        ..page_key()
+    };
     apply_event(
         &mut rt,
         BackendEvent::StepOutputLoaded {
+            task: other_page.clone(),
             run_id: "other-task-run".to_owned(),
             name: "walkthrough".to_owned(),
             result: Ok(json!({ "unexpected": true })),
@@ -1255,6 +1269,7 @@ fn cross_task_stale_async_events_are_ignored_and_forced_review_retry_locks_marks
         BackendEvent::WalkthroughReviewLoaded {
             run_id: "other-task-run".to_owned(),
             name: "walkthrough".to_owned(),
+            read: 1,
             result: Ok(None),
         },
     );
@@ -1270,6 +1285,7 @@ fn cross_task_stale_async_events_are_ignored_and_forced_review_retry_locks_marks
     apply_event(
         &mut rt,
         BackendEvent::ProjectBlobLoaded {
+            task: other_page.clone(),
             sha: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef".to_owned(),
             result: Ok("foreign blob".to_owned()),
         },
@@ -1280,8 +1296,8 @@ fn cross_task_stale_async_events_are_ignored_and_forced_review_retry_locks_marks
             .contains_key(&("other-task-run".to_owned(), "walkthrough".to_owned()))
     );
     assert!(
-        !ts.walkthrough
-            .reviews
+        !rt.state
+            .walkthrough_marks
             .contains_key(&("other-task-run".to_owned(), "walkthrough".to_owned()))
     );
     assert!(
@@ -1289,36 +1305,53 @@ fn cross_task_stale_async_events_are_ignored_and_forced_review_retry_locks_marks
             .file_blobs
             .contains_key("deadbeefdeadbeefdeadbeefdeadbeefdeadbeef")
     );
+}
 
-    // Forced review retry must clear `ready`, `reconciled`, and `persist_failed` while in flight.
-    crate::ui::task_detail::outputs::dispatch_walkthrough_review(
-        &mut rt.state,
-        "run-142".to_owned(),
-        "walkthrough".to_owned(),
-        true,
-    );
-    rt.invalidate();
-    rt.frame(1.0 / 60.0);
-    let review = rt
-        .state
-        .active_task
-        .as_ref()
-        .unwrap()
-        .walkthrough
-        .reviews
-        .get(&("run-142".to_owned(), "walkthrough".to_owned()))
-        .unwrap();
-    assert!(review.loading);
-    assert!(!review.ready);
-    assert!(!review.reconciled);
-    assert!(!review.persist_failed);
-    let _ = drain_commands(&mut rx);
-
-    // Clicking disabled Mark reviewed while forced retry is in flight must not dispatch a save.
+/// Catches marks that a read of them, sent again after a failure, takes back.
+#[test]
+fn marks_that_failed_to_load_are_locked_while_they_are_read_again() {
+    let payload = json!({
+        "format": 2,
+        "walkthrough": 1,
+        "title": "Marks",
+        "commit": "a91f4c82d1b20e31",
+        "headDistance": 0,
+        "lang": "en",
+        "meta": {},
+        "files": [],
+        "nav": [{ "kind": "section", "label": "One", "ref": "s1" }],
+        "sections": [{ "id": "s1", "title": "One", "hash": "h1", "blocks": [] }],
+        "errors": [],
+        "sourcePath": "walkthroughs/marks.md"
+    });
+    let (mut rt, mut rx) = build_with_payload(payload, false);
+    let read = |rt: &mut Runtime<AppState>| {
+        let state = &mut rt.state;
+        state.load_walkthrough_marks("run-142".to_owned(), "walkthrough".to_owned());
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+    };
+    let answer = |read, result| BackendEvent::WalkthroughReviewLoaded {
+        run_id: "run-142".to_owned(),
+        name: "walkthrough".to_owned(),
+        read,
+        result,
+    };
+    read(&mut rt);
+    let first = marks_read(&mut rx).expect("a read of the marks");
+    apply_event(&mut rt, answer(first, Err("The server is busy".to_owned())));
+    read(&mut rt);
+    let second = marks_read(&mut rx).expect("a second read of the marks");
     click_key(&mut rt, "walkthrough-mark-reviewed-s1");
+    assert!(drain_commands(&mut rx).is_empty());
+
+    apply_event(&mut rt, answer(second, Ok(None)));
+    click_key(&mut rt, "walkthrough-mark-reviewed-s1");
+    read(&mut rt);
+    let commands = drain_commands(&mut rx);
     assert!(
-        drain_commands(&mut rx).is_empty(),
-        "forced review retry must lock review mutations until GET finishes"
+        matches!(&commands[..], [AppCommand::SaveWalkthroughReview { .. }]),
+        "{commands:?}"
     );
 }
 
@@ -1449,11 +1482,11 @@ fn pinned_split_layout_timeline_rail_split_diff_columns_and_diagram_hardening() 
     click_key(&mut rt, "wt-block-0-0_p0_src_wide.rs-mode/segment1");
 
     let left_rect = rt
-        .presented(&format!("{fk}-split-l-1"))
+        .presented("wt-block-0-0_p0_src_wide.rs-split-l-1")
         .expect("split left pane must be mounted")
         .0;
     let right_rect = rt
-        .presented(&format!("{fk}-split-r-1"))
+        .presented("wt-block-0-0_p0_src_wide.rs-split-r-1")
         .expect("split right pane must be mounted")
         .0;
     assert!(

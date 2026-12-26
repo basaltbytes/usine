@@ -1,5 +1,5 @@
 use super::WalkthroughStrings;
-use crate::state::{AppState, TaskState};
+use crate::state::{AppState, Pending, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::Callout;
 use crate::ui::run::parts::short_prefix;
@@ -19,10 +19,9 @@ pub fn diff_size_el(
     if output.pruned_at.is_some() {
         return None;
     }
-    let cache = task_state
-        .outputs_cache
-        .get(&(output.run_id.clone(), output.name.clone()))?;
-    if cache.loading || cache.pruned {
+    let key = (output.run_id.clone(), output.name.clone());
+    let cache = task_state.outputs_cache.get(&key)?;
+    if cache.pruned || task_state.waits_for(&Pending::Output(key.0, key.1)) {
         return None;
     }
     let stats = cache
@@ -197,13 +196,9 @@ pub(super) fn reset_banner_view(
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
         .on_press(move |s: &mut AppState| {
-            if let Some(active) = s.active_task.as_mut()
-                && let Some(review) = active
-                    .walkthrough
-                    .reviews
-                    .get_mut(&(run_id.clone(), output_name.clone()))
-            {
-                review.reset_dismissed = true;
+            let output = (run_id.clone(), output_name.clone());
+            if let Some(marks) = s.walkthrough_marks.get_mut(&output) {
+                marks.reset_dismissed = true;
             }
         })
         .build(&theme.kit)

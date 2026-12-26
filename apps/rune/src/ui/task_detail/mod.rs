@@ -95,13 +95,13 @@ pub fn view(
 
     if let Some(active) = matching_state
         && let Some(error) = &active.load_error
-        && (matches!(error, ReadError::NotFound) || active.task.is_none())
+        && active.shown_task().is_none()
     {
         return crate::ui::components::read::task_error(state, project_id, number, error, theme);
     }
 
     let Some((task_state, task)) =
-        matching_state.and_then(|t| t.task.as_ref().map(|task| (t, task)))
+        matching_state.and_then(|t| t.shown_task().map(|task| (t, task)))
     else {
         if let Some(preview) = matching_state.and_then(|t| t.preview.as_ref()) {
             let mut meta = row().gap(6.0).center_y().flex_wrap();
@@ -133,6 +133,7 @@ pub fn view(
                 theme,
             );
             return page_scroll(
+                state,
                 "task-detail-scroll",
                 col()
                     .child(header)
@@ -230,7 +231,7 @@ pub fn view(
     };
 
     content = content.child(tab_body);
-    page_scroll("task-detail-scroll", content, theme)
+    page_scroll(state, "task-detail-scroll", content, theme)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -447,7 +448,7 @@ fn result_tab_view(
         stack = stack.child(issues_el);
     }
 
-    if let Some(outputs_el) = outputs::other_outputs_section(task, task_state, theme) {
+    if let Some(outputs_el) = outputs::other_outputs_section(task, task_state, state, theme) {
         stack = stack.child(outputs_el);
     }
 

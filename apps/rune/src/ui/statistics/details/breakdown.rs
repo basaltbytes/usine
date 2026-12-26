@@ -187,7 +187,7 @@ pub(super) fn render_breakdown_card(
             );
             rows.push(r);
         }
-        table.build(rows, theme)
+        table.build(rows, state, theme)
     };
 
     detail_card(title, Some(switch), body, theme)

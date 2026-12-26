@@ -8,7 +8,7 @@ use usine_rune_core::api::types::RepositoryConfigView;
 use usine_rune_core::commands::AppCommand;
 
 use crate::commands::page::{self, PageControl};
-use crate::commands::{ids, repository_target};
+use crate::commands::{OpensPage, ids, repository_target};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
@@ -357,6 +357,7 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
                 .hover_fill(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
+                .opens_page(command.clone())
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(command.clone(), tx);
                 })

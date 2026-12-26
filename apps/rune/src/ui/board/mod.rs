@@ -29,8 +29,8 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::board::card::task_stall;
 use crate::ui::board::column::{BoardColumnParams, board_column};
 use crate::ui::components::{
-    empty_state, loading_skeleton_panel, page_frame, page_header, repository_mark_with_pixels,
-    status_badge,
+    empty_state, keep_scroll, loading_skeleton_panel, page_frame, page_header,
+    repository_mark_with_pixels, status_badge,
 };
 
 /// Renders the project's Kanban Board and mounts any active board overlays (card menu, cancel
@@ -172,43 +172,50 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         }
     }
 
-    let lanes_strip = col()
-        .key("board-scroll-x")
-        .w_full()
-        .scroll_x()
-        .scroll_edge_fade(20.0)
-        .on_layout_tx(|s: &mut AppState, rect, tx| {
-            s.board_ui.viewport_rect = Some(rect);
-            tx.live_only();
-        })
-        .child(columns_row);
+    let lanes_strip = keep_scroll(
+        col()
+            .key("board-scroll-x")
+            .w_full()
+            .scroll_x()
+            .scroll_edge_fade(20.0)
+            .on_layout_tx(|s: &mut AppState, rect, tx| {
+                s.board_ui.viewport_rect = Some(rect);
+                tx.live_only();
+            })
+            .child(columns_row),
+        "board-scroll-x",
+        state,
+    );
 
     if uncarded_runs.is_empty() {
         page = page.child(lanes_strip.grow(1.0).shrink().min_h(0.0));
     } else {
-        let body_scroll = col()
-            .key("board-scroll-y")
-            .w_full()
-            .grow(1.0)
-            .shrink()
-            .min_h(0.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(
-                col()
-                    .w_full()
-                    .gap(20.0)
-                    .pb(20.0)
-                    .child(lanes_strip.h(520.0).min_h(320.0))
-                    .child(
-                        col()
-                            .w_full()
-                            .px(24.0)
-                            .child(uncarded::view(&uncarded_runs, theme)),
-                    ),
-            )
-            .scroll_bar_styled(theme.scroll_bar());
+        let body_scroll = keep_scroll(
+            col()
+                .key("board-scroll-y")
+                .w_full()
+                .grow(1.0)
+                .shrink()
+                .min_h(0.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(
+                    col()
+                        .w_full()
+                        .gap(20.0)
+                        .pb(20.0)
+                        .child(lanes_strip.h(520.0).min_h(320.0))
+                        .child(col().w_full().px(24.0).child(uncarded::view(
+                            &uncarded_runs,
+                            state,
+                            theme,
+                        ))),
+                ),
+            "board-scroll-y",
+            state,
+        )
+        .scroll_bar_styled(theme.scroll_bar());
         page = page.child(body_scroll);
     }
 

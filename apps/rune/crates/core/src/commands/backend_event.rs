@@ -7,14 +7,14 @@ use crate::api::types::{
     ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionPage,
     ConfigurationRevisionView, ConfigurationView, ConfigurationWriteProgress,
     ConversationEventEntry, ConversationListEntry, ConversationStatusView, ConversationView,
-    CreatedIssue, CreatedTokenResponse, DeskView, FactoryOverview, FileChangesScope,
-    FileChangesView, GitHubIdentityView, InstanceTokenView, ItemView, LoopPreviewResponse,
-    MemberView, Message, NeedView, PluginOperationView, PluginPreflightView, PluginsView,
-    ProjectView, ProviderStatusView, PullRequestMergeCheckView, RepositoryLabelView,
-    RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView, RunSummaryView,
-    SetupIdentityOutcome, SetupStateView, StandingGrantView, StandingGrantsView, StatisticsView,
-    StatisticsWindow, SupervisorActionsView, TaskRunsPageView, TaskView, UpgradeView,
-    WorkerPreflightView, WorkersResponse,
+    CreatedIssue, CreatedTokenResponse, DeskView, FactoryOverview, FileChangesView,
+    GitHubIdentityView, InstanceTokenView, ItemView, LoopPreviewResponse, MemberView, Message,
+    NeedView, PluginOperationView, PluginPreflightView, PluginsView, ProjectView,
+    ProviderStatusView, PullRequestMergeCheckView, RepositoryLabelView, RunAgainResult,
+    RunDetailView, RunGitHubChangesView, RunStatisticsView, RunSummaryView, SetupIdentityOutcome,
+    SetupStateView, StandingGrantView, StandingGrantsView, StatisticsView, StatisticsWindow,
+    SupervisorActionsView, TaskRunsPageView, TaskView, UpgradeView, WorkerPreflightView,
+    WorkersResponse,
 };
 use crate::config::SavedConnection;
 use crate::flow::EntitySaveResult;
@@ -25,7 +25,8 @@ use crate::walkthrough::WalkthroughReviewState;
 
 use super::{
     BrowserAuthState, ConfigurationEntityProbe, ConfigurationWriteError, ConversationCreateOrigin,
-    LogLine, ReadError, ReviewOutcome, ServerSnapshot, SetupManifestState, TaskKey, TokenView,
+    FileComparison, LogLine, ReadError, ReviewOutcome, ServerSnapshot, SetupManifestState, TaskKey,
+    TokenView,
 };
 
 /// Asynchronous updates pushed from the Tokio actor into Rune UI state via `AppHandle::update`.
@@ -36,6 +37,9 @@ pub enum BackendEvent {
     ServerLogLine(LogLine),
     OverviewLoaded(FactoryOverview),
     OverviewShellLoaded(FactoryOverview),
+    /// A full read that a successful write overtook. Its attention lists are too old, so they are
+    /// empty.
+    OverviewLoadedWithoutAttention(FactoryOverview),
     AttentionLoaded {
         needs_you: Vec<NeedView>,
         dismissed_needs: Vec<NeedView>,
@@ -111,26 +115,22 @@ pub enum BackendEvent {
         result: Result<Vec<RunSummaryView>, String>,
     },
     PullRequestFilesLoaded {
-        repository: String,
-        pull_number: u64,
-        scope: FileChangesScope,
-        base: String,
-        head: String,
+        comparison: FileComparison,
         result: Result<FileChangesView, String>,
         stale_head: bool,
     },
     MergeCheckLoaded {
-        repository: String,
+        task: TaskKey,
         pull_number: u64,
         merge: PullRequestMergeCheckView,
     },
     MergeCheckFailed {
-        repository: String,
+        task: TaskKey,
         pull_number: u64,
         error: String,
     },
     MergePullFinished {
-        repository: String,
+        task: TaskKey,
         pull_number: u64,
         error: Option<String>,
     },
@@ -155,23 +155,28 @@ pub enum BackendEvent {
         result: Result<RunGitHubChangesView, String>,
     },
     RunTextLoaded {
+        task: TaskKey,
         run_id: String,
         part: String,
         result: Result<String, String>,
     },
     StepOutputLoaded {
+        task: TaskKey,
         run_id: String,
         name: String,
         result: Result<Value, String>,
         pruned: bool,
     },
     ProjectBlobLoaded {
+        task: TaskKey,
         sha: String,
         result: Result<String, String>,
     },
     WalkthroughReviewLoaded {
         run_id: String,
         name: String,
+        /// The number in the command that asked.
+        read: u64,
         result: Result<Option<WalkthroughReviewState>, String>,
     },
     WalkthroughReviewSaved {
@@ -332,6 +337,7 @@ pub enum BackendEvent {
     },
     PreferencesLoaded {
         reader: crate::config::ReaderMemory,
+        workspace: crate::config::WorkspaceMemory,
         /// `None` when the preferences are read again: the app then holds newer comments.
         review_comments: Option<crate::config::ReviewComments>,
         folded_lanes: std::collections::BTreeMap<String, bool>,

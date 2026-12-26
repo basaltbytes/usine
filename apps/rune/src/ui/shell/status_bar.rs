@@ -7,6 +7,7 @@ pub(crate) use entries::{can_open, connection_status, entries};
 
 use rune::{Color, Cursor, El, Icon, Tx, col, el, icon, row, text};
 
+use crate::commands::OpensPage;
 use crate::slots::{Mark, StatusItem, Tone};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
@@ -91,6 +92,7 @@ fn item(state: &AppState, id: &str, item: StatusItem, theme: &UsineTheme) -> El 
                 .press_on_return()
                 // The bar is barely taller than the item, so a ring around it would be cut.
                 .focus_ring(2.0, -2.0, theme.kit.c.border_focus)
+                .opens_page(command.clone())
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     s.run_command(command.clone(), tx);
                 });

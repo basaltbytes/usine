@@ -8,25 +8,28 @@ pub(crate) mod diff;
 mod dispatch;
 mod first_party;
 mod hints;
+mod id;
 pub mod ids;
 mod keymap;
 pub(crate) mod page;
 mod pages;
+mod tabs;
 
 #[cfg(test)]
 mod tests;
 
-pub(crate) use dispatch::{Press, before_fields, dispatch};
+pub(crate) use dispatch::{OpensPage, Press, asks_for_tab, before_fields, dispatch};
+pub use id::{CommandCall, CommandId, InvalidCommandId};
 pub use keymap::SkippedBinding;
 pub(crate) use keymap::{is_plain, json_type};
 pub(crate) use pages::{
     binding_target, history_target, page_call, repository_target, rule_target, run_page_target,
     run_target, task_route, task_target,
 };
+pub(crate) use tabs::tab_target;
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::fmt;
 use std::rc::Rc;
 
 use rune::{Chord, KeyEvent, Tx};
@@ -68,127 +71,6 @@ impl Outcome for bool {
 /// by itself, past the command that a script puts in place of the app's.
 pub(crate) struct CommandScope(());
 
-/// A command's name, in the form `area.verb`.
-///
-/// A script puts its own name in place of the area, as in `acme.sync`, so that two scripts don't
-/// cover each other's commands. IDs of slot entries follow the same rule.
-///
-/// To replace a command of the app, a script registers one with the app's ID. Each control, key,
-/// and palette row of the app's command then runs the script's with the target it has, which a
-/// command made with [`Command::new`] ignores.
-///
-/// The name can't hold a colon, which starts the target in `config.json`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct CommandId(Cow<'static, str>);
-
-/// A command ID that is empty or holds a colon.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InvalidCommandId(String);
-
-impl fmt::Display for InvalidCommandId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "invalid command ID \"{}\": use a name without a colon",
-            self.0
-        )
-    }
-}
-
-impl std::error::Error for InvalidCommandId {}
-
-impl CommandId {
-    /// The ID of a constant. Use `CommandId::try_from` for a name that is read at run time.
-    ///
-    /// # Panics
-    ///
-    /// When the name is empty or holds a colon. In a constant, that is a compile error.
-    pub const fn new(id: &'static str) -> Self {
-        assert!(is_command_id(id), "a command ID is a name without a colon");
-        Self(Cow::Borrowed(id))
-    }
-
-    /// The part before the first dot.
-    pub(crate) fn area(&self) -> &str {
-        self.0.split('.').next().unwrap_or_default()
-    }
-
-    /// This command on one item of a list, such as the lane that a task moves to.
-    pub fn on(self, target: impl Into<String>) -> CommandCall {
-        CommandCall {
-            id: self,
-            target: Some(target.into()),
-        }
-    }
-}
-
-const fn is_command_id(id: &str) -> bool {
-    let bytes = id.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b':' {
-            return false;
-        }
-        i += 1;
-    }
-    !bytes.is_empty()
-}
-
-impl TryFrom<String> for CommandId {
-    type Error = InvalidCommandId;
-
-    fn try_from(id: String) -> Result<Self, InvalidCommandId> {
-        if is_command_id(&id) {
-            Ok(Self(Cow::Owned(id)))
-        } else {
-            Err(InvalidCommandId(id))
-        }
-    }
-}
-
-impl fmt::Display for CommandId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-/// A command and what it acts on, written `task.move:ready`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct CommandCall {
-    pub id: CommandId,
-    pub target: Option<String>,
-}
-
-impl From<CommandId> for CommandCall {
-    fn from(id: CommandId) -> Self {
-        Self { id, target: None }
-    }
-}
-
-/// Reads the form that `config.json` uses. The keymap reports an empty ID or target.
-impl From<&str> for CommandCall {
-    fn from(call: &str) -> Self {
-        let (id, target) = match call.split_once(':') {
-            Some((id, target)) => (id, Some(target.to_owned())),
-            None => (call, None),
-        };
-        Self {
-            id: CommandId(Cow::Owned(id.to_owned())),
-            target,
-        }
-    }
-}
-
-impl fmt::Display for CommandCall {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.id.fmt(f)?;
-        match &self.target {
-            Some(target) => write!(f, ":{target}"),
-            None => Ok(()),
-        }
-    }
-}
-
 /// Whether a command can run now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Availability {
@@ -211,6 +93,7 @@ impl From<bool> for Availability {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Section {
     Page,
+    Tabs,
     Destinations,
     Actions,
     Tasks,
@@ -221,6 +104,7 @@ impl Section {
     pub(crate) fn title(self) -> &'static str {
         match self {
             Self::Page => "On this page",
+            Self::Tabs => "Tabs",
             Self::Destinations => "Destinations",
             Self::Actions => "Actions",
             Self::Tasks => "Tasks",
@@ -248,13 +132,26 @@ pub(crate) enum PageTarget {
     Required,
 }
 
+/// Why the target of a call doesn't fit its command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TargetError {
+    Missing,
+    /// The command takes none.
+    Unexpected,
+    Empty,
+    /// The command can't read it.
+    Malformed,
+}
+
 #[derive(Clone)]
 enum Run {
     App(Handler),
     /// `targets` lists what the command accepts. Without it, the handler judges the target.
-    /// `default` finds the item to act on for a call that names none.
+    /// `rows` lists what the palette shows in place of `targets`. `default` finds the item to act
+    /// on for a call that names none.
     On {
         targets: Option<Shared<Vec<Target>>>,
+        rows: Option<Shared<Vec<Target>>>,
         default: Option<Shared<Option<String>>>,
         run: TargetHandler,
     },
@@ -276,6 +173,9 @@ pub struct Command {
     full_target: Option<FullTarget>,
     available: Shared<Availability>,
     when: KeyContext,
+    /// Whether a call can name a tab to open the page in.
+    opens_page: bool,
+    keeps_key: Shared<bool>,
     run: Run,
     /// See [`Command::off_page`].
     fallback: Option<TargetHandler>,
@@ -295,6 +195,8 @@ impl Command {
             full_target: None,
             available: Rc::new(|_| Availability::Available),
             when: Rc::new(|state, _| !state.palette_open),
+            opens_page: false,
+            keeps_key: Rc::new(|_| false),
             run,
             fallback: None,
         }
@@ -317,6 +219,7 @@ impl Command {
     ) -> Self {
         let run = Run::On {
             targets: None,
+            rows: None,
             default: None,
             run: Rc::new(move |state, target, tx| run(state, target, tx).acted()),
         };
@@ -340,6 +243,14 @@ impl Command {
     pub fn targets(mut self, list: impl Fn(&AppState) -> Vec<Target> + 'static) -> Self {
         if let Run::On { targets, .. } = &mut self.run {
             *targets = Some(Rc::new(list));
+        }
+        self
+    }
+
+    /// Lists these items in the palette, for a command that accepts others too.
+    fn rows(mut self, list: impl Fn(&AppState) -> Vec<Target> + 'static) -> Self {
+        if let Run::On { rows, .. } = &mut self.run {
+            *rows = Some(Rc::new(list));
         }
         self
     }
@@ -408,6 +319,20 @@ impl Command {
         self
     }
 
+    /// Marks a command that opens a page through [`AppState::open_page`]. A press with Command, a
+    /// middle press, and `tab.open` then open that page in a tab of its own.
+    pub(crate) fn opens_page(mut self) -> Self {
+        self.opens_page = true;
+        self
+    }
+
+    /// Takes the command's key also while the command can't run, so that the key never reaches
+    /// what is behind the app, such as the window.
+    fn keeps_key(mut self, keeps: impl Fn(&AppState) -> bool + 'static) -> Self {
+        self.keeps_key = Rc::new(keeps);
+        self
+    }
+
     /// Limits when the command can run, whatever runs it.
     pub fn available<A: Into<Availability>>(
         mut self,
@@ -450,7 +375,7 @@ pub struct Commands {
     /// See [`AppState::keys_revision`]. `None` until the view being built asks for it.
     keys_revision: Cell<Option<u64>>,
     scope: page::Scope,
-    /// The chord whose latest press ran a command, and that command. Its repeats belong to that
+    /// The chord whose latest press a command took, and that command. Its repeats belong to that
     /// press.
     ran: Option<(Chord, CommandCall)>,
 }
@@ -543,6 +468,11 @@ impl Commands {
 
     fn get(&self, id: &CommandId) -> Option<&Command> {
         self.registered.get(&id.0)
+    }
+
+    /// Whether `call` opens a page, so that it can name a tab to open it in.
+    pub(crate) fn opens_page(&self, call: &CommandCall) -> bool {
+        self.get(&call.id).is_some_and(|command| command.opens_page)
     }
 
     /// The registered command that covers the page's own under `id`.
@@ -717,6 +647,22 @@ fn names_page_item(commands: &Registry<Command>, call: &CommandCall) -> bool {
 }
 
 impl Command {
+    /// Checks the form of a target, whatever items there are now.
+    fn check_target(&self, target: Option<&str>) -> Result<(), TargetError> {
+        match (&self.run, target) {
+            (Run::App(_) | Run::Page(PageTarget::None), Some(_)) => Err(TargetError::Unexpected),
+            (Run::On { default: None, .. } | Run::Page(PageTarget::Required), None) => {
+                Err(TargetError::Missing)
+            }
+            (_, None) => Ok(()),
+            (_, Some("")) => Err(TargetError::Empty),
+            (_, Some(target)) => match &self.target_form {
+                Some(reads) if !reads(target) => Err(TargetError::Malformed),
+                _ => Ok(()),
+            },
+        }
+    }
+
     /// What the command accepts now. `covers_targets` tells whether it covers one that takes a
     /// target.
     fn accepts(&self, covers_targets: bool, state: &AppState) -> Accepts {
@@ -764,10 +710,13 @@ impl Command {
                 (self.title)(state).into_owned(),
             )),
             Run::On {
-                targets: Some(targets),
+                rows: Some(rows), ..
+            }
+            | Run::On {
+                targets: Some(rows),
                 ..
             } => entries.extend(
-                targets(state)
+                rows(state)
                     .into_iter()
                     .map(|target| entry(self.id.clone().on(target.id), target.title)),
             ),

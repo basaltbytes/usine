@@ -1,18 +1,31 @@
-//! Top-bar breadcrumb trail and task/run breadcrumb label resolution for `ui::shell`.
+//! The breadcrumb trail over the page and task/run breadcrumb label resolution for `ui::shell`.
+
+mod history;
 
 use rune::{Cursor, El, MotionIntent, Span, Tx, icon, row, text};
 use usine_rune_core::api::types::{FactoryOverview, is_pr_kind, repository_project_slug};
 
-use crate::commands::{CommandCall, ids, task_target};
+use crate::commands::{CommandCall, OpensPage, ids, task_target};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::repository_mark_with_pixels;
 use crate::ui::{run::parts, task_detail};
 
+const LINK_PADDING: f32 = 4.0;
+
+/// How far the trail draws its first entry from its own left edge. A project is a link.
+pub(super) fn inset(route: &Route) -> f32 {
+    if route.active_project().is_some() || matches!(route, Route::RunDetail { .. }) {
+        LINK_PADDING
+    } else {
+        0.0
+    }
+}
+
 /// A parent page in the trail. While its command can't run, it is plain text.
 fn breadcrumb_parent(page: CommandCall, state: &AppState) -> El {
     let theme = &state.theme;
-    let crumb = row().shrink().min_w(0.0).px(4.0).py(2.0);
+    let crumb = row().shrink().min_w(0.0).px(LINK_PADDING).py(2.0);
     if !state.commands.can_run(&page, state) {
         return crumb;
     }
@@ -21,6 +34,7 @@ fn breadcrumb_parent(page: CommandCall, state: &AppState) -> El {
         .radius(theme.kit.radius.xs)
         .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
+        .opens_page(page.clone())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(page.clone(), tx);
         })
@@ -82,10 +96,11 @@ fn resolve_task_crumb_label(state: &AppState, repository: &str, number: u64) -> 
         && let Some(item) = task
             .items
             .iter()
-            .find(|i| i.number == number)
+            .find(|i| i.number == task.number)
             .or_else(|| task_detail::header::origin_item(task))
     {
-        return format_item_crumb_label(&item.kind, number);
+        // The page of a pull request names the task that it shows.
+        return format_item_crumb_label(&item.kind, task.number);
     }
 
     if let Some(preview) = state
@@ -293,14 +308,14 @@ fn resolve_run_crumb_task(state: &AppState, run_id: &str) -> Option<RunCrumbTask
     None
 }
 
-fn conversation_title<'a>(state: &'a AppState, id: &str) -> Option<&'a str> {
-    state
-        .active_conversation
-        .iter()
-        .map(|active| &active.conversation)
-        .chain(state.conversations.iter().map(|entry| &entry.conversation))
-        .find(|conversation| conversation.id == id)
-        .map(|conversation| conversation.title.as_str())
+/// Whether the page shows its path. The path of the others is one entry without a link, which the
+/// title below says too. The kind of page decides, so that the row doesn't come and go while a
+/// title loads.
+pub(super) fn shows_path(route: &Route) -> bool {
+    !matches!(
+        route,
+        Route::Overview | Route::Board { .. } | Route::Setup | Route::NewProject | Route::Tokens
+    )
 }
 
 pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
@@ -426,7 +441,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
         }
         Route::Conversations => {
             let title = match state.page_conversation() {
-                Some(id) => conversation_title(state, id),
+                Some(id) => state.conversation_title(id),
                 None => Some("New conversation"),
             };
             if title.is_some() {
@@ -505,7 +520,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
             lead = lead
                 .child(breadcrumb_project_link(project, state, theme))
                 .child(breadcrumb_sep(theme))
-                .children(history_subject(state, Some(project)));
+                .children(history::subject(state, Some(project)));
             text("History")
                 .font(theme.kit.ty.ui_medium)
                 .color(theme.colors.text)
@@ -665,7 +680,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
             lead = lead
                 .child(breadcrumb_section_label("Instance", theme))
                 .child(breadcrumb_sep(theme))
-                .children(history_subject(state, None));
+                .children(history::subject(state, None));
             text("History")
                 .font(theme.kit.ty.ui_medium)
                 .color(theme.colors.text)
@@ -680,86 +695,6 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
     };
 
     lead.child(current_crumb)
-}
-
-/// The trail of the page whose history is listed, while the list shows one entity. Without it,
-/// opening the history of an agent would drop the agent from the trail.
-fn history_subject(state: &AppState, project: Option<&str>) -> Vec<El> {
-    let theme = &state.theme;
-    let history = &state.history_ui;
-    let name = history.identifier_filter.text.trim();
-    let Some(kind) = history.kind_filter.as_deref().filter(|_| !name.is_empty()) else {
-        return Vec::new();
-    };
-    let named = |name: &str| breadcrumb_section_label(name, theme);
-    let (list, entity): (El, Option<El>) = match (kind, project) {
-        ("agent", None) => (
-            breadcrumb_link("Agents".to_owned(), ids::NAV_AGENTS, state),
-            Some(breadcrumb_link(
-                name.to_owned(),
-                ids::AGENT_OPEN.on(name),
-                state,
-            )),
-        ),
-        ("worker", None) => (
-            breadcrumb_link("Workers".to_owned(), ids::NAV_WORKERS, state),
-            Some(breadcrumb_link(
-                name.to_owned(),
-                ids::WORKER_OPEN.on(name),
-                state,
-            )),
-        ),
-        ("plugin", None) => (
-            breadcrumb_link("Plugins".to_owned(), ids::NAV_PLUGINS, state),
-            Some(named(name)),
-        ),
-        ("settings", None) => (
-            breadcrumb_link("Settings".to_owned(), ids::NAV_SETTINGS, state),
-            None,
-        ),
-        ("rule" | "repository", None) => (
-            breadcrumb_link("Settings".to_owned(), ids::NAV_SETTINGS, state),
-            Some(named(name)),
-        ),
-        ("binding", None) => (
-            breadcrumb_link("Access".to_owned(), ids::NAV_ACCESS, state),
-            Some(named(name)),
-        ),
-        ("loop", Some(project)) => (
-            breadcrumb_link("Loops".to_owned(), ids::NAV_LOOPS.on(project), state),
-            Some(named(name)),
-        ),
-        ("project", Some(project)) => (
-            breadcrumb_link(
-                "Settings".to_owned(),
-                ids::NAV_PROJECT_SETTINGS.on(project),
-                state,
-            ),
-            None,
-        ),
-        ("repository", Some(project)) => (
-            breadcrumb_link(
-                "Settings".to_owned(),
-                ids::NAV_PROJECT_SETTINGS.on(project),
-                state,
-            ),
-            Some(named(name)),
-        ),
-        ("binding", Some(project)) => (
-            breadcrumb_link(
-                "Access".to_owned(),
-                ids::NAV_PROJECT_ACCESS.on(project),
-                state,
-            ),
-            Some(named(name)),
-        ),
-        _ => return Vec::new(),
-    };
-    let mut trail = vec![list, breadcrumb_sep(theme)];
-    if let Some(entity) = entity {
-        trail.extend([entity, breadcrumb_sep(theme)]);
-    }
-    trail
 }
 
 fn breadcrumb_section_label(label: &str, theme: &UsineTheme) -> El {

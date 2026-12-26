@@ -6,8 +6,8 @@ use serde_json::{Map, Value};
 
 use crate::api::types::{
     Attachment, ConfigurationReplacement, ConfigurationWrite, ConversationAnchorPayload,
-    CreateIssuePayload, CreateTokenRequest, FileChangesScope, InterventionTarget,
-    SetTokenScopesRequest, StatisticsWindow, Uploads,
+    CreateIssuePayload, CreateTokenRequest, InterventionTarget, SetTokenScopesRequest,
+    StatisticsWindow, Uploads,
 };
 use crate::config::ReviewComments;
 use crate::flow::EntitySave;
@@ -15,7 +15,8 @@ use crate::version_gate::UpdateChannel;
 use crate::walkthrough::WalkthroughReviewState;
 
 use super::{
-    ConfigSection, ConversationCreateOrigin, InterveneKind, PermissionAnswer, RunActionKind,
+    ConfigSection, ConversationCreateOrigin, FileComparison, InterveneKind, PermissionAnswer,
+    RunActionKind, TaskKey,
 };
 
 /// A message with comments on diff lines.
@@ -81,11 +82,7 @@ pub enum AppCommand {
     },
     LoadPullRequestFiles {
         project: String,
-        repository: String,
-        pull_number: u64,
-        scope: FileChangesScope,
-        base: String,
-        head: String,
+        comparison: FileComparison,
     },
     OpenRun {
         after: Option<u64>,
@@ -98,10 +95,14 @@ pub enum AppCommand {
         before: u64,
     },
     LoadRunText {
+        /// The page that asks.
+        task: TaskKey,
         run_id: String,
         part: String,
     },
     LoadStepOutput {
+        /// The page that asks.
+        task: TaskKey,
         run_id: String,
         name: String,
     },
@@ -111,6 +112,8 @@ pub enum AppCommand {
         destination: PathBuf,
     },
     LoadProjectBlob {
+        /// The page that asks.
+        task: TaskKey,
         project: String,
         repository: String,
         sha: String,
@@ -118,6 +121,8 @@ pub enum AppCommand {
     LoadWalkthroughReview {
         run_id: String,
         name: String,
+        /// The number of this read, which its answer repeats.
+        read: u64,
     },
     SaveWalkthroughReview {
         run_id: String,
@@ -130,6 +135,7 @@ pub enum AppCommand {
         number: u64,
     },
     SaveReaderMemory(crate::config::ReaderMemory),
+    SaveWorkspace(crate::config::WorkspaceMemory),
     SaveReviewComments(ReviewComments),
     /// Saves the comments, then posts the message. If the save fails, nothing goes out, and
     /// `TaskReviewSent` answers with a refusal.
@@ -219,11 +225,14 @@ pub enum AppCommand {
         to_lane: String,
     },
     CheckMerge {
-        repository: String,
+        /// The page that asks.
+        task: TaskKey,
         pull_number: u64,
         head: Option<String>,
     },
     MergePull {
+        /// The page that asks.
+        task: TaskKey,
         repository: String,
         pull_number: u64,
         head: String,

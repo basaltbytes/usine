@@ -2,7 +2,7 @@ use super::{
     count_label, format_int, memory_kills_summary, per_task_label, percent_label, span_label,
     theme_fingerprint,
 };
-use crate::state::{format_cost, format_tokens};
+use crate::state::{AppState, format_cost, format_tokens};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{Column, compact_empty_state, data_table, panel_card, standard_card};
 use crate::ui::statistics::charts::{
@@ -377,14 +377,16 @@ pub(super) fn kpi_tokens_per_task_card(
 }
 
 pub(super) fn time_per_task_card(
-    data_revision: u64,
+    state: &AppState,
     data: &StatisticsView,
     time: Option<&TaskTimeView>,
-    hover: &ShareBarHoverState,
     theme: &UsineTheme,
 ) -> El {
+    let hover = &state.statistics.time_share_hover;
     let version = (
-        data_revision,
+        // The table keeps its position with the tab.
+        state.workspace.selected(),
+        state.statistics.data_revision,
         data.window,
         data.loops.len(),
         time.map(|t| {
@@ -497,7 +499,7 @@ pub(super) fn time_per_task_card(
                 );
                 rows.push(r);
             }
-            let table = table.build(rows, theme);
+            let table = table.build(rows, state, theme);
             card = card.child(table);
         }
 

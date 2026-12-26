@@ -1,4 +1,5 @@
 use super::detail_card;
+use crate::state::AppState;
 use crate::theme::UsineTheme;
 use crate::ui::components::{Column, ProgressBar, data_table};
 use crate::ui::statistics::right_cell;
@@ -53,7 +54,11 @@ pub(super) fn render_utilization_meters(
 
 const MAX_VISIBLE_MACHINE_STARTS: usize = 30;
 
-pub(super) fn render_machine_starts_card(runs: &RunStatisticsView, theme: &UsineTheme) -> El {
+pub(super) fn render_machine_starts_card(
+    state: &AppState,
+    runs: &RunStatisticsView,
+    theme: &UsineTheme,
+) -> El {
     let total = runs.machine_starts.len();
     let omitted = total.saturating_sub(MAX_VISIBLE_MACHINE_STARTS);
     let visible = &runs.machine_starts[omitted..];
@@ -93,7 +98,7 @@ pub(super) fn render_machine_starts_card(runs: &RunStatisticsView, theme: &Usine
         );
         rows.push(r);
     }
-    let table = table.build(rows, theme);
+    let table = table.build(rows, state, theme);
     let body = if omitted > 0 {
         let note = if omitted == 1 {
             "+1 earlier entry".to_owned()

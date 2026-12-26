@@ -69,7 +69,7 @@ fn drawer_keeps_unknown_option_fields_when_editing_check_and_priority() {
     rt.click("drawer-check-input");
     rt.paste("usine/check");
     rt.frame(1.0 / 60.0);
-    rt.click("drawer-priority-input");
+    click_in_drawer(&mut rt, "drawer-priority-input");
     rt.paste("7");
     rt.frame(1.0 / 60.0);
 
@@ -403,6 +403,8 @@ fn control_space_opens_payload_fields_in_expressions_and_both_prompt_editors() {
         });
         rt.frame(0.1);
         rt.settle_all();
+        rt.update(move |_, tx| tx.scroll_center_in_instant("loop-drawer-scroll", field));
+        rt.frame(0.1);
         rt.click(field);
         while rx.try_recv().is_ok() {}
         rt.key(KeyEvent {
@@ -623,7 +625,7 @@ fn page_shortcuts_work_once_an_outcome_form_is_out_of_sight() {
         click_in_drawer(&mut rt, "drawer-add-outcome-btn");
         assert!(rt.find("outcome-form").is_some(), "{name}");
         let press_overview = |rt: &mut Runtime<AppState>| {
-            rt.key(crate::ui::tests::shortcut('1'));
+            rt.key(crate::ui::tests::shifted('o'));
             rt.frame(1.0 / 60.0);
         };
         press_overview(&mut rt);

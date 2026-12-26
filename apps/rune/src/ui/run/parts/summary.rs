@@ -1,6 +1,6 @@
 //! `RunSummary` (Result-tab summaries for queued, live running, failed, and canceled runs).
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::ui::components::read::DetailPrefetch;
 use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::Markdown;
@@ -153,6 +153,7 @@ fn ci_handoff_line_el(run: &RunView, theme: &UsineTheme) -> El {
                 .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .prefetch_run(&fix_run_id)
+                .opens_page(ids::RUN_OPEN.on(fix_run_id.as_str()))
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(ids::RUN_OPEN.on(fix_run_id.as_str()), tx);
                 })

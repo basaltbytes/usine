@@ -192,13 +192,16 @@ impl AppState {
     /// The task on screen, once the app knows who reviews it and where.
     pub(super) fn reviewed_task(&self) -> Option<ReviewedTask> {
         let Author { instance, member } = self.diff_comments.author.clone()?;
-        let task = &self.active_task.as_ref()?.key;
+        let page = self.active_task.as_ref()?;
+        // The server's spelling, so that a page opened in another case has the same comments.
+        let spelled = page.task.as_ref().map(|task| &task.repository);
+        let spelled = spelled.filter(|name| name.eq_ignore_ascii_case(&page.key.repository));
         Some(ReviewedTask {
             instance,
             member,
             project: self.route.active_project()?.to_owned(),
-            repository: task.repository.clone(),
-            number: task.number,
+            repository: spelled.unwrap_or(&page.key.repository).clone(),
+            number: page.key.number,
         })
     }
 

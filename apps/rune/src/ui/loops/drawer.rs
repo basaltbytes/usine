@@ -18,7 +18,9 @@ use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_pl
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::code_lines::syntax_theme;
-use crate::ui::components::{Callout, Pill, SegmentedControl, overlay_surface, status_badge};
+use crate::ui::components::{
+    Callout, Pill, SegmentedControl, keep_scroll, overlay_surface, status_badge,
+};
 use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
@@ -195,17 +197,21 @@ pub fn loop_drawer(
         }
     }
 
-    let scroll = col()
-        .key("loop-drawer-scroll")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(body.pb(24.0))
-        .scroll_bar_styled(theme.scroll_bar());
+    let scroll = keep_scroll(
+        col()
+            .key("loop-drawer-scroll")
+            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(body.pb(24.0)),
+        "loop-drawer-scroll",
+        state,
+    )
+    .scroll_bar_styled(theme.scroll_bar());
 
     Some(
         overlay_surface(col(), theme)
