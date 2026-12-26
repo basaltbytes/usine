@@ -33,7 +33,7 @@ import { navigationCopy } from "~/lib/configuration/strings";
 import { rejectionMessage } from "~/lib/api";
 import { streamNamed, useStreams } from "~/lib/configuration/capabilities";
 import { LoopsViewSwitch } from "~/features/configuration/components/loops/view-switch";
-import { LeaveGuard } from "~/features/configuration/components/loops/leave";
+import { LeaveGuard } from "~/features/configuration/components/leave-guard";
 import type { PauseLoop } from "~/features/configuration/components/loops/list";
 import { stringValue } from "~/features/configuration/lib/forms";
 import { objectValue } from "~/lib/configuration/json";

@@ -1,12 +1,18 @@
 // @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import {
+  createHashHistory,
+  createMemoryHistory,
+  createRouter,
+  type RouterHistory,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { ConfigurationView } from "@usine/api/configuration";
 import { ReadyOverview } from "@usine/api/overview";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished } from "vitest";
 import { commands, page } from "vitest/browser";
 import {
   dogfoodLoopFiles,
@@ -29,24 +35,34 @@ declare module "vitest/browser" {
     loopFlowWrites: () => Promise<
       ReadonlyArray<{ readonly loop: string; readonly value: unknown; readonly expected: number }>
     >;
+    releaseLoopSaves: () => Promise<void>;
   }
 }
 
 type LoopFile = keyof typeof dogfoodLoopFiles;
 
-/** Returns the responses of a server that has only `loops`. */
-const store = (loops: ReadonlyArray<LoopFile>): LoopFlowStore => ({
+const fileOf = (loop: LoopFile) => `projects/usine/loops/${loop.slice("usine/".length)}.md`;
+
+/** Returns the responses of a server that has only `loops`, and `quarantined`, which don't load. */
+const store = (
+  loops: ReadonlyArray<LoopFile>,
+  quarantined: ReadonlyArray<LoopFile> = [],
+): LoopFlowStore => ({
   configuration: JSON.stringify({
     ...configurationJson,
     projects: [dogfoodProjectViewJson],
     loops: loops.map((name) => ({
       ...configurationJson.loops[0],
       name,
-      file: `projects/usine/loops/${name.slice("usine/".length)}.md`,
+      file: fileOf(name),
       stream: "github.pr",
       agent: "developer",
     })),
-    quarantinedLoops: [],
+    quarantinedLoops: quarantined.map((name) => ({
+      ...configurationJson.quarantinedLoops[0],
+      name,
+      file: fileOf(name),
+    })),
   }),
   session: sessionJsonOf(JSON.stringify(adminGrants)),
   loops: Object.fromEntries(
@@ -71,8 +87,9 @@ afterEach(() => {
   host.remove();
 });
 
-const mount = async (path: string) => {
-  const served = store(["usine/review-pr", "usine/rebase-pr"]);
+const bothLoops = store(["usine/review-pr", "usine/rebase-pr"]);
+
+const mount = async (history: RouterHistory, served: LoopFlowStore = bothLoops) => {
   await page.viewport(1440, 900);
   await commands.loopFlowResponses(served);
   client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
@@ -84,7 +101,7 @@ const mount = async (path: string) => {
   seedViews(client, ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }));
   const router = createRouter({
     routeTree,
-    history: createMemoryHistory({ initialEntries: [path] }),
+    history,
     context: { queryClient: client },
   });
   await router.load();
@@ -100,12 +117,26 @@ const mount = async (path: string) => {
   return router;
 };
 
+const at = (path: string) => createMemoryHistory({ initialEntries: [path] });
+
+/** Reads the configuration that `served` has now. */
+const refresh = async (served: LoopFlowStore) => {
+  await commands.loopFlowResponses(served);
+  await client.invalidateQueries({ queryKey: configurationQuery().queryKey });
+};
+
+/** Returns the priority field of `loop`, whose drawer it opens on the Flow view. */
+const priorityOf = async (loop: string) => {
+  await page.getByRole("button", { name: new RegExp(`^${loop}`) }).click();
+  return page.getByRole("complementary", { name: loop }).getByRole("textbox", { name: "Priority" });
+};
+
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 
 it("asks before another page drops a loop draft", async () => {
   const reviewPage = "/projects/usine/loops/review-pr";
   const rebasePage = "/projects/usine/loops/rebase-pr";
-  const router = await mount(reviewPage);
+  const router = await mount(at(reviewPage));
   const path = () => router.state.location.pathname;
   const cycles = page.getByRole("spinbutton", { name: "Cycle limit" });
   const prompt = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
@@ -117,6 +148,11 @@ it("asks before another page drops a loop draft", async () => {
   await button("Edit").click();
   await expect.element(cycles).toHaveValue(3);
   await cycles.fill("4");
+
+  await router.navigate({ to: ".", hash: "prompt" });
+  expect(router.state.location.hash).toBe("prompt");
+  await expect.element(prompt).not.toBeInTheDocument();
+  await expect.element(cycles).toHaveValue(4);
 
   open("rebase-pr");
   await prompt.getByRole("button", { name: "Keep editing" }).click();
@@ -139,14 +175,9 @@ it("asks before another page drops a loop draft", async () => {
 });
 
 it("names a deleted loop that has unsaved changes, and saves the others", async () => {
-  await mount("/projects/usine/loops");
-  for (const loop of ["review-pr", "rebase-pr"]) {
-    await page.getByRole("button", { name: new RegExp(`^${loop}`) }).click();
-    const drawer = page.getByRole("complementary", { name: loop });
-    await drawer.getByRole("textbox", { name: "Priority" }).fill("2");
-  }
-  await commands.loopFlowResponses(store(["usine/rebase-pr"]));
-  await client.invalidateQueries({ queryKey: configurationQuery().queryKey });
+  await mount(at("/projects/usine/loops"));
+  for (const loop of ["review-pr", "rebase-pr"]) await (await priorityOf(loop)).fill("2");
+  await refresh(store(["usine/rebase-pr"]));
   const deleted = page.getByRole("alert").filter({ hasText: "Loop usine/review-pr was deleted." });
   await expect.element(deleted).toBeVisible();
 
@@ -160,4 +191,58 @@ it("names a deleted loop that has unsaved changes, and saves the others", async 
   await deleted.getByRole("button", { name: "Discard changes" }).click();
   await expect.element(deleted).not.toBeInTheDocument();
   await expect.element(button("Save")).not.toBeInTheDocument();
+});
+
+it("has the browser ask before it closes a changed loop draft", async () => {
+  const start = location.href;
+  const history = createHashHistory();
+  onTestFinished(() => {
+    history.destroy();
+    window.history.replaceState(null, "", start);
+  });
+  history.replace("/projects/usine/loops/review-pr");
+  await mount(history);
+  const cycles = page.getByRole("spinbutton", { name: "Cycle limit" });
+  const asks = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  await button("Edit").click();
+  await expect.element(cycles).toHaveValue(3);
+  expect(asks()).toBe(false);
+  await cycles.fill("4");
+  await expect.poll(asks).toBe(true);
+  await cycles.fill("3");
+  await expect.poll(asks).toBe(false);
+});
+
+it("keeps the draft of a loop that doesn't load for a while", async () => {
+  await mount(at("/projects/usine/loops"));
+  const priority = await priorityOf("review-pr");
+  await priority.fill("2");
+  await refresh(store(["usine/rebase-pr"], ["usine/review-pr"]));
+  await expect.element(page.getByText("Not loaded").first()).toBeVisible();
+  await expect.element(page.getByText(/was deleted/u)).not.toBeInTheDocument();
+  await expect.element(button("Save")).toBeEnabled();
+
+  await refresh(bothLoops);
+  await expect.element(priority).toHaveValue("2");
+  await button("Save").click();
+  await expect
+    .poll(async () => (await commands.loopFlowWrites()).map(({ loop }) => loop))
+    .toEqual(["usine/review-pr"]);
+});
+
+it("saves the drafts once until the server answers", async () => {
+  await mount(at("/projects/usine/loops"), { ...bothLoops, holdSaves: true });
+  await (await priorityOf("review-pr")).fill("2");
+  await button("Save").click();
+  await expect.poll(commands.loopFlowWrites).toHaveLength(1);
+  await expect.element(button("Saving…")).toBeDisabled();
+
+  await commands.releaseLoopSaves();
+  await expect.element(button("Saving…")).not.toBeInTheDocument();
+  await expect.element(button("Save")).not.toBeInTheDocument();
+  expect(await commands.loopFlowWrites()).toHaveLength(1);
 });

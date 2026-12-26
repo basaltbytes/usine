@@ -24,6 +24,8 @@ Update stored instance or project configuration through the web UI or the local 
 
 2. Update the fields, or switch to **Edit as text** to edit the serialized format directly. As you type, the server checks the draft and shows each problem beside its field, or above the text; a loop form also checks its CEL conditions and references. For loops, use **Preview**.
 3. Add an optional revision message and select **Save**. A save is one request: when the server refuses it, the form shows each problem at its field. If another revision changed the entity while you were editing, inspect the diff, select **Reload text**, and reapply your edits.
+
+   On a loop's page and in the Flow view, usine asks before you leave with unsaved changes: choose **Keep editing** to stay, or **Discard** to leave without them. If you close or reload the browser tab, the browser asks. If another member deletes a loop while you edit it, your draft stays so that you can copy it, but you can't save it.
 4. To edit an existing entity from the terminal instead, run `usine config edit` from the instance folder:
 
    ```sh

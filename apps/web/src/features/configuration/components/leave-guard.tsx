@@ -9,9 +9,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "~/components/ui/alert-dialog";
-import { flowCopy } from "~/features/configuration/strings";
-
-const copy = flowCopy.leave;
+import { leaveCopy } from "~/features/configuration/strings";
 
 type LeaveGuardProps = {
   /** Whether the page has changes that leaving would drop. */
@@ -39,13 +37,13 @@ export const LeaveGuard = ({ unsaved, drops }: LeaveGuardProps) => {
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{copy.title}</AlertDialogTitle>
-          <AlertDialogDescription>{copy.description}</AlertDialogDescription>
+          <AlertDialogTitle>{leaveCopy.title}</AlertDialogTitle>
+          <AlertDialogDescription>{leaveCopy.description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>{copy.stay}</AlertDialogCancel>
+          <AlertDialogCancel>{leaveCopy.stay}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={() => blocker.proceed?.()}>
-            {copy.discard}
+            {leaveCopy.discard}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

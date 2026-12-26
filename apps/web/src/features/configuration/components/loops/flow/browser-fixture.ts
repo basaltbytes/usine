@@ -40,6 +40,8 @@ export type LoopFlowStore = {
     /** Waits for `releaseLabelDrafts` before answering. */
     readonly hold?: boolean;
   }>;
+  /** Whether each save of a loop waits for `releaseLoopSaves`. */
+  readonly holdSaves?: boolean;
   /**
    * Validation problems that the store returns for a save of a loop, by loop name. A problem names
    * the saved loop unless it names another loop in `loop`.
@@ -66,12 +68,20 @@ export type EntityWrite = {
 
 const writes = new WeakMap<Page, Array<EntityWrite>>();
 const labelDraftReleases = new WeakMap<Page, () => void>();
+const loopSaveReleases = new WeakMap<Page, () => void>();
 
 export const releaseLabelDrafts = ({ page }: { readonly page: Page }) => {
   const release = labelDraftReleases.get(page);
   if (release === undefined) throw new Error("No label draft responses configured");
   release();
   labelDraftReleases.delete(page);
+};
+
+export const releaseLoopSaves = ({ page }: { readonly page: Page }) => {
+  const release = loopSaveReleases.get(page);
+  if (release === undefined) throw new Error("No loop save responses configured");
+  release();
+  loopSaveReleases.delete(page);
 };
 
 const Replacement = Schema.Struct({ value: Schema.Unknown, expected: Schema.Finite });
@@ -312,6 +322,9 @@ export const loopFlowResponses = async (
       // The page cancels the request of a draft that changed since.
       .catch(() => undefined);
   });
+  const savesReleased = new Promise<void>((resolve) => {
+    loopSaveReleases.set(page, resolve);
+  });
   // The loop check is a dry run: it answers with the test's problems for the loop and saves nothing.
   await page.route("**/api/configuration/loops/check", (route) => {
     const { name } = Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String }))(
@@ -329,6 +342,7 @@ export const loopFlowResponses = async (
     }
     const { value, expected } = Schema.decodeUnknownSync(Replacement)(request.postDataJSON());
     log.push({ kind: "loop", identifier: loop, value, expected });
+    if (store.holdSaves === true) await savesReleased;
     const before = values.get(loop);
     if (pending.delete(loop) && before !== undefined) {
       values.set(loop, {
