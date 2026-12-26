@@ -163,14 +163,62 @@ impl ComputerIds {
     }
 }
 
+const FIRST_ID: &str = "computer-id";
 const LATER_IDS: &str = "computer-ids.json";
+/// The ID that replaces the first one once a member deletes a damaged [`LATER_IDS`]. It is on disk,
+/// since they can also do that while the app is closed.
+const REPLACEMENT_ID: &str = "computer-id.new";
 
 fn read_ids(data_dir: &Path) -> Result<SavedIds, PathBuf> {
-    let renewed = read(&data_dir.join(LATER_IDS), renewed_ids)?;
+    let renewed = read(&data_dir.join(LATER_IDS), renewed_ids);
+    let replacement = data_dir.join(REPLACEMENT_ID);
+    match &renewed {
+        Ok(Some(_)) => discard_replacement(&replacement),
+        Ok(None) => use_replacement(&replacement, &data_dir.join(FIRST_ID))?,
+        // A file in a folder that the app can't open may never have been there.
+        Err(file) if file.exists() => prepare_replacement(&replacement),
+        Err(_) => {}
+    }
     Ok(SavedIds {
-        first: first_id(data_dir.join("computer-id"))?,
-        renewed: renewed.unwrap_or_default(),
+        renewed: renewed?.unwrap_or_default(),
+        first: first_id(data_dir.join(FIRST_ID))?,
     })
+}
+
+fn prepare_replacement(replacement: &Path) {
+    if replacement.exists() {
+        return;
+    }
+    match atomic_write(replacement, Uuid::new_v4().to_string().as_bytes()) {
+        Ok(()) => info!("This computer gets a new ID once its damaged file is deleted"),
+        Err(error) => {
+            warn!(%error, "This computer keeps its first ID if its damaged file is deleted");
+        }
+    }
+}
+
+fn discard_replacement(replacement: &Path) {
+    match std::fs::remove_file(replacement) {
+        Ok(()) => info!("The app can read the IDs of this computer again, so it keeps them"),
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => warn!(%error, "The unused new ID of this computer can't be deleted"),
+    }
+}
+
+/// Makes `replacement` the first ID, if there is one. The later IDs are lost with their file, and
+/// an instance can have removed the first one. Fails with the file that the app can't replace.
+fn use_replacement(replacement: &Path, first: &Path) -> Result<(), PathBuf> {
+    match std::fs::rename(replacement, first) {
+        Ok(()) => {
+            info!("This computer gets a new ID, since its damaged file was deleted");
+            Ok(())
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => {
+            warn!(file = %first.display(), %error, "The new ID of this computer can't be saved");
+            Err(first.to_owned())
+        }
+    }
 }
 
 /// Makes the unsaved changes in the file, and returns what the file has then. `known` is what it had

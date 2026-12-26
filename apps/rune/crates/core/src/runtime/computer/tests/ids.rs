@@ -785,8 +785,8 @@ fn a_start_finishes_only_the_last_of_two_renames() {
     assert_eq!(saved_ids(&file), json!({ "desk": PENDING }));
 }
 
-/// Catches an app that takes another ID when it can't read its own, which adds a removed computer
-/// again, and one that doesn't recover once the file is back.
+/// Catches an app that takes another ID while it can't read its own, which adds a removed computer
+/// again, and one that doesn't recover once the file is back or deleted.
 #[test]
 fn an_unusable_id_starts_no_link_until_the_file_works() {
     for (name, damaged) in [
@@ -827,6 +827,80 @@ fn an_unusable_id_starts_no_link_until_the_file_works() {
         }
         app.send(ComputerCommand::Check { again: true });
         let back = app.wait("the link", |computer| computer.link == LinkState::Connected);
-        assert_eq!(back.id, id, "{name}");
+        assert_eq!(back.id == id, name == "computer-id", "{name}");
     }
+}
+
+/// Catches a computer that goes back to its first ID, which the instance removed, when its member
+/// deletes the damaged file as Settings says. The switch then turns off.
+#[test]
+fn deleting_the_damaged_file_gives_each_connection_a_new_id() {
+    for closed in [false, true] {
+        let folder = TempDir::new().expect("temp dir");
+        let old = first_id_in(&folder);
+        fs::write(folder.path().join("removed-id"), format!("tok-work {old}")).expect("write");
+        let launch = || Launch {
+            connections: json!([
+                connection("work", ORIGIN, true),
+                connection("twin", OTHER_ORIGIN, true)
+            ]),
+            ..Launch::default()
+        };
+        let app = App::launch(folder, launch());
+        app.wait("the removal", |computer| computer.removed);
+        app.send(ComputerCommand::SetEnabled(true));
+        let back = app.wait("the link", |computer| computer.link == LinkState::Connected);
+        assert_ne!(back.id, old);
+        let before = app.ids(4).len();
+
+        let folder = app.quit();
+        let file = ids_file(folder.path());
+        fs::write(&file, "damaged").expect("write");
+        let mut app = App::launch(folder, launch());
+        let no_id = LinkState::NoId { file: file.clone() };
+        app.wait("the problem", |computer| computer.link == no_id);
+        if closed {
+            let folder = app.quit();
+            fs::remove_file(&file).expect("delete");
+            app = App::launch(folder, launch());
+        } else {
+            fs::remove_file(&file).expect("delete");
+            app.send(ComputerCommand::Check { again: true });
+        }
+        let next = app.wait("what follows", |computer| {
+            computer.removed || computer.link == LinkState::Connected
+        });
+        assert!(!next.removed && next.settings.enabled, "closed: {closed}");
+        assert!(![&old, &back.id].contains(&&next.id), "closed: {closed}");
+        let mut started = app.ids(before + 2).split_off(before);
+        started.sort();
+        let link = |token: &str| (token.to_owned(), next.id.clone());
+        assert_eq!(started, [link("tok-twin"), link("tok-work")]);
+
+        // The ID stays with the next start.
+        let app = App::launch(app.quit(), launch());
+        let again = app.ids(before + 4).split_off(before + 2);
+        assert!(again.iter().all(|(_, id)| *id == next.id), "{again:?}");
+    }
+}
+
+/// Catches a new ID, which strands the conversations of this computer, although its member restored
+/// the damaged file.
+#[test]
+fn a_restored_file_keeps_the_ids_also_when_it_is_deleted_later() {
+    let folder = TempDir::new().expect("temp dir");
+    let first = first_id_in(&folder);
+    let file = ids_file(folder.path());
+    let first_after = |change: &dyn Fn()| {
+        change();
+        ComputerIds::open(&paths_in(folder.path()))
+            .first()
+            .map(str::to_owned)
+    };
+    let damage = || fs::write(&file, "damaged").expect("write");
+    assert_eq!(first_after(&damage), None);
+    let restore = || fs::write(&file, json!({ "work": RESTORED }).to_string()).expect("write");
+    assert_eq!(first_after(&restore).as_ref(), Some(&first));
+    let delete = || fs::remove_file(&file).expect("delete");
+    assert_eq!(first_after(&delete), Some(first));
 }
