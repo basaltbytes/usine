@@ -60,6 +60,16 @@ describe("stop requests on standard input", { timeout: SCENARIO_TIMEOUT_MS }, ()
   it.live.each([
     { title: "stops the running CLI on a request", requests: undefined, stops: true },
     { title: "ignores the input of a CLI that wasn't told to read it", requests: {}, stops: false },
+    {
+      title: "ignores the input of a CLI that was told to read something else",
+      requests: { USINE_STOP_REQUESTS: "other" },
+      stops: false,
+    },
+    {
+      title: "ignores the input of a CLI whose variable is empty",
+      requests: { USINE_STOP_REQUESTS: "" },
+      stops: false,
+    },
   ])("$title", ({ requests, stops }) =>
     Effect.gen(function* () {
       const directory = instanceFolder();

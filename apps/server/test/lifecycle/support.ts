@@ -166,7 +166,8 @@ export const handingOver = Effect.fn("test.handingOver")(function* (directory: I
 
 /**
  * Starts `script` with a pipe as its standard input. By default, it takes its stop requests there,
- * as the server of the desktop app does on Windows.
+ * as the server of the desktop app does on Windows. `requests` replaces the variable that this
+ * process inherited, also when it is empty.
  */
 export const startWithInput = Effect.fn("test.startWithInput")(function* (
   directory: InstanceDirectory,
@@ -175,12 +176,14 @@ export const startWithInput = Effect.fn("test.startWithInput")(function* (
   requests: { readonly USINE_STOP_REQUESTS?: string } = { USINE_STOP_REQUESTS: "stdin" },
 ) {
   const exited = yield* Deferred.make<number | null>();
+  // A variable that the caller of the test run set must not reach a server that gets none.
+  const { USINE_STOP_REQUESTS: _, ...inherited } = process.env;
   const child = spawn(
     process.execPath,
     ["--experimental-strip-types", "--no-warnings", script, "up", ...args],
     {
       cwd: directory,
-      env: { ...process.env, ...requests },
+      env: { ...inherited, ...requests },
       stdio: ["pipe", "ignore", "ignore"],
     },
   );
