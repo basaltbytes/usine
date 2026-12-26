@@ -6,6 +6,7 @@ import type { InstanceDirectory } from "@usine/core/instance";
 import type { RunId } from "@usine/core/run";
 import { StepCompletion } from "@usine/core/step/result";
 import { Context, DateTime, Deferred, Effect, Exit, Fiber, Layer, Option, Scope } from "effect";
+import { SqlClient } from "effect/sql";
 import { RunEngine } from "../src/engine/engine.ts";
 import type { AttemptPhase } from "../src/engine/phase.ts";
 import { type ExecutionSink, type StepExecution, StepExecutor } from "../src/step-executor.ts";
@@ -72,13 +73,24 @@ const startEngine = Effect.fn("test.startEngine")(function* (
     ),
     scope,
   );
-  return { engine: Context.get(services, RunEngine), stop: Scope.close(scope, Exit.void) };
+  return {
+    engine: Context.get(services, RunEngine),
+    sql: Context.get(services, SqlClient.SqlClient),
+    stop: Scope.close(scope, Exit.void),
+  };
 });
 
-const reaches = (engine: RunEngine["Service"], runId: RunId, phase: AttemptPhase) =>
-  engine.attemptPhases.pipe(
-    Effect.repeat({ schedule: polling, until: (phases) => phases.get(runId) === phase }),
+/** Waits until the Attempt of the Run is in `phase`, and fails if it doesn't get there. */
+const reaches = Effect.fn("test.reaches")(function* (
+  engine: RunEngine["Service"],
+  runId: RunId,
+  phase: AttemptPhase,
+) {
+  const phases = yield* engine.attemptPhases.pipe(
+    Effect.repeat({ schedule: polling, until: (current) => current.get(runId) === phase }),
   );
+  assert.strictEqual(phases.get(runId), phase);
+});
 
 /** Asserts that a handover of `engine` lasts until `release` ends the Attempt's phase. */
 const waitsUntil = Effect.fn("test.waitsUntil")(function* (
@@ -234,6 +246,36 @@ describe("a handover with one attempt", () => {
           const { attempts, run } = yield* engine.inspect(runId);
           assert.strictEqual(run.state._tag, "Succeeded");
           assert.strictEqual(attempts.length, 1);
+        }),
+      ),
+    ),
+  );
+
+  it.live("waits for a reattached attempt whose transcript it can't read", () =>
+    withInstance((directory) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const runId = yield* leftOpen(directory, [started, final]);
+          const reattach = yield* Deferred.make<void>();
+          const harvested = yield* Deferred.make<void>();
+          const { engine, sql } = yield* startEngine(
+            directory,
+            (_, io) =>
+              Deferred.await(reattach).pipe(
+                Effect.andThen(io.checkoutAcquired),
+                Effect.andThen(Deferred.await(harvested)),
+                Effect.as(completion),
+              ),
+            { live: true },
+          );
+          yield* reaches(engine, runId, "reattaching");
+          yield* sql`ALTER TABLE usine_attempt_transcripts RENAME TO unreadable`;
+          yield* Deferred.succeed(reattach, undefined);
+          yield* reaches(engine, runId, "finishing");
+          yield* sql`ALTER TABLE unreadable RENAME TO usine_attempt_transcripts`;
+          yield* waitsUntil(engine, Deferred.succeed(harvested, undefined));
+          const { run } = yield* engine.inspect(runId);
+          assert.strictEqual(run.state._tag, "Succeeded", "the handover left the harvest its time");
         }),
       ),
     ),

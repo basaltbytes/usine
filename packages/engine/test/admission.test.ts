@@ -129,7 +129,17 @@ it.effect("a handover ends at its limit while an attempt still prepares", () =>
   ).pipe(Effect.provide(AttemptAdmission.layer)),
 );
 
-it.effect("a reservation that completes as a handover closes admission starts no attempt", () =>
+it.effect.each([
+  {
+    closing: "a handover",
+    close: (admission: AttemptAdmission["Service"]) => admission.handover("5 minutes"),
+  },
+  {
+    closing: "an upgrade request",
+    close: (admission: AttemptAdmission["Service"]) =>
+      admission.deferForUpgrade(ReleaseVersion.make("2.0.0")),
+  },
+])("a reservation that completes as $closing closes admission starts no attempt", ({ close }) =>
   Effect.scoped(
     Effect.gen(function* () {
       const admission = yield* AttemptAdmission;
@@ -138,10 +148,10 @@ it.effect("a reservation that completes as a handover closes admission starts no
       const waiting = yield* Effect.forkScoped(
         admission.withAttempt(
           RunId.make("reserved"),
-          // The handover closes admission inside the reservation, whose slot is then free to use.
-          Effect.acquireRelease(admission.handover("5 minutes"), () =>
-            Deferred.succeed(released, undefined),
-          ).pipe(Effect.uninterruptible),
+          // Admission closes inside the reservation, whose slot is then free to use.
+          Effect.acquireRelease(close(admission), () => Deferred.succeed(released, undefined)).pipe(
+            Effect.uninterruptible,
+          ),
           () => Ref.set(attempted, true),
         ),
         { startImmediately: true },

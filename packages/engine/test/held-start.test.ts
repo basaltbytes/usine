@@ -47,6 +47,8 @@ it.live("touches no Attempt and no Worker until the host releases the start", ()
         ]);
         const services = yield* plans.pipe(executorLayer, Layer.build);
         const base = Context.get(services, StepExecutor);
+        // The new Run's Attempt stays live until a member's message reaches the Worker.
+        const answered = yield* Deferred.make<void>();
         const watched = Layer.succeed(StepExecutor)({
           ...base,
           isLive: (id) => base.isLive(id).pipe(touches("isLive")),
@@ -57,12 +59,18 @@ it.live("touches no Attempt and no Worker until the host releases the start", ()
           reserve: (run, pending, worker) =>
             base.reserve(run, pending, worker).pipe(touches("reserve")),
           sweep: base.sweep.pipe(touches("sweep")),
-          intervene: (id, input) => base.intervene(id, input).pipe(touches("intervene")),
+          intervene: (id, input) =>
+            base
+              .intervene(id, input)
+              .pipe(touches("intervene"), Effect.andThen(Deferred.succeed(answered, undefined))),
           discard: (worker, attempts) => base.discard(worker, attempts).pipe(touches("discard")),
           execute: (execution, io) =>
-            (execution.run.id === unwanted.runId ? Effect.never : base.execute(execution, io)).pipe(
-              touches("execute"),
-            ),
+            (execution.run.id === unwanted.runId
+              ? Effect.never
+              : execution.run.id === running.runId
+                ? base.execute(execution, io)
+                : Deferred.await(answered).pipe(Effect.andThen(base.execute(execution, io)))
+            ).pipe(touches("execute")),
         });
         const release = yield* Deferred.make<void>();
         const context = yield* Layer.build(engineLayer(directory, watched)).pipe(
@@ -118,6 +126,13 @@ it.live("touches no Attempt and no Worker until the host releases the start", ()
         assert.strictEqual(discarded, 0);
         const afterRelease = yield* Ref.get(touched);
         assert.include(afterRelease, "discard");
+        const [live] = (yield* waitFor(
+          engine,
+          accepted.runId,
+          ({ attempts }) => attempts.length === 1,
+        )).attempts;
+        assert(live !== undefined);
+        yield* engine.intervene(accepted.runId, live.id, input);
         yield* waitFor(engine, accepted.runId, ({ run }) => run.state._tag === "Succeeded");
       }),
     ),
