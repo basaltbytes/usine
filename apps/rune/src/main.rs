@@ -426,9 +426,10 @@ fn main() -> ExitCode {
             state.set_handover_skip(handover_skip);
         });
     })
-    .on_quit(|state, _| {
+    .on_quit(|state, tx| {
         state.remember_run();
         state.flush_comments();
+        state.save_workspace_on_screen(tx);
     })
     .keep_visible_during_quit_cleanup(true)
     .run();

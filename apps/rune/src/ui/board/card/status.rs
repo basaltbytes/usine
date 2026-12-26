@@ -1,5 +1,5 @@
 use super::{RunFailure, retry_description, run_line_since, run_line_time_title};
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, BoardMovePhase, elapsed_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
@@ -25,9 +25,6 @@ pub(super) fn progress_message(
     if let Some(r) = &item.run
         && let Some(msg) = state.board_ui.pending_run_actions.get(&r.id)
     {
-        return Some(msg.clone());
-    }
-    if let Some(msg) = state.board_ui.pending_run_actions.get(&item.item_key) {
         return Some(msg.clone());
     }
     match phase {
@@ -188,6 +185,7 @@ pub(super) fn ci_handoff_line(
             .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .prefetch_run(&fix_run_id)
+            .opens_page(ids::RUN_OPEN.on(fix_run_id.as_str()))
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::RUN_OPEN.on(fix_run_id.as_str()), tx);
             });
@@ -240,13 +238,7 @@ pub(super) fn retry_button(
     read_only: bool,
     theme: &UsineTheme,
 ) -> Option<El> {
-    if read_only
-        || !failure.run.can.retry.allowed
-        || state
-            .board_ui
-            .pending_run_actions
-            .contains_key(&failure.run.id)
-    {
+    if read_only || !failure.run.can.retry.allowed || state.run_busy(&failure.run.id) {
         return None;
     }
     let rid = failure.run.id.clone();
@@ -278,7 +270,6 @@ pub(super) fn stall_note(
 
 pub(super) fn stall_action_button(
     state: &AppState,
-    project_id: &str,
     item: &BoardTaskView,
     stalled: &StalledItemView,
     read_only: bool,
@@ -286,7 +277,6 @@ pub(super) fn stall_action_button(
 ) -> Option<El> {
     stall::stall_action_button(
         state,
-        Some(project_id),
         &item.item_key,
         stalled,
         StallActionAppearance::Card,

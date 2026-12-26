@@ -2,7 +2,7 @@
 //! `CiHandoffLine`, `FailureNote`, `StallNote`, `StallAction`, and `RetryButton` matching
 //! `apps/web/src/features/projects/components/card/`.
 
-use crate::commands::task_target;
+use crate::commands::{OpensPage, task_target};
 use crate::ui::components::read::DetailPrefetch;
 mod status;
 
@@ -214,7 +214,10 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
     }
 
     let orig_num = origin_number(item);
-    frame = frame.prefetch_task(&item.repository, orig_num);
+    let command = task_target(&pid, &item.repository, orig_num);
+    frame = frame
+        .prefetch_task(&item.repository, orig_num)
+        .opens_page(command.clone());
     if draggable {
         let project_id = pid;
         let source_lane_id = lane.id().to_owned();
@@ -231,7 +234,6 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
             );
         });
     } else {
-        let command = task_target(&pid, &item.repository, orig_num);
         frame = frame.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(command.clone(), tx);
         });
@@ -403,7 +405,7 @@ fn handle_card_drag(
                     || d.h <= 0.0
                     || (d.x >= 0.0 && d.x <= d.w && d.y >= 0.0 && d.y <= d.h);
                 if !d.cancelled() && inside_card {
-                    s.follow_link(task_target(project_id, &item.repository, orig_num), tx);
+                    s.follow_pressed(task_target(project_id, &item.repository, orig_num), tx);
                 } else {
                     tx.live_only();
                 }
@@ -452,7 +454,6 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     } = params;
 
     let show_repository = project.repositories.len() > 1;
-    let project_id = project.project_id();
     let failure = failed_run(item, state);
     let run = current_run(item);
     let handoff_source = run.and_then(|current| {
@@ -476,32 +477,22 @@ fn card_face(params: CardFaceParams<'_>) -> El {
 
     let effective_read_only = read_only || is_drag_overlay;
 
-    let retry_btn = failure
-        .as_ref()
-        .and_then(|f| retry_button(state, f, effective_read_only, theme));
-    let stall_btn = stall
-        .and_then(|s| stall_action_button(state, &project_id, item, s, effective_read_only, theme));
-
-    let failure_action = if !stall_on_failure {
-        retry_btn
+    let stall_btn =
+        stall.and_then(|s| stall_action_button(state, item, s, effective_read_only, theme));
+    // The stall note of a held item has the stall's action, so the failure note doesn't repeat it.
+    let held = stall_on_failure
+        && matches!(
+            stall.map(|s| &s.reason),
+            Some(StallReasonView::ConfigurationHeld { .. })
+        );
+    let (failure_action, stall_note_action) = if on_failure {
+        (stall_btn, None)
     } else {
-        match stall.map(|s| &s.reason) {
-            Some(StallReasonView::SuppressedForOperator { .. })
-            | Some(StallReasonView::RunFailed {
-                agent_changed_since_configuration_failure: true,
-                ..
-            }) => stall_btn,
-            Some(StallReasonView::ConfigurationHeld { .. }) => None,
-            _ => retry_btn,
-        }
-    };
-
-    let stall_note_action = if on_failure {
-        None
-    } else {
-        stall.and_then(|s| {
-            stall_action_button(state, &project_id, item, s, effective_read_only, theme)
-        })
+        let retry_btn = failure
+            .as_ref()
+            .filter(|_| !held)
+            .and_then(|f| retry_button(state, f, effective_read_only, theme));
+        (retry_btn, stall_btn)
     };
 
     let unexplained = item.needs_you

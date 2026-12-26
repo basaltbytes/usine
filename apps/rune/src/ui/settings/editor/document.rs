@@ -12,13 +12,13 @@ use super::parts::{
 };
 use super::shell::{discard_edits, source_language};
 use crate::commands::page::{self, PageButton, Takes};
-use crate::commands::{before_fields, ids};
+use crate::commands::{OpensPage, before_fields, ids};
 use crate::slots::{Entry, InspectorSection, Slot};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::code_lines::syntax_theme;
 use crate::ui::components::{
-    choice_pills, keycaps_on_accent, keycaps_width, loading_skeleton_row, tone_pill,
+    choice_pills, keep_scroll, keycaps_on_accent, keycaps_width, loading_skeleton_row, tone_pill,
 };
 use crate::ui::shell::inspector;
 
@@ -166,34 +166,39 @@ pub(crate) fn entity_document(
     } else {
         (change, None)
     };
+    let scroll_key = format!("document-scroll-{safe_id}");
     let page = col()
         .key(format!("document-{safe_id}"))
         .child(header(state, &config, trailing, theme))
         .child(
-            col()
-                .key(format!("document-scroll-{safe_id}"))
-                .w_full()
-                .grow(1.0)
-                .shrink()
-                .min_h(0.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(
-                    row().w_full().justify_center().child(
-                        col()
-                            .key("document-column")
-                            .w_full()
-                            .max_w(theme.layout.document_max_w)
-                            .min_w(0.0)
-                            .px(24.0)
-                            .pt(20.0)
-                            .pb(40.0)
-                            .gap(theme.layout.page_gap)
-                            .children(blocks),
+            keep_scroll(
+                col()
+                    .key(scroll_key.clone())
+                    .w_full()
+                    .grow(1.0)
+                    .shrink()
+                    .min_h(0.0)
+                    .scroll(ScrollSpec {
+                        stick_bottom: false,
+                    })
+                    .child(
+                        row().w_full().justify_center().child(
+                            col()
+                                .key("document-column")
+                                .w_full()
+                                .max_w(theme.layout.document_max_w)
+                                .min_w(0.0)
+                                .px(24.0)
+                                .pt(20.0)
+                                .pb(40.0)
+                                .gap(theme.layout.page_gap)
+                                .children(blocks),
+                        ),
                     ),
-                )
-                .scroll_bar_styled(theme.scroll_bar()),
+                &scroll_key,
+                state,
+            )
+            .scroll_bar_styled(theme.scroll_bar()),
         )
         .children(page_footer.map(|footer| {
             let footer = footer.max_w(theme.layout.document_max_w).px(24.0);
@@ -204,12 +209,13 @@ pub(crate) fn entity_document(
         &format!("inspector-scroll-{safe_id}"),
         entries.contents(state).flat_map(|(_, sections)| sections),
         inspector_footer,
+        state,
         theme,
     );
 
     let frame = inspector::beside(state, page, content, theme);
     if savable && !ed.saving {
-        before_fields(frame, ids::EDITOR_SAVE)
+        before_fields(frame, [ids::EDITOR_SAVE])
     } else {
         frame
     }
@@ -415,10 +421,14 @@ fn history_section(state: &AppState, config: &EntityEditorConfig) -> InspectorSe
                 .icon(&icons::HISTORY)
                 .variant(ButtonVariant::Outline)
                 .control_size(ControlSize::Small)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    s.run_command(history.clone(), tx);
+                .on_press_tx({
+                    let history = history.clone();
+                    move |s: &mut AppState, tx: &mut Tx| {
+                        s.run_command(history.clone(), tx);
+                    }
                 })
                 .build(&theme.kit)
+                .opens_page(history)
                 .key(format!("entity-view-history-{safe_id}")),
         ),
     );

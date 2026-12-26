@@ -336,7 +336,8 @@ fn the_menu_of_a_conversation_shows_its_own_key_beside_the_letter() {
             conversation.clone_into(id);
             rt.invalidate();
             frame(&mut rt);
-            for (item, shown) in [("open", open), ("archive", "A")] {
+            let shown = [("open", open), ("open-in-new-tab", "T"), ("archive", "A")];
+            for (item, shown) in shown {
                 assert_eq!(shortcut_of(&rt, item), shown, "{scene}: {conversation}");
                 let texts = texts_in(&rt, item);
                 assert_eq!(texts.last().map(String::as_str), Some(shown), "{scene}");
@@ -454,7 +455,10 @@ fn texts_in(rt: &Runtime<AppState>, key: &str) -> Vec<String> {
     let elements = rt.elements();
     let item = elements.iter().find(|e| e.key.as_deref() == Some(key));
     let item = item.unwrap_or_else(|| panic!("missing {key}"));
-    let inside = elements.iter().filter(|e| e.path.starts_with(&item.path));
+    let inside = elements.iter().filter(|e| {
+        let rest = e.path.strip_prefix(&item.path);
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    });
     inside.filter_map(|e| e.text.clone()).collect()
 }
 
@@ -472,6 +476,35 @@ pub(super) fn assert_item_shows(rt: &Runtime<AppState>, key: &str, letter: Optio
         }
         None => assert_eq!(texts.len(), 1, "{key}: {texts:?}"),
     }
+}
+
+/// Catches a key of `tab.close` that no other command can share, and one that closes the window or a
+/// tab because the command that shares it can't run.
+#[test]
+fn a_command_can_share_the_key_that_closes_a_tab() {
+    let said = Said::default();
+    let (mut rt, _sent) = open("tabs-unsaved", Value::Null);
+    let applies = Rc::new(RefCell::new(true));
+    let when = applies.clone();
+    let command = says(SYNC, "Synced", &said).chord(chord("mod+w"));
+    let command = command.when(move |_, _| *when.borrow());
+    rt.state.commands.register_for(acme(), command);
+    press(&mut rt, shortcut('1'));
+    press(&mut rt, shortcut('w'));
+    assert!(rt.find("leave-guard-stay-btn").is_some());
+    assert_eq!(said.take(), NOTHING);
+
+    // Behind the dialog, `tab.close` can't run.
+    hold(&mut rt, &shortcut('w'));
+    assert_eq!(said.take(), ["Synced"]);
+    applies.replace(false);
+    let mut taken = false;
+    rt.update(|state, tx| taken = crate::ui::on_key(state, &shortcut('w'), tx));
+    frame(&mut rt);
+    assert!(taken);
+    assert_eq!(said.take(), NOTHING);
+    assert_eq!(rt.state.workspace.len(), 2);
+    assert!(rt.find("leave-guard-stay-btn").is_some());
 }
 
 /// Catches a held key that goes on with another command once the first one changed the page.

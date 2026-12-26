@@ -3,6 +3,7 @@
 mod app_settings;
 mod attention;
 mod board;
+mod controls;
 mod desktop;
 pub(crate) mod detail;
 mod full;
@@ -13,13 +14,13 @@ mod run;
 mod setup;
 mod sidebar;
 mod status_bar;
+mod tabs;
 
-use serde_json::json;
 use usine_rune_core::api::types::{
     AgentBrain, AttemptSummaryView, BoardItemLink, BoardLaneView, Can, CycleBudgetAskView,
-    DeskView, FactoryOverview, LastOutcomeView, LoopView, NeedView, PollStatusView,
-    PreflightCheckView, ResumeCommandView, RunCan, RunStateView, RunSummaryView,
-    RunningAttemptView, StallReasonView, StalledItemView, WorkerDeskView, WorkerSlots,
+    DeskView, FactoryOverview, LastOutcomeView, LoopView, PollStatusView, PreflightCheckView,
+    ResumeCommandView, RunningAttemptView, StallReasonView, StalledItemView, WorkerDeskView,
+    WorkerSlots,
 };
 
 use self::detail::{
@@ -34,14 +35,15 @@ use self::full::{
     scene_instance_settings_upgrading, scene_members, scene_overview_stats, scene_plugins,
     scene_project_access, scene_project_settings, scene_tokens, scene_worker_detail, scene_workers,
 };
-use crate::state::{AppState, Route};
+use crate::state::AppState;
 
 type SceneEntry = (&'static str, fn(&mut AppState));
 
 static SCENES: &[SceneEntry] = &[
     ("boot", desktop::scene_boot),
     ("boot-error", desktop::scene_boot_error),
-    ("overview", scene_overview),
+    ("controls", controls::page),
+    ("overview", attention::overview),
     ("needs-attention", attention::needs_attention),
     ("need-details", attention::need_details),
     ("need-permission", attention::permission_request),
@@ -52,6 +54,9 @@ static SCENES: &[SceneEntry] = &[
     ("overview-dismissing", attention::dismissing),
     ("overview-undoing", attention::undoing),
     ("overview-resetting", attention::resetting),
+    ("need-kinds", attention::need_kinds),
+    ("need-approvals", attention::need_approvals),
+    ("discard-leftovers", attention::discard_leftovers),
     ("no-project-access", permissions::no_project_access),
     ("board", reads::board),
     ("board-empty", reads::board_empty),
@@ -162,6 +167,14 @@ static SCENES: &[SceneEntry] = &[
         "sidebar-conversations-filtered",
         sidebar::conversations_filtered,
     ),
+    ("tabs", tabs::tabs),
+    ("tabs-one", tabs::one),
+    ("tabs-hover", tabs::hover),
+    ("tabs-many", tabs::many),
+    ("tabs-menu", tabs::menu),
+    ("tabs-unsaved", tabs::unsaved),
+    ("tabs-breadcrumbs", tabs::breadcrumbs),
+    ("tabs-breadcrumbs-narrow", tabs::breadcrumbs_narrow),
     ("inbox-hover", sidebar::inbox_hover),
     ("inbox-menu", sidebar::inbox_menu),
     ("inbox-filtered", sidebar::inbox_filtered),
@@ -252,71 +265,10 @@ pub(crate) fn demo_brain() -> AgentBrain {
     }
 }
 
+#[cfg(test)]
+pub(crate) use attention::removed_worker;
 pub(crate) use desktop::ready_server;
-
-pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunSummaryView {
-    let allowed_for = |status: &str| {
-        if state == status {
-            Can::allowed()
-        } else {
-            Can::denied()
-        }
-    };
-    RunSummaryView {
-        id: id.to_owned(),
-        item_key: "acme/core#142".to_owned(),
-        loop_name: loop_name.to_owned(),
-        repository: "acme/core".to_owned(),
-        agent: "coding-agent".to_owned(),
-        agent_brain: demo_brain(),
-        state: RunStateView::from(state),
-        ci_wait: None,
-        handoff: None,
-        upgrade_wait: None,
-        reconnection: None,
-        provider_retry: None,
-        machine_wait: None,
-        loop_paused: false,
-        opened_at: "2026-12-08T21:10:00Z".to_owned(),
-        closed_at: (state != "Running").then(|| "2026-12-08T21:24:00Z".to_owned()),
-        attempts: vec![AttemptSummaryView {
-            id: format!("att-{id}-1"),
-            number: 1,
-            worker: "local-worker".to_owned(),
-            worker_access: None,
-            brain: demo_brain(),
-            agent: "coding-agent".to_owned(),
-            operator_intervened: false,
-            started_at: "2026-12-08T21:10:02Z".to_owned(),
-            outcome: run::outcome(state),
-            ended_at: (state != "Running").then(|| "2026-12-08T21:24:00Z".to_owned()),
-            salvage: None,
-            start: None,
-            reattached_at: None,
-            reattached_line: None,
-            out_of_memory: None,
-        }],
-        approval: None,
-        approval_reason: None,
-        run_again: None,
-        pull_request_url: Some("https://github.com/acme/core/pull/188".to_owned()),
-        failure_unresolved: state == "Failed",
-        can: RunCan {
-            approve: allowed_for("Waiting"),
-            retry: allowed_for("Failed"),
-            retry_with_current_agent: allowed_for("Failed"),
-            edit_and_retry: allowed_for("Failed"),
-            resolve_failure: allowed_for("Failed"),
-            apply_ci_labels: Can::denied(),
-            pick_outcome: Can::denied(),
-            cancel: allowed_for("Running"),
-            run_again: allowed_for("Succeeded"),
-            intervene: allowed_for("Running"),
-        },
-        pickable_outcomes: None,
-        incomplete_workflow_run_ids: None,
-    }
-}
+pub(crate) use run::sample_run_summary;
 
 pub(crate) fn seed_ready_base(state: &mut AppState) {
     state.mark_scene_fixture();
@@ -366,36 +318,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
                 can: None,
             },
         ],
-        needs_you: vec![
-            NeedView::from_raw(json!({
-                "_tag": "ApprovalNeed",
-                "id": "need-approval-1",
-                "can": { "approve": { "allowed": true } },
-                "runId": "run-142",
-                "repository": "acme/core",
-                "loop": "core/implement",
-                "approvalReason": "Loop requires operator approval before opening a pull request.",
-                "item": { "number": 142, "title": "Stream SSE delta updates directly into active transcript" }
-            })),
-            NeedView::from_raw(json!({
-                "_tag": "RunFailureNeed",
-                "id": "need-failure-1",
-                "runId": "run-135",
-                "can": { "retry": { "allowed": true } },
-                "repository": "acme/core",
-                "loop": "core/implement",
-                "failure": { "_tag": "CommandFailed", "message": "Integration check exited with status 1 on port bind test." }
-            })),
-            NeedView::from_raw(json!({
-                "_tag": "CycleBudgetNeed",
-                "id": "need-budget-1",
-                "can": { "resetCycleBudget": { "allowed": true } },
-                "repository": "acme/core",
-                "loop": "core/review",
-                "itemLabel": "acme/core#139",
-                "ask": { "id": "ask-budget-9", "limit": 3, "repository": "acme/core", "loop": "core/review" }
-            })),
-        ],
+        needs_you: attention::sample_needs(),
         dismissed_needs: Vec::new(),
         web_pages: "essential".to_owned(),
     });
@@ -457,7 +380,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
                     blocks: Vec::new(),
                 },
             },
-            action: None,
+            action: Some(attention::reset_budget()),
         }],
         last_outcomes: vec![LastOutcomeView {
             run: sample_run_summary("run-129", "core/implement", "Succeeded"),
@@ -547,9 +470,4 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
         worker_kinds: Vec::new(),
         keyed_providers: Vec::new(),
     };
-}
-
-fn scene_overview(state: &mut AppState) {
-    seed_ready_base(state);
-    state.route = Route::Overview;
 }

@@ -5,7 +5,7 @@ use usine_rune_core::api::types::{ConfigurationDraft, ConfigurationDraftView};
 use usine_rune_core::commands::AppCommand;
 
 use super::generate_save_token;
-use crate::state::{AppState, EditorSlot, Route};
+use crate::state::{AppState, EditorSlot, Route, TabKey};
 use crate::ui::settings::{access, agents, instance, project, repository, workers};
 
 const VALIDATE_SETTINGS: WakeKey = WakeKey::new(0x5553_494E_455F_4452);
@@ -22,16 +22,16 @@ pub enum DraftCheck {
 }
 
 pub fn poll_draft(state: &mut AppState, now: f64, tx: &mut Tx) {
-    for slot in EditorSlot::ALL {
+    // An editor that is set aside goes on when its page is back.
+    for (slot, key) in [
+        (EditorSlot::LoopSource, VALIDATE_LOOP_SOURCE),
+        (EditorSlot::Settings, VALIDATE_SETTINGS),
+    ] {
         let ed = state.editor_mut(slot);
         match ed.draft_check {
             DraftCheck::Changed => {
                 let due = now + 0.3;
                 ed.draft_check = DraftCheck::Waiting(due);
-                let key = match slot {
-                    EditorSlot::Settings => VALIDATE_SETTINGS,
-                    EditorSlot::LoopSource => VALIDATE_LOOP_SOURCE,
-                };
                 tx.wake_at_key(key, due);
             }
             DraftCheck::Waiting(due) if now >= due => {
@@ -78,8 +78,8 @@ fn send_draft(state: &mut AppState, slot: EditorSlot) -> String {
             "project" => project::build_project_json(form, id),
             "repository" => repository::build_repository_json(form, id),
             "binding" => {
-                let project = match &state.route {
-                    Route::ProjectBinding { project, .. } => Some(project.as_str()),
+                let project = match state.page_in_tab(&TabKey::Settings) {
+                    Some(Route::ProjectBinding { project, .. }) => Some(project.as_str()),
                     _ => ed.create_project_scope.as_deref(),
                 };
                 access::serialize_binding_value(state, id, project)

@@ -18,4 +18,4 @@ Remove a worker from instance configuration before deleting its underlying machi
 
 ## Check the result
 
-Confirm that the worker disappears from the scheduler after its last attempt finishes. If **Worker not configured** appears because retained attempts remain for a deleted worker, either restore the worker to complete recovery or choose **Discard leftovers** after verifying that no unpushed work is needed.
+Confirm that the worker disappears from the scheduler after its last attempt finishes. If **Worker not configured** appears because retained attempts remain for a deleted worker, either restore the worker to complete recovery or choose **Discard leftovers** and confirm, after verifying that no unpushed work is needed.

@@ -399,11 +399,8 @@ fn empty_run_actions_show_the_first_access_refusal_and_ignore_state_refusals() {
 }
 
 #[test]
-fn losing_overview_access_keeps_unsaved_edits_until_discarding_to_open_tokens() {
-    for (scene, discard) in [
-        ("agent-detail", "entity-leave-guard-discard-btn"),
-        ("loops-drawer", "leave-guard-discard-btn"),
-    ] {
+fn losing_overview_access_keeps_unsaved_edits_until_tokens_replace_them() {
+    for scene in ["agent-detail", "loops-drawer"] {
         let (mut rt, _rx) = build_scene_runtime(scene);
         if scene == "loops-drawer" {
             click(&mut rt, "drawer-trig-without-rm-blocked");
@@ -417,19 +414,22 @@ fn losing_overview_access_keeps_unsaved_edits_until_discarding_to_open_tokens() 
         refresh(&mut rt);
 
         click(&mut rt, "no-access-tokens");
-        assert_eq!(rt.state.route, original_route);
-        assert!(rt.find(discard).is_some(), "{scene}");
+        if scene == "loops-drawer" {
+            // The tokens open in a tab of their own.
+            assert!(rt.state.loops_ui.has_unsaved_changes());
+        } else {
+            assert_eq!(rt.state.route, original_route);
+            rt.update(|state, tx| {
+                assert!(super::on_key(state, &KeyEvent::from(Key::Escape), tx));
+            });
+            refresh(&mut rt);
+            assert!(rt.find("leave-guard-discard-btn").is_none());
+            assert!(rt.state.entity_editor.has_unsaved_changes());
 
-        rt.update(|state, tx| {
-            assert!(super::on_key(state, &KeyEvent::from(Key::Escape), tx));
-        });
-        refresh(&mut rt);
-        assert!(rt.find(discard).is_none());
-        assert_eq!(rt.state.route, original_route);
-
-        click(&mut rt, "nav-tokens");
-        refresh(&mut rt);
-        click(&mut rt, discard);
+            click(&mut rt, "nav-tokens");
+            refresh(&mut rt);
+            click(&mut rt, "leave-guard-discard-btn");
+        }
         assert_eq!(rt.state.route, Route::Tokens);
         assert!(rt.find("tokens-content").is_some());
     }

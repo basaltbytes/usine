@@ -3,7 +3,7 @@
 use crate::ui::components::{page_tab, page_tabs};
 use rune::{El, Tx};
 
-use crate::commands::{CommandCall, ids};
+use crate::commands::{CommandCall, OpensPage, ids};
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
@@ -16,9 +16,11 @@ fn settings_tab_button(
     theme: &UsineTheme,
 ) -> El {
     let command = command.into();
-    page_tab(key, label, active, theme).on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-        s.follow_link(command.clone(), tx);
-    })
+    page_tab(key, label, active, theme)
+        .opens_page(command.clone())
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            s.follow_link(command.clone(), tx);
+        })
 }
 
 /// Renders the `General | Access | History` tab strip for a project's Settings pages.

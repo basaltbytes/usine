@@ -339,7 +339,7 @@ pub(crate) fn scene_setup(state: &mut AppState) {
         dismissed_needs: Vec::new(),
         web_pages: "essential".to_owned(),
     });
-    state.route = Route::Setup;
+    state.set_tabs_aside();
     state.setup = Some(SetupStateView {
         raw: json!({
             "_tag": "PersonalReady",

@@ -12,7 +12,7 @@ use usine_rune_core::flow::{
     problem_place,
 };
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::code_lines::syntax_theme;
@@ -129,15 +129,19 @@ pub fn task_section(
         && state.is_admin()
         && !flow.agent.trim().is_empty())
     .then(|| {
-        let target_agent = flow.agent.clone();
+        let edit_agent = ids::AGENT_OPEN.on(flow.agent.as_str());
         Button::new("Edit agent")
             .icon(&icons::EXTERNAL_SQUARE)
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                s.follow_link(ids::AGENT_OPEN.on(target_agent.as_str()), tx);
+            .on_press_tx({
+                let edit_agent = edit_agent.clone();
+                move |s: &mut AppState, tx: &mut Tx| {
+                    s.follow_link(edit_agent.clone(), tx);
+                }
             })
             .build(&theme.kit)
+            .opens_page(edit_agent)
             .key("drawer-edit-agent-btn")
     });
 

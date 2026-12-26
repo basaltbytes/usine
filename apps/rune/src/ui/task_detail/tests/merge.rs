@@ -9,7 +9,7 @@ const NOTE: &str = "Could not check the pull request";
 
 fn loaded(pull: u64, head: Option<&str>, method: Option<&str>, merge: Can) -> BackendEvent {
     BackendEvent::MergeCheckLoaded {
-        repository: "acme/core".to_owned(),
+        task: page_key(142),
         pull_number: pull,
         merge: PullRequestMergeCheckView {
             pull_request: pull,
@@ -20,9 +20,10 @@ fn loaded(pull: u64, head: Option<&str>, method: Option<&str>, merge: Can) -> Ba
     }
 }
 
-fn failed(repository: &str, pull: u64, error: &str) -> BackendEvent {
+/// The error of a check that the page under `page` asked for.
+fn failed(page: u64, pull: u64, error: &str) -> BackendEvent {
     BackendEvent::MergeCheckFailed {
-        repository: repository.to_owned(),
+        task: page_key(page),
         pull_number: pull,
         error: error.to_owned(),
     }
@@ -118,11 +119,11 @@ fn recheck(
     match drain_commands(rx).as_slice() {
         [
             AppCommand::CheckMerge {
-                repository,
+                task,
                 pull_number: 188,
                 head,
             },
-        ] if repository == "acme/core" => head.clone(),
+        ] if *task == page_key(142) => head.clone(),
         sent => panic!("expected one check of #188, got: {sent:?}"),
     }
 }
@@ -156,7 +157,7 @@ fn a_failed_merge_check_shows_the_error_and_a_retry() {
     let meta = pull(&mut rt).pull_request.as_mut();
     meta.expect("recorded head").head = recorded.to_owned();
     let error = "HTTP 503: GitHub is unavailable";
-    apply_event(&mut rt, failed("acme/core", 188, error));
+    apply_event(&mut rt, failed(142, 188, error));
     assert_failed(&rt, 188, error);
     assert_merge_off(&mut rt, &mut rx, NOTE);
     assert_eq!(recheck(&mut rt, &mut rx).as_deref(), Some(recorded));
@@ -180,16 +181,16 @@ fn a_failed_merge_check_only_affects_its_own_pull_request() {
     click_key(&mut rt, "task-merge-btn-188");
     assert!(confirming(&rt));
 
-    apply_event(&mut rt, failed("other/core", 188, "Another repository"));
+    apply_event(&mut rt, failed(188, 188, "Another page"));
     assert!(confirming(&rt));
     assert!(rt.find("task-merge-note-188").is_none());
 
-    apply_event(&mut rt, failed("acme/core", 189, "Second failed"));
+    apply_event(&mut rt, failed(142, 189, "Second failed"));
     assert!(confirming(&rt));
     assert!(rt.find("task-merge-note-188").is_none());
     assert_failed(&rt, 189, "Second failed");
 
-    apply_event(&mut rt, failed("acme/core", 188, "First failed"));
+    apply_event(&mut rt, failed(142, 188, "First failed"));
     assert!(!confirming(&rt));
     assert_failed(&rt, 188, "First failed");
     assert_failed(&rt, 189, "Second failed");
@@ -216,7 +217,7 @@ fn a_pull_request_without_a_recorded_head_shows_the_latest_answer_and_cannot_mer
     assert_merge_off(&mut rt, &mut rx, refusal);
 
     let error = "HTTP 503: GitHub is unavailable";
-    apply_event(&mut rt, failed("acme/core", 188, error));
+    apply_event(&mut rt, failed(142, 188, error));
     assert_failed(&rt, 188, error);
     assert_merge_off(&mut rt, &mut rx, NOTE);
     assert_eq!(recheck(&mut rt, &mut rx), None);
@@ -379,7 +380,7 @@ fn a_merge_acts_on_its_own_pull_request_and_blocks_the_others_until_it_ends() {
         assert!(drain_commands(&mut rx).is_empty(), "#{other}");
 
         let finished = BackendEvent::MergePullFinished {
-            repository: "acme/core".to_owned(),
+            task: page_key(142),
             pull_number: number,
             error: Some("GitHub refused the merge".to_owned()),
         };

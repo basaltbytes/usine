@@ -1,6 +1,6 @@
 //! What a worker is doing: status, slots, running attempts, machines, and preflight results.
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::ui::components::read::DetailPrefetch;
 use rune::{Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
@@ -34,14 +34,19 @@ fn machine_state_pill(state: &str, theme: &UsineTheme) -> El {
     status_pill(label, tone, theme)
 }
 
-fn machines_block(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
+fn machines_block(state: &AppState, worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
     let safe_name = sanitize_key_segment(&worker.name);
     let rows = worker
         .machines
         .iter()
         .enumerate()
         .map(|(idx, machine)| machine_row(&safe_name, idx, machine, theme));
-    block("Live machines", None, MACHINES.build(rows, theme), theme)
+    block(
+        "Live machines",
+        None,
+        MACHINES.build(rows, state, theme),
+        theme,
+    )
 }
 
 /// A titled part of the live view.
@@ -139,6 +144,7 @@ fn machine_row(safe_worker: &str, idx: usize, machine: &MachineView, theme: &Usi
             .cursor(Cursor::Pointer)
             .focusable(true)
             .prefetch_run(run_id)
+            .opens_page(ids::RUN_OPEN.on(target_run.as_str()))
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::RUN_OPEN.on(target_run.as_str()), tx);
             })
@@ -312,7 +318,7 @@ fn preflight_block(state: &AppState, worker: &WorkerConfigurationView, theme: &U
             rows.push(r);
         }
 
-        let table = table.build(rows, theme);
+        let table = table.build(rows, state, theme);
         body = body.child(table);
     }
 
@@ -435,6 +441,7 @@ fn attempt_row(state: &AppState, entry: &RunningAttemptView, theme: &UsineTheme)
         .focusable(true)
         .hover_fill(theme.colors.hover_subtle)
         .prefetch_run(&run_id)
+        .opens_page(ids::RUN_OPEN.on(run_id.as_str()))
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(ids::RUN_OPEN.on(run_id.as_str()), tx);
         })
@@ -546,7 +553,7 @@ pub(super) fn worker_live_view(
         .children(creation_pause_alert(w, theme))
         .children(attempts_block(state, worker_name, theme));
     if !w.machines.is_empty() {
-        body = body.child(machines_block(w, theme));
+        body = body.child(machines_block(state, w, theme));
     }
     body.child(preflight_block(state, w, theme))
 }
@@ -570,6 +577,7 @@ fn missing_worker(state: &AppState, worker_name: &str, theme: &UsineTheme) -> El
                     s.follow_link(ids::NAV_WORKERS, tx);
                 })
                 .build(&theme.kit)
+                .opens_page(ids::NAV_WORKERS)
                 .key("worker-missing-back"),
         ),
         theme,

@@ -96,6 +96,8 @@ impl AppState {
             sidebar_ui: Default::default(),
             inspector: Inspector::default(),
             route: Route::Overview,
+            workspace: Default::default(),
+            leave_guard: None,
             overview: None,
             desk: DeskView::default(),
             projects: HashMap::new(),
@@ -106,6 +108,8 @@ impl AppState {
             lane_move_open: None,
             board_ui: BoardUiState::default(),
             recent: Default::default(),
+            walkthrough_marks: HashMap::new(),
+            last_marks_read: 0,
             active_task: None,
             reader_memory: Default::default(),
             active_run: None,
@@ -130,6 +134,7 @@ impl AppState {
             plugin_preflight_busy: HashSet::new(),
             plugin_operations: Vec::new(),
             pending_operation_confirm: None,
+            confirms_need: false,
             operations: Default::default(),
             review_requests: Default::default(),
             diff_comments: Default::default(),
@@ -161,7 +166,7 @@ impl AppState {
             providers_error: None,
             api_key_inputs: HashMap::new(),
             provider_code_input: TextEdit::default(),
-            tasks_filter: TextEdit::default(),
+            tasks_filter: HashMap::new(),
             tasks_repository_filter: HashMap::new(),
             tasks_pool_popover: None,
             commands: Default::default(),
@@ -180,6 +185,7 @@ impl AppState {
             attention_seeded: false,
             frame_remembered: false,
             is_scene_fixture: false,
+            scene_page: None,
             desk_loaded: false,
             window: None,
             dock_badge: Default::default(),
@@ -234,6 +240,8 @@ impl AppState {
         self.setup_identity_refusal = None;
         self.last_opened_setup_url = None;
         self.route = Route::Overview;
+        self.workspace.reset();
+        self.leave_guard = None;
         self.overview = None;
         self.desk = DeskView::default();
         self.projects.clear();
@@ -244,6 +252,7 @@ impl AppState {
         self.lane_move_open = None;
         self.board_ui = BoardUiState::default();
         self.recent = Default::default();
+        self.walkthrough_marks.clear();
         self.active_task = None;
         self.remember_run();
         self.active_run = None;
@@ -296,7 +305,7 @@ impl AppState {
         self.providers_error = None;
         self.api_key_inputs.clear();
         self.provider_code_input = TextEdit::default();
-        self.tasks_filter = TextEdit::default();
+        self.tasks_filter.clear();
         self.tasks_repository_filter.clear();
         self.tasks_pool_popover = None;
         self.palette_open = false;
@@ -383,6 +392,7 @@ impl AppState {
                 };
                 if confirm {
                     if !self.operation_status(&call).busy() {
+                        self.confirms_need = self.offered_by_a_need(&call);
                         self.pending_operation_confirm = Some(call);
                     }
                 } else {
@@ -745,6 +755,7 @@ impl AppState {
             event,
             BackendEvent::OverviewLoaded(_)
                 | BackendEvent::OverviewShellLoaded(_)
+                | BackendEvent::OverviewLoadedWithoutAttention(_)
                 | BackendEvent::DeskLoaded(_)
                 | BackendEvent::ProjectLoaded(_)
                 | BackendEvent::ProjectFullLoaded(_)

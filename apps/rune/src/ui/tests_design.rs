@@ -1,5 +1,6 @@
 //! Page geometry, borders, and semantics across the registered desktop scenes.
 
+mod controls;
 mod settings_tabs;
 mod surfaces;
 mod switches;
@@ -9,6 +10,7 @@ use std::collections::BTreeMap;
 
 use rune::motion_gate::{Sampler, check::paint::S_BORDER};
 use rune::{ElementInfo, Pixels, Runtime};
+use serde_json::Value;
 
 use super::tests_layout::mount_scene;
 use crate::state::{AppState, scenes};
@@ -21,6 +23,21 @@ pub(super) fn keyed<'a>(elements: &'a [ElementInfo], key: &str) -> &'a ElementIn
         .iter()
         .find(|e| e.key.as_deref() == Some(key))
         .unwrap_or_else(|| panic!("missing {key}"))
+}
+
+/// Whether assistive technology sees the control `key` as disabled.
+pub(super) fn is_disabled(rt: &Runtime<AppState>, key: &str) -> bool {
+    fn find<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
+        if node["key"] == key {
+            return Some(node);
+        }
+        let mut children = node["children"].as_array()?.iter();
+        children.find_map(|child| find(child, key))
+    }
+    let tree = rt.accessibility_json();
+    let node = find(&tree, key).unwrap_or_else(|| panic!("missing {key}"));
+    let states = node["states"].as_array();
+    states.is_some_and(|states| states.iter().any(|state| state == "disabled"))
 }
 
 fn bottom(el: &ElementInfo) -> f32 {
@@ -102,7 +119,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
     let heading = UsineTheme::mocha().heading_xl();
     for size in SIZES {
         for &(scene, _) in scenes() {
-            if gate_key(scene).is_some() || is_document(scene) {
+            if gate_key(scene).is_some() || is_document(scene) || scene == "controls" {
                 continue;
             }
             let (rt, _rx) = mount_scene(scene, size, |_| {});
@@ -111,6 +128,13 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             let main = keyed(&elements, "main-pane");
             let toolbar = keyed(&elements, "toolbar");
             let mut title_top = bottom(toolbar) + 21.0;
+            if let Some(path) = elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some("breadcrumbs"))
+            {
+                assert_eq!(path.rect[1], bottom(toolbar) + 1.0, "{context}");
+                title_top += path.rect[3];
+            }
             if scene == "setup-banner" {
                 let banner = keyed(&elements, "setup-banner");
                 assert_eq!(banner.rect[1], bottom(toolbar) + 1.0, "{context}");
@@ -184,7 +208,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             ) {
                 let tab = elements
                     .iter()
-                    .find(|e| e.role == "tab")
+                    .find(|e| e.role == "tab" && !e.path.contains("/tabs-list/"))
                     .expect("first settings tab");
                 let label = elements
                     .iter()

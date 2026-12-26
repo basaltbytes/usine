@@ -1,7 +1,9 @@
-//! The active detail occupies one reserved place. Inactive entries are ordered oldest first.
+//! The active detail occupies one reserved place. Inactive entries are ordered oldest first. An
+//! entry that has a tab stays as long as the tab.
 
-use super::{AppState, Route, RunState, TaskState};
+use super::{AppState, Pending, RunEditFormState, RunState, TabKey, TaskState};
 use std::collections::VecDeque;
+use usine_rune_core::api::types::{RunDetailView, TaskView};
 use usine_rune_core::commands::{AppCommand, DetailKey, TaskKey};
 
 const TASKS: usize = 8;
@@ -13,121 +15,156 @@ pub(super) struct Recent {
     runs: VecDeque<RunState>,
 }
 
-fn run_id(state: &RunState) -> Option<&str> {
-    state.detail.as_ref().map(|d| d.run.id.as_str())
+impl Recent {
+    pub(super) fn tasks(&self) -> impl Iterator<Item = &TaskState> {
+        self.tasks.iter()
+    }
+
+    /// Keeps a task, also one without a tab that hasn't loaded, until the next trim.
+    pub(super) fn put_task(&mut self, entry: TaskState) {
+        if let Some(old) = self.tasks.iter_mut().find(|t| t.key.same_as(&entry.key)) {
+            *old = entry;
+        } else {
+            self.tasks.push_back(entry);
+        }
+    }
+}
+
+/// Takes the entries that were used longest ago, until `room` are left without a tab.
+fn trim<T>(entries: &mut VecDeque<T>, room: usize, has_tab: impl Fn(&T) -> bool) -> Vec<T> {
+    let mut extra = entries.iter().filter(|entry| !has_tab(entry)).count();
+    extra = extra.saturating_sub(room);
+    let mut taken = Vec::new();
+    while extra > 0
+        && let Some(at) = entries.iter().position(|entry| !has_tab(entry))
+    {
+        taken.extend(entries.remove(at));
+        extra -= 1;
+    }
+    taken
 }
 
 impl AppState {
+    /// Forgets what the server sent, for a new read of each task and run. A page on screen or in a
+    /// tab keeps what the operator typed and chose on it.
     pub(super) fn clear_details(&mut self) {
         self.remember_run();
-        self.recent = Recent::default();
-        self.active_task = match &self.route {
-            Route::TaskDetail {
-                repository, number, ..
-            } => Some(TaskState::loading(TaskKey {
-                repository: repository.clone(),
-                number: *number,
-            })),
-            _ => None,
-        };
-        self.active_run = (self.run_drawer.is_some()
-            || matches!(self.route, Route::RunDetail { .. }))
-        .then(RunState::loading);
+        for run in self.active_run.iter_mut().chain(&mut self.recent.runs) {
+            run.forget_read();
+        }
+        for task in self.all_tasks() {
+            task.forget_read();
+        }
+        self.reset_walkthrough_marks();
+        self.trim_recent();
+    }
+
+    /// The task on screen, and the tasks that are kept.
+    pub(super) fn all_tasks(&mut self) -> impl Iterator<Item = &mut TaskState> {
+        self.active_task.iter_mut().chain(&mut self.recent.tasks)
+    }
+
+    /// The task `number`, with the case of the repository left out.
+    fn task_entry(&self, repository: &str, number: u64) -> Option<&TaskState> {
+        let mut entries = self.active_task.iter().chain(&self.recent.tasks);
+        entries.find(|entry| {
+            entry.key.number == number && entry.key.repository.eq_ignore_ascii_case(repository)
+        })
+    }
+
+    pub(super) fn loaded_task(&self, key: &TaskKey) -> Option<&TaskView> {
+        self.task_entry(&key.repository, key.number)?.task.as_ref()
+    }
+
+    /// The task that the page of `number` shows, unless the server no longer finds it.
+    pub(super) fn shown_task(&self, repository: &str, number: u64) -> Option<&TaskView> {
+        self.task_entry(repository, number)?.shown_task()
+    }
+
+    pub(super) fn take_kept_task(&mut self, key: &TaskKey) -> Option<TaskState> {
+        let at = self.recent.tasks.iter().position(|t| t.key.same_as(key))?;
+        self.recent.tasks.remove(at)
+    }
+
+    /// The loaded run `id`.
+    pub(super) fn loaded_run(&self, id: &str) -> Option<&RunDetailView> {
+        let mut entries = self.active_run.iter().chain(&self.recent.runs);
+        entries.find(|run| run.id == id)?.detail.as_ref()
+    }
+
+    /// The run `id`, on screen or kept, also while it loads.
+    pub(super) fn run_for_update(&mut self, id: &str) -> Option<&mut RunState> {
+        let mut entries = self.active_run.iter_mut().chain(&mut self.recent.runs);
+        entries.find(|run| run.id == id)
     }
 
     pub(super) fn interrupt_reviews(&mut self) {
-        for task in self.active_task.iter_mut().chain(&mut self.recent.tasks) {
+        for task in self.all_tasks() {
             task.review.leave();
         }
         self.interrupt_comments();
     }
 
+    /// The page `key`, which an answer to one of its requests is for.
     pub(super) fn task_for_update(&mut self, key: &TaskKey) -> Option<&mut TaskState> {
-        self.active_task
-            .iter_mut()
-            .chain(&mut self.recent.tasks)
-            .find(|entry| entry.key == *key)
+        self.all_tasks().find(|page| page.key.same_as(key))
     }
 
-    pub(super) fn task_for_output(&mut self, run_id: &str, name: &str) -> Option<&mut TaskState> {
-        self.active_task
-            .iter_mut()
-            .chain(&mut self.recent.tasks)
-            .find(|entry| {
-                entry.task.as_ref().is_some_and(|t| {
-                    t.outputs
-                        .iter()
-                        .any(|o| o.run_id == run_id && o.name == name)
-                })
-            })
-    }
-
-    pub(super) fn task_for_pull(
+    /// Ends what the page `key` asked for, and returns that page. Returns `None` when it no longer
+    /// waits for the answer.
+    pub(super) fn task_that_asked(
         &mut self,
-        repository: &str,
-        number: u64,
+        key: &TaskKey,
+        asked: &Pending,
     ) -> Option<&mut TaskState> {
-        self.active_task
-            .iter_mut()
-            .chain(&mut self.recent.tasks)
-            .find(|entry| {
-                entry.key.repository == repository
-                    && (entry.key.number == number
-                        || entry
-                            .task
-                            .as_ref()
-                            .is_some_and(|t| t.items.iter().any(|i| i.number == number)))
-            })
+        let page = self.task_for_update(key)?;
+        page.answered(asked).then_some(page)
     }
 
     pub(super) fn keep_task(&mut self, entry: TaskState) {
-        if let Some(old) = self.recent.tasks.iter_mut().find(|t| t.key == entry.key) {
-            *old = entry;
-        } else {
-            self.recent.tasks.push_back(entry);
-        }
+        self.recent.put_task(entry);
         self.trim_recent();
     }
 
+    /// Keeps the task on screen for its return, also while it loads or when that failed. The page
+    /// that opens next trims the kept ones.
     pub(super) fn leave_task(&mut self) {
         self.leave_comments();
-        if let Some(mut entry) = self.active_task.take()
-            && entry.task.is_some()
-        {
+        if let Some(mut entry) = self.active_task.take() {
             entry.review.leave();
-            self.keep_task(entry);
+            entry.close_popovers();
+            self.recent.put_task(entry);
         }
     }
 
     pub(super) fn select_task(&mut self, key: &TaskKey) {
-        if self.active_task.as_ref().is_none_or(|t| t.key != *key) {
-            let kept = self
-                .recent
-                .tasks
-                .iter()
-                .position(|t| t.key == *key)
-                .and_then(|i| self.recent.tasks.remove(i));
+        let opening = self
+            .active_task
+            .as_ref()
+            .is_none_or(|t| !t.key.same_as(key));
+        if opening {
+            let kept = self.take_kept_task(key);
             self.leave_task();
             self.refresh.last_updated = kept.as_ref().and_then(|t| t.updated.clone());
             self.active_task = Some(kept.unwrap_or_else(|| TaskState::loading(key.clone())));
             self.trim_recent();
         }
         if let Some(active) = self.active_task.as_mut() {
-            if active.load_error.take().is_some() {
+            active.key = key.clone();
+            if active.load_error.is_some() {
                 active.etag = None;
             }
-            active.loading = active.task.is_none();
+            // The failure of a page that returns stays until the new read finishes.
+            if !opening {
+                active.load_error = None;
+            }
+            active.loading = active.task.is_none() && active.load_error.is_none();
         }
     }
 
     pub(super) fn keep_run(&mut self, mut entry: RunState) {
         entry.cap_transcript();
-        if let Some(old) = self
-            .recent
-            .runs
-            .iter_mut()
-            .find(|r| run_id(r) == run_id(&entry))
-        {
+        if let Some(old) = self.kept_run_mut(&entry.id) {
             *old = entry;
         } else {
             self.recent.runs.push_back(entry);
@@ -136,31 +173,51 @@ impl AppState {
     }
 
     pub(super) fn kept_run_mut(&mut self, id: &str) -> Option<&mut RunState> {
-        self.recent.runs.iter_mut().find(|r| run_id(r) == Some(id))
+        self.recent.runs.iter_mut().find(|run| run.id == id)
     }
 
+    /// Passes each form that edits the task of a run to `keep`, with the ID of the run, and closes
+    /// the form when `keep` returns false. Includes the forms of the runs and tasks that aren't
+    /// open.
+    pub(super) fn retain_run_edits(
+        &mut self,
+        mut keep: impl FnMut(&str, &mut RunEditFormState) -> bool,
+    ) {
+        if let Some(drawer) = &mut self.run_drawer {
+            let run = &drawer.run_id;
+            drawer.editing.take_if(|form| !keep(run, form));
+        }
+        for entry in self.active_run.iter_mut().chain(&mut self.recent.runs) {
+            let run = &entry.id;
+            entry.editing.take_if(|form| !keep(run, form));
+        }
+        for entry in self.all_tasks() {
+            entry.step_editing.take_if(|(run, form)| !keep(run, form));
+        }
+    }
+
+    /// Keeps the run on screen for its return, also while it loads.
     pub(super) fn leave_run(&mut self) {
         self.remember_run();
-        if let Some(entry) = self.active_run.take()
-            && entry.detail.is_some()
-        {
+        if let Some(mut entry) = self.active_run.take() {
+            entry.close_popovers();
             self.keep_run(entry);
         }
     }
 
     pub(super) fn select_run(&mut self, id: &str) {
-        let opening = self.active_run.as_ref().and_then(run_id) != Some(id);
+        let opening = self.active_run.as_ref().is_none_or(|run| run.id != id);
         if opening {
             let kept = self
                 .recent
                 .runs
                 .iter()
-                .position(|r| run_id(r) == Some(id))
+                .position(|run| run.id == id)
                 .and_then(|i| self.recent.runs.remove(i));
             self.leave_run();
             self.active_run = Some(kept.unwrap_or_else(|| RunState {
                 preview: self.run_title(id),
-                ..RunState::loading()
+                ..RunState::loading(id)
             }));
             self.trim_recent();
         }
@@ -178,31 +235,49 @@ impl AppState {
         }
     }
 
-    fn trim_recent(&mut self) {
-        if self.recent.tasks.len() + usize::from(self.active_task.is_some()) > TASKS
-            && let Some(task) = self.recent.tasks.pop_front()
-        {
-            self.send(AppCommand::ForgetDetail(DetailKey::Task(task.key)));
+    /// Forgets the tasks and runs without a tab that were used longest ago.
+    pub(super) fn trim_recent(&mut self) {
+        let pages: Vec<TabKey> = self
+            .workspace
+            .with_set_aside()
+            .filter_map(|tab| Some(self.tab_route(tab.id)?.tab_key()))
+            .collect();
+        let has_tab = |key: TabKey| pages.contains(&key);
+        let task_has_tab = |task: &TaskState| has_tab(TabKey::of_task(&task.key));
+        let run_has_tab = |run: &RunState| has_tab(TabKey::Run(run.id.clone()));
+        // Without its page, a task or a run that never loaded has nothing to keep.
+        self.recent
+            .tasks
+            .retain(|task| task.task.is_some() || task_has_tab(task));
+        self.recent
+            .runs
+            .retain(|run| run.detail.is_some() || run_has_tab(run));
+        let room = TASKS - usize::from(self.active_task.is_some());
+        let tasks = trim(&mut self.recent.tasks, room, task_has_tab);
+        let room = RUNS - usize::from(self.active_run.is_some());
+        let runs = trim(&mut self.recent.runs, room, run_has_tab);
+        let tasks = tasks.into_iter().map(|task| DetailKey::Task(task.key));
+        let runs = runs.into_iter().map(|run| DetailKey::Run(run.id));
+        for key in tasks.chain(runs) {
+            self.send(AppCommand::ForgetDetail(key));
         }
-        if self.recent.runs.len() + usize::from(self.active_run.is_some()) > RUNS
-            && let Some(run) = self.recent.runs.pop_front().and_then(|r| r.detail)
-        {
-            self.send(AppCommand::ForgetDetail(DetailKey::Run(run.run.id)));
-        }
+        self.trim_walkthrough_marks();
     }
 
     pub fn hover_detail(&self, key: &DetailKey, hovered: bool) {
         let kept = match key {
-            DetailKey::Task(key) => self
-                .active_task
-                .iter()
-                .chain(&self.recent.tasks)
-                .any(|t| &t.key == key),
+            DetailKey::Task(key) => {
+                self.active_task
+                    .iter()
+                    .chain(self.recent.tasks.iter().filter(|t| t.task.is_some()))
+                    .any(|t| &t.key == key)
+                    || self.task_page(key).is_some()
+            }
             DetailKey::Run(id) => self
                 .active_run
                 .iter()
-                .chain(&self.recent.runs)
-                .any(|r| run_id(r) == Some(id)),
+                .chain(self.recent.runs.iter().filter(|run| run.detail.is_some()))
+                .any(|run| run.id == *id),
         };
         if !hovered || !kept {
             self.send(AppCommand::HoverDetail {
@@ -216,6 +291,7 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Route;
     use rune::Tx;
     use serde_json::json;
     use tokio::sync::mpsc;

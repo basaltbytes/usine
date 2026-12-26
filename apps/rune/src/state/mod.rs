@@ -13,7 +13,7 @@ pub(crate) mod login_item;
 mod merge;
 mod operations;
 mod operator_config;
-mod preview;
+pub(crate) mod preview;
 mod reader;
 mod recent;
 mod refresh;
@@ -25,13 +25,15 @@ mod sidebar;
 mod task;
 mod theme;
 pub(crate) mod toasts_notify;
+mod walkthrough_marks;
+mod workspace;
 
 #[cfg(test)]
 mod tests;
 
 use std::collections::{HashMap, HashSet};
 
-use rune::{Image, ImageCache, Provided, TextEdit, WindowHandle};
+use rune::{El, Image, ImageCache, Provided, TextEdit, WindowHandle};
 use rune_kit::diff::DiffState;
 use rune_kit::shell::PaneState;
 use rune_kit::{SelectState, ToastStack};
@@ -62,7 +64,7 @@ use crate::ui::overview::OriginCache;
 pub use crate::ui::scenes::scenes;
 pub use attachments::{Composer, DraftFiles};
 pub use attention::{NeedAction, NeedStatus};
-pub(crate) use attention::{may_approve, need_key, need_number, permission};
+pub(crate) use attention::{may_approve, need_key, need_number};
 pub use board::{
     BoardCancelConfirm, BoardDragState, BoardMenuSub, BoardMovePhase, BoardUiState,
     FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, LanePage, TaskRunHistoryCache,
@@ -72,7 +74,7 @@ pub use conversations::{
     ConversationFilter, ConversationList, ConversationMenu, ConversationPanelState,
     ConversationPanelView, ConversationUiState, ScopeFilter,
 };
-pub use destination::{ConversationTarget, Destination};
+pub use destination::{ConversationTarget, Destination, PendingLeave};
 pub use formatting::{
     clock_label, clock_seconds_label, day_time_label, duration_label_web, elapsed_label,
     format_cost, format_duration_ms, format_tokens, full_time_label, machine_provider_label,
@@ -81,7 +83,7 @@ pub use formatting::{
 pub use merge::{MergeCheck, MergeConfirmation, NO_HEAD, NO_METHOD, merge_refusal};
 pub use operations::{OperationCall, OperationStatus};
 pub use preview::TaskPreview;
-pub use route::Route;
+pub use route::{Route, TabKey};
 pub use run::{
     AttemptCacheFingerprint, DisclosureState, OutlineSelection, ReaderDocumentCacheKey,
     RunDrawerState, RunDrawerTab, RunEditFormState, RunEditIntent, RunState,
@@ -93,13 +95,15 @@ pub use settings::{
 };
 pub use sidebar::{CONVERSATIONS, RUNNING, SidebarUiState};
 pub use task::{
-    BlobLoadCache, CachedFileDiff, PrCompareChoice, PrFilesCache, RunTextCache, StepOutputCache,
-    TaskState, TaskTab, WalkthroughDiffMode, WalkthroughReviewCache, WalkthroughUiState,
+    BlobLoadCache, CachedFileDiff, Pending, PrCompareChoice, PrFilesCache, PrFilesKey,
+    RunTextCache, StepOutputCache, TaskState, TaskTab, WalkthroughDiffMode, WalkthroughUiState,
     compute_cached_file_diff,
 };
 pub(crate) use theme::Themes;
 pub use theme::UnknownTheme;
 pub use toasts_notify::{TOAST_ERROR_SECS, TOAST_INFO_SECS, ToastPayload};
+pub use walkthrough_marks::{MarksRead, OutputKey, WalkthroughMarks};
+pub use workspace::{OpenIn, Side, Tab, TabId, Workspace};
 
 #[derive(Default)]
 pub enum SetupRead {
@@ -174,7 +178,11 @@ pub struct AppState {
     pub sidebar: PaneState,
     pub sidebar_ui: SidebarUiState,
     pub inspector: Inspector,
+    /// The page on screen.
     pub route: Route,
+    pub workspace: Workspace,
+    /// What the dialog about unsaved edits holds back.
+    pub leave_guard: Option<PendingLeave>,
     pub overview: Option<FactoryOverview>,
     pub desk: DeskView,
     /// Lightweight `X-Usine-View: board` project projections (used by Board and metadata lookups).
@@ -189,6 +197,10 @@ pub struct AppState {
     pub board_ui: BoardUiState,
     reader_memory: usine_rune_core::config::ReaderMemory,
     recent: recent::Recent,
+    /// The review marks of each walkthrough that a page has.
+    pub walkthrough_marks: HashMap<OutputKey, WalkthroughMarks>,
+    /// The number of the last read of review marks. It only grows, also when the marks are gone.
+    last_marks_read: u64,
     pub active_task: Option<TaskState>,
     pub active_run: Option<RunState>,
     pub run_drawer: Option<RunDrawerState>,
@@ -216,6 +228,9 @@ pub struct AppState {
     pub plugin_preflight_busy: HashSet<String>,
     pub plugin_operations: Vec<PluginOperationView>,
     pub pending_operation_confirm: Option<OperationCall>,
+    /// Whether [`Self::pending_operation_confirm`] is a button of an entry that needs attention.
+    /// Then it closes with the entry.
+    confirms_need: bool,
     pub(crate) operations: operations::Operations,
     review_requests: rune::machine::Seq,
     pub diff_comments: review::comments::DiffComments,
@@ -247,7 +262,8 @@ pub struct AppState {
     pub providers_error: Option<String>,
     pub api_key_inputs: HashMap<String, TextEdit>,
     pub provider_code_input: TextEdit,
-    pub tasks_filter: TextEdit,
+    /// The text filter of each project's **Tasks**.
+    pub tasks_filter: HashMap<String, TextEdit>,
     pub tasks_repository_filter: HashMap<String, String>,
     pub tasks_pool_popover: Option<String>,
     pub commands: Commands,
@@ -267,6 +283,8 @@ pub struct AppState {
     pub attention_seeded: bool,
     pub frame_remembered: bool,
     pub is_scene_fixture: bool,
+    /// Fills the window in place of the app, for a scene that isn't one of its pages.
+    pub(crate) scene_page: Option<fn(&AppState) -> El>,
     desk_loaded: bool,
     window: Option<WindowHandle>,
     dock_badge: dock_badge::DockBadge,

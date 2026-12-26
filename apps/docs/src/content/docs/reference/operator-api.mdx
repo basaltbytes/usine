@@ -407,7 +407,7 @@ The core's operations are the actions that usine picks for you as a button, and 
 | Operation                        | Typed endpoint          | Parameters                                  | Button of                                                                     |
 | -------------------------------- | ----------------------- | ------------------------------------------- | ----------------------------------------------------------------------------- |
 | `usine.approve`                  | `approve`               | `runId`                                     | an approval need; an item stalled on an approval                              |
-| `usine.retry`                    | `retry`                 | `runId`                                     | an item stalled on a failed run or on held configuration                      |
+| `usine.retry`                    | `retry`                 | `runId`                                     | a run failure need; an item stalled on a failed run or on held configuration  |
 | `usine.retry_with_current_agent` | `retryWithCurrentAgent` | `runId`                                     | an item stalled on a run that failed before its agent changed                 |
 | `usine.resolve_failure`          | `resolveFailure`        | `runId`, `attemptId`                        | an item stalled on a failure kept for you                                     |
 | `usine.retry_effect`             | `retryEffect`           | `runId`, `applicationId`                    | a failed effect with saved arguments that ran after commit                    |
@@ -420,7 +420,7 @@ The core's operations are the actions that usine picks for you as a button, and 
 | `usine.check_github_access`      | `checkGitHubAccess`     | none                                        | the GitHub access and access check needs                                      |
 | `usine.discard_leftovers`        | `discardLeftovers`      | `worker`                                    | an unconfigured worker need; `confirm` is true                                |
 
-A button's `can` is your entry of the typed endpoint, refused with `access.denied` when your credential can't call the operations route. Each button's label is the catalog entry whose code is the operation's name. Each stalled item of the desk has `action`, the button that unblocks it, or `null` when usine moves it on without you.
+A button's `can` is your entry of the typed endpoint, refused with `access.denied` when your credential can't call the operations route. A run failure need has the `usine.retry` button only when you may retry the run. Each button's label is the catalog entry whose code is the operation's name. Each stalled item of the desk has `action`, the button that unblocks it, or `null` when usine moves it on without you.
 
 A plugin's `SourceFailure` need draws each `Operation` repair that the plugin reports as an `Operation` button: its label and `confirm` come from the operation's descriptor, its `repository` from the failure, and its `can` is your entry: `access.denied` without the operation's permission on the repository's project or the instance, or with the reason `token_ceiling` when your token can't call the operation. A repair whose operation no loaded plugin declares gets no button, nor does a repair whose operation runs on a repository when the failure names none.
 

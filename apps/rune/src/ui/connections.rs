@@ -342,16 +342,16 @@ fn remote_idle_actions(theme: &UsineTheme) -> El {
 pub(crate) fn pick_instance_folder(
     state: &AppState,
     tx: &mut Tx,
-    on_pick: fn(&mut AppState, PathBuf),
+    on_pick: fn(&mut AppState, PathBuf, &mut Tx),
 ) {
     let opts = FileDialogOptions {
         title: "Choose usine instance folder".to_owned(),
         directory: Some(state.server.instance_dir.clone()),
         ..Default::default()
     };
-    tx.open_folder(opts, move |s: &mut AppState, res, _| {
+    tx.open_folder(opts, move |s: &mut AppState, res, tx| {
         if let Ok(Some(path)) = res {
-            on_pick(s, path);
+            on_pick(s, path, tx);
         }
     });
 }
@@ -587,7 +587,7 @@ mod tests {
     use usine_rune_core::keychain::KeychainStatus;
     use usine_rune_core::version_gate::VersionGateState;
 
-    use crate::state::{AppState, PendingConnectionSwitch, scenes};
+    use crate::state::{AppState, PendingConnectionSwitch, Route, scenes};
     use crate::ui::{on_key, view};
 
     const INTERACTIVE_ROLES: &[&str] = &[
@@ -1104,6 +1104,7 @@ mod tests {
         // 1. Dirty configuration entity editor blocks switching via Connections modal.
         rt.state.entity_editor.editing = true;
         rt.state.entity_editor.dirty = true;
+        rt.state.route = Route::Workers;
         rt.state
             .entity_editor
             .source_input
@@ -1118,18 +1119,18 @@ mod tests {
         rt.frame(1.0 / 60.0);
 
         assert!(!rt.state.connections_modal_open);
-        assert!(rt.find("entity-leave-guard-stay-btn").is_some());
-        assert!(rt.find("entity-leave-guard-discard-btn").is_some());
+        assert!(rt.find("leave-guard-stay-btn").is_some());
+        assert!(rt.find("leave-guard-discard-btn").is_some());
         assert!(
             rx.try_recv().is_err(),
             "switch must wait for leave confirmation"
         );
 
         // Clicking Stay preserves the dirty draft and emits no switch command.
-        rt.click("entity-leave-guard-stay-btn");
+        rt.click("leave-guard-stay-btn");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("entity-leave-guard-stay-btn").is_none());
+        assert!(rt.find("leave-guard-stay-btn").is_none());
         assert!(rt.state.entity_editor.dirty);
         assert_eq!(
             rt.state.entity_editor.source_input.text,
@@ -1138,18 +1139,17 @@ mod tests {
         assert!(rx.try_recv().is_err());
 
         // Triggering AddLocalConnection through the same guard then confirming Discard dispatches it.
-        rt.state
-            .request_connection_switch(PendingConnectionSwitch::AddLocalConnection {
-                instance_dir: PathBuf::from("/tmp/local-new"),
-                name: None,
-            });
-        rt.invalidate();
+        let switch = PendingConnectionSwitch::AddLocalConnection {
+            instance_dir: PathBuf::from("/tmp/local-new"),
+            name: None,
+        };
+        rt.update(|state, tx| state.request_connection_switch(switch, tx));
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("entity-leave-guard-discard-btn").is_some());
+        assert!(rt.find("leave-guard-discard-btn").is_some());
         assert!(rx.try_recv().is_err());
 
-        rt.click("entity-leave-guard-discard-btn");
+        rt.click("leave-guard-discard-btn");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.entity_editor.dirty);
@@ -1327,6 +1327,7 @@ mod tests {
         rt.state.active_connection_id = Some(local_a_id.clone());
         rt.state.entity_editor.editing = true;
         rt.state.entity_editor.dirty = true;
+        rt.state.route = Route::Workers;
         rt.state
             .entity_editor
             .source_input
@@ -1340,18 +1341,18 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.connections_modal_open);
-        assert!(rt.find("entity-leave-guard-stay-btn").is_some());
-        assert!(rt.find("entity-leave-guard-discard-btn").is_some());
+        assert!(rt.find("leave-guard-stay-btn").is_some());
+        assert!(rt.find("leave-guard-discard-btn").is_some());
         assert!(
             rx.try_recv().is_err(),
             "removing active connection must wait for leave confirmation"
         );
         assert_a11y_clean(&rt, "remove-active-entity-leave-guard");
 
-        rt.click("entity-leave-guard-stay-btn");
+        rt.click("leave-guard-stay-btn");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("entity-leave-guard-stay-btn").is_none());
+        assert!(rt.find("leave-guard-stay-btn").is_none());
         assert!(rt.state.entity_editor.dirty);
         assert_eq!(
             rt.state.entity_editor.source_input.text,
@@ -1372,8 +1373,8 @@ mod tests {
         rt.click(&format!("connection-remove-{local_b_id}"));
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.state.entity_editor.leave_guard.is_none());
-        assert!(rt.find("entity-leave-guard-stay-btn").is_none());
+        assert!(rt.state.leave_guard.is_none());
+        assert!(rt.find("leave-guard-stay-btn").is_none());
         assert!(rt.state.entity_editor.dirty);
         assert!(matches!(
             rx.try_recv(),
@@ -1384,10 +1385,10 @@ mod tests {
         rt.click(&format!("connection-remove-{local_a_id}"));
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("entity-leave-guard-discard-btn").is_some());
+        assert!(rt.find("leave-guard-discard-btn").is_some());
         assert!(rx.try_recv().is_err());
 
-        rt.click("entity-leave-guard-discard-btn");
+        rt.click("leave-guard-discard-btn");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.entity_editor.dirty);
@@ -1455,7 +1456,7 @@ mod tests {
         lrt.click(&format!("connection-remove-{loop_b_id}"));
         lrt.settle_all();
         lrt.frame(1.0 / 60.0);
-        assert!(lrt.state.loops_ui.leave_guard.is_none());
+        assert!(lrt.state.leave_guard.is_none());
         assert!(lrt.state.loops_ui.has_unsaved_changes());
         assert!(matches!(
             rx2.try_recv(),
@@ -1495,6 +1496,7 @@ mod tests {
         rt.state.server.url = Some("https://prod.usine.example.com".to_owned());
         rt.state.entity_editor.editing = true;
         rt.state.entity_editor.dirty = true;
+        rt.state.route = Route::Workers;
         rt.state
             .entity_editor
             .source_input
@@ -1534,21 +1536,21 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.connections_modal_open);
         assert!(
-            rt.find("entity-leave-guard-stay-btn").is_some(),
+            rt.find("leave-guard-stay-btn").is_some(),
             "Stay button must be visible on version-gate blocking screen"
         );
         assert!(
-            rt.find("entity-leave-guard-discard-btn").is_some(),
+            rt.find("leave-guard-discard-btn").is_some(),
             "Discard & leave button must be visible on version-gate blocking screen"
         );
         assert!(rx.try_recv().is_err());
         assert_a11y_clean(&rt, "version-gate-entity-leave-guard");
 
         // Stay preserves draft, stays on version gate, emits no switch command.
-        rt.click("entity-leave-guard-stay-btn");
+        rt.click("leave-guard-stay-btn");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("entity-leave-guard-stay-btn").is_none());
+        assert!(rt.find("leave-guard-stay-btn").is_none());
         assert!(rt.find("version-gate-screen").is_some());
         assert!(rt.state.entity_editor.dirty);
         assert_eq!(
@@ -1564,7 +1566,7 @@ mod tests {
         rt.click(&format!("connection-select-{local_id}"));
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        rt.click("entity-leave-guard-discard-btn");
+        rt.click("leave-guard-discard-btn");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.entity_editor.dirty);
@@ -1684,6 +1686,7 @@ mod tests {
         rt.state.active_connection_id = Some(local_id.clone());
         rt.state.entity_editor.editing = true;
         rt.state.entity_editor.dirty = true;
+        rt.state.route = Route::Workers;
         rt.state
             .entity_editor
             .source_input
@@ -1724,7 +1727,7 @@ mod tests {
         rt.click(&format!("connection-select-{remote_id}"));
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        rt.click("entity-leave-guard-discard-btn");
+        rt.click("leave-guard-discard-btn");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         assert!(matches!(
@@ -1815,6 +1818,7 @@ mod tests {
         // Same-remote refresh preserves a remote draft.
         rt2.state.entity_editor.editing = true;
         rt2.state.entity_editor.dirty = true;
+        rt2.state.route = Route::Workers;
         rt2.state
             .entity_editor
             .source_input
@@ -1876,6 +1880,7 @@ mod tests {
         // Make an unsaved configuration edit while running folder B.
         rt.state.entity_editor.editing = true;
         rt.state.entity_editor.dirty = true;
+        rt.state.route = Route::Workers;
         rt.state
             .entity_editor
             .source_input
@@ -1890,8 +1895,8 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.connections_modal_open);
-        assert!(rt.find("entity-leave-guard-stay-btn").is_some());
-        assert!(rt.find("entity-leave-guard-discard-btn").is_some());
+        assert!(rt.find("leave-guard-stay-btn").is_some());
+        assert!(rt.find("leave-guard-discard-btn").is_some());
         assert!(
             rx.try_recv().is_err(),
             "removing running CLI override B must wait for leave guard"
@@ -1899,10 +1904,10 @@ mod tests {
         assert_a11y_clean(&rt, "remove-cli-override-running-b-guard");
 
         // Clicking Stay preserves both the draft and saved connection B.
-        rt.click("entity-leave-guard-stay-btn");
+        rt.click("leave-guard-stay-btn");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("entity-leave-guard-stay-btn").is_none());
+        assert!(rt.find("leave-guard-stay-btn").is_none());
         assert!(rt.state.entity_editor.dirty);
         assert_eq!(
             rt.state.entity_editor.source_input.text,
@@ -1919,9 +1924,9 @@ mod tests {
         rt.click(&format!("connection-remove-{local_a_id}"));
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("entity-leave-guard-stay-btn").is_some());
+        assert!(rt.find("leave-guard-stay-btn").is_some());
         assert!(rx.try_recv().is_err());
-        rt.click("entity-leave-guard-stay-btn");
+        rt.click("leave-guard-stay-btn");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         assert!(rt.state.entity_editor.dirty);
@@ -1938,8 +1943,8 @@ mod tests {
         rt.click(&format!("connection-remove-{local_c_id}"));
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.state.entity_editor.leave_guard.is_none());
-        assert!(rt.find("entity-leave-guard-stay-btn").is_none());
+        assert!(rt.state.leave_guard.is_none());
+        assert!(rt.find("leave-guard-stay-btn").is_none());
         assert!(rt.state.entity_editor.dirty);
         assert_eq!(
             rt.state.entity_editor.source_input.text,
@@ -1954,10 +1959,10 @@ mod tests {
         rt.click(&format!("connection-remove-{local_b_id}"));
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("entity-leave-guard-discard-btn").is_some());
+        assert!(rt.find("leave-guard-discard-btn").is_some());
         assert!(rx.try_recv().is_err());
 
-        rt.click("entity-leave-guard-discard-btn");
+        rt.click("leave-guard-discard-btn");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.entity_editor.dirty);

@@ -14,9 +14,9 @@ type RunFailureAskProps = {
 /**
  * Renders a failed Run with its notice, which names the CI fix Run that took its work and the
  * loop's label change that GitHub refused, if any, and opens the fix Run. The notice's buttons
- * apply the CI labels of a Run whose CI wait ended because CI didn't finish, and pick one of the
- * loop's outcomes for a Run whose report named none that usine could apply; a refusal, such as CI
- * that hasn't passed on the same head, shows beside its button.
+ * retry the Run, apply the CI labels of a Run whose CI wait ended because CI didn't finish, and pick
+ * one of the loop's outcomes for a Run whose report named none that usine could apply; a refusal,
+ * such as CI that hasn't passed on the same head, shows beside its button.
  */
 export const RunFailureAsk = ({ need, dismiss }: RunFailureAskProps) => {
   const openRun = useOpenRun();

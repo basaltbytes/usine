@@ -9,13 +9,13 @@ use crate::ui::components::{page_header, page_scroll};
 use crate::ui::markdown::sanitize_key_segment;
 use rune::{El, col, row, text};
 
-pub fn settings_page(key: &str, content: El, theme: &UsineTheme) -> El {
+pub fn settings_page(state: &AppState, key: &str, content: El, theme: &UsineTheme) -> El {
     let safe_key = sanitize_key_segment(key);
     let inner = col()
         .key(format!("{safe_key}-inner"))
         .w_full()
         .child(content.w_full().gap(theme.layout.page_gap));
-    page_scroll(&safe_key, inner, theme)
+    page_scroll(state, &safe_key, inner, theme)
 }
 
 pub fn settings_page_header(

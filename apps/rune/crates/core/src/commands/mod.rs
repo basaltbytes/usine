@@ -27,7 +27,8 @@ pub use backend_event::{BackendEvent, EventSink};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttentionTarget {
     Run(String),
-    CycleBudget(String),
+    /// The answer of a session of this run, which [`InterveneKind::ReturnAnswer`] returns.
+    Answer(String),
     Entry(crate::api::types::AttentionRef),
 }
 
@@ -196,6 +197,13 @@ pub struct TaskKey {
     pub number: u64,
 }
 
+impl TaskKey {
+    /// Whether both name the same issue or pull request. The case of the repository doesn't matter.
+    pub fn same_as(&self, other: &Self) -> bool {
+        self.number == other.number && self.repository.eq_ignore_ascii_case(&other.repository)
+    }
+}
+
 /// The task validator covers the task view only. Its linked GitHub reads still
 /// need their own refresh when the server returns 304.
 #[derive(Clone, Debug)]
@@ -219,8 +227,21 @@ pub(crate) struct PullRevision {
     pub head: Option<String>,
 }
 
+/// The files that the page `task` compares. The answer carries it back to that page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileComparison {
+    pub task: TaskKey,
+    pub repository: String,
+    pub pull_number: u64,
+    pub scope: crate::api::types::FileChangesScope,
+    pub base: String,
+    pub head: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TaskLinks {
+    /// The number of the task, which can differ from the number that the page was opened under.
+    pub number: Option<u64>,
     pub newest_pr_number: Option<u64>,
     pub open_prs: std::collections::HashMap<u64, PullRevision>,
 }
@@ -229,6 +250,7 @@ impl From<&crate::api::types::TaskView> for TaskLinks {
     fn from(task: &crate::api::types::TaskView) -> Self {
         let pulls = task.items.iter().filter(|item| item.is_pull_request());
         Self {
+            number: Some(task.number),
             newest_pr_number: pulls.clone().map(|item| item.number).max(),
             open_prs: pulls
                 .filter(|item| item.is_open())

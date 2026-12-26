@@ -170,18 +170,18 @@ impl FetchCtx {
         });
     }
 
-    pub async fn fetch_pull_request_files(
-        &self,
-        project: String,
-        repository: String,
-        pull_number: u64,
-        scope: FileChangesScope,
-        base: String,
-        head: String,
-    ) {
+    pub async fn fetch_pull_request_files(&self, project: String, comparison: FileComparison) {
+        let FileComparison {
+            repository,
+            pull_number,
+            scope,
+            base,
+            head,
+            ..
+        } = &comparison;
         let (result, stale_head) = match self
             .client
-            .pull_request_files(&project, &repository, pull_number, scope, &base, &head)
+            .pull_request_files(&project, repository, *pull_number, *scope, base, head)
             .await
         {
             Ok(files) => (Ok(files), false),
@@ -206,11 +206,7 @@ impl FetchCtx {
             }
         };
         self.emit(BackendEvent::PullRequestFilesLoaded {
-            repository,
-            pull_number,
-            scope,
-            base,
-            head,
+            comparison,
             result,
             stale_head,
         });
@@ -243,7 +239,7 @@ impl FetchCtx {
         });
     }
 
-    pub async fn fetch_run_text(&self, run_id: String, part: String) {
+    pub async fn fetch_run_text(&self, task: TaskKey, run_id: String, part: String) {
         let result = match self.client.run_text_all(&run_id, &part, None).await {
             Ok(text) => Ok(text),
             Err(err) => {
@@ -252,13 +248,14 @@ impl FetchCtx {
             }
         };
         self.emit(BackendEvent::RunTextLoaded {
+            task,
             run_id,
             part,
             result,
         });
     }
 
-    pub async fn fetch_step_output(&self, run_id: String, name: String) {
+    pub async fn fetch_step_output(&self, task: TaskKey, run_id: String, name: String) {
         let (result, pruned) = match self.client.step_output(&run_id, &name).await {
             Ok(value) => (Ok(value), false),
             Err(err) => {
@@ -274,6 +271,7 @@ impl FetchCtx {
             }
         };
         self.emit(BackendEvent::StepOutputLoaded {
+            task,
             run_id,
             name,
             result,
@@ -281,7 +279,13 @@ impl FetchCtx {
         });
     }
 
-    pub async fn fetch_project_blob(&self, project: String, repository: String, sha: String) {
+    pub async fn fetch_project_blob(
+        &self,
+        task: TaskKey,
+        project: String,
+        repository: String,
+        sha: String,
+    ) {
         let result = match self.client.project_blob(&project, &repository, &sha).await {
             Ok(text) => Ok(text),
             Err(err) => {
@@ -295,10 +299,10 @@ impl FetchCtx {
                 Err(err.to_string())
             }
         };
-        self.emit(BackendEvent::ProjectBlobLoaded { sha, result });
+        self.emit(BackendEvent::ProjectBlobLoaded { task, sha, result });
     }
 
-    pub async fn fetch_walkthrough_review(&self, run_id: String, name: String) {
+    pub async fn fetch_walkthrough_review(&self, run_id: String, name: String, read: u64) {
         let _ = self.ensure_member_session().await;
         let result = match self.client.walkthrough_review(&run_id, &name).await {
             Ok(review) => Ok(review),
@@ -315,6 +319,7 @@ impl FetchCtx {
         self.emit(BackendEvent::WalkthroughReviewLoaded {
             run_id,
             name,
+            read,
             result,
         });
     }

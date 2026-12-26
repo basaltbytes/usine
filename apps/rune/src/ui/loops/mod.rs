@@ -1,5 +1,5 @@
 //! Project Loops workspace: GPU-accelerated Flow canvas diagram, inline popovers, LoopDrawer
-//! editor, List view, New loop creation, Preview/Resume modal, and unsaved-changes LeaveGuard.
+//! editor, List view, New loop creation, and Preview/Resume modal.
 
 pub mod actions;
 pub mod canvas;
@@ -15,7 +15,7 @@ mod source;
 pub mod state;
 
 use rune::{Cx, El, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, SegmentedControl};
+use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
 use usine_rune_core::api::types::{LoopCan, LoopFileView, QuarantinedLoopView};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{EntitySaveStatus, project_loops, project_quarantined, short_name};
@@ -23,18 +23,21 @@ use usine_rune_core::flow::{EntitySaveStatus, project_loops, project_quarantined
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton};
 use crate::state::AppState;
-use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, empty_state, page_frame, page_header};
 use crate::ui::loops::state::{
     DrawerOverlay, FlowSceneData, open_new_loop_modal, request_view_mode,
 };
 
-pub(crate) use actions::{can_save, covers_flow, fit_active_project, show_loop_drawer, shows_flow};
+pub(crate) use actions::{
+    can_save, covers_flow, fit_active_project, set_view_mode, show_loop_drawer, shows_flow,
+};
 pub use actions::{handle_key, handle_key_up};
+pub(crate) use source::open as open_source;
 pub(crate) use state::save_flow_changes;
 pub use state::{
-    DrawerEditorMode, LabelFormState, LoopsUiState, LoopsViewMode, PendingLeave,
-    discard_flow_changes, open_label_popover, open_loop_drawer,
+    DrawerEditorMode, LabelFormState, LoopsUiState, LoopsViewMode, discard_flow_changes,
+    open_label_popover, open_loop_drawer,
 };
 
 /// Returns whether the page shows a dialog, or a form that the project's drafts don't hold yet.
@@ -684,57 +687,4 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
                 ),
         )
         .child(cards)
-}
-
-/// Mounts the unsaved-changes leave-guard dialog for `Route::Loops` whenever `loops_ui.leave_guard`
-/// is pending (used by both the main shell and blocking overlays like the version gate).
-pub fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
-    let Some(pending) = state.loops_ui.leave_guard.clone() else {
-        return;
-    };
-
-    let footer = row()
-        .gap(8.0)
-        .child(
-            Button::new("Keep editing")
-                .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::Regular)
-                .on_press(|s: &mut AppState| s.loops_ui.leave_guard = None)
-                .build(&theme.kit)
-                .key("leave-guard-stay-btn"),
-        )
-        .child(
-            Button::new("Discard")
-                .variant(ButtonVariant::Danger)
-                .control_size(ControlSize::Regular)
-                .on_press(move |s: &mut AppState| match &pending {
-                    PendingLeave::To(_) => s.discard_and_leave(),
-                    PendingLeave::LoopSource(id) => {
-                        discard_flow_changes(s);
-                        s.loops_ui.leave_guard = None;
-                        source::open(s, id);
-                    }
-                    PendingLeave::ViewMode(mode) => {
-                        discard_flow_changes(s);
-                        s.loops_ui.leave_guard = None;
-                        actions::set_view_mode(s, *mode);
-                    }
-                })
-                .build(&theme.kit)
-                .key("leave-guard-discard-btn"),
-        );
-
-    Dialog::new("leave-guard-dialog", "Discard unsaved changes?")
-        .open(true)
-        .fit()
-        .body_padded(true)
-        .on_close(|s: &mut AppState| s.loops_ui.leave_guard = None)
-        .child(
-            text("Unsaved changes will be lost.")
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.text_muted)
-                .wrap(),
-        )
-        .footer(footer)
-        .mount(theme, overlays);
 }

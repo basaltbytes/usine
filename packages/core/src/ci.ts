@@ -376,6 +376,37 @@ export const describeUnverifiedHandoff = (reason: UnverifiedHandoff): string =>
     PullRequestNotOpen: ({ pullRequest, state }) => `pull request #${pullRequest} was ${state}`,
   });
 
+const decodeStartingHead = Schema.decodeUnknownOption(Schema.Struct({ headRefOid: CommitSha }));
+
+/**
+ * Returns the head of the pull request that started the Run, from its trigger `payload`, or `None`
+ * for a Run that a pull request didn't start.
+ */
+export const startingHead = (payload: Schema.Json): Option.Option<CommitSha> =>
+  Option.map(decodeStartingHead(payload), ({ headRefOid }) => headRefOid);
+
+/**
+ * Returns the Attempt failure for a session that ended as a success while the checkout's branch
+ * isn't on origin, or `None` for any other `reason`. Also returns `None` if the checkout is still
+ * at the head of the pull request that started the Run, from its trigger `payload`: the report's
+ * outcome then decides the Run.
+ */
+export const unpushedBranchFailure = (
+  reason: UnverifiedHandoff,
+  payload: Schema.Json,
+): Option.Option<InfraFailure> =>
+  reason._tag === "BranchNotAtHead" &&
+  Option.isNone(reason.branchHead) &&
+  !Option.contains(startingHead(payload), reason.head)
+    ? Option.some(
+        InfraFailure.make({
+          message: "The agent session ended without pushing its branch.",
+          cause: reason,
+          branchUnpushed: true,
+        }),
+      )
+    : Option.none();
+
 const isReadFailure = Schema.is(
   Schema.Union([GitHubReadFailed, GitReadFailed, VerificationTimedOut]),
 );

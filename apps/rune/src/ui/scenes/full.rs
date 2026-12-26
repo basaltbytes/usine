@@ -7,6 +7,7 @@ mod plugins;
 mod statistics;
 
 use crate::state::{AppState, EntityEditorState, Route};
+use crate::ui::scenes::attention::removed_worker;
 use crate::ui::scenes::seed_ready_base;
 pub(crate) use access::{scene_access, scene_members, scene_project_access, scene_tokens};
 pub(super) use configuration::demo_color_mark;
@@ -453,9 +454,17 @@ fn demo_revisions(kind: &str, identifier: &str) -> Vec<ConfigurationRevisionSumm
     .to_vec()
 }
 
-/// 5. Workers list showing Local, SSH/Hetzner, Cloudflare workers, live slots, preflight statuses, and 1 removed worker.
+/// Workers list showing Local, SSH/Hetzner, Cloudflare workers, live slots, preflight statuses, and 2 removed
+/// workers, of which one still runs an attempt.
 pub(crate) fn scene_workers(state: &mut AppState) {
     seed_full_mode_base(state);
+    if let Some(overview) = &mut state.overview {
+        let mut needs = overview.needs_you().to_vec();
+        needs.push(removed_worker("need-worker-1", "retired-1", 0));
+        needs.push(removed_worker("need-worker-2", "old-build-box", 1));
+        overview.set_attention(needs, vec![]);
+    }
+    state.sync_attention();
     state.route = Route::Workers;
 }
 

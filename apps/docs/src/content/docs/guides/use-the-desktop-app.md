@@ -166,11 +166,30 @@ Select the arrow beside **Running**, **Conversations**, a project, **Agents**, o
 
 Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Settings…**, **Updates…**, or **Sign out**.
 
+The path at the top of a page, such as **Core › Tasks**, stays in place while the page scrolls. Select an entry to open that page.
+
+### Work in tabs
+
+The app opens pages in tabs at the top of the window. A page you open replaces the page in the current tab. If a tab already shows that page, the app selects the tab instead. If a tab shows the task of a pull request, opening that pull request selects the tab. A pull request that you open before its task keeps its own tab, and the two tabs can then show the same task. **Loops**, **Conversations**, and the settings and administration pages use one tab each, whichever project, conversation, or entity you open in them.
+
+- To open a page in a new tab and stay on the current page, hold **Command** on macOS or **Ctrl** on Windows and Linux while you select a link, or select it with the middle mouse button. A run you open this way opens on its own page, not in the drawer. If a tab already shows the page, that tab flashes.
+- To open a conversation in a new tab, you can also right-click it and select **Open in new tab**.
+- To open a new tab with a page of your choice, select **+** or press **Command+T** on macOS or **Ctrl+T** on Windows and Linux. Then choose the page in the command palette. In the open palette, **Command+Enter** or **Ctrl+Enter** opens the selected page in a new tab too.
+- To switch tabs, select one, or press **Command+1** to **Command+8** on macOS or **Ctrl+1** to **Ctrl+8** on Windows and Linux. **9** in place of the number selects the last tab. The command palette lists the open tabs under **Tabs**. When a tab has the keyboard focus, the arrow keys select the tab beside it, and the menu key or **Shift+F10** opens its menu.
+- To change the order of the tabs, drag one.
+- To close a tab, select its close button, or press **Command+W** on macOS or **Ctrl+W** on Windows and Linux. Right-click a tab for **Close others** and **Close to the right**. With **Shift**, **Command+T** or **Ctrl+T** opens the last closed tab again. The app remembers 10 closed tabs for each connection.
+
+Each tab keeps its scroll position, filters, folded files and lanes, and messages you haven't sent. An edit icon marks a tab with unsaved changes. If you open another page from there, it opens in a new tab. The app asks before it discards the changes, for example when you close the tab, open another entity in it, or switch connections.
+
+When you restart the app or return to a saved connection, its tabs come back with their scroll positions. Unsaved changes and messages you haven't sent don't come back after a restart.
+
+While an instance is not set up yet, the app shows only the tab of the setup, and **+** is hidden. If this happens to an instance you already work in, your tabs return in their order, with their unsaved changes, when the setup is complete. If the **Supervisor setup** form has unsaved changes then, save or discard them first.
+
 ### Archive and filter conversations
 
 To take a conversation out of your lists, hover over it in the sidebar or the supervisor inbox and select the archive button, or right-click it and select **Archive**. The conversation leaves the lists at once, and returns with an error if the server refuses. It is archived only for you and marked read. When someone posts a message or a later turn fails, it returns to your lists. To return it yourself, turn on the **Archived** filter, hover over the conversation, and select the unarchive button, or right-click it and select **Unarchive**.
 
-The same menu has **Open** and **Copy link**, which copies the conversation's address in the web UI. While the menu is open, press the letter beside an entry to select it. If you set a shortcut for an entry of that conversation, the menu shows it before the letter, for example `Ctrl+J or O`. On the open conversation, the menu also shows a shortcut that you set without a conversation ID. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry. The filter menu shows only shortcuts with **Command**, **Ctrl**, or **Alt**, because it can use any other key itself, for example to move the highlight. If an entry has several shortcuts, the menu shows the first one with such a modifier.
+The same menu has **Open**, **Open in new tab**, and **Copy link**, which copies the conversation's address in the web UI. While the menu is open, press the letter beside an entry to select it. If you set a shortcut for an entry of that conversation, the menu shows it before the letter, for example `Ctrl+J or O`. On the open conversation, the menu also shows a shortcut that you set without a conversation ID. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry. The filter menu shows only shortcuts with **Command**, **Ctrl**, or **Alt**, because it can use any other key itself, for example to move the highlight. If an entry has several shortcuts, the menu shows the first one with such a modifier.
 
 To filter the conversations, select the filter button beside **Conversations** in the sidebar or in the supervisor inbox:
 
@@ -210,7 +229,7 @@ A long group ends with **Show all** and the number of entries, which opens **Ove
 
 Under each approval, select **Approve** with the number of the issue or pull request. The run is approved without opening the window. The line reads **Approving…** until the server answers, and then the entry leaves the menu. The same happens when you approve the run in the window, for example on its page.
 
-While **Overview** or the notification tray asks whether to cancel the same run, selecting **Approve** sends nothing. Instead, the window opens so that you can answer the question.
+While **Overview** or the notification tray asks whether to cancel the same run, selecting **Approve** sends nothing. Instead, the window opens so that you can answer the question. **Approve** on the entry and on its item under **Stalled** is disabled until you answer.
 
 If someone else approved or ended the run first, the entry leaves the menu without an error. If the approval fails for another reason, the menu shows the reason above **Approve**, and you can try again. If usine isn't in front, a system notification shows the reason too. If you can't select **Approve**, open the entry in the window to see why.
 
@@ -278,7 +297,7 @@ If you see **No project access**, ask an instance admin to grant you a role. You
 
 Rest the pointer on a board card, task row, or run entry for 150 milliseconds to start loading its details. If you open it while it loads, the app uses the same request. The heading shows information from the list while the rest of the page loads.
 
-The app keeps the eight most recent tasks and four most recent runs in memory, including the open task and run. When you return to one, you can read the saved copy while the app checks for changes. A run keeps up to 1,500 transcript events. Expand the drawer to continue reading on the run page.
+The app keeps every task and run that has a tab in memory, and otherwise the eight most recent tasks and four most recent runs. When you return to one, you can read the saved copy while the app checks for changes. A run keeps up to 1,500 transcript events. Expand the drawer to continue reading on the run page.
 
 Switching connections, restarting the app, or receiving a reset from the server clears these copies. While live updates stay connected, returning to **Overview**, **Board**, or **Tasks** reuses list data until the server reports a relevant change.
 
@@ -314,7 +333,7 @@ Open a task from **Board** or **Tasks**. If the project has several repositories
 
 - On **Result**, select **Download JSON** beside a step output and choose where to save `<name>.json`. The app marks outputs removed by the retention policy as **Pruned**.
 - If the server returned only part of an issue or pull request description, select **The rest is on GitHub** to read the full text.
-- On **Walkthrough**, code excerpts and file diffs use syntax highlighting for recognized file types. In **Unified** and **Split** views, a stronger background marks the words that changed.
+- On **Walkthrough**, code excerpts and file diffs use syntax highlighting for recognized file types. In **Unified** and **Split** views, a stronger background marks the words that changed. If two tabs show the same walkthrough, a section or file that you mark as reviewed in one is also marked in the other.
 - On **Files**, compare the whole pull request or select an attempt that pushed commits. If only the whole pull request is available, the page tells you whether usine recorded any attempts for that pull request and whether they pushed new commits.
 
 ### Comment on lines of a diff
@@ -335,7 +354,7 @@ If a message fails, its comments stay in the diff with the error. Select **Retry
 
 To list the comments that you haven't sent, select the comment count above the diff. Select a comment to scroll to its lines. When new commits move the lines, their comments move with them. When new commits change or remove the lines, the comment is **Outdated** and shows only in the list, with all the lines that you selected. You can still edit, send, or delete it. While the box holds a change of a comment, **Delete** is unavailable for that comment. An open box whose lines are gone moves to the list too, with its text.
 
-Comments that you haven't sent and the text of the open box stay on this computer. You find them again after you restart the app. They belong to the instance and to the member who wrote them, so the app shows them only while that member is signed in to that instance. When you remove the connection to an instance, the app deletes its comments. If the app can't read the saved comments, it keeps the file as `review-comments.json.bad` and starts a new one.
+Comments that you haven't sent and the text of the open box stay on this computer. You find them again after you restart the app. If two tabs show the same task, one opened from its issue and one from its pull request, each tab has its own comments. Comments belong to the instance and to the member who wrote them, so the app shows them only while that member is signed in to that instance. When you remove the connection to an instance, the app deletes its comments. If the app can't read the saved comments, it keeps the file as `review-comments.json.bad` and starts a new one.
 
 ## Check when a page last updated
 
@@ -353,7 +372,7 @@ If a read keeps failing for more than a minute, the header shows the latest erro
 
 Select **Search** in the toolbar, or press **Command+K** on macOS or **Ctrl+K** on Windows and Linux, to open the command palette. **On this page** lists actions for the current page and the open run drawer above the navigation shortcuts. Type to filter the list, use the arrow keys to select an action, and press **Enter**. Press **Esc** to close the palette. A command that has a [keyboard shortcut](#change-keyboard-shortcuts) shows it at the end of its row.
 
-For example, on a task, search for **Move to** and select a lane. While a move saves, **Move to** is unavailable for other tasks in the project. On the **Result** tab, you can also run actions from the newest run in **History**. On **Overview**, search for the title of a notice to find its actions. The palette keeps the same confirmation steps as the page. If a permission blocks an action, the disabled entry shows the reason.
+For example, on a task, search for **Move to** and select a lane. While a move saves, **Move to** is unavailable for other tasks in the project. On the **Result** tab, you can also run actions from the newest run in **History**. On **Overview**, search for the title of a notice, or for the number or title of the issue or pull request that an approval shows, to find its actions. The palette keeps the same confirmation steps as the page. If a permission blocks an action, the disabled entry shows the reason.
 
 Look to the right of the page heading for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page, the heading shows the loop name. The run status and links to related work appear below it.
 
@@ -381,7 +400,7 @@ To choose your own shortcuts, edit `usine-rune/config.json` under your platform'
     "mod+shift+p": "palette.open",
     "mod+m": "task.move:ready",
     "j": "view.refresh",
-    "mod+1": null
+    "mod+9": null
   }
 }
 ```
@@ -395,7 +414,7 @@ To apply your changes without restarting the app, open the command palette and r
 - A default shortcut can run different commands on different pages. For example, `mod+enter` saves the open editor in the settings and sends your comments on a diff. A shortcut that you set always runs the one command that you name.
 - To remove a shortcut, set it to `null`.
 - A shortcut without `mod`, `ctrl`, `alt`, or `cmd` does nothing while you type in a field.
-- Holding a shortcut runs its command once. Only the zoom commands repeat while you hold the key.
+- Holding a shortcut runs its command once. Only the zoom commands, `tab.next`, and `tab.previous` repeat while you hold the key.
 - While a run drawer is open, shortcuts for the page beside it still work. The `run` and `session` commands act on the run in the drawer.
 
 If an entry has an unknown key or command ID, or a target that the command can't use, the app skips it, names it in an error message, and applies the others. If another value in the file is wrong, such as an unknown `update_channel`, the app names it in the same way, uses the default, and keeps your value in the file. One wrong connection or folded lane doesn't affect the other entries. If two connections have the same `id`, the app uses the first one. If you change the `id` of a connection while the app runs, you stay signed in. An error message shows a wrong key or value only when it looks like a chord or an ID. Otherwise, the message gives its place in the file.
@@ -430,7 +449,19 @@ These commands work on any page where they apply:
 | `updates.open` | Open **Updates…** | None |
 | `update-channel.toggle` | Start or stop [getting pre-release versions](#get-pre-release-versions) of the app | None |
 | `account.sign-out` | Sign out, after a confirmation | None |
-| `nav.overview` | Open **Overview** | `mod+1` |
+| `tab.new` | Choose a page to open in a new tab | `mod+t` |
+| `tab.open:<command>`, such as `tab.open:nav.board:core` | Open a page in a new tab. The command is one that opens a page. | None |
+| `tab.open-behind:<command>` | Open a page in a new tab and stay on the current page | None |
+| `tab.select:1` to `tab.select:8` | Select a tab by its position | `mod+1` to `mod+8` |
+| `tab.select:last` | Select the last tab | `mod+9` |
+| `tab.next` | Select the next tab | `mod+shift+]`, `mod+alt+right` |
+| `tab.previous` | Select the previous tab | `mod+shift+[`, `mod+alt+left` |
+| `tab.close[:<position>]` | Close a tab. Without a position, this command and the next three act on the selected tab. | `mod+w` |
+| `tab.close-others[:<position>]` | Close every other tab | None |
+| `tab.close-right[:<position>]` | Close the tabs to the right of a tab | None |
+| `tab.move-left[:<position>]`, `tab.move-right[:<position>]` | Move a tab by one position | None |
+| `tab.reopen` | Open the last closed tab again | `mod+shift+t` |
+| `nav.overview` | Open **Overview** | `mod+shift+o` |
 | `nav.conversations`, `nav.setup`, `nav.agents`, `nav.workers`, `nav.plugins`, `nav.members`, `nav.settings`, `nav.access`, `nav.history`, `nav.tokens` | Open a page of the instance | None |
 | `nav.board:<project>`, `nav.tasks:<project>`, `nav.loops:<project>`, `nav.project-settings:<project>`, `nav.project-access:<project>`, `nav.project-history:<project>` | Open a page of a project | None |
 | `project.new` | Open **New project** | None |
@@ -486,8 +517,8 @@ These commands work while the page or run drawer offers the action. For a comman
 | `need.dismiss[:<entry ID>]`, `need.retry[:<entry ID>]`, `need.apply-ci-labels[:<entry ID>]` | Dismiss an entry, retry its run, or apply the CI labels of its run | None |
 | `need.undo-dismiss[:<entry ID>]` | Bring back a dismissed entry. It works while Overview shows the entries under **Dismissed** | None |
 | `need.pick-outcome:<outcome>/<entry ID>` | Pick the outcome of the run of an entry | None |
-| `need.discard-leftovers:<entry ID>` | Discard what an unconfigured worker left behind, without a confirmation | None |
-| `need.operate:<operation>/<entry ID>?<parameters>` | Run another action of a **Needs attention** entry. Write the parameters in alphabetical order, as in `usine.pick_outcome/need-9?outcome=ship&runId=run-9`. If the action names a repository, end with `@<owner>/<repository>` as another parameter | None |
+| `need.discard-leftovers:<entry ID>` | Discard what an unconfigured worker left behind, after a confirmation | None |
+| `need.operate:<operation>/<entry ID>?<parameters>` | Run another action of a **Needs attention** entry. Write the parameters in alphabetical order, as in `usine.retry_effect/need-9?applicationId=17&runId=run-9`. If the action names a repository, end with `@<owner>/<repository>` as another parameter | None |
 | `lane.fold:<lane ID>`, `lane.unfold:<lane ID>` | Fold or open a lane on **Board** | None |
 | `loop.pause:<loop>`, `loop.resume:<loop>` | Pause or resume a loop, such as `core/implement` | None |
 | `worker.preflight[:<worker>]`, `plugin.preflight[:<plugin>]` | Run a preflight | None |
@@ -541,6 +572,8 @@ If a list has an unknown entry ID, the app skips it, names it in an error messag
 
 Check the line below the heading on the run page or in the drawer. It shows the current attempt, the result, or why the run is waiting. For example, it identifies the worker where an earlier attempt still needs to stop. Pausing a loop holds new attempts and retries. An attempt already in progress keeps running.
 
+In a small window, the details below the run's heading scroll, so that the transcript keeps its space.
+
 The run page shows one attempt at a time. As you scroll, the outline highlights the checkpoint for the first visible entry. Select a checkpoint to jump to it.
 
 If the run is waiting for CI, select **Waiting for CI** in the task summary to open the pull request's checks on GitHub. The link stays available while an earlier attempt stops.
@@ -556,11 +589,17 @@ If you see **Personal token**, attempts use the named account's GitHub token. Th
 
 Open **Overview** or select the bell in the toolbar. **Needs attention** groups entries by kind and shows the count for each group. Hover over a relative time to see the exact timestamp. If the server supplies no time for the entry or its run, **First seen** shows when the desktop app first received the entry during this session.
 
-Select **Details** to read the full notice with Markdown formatting. Select a linked heading to open the issue or pull request in your browser. For an exhausted cycle budget, you can also select **Open item**.
+Each entry shows the title, message, and buttons that the server supplies, the same as in the web app. An approval also shows the number and title of its issue or pull request. A button that you can't use is disabled, and its tooltip gives the reason. When nothing is waiting, the list says **Nothing needs attention**.
 
-When you approve, cancel, or retry a run, the selected button shows progress, such as **Approving…**. The same applies when you dismiss an entry or reset a cycle budget. Until the server responds, you can’t repeat the action or select another action on that entry or run. On success, the entry disappears. If the action fails, the app shows the error and enables the buttons again. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
+Select **Details** to read the full notice with Markdown formatting. Select a linked heading to open the issue or pull request in your browser.
 
-While an operation runs, its button shows a spinner. Other actions on the same target, including **Retry** and **Dismiss** for the same run, are disabled. If the operation fails or you lack permission, the reason appears beside the button. If the server restarts during an operation, the buttons become available again. Check the result before you retry.
+Some actions, such as **Discard leftovers**, ask you to confirm before they run. If the entry disappears or stops offering the action while the confirmation is open, the confirmation closes.
+
+**Removed workers** in **Instance > Workers** lists each worker that has running or recorded attempts but isn't in the configuration, even if you dismissed its entry. **Discard leftovers** asks for confirmation there too. It is available after the last attempt on the worker ends.
+
+While an action runs, its button shows a spinner, or its progress for **Return the answer now**, **Cancel run**, and **Dismiss**. Until the server responds, you can’t repeat the action or select another action on the same entry or run. This applies everywhere that the run has buttons: its entry, its item under **Stalled**, its card, its drawer, and its page. When you act on a run or reset a cycle budget, the entry disappears on success. If the action fails, the error appears beside the button, and the buttons become available again. If the server restarts during an action, the buttons also become available again. Check the result before you retry. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
+
+Each item under **Stalled**, and each stalled card on **Board**, shows the one action that the server picks to unblock it, such as **Resume** or **Reset cycle budget**. The action is disabled, with the reason in its tooltip, if you can't use it.
 
 On **Overview**, **Running** and **Recent runs** show the approval reason when the run has one. Hover over the reason to read the full text.
 
