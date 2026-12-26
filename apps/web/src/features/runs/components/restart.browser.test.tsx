@@ -7,6 +7,7 @@ import {
   RunDetailView,
   RunView,
 } from "@usine/api/run";
+import { coreMessage } from "@usine/api/messages";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
@@ -33,7 +34,11 @@ import "~/index.css";
 
 const resumedLine = "Resumed; the command in progress was stopped";
 
-const detail = (reconnecting: boolean, reattachedAt: string | null) => {
+const detail = (
+  reconnecting: boolean,
+  reattachedAt: string | null,
+  failedTry: RunView["reconnecting"] = null,
+) => {
   const brain = BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("gpt-5"),
@@ -85,6 +90,7 @@ const detail = (reconnecting: boolean, reattachedAt: string | null) => {
       pullRequestUrl: null,
       can: runCan({}),
       reconnection: ReconnectionView.make({ line: "Reconnecting", active: reconnecting }),
+      reconnecting: failedTry,
     }),
     eventDedupKey: "event",
     eventPayload: { number: 33, title: "Board lanes" },
@@ -147,6 +153,15 @@ it("keeps a run running and reconnecting through a restart, then says that it re
     show("connected", detail(true, null));
     await expect.element(running).toBeVisible();
     await expect.element(reconnecting).toBeVisible();
+
+    // Once a try to reattach failed, the state line says so with the error, and nothing repeats it.
+    const error = "GitHub answered with status 502.";
+    show(
+      "connected",
+      detail(true, null, coreMessage("run.reconnecting", { worker: "local", error })),
+    );
+    await expect.element(page.getByText(`Last error: ${error}`, { exact: false })).toBeVisible();
+    await expect.element(reconnecting).not.toBeInTheDocument();
 
     show("connected", detail(false, "2026-09-01T12:10:00.000Z"));
     await expect.element(page.getByText(resumedLine, { exact: true })).toBeVisible();

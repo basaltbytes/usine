@@ -31,11 +31,10 @@ import {
   Schema,
 } from "effect";
 import { WorkerStatus } from "../../worker-status.ts";
-import { quotaWaits } from "../machines/projection.ts";
 import { projectedItem } from "../../board/items.ts";
 import { payloadLane } from "../../board/projection.ts";
 import { BoardItemNotFoundError, BoardProjectNotFoundError } from "../errors.ts";
-import { runSummaryView, declaredWorkers } from "../projection.ts";
+import { runSummaryView, declaredWorkers, workerWaits } from "../projection.ts";
 import {
   TaskCommentView,
   TaskItemView,
@@ -156,18 +155,19 @@ const makeTaskReader = Effect.gen(function* () {
     }
     const { lane, task } = placed;
     const memberKeys = task.items.map(({ itemKey }) => itemKey);
-    const [stored, summaries, states, provisioning] = yield* Effect.all(
+    const [stored, summaries, states, provisioning, reconnecting] = yield* Effect.all(
       [
         Effect.forEach(memberKeys, (key) => itemReader.get(key), { concurrency: 4 }),
         reader.forItems(memberKeys),
         controls.states,
         workerStatus.provisioning,
+        workerStatus.reconnecting,
       ] as const,
       { concurrency: "unbounded" },
     );
     const paused = new Set(states.filter((state) => state.paused).map((state) => state.loop));
     const runWorkers = declaredWorkers(instance.config.workers);
-    const waits = quotaWaits(provisioning);
+    const waits = workerWaits(provisioning, reconnecting);
     const details = new Map<ItemKey, TaskItemView>();
     for (const item of EffectArray.getSomes(stored)) {
       const result = yield* Effect.result(projectedItem(managed.name, item));

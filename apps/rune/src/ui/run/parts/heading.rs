@@ -289,12 +289,15 @@ pub fn run_state_line_el(detail: &RunDetailView, state: &AppState, theme: &Usine
                 .shrink()
         }))
         .children(
-            super::reconnection_line(detail.run.reconnection.as_ref(), state).map(|line| {
-                text(line)
-                    .role("status")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.text_muted)
-            }),
+            // The state line already has the longer sentence once a try has failed.
+            super::reconnection_line(detail.run.reconnection.as_ref(), state)
+                .filter(|_| detail.run.reconnecting.is_none())
+                .map(|line| {
+                    text(line)
+                        .role("status")
+                        .font(theme.kit.ty.ui)
+                        .color(theme.colors.text_muted)
+                }),
         )
 }
 

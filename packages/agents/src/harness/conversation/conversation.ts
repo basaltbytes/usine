@@ -73,6 +73,8 @@ interface ConversationOptions<S> {
   readonly policy: ContinuationPolicy;
   /** Restored messages already submitted to a retained native process. */
   readonly submitted?: ReadonlyArray<OperatorMessageId>;
+  /** Whether the session adopted a harness process that outlived a server restart. */
+  readonly retained?: boolean;
   /** The native records of input that the restored session counted. */
   readonly items?: RestoredItems;
   /** Decodes what a harness signal says about the operator messages that the session read. */
@@ -900,10 +902,8 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
         } else yield* finish("Session interrupted before its turn returned");
       }
       const snapshot = yield* Ref.get(state);
-      /**
-       * Records the harness's own input: it resumes a session that last reported idle and doesn't
-       * reply to the operator.
-       */
+      // Records the harness's own input: it resumes a session that last reported idle and doesn't
+      // reply to the operator.
       const ownInput = Effect.gen(function* () {
         const current = yield* transition((latest) => ({
           ...latest,
@@ -920,6 +920,8 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       });
       yield* policy.recover(
         {
+          cause: Option.isSome(before.recovery) ? "process-lost" : "server-restart",
+          retained: options.retained === true,
           held: snapshot.held,
           paused: snapshot.paused,
           idle: Option.exists(snapshot.answer, Answer.$is("Idle")),

@@ -2,8 +2,8 @@ use super::{demo_brain, detail::sample_run_detail, seed_ready_base};
 use crate::state::{AppState, DisclosureState, OutlineSelection, Route, RunState};
 use usine_rune_core::api::types::{
     AttemptOutcomeView, AttemptSummaryView, Can, FailureView, MachineQuotaWaitView, MachineView,
-    PersonalTokenNotice, ProviderRetryView, ReconnectionView, RunCan, RunDetailView, RunStateView,
-    RunSummaryView, UnconfirmedStopView, UpgradeWaitView,
+    Message, PersonalTokenNotice, ProviderRetryView, ReconnectionView, RunCan, RunDetailView,
+    RunStateView, RunSummaryView, UnconfirmedStopView, UpgradeWaitView,
 };
 
 pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunSummaryView {
@@ -28,6 +28,7 @@ pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunS
         reconnection: None,
         provider_retry: None,
         machine_wait: None,
+        reconnecting: None,
         loop_paused: false,
         opened_at: "2026-12-08T21:10:00Z".to_owned(),
         closed_at: (state != "Running").then(|| "2026-12-08T21:24:00Z".to_owned()),
@@ -129,6 +130,21 @@ pub(super) fn quota(state: &mut AppState) {
         detail.run.machine_wait = Some(MachineQuotaWaitView {
             worker: "hetzner-pool".into(),
             message: "shared core limit exceeded".into(),
+        });
+    });
+}
+
+/// The new server can't reach the attempt yet and tries again.
+pub(super) fn reattaching(state: &mut AppState) {
+    waiting(state, "Running", |detail| {
+        detail.run.reconnecting = Some(Message {
+            code: "run.reconnecting".into(),
+            message: "Reconnecting to the attempt on build\\_1 after a server restart. Last error: The machine can't be reached".into(),
+            ..Default::default()
+        });
+        detail.run.reconnection = Some(ReconnectionView {
+            line: "Reconnecting".into(),
+            active: true,
         });
     });
 }

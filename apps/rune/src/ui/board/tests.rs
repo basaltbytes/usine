@@ -110,6 +110,7 @@ fn make_run(id: &str, item_key: &str, loop_name: &str, state: &str) -> RunSummar
         reconnection: None,
         provider_retry: None,
         machine_wait: None,
+        reconnecting: None,
         loop_paused: false,
         opened_at: "2026-12-08T21:10:00Z".to_owned(),
         closed_at: (state != "Running" && state != "Waiting" && state != "Queued")

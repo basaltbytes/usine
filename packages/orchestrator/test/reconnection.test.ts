@@ -3,7 +3,12 @@ import * as RunState from "@usine/core/run/state";
 import type { AttemptPhase } from "@usine/engine/engine";
 import { RunSnapshot } from "@usine/engine/run-reader";
 import { DateTime, Option } from "effect";
-import { declaredWorkers, type EngineWaits, runView } from "../src/operator/projection.ts";
+import {
+  declaredWorkers,
+  type EngineWaits,
+  noWorkerWaits,
+  runView,
+} from "../src/operator/projection.ts";
 import { now, runId, snapshot } from "./support/operator.ts";
 
 const [attempt] = snapshot.attempts;
@@ -27,7 +32,7 @@ const view = (
     }),
     new Set(),
     declaredWorkers([]),
-    new Map(),
+    noWorkerWaits,
     { upgrade: null, capacity: [], engine },
   );
 

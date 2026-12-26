@@ -19,6 +19,7 @@ describe("machine copy for provisioned workers", () => {
       upgradeWait: null,
       loopPaused: false,
       machineWait: null,
+      reconnecting: null,
     } as const;
     assert.strictEqual(
       runStateLine(queued, null, machineFixture({ provider: "boat" })),

@@ -159,6 +159,28 @@ pub(super) fn build_chapter_rows(
                             });
                         }
                     }
+                    NoticeOrigin::ServerRestart { session } => {
+                        flush(
+                            &mut rows,
+                            &mut burst,
+                            &mut burst_speaker,
+                            &mut after_burst,
+                            &mut snapshots,
+                        );
+                        rows.push(ChapterRow::Note {
+                            key: notice.key.clone(),
+                            sequence: notice.sequence,
+                            latest_sequence: notice.latest_sequence,
+                            received_at: notice.received_at.clone(),
+                            speaker: Some(owner.unwrap_or_else(|| Speaker {
+                                name: session.agent().to_owned(),
+                                session_key: None,
+                            })),
+                            text: notice.label.clone(),
+                            tone: notice.tone,
+                            connectivity: None,
+                        });
+                    }
                     NoticeOrigin::Provider {
                         session,
                         retrying: is_retrying,

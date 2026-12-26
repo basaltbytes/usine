@@ -64,6 +64,7 @@ pub(crate) fn serialize_settings_value(base: &Value, inputs: &HashMap<String, Te
         "max_attempt_minutes",
         "max_attempt_tokens",
         "max_background_wait_minutes",
+        "max_reattach_minutes",
         "output_retention_days",
         "supervisor_event_turns_per_day",
     ] {

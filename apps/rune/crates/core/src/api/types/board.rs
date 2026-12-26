@@ -516,6 +516,7 @@ mod tests {
             reconnection: None,
             provider_retry: None,
             machine_wait: None,
+            reconnecting: None,
             loop_paused: false,
             opened_at: opened_at.to_owned(),
             closed_at: None,

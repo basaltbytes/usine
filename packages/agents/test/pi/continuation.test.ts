@@ -12,21 +12,24 @@ import {
 import { OperatorMessageId } from "@usine/core/attempt/channel";
 import { WorkerName } from "@usine/core/worker";
 import { Array as Arr, Deferred, Effect, Option, Result, Stream } from "effect";
-import { LocalProcess } from "../../src/child-host/child-host.ts";
+import { LocalProcess, RemoteShell } from "../../src/child-host/child-host.ts";
 import {
   childContinuation,
   continuationPlan,
+  continuationPolicy,
   CONTINUATION_MESSAGE,
 } from "../../src/harness/continuation.ts";
 import { catalog } from "../../src/harness/catalog.ts";
 import { claude } from "../../src/harness/claude/descriptor.ts";
 import { CapabilityProfile, Lacking } from "../../src/harness/capability.ts";
 import { HarnessCatalog, HarnessDescriptor } from "../../src/harness/harness.ts";
+import { admitChild, childSpec } from "../../src/harness/launch.ts";
 import { sessionConversation } from "../../src/harness/conversation/conversation.ts";
 import { sessionChannel } from "../../src/harness/session.ts";
 import {
   ChildRequest,
   ChildSessionJournal,
+  RestartState,
   SessionOperationError,
   WorkingDirectory,
 } from "../../src/runtime.ts";
@@ -62,7 +65,16 @@ const request = ChildRequest.make({
     },
   ],
 });
-const working = { held: false, paused: false, idle: false };
+const working = { cause: "process-lost", held: false, paused: false, idle: false } as const;
+const RESTART_NOTICE = "The server restarted. Your background commands stopped.";
+const CONTAINER_RESTART_NOTICE =
+  "The server restarted. Your background commands stopped and `/tmp` is empty.";
+const container = RemoteShell.make({
+  ssh: { command: "ssh", args: [] },
+  sshEnvironment: {},
+  destination: "worker",
+  container: { runtime: "docker", name: "attempt" },
+});
 const unsaved = SessionOperationError.make({
   operation: "launch",
   sessionId: Option.some(session.id),
@@ -179,8 +191,43 @@ describe("shared continuation policy", () => {
     }
   });
 
+  it.effect("continues after each of four restarts without counting them", () => {
+    const history: Array<ReadonlyArray<number>> = [];
+    return Effect.gen(function* () {
+      const admitted = yield* admitChild(catalog, request);
+      const spec = childSpec(request, admitted);
+      const sent: Array<string> = [];
+      const earlier = [0, 0, 0];
+      for (let restart = 1; restart <= 4; restart++) {
+        const policy = yield* continuationPolicy(
+          spec,
+          request.prompt,
+          RestartState.make({ continuations: history.at(-1) ?? earlier }),
+        );
+        yield* policy.recover(
+          { ...working, cause: "server-restart" },
+          [],
+          [],
+          () => Effect.void,
+          (message) => Effect.sync(() => sent.push(message)),
+        );
+      }
+      assert.deepStrictEqual(
+        sent,
+        Array.from({ length: 4 }, () => `${RESTART_NOTICE}\n${CONTINUATION_MESSAGE}`),
+      );
+      assert.deepStrictEqual(history.at(-1), earlier);
+    }).pipe(
+      Effect.provideService(ChildSessionJournal, {
+        ...ChildSessionJournal.noop,
+        continued: (timestamps) => Effect.sync(() => void history.push(timestamps)),
+      }),
+    );
+  });
+
   for (const state of [
     "working",
+    "container",
     "interrupted",
     "empty",
     "held",
@@ -190,7 +237,11 @@ describe("shared continuation policy", () => {
     "missing",
   ] as const) {
     it.effect(`reopens without a prompt and applies the ${state} recovery decision`, () => {
-      const continues = state === "working" || state === "interrupted" || state === "empty";
+      const continues =
+        state === "working" ||
+        state === "container" ||
+        state === "interrupted" ||
+        state === "empty";
       const history: Array<ReadonlyArray<number>> = [];
       return Effect.gen(function* () {
         const sent: Array<{ message: string; id?: OperatorMessageId }> = [];
@@ -277,6 +328,7 @@ describe("shared continuation policy", () => {
         });
         const input = ChildRequest.make({
           ...(state === "interrupted" ? interrupted : request),
+          host: state === "container" ? container : request.host,
           held: state === "held" || state === "idle",
           paused: state === "paused",
           idle:
@@ -330,8 +382,8 @@ describe("shared continuation policy", () => {
                       state === "empty"
                         ? request.prompt
                         : state === "interrupted"
-                          ? `${CONTINUATION_MESSAGE}\nThe test.act call failed or was interrupted. Check whether it applied before retrying.\nThe test.act call was applied.`
-                          : CONTINUATION_MESSAGE,
+                          ? `${RESTART_NOTICE}\n${CONTINUATION_MESSAGE}\nThe test.act call failed or was interrupted. Check whether it applied before retrying.\nThe test.act call was applied.`
+                          : `${state === "container" ? CONTAINER_RESTART_NOTICE : RESTART_NOTICE}\n${CONTINUATION_MESSAGE}`,
                   },
                   {
                     message: "Check this too",

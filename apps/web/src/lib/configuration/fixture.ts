@@ -510,6 +510,7 @@ export const configurationJson = {
     maxAttemptMinutes: null,
     maxAttemptTokens: 20_000_000,
     maxBackgroundWaitMinutes: null,
+    maxReattachMinutes: null,
     allowUsageCredits: false,
     outputRetentionDays: null,
     webPages: "all",

@@ -434,6 +434,16 @@ fn a_run_reconnects_through_a_restart_and_then_says_that_it_resumed() {
 }
 
 #[test]
+fn a_run_whose_reattachment_failed_shows_the_error_without_a_second_reconnecting_line() {
+    let (rt, _commands) = mount_scene("run-reattaching", SIZE, |_| {});
+    assert!(shows(
+        &rt,
+        "Reconnecting to the attempt on build_1 after a server restart. Last error: The machine can't be reached"
+    ));
+    assert!(!shows(&rt, "Reconnecting"));
+}
+
+#[test]
 fn refresh_warnings_do_not_follow_navigation_or_late_responses() {
     let (mut rt, _commands) = mount_scene("board", SIZE, |_| {});
     let fail = || BackendEvent::ProjectLoadFailed {

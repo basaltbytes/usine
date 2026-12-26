@@ -72,6 +72,7 @@ fn sample_run_detail(
             reconnection: None,
             provider_retry: None,
             machine_wait: None,
+            reconnecting: None,
             loop_paused: false,
             opened_at: "2026-12-10T10:00:00Z".to_owned(),
             closed_at: (!can_cancel).then(|| "2026-12-10T10:05:00Z".to_owned()),

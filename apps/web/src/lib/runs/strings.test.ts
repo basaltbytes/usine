@@ -4,6 +4,7 @@ import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import { FailedAttemptView, InfraFailureView, UnconfirmedStopView } from "@usine/api/run";
+import { coreMessage } from "@usine/api/messages";
 import { MachineQuotaWait } from "@usine/api/workers";
 import { DateTime } from "effect";
 import { assert, describe, it } from "vitest";
@@ -39,6 +40,7 @@ describe("run state while a parent task isn't confirmed stopped", () => {
     loopPaused: false,
     providerRetry: null,
     machineWait: null,
+    reconnecting: null,
   } as const;
 
   it("names the run's own attempt and the worker it still ends on", () => {
@@ -65,6 +67,7 @@ it("shows the provider refusal and the scheduled attempt in the run header", () 
     upgradeWait: null,
     loopPaused: false,
     machineWait: null,
+    reconnecting: null,
     providerRetry: ProviderRetry.make({
       message,
       nextAttempt: AttemptNumber.make(2),
@@ -83,6 +86,7 @@ it("shows that another run's attempt tests the provider in place of a past next 
     upgradeWait: null,
     loopPaused: false,
     machineWait: null,
+    reconnecting: null,
     providerRetry: ProviderRetry.make({
       message: "You've hit your limit",
       nextAttempt: AttemptNumber.make(1),
@@ -108,8 +112,29 @@ it("shows the assigned worker quota refusal while a persisted attempt waits for 
       worker: WorkerName.make("hetzner-pool"),
       message: "shared core limit exceeded",
     }),
+    reconnecting: null,
   });
   assert.strictEqual(line, "Waiting for hetzner-pool: shared core limit exceeded");
+});
+
+it("shows the server's sentence while a running attempt reconnects after a restart", () => {
+  const line = runStateLine({
+    id: RunId.make("reconnecting"),
+    state: runState("Running"),
+    attempts: [],
+    upgradeWait: null,
+    loopPaused: false,
+    providerRetry: null,
+    machineWait: null,
+    reconnecting: coreMessage("run.reconnecting", {
+      worker: "build_1",
+      error: "GitHub answered with status 502.",
+    }),
+  });
+  assert.strictEqual(
+    line,
+    "Reconnecting to the attempt on build_1 after a server restart. Last error: GitHub answered with status 502.",
+  );
 });
 
 describe("run state while its loop is paused", () => {
@@ -121,6 +146,7 @@ describe("run state while its loop is paused", () => {
     loopPaused: true,
     providerRetry: null,
     machineWait: null,
+    reconnecting: null,
   } as const;
 
   it("says that the paused loop holds a queued run", () => {

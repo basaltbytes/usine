@@ -4,7 +4,8 @@ mod outcome;
 mod session;
 
 use super::{
-    CostView, ItemRef, MachineView, RunCan, RunStateView, UpgradeWaitView, VerifiedIssueView,
+    CostView, ItemRef, MachineView, Message, RunCan, RunStateView, UpgradeWaitView,
+    VerifiedIssueView,
 };
 pub use outcome::{
     AttemptOutcomeView, FailureView, ResultCiWait, ResultParts, RunVerdict, loop_short_name,
@@ -182,6 +183,9 @@ pub struct RunSummaryView {
     pub provider_retry: Option<ProviderRetryView>,
     #[serde(default)]
     pub machine_wait: Option<MachineQuotaWaitView>,
+    /// The server's sentence while the running attempt reconnects after a restart.
+    #[serde(default)]
+    pub reconnecting: Option<Message>,
     #[serde(default)]
     pub loop_paused: bool,
     pub opened_at: String,
@@ -281,6 +285,9 @@ pub struct RunView {
     pub provider_retry: Option<ProviderRetryView>,
     #[serde(default)]
     pub machine_wait: Option<MachineQuotaWaitView>,
+    /// The server's sentence while the running attempt reconnects after a restart.
+    #[serde(default)]
+    pub reconnecting: Option<Message>,
     #[serde(default)]
     pub loop_paused: bool,
     pub opened_at: String,

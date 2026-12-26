@@ -279,8 +279,8 @@ const makeSshExecutor = (options: SshExecutorOptions) =>
       label: "SSH",
       commands,
       machineFor,
-      attemptMachine: (worker, attemptId) =>
-        provisioned.attemptMachine(worker, attemptId).pipe(
+      attemptMachine: (worker, attemptId, reattach) =>
+        provisioned.attemptMachine(worker, attemptId, reattach).pipe(
           Effect.tap(() =>
             Effect.sync(() => {
               checkoutStates.set(attemptId, "held");

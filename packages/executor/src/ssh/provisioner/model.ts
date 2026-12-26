@@ -82,8 +82,8 @@ export class ProviderApiError extends Schema.TaggedError<
 >("@usine/executor/ProviderApiError")("ProviderApiError", {
   provider: MachineProvider,
   operation: Schema.String,
-  /** The HTTP status, or `None` if the API didn't respond. */
-  status: Schema.Option(Schema.Int),
+  /** Whether the provider refused the token. A retry gets the same answer. */
+  refused: Schema.Boolean,
   message: Schema.NonEmptyString,
 }) {}
 

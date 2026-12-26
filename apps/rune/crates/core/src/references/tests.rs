@@ -190,6 +190,7 @@ fn sample_run(id: &str, loop_name: &str, state: &str) -> RunSummaryView {
         reconnection: None,
         provider_retry: None,
         machine_wait: None,
+        reconnecting: None,
         loop_paused: false,
         opened_at: "2026-12-10T09:00:00Z".to_owned(),
         closed_at: None,

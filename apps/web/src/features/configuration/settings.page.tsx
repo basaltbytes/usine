@@ -1,5 +1,5 @@
+import { ciPollIntervalEffect } from "~/features/configuration/lib/settings-form";
 import {
-  ciPollIntervalEffect,
   hintStatusCopy,
   settingsStatusTitle,
   supervisorCopy,
@@ -139,6 +139,17 @@ const groups = (
           settings.maxBackgroundWaitMinutes === null
             ? "A child that answers while its background tasks run waits for them without a limit."
             : "Minutes a child that answered waits for its background tasks to start a turn. Then it returns its answer and its background tasks stop.",
+      },
+      {
+        key: "settings.max_reattach_minutes",
+        value:
+          settings.maxReattachMinutes === null
+            ? unset("Not set")
+            : mono(settings.maxReattachMinutes),
+        effect:
+          settings.maxReattachMinutes === null
+            ? "After a restart, usine tries to reconnect to an attempt without a limit."
+            : "Minutes usine tries to reconnect to an attempt after a restart before the attempt fails.",
       },
       {
         key: "settings.allow_usage_credits",

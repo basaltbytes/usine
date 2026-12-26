@@ -150,7 +150,10 @@ export const RunHeader = ({
               <CiWaitLine run={run} />
             )}
           </span>
-          {reconnection !== null && <span role="status">{reconnection}</span>}
+          {/* The state line already has the longer sentence once a try has failed. */}
+          {reconnection !== null && run.reconnecting === null && (
+            <span role="status">{reconnection}</span>
+          )}
           {Option.isNone(item) && <SourceItem item={run.item} />}
           <PullRequestMarks pullRequests={Option.toArray(items.pullRequest)} />
           {run.issues.map((issue) => (

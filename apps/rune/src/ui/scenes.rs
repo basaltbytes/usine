@@ -119,6 +119,7 @@ static SCENES: &[SceneEntry] = &[
     ("run-creating", |s| run::machine(s, "creating")),
     ("run-preparing", |s| run::machine(s, "preparing")),
     ("run-quota", run::quota),
+    ("run-reattaching", run::reattaching),
     ("run-upgrade", run::upgrade),
     ("run-reconnecting", run::reconnecting),
     ("run-resumed", run::resumed),

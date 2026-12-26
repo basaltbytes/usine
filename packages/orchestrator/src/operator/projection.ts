@@ -9,6 +9,9 @@ import { LoopName, type OutcomeName } from "@usine/core/loop";
 import * as RunState from "@usine/core/run/state";
 import { runStateCan } from "./can.ts";
 import { runStateView } from "./run-state.ts";
+import { quotaWaits } from "./machines/projection.ts";
+import type { ProvisioningPause, ReconnectingRun } from "../worker-status.ts";
+import { coreMessage } from "@usine/api/messages";
 import { type CredentialHolderOf, SshDestination, type WorkerName } from "@usine/core/worker";
 import {
   type RunSnapshot,
@@ -323,6 +326,26 @@ const providerRetryOf = (
   );
 };
 
+/** What the Runs of this process wait for on their Workers, by Run. */
+export interface WorkerWaits {
+  /** The Runs that wait for a machine because the provider's quota refused one. */
+  readonly machines: ReadonlyMap<RunId, MachineQuotaWait>;
+  /** The Runs whose Attempt reconnects after a restart. */
+  readonly reconnecting: ReadonlyMap<RunId, ReconnectingRun>;
+}
+
+/** The waits of a process without Workers. */
+export const noWorkerWaits: WorkerWaits = { machines: new Map(), reconnecting: new Map() };
+
+/** Returns the waits of the Runs from the scheduler's status. */
+export const workerWaits = (
+  provisioning: ReadonlyArray<ProvisioningPause>,
+  reconnecting: ReadonlyArray<ReconnectingRun>,
+): WorkerWaits => ({
+  machines: quotaWaits(provisioning),
+  reconnecting: new Map(reconnecting.map((run) => [run.runId, run])),
+});
+
 /**
  * Returns how to show a restart of the server on a Run with an open Attempt. An Attempt that an
  * earlier process left open reconnects until this one has its checkout.
@@ -343,18 +366,20 @@ const reconnectionOf = (
 };
 
 /**
- * Returns the operator's view of a saved Run. `pausedLoops` gives the paused Loops, and `workers`
- * how each Attempt's Worker is accessed and who holds the credential its harness used.
+ * Returns the operator's view of a saved Run. `pausedLoops` gives the paused Loops, `workers` how
+ * each Attempt's Worker is accessed and who holds the credential its harness used, and `waits` what
+ * the Run waits for on its Worker.
  */
 export const runSummaryView = (
   snapshot: RunSummary,
   pausedLoops: ReadonlySet<LoopName>,
   workers: DeclaredWorkers,
-  waits: ReadonlyMap<RunId, MachineQuotaWait> = new Map(),
+  waits: WorkerWaits = noWorkerWaits,
   { upgrade, capacity, engine }: EngineWaits = noEngineWaits,
 ): RunSummaryView => {
   const open = RunState.isOpen(snapshot.run.state);
   const providerRetry = providerRetryOf(snapshot, capacity, workers.holderOf);
+  const reconnecting = waits.reconnecting.get(snapshot.run.id);
   const reconnection = reconnectionOf(snapshot, engine);
   const unresolved = !Option.contains(
     snapshot.resolvedFailureAttemptId,
@@ -375,7 +400,14 @@ export const runSummaryView = (
     reconnection,
     providerRetry: Option.getOrNull(providerRetry),
     loopPaused: pausedLoops.has(snapshot.run.loop),
-    machineWait: open ? (waits.get(snapshot.run.id) ?? null) : null,
+    machineWait: open ? (waits.machines.get(snapshot.run.id) ?? null) : null,
+    reconnecting:
+      reconnecting === undefined || snapshot.run.state._tag !== "Running"
+        ? null
+        : coreMessage("run.reconnecting", {
+            worker: reconnecting.worker,
+            error: reconnecting.error,
+          }),
     openedAt: DateTime.formatIso(snapshot.run.openedAt),
     closedAt: Option.match(snapshot.closedAt, { onNone: () => null, onSome: DateTime.formatIso }),
     attempts: snapshot.attempts.map((attempt) =>
@@ -416,7 +448,7 @@ export const runView = (
   snapshot: RunSnapshot,
   pausedLoops: ReadonlySet<LoopName>,
   workers: DeclaredWorkers,
-  waits: ReadonlyMap<RunId, MachineQuotaWait> = new Map(),
+  waits: WorkerWaits = noWorkerWaits,
   engine: EngineWaits = noEngineWaits,
   item: RunView["item"] = rawItemRef(snapshot.itemKey),
 ): RunView => {

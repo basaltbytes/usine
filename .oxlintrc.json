@@ -483,10 +483,6 @@
       "rules": { "max-lines": ["error", { "max": 1882 }] }
     },
     {
-      "files": ["packages/executor/src/ssh/provisioner/machines.ts"],
-      "rules": { "max-lines": ["error", { "max": 1014 }] }
-    },
-    {
       "files": ["packages/executor/test/ssh/container.test.ts"],
       "rules": { "max-lines": ["error", { "max": 1994 }] }
     },

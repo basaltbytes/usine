@@ -33,6 +33,7 @@ import {
   CONTINUATION_TURN,
   joinTurns,
   recoveredToolNote,
+  serverRestartTurn,
   taskTurn,
   type UserTurnText,
 } from "./user-turn.ts";
@@ -95,6 +96,10 @@ const CONTINUATION_WINDOW = 10 * 60 * 1_000;
 const MAX_CONTINUATIONS = 3;
 
 export interface ContinuationState {
+  /** What interrupted the session. The continuations after a server restart have no limit. */
+  readonly cause: "server-restart" | "process-lost";
+  /** The harness process outlived the server restart, so the work that it runs goes on. */
+  readonly retained?: boolean;
   readonly held: boolean;
   readonly paused: boolean;
   readonly idle: boolean;
@@ -118,6 +123,7 @@ export const continuationPlan = (
   const recent = history.filter((at) => now - at < CONTINUATION_WINDOW);
   if (state.empty !== true && (state.held || state.paused || state.idle))
     return Result.succeed({ continue: false, history: recent });
+  if (state.cause === "server-restart") return Result.succeed({ continue: true, history: recent });
   if (recent.length >= MAX_CONTINUATIONS)
     return Result.fail(
       ContinuationLimitError.make({
@@ -226,12 +232,19 @@ export const continuationPolicy = Effect.fn("HarnessContinuation.make")(function
       yield* Ref.set(history, plan.history);
       yield* Effect.logInfo("Continuing interrupted child work", {
         sessionId: session.id,
+        cause: state.cause,
         sendsTask: state.empty === true,
         continuations: plan.history.length,
         tools: tools.length,
         unread: unread.length,
       });
-      yield* send(joinTurns([state.empty === true ? firstTurn : CONTINUATION_TURN, ...recovered]));
+      const opening =
+        state.empty === true
+          ? [firstTurn]
+          : state.cause === "server-restart" && state.retained !== true
+            ? [serverRestartTurn(spec.host), CONTINUATION_TURN]
+            : [CONTINUATION_TURN];
+      yield* send(joinTurns([...opening, ...recovered]));
       if (state.paused) {
         yield* Effect.logInfo("Recovered paused child keeps unread guidance queued", {
           sessionId: session.id,

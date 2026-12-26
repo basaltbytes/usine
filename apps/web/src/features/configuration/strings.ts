@@ -1,8 +1,7 @@
 import type { SupervisorPlacementKind } from "@usine/core/agent";
-import { WebPages } from "@usine/core/configuration";
 import { chooseLabel } from "~/lib/configuration/strings";
 import type { LoopApproval, LoopPermissions } from "@usine/core/loop";
-import { type UpgradeChannel, UpgradeMode } from "@usine/core/upgrade";
+import type { UpgradeChannel } from "@usine/core/upgrade";
 import { CONTAINER_LIMITS, type ContainerLimit, type WorkerKind } from "@usine/core/worker";
 import type {
   ContainerView,
@@ -419,83 +418,6 @@ export const formCopy = {
   value: "Value",
   providerKeys: "Provider environment variables",
 };
-
-/** What `settings.ci_poll_interval` does, for the Settings form and page. */
-export const ciPollIntervalEffect =
-  "Seconds between the starts of two checks of the CI of pull requests that wait for it.";
-
-export const settingsFormFields = [
-  {
-    path: "settings.supervisor_event_turns_per_day",
-    label: "Supervisor event turns per day",
-    kind: "number",
-    description: "Maximum turns that rules can queue each UTC day. Leave blank for no limit.",
-  },
-  {
-    path: "settings.ci_poll_interval",
-    label: "CI poll interval (seconds)",
-    kind: "number",
-    description: ciPollIntervalEffect,
-  },
-  {
-    path: "settings.max_children",
-    label: "Maximum child sessions",
-    kind: "number",
-    description: "Maximum child sessions per attempt. Starting one more fails the attempt.",
-  },
-  {
-    path: "settings.max_attempt_minutes",
-    label: "Attempt limit (minutes)",
-    kind: "number",
-    description:
-      "Minutes an attempt may run before the runaway guard fails it. Leave blank for no ceiling.",
-  },
-  {
-    path: "settings.max_attempt_tokens",
-    label: "Attempt token limit",
-    kind: "number",
-    description: "Tokens per attempt, all its sessions combined. Leave blank for no ceiling.",
-  },
-  {
-    path: "settings.max_background_wait_minutes",
-    label: "Background wait limit (minutes)",
-    kind: "number",
-    description:
-      "Minutes a child that answered waits for its background tasks to start a turn. Then it returns its answer and its background tasks stop. Leave blank for no limit.",
-  },
-  {
-    path: "settings.output_retention_days",
-    label: "Output retention (days)",
-    kind: "number",
-    description:
-      "Days after an issue or pull request closes before usine removes the content of its step outputs. Leave blank to keep all content.",
-  },
-  {
-    path: "settings.upgrade_channel",
-    label: "Upgrade channel",
-    labeledOptions: Object.entries(upgradeCopy.names).map(([value, label]) => ({ value, label })),
-    description: "npm channel used to check for upgrades.",
-  },
-  {
-    path: "settings.upgrade_mode",
-    label: "Upgrade mode",
-    options: UpgradeMode.literals,
-    description: "Disable upgrade checks, propose upgrades, or install automatically.",
-  },
-  {
-    path: "settings.web_pages",
-    label: "Web pages",
-    options: WebPages.literals,
-    description:
-      "Show every page, or only Overview, boards, tasks, runs, and loops. With essential, this page is hidden: run usine config edit settings instance to change it back.",
-  },
-  {
-    path: "operator",
-    label: "Operator GitHub login",
-    description:
-      "The login recorded on approvals and messages, and the only login that can answer an ask on GitHub.",
-  },
-] as const;
 
 /** What each `settings.web_pages` value shows, for the Settings page. */
 export const webPagesEffect = {

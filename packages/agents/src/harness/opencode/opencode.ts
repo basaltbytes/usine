@@ -342,6 +342,7 @@ const makeOpenCodeSessions = Effect.gen(function* () {
         ...restoredInputs.queued,
         ...resent.map(({ id: messageId }) => messageId),
       ],
+      retained: connection.retained,
       decode: openCodeReceipts,
       send: (message, _activity, messageId) => steer(message, messageId),
       pause: Effect.suspend(() => pauseExecution),

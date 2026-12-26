@@ -123,7 +123,14 @@ fn render_running_row(
     };
 
     let mut pills: Vec<El> = Vec::new();
-    if let Some(line) = reconnection_line(run.reconnection.as_ref(), state) {
+    if let Some(reconnecting) = &run.reconnecting {
+        pills.push(inline_pill(
+            "Reconnecting",
+            theme.colors.warning,
+            Some(reconnecting.plain()),
+            theme,
+        ));
+    } else if let Some(line) = reconnection_line(run.reconnection.as_ref(), state) {
         pills.push(inline_pill(line, theme.colors.run_waiting, None, theme));
     }
     if run.ci_wait.is_some() {

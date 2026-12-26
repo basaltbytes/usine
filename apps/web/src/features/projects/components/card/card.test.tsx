@@ -6,6 +6,7 @@ import { cardRuns } from "~/lib/testing/card";
 import { CardFrame } from "./frame";
 import { AccessContext } from "~/lib/permissions";
 import { CiHandoff } from "@usine/core/ci";
+import { coreMessage } from "@usine/api/messages";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunLine } from "./run-line";
 import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
@@ -773,6 +774,23 @@ describe("Board card Run line", () => {
     const unrecorded = AttemptSummaryView.make({ ...failed, endedAt: null });
     assert.strictEqual(runLineSince(RunSummaryView.make({ ...run, attempts: [unrecorded] })), null);
   });
+});
+
+it("shows on the board card that a run reconnects after a restart, with the last error", () => {
+  const run = RunSummaryView.make({
+    ...runOnItem("Succeeded", [attempt(1, null)]),
+    state: runState("Running"),
+    closedAt: null,
+    reconnecting: coreMessage("run.reconnecting", {
+      worker: "hetzner",
+      error: "The machine is offline",
+    }),
+  });
+  const markup = renderToStaticMarkup(<RunLine run={run} />);
+  assert.include(
+    markup,
+    "Reconnecting to the attempt on hetzner after a server restart. Last error: The machine is offline",
+  );
 });
 
 it("links the waiting board run to its pushed pull request checks", () => {

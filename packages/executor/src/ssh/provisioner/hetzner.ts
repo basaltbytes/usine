@@ -8,10 +8,12 @@ import {
 import type { HetznerProvisioner } from "../model.ts";
 import { generateHostKey, type HostKeyPair } from "./host-key.ts";
 import {
+  findingOf,
   failureText,
   type ProviderFailure,
   type ProviderResponse,
   providerApiFor,
+  refusesToken,
 } from "./http.ts";
 import {
   attemptTag,
@@ -141,7 +143,7 @@ export const hetznerDriverFor = (
       ProviderApiError.make({
         provider: "hetzner",
         operation,
-        status: failure._tag === "ProviderRefused" ? Option.some(failure.status) : Option.none(),
+        refused: refusesToken(failure),
         message: `Hetzner Cloud couldn't ${operation}: ${failureText(failure)}`,
       });
 
@@ -426,6 +428,7 @@ export const hetznerDriverFor = (
                   worker,
                   provider: "hetzner",
                   reason: failure.status === 404 ? "capacity" : creationReason(failure),
+                  finding: findingOf(failure),
                   message:
                     failure.status === 404
                       ? "Hetzner Cloud removed the new server before it ran"

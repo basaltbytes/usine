@@ -75,6 +75,16 @@ export class RunSpec extends Schema.Class<
     Schema.withConstructorDefault(Effect.succeed(Option.none<number>())),
   ),
   /**
+   * The minutes that a reattachment of the Attempt is tried again after a temporary failure, or
+   * `None` for no limit. Decodes as `None` for older Attempts.
+   */
+  maxReattachMinutes: Schema.OptionFromNullOr(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  ).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(Option.none<number>())),
+  ),
+  /**
    * Whether the children may keep working on usage credits after the plan's usage limit. Decodes
    * as `false` for older Attempts.
    */

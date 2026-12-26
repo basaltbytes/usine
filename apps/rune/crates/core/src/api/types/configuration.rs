@@ -233,6 +233,8 @@ pub struct InstanceSettingsView {
     #[serde(default)]
     pub max_background_wait_minutes: Option<u64>,
     #[serde(default)]
+    pub max_reattach_minutes: Option<u64>,
+    #[serde(default)]
     pub allow_usage_credits: bool,
     #[serde(default)]
     pub output_retention_days: Option<u64>,
@@ -754,6 +756,7 @@ mod tests {
                 "maxAttemptMinutes": 30,
                 "maxAttemptTokens": null,
                 "maxBackgroundWaitMinutes": 5,
+                "maxReattachMinutes": 45,
                 "allowUsageCredits": true,
                 "outputRetentionDays": 14,
                 "webPages": "all",
@@ -787,6 +790,7 @@ mod tests {
         assert_eq!(cfg.removed_workers.len(), 1);
         let settings = cfg.settings.expect("settings");
         assert_eq!(settings.web_pages, "all");
+        assert_eq!(settings.max_reattach_minutes, Some(45));
         assert_eq!(
             settings
                 .supervisor

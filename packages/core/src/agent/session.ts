@@ -159,6 +159,8 @@ export class SessionStarted extends Schema.TaggedClass<
   harnessSession: Schema.OptionFromOptionalKey(HarnessSession).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
+  /** Whether a restarted server reopened the session; absent for its first start. */
+  serverRestarted: Schema.optionalKey(Schema.Boolean),
 }) {}
 
 /** Completed assistant text, which can come before the final result. */

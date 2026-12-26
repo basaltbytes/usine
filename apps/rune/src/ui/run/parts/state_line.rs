@@ -1,5 +1,5 @@
 use usine_rune_core::api::types::{
-    ProviderRetryView, ReconnectionView, RunDetailView, UpgradeWaitView,
+    Message, ProviderRetryView, ReconnectionView, RunDetailView, UpgradeWaitView,
 };
 
 use crate::state::{AppState, full_time_label, machine_provider_label};
@@ -51,6 +51,7 @@ pub fn wait_line(detail: &RunDetailView) -> Option<String> {
     run.machine_wait
         .as_ref()
         .map(|wait| format!("Waiting for {}: {}", wait.worker, wait.message))
+        .or_else(|| run.reconnecting.as_ref().map(Message::plain))
 }
 
 pub(super) fn provider_retry_line(retry: &ProviderRetryView) -> String {
@@ -192,6 +193,14 @@ mod tests {
         assert_eq!(
             run_state_line(&scene("run-quota")),
             "Waiting for hetzner-pool: shared core limit exceeded"
+        );
+    }
+
+    #[test]
+    fn shows_the_servers_sentence_without_escapes_while_reconnecting() {
+        assert_eq!(
+            run_state_line(&scene("run-reattaching")),
+            "Reconnecting to the attempt on build_1 after a server restart. Last error: The machine can't be reached"
         );
     }
 

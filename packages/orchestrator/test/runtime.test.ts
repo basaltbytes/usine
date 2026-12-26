@@ -211,6 +211,7 @@ const buildIdleRuntime = (root: InstanceDirectory, github: RuntimeGitHub) => {
     isLive: () => Effect.die("unused"),
     outcome: () => Effect.die("unused"),
     prepare: () => Effect.die("unused"),
+    maxReattachMinutes: () => Effect.die("unused"),
     cancel: () => Effect.die("unused"),
     intervene: () => Effect.die("unused"),
     sweep: Effect.void,
