@@ -242,10 +242,6 @@ impl std::fmt::Debug for AppCommand {
             Self::UndoDismissNeed { id, .. } => {
                 f.debug_struct("UndoDismissNeed").field("id", id).finish()
             }
-            Self::ResetCycleBudget { ask_id } => f
-                .debug_struct("ResetCycleBudget")
-                .field("ask_id", ask_id)
-                .finish(),
             Self::CreateIssue { project, draft } => f
                 .debug_struct("CreateIssue")
                 .field("project", project)
@@ -491,10 +487,6 @@ impl std::fmt::Debug for AppCommand {
             Self::LoadWorkers => f.write_str("LoadWorkers"),
             Self::RunWorkerPreflight { worker } => f
                 .debug_struct("RunWorkerPreflight")
-                .field("worker", worker)
-                .finish(),
-            Self::DiscardWorkerLeftovers { worker } => f
-                .debug_struct("DiscardWorkerLeftovers")
                 .field("worker", worker)
                 .finish(),
             Self::LoadMembers => f.write_str("LoadMembers"),

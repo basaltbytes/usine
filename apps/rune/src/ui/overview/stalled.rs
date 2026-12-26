@@ -50,7 +50,6 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
         let known_project = lookup.project_for_repository(&item.repository);
         let action = stall_action_button(
             state,
-            known_project.as_deref(),
             &item.item.item_key,
             item,
             StallActionAppearance::Row,

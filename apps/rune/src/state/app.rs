@@ -130,6 +130,7 @@ impl AppState {
             plugin_preflight_busy: HashSet::new(),
             plugin_operations: Vec::new(),
             pending_operation_confirm: None,
+            confirms_need: false,
             operations: Default::default(),
             review_requests: Default::default(),
             diff_comments: Default::default(),
@@ -383,6 +384,7 @@ impl AppState {
                 };
                 if confirm {
                     if !self.operation_status(&call).busy() {
+                        self.confirms_need = self.offered_by_a_need(&call);
                         self.pending_operation_confirm = Some(call);
                     }
                 } else {

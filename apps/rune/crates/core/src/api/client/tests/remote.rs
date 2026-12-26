@@ -439,13 +439,6 @@ fn decodes_restart_required_reload_preflight_and_factory_config_refusals() {
     );
     assert_eq!(
         client
-            .endpoint_url(&["api", "workers", "old-1", "discard-leftovers"], &[])
-            .expect("discard url")
-            .path(),
-        "/api/workers/old-1/discard-leftovers"
-    );
-    assert_eq!(
-        client
             .endpoint_url(&["api", "supervisor", "grants", "g-1"], &[])
             .expect("grant url")
             .path(),
@@ -583,9 +576,6 @@ async fn full_mode_endpoints_match_exact_wire_paths_queries_and_payloads() {
                     "findings": []
                 }),
             ),
-            ("POST", "/api/workers/old/discard-leftovers") => {
-                MockResponse::json(200, &json!({ "ok": true }))
-            }
             ("GET", "/api/upgrade") => MockResponse::json(
                 200,
                 &json!({
@@ -745,13 +735,6 @@ async fn full_mode_endpoints_match_exact_wire_paths_queries_and_payloads() {
         .await
         .expect("preflight");
     assert_eq!(pf.worker, "local");
-    assert!(
-        client
-            .discard_worker_leftovers("old")
-            .await
-            .expect("discard")
-            .ok
-    );
 
     let upg = client.upgrade().await.expect("upgrade");
     assert_eq!(upg.available.as_deref(), Some("0.8.0"));

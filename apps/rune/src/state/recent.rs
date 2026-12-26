@@ -1,6 +1,6 @@
 //! The active detail occupies one reserved place. Inactive entries are ordered oldest first.
 
-use super::{AppState, Route, RunState, TaskState};
+use super::{AppState, Route, RunEditFormState, RunState, TaskState};
 use std::collections::VecDeque;
 use usine_rune_core::commands::{AppCommand, DetailKey, TaskKey};
 
@@ -137,6 +137,28 @@ impl AppState {
 
     pub(super) fn kept_run_mut(&mut self, id: &str) -> Option<&mut RunState> {
         self.recent.runs.iter_mut().find(|r| run_id(r) == Some(id))
+    }
+
+    /// Passes each form that edits the task of a run to `keep`, with the ID of the run, and closes
+    /// the form when `keep` returns false. Includes the forms of the runs and tasks that aren't
+    /// open.
+    pub(super) fn retain_run_edits(
+        &mut self,
+        mut keep: impl FnMut(&str, &mut RunEditFormState) -> bool,
+    ) {
+        if let Some(drawer) = &mut self.run_drawer {
+            let run = &drawer.run_id;
+            drawer.editing.take_if(|form| !keep(run, form));
+        }
+        for entry in self.active_run.iter_mut().chain(&mut self.recent.runs) {
+            if let Some(detail) = &entry.detail {
+                let run = &detail.run.id;
+                entry.editing.take_if(|form| !keep(run, form));
+            }
+        }
+        for entry in self.active_task.iter_mut().chain(&mut self.recent.tasks) {
+            entry.step_editing.take_if(|(run, form)| !keep(run, form));
+        }
     }
 
     pub(super) fn leave_run(&mut self) {
