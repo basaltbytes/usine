@@ -94,7 +94,7 @@ pub(super) fn section(state: &AppState) -> El {
                 state.computers.this.settings.enabled,
                 ids::COMPUTER_TOGGLE,
             )
-            .hint("The supervisor runs here with your own Claude Code or Codex sign-in. Your sign-in stays on this computer.")
+            .hint("Uses your Claude Code or Codex sign-in, which stays on this computer.")
             .autofocus()
             .build(theme),
         )
@@ -102,7 +102,11 @@ pub(super) fn section(state: &AppState) -> El {
         .child(name_row(state, theme))
         .child(agents_heading(state, theme))
         .children(check_error(state, theme))
-        .children(AGENTS.iter().map(|harness| agent_card(state, harness, theme)))
+        .children(
+            AGENTS
+                .iter()
+                .map(|harness| agent_card(state, harness, theme)),
+        )
         .children(defaults(state, theme))
         .child(subheading(Sentence::Computers.text(), None, theme))
         .children(computers(state, theme))
