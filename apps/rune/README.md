@@ -57,7 +57,7 @@ Use `--scene run-earlier-stop`, `run-paused`, or `run-creating` to inspect waiti
 
 ## Status bar and app settings
 
-The [status bar](../docs/src/content/docs/guides/use-the-desktop-app.md) shows the cost and tokens so far of the running runs. Use `--scene status-bar-usage`, `status-bar-usage-partial`, or `status-bar-usage-tokens` to inspect an estimate, a run without a price, and tokens alone. The `app-settings` and `app-settings-focus` scenes open the **Settings** dialog with the badge switch on every platform, although the app hides that switch on Linux. `app-settings-all`, `app-settings-login-off-in-system`, and `app-settings-no-tray` show its other switches and the lines under them.
+The [status bar](../docs/src/content/docs/guides/use-the-desktop-app.md) shows the cost and tokens so far of the running runs. Use `--scene status-bar-usage`, `status-bar-usage-partial`, or `status-bar-usage-tokens` to inspect an estimate, a run without a price, and tokens alone. The `app-settings` and `app-settings-focus` scenes open the **Settings** dialog with the badge switch on every platform, although the app hides that switch on Linux. `app-settings-all`, `app-settings-login-off-in-system`, and `app-settings-no-tray` show its other switches and the lines under them. `app-settings-experimental` shows it with tabs on.
 
 ## Menu bar and system tray
 
@@ -134,7 +134,7 @@ The Cargo workspace contains three crates with `#![forbid(unsafe_code)]`:
 
 A control that opens a page runs a command, so a key and a script can do the same. The palette lists the commands of the pages in the navigation, and of the run or conversation that a drawer or panel shows. It leaves out commands on one item, such as `repository.open`, and those marked `unlisted`, such as `rule.new`. `page_call` in `src/commands/pages.rs` gives the command of each `Route`. In a page, run it with `AppState::follow_link`, which fades to the next page. The state methods that open a page take a `CommandScope`, which only `crate::commands` can create. `src/commands/tests/controls.rs` lists controls with the command that each one runs. Add a row there for a new control. A control in memoized content or in a virtual row can't supply a command of the page, because it isn't built in every render.
 
-A control that opens a page also opens it behind the current tab on a middle click: add `.opens_page(call)` from `OpensPage`. `AppState::follow_link` reads the modifier of a click.
+A control that opens a page also opens it behind the current tab on a middle click: add `.opens_page(call)` from `OpensPage` to the element that has the press. While tabs are off, a middle click then does what a click does. `AppState::follow_link` reads the modifier of a click.
 
 ### Themes
 
@@ -146,7 +146,13 @@ The tokens for the accent and the states are for dots, bars, borders, and icons.
 
 Give a detail that the operator reads, such as a time, a count, or a line number, `theme.detail_ink`. `text_faint` is too weak for text: use it for placeholders, disabled text, separators, and icons. Light a row under the pointer with `hover_subtle`, on which `text_muted` and `detail_ink` still read. On the fill of a selected row, use `theme.row_detail_ink(true)`, and in a box with the fill `surface`, `theme.control_ink(color)`.
 
+### Experimental features
+
+`src/config/experimental.rs` in `usine-rune-core` lists the features that the operator turns on under **Experimental** in **Settings…** or under `experimental` in `config.json`. To add one, add a line to `flags!`: the switch, the reading, and the saving follow the list. Ask with `AppState::is_on(flag)`. Mark the commands of the feature with `Command::experimental`, so that no key, palette row, or script runs them while it is off. In content that is memoized, read the flags with `rune::provided::<Experimental>()`.
+
 ### Tabs
+
+Tabs are an experimental feature, and most scenes show the window without them. A scene or a test turns them on with `AppState::show_tabs`. Without tabs, `Workspace` holds one tab that no strip shows, and every page replaces the one on screen.
 
 [Work in tabs](../docs/src/content/docs/guides/use-the-desktop-app.md#work-in-tabs) describes how pages open and close. `AppState::route` is the page on screen, and `Workspace` (`src/state/workspace/`) holds the route of every other tab. `Route::tab_key` says which routes share a tab. The app saves the tabs of the 20 connections used last in `workspace.json`.
 
