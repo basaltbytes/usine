@@ -750,7 +750,7 @@ impl RuntimeActor {
                         });
                     });
                 } else {
-                    self.forget_active_token();
+                    self.disconnect_active();
                     self.snapshot.member_login = None;
                     self.emit_snapshot();
                     self.sink.emit(BackendEvent::CurrentDeviceTokenLoaded(None));

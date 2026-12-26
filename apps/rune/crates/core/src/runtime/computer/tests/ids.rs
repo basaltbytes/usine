@@ -52,8 +52,8 @@ fn a_computer_removed_while_the_app_was_closed_returns_only_when_its_member_asks
 }
 
 fn first_id_in(folder: &TempDir) -> String {
-    let ids = ComputerIds::open(&paths_in(folder.path())).expect("an ID");
-    ids.first().to_owned()
+    let ids = ComputerIds::open(&paths_in(folder.path()));
+    ids.first().expect("an ID").to_owned()
 }
 
 /// Catches a new ID that also replaces the one of another member on the same instance, which stops
@@ -94,6 +94,7 @@ fn a_new_id_is_only_for_the_connection_whose_member_asked() {
     assert_eq!(again, [link("tok-twin", &old), link("tok-work", &back.id)]);
 
     // An edit by hand gives the connection another ID.
+    app.names_saved();
     app.edit(&json!([
         connection("office", ORIGIN, true),
         connection("twin", ORIGIN, true)
@@ -242,7 +243,7 @@ fn renamed_connections_keep_their_ids_when_the_app_quits_before_it_saves_them() 
         },
     );
     app.wait("the link", |computer| computer.link == LinkState::Connected);
-    app.ids(2);
+    app.names_saved();
 
     fs::remove_file(&file).expect("remove");
     fs::create_dir(&file).expect("a folder");
@@ -302,7 +303,7 @@ fn quit_with_unsaved_ids(edits: &[Value]) -> (TempDir, Arc<MemorySecretStore>) {
         },
     );
     app.wait("the link", |computer| computer.link == LinkState::Connected);
-    app.ids(2);
+    app.names_saved();
 
     fs::remove_file(&file).expect("remove");
     fs::create_dir(&file).expect("a folder");
@@ -366,7 +367,180 @@ fn a_rename_from_an_earlier_start_keeps_the_ids_that_are_in_the_file_by_then() {
     }
 }
 
-/// Catches two connections with one ID, when the sign-in of one still has the first of two edits.
+/// Catches a retry that makes only a part of a rename, because the file had the other part at the
+/// start. Two connections then have one ID after a member restores a backup.
+#[test]
+fn a_retried_rename_checks_both_names_in_a_file_that_was_restored_since() {
+    let connections = json!([
+        connection("office", ORIGIN, true),
+        // This connection takes the name that the other one had.
+        connection("work", OTHER_ORIGIN, true)
+    ]);
+    let (folder, store) = quit_with_unsaved_ids(std::slice::from_ref(&connections));
+    let old = first_id_in(&folder);
+    let file = ids_file(folder.path());
+    fs::write(&file, json!({ "office": RESTORED }).to_string()).expect("write");
+    let app = App::launch(
+        folder,
+        Launch {
+            connections,
+            store: Some(store),
+            ..Launch::default()
+        },
+    );
+    let no_id = LinkState::NoId { file: file.clone() };
+    app.wait("the problem", |computer| computer.link == no_id);
+
+    fs::write(&file, json!({ "work": PENDING }).to_string()).expect("write");
+    app.send(ComputerCommand::Check { again: true });
+    app.wait("the link", |computer| computer.link == LinkState::Connected);
+    assert_eq!(saved_ids(&file), json!({ "office": PENDING }));
+    let mut started = app.ids(2);
+    started.sort();
+    let link = |token: &str, id: &str| (token.to_owned(), id.to_owned());
+    assert_eq!(started, [link("tok-twin", &old), link("tok-work", PENDING)]);
+}
+
+/// Catches a conflict that a member can't settle in favor of the file, and one that returns with the
+/// next start.
+#[test]
+fn disconnecting_settles_a_conflict_with_the_id_in_the_file() {
+    let connections = json!([connection("office", ORIGIN, true)]);
+    let (folder, store) = quit_with_unsaved_ids(std::slice::from_ref(&connections));
+    let file = ids_file(folder.path());
+    let text = json!({ "office": RESTORED }).to_string();
+    fs::write(&file, &text).expect("write");
+    let launch = || Launch {
+        connections: connections.clone(),
+        store: Some(store.clone()),
+        ..Launch::default()
+    };
+    let app = App::launch(folder, launch());
+    let no_id = LinkState::NoId { file: file.clone() };
+    app.wait("the problem", |computer| computer.link == no_id);
+    assert!(app.handle.send(AppCommand::SignOut {
+        revoke_remote: false
+    }));
+    let settled = app.wait("the ID", |computer| computer.link == LinkState::Off);
+    assert_eq!(settled.id, RESTORED);
+
+    save_token(&store, "office", ORIGIN, "tok-again");
+    let app = App::launch(app.quit(), launch());
+    assert_eq!(app.ids(1), [("tok-again".to_owned(), RESTORED.to_owned())]);
+    assert_eq!(fs::read_to_string(&file).expect("the file"), text);
+}
+
+/// Catches a rename that the app forgets because it can't read the IDs at that time, which strands
+/// the conversations of the connections, and one that it makes twice.
+#[test]
+fn renamed_connections_keep_their_ids_when_the_app_cannot_read_them() {
+    let before = json!([
+        connection("work", ORIGIN, true),
+        connection("twin", OTHER_ORIGIN, true)
+    ]);
+    // The connections swap their names, and then one of them gets another one.
+    let swapped = json!([
+        connection("twin", ORIGIN, true),
+        connection("work", OTHER_ORIGIN, true)
+    ]);
+    let after = json!([
+        connection("office", ORIGIN, true),
+        connection("work", OTHER_ORIGIN, true)
+    ]);
+    for damaged in ["computer-id", "computer-ids.json"] {
+        for restarts in [false, true] {
+            let folder = TempDir::new().expect("temp dir");
+            let first = first_id_in(&folder);
+            let file = ids_file(folder.path());
+            let ids = json!({ "work": PENDING, "twin": RESTORED }).to_string();
+            fs::write(&file, &ids).expect("write");
+            let unusable = file.with_file_name(damaged);
+            fs::write(&unusable, "damaged").expect("write");
+            let launch = |connections: &Value, store| Launch {
+                connections: connections.clone(),
+                store,
+                ..Launch::default()
+            };
+            let mut app = App::launch(folder, launch(&before, None));
+            let no_id = LinkState::NoId {
+                file: unusable.clone(),
+            };
+            app.wait("the problem", |computer| computer.link == no_id);
+            for connections in [&swapped, &after] {
+                app.edit(connections);
+                let id = connections[0]["id"].as_str();
+                app.wait("the new name", |computer| {
+                    computer.connection_id.as_deref() == id && computer.link == no_id
+                });
+            }
+
+            let good = if damaged == "computer-id" {
+                &first
+            } else {
+                &ids
+            };
+            let store = app.store.clone();
+            if restarts {
+                let folder = app.quit();
+                fs::write(&unusable, good).expect("write");
+                app = App::launch(folder, launch(&after, Some(store.clone())));
+            } else {
+                fs::write(&unusable, good).expect("write");
+                app.send(ComputerCommand::Check { again: true });
+            }
+            let mut started = app.ids(2);
+            started.sort();
+            let link = |token: &str, id: &str| (token.to_owned(), id.to_owned());
+            let kept = [link("tok-twin", RESTORED), link("tok-work", PENDING)];
+            assert_eq!(started, kept, "{damaged}, {restarts}");
+            let saved = json!({ "office": PENDING, "work": RESTORED });
+            assert_eq!(saved_ids(&file), saved, "{damaged}, {restarts}");
+
+            let app = App::launch(app.quit(), launch(&after, Some(store)));
+            let mut again = app.ids(4).split_off(2);
+            again.sort();
+            assert_eq!(again, kept, "{damaged}, {restarts}");
+        }
+    }
+}
+
+/// Catches a rename from the time when the app couldn't read the IDs that replaces an ID which the
+/// file has for the new name.
+#[test]
+fn a_rename_of_an_unread_id_does_not_replace_another_one() {
+    let folder = TempDir::new().expect("temp dir");
+    let file = ids_file(folder.path());
+    fs::create_dir_all(file.parent().expect("folder")).expect("data dir");
+    fs::write(&file, "damaged").expect("write");
+    let app = App::launch(
+        folder,
+        Launch {
+            connections: json!([connection("work", ORIGIN, true)]),
+            ..Launch::default()
+        },
+    );
+    let no_id = LinkState::NoId { file: file.clone() };
+    app.wait("the problem", |computer| computer.link == no_id);
+    app.edit(&json!([connection("office", ORIGIN, true)]));
+    app.wait("the new name", |computer| {
+        computer.connection_id.as_deref() == Some("office") && computer.link == no_id
+    });
+
+    let text = json!({ "office": RESTORED, "work": PENDING }).to_string();
+    fs::write(&file, &text).expect("write");
+    app.send(ComputerCommand::Check { again: true });
+    app.send(ComputerCommand::SetName("Desk".to_owned()));
+    let still = app.wait("the name", |computer| computer.name() == "Desk");
+    assert_eq!(still.link, no_id);
+    assert_eq!(fs::read_to_string(&file).expect("the file"), text);
+
+    fs::write(&file, "{}").expect("write");
+    app.send(ComputerCommand::Check { again: true });
+    let back = app.wait("the link", |computer| computer.link == LinkState::Connected);
+    assert_eq!(back.id, PENDING);
+}
+
+/// Catches two connections with one ID, when a start makes the first of two renames too.
 #[test]
 fn a_start_finishes_only_the_last_of_two_renames() {
     let edit = |name: &str| {
@@ -381,7 +555,7 @@ fn a_start_finishes_only_the_last_of_two_renames() {
     let old = first_id_in(&folder);
     fs::write(&file, json!({ "work": PENDING }).to_string()).expect("write");
     let mut connections = edit("desk");
-    // The sign-in with the first edit is the first one that the app reads.
+    // The connection that took the freed name is the first one that the app reads.
     connections.as_array_mut().expect("connections").reverse();
     let app = App::launch(
         folder,

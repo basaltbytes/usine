@@ -462,6 +462,7 @@ impl RuntimeActor {
         }
 
         if existing.is_remote() {
+            self.settle_computer_id(id);
             self.forget_removed_token(id);
         }
 

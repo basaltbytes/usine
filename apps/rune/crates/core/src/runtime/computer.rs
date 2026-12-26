@@ -2,7 +2,6 @@
 //! on this computer, and runs their sign-in.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -19,6 +18,7 @@ use crate::config::{
     ComputerSettings, DesktopPaths, MovedConnection, clean_computer_name, default_computer_name,
     same_origin,
 };
+use crate::keychain::SecretStoreError;
 use crate::runtime::actor::RuntimeActor;
 use crate::runtime::connections::ActiveTarget;
 use crate::runtime::fetch::InternalEvent;
@@ -29,10 +29,12 @@ use crate::server::{CommandEnd, ComputerReport, LinkEndReason, LinkTarget, LinkT
 mod ids;
 mod link;
 
-use ids::ComputerIds;
-pub(super) use ids::IdChanges;
+use ids::{ComputerIds, Unsaved};
 pub(crate) use link::Restart;
 use link::{CliSource, keep_link};
+
+/// The item of the secret store with the computer IDs that aren't in their file yet.
+const UNSAVED_IDS: &str = "computer-ids";
 
 /// How long the app waits for its commands to stop when it quits.
 const SHUTDOWN: Duration = Duration::from_secs(8);
@@ -73,8 +75,9 @@ struct SignIn {
 }
 
 pub(super) struct Computers {
-    /// The IDs of this computer, or the file that keeps the app from having one. No link starts then.
-    ids: Result<ComputerIds, PathBuf>,
+    ids: ComputerIds,
+    /// The unsaved IDs that the secret store has, or `None` before the app read them.
+    stored_ids: Option<Unsaved>,
     /// Whether a connection, its token, or its settings changed since the links were last updated.
     stale: AtomicBool,
     links: HashMap<String, Link>,
@@ -98,6 +101,7 @@ impl Computers {
     pub(super) fn new(paths: &DesktopPaths) -> Self {
         Self {
             ids: ComputerIds::open(paths),
+            stored_ids: None,
             stale: AtomicBool::new(true),
             links: HashMap::new(),
             stopping: HashMap::new(),
@@ -116,39 +120,6 @@ impl Computers {
 
     pub(super) fn mark_stale(&self) {
         self.stale.store(true, Ordering::Release);
-    }
-
-    /// Follows connections to the IDs that an edit of `config.json` gave them.
-    pub(super) fn follow(&mut self, moved: &[MovedConnection]) {
-        if let Ok(ids) = &mut self.ids {
-            ids.follow(moved);
-        }
-    }
-
-    /// Returns the ID changes that wait for a save, if one of them is for `connection`.
-    pub(super) fn unsaved_ids(&self, connection: &str) -> Option<IdChanges> {
-        self.ids.as_ref().ok()?.unsaved(connection).cloned()
-    }
-
-    /// Makes the ID changes that the sign-in of `connection` kept. Returns whether its own is saved.
-    pub(super) fn restore_ids(&mut self, connection: &str, changes: &IdChanges) -> bool {
-        let Ok(ids) = &mut self.ids else {
-            return false;
-        };
-        let before = ids.of(connection).map(ToOwned::to_owned);
-        let saved = ids.restore(connection, changes);
-        if ids.of(connection) != before.as_deref() {
-            self.mark_stale();
-        }
-        saved
-    }
-
-    /// Returns the file that keeps this computer from having an ID for `connection`.
-    fn unusable_file(&self, connection: &str) -> Option<&Path> {
-        match &self.ids {
-            Ok(ids) => ids.of(connection).is_none().then_some(&*ids.file),
-            Err(file) => Some(file),
-        }
     }
 
     /// Stops the link of `connection`, if there is one.
@@ -187,12 +158,12 @@ impl RuntimeActor {
     /// Returns the ID of this computer on the instance of the open connection, or `None` when the app
     /// can't use the file that has it.
     fn computer_id(&self) -> Option<String> {
-        let ids = self.computers.ids.as_ref().ok()?;
+        let ids = &self.computers.ids;
         let id = match self.remote_connection() {
-            Some(connection) => ids.of(&connection)?,
+            Some(connection) => ids.of(&connection),
             None => ids.first(),
         };
-        Some(id.to_owned())
+        id.map(ToOwned::to_owned)
     }
 
     /// Starts and stops links so that each connection with the switch on and a sign-in has one.
@@ -201,18 +172,17 @@ impl RuntimeActor {
             return;
         }
         let mut wanted = HashMap::new();
-        if !self.headless && self.computers.ids.is_ok() {
+        if !self.headless && self.computers.ids.first().is_some() {
             let connections = self.config.values().connections.clone();
             for connection in connections {
                 let Some(origin) = connection.origin() else {
                     continue;
                 };
                 let settings = connection.computer.clone().unwrap_or_default();
-                // The sign-in can keep an ID that an earlier start couldn't save, so it comes first.
+                // Reading a sign-in also reads the IDs that an earlier start couldn't save.
                 if settings.enabled
                     && let Some(token) = self.computer_token(&connection.id, origin)
-                    && let Ok(ids) = &self.computers.ids
-                    && let Some(id) = ids.of(&connection.id)
+                    && let Some(id) = self.computers.ids.of(&connection.id)
                 {
                     let target = LinkTarget {
                         origin: origin.to_owned(),
@@ -319,18 +289,79 @@ impl RuntimeActor {
 
     /// Reads or saves the IDs of this computer again when the app couldn't use their file.
     fn retry_ids(&mut self) {
-        match &mut self.computers.ids {
-            Ok(ids) => {
-                if !ids.retry_save() {
-                    return;
-                }
+        let ids = &self.computers.ids;
+        if ids.first().is_some() && ids.unsaved().is_empty() {
+            return;
+        }
+        self.computers.ids.read();
+        self.store_unsaved_ids();
+        self.computers.ids.save();
+        self.store_unsaved_ids();
+        self.computers.mark_stale();
+    }
+
+    /// Finishes the changes of computer IDs that an earlier start of the app couldn't save. The app
+    /// calls this only when it reads a sign-in, so that others get no question about their keychain.
+    pub(super) fn load_unsaved_ids(&mut self) {
+        if self.computers.stored_ids.is_some() {
+            return;
+        }
+        let item = match self.with_store(|store| store.get(UNSAVED_IDS)) {
+            Ok(item) => item,
+            Err(error) => {
+                warn!(%error, "Failed to read the unsaved IDs of this computer");
+                return;
             }
-            Err(file) => {
-                info!(file = %file.display(), "Reading the ID of this computer again");
-                self.computers.ids = ComputerIds::open(&self.paths);
+        };
+        let unsaved = item.map(|item| serde_json::from_str::<Unsaved>(&item));
+        let unsaved = unsaved.transpose().unwrap_or_else(|error| {
+            warn!(%error, "Not using the unsaved IDs of this computer");
+            None
+        });
+        let unsaved = unsaved.unwrap_or_default();
+        self.computers.stored_ids = Some(unsaved.clone());
+        if !unsaved.is_empty() {
+            info!("Saving the computer IDs that an earlier start couldn't save");
+            self.computers.ids.take_over(unsaved);
+            self.retry_ids();
+        }
+    }
+
+    /// Keeps the IDs that aren't saved for the next start, and forgets them once they are.
+    fn store_unsaved_ids(&mut self) {
+        let unsaved = self.computers.ids.unsaved().clone();
+        let stored = self.computers.stored_ids.as_ref();
+        if stored.map_or(unsaved.is_empty(), |stored| *stored == unsaved) {
+            return;
+        }
+        let result = if unsaved.is_empty() {
+            self.with_store(|store| store.delete(UNSAVED_IDS))
+        } else {
+            serde_json::to_string(&unsaved)
+                .map_err(|error| SecretStoreError::Backend(error.to_string()))
+                .and_then(|item| self.with_store(|store| store.set(UNSAVED_IDS, &item)))
+        };
+        match result {
+            Ok(()) => self.computers.stored_ids = Some(unsaved),
+            Err(error) => {
+                warn!(%error, "The next start of the app doesn't know the unsaved IDs of this computer");
             }
         }
-        self.computers.mark_stale();
+    }
+
+    /// Follows connections to the IDs that an edit of `config.json` gave them.
+    pub(super) fn follow_computer_ids(&mut self, moved: &[MovedConnection]) {
+        self.computers.ids.follow(moved);
+        self.store_unsaved_ids();
+    }
+
+    /// Uses the ID in the file for `connection`, which the member disconnected or removed, when the
+    /// file conflicts with the one that the app couldn't save.
+    pub(super) fn settle_computer_id(&mut self, connection: &str) {
+        if self.computers.ids.settle_conflict(connection) {
+            self.store_unsaved_ids();
+            self.computers.mark_stale();
+        }
     }
 
     /// Starts the link of the open connection again when it ended for good or had no ID, since the
@@ -352,10 +383,8 @@ impl RuntimeActor {
         let computers = &self.computers;
         let connection_id = self.remote_connection();
         let open = connection_id.as_deref();
-        let link = if let Some(file) = open.and_then(|id| computers.unusable_file(id)) {
-            LinkState::NoId {
-                file: file.to_owned(),
-            }
+        let link = if let Some(file) = open.and_then(|id| computers.ids.unusable_file(id)) {
+            LinkState::NoId { file }
         } else {
             let link = open.and_then(|id| computers.links.get(id));
             link.map(|link| link.state.clone()).unwrap_or_default()
@@ -610,9 +639,8 @@ impl RuntimeActor {
         self.computers.mark_stale();
         if self.computers.turned_on.remove(connection) {
             info!(connection_id = %connection, "Adding this computer to the instance again");
-            if let Ok(ids) = &mut self.computers.ids {
-                ids.renew(connection);
-            }
+            self.computers.ids.renew(connection);
+            self.store_unsaved_ids();
             return;
         }
         info!(connection_id = %connection, "A member removed this computer, so its switch is off");

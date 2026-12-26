@@ -197,6 +197,19 @@ impl App {
         assert!(self.handle.send(AppCommand::ReloadConfig));
     }
 
+    /// Waits until the app saved the name that each link reports. A save at the time of an edit by
+    /// hand can replace the edit.
+    fn names_saved(&self) {
+        eventually("the names", || {
+            let text = fs::read_to_string(&self.config).ok()?;
+            let config: Value = serde_json::from_str(&text).ok()?;
+            let mut connections = config["connections"].as_array()?.iter();
+            connections
+                .all(|connection| connection["computer"]["name"] == "Studio")
+                .then_some(())
+        });
+    }
+
     /// Waits for `count` started links, and returns the token and the server of each.
     fn links(&self, count: usize) -> Vec<(String, String)> {
         self.started(count, 2)
