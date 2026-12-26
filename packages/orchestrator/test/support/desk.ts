@@ -641,6 +641,7 @@ export const deskLayer = (
     machines: Effect.succeed([]),
     machineStarts: Effect.succeed([]),
     provisioning: Effect.succeed([]),
+    reconnecting: Effect.succeed([]),
     preflights: Effect.succeed([
       {
         worker: WorkerName.make("local"),

@@ -532,6 +532,7 @@ pub(crate) fn scene_instance_settings(state: &mut AppState) {
             "max_attempt_minutes": 45,
             "max_attempt_tokens": 400000,
             "max_background_wait_minutes": 15,
+            "max_reattach_minutes": 60,
             "output_retention_days": 30,
             "allow_usage_credits": false,
             "web_pages": "all",

@@ -317,6 +317,11 @@ fn settings_save_preserves_unknown_keys_and_omits_unset_and_retired_fields() {
         TextEdit::new("   "),
     );
 
+    inputs.insert(
+        "settings.max_reattach_minutes".to_owned(),
+        TextEdit::new("20"),
+    );
+
     let out = serialize_settings_value(&base, &inputs);
     assert_eq!(out.get("version"), Some(&json!(2)));
     assert_eq!(out["extra_top_key"], 123);
@@ -345,6 +350,7 @@ fn settings_save_preserves_unknown_keys_and_omits_unset_and_retired_fields() {
     assert_eq!(settings["max_factory_depth"], 5);
     assert_eq!(settings.get("max_children"), Some(&json!(4)));
     assert_eq!(settings.get("max_attempt_minutes"), Some(&json!(45)));
+    assert_eq!(settings.get("max_reattach_minutes"), Some(&json!(20)));
     assert!(!settings.contains_key("max_attempt_tokens"));
     assert!(!settings.contains_key("allow_usage_credits"));
     assert!(!settings.contains_key("supervisor"));

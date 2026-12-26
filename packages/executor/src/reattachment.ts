@@ -1,6 +1,16 @@
 import type { AttemptId } from "@usine/core/attempt";
 import type { WorkerName } from "@usine/core/worker";
-import { type Brand, DateTime, Duration, Effect, Exit, Schedule, Schema, Scope } from "effect";
+import {
+  type Brand,
+  DateTime,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Schedule,
+  Schema,
+  Scope,
+} from "effect";
 import type { ExecutorError } from "./executor.ts";
 
 /** The cause of a reattachment's failure when the Attempt's checkout no longer exists. */
@@ -24,30 +34,42 @@ const isFinal = (error: ExecutorError): boolean => {
   }
 };
 
-/** How long a reattachment is retried. */
-const REATTACH_LIMIT = "15 minutes";
+/** The operator's limit on a reattachment, which all its steps share. */
+export interface ReattachmentLimit {
+  /** The Attempt's `settings.max_reattach_minutes`. */
+  readonly minutes: number;
+  /** No try starts after this time. */
+  readonly deadline: DateTime.Utc;
+}
 
-/** Returns when a reattachment that starts now is no longer tried again. */
-export const reattachmentDeadline: Effect.Effect<DateTime.Utc> = DateTime.now.pipe(
-  Effect.map(DateTime.addDuration(REATTACH_LIMIT)),
-);
+/** How long a reattachment is tried again, and who learns of its failures. */
+export interface ReattachmentRetry {
+  /** `None` tries again until the reattachment succeeds or is interrupted. */
+  readonly limit: Option.Option<ReattachmentLimit>;
+  /** Runs after each failed try that another one follows, before the wait. */
+  readonly onRetry: (error: Error) => Effect.Effect<void>;
+}
 
-/** What `retryReattachment` needs, and all that it logs, of the Attempt. */
-export interface Reattachment {
+/** A retry without a limit that tells nobody. */
+export const unlimitedRetry: ReattachmentRetry = {
+  limit: Option.none(),
+  onRetry: () => Effect.void,
+};
+
+/** What `retryReattachment` needs of the Attempt. It logs only the ID, the worker, and the limit. */
+export interface Reattachment extends ReattachmentRetry {
   readonly attemptId: AttemptId;
   readonly worker: WorkerName;
-  /** The `reattachmentDeadline` that all steps of the reattachment share. */
-  readonly deadline: DateTime.Utc;
 }
 
 /**
  * Retries `step`, one step of a reattachment, while `retries` accepts its failure: after 1 second,
- * then after twice the last delay, up to 30 seconds. Fails with the last failure once the next try
- * would start after the deadline.
+ * then after twice the last delay, up to 30 seconds. With a limit, fails with the last failure once
+ * the next try would start after its deadline.
  */
 export const retryReattachment =
   <E extends Error & { readonly _tag: string }>(
-    { attemptId, worker, deadline }: Reattachment,
+    { attemptId, worker, limit, onRetry }: Reattachment,
     retries: (error: E) => boolean,
   ) =>
   <A, R>(step: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
@@ -57,7 +79,11 @@ export const retryReattachment =
           Schedule.while(
             ({ input, now, duration }) =>
               retries(input) &&
-              now + Duration.toMillis(duration) <= DateTime.toEpochMillis(deadline),
+              Option.match(limit, {
+                onNone: () => true,
+                onSome: ({ deadline }) =>
+                  now + Duration.toMillis(duration) <= DateTime.toEpochMillis(deadline),
+              }),
           ),
           Schedule.tap(({ input, attempt: retry, duration }) =>
             Effect.logWarning("Could not reattach the Attempt; trying again", {
@@ -67,18 +93,19 @@ export const retryReattachment =
               delay: duration,
               errorTag: input._tag,
               message: input.message,
-            }),
+            }).pipe(Effect.andThen(onRetry(input))),
           ),
         ),
       ),
-      Effect.tapError((error) =>
-        Effect.logError(
-          retries(error)
-            ? `The Attempt could not be reattached within ${REATTACH_LIMIT}`
-            : "The Attempt cannot be reattached; not trying again",
-          { attemptId, worker, errorTag: error._tag, message: error.message },
-        ),
-      ),
+      Effect.tapError((error) => {
+        const fields = { attemptId, worker, errorTag: error._tag, message: error.message };
+        return retries(error) && Option.isSome(limit)
+          ? Effect.logError(
+              "The limit settings.max_reattach_minutes ended the Attempt's reattachment",
+              { ...fields, maxReattachMinutes: limit.value.minutes },
+            )
+          : Effect.logError("The Attempt cannot be reattached; not trying again", fields);
+      }),
     );
 
 /**

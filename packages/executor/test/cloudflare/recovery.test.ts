@@ -10,7 +10,7 @@ import {
 } from "@usine/durable/testing";
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Ref } from "effect";
 import { CheckoutRequest, Executor } from "../../src/executor.ts";
-import { reattachingOnce } from "../checkout/support.ts";
+import { reattaching, retryFor } from "../checkout/support.ts";
 import { keptCheckoutRecovery } from "../../src/provision.ts";
 import { capturedLogs, COMMIT_AUTHOR, fails, mintingProvider } from "../ssh/support.ts";
 import { ACCESS_CLIENT_SECRET, type FakeWorkerState, fakeWorker } from "./fake-worker.ts";
@@ -267,9 +267,9 @@ describe("cloudflare Worker recovery", { timeout: SANDBOX_TEST_TIMEOUT }, () => 
         );
 
         // After the restart, GitHub doesn't answer when the reattachment asks for a token.
-        const reattachment = yield* reattachingOnce(request);
+        const once = yield* retryFor(0);
         const refused = yield* Executor.pipe(
-          Effect.flatMap((cloudflare) => cloudflare.prepare(reattachment)),
+          Effect.flatMap((cloudflare) => cloudflare.prepare(reattaching(request), once)),
           Effect.flip,
           Effect.scoped,
           Effect.provide(executor(worker, unreachableGitHub, completes, storage)),

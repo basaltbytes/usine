@@ -207,10 +207,20 @@ import { SourceFailureReport } from "@usine/plugin/host";
 import { pluginFailures } from "../src/plugins/host/host.ts";
 import { SourceFailures } from "../src/plugins/source/failures.ts";
 import { testPlugin, unreachableMessage } from "./plugins/support.ts";
-import { declaredWorkers, failureView, runDuration, runView } from "../src/operator/projection.ts";
+import {
+  declaredWorkers,
+  failureView,
+  noWorkerWaits,
+  runDuration,
+  runView,
+} from "../src/operator/projection.ts";
 import { personalRuns, runStateCan, type Viewer } from "../src/operator/can.ts";
-import { Message, MessageCode, MessageTemplate } from "@usine/core/message";
-import { type ProvisioningPause, WorkerStatus } from "../src/worker-status.ts";
+import { Message, MessageCode, MessageTemplate, plainText } from "@usine/core/message";
+import {
+  type ProvisioningPause,
+  type ReconnectingRun,
+  WorkerStatus,
+} from "../src/worker-status.ts";
 import { noCycleBudgets } from "./support/polling.ts";
 import { LoopSubscriptions } from "@usine/engine/loop-subscriptions";
 import type { SubscribedLoop } from "@usine/plugin/source";
@@ -556,6 +566,76 @@ describe("Operator", () => {
               undefined,
               [],
               reports,
+            ).pipe(Layer.provide(fixtureCurrentInstance)),
+          ),
+        );
+      }),
+  );
+
+  it.effect(
+    "shows a reconnecting Run's last error on cached boards, its task, and its detail",
+    () =>
+      Effect.gen(function* () {
+        const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+        const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+        const reads = yield* Ref.make(0);
+        const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+        const reconnecting = yield* Ref.make<ReadonlyArray<ReconnectingRun>>([]);
+        const current = RunSnapshot.make({
+          ...snapshot,
+          run: Run.make({ ...snapshot.run, state: RunState.Running.make() }),
+        });
+        const worker = current.attempts[0]?.worker;
+        assert(worker !== undefined);
+        const status = Layer.effect(
+          WorkerStatus,
+          Effect.map(WorkerStatus, (idle) => ({ ...idle, reconnecting: Ref.get(reconnecting) })),
+        ).pipe(Layer.provide(WorkerStatus.idle));
+        yield* Effect.gen(function* () {
+          const operator = yield* Operator;
+          const shown = Effect.gen(function* () {
+            const overview = yield* operator.overview;
+            const detail = yield* operator.detail(current.run.id);
+            const task = yield* operator.task(repository, GitHubItemNumber.make(31));
+            const runs = [
+              ...overview.projects.flatMap(({ board }) =>
+                board.lanes.flatMap(({ items }) => items.flatMap(boardTaskRuns)),
+              ),
+              detail.run,
+              ...task.runs,
+            ].filter(({ id }) => id === current.run.id);
+            return runs.map((run) =>
+              run.reconnecting === null ? null : plainText(run.reconnecting.message),
+            );
+          });
+
+          const before = yield* shown;
+          assert.deepStrictEqual(before, [null, null, null]);
+          for (const error of ["ssh: connect timed out", "GitHub answered with status 502."]) {
+            yield* Ref.set(reconnecting, [{ runId: current.run.id, worker, error }]);
+            const sentence = `Reconnecting to the attempt on ${worker} after a server restart. Last error: ${error}`;
+            const views = yield* shown;
+            assert.deepStrictEqual(views, [sentence, sentence, sentence]);
+          }
+          yield* Ref.set(reconnecting, []);
+          const after = yield* shown;
+          assert.deepStrictEqual(after, [null, null, null]);
+        }).pipe(
+          Effect.provide(
+            testLayer(
+              approved,
+              moved,
+              reads,
+              revision,
+              current,
+              noCycleBudgets,
+              undefined,
+              [],
+              [],
+              [],
+              undefined,
+              {},
+              status,
             ).pipe(Layer.provide(fixtureCurrentInstance)),
           ),
         );
@@ -3580,10 +3660,16 @@ it.effect(
           probes,
           runIds: [current.run.id],
         });
-        const { providerRetry, can } = runView(current, new Set(), declaredWorkers([]), new Map(), {
-          upgrade: null,
-          capacity: [wait],
-        });
+        const { providerRetry, can } = runView(
+          current,
+          new Set(),
+          declaredWorkers([]),
+          noWorkerWaits,
+          {
+            upgrade: null,
+            capacity: [wait],
+          },
+        );
         return { tested: providerRetry?.testedByAnotherRun ?? null, retries: can.retry.allowed };
       };
       assert.deepStrictEqual(view(waiting, [RunId.make("other-run")]), {

@@ -21,7 +21,6 @@ import {
   CheckoutRequest,
   Executor,
   ExecutorError,
-  reattachmentDeadline,
   writerLoginFor,
   type MachineHold,
   type WorkerMachines,
@@ -66,6 +65,7 @@ import { type ProvisioningPause, type QueuedRun, WorkerStatus } from "../worker-
 import { type PassedCheck, preflightFor } from "./preflight.ts";
 import { decisionsWithNewLists, type PreflightRoster, reloadChecks, rosterOf } from "./roster.ts";
 import { provisioningPausesFor, type WorkerPause } from "./provisioning.ts";
+import { reattachmentsFor } from "./reattachments.ts";
 import { StreamCatalog } from "@usine/config/stream";
 
 /** A worker kind for which the scheduler has no configured executor. */
@@ -278,6 +278,8 @@ export interface StepExecutorOptions {
 /** The machine a lease holds, which its release deletes. */
 type LeaseMachine = Ref.Ref<Option.Option<MachineHold>>;
 
+type Execution = Parameters<StepExecutor["Service"]["execute"]>[0];
+
 interface RunMachine {
   readonly loop: LoopName;
   readonly itemKey: ItemKey;
@@ -353,6 +355,28 @@ export const stepExecutorLayer = (
       // The machine of each Run's lease, which `execute` gives to the Run's Attempt.
       const projections = yield* ItemProjectionReader;
       const runMachines = yield* Ref.make<ReadonlyMap<RunId, RunMachine>>(new Map());
+      /** Returns the changes that refresh the views of a Run: its own and those of its Item. */
+      const runChanges = Effect.fn("WorkerScheduler.runChanges")(function* (
+        runId: RunId,
+        { loop, itemKey }: { readonly loop: LoopName; readonly itemKey: ItemKey },
+      ) {
+        yield* Effect.annotateCurrentSpan({ runId, loop });
+        const audience = { _tag: "Loop", loop } as const;
+        const run: ScopedChange = { audience, target: { kind: "run", id: runId } };
+        const target = yield* Effect.result(projections.target(itemKey));
+        if (Result.isFailure(target)) {
+          yield* Effect.logWarning("Could not read the changed item repository", {
+            item: itemKey,
+            error: target.failure,
+          });
+          return [run];
+        }
+        const item: ScopedChange = { audience, target: target.success };
+        return [run, item];
+      });
+      const reattachments = yield* reattachmentsFor(executor, (run) =>
+        runChanges(run.runId, run).pipe(Effect.flatMap(bus.publish)),
+      );
       const provisioning = yield* provisioningPausesFor(instances, (worker) =>
         Effect.gen(function* () {
           const changes: ScopedChange[] = [
@@ -360,17 +384,7 @@ export const stepExecutorLayer = (
           ];
           for (const [runId, lease] of yield* Ref.get(runMachines)) {
             if (lease.worker !== worker) continue;
-            const audience = { _tag: "Loop", loop: lease.loop } as const;
-            changes.push({ audience, target: { kind: "run", id: runId } });
-            const target = yield* Effect.result(projections.target(lease.itemKey));
-            if (Result.isFailure(target)) {
-              yield* Effect.logWarning("Could not read the changed item repository", {
-                item: lease.itemKey,
-                error: target.failure,
-              });
-              continue;
-            }
-            changes.push({ audience, target: target.success });
+            changes.push(...(yield* runChanges(runId, lease)));
           }
           yield* bus.publish(changes);
         }),
@@ -878,7 +892,7 @@ export const stepExecutorLayer = (
        * Creation failures retry within this Attempt without consuming an engine retry.
        */
       const machineForAttempt = Effect.fn("WorkerScheduler.machineForAttempt")(function* (
-        execution: Parameters<StepExecutor["Service"]["execute"]>[0],
+        execution: Execution,
       ) {
         const worker = execution.attempt.worker;
         if (machines === undefined) return;
@@ -972,13 +986,15 @@ export const stepExecutorLayer = (
                   toolStream: Option.some(loop.trigger.on),
                 };
           const { attempt, reattach } = execution;
-          const reattachDeadline = reattach
-            ? yield* Effect.asSome(reattachmentDeadline)
+          const reattachment = reattach
+            ? yield* reattachments
+                .begin(execution)
+                .pipe(Effect.asSome, Effect.mapError(asAttemptFailure))
             : Option.none();
           const commitAuthor = yield* commitAuthorOf(
             identity,
             { attemptId: attempt.id, worker: attempt.worker },
-            reattachDeadline,
+            reattachment,
           );
           // Only exe.dev writes to GitHub through another bot than the author of the commits.
           const writerLogin = writerLoginFor(executor.kind, commitAuthor.login);
@@ -999,16 +1015,17 @@ export const stepExecutorLayer = (
                 maxAttemptMinutes: settings.maxAttemptMinutes,
                 maxAttemptTokens: settings.maxAttemptTokens,
                 maxBackgroundWaitMinutes: settings.maxBackgroundWaitMinutes,
+                maxReattachMinutes: settings.maxReattachMinutes,
                 allowUsageCredits: settings.allowUsageCredits,
                 salvageRef: salvageRefFor(execution.run.id, execution.attempt.number),
                 resume: execution.resume,
                 reattach: execution.reattach,
-                reattachDeadline,
                 writerLogin: Option.some(writerLogin),
                 ...toolOptions,
                 requiresCi: execution.requiresCi,
                 commitAuthor,
               }),
+              Option.getOrUndefined(reattachment),
             )
             .pipe(
               Effect.tapError((error) =>
@@ -1038,6 +1055,7 @@ export const stepExecutorLayer = (
               ),
               Effect.mapError(asAttemptFailure),
             );
+          if (reattach) yield* reattachments.ended(execution);
           // The engine reconciles a checkout kept for a reattachment until preparation acquires it;
           // from here the executor releases it.
           yield* io.checkoutAcquired;
@@ -1068,6 +1086,7 @@ export const stepExecutorLayer = (
         unavailable: preflight.unavailable,
         machines: machines === undefined ? Effect.succeed([]) : machines.machines,
         machineStarts: machines === undefined ? Effect.succeed([]) : machines.starts,
+        reconnecting: reattachments.current,
         provisioning: Effect.gen(function* () {
           const waiting = yield* Effect.forEach(
             [...(yield* Ref.get(runMachines))],

@@ -8,6 +8,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Fiber,
   Layer,
   Logger,
@@ -38,6 +39,7 @@ import {
   recordingSink,
   removeCheckout,
   request,
+  retryFor,
   stopMidAttempt,
   withStand,
   writeWork,
@@ -213,12 +215,11 @@ describe("checkout lifecycle", () => {
     );
 
     it.live.each([
-      { spent: 0, tries: 34, last: 871 },
-      // The caller read the commit author for 871 of the 900 seconds.
-      { spent: 871, tries: 5, last: 15 },
+      { seconds: 900, tries: 34, last: 871 },
+      { seconds: 29, tries: 5, last: 15 },
     ])(
-      "tries again after growing waits within 15 minutes, of which $spent seconds are spent",
-      ({ spent, tries, last }) =>
+      "tries again after growing waits until its limit ends in $seconds seconds",
+      ({ seconds: limit, tries, last }) =>
         withStand((stand) =>
           Effect.gen(function* () {
             const storage = new StubStorage();
@@ -232,12 +233,9 @@ describe("checkout lifecycle", () => {
                   Effect.andThen(Deferred.succeed(tried, undefined)),
                   Effect.andThen(Effect.fail(unreachable)),
                 );
-                const deadline =
-                  spent === 0
-                    ? Option.none()
-                    : Option.some(DateTime.makeUnsafe((900 - spent) * 1000));
+                const retry = yield* retryFor(limit);
                 const failing = yield* lifecycle
-                  .prepare(reattaching(request, deadline), place)
+                  .prepare(reattaching(), place, retry)
                   .pipe(Effect.scoped, Effect.flip, Effect.forkChild);
                 yield* Deferred.await(tried);
                 yield* TestClock.adjust("20 minutes");
@@ -253,6 +251,86 @@ describe("checkout lifecycle", () => {
             );
           }),
         ),
+    );
+
+    it.live("reads the reattachment limit that the Attempt started with after a restart", () =>
+      withStand((stand) =>
+        Effect.gen(function* () {
+          const storage = new StubStorage();
+          yield* stopMidAttempt(
+            stand,
+            storage,
+            CheckoutRequest.make({ ...request, maxReattachMinutes: Option.some(20) }),
+          );
+          yield* inProcess(stand, { storage }, ({ lifecycle }) =>
+            Effect.gen(function* () {
+              const minutes = yield* lifecycle.maxReattachMinutes(ATTEMPT_ID);
+              assert.deepStrictEqual(minutes, Option.some(20));
+            }),
+          );
+        }),
+      ),
+    );
+
+    it.live("without a limit, tries again for hours and reattaches once the worker answers", () =>
+      withStand((stand) =>
+        Effect.gen(function* () {
+          const storage = new StubStorage();
+          yield* stopMidAttempt(stand, storage);
+          yield* inProcess(stand, { storage }, ({ lifecycle, placeFor }) =>
+            Effect.gen(function* () {
+              const outage = Duration.toMillis("3 hours");
+              const tried = yield* Deferred.make<void>();
+              const place = Effect.gen(function* () {
+                yield* Deferred.succeed(tried, undefined);
+                if ((yield* Clock.currentTimeMillis) < outage) return yield* unreachable;
+                return placeFor(request);
+              });
+              const reattached = yield* lifecycle
+                .prepare(reattaching(), place)
+                .pipe(Effect.forkChild);
+              yield* Deferred.await(tried);
+              yield* TestClock.adjust("2 hours");
+              assert.isUndefined(reattached.pollUnsafe(), "it still tries");
+              yield* TestClock.adjust("61 minutes");
+              const { workspace } = yield* Fiber.join(reattached);
+              assert.strictEqual(workspace.worktree, placeFor(request).form.layout.worktree);
+            }).pipe(Effect.provide(TestClock.layer())),
+          );
+        }),
+      ),
+    );
+
+    it.live("a cancel ends the tries and stops the parent, and the checkout stays", () =>
+      withStand((stand) =>
+        Effect.gen(function* () {
+          const storage = new StubStorage();
+          yield* stopMidAttempt(stand, storage);
+          yield* inProcess(stand, { storage }, ({ lifecycle, placeFor }) =>
+            Effect.gen(function* () {
+              let tries = 0;
+              const failed = yield* Deferred.make<void>();
+              const place = Effect.suspend(() => {
+                tries++;
+                return Effect.fail(unreachable);
+              });
+              const reattachment = yield* lifecycle
+                .prepare(reattaching(), place, {
+                  limit: Option.none(),
+                  onRetry: () => Effect.asVoid(Deferred.succeed(failed, undefined)),
+                })
+                .pipe(Effect.scoped, Effect.exit, Effect.forkChild);
+              yield* Deferred.await(failed);
+              yield* lifecycle.cancel(ATTEMPT_ID, "cancel");
+              const ended = yield* Fiber.join(reattachment);
+              assert.isTrue(Exit.isFailure(ended));
+              assert.strictEqual(tries, 1);
+              yield* lifecycle.isLive(ATTEMPT_ID).pipe(Effect.map((live) => assert.isFalse(live)));
+              yield* expectPath(placeFor(request).form.layout.worktree, true);
+            }),
+          );
+        }),
+      ),
     );
 
     it.live("reattaches once a worker that couldn't be reached or run containers recovers", () =>
@@ -278,7 +356,7 @@ describe("checkout lifecycle", () => {
       ),
     );
 
-    it.live("logs only the Attempt's ID and worker and the error of a failed try", () =>
+    it.live("logs only the Attempt's ID and worker, the error of a failed try, and the limit", () =>
       withStand((stand) =>
         Effect.gen(function* () {
           const storage = new StubStorage();
@@ -286,9 +364,9 @@ describe("checkout lifecycle", () => {
           const logged: Array<unknown> = [];
           yield* inProcess(stand, { storage }, ({ lifecycle }) =>
             Effect.gen(function* () {
-              const deadline = yield* Effect.map(DateTime.now, DateTime.add({ seconds: 2 }));
+              const retry = yield* retryFor(2);
               yield* lifecycle
-                .prepare(reattaching(request, Option.some(deadline)), unreachable)
+                .prepare(reattaching(), unreachable, retry)
                 .pipe(Effect.scoped, Effect.flip);
             }),
           ).pipe(
@@ -306,7 +384,7 @@ describe("checkout lifecycle", () => {
           };
           const retried: ReadonlyArray<unknown> = [
             { ...failure, retry: 1, delay: Duration.seconds(1) },
-            failure,
+            { ...failure, maxReattachMinutes: 15 },
           ];
           assert.deepStrictEqual(
             logged.filter((fields) => Predicate.hasProperty(fields, "errorTag")),
@@ -361,10 +439,10 @@ describe("checkout lifecycle", () => {
               const { events, place } = observe(failingOutputs(placeFor(request)));
               const { worktree } = place.form.layout;
               yield* writeWork(worktree);
-              // The first wait takes a second, so the deadline allows at least one more try.
-              const deadline = yield* Effect.map(DateTime.now, DateTime.add({ seconds: 4 }));
+              // The first wait takes a second, so the limit allows at least one more try.
+              const retry = yield* retryFor(4);
               const error = yield* lifecycle
-                .prepare(reattaching(request, Option.some(deadline)), Effect.succeed(place))
+                .prepare(reattaching(), Effect.succeed(place), retry)
                 .pipe(Effect.scoped, Effect.flip);
               assert.include(error.message, "node exited with code 3");
               const disposals = events.filter((event) => event.startsWith("dispose"));

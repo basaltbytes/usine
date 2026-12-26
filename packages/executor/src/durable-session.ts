@@ -44,7 +44,7 @@ import {
 } from "./executor.ts";
 import { guardSeed } from "./guard.ts";
 import { type AcquiredAttempt, type AttemptStop, preparedAttemptsFor } from "./prepared-attempt.ts";
-import { CheckoutGone, reattaching, reattachmentDeadline } from "./reattachment.ts";
+import { CheckoutGone, reattaching, type ReattachmentRetry } from "./reattachment.ts";
 
 interface ActiveAttempt {
   readonly worker: AttemptWorkspace["worker"];
@@ -727,23 +727,22 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
 
   const reattached = Effect.fn("DurableSession.reattach")(function* (
     acquire: Effect.Effect<AcquiredAttempt, ExecutorError, Scope.Scope>,
-    { attemptId, worker, reattachDeadline }: CheckoutRequest,
+    { attemptId, worker }: CheckoutRequest,
+    retry: ReattachmentRetry,
   ) {
     yield* Effect.annotateCurrentSpan({ attemptId, worker });
-    const deadline = Option.isSome(reattachDeadline)
-      ? reattachDeadline.value
-      : yield* reattachmentDeadline;
-    return yield* acquire.pipe(reattaching({ attemptId, worker, deadline }));
+    return yield* acquire.pipe(reattaching({ attemptId, worker, ...retry }));
   });
 
   /**
    * Wraps an executor's `acquire` with `preparedAttemptsFor`. Retries a reattachment that fails
-   * for a temporary reason, as in `reattaching`; the parent task and the checkout stay meanwhile.
+   * for a temporary reason, as `retry` says; the parent task and the checkout stay meanwhile.
    * If it still can't be prepared, cancels its parent task so the engine retries on a new Attempt.
    */
   const prepare = (
     acquire: Effect.Effect<AcquiredAttempt, ExecutorError, Scope.Scope>,
     request: CheckoutRequest,
+    retry: ReattachmentRetry,
   ) =>
     prepared
       .prepare(
@@ -754,7 +753,7 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
             attempts.delete(request.attemptId);
             registrations.delete(request.attemptId);
           }),
-        ).pipe(Effect.andThen(request.reattach ? reattached(acquire, request) : acquire)),
+        ).pipe(Effect.andThen(request.reattach ? reattached(acquire, request, retry) : acquire)),
         request,
       )
       .pipe(
@@ -959,9 +958,13 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
     return stored.value;
   });
 
+  const maxReattachMinutes = (attemptId: AttemptId) =>
+    Effect.map(storedRequest(attemptId), ({ spec }) => spec.maxReattachMinutes);
+
   return {
     launch,
     prepare,
+    maxReattachMinutes,
     cancel,
     drain,
     intervene,

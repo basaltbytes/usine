@@ -902,10 +902,8 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
         } else yield* finish("Session interrupted before its turn returned");
       }
       const snapshot = yield* Ref.get(state);
-      /**
-       * Records the harness's own input: it resumes a session that last reported idle and doesn't
-       * reply to the operator.
-       */
+      // Records the harness's own input: it resumes a session that last reported idle and doesn't
+      // reply to the operator.
       const ownInput = Effect.gen(function* () {
         const current = yield* transition((latest) => ({
           ...latest,

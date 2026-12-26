@@ -50,6 +50,7 @@ import {
   ExecutorOperationError,
   WorkerCredential,
 } from "../../src/executor.ts";
+import type { ReattachmentRetry } from "../../src/reattachment.ts";
 import type { CheckoutDisposition } from "../../src/provision.ts";
 import { localPlacesFor } from "../../src/local/place.ts";
 
@@ -104,14 +105,15 @@ export const request = CheckoutRequest.make({
 export const requestFor = (number: number) =>
   CheckoutRequest.make({ ...request, attemptId: AttemptId.make(`local-run/execute/${number}`) });
 
-export const reattaching = (
-  checkout: CheckoutRequest = request,
-  reattachDeadline = Option.none<DateTime.Utc>(),
-) => CheckoutRequest.make({ ...checkout, reattach: true, reattachDeadline });
+export const reattaching = (checkout: CheckoutRequest = request) =>
+  CheckoutRequest.make({ ...checkout, reattach: true });
 
-/** The request to reattach `checkout` with one try: its deadline is now. */
-export const reattachingOnce = (checkout: CheckoutRequest) =>
-  Effect.map(DateTime.now, (now) => reattaching(checkout, Option.some(now)));
+/** The retry of a reattachment whose limit of 15 minutes ends in `seconds`; 0 allows one try. */
+export const retryFor = (seconds: number) =>
+  Effect.map(DateTime.now, (now): ReattachmentRetry => ({
+    limit: Option.some({ minutes: 15, deadline: DateTime.add(now, { seconds }) }),
+    onRetry: () => Effect.void,
+  }));
 
 /** The windows of `ATTEMPT_ID` alone on its Item, open since before any test time. */
 export const aloneOnItem = singleAttemptWindows(ATTEMPT_ID, Option.none());

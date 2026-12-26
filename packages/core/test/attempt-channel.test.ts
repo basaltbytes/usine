@@ -50,6 +50,7 @@ const spec = AttemptChannel.RunSpec.make({
   agent,
   maxChildren: ChildSessionBudget.make(4),
   maxBackgroundWaitMinutes: Option.some(7),
+  maxReattachMinutes: Option.some(15),
   allowUsageCredits: true,
   resume: Option.none(),
   preparedAt: Option.some(DateTime.makeUnsafe("2026-08-30T11:59:00Z")),
@@ -271,9 +272,13 @@ describe("attempt channel", () => {
         Object.fromEntries(
           Object.entries(decodedValue2).filter(
             ([key]) =>
-              !["preparedAt", "botLogin", "maxBackgroundWaitMinutes", "allowUsageCredits"].includes(
-                key,
-              ),
+              ![
+                "preparedAt",
+                "botLogin",
+                "maxBackgroundWaitMinutes",
+                "maxReattachMinutes",
+                "allowUsageCredits",
+              ].includes(key),
           ),
         ),
       );
@@ -298,6 +303,9 @@ describe("attempt channel", () => {
         maxBackgroundWaitMinutes: null,
       });
       assert(Option.isNone(unlimited.maxBackgroundWaitMinutes));
+      // An Attempt stored before the reattachment limit is reattached without one.
+      assert(Option.isNone(storedSpec.maxReattachMinutes));
+      assert.deepStrictEqual(limited.maxReattachMinutes, Option.some(15));
       // An Attempt stored before the usage-credits setting stops its children on usage credits.
       assert.isFalse(storedSpec.allowUsageCredits);
       assert.isTrue(limited.allowUsageCredits);

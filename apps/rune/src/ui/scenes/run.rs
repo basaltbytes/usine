@@ -1,8 +1,8 @@
 use super::{detail::sample_run_detail, seed_ready_base};
 use crate::state::{AppState, DisclosureState, OutlineSelection, Route, RunState};
 use usine_rune_core::api::types::{
-    AttemptOutcomeView, Can, FailureView, MachineQuotaWaitView, MachineView, PersonalTokenNotice,
-    ProviderRetryView, RunDetailView, UnconfirmedStopView, UpgradeWaitView,
+    AttemptOutcomeView, Can, FailureView, MachineQuotaWaitView, MachineView, Message,
+    PersonalTokenNotice, ProviderRetryView, RunDetailView, UnconfirmedStopView, UpgradeWaitView,
 };
 
 pub(super) fn waiting(
@@ -64,6 +64,16 @@ pub(super) fn quota(state: &mut AppState) {
         detail.run.machine_wait = Some(MachineQuotaWaitView {
             worker: "hetzner-pool".into(),
             message: "shared core limit exceeded".into(),
+        });
+    });
+}
+
+pub(super) fn reconnecting(state: &mut AppState) {
+    waiting(state, "Running", |detail| {
+        detail.run.reconnecting = Some(Message {
+            code: "run.reconnecting".into(),
+            message: "Reconnecting to the attempt on build\\_1 after a server restart. Last error: The machine can't be reached".into(),
+            ..Default::default()
         });
     });
 }

@@ -198,16 +198,26 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                 .child(col().grow(1.0).shrink().min_w(240.0).child(
                     settings_text_field(
                         state,
-                        "settings.output_retention_days",
-                        &["settings", "output_retention_days"],
-                        "Output retention (days)",
-                        "Keep all",
-                        Some("Days"),
+                        "settings.max_reattach_minutes",
+                        &["settings", "max_reattach_minutes"],
+                        "Reconnect limit after a restart (minutes)",
+                        "No limit",
+                        Some("Minutes"),
                         disabled,
                         theme,
                     ),
                 )),
         )
+        .child(settings_text_field(
+            state,
+            "settings.output_retention_days",
+            &["settings", "output_retention_days"],
+            "Output retention (days)",
+            "Keep all",
+            Some("Days"),
+            disabled,
+            theme,
+        ))
         .child(field_divider(theme))
         .child(field_row(
             "Allow usage credits",

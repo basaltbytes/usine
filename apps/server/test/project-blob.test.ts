@@ -37,6 +37,7 @@ const configuration = ConfigurationView.make({
     maxAttemptMinutes: null,
     maxAttemptTokens: null,
     maxBackgroundWaitMinutes: null,
+    maxReattachMinutes: null,
     allowUsageCredits: false,
     outputRetentionDays: null,
     webPages: "all",

@@ -40,4 +40,4 @@ During a forced stop or upgrade restart, active attempts retain their checkouts 
 
 A restart stops the background commands of an agent whose process it stops, and empties `/tmp` in an attempt container. The agent is told so in the message that continues its work, and the transcript shows **Server restarted** at that point.
 
-If GitHub or a worker can't be reached when an attempt reattaches, usine tries again for up to 15 minutes. The attempt keeps its worker slot, checkout, and saved session. A missing checkout, or access that GitHub or the worker's provider refuses, fails the attempt at once.
+If GitHub, a worker, or its provider can't be reached when an attempt reattaches, usine tries again until it answers or you [cancel the run](/guides/cancel-a-run/). The attempt keeps its worker slot, checkout, and saved session, and the run shows that it is reconnecting, with the last error. To end such an attempt after some time, set [`settings.max_reattach_minutes`](/reference/configuration/settings/#reattachment-after-a-restart). A missing checkout, or access that GitHub or the worker's provider refuses, fails the attempt at once.

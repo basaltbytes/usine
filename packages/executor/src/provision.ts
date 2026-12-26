@@ -717,6 +717,7 @@ export const provisionWorktree = Effect.fn("Executor.provisionWorktree")(functio
         agent: request.agent,
         maxChildren: request.maxChildren,
         maxBackgroundWaitMinutes: request.maxBackgroundWaitMinutes,
+        maxReattachMinutes: request.maxReattachMinutes,
         allowUsageCredits: request.allowUsageCredits,
         resume: checkout.resume,
         conflictingSalvage: checkout.conflicting,

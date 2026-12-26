@@ -81,6 +81,7 @@ pub(crate) fn sample_run_detail() -> RunDetailView {
             upgrade_wait: None,
             provider_retry: None,
             machine_wait: None,
+            reconnecting: None,
             loop_paused: false,
             opened_at: "2026-12-08T21:30:00Z".to_owned(),
             closed_at: None,

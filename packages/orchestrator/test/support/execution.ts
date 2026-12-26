@@ -4,6 +4,7 @@ import * as RunState from "@usine/core/run/state";
 import { Step } from "@usine/core/step";
 import { StepExecution } from "@usine/engine/step-executor";
 import { Option } from "effect";
+import type { Submission } from "@usine/engine/engine";
 import { submission, testAgent } from "../local-worker/support.ts";
 
 /** Returns the execution of the first Attempt of a Run on `worker`. */
@@ -12,12 +13,14 @@ export const testExecution = ({
   attemptId,
   worker,
   reattach,
+  selected = submission(1),
 }: Pick<Attempt, "runId" | "worker"> & {
   readonly attemptId: AttemptId;
   readonly reattach: boolean;
-}) => {
-  const selected = submission(1);
-  return StepExecution.make({
+  /** What started the Run; by default, issue 1. */
+  readonly selected?: Submission;
+}) =>
+  StepExecution.make({
     requiresCi: false,
     attempt: Attempt.make({
       task: selected.task,
@@ -43,6 +46,7 @@ export const testExecution = ({
       state: RunState.start(RunState.Pending.make()),
       openedAt: selected.event.receivedAt,
     }),
+    itemKey: selected.itemKey,
     step: Step.make({ runId, name: selected.step, result: Option.none() }),
     repository: selected.repository,
     revision: selected.revision,
@@ -52,4 +56,3 @@ export const testExecution = ({
     resume: Option.none(),
     reattach,
   });
-};

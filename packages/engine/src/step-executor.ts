@@ -7,6 +7,7 @@ import { Agent } from "@usine/core/agent";
 import { Attempt, AttemptTask, type AttemptId, type StopReason } from "@usine/core/attempt";
 import { SalvagePushed } from "@usine/core/attempt/salvage";
 import { Event } from "@usine/core/event";
+import { ItemKey } from "@usine/core/item";
 import { LoopPermissions } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { Run, type RunId } from "@usine/core/run";
@@ -29,6 +30,8 @@ export class StepExecution extends Schema.Class<
   event: Event,
   /** The run whose step this attempt tries. */
   run: Run,
+  /** The item that started the run. */
+  itemKey: ItemKey,
   /** The saved step to execute and record a result for. */
   step: Step,
   /** The managed repo to check out on the assigned worker. */

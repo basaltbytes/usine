@@ -119,6 +119,7 @@ fn sample_detail(
             upgrade_wait: None,
             provider_retry: None,
             machine_wait: None,
+            reconnecting: None,
             loop_paused: false,
             opened_at: iso_at(0),
             closed_at: None,

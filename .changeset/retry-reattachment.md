@@ -1,7 +1,11 @@
 ---
+"@usine/api": minor
+"@usine/config": minor
+"@usine/core": minor
+"@usine/engine": minor
 "@usine/executor": minor
-"@usine/orchestrator": patch
-"@usine/server": patch
+"@usine/orchestrator": minor
+"@usine/server": minor
 ---
 
-When GitHub or a worker can't be reached while an attempt reattaches after a restart, usine tries again for up to 15 minutes, and the attempt keeps its worker slot, checkout, and conversation. Before, the first temporary error ended the attempt. A missing checkout, or access that GitHub or the worker's provider refuses, still fails the attempt at once. A reattached checkout also stays on disk when the server stops again before the agent continues. `@usine/executor` exports `retryReattachment` and `reattachmentDeadline`, and `CheckoutRequest` has the optional `reattachDeadline`.
+When GitHub, a worker, or its provider can't be reached while an attempt reattaches after a restart, usine tries again until it answers or a member cancels the run. The attempt keeps its worker slot, checkout, and conversation, and the run shows that it is reconnecting, with the last error (`RunView.reconnecting`). Before, the first temporary error ended the attempt. The new instance setting `settings.max_reattach_minutes`, unset by default, limits the time; when it passes, the attempt fails and the log names the limit and the last error. A missing checkout, or access that GitHub or the worker's provider refuses, still fails the attempt at once. A reattached checkout also stays on disk when the server stops again before the agent continues. In `@usine/executor`, `Executor` has the new method `maxReattachMinutes`, and `prepare` takes the retry of a reattachment as an optional second argument. `StepExecution` in `@usine/engine` has the new field `itemKey`.

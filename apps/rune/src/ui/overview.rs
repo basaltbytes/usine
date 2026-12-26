@@ -874,6 +874,7 @@ mod tests {
                     upgrade_wait: None,
                     provider_retry: None,
                     machine_wait: None,
+                    reconnecting: None,
                     loop_paused: false,
                     opened_at: started.clone(),
                     closed_at: None,

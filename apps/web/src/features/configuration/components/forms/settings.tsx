@@ -7,7 +7,8 @@ import {
   stringValue,
   withField,
 } from "~/features/configuration/lib/forms";
-import { formCopy, settingsFormFields, settingsExtraCopy } from "~/features/configuration/strings";
+import { settingsFormFields } from "~/features/configuration/lib/settings-form";
+import { formCopy, settingsExtraCopy } from "~/features/configuration/strings";
 import { Fields, FormField } from "./fields";
 
 export const SettingsFields = (fields: FormFieldsProps) => (

@@ -808,8 +808,9 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
           ),
       outcome: lifecycle.outcome,
       preflight: worker.preflight,
-      prepare: (request) =>
-        classifyDiskFull(request.worker, lifecycle.prepare(request, admit(request))),
+      maxReattachMinutes: lifecycle.maxReattachMinutes,
+      prepare: (request, retry) =>
+        classifyDiskFull(request.worker, lifecycle.prepare(request, admit(request), retry)),
       sweep: worker.sweep ?? Effect.void,
     });
   });

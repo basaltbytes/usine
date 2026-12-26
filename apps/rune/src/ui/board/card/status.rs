@@ -162,6 +162,16 @@ pub(super) fn run_line(
         );
     }
 
+    if let Some(reconnecting) = &run.reconnecting {
+        stack = stack.child(
+            text(reconnecting.plain())
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_muted)
+                .wrap()
+                .w_full(),
+        );
+    }
+
     stack
 }
 

@@ -905,7 +905,8 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
         isLive: lifecycle.isLive,
         outcome: lifecycle.outcome,
         preflight,
-        prepare: (request) => lifecycle.prepare(request, admit(request)),
+        maxReattachMinutes: lifecycle.maxReattachMinutes,
+        prepare: (request, retry) => lifecycle.prepare(request, admit(request), retry),
         sweep: Effect.void,
       }),
     ).pipe(Context.add(CloudflareWorkers, membership));

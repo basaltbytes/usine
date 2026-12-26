@@ -29,7 +29,7 @@ import { keyedLockFor } from "../keyed-lock.ts";
 import { prepareOutputs, readOutputs } from "../outputs.ts";
 import { scrubbedCompletion, scrubbedSink } from "./scrub.ts";
 import type { AcquiredAttempt } from "../prepared-attempt.ts";
-import { CheckoutGone } from "../reattachment.ts";
+import { CheckoutGone, type ReattachmentRetry, unlimitedRetry } from "../reattachment.ts";
 import {
   CheckoutDisposition,
   type CheckoutOps,
@@ -520,10 +520,11 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
    * returns, in the caller's scope. `admit` runs the kind's refusals and probes first. A
    * reattachment is retried as in `DurableSession.prepare`, which can run `admit` again.
    */
-  const prepare = Effect.fn(span("prepare"))(
+  const prepareRetrying = Effect.fn(span("prepare"))(
     function* (
       request: CheckoutRequest,
       admit: Effect.Effect<AttemptPlace, ExecutorError, Scope.Scope>,
+      _retry: ReattachmentRetry,
     ) {
       yield* Effect.annotateCurrentSpan({
         attemptId: request.attemptId,
@@ -693,8 +694,15 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
         recordSalvage: provisioned.recordSalvage,
       } satisfies AcquiredAttempt;
     },
-    (effect, request) => session.prepare(effect, request),
+    (effect, request, _admit, retry) => session.prepare(effect, request, retry),
   );
+
+  /** Runs `prepareRetrying`, which tries a reattachment again without a limit by default. */
+  const prepare = (
+    request: CheckoutRequest,
+    admit: Effect.Effect<AttemptPlace, ExecutorError, Scope.Scope>,
+    retry: ReattachmentRetry = unlimitedRetry,
+  ) => prepareRetrying(request, admit, retry);
 
   return {
     prepare,
@@ -704,5 +712,6 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
     intervene: session.intervene,
     isLive: session.isLive,
     outcome: session.outcome,
+    maxReattachMinutes: session.maxReattachMinutes,
   } as const;
 });

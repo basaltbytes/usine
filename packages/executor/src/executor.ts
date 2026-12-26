@@ -34,7 +34,6 @@ import { StepCompletion } from "@usine/core/step/result";
 import {
   type Brand,
   Context,
-  type DateTime,
   Effect,
   Option,
   Predicate,
@@ -44,6 +43,7 @@ import {
   Scope,
 } from "effect";
 import { EXE_DEV_BOT_LOGIN } from "./exe-dev/model.ts";
+import type { ReattachmentRetry } from "./reattachment.ts";
 
 export {
   ExecutorOperation,
@@ -325,6 +325,13 @@ export class CheckoutRequest extends Schema.Class<
   maxBackgroundWaitMinutes: Schema.Option(Schema.Int.check(Schema.isGreaterThan(0))).pipe(
     Schema.withConstructorDefault(Effect.succeed(Option.none<number>())),
   ),
+  /**
+   * The minutes that a later reattachment of the Attempt is tried again, or `None` for no limit;
+   * copied into the RunSpec, which a reattachment reads instead of this field.
+   */
+  maxReattachMinutes: Schema.Option(Schema.Int.check(Schema.isGreaterThan(0))).pipe(
+    Schema.withConstructorDefault(Effect.succeed(Option.none<number>())),
+  ),
   /** Whether children may keep working on usage credits; copied into the RunSpec. */
   allowUsageCredits: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
   /** The ref that unfinished work is pushed to if the Attempt doesn't succeed. */
@@ -336,13 +343,6 @@ export class CheckoutRequest extends Schema.Class<
    * reuses the existing checkout and launch reattaches to the parent.
    */
   reattach: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
-  /**
-   * When a reattachment that fails is no longer tried again: the `reattachmentDeadline` of a caller
-   * that already spent time on it. If `None`, preparation sets the deadline when it starts.
-   */
-  reattachDeadline: Schema.Option(Schema.DateTimeUtc).pipe(
-    Schema.withConstructorDefault(Effect.succeed(Option.none<DateTime.Utc>())),
-  ),
   /**
    * The GitHub login the Attempt writes as, copied into the RunSpec's `botLogin`; harvesting
    * collects comments by this author. If `None`, harvesting asks GitHub for the credential's login.
@@ -506,10 +506,21 @@ export class Executor extends Context.Service<
      * Verifies the Agent's brain, then acquires the checkout and credential in the caller's scope.
      * Clone, fetch, and lock waits are interruptible; on failure, releases everything acquired so
      * far. `attemptId` must be new unless `reattach` is set.
+     *
+     * A reattachment that fails for a temporary reason is tried again as `retry` says, without a
+     * limit by default. A missing checkout or a refused access fails it at once.
      */
     readonly prepare: (
       request: CheckoutRequest,
+      retry?: ReattachmentRetry,
     ) => Effect.Effect<PreparedAttempt, ExecutorError, Scope.Scope>;
+    /**
+     * Returns the `maxReattachMinutes` that the Attempt started with, for the `retry` of its
+     * reattachment.
+     */
+    readonly maxReattachMinutes: (
+      attemptId: AttemptId,
+    ) => Effect.Effect<Option.Option<number>, ExecutorError>;
     /**
      * Stops preparation and releases partial resources, or cancels the live parent task with a
      * grace period before forced termination, including one not reattached after a restart.
@@ -648,6 +659,12 @@ export class WorkerMachines extends Context.Service<
 
 export { hostLoginLockLayer } from "./host-login-lock.ts";
 
-export { type Reattachment, reattachmentDeadline, retryReattachment } from "./reattachment.ts";
+export {
+  type Reattachment,
+  type ReattachmentLimit,
+  type ReattachmentRetry,
+  reattaching,
+  retryReattachment,
+} from "./reattachment.ts";
 
 export type { AttemptConnections } from "./attempt-connections.ts";

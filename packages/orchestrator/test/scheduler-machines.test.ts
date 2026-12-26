@@ -165,6 +165,7 @@ const executor = Layer.succeed(Executor)({
         ),
       ),
     ),
+  maxReattachMinutes: () => Effect.succeedNone,
   cancel: unused,
   intervene: unused,
   sweep: Effect.sync(() => {
