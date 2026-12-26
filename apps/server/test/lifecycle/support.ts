@@ -28,7 +28,7 @@ import { type ServerOrigin } from "../../src/deployment.ts";
 import { LifecycleOptions, type UpLogLevel } from "../../src/cli.ts";
 import { startDetached } from "../../src/detach.ts";
 import { hasStarted } from "../../src/instance/operator-api.ts";
-import { InstanceLaunch } from "../../src/instance/record.ts";
+import { InstanceLaunch, ProcessId } from "../../src/instance/record.ts";
 import { probeInstance } from "../../src/instance/state.ts";
 
 export const SCENARIO_TIMEOUT_MS = 60_000;
@@ -131,8 +131,8 @@ export const runCli = (
 
 /**
  * Waits until the instance answers requests, and so listens for a stop. It writes its record before
- * that, and a stop that arrives in between ends the process without a handover. Fails after 20
- * seconds.
+ * that, and a stop that arrives in between ends the process without a handover. Fails after 40
+ * seconds, because the real CLI starts slowly on a loaded machine.
  */
 export const started = Effect.fn("test.started")(function* (directory: InstanceDirectory) {
   const answers = yield* probeInstance(directory).pipe(
@@ -140,7 +140,7 @@ export const started = Effect.fn("test.started")(function* (directory: InstanceD
       state._tag === "Running" ? hasStarted(state.record.launch) : Effect.succeed(false),
     ),
     Effect.repeat({
-      schedule: Schedule.spaced("50 millis").pipe(Schedule.upTo({ duration: "20 seconds" })),
+      schedule: Schedule.spaced("50 millis").pipe(Schedule.upTo({ duration: "40 seconds" })),
       until: (answered) => answered,
     }),
     Effect.provide(services),
@@ -164,11 +164,15 @@ export const handingOver = Effect.fn("test.handingOver")(function* (directory: I
   assert(state.record.stoppingSince !== undefined, "the instance recorded no signal");
 });
 
-/** Starts `script` as the desktop app does on Windows: with a pipe that takes its stop requests. */
+/**
+ * Starts `script` with a pipe as its standard input. By default, it takes its stop requests there,
+ * as the server of the desktop app does on Windows.
+ */
 export const startWithInput = Effect.fn("test.startWithInput")(function* (
   directory: InstanceDirectory,
   script: string,
   args: ReadonlyArray<string>,
+  requests: { readonly USINE_STOP_REQUESTS?: string } = { USINE_STOP_REQUESTS: "stdin" },
 ) {
   const exited = yield* Deferred.make<number | null>();
   const child = spawn(
@@ -176,13 +180,15 @@ export const startWithInput = Effect.fn("test.startWithInput")(function* (
     ["--experimental-strip-types", "--no-warnings", script, "up", ...args],
     {
       cwd: directory,
-      env: { ...process.env, USINE_STOP_REQUESTS: "stdin" },
+      env: { ...process.env, ...requests },
       stdio: ["pipe", "ignore", "ignore"],
     },
   );
-  if (child.pid !== undefined) pids.add(child.pid);
+  assert(child.pid !== undefined, "the process didn't start");
+  pids.add(child.pid);
   child.on("exit", (code) => Deferred.doneUnsafe(exited, Effect.succeed(code)));
   return {
+    pid: ProcessId.make(child.pid),
     write: (text: string) => Effect.sync(() => child.stdin.write(text)),
     exited: Deferred.await(exited).pipe(Effect.timeout("20 seconds")),
     isAlive: () => child.exitCode === null,

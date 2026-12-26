@@ -110,6 +110,13 @@ impl RuntimeHandle {
         self.handover_skip.clone()
     }
 
+    /// Shuts down as [`RuntimeHandle::shutdown_and_wait`] does, but within seconds: the local server
+    /// gets both stop requests at once, and is killed when it doesn't end soon after.
+    pub fn end_session(&self) {
+        self.handover_skip.end_session();
+        self.shutdown_and_wait();
+    }
+
     /// Signals graceful shutdown and waits for the background runtime and local server to exit.
     ///
     /// Safe to call multiple times (for example from `App::on_quit_cleanup` and `Drop`).

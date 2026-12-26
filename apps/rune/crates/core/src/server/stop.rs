@@ -19,6 +19,10 @@ const STOP_REQUESTS_VARIABLE: &str = "USINE_STOP_REQUESTS";
 /// no work, doesn't.
 const RECORDED_WITHIN: Duration = Duration::from_secs(10);
 
+/// From the second request to `SIGKILL` when the system's session ends, which waits only seconds for
+/// the app.
+const SESSION_END_CLOSE: Duration = Duration::from_secs(3);
+
 /// How long a stop waits for the server before each stronger step.
 #[derive(Clone, Copy, Debug)]
 pub struct StopGrace {
@@ -47,13 +51,25 @@ impl StopGrace {
     }
 }
 
-/// Ends the handover of the server that stops, on the operator's request.
+/// How long a server that stops can still take.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StopUrgency {
+    /// Its whole [`StopGrace`].
+    #[default]
+    HandOver,
+    /// The operator skipped the handover of the server that stopped then.
+    Skip,
+    /// The system's session ends, for every server from then on.
+    SessionEnd,
+}
+
+/// Ends the handover of the server that stops, on the operator's request or with the session.
 #[derive(Clone, Debug)]
-pub struct HandoverSkip(watch::Sender<()>);
+pub struct HandoverSkip(watch::Sender<StopUrgency>);
 
 impl Default for HandoverSkip {
     fn default() -> Self {
-        Self(watch::Sender::new(()))
+        Self(watch::Sender::new(StopUrgency::default()))
     }
 }
 
@@ -62,22 +78,58 @@ impl HandoverSkip {
     /// the first.
     pub fn skip(&self) {
         info!("Skipping the handover of the local server");
-        self.0.send_replace(());
+        self.0.send_modify(|urgency| {
+            if *urgency != StopUrgency::SessionEnd {
+                *urgency = StopUrgency::Skip;
+            }
+        });
     }
 
-    pub(crate) fn subscribe(&self) -> watch::Receiver<()> {
+    /// Skips the handover as [`HandoverSkip::skip`] does, and has the server killed when it still
+    /// runs seconds later.
+    pub(crate) fn end_session(&self) {
+        info!("The session ends; stopping the local server within seconds");
+        self.0.send_replace(StopUrgency::SessionEnd);
+    }
+
+    pub(crate) fn subscribe(&self) -> watch::Receiver<StopUrgency> {
         self.0.subscribe()
     }
 }
 
-/// Resolves once the operator skips the handover, and never for a server that nobody can skip.
-async fn skipped(skip: Option<&mut watch::Receiver<()>>) {
-    if let Some(rx) = skip
-        && rx.changed().await.is_ok()
-    {
-        return;
+/// Resolves once the operator skips the handover or the session ends, and never for a server that
+/// nobody can skip.
+async fn skipped(skip: Option<&mut watch::Receiver<StopUrgency>>) {
+    if let Some(rx) = skip {
+        // The session can have ended before this server started, which `changed` doesn't report.
+        let ended = *rx.borrow() == StopUrgency::SessionEnd;
+        if ended || rx.changed().await.is_ok() {
+            return;
+        }
     }
     std::future::pending::<()>().await;
+}
+
+/// Resolves once a server that got the second request has no time left, with the reason.
+async fn out_of_time(
+    close: Duration,
+    skip: Option<&mut watch::Receiver<StopUrgency>>,
+) -> &'static str {
+    let session_end = async {
+        if let Some(rx) = skip
+            && rx
+                .wait_for(|urgency| *urgency == StopUrgency::SessionEnd)
+                .await
+                .is_ok()
+        {
+            return tokio::time::sleep(SESSION_END_CLOSE).await;
+        }
+        std::future::pending::<()>().await;
+    };
+    tokio::select! {
+        () = tokio::time::sleep(close) => "timeout",
+        () = session_end => "session end",
+    }
 }
 
 /// How a stop request reaches the server.
@@ -158,17 +210,22 @@ impl StopRequests {
         }
     }
 
-    /// Resolves once it's clear that the server doesn't take the request that was sent.
-    async fn unanswered(&self) {
+    /// Resolves once it's clear that the server doesn't take the request that was just sent. The
+    /// time that it has starts with the first poll.
+    fn unanswered(&self) -> impl Future<Output = ()> + use<> {
         let record = match self {
             #[cfg(unix)]
-            Self::Signal { .. } => return std::future::pending().await,
-            Self::Input { record, .. } => record,
+            Self::Signal { .. } => None,
+            Self::Input { record, .. } => Some(record.clone()),
         };
-        if tokio::time::timeout(RECORDED_WITHIN, recorded(record))
-            .await
-            .is_ok()
-        {
+        async move {
+            if let Some(record) = record
+                && tokio::time::timeout(RECORDED_WITHIN, recorded(&record))
+                    .await
+                    .is_err()
+            {
+                return;
+            }
             std::future::pending::<()>().await;
         }
     }
@@ -191,12 +248,13 @@ async fn recorded(record: &Path) {
 ///
 /// `@usine/server` answers the first request with the handover of its attempts, and the second by
 /// skipping the rest of it (`apps/server/src/shutdown.ts`). The second one follows after
-/// `grace.handover`, or once `skip` changes. A server that takes no request is killed.
+/// `grace.handover`, or once `skip` changes. A server that takes no request is killed, whether or
+/// not it got the second one, and so is one that outlives the end of the session by seconds.
 pub(super) async fn stop_child_gracefully(
     child: &mut Child,
     requests: &mut StopRequests,
     grace: StopGrace,
-    skip: Option<&mut watch::Receiver<()>>,
+    mut skip: Option<&mut watch::Receiver<StopUrgency>>,
 ) -> Option<ExitStatus> {
     match child.try_wait() {
         Ok(Some(status)) => {
@@ -216,6 +274,8 @@ pub(super) async fn stop_child_gracefully(
         "Asking the local server to stop"
     );
     requests.send().await;
+    // One deadline for both requests, so that a skip never extends it.
+    let mut unanswered = std::pin::pin!(requests.unanswered());
 
     let reason = tokio::select! {
         exit = child.wait() => return match exit {
@@ -229,11 +289,8 @@ pub(super) async fn stop_child_gracefully(
             }
         },
         () = tokio::time::sleep(grace.handover) => "timeout",
-        () = skipped(skip) => "skipped",
-        () = requests.unanswered() => {
-            warn!(?pid, "The local server takes no stop request; killing it");
-            return kill(child).await;
-        }
+        () = skipped(skip.as_deref_mut()) => "skipped",
+        () = &mut unanswered => return kill(child, "no answer").await,
     };
 
     info!(
@@ -244,26 +301,25 @@ pub(super) async fn stop_child_gracefully(
     );
     requests.send().await;
 
-    match tokio::time::timeout(grace.close, child.wait()).await {
-        Ok(Ok(status)) => {
-            info!(status = %status, "Local server exited cleanly after the second request");
-            Some(status)
-        }
-        Ok(Err(err)) => {
-            warn!(error = %err, "Error awaiting local server exit after the second request");
-            None
-        }
-        Err(_) => {
-            warn!(
-                close_ms = grace.close.as_millis() as u64,
-                "Local server did not exit in time; escalating to SIGKILL"
-            );
-            kill(child).await
-        }
-    }
+    let reason = tokio::select! {
+        exit = child.wait() => return match exit {
+            Ok(status) => {
+                info!(status = %status, "Local server exited cleanly after the second request");
+                Some(status)
+            }
+            Err(err) => {
+                warn!(error = %err, "Error awaiting local server exit after the second request");
+                None
+            }
+        },
+        reason = out_of_time(grace.close, skip) => reason,
+        () = &mut unanswered => "no answer",
+    };
+    kill(child, reason).await
 }
 
-async fn kill(child: &mut Child) -> Option<ExitStatus> {
+async fn kill(child: &mut Child, reason: &'static str) -> Option<ExitStatus> {
+    warn!(pid = ?child.id(), reason, "The local server didn't stop when asked; killing it");
     if let Err(err) = child.kill().await {
         warn!(error = %err, "SIGKILL failed on local server");
     }

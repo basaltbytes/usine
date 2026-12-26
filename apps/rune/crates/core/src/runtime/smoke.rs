@@ -19,6 +19,9 @@ use crate::version_gate::{API_CONTRACT, CLIENT_VERSION, evaluate_versions, versi
 
 const SSE_INITIAL_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The exit code of a server that stopped on a stop request.
+const STOPPED_EXIT_CODE: i32 = 130;
+
 /// Load outcome for one bundled or declared plugin reported by `GET /api/configuration/plugins`.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -175,11 +178,13 @@ async fn run_smoke_test_async(options: LaunchOptions) -> Result<SmokeTestSummary
 
     // Always terminate the managed server cleanly before returning.
     let exit_status = server.stop_with_status().await;
-    let server_exited = exit_status.is_some();
-
     let verified = probe_result?;
+    // A server that is killed, because it takes no stop request, ends in another way.
+    let server_exited = exit_status.and_then(|status| status.code()) == Some(STOPPED_EXIT_CODE);
     if !server_exited {
-        return Err("managed server exit could not be verified after SIGTERM".to_owned());
+        return Err(format!(
+            "the managed server didn't stop when asked: {exit_status:?}"
+        ));
     }
 
     Ok(SmokeTestSummary {

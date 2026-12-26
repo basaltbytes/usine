@@ -32,7 +32,7 @@ use crate::server::stop::{StopRequests, stop_child_gracefully};
 use crate::shell_env::{EnvError, resolve_node_binary};
 
 pub use logs::{LOG_RING_CAPACITY, MAX_LOG_FILE_BYTES, sanitize_log_line};
-pub use stop::{HandoverSkip, StopChannel, StopGrace};
+pub use stop::{HandoverSkip, StopChannel, StopGrace, StopUrgency};
 pub use supervise::{
     CrashDecision, CrashWindow, DEFAULT_CRASH_WINDOW, DEFAULT_MAX_CRASHES, terminate_pid_sync,
 };
@@ -98,7 +98,7 @@ pub struct ServerLaunchSpec {
     pub log_file: PathBuf,
     pub timing: ServerTiming,
     /// Lets the operator skip the handover when this server stops.
-    pub handover_skip: Option<watch::Receiver<()>>,
+    pub handover_skip: Option<watch::Receiver<StopUrgency>>,
     pub stop_channel: StopChannel,
 }
 
@@ -248,7 +248,7 @@ pub struct ManagedServer {
     timing: ServerTiming,
     stop_requests: StopRequests,
     stop_grace: StopGrace,
-    handover_skip: Option<watch::Receiver<()>>,
+    handover_skip: Option<watch::Receiver<StopUrgency>>,
 }
 
 impl fmt::Debug for ManagedServer {

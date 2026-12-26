@@ -3,8 +3,8 @@
 // - `handover`: a number is how many milliseconds it hands over before it exits. With `ignore`
 //   nothing ends it, with `deaf` it reads no input, and with anything else only the second request
 //   ends it.
-// - `startup` keeps it from being ready: `recovers` after its version answers, and `migrates`
-//   before that.
+// - `startup` keeps it from being ready: `recovers` after its version answers, `busy` while it
+//   takes the request for its version and doesn't answer, and `migrates` before that.
 // - `no-token` keeps it from writing the admin token.
 const fs = require("node:fs");
 const http = require("node:http");
@@ -37,12 +37,13 @@ const versions = {
 http
   .createServer((req, res) => {
     const startup = read("startup");
+    if (startup === "busy" && req.url === "/api/version") return;
     const body = {
       "/api/ready": { ok: true },
       "/api/version": "0.14.0",
       "/api/versions": versions,
     }[req.url];
-    const starts = startup === "migrates" || (startup === "recovers" && req.url === "/api/ready");
+    const starts = startup === "migrates" || (startup !== "" && req.url === "/api/ready");
     res.writeHead(starts ? 503 : body ? 200 : 404, { "content-type": "application/json" });
     res.end(JSON.stringify(body ?? {}));
   })

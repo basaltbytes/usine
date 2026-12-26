@@ -200,9 +200,8 @@ impl Drop for RuntimeShutdownGuard {
     fn drop(&mut self) {
         if let Some(runtime) = take_active_runtime() {
             info!("Cleaning up managed local usine server via shutdown guard");
-            // No window can show the wait, and the system can end the process at any moment.
-            runtime.handover_skip().skip();
-            runtime.shutdown_and_wait();
+            // No window can show a wait, and the system can end the process at any moment.
+            runtime.end_session();
         }
         rune::release_instance();
     }
@@ -427,10 +426,74 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::net::TcpStream;
+    use std::sync::{Arc, mpsc};
+    use std::time::{Duration, Instant};
+
+    use usine_rune_core::commands::{BackendEvent, EventSink, ServerPhase};
+    use usine_rune_core::config::{DesktopPaths, LaunchOptions};
+    use usine_rune_core::keychain::MemorySecretStore;
+    use usine_rune_core::runtime::start_isolated_runtime;
+
     use super::{
-        DEFAULT_WINDOW_SIZE, MAX_WINDOW_SIZE, MIN_WINDOW_SIZE, clamp_initial_window_size,
-        is_headless_cli_arg,
+        DEFAULT_WINDOW_SIZE, MAX_WINDOW_SIZE, MIN_WINDOW_SIZE, RuntimeShutdownGuard,
+        clamp_initial_window_size, is_headless_cli_arg, store_active_runtime,
     };
+
+    /// Reports the port of the server once it is ready.
+    struct ReadyPort(mpsc::Sender<u16>);
+
+    impl EventSink for ReadyPort {
+        fn emit(&self, event: BackendEvent) {
+            if let BackendEvent::ServerStatusChanged(server) = event
+                && server.phase == ServerPhase::Ready
+                && let Some(port) = server.port
+            {
+                // The test reads only the first one.
+                self.0.send(port).ok();
+            }
+        }
+    }
+
+    /// Catches a logout that waits a minute for a server that doesn't end, and one that leaves the
+    /// server behind.
+    #[test]
+    fn the_end_of_the_session_stops_a_stuck_server_within_seconds() {
+        let folder = tempfile::tempdir().expect("folder");
+        let path = |name: &str| folder.path().join(name);
+        let entry = path("server.cjs");
+        let server = include_str!("../tests/fixtures/stopping-server.cjs");
+        fs::write(&entry, server).expect("server");
+        fs::create_dir(path("instance")).expect("instance folder");
+        fs::write(path("instance/handover"), "ignore").expect("handover");
+        let (sink, ready) = mpsc::channel();
+        store_active_runtime(start_isolated_runtime(
+            LaunchOptions {
+                instance_dir: Some(path("instance")),
+                server_entry: Some(entry),
+                allow_version_mismatch: true,
+                ..LaunchOptions::default()
+            },
+            Arc::new(ReadyPort(sink)),
+            Arc::new(MemorySecretStore::persistent()),
+            DesktopPaths::from_roots(path("config"), path("cache"), path("data"), path("home")),
+        ));
+        let port = ready
+            .recv_timeout(Duration::from_secs(30))
+            .expect("a ready server");
+
+        let started = Instant::now();
+        drop(RuntimeShutdownGuard);
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(20), "{took:?}");
+        let requests = fs::read_to_string(path("instance/signals")).expect("a stop request");
+        assert_eq!(requests, "2");
+        assert!(
+            TcpStream::connect(("127.0.0.1", port)).is_err(),
+            "the server still runs"
+        );
+    }
 
     #[test]
     fn clamp_initial_window_size_enforces_bounds_and_defaults() {

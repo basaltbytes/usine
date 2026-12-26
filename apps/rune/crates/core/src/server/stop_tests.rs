@@ -63,8 +63,16 @@ struct Stopped {
     took: Duration,
 }
 
+/// When the operator skips the handover.
+#[derive(Clone, Copy)]
+enum Skip {
+    Never,
+    OnceAsked,
+    After(Duration),
+}
+
 /// Stops such a server over `channel`, and returns how it ended.
-async fn stop_after(channel: StopChannel, handover: &str, grace: StopGrace, skip: bool) -> Stopped {
+async fn stop_after(channel: StopChannel, handover: &str, grace: StopGrace, skip: Skip) -> Stopped {
     let tmp = TempDir::new().expect("temp dir");
     let (entry, instance_dir) = write_server(tmp.path(), handover);
     let mut spec = launch(tmp.path(), entry, instance_dir.clone());
@@ -78,10 +86,12 @@ async fn stop_after(channel: StopChannel, handover: &str, grace: StopGrace, skip
 
     let started = Instant::now();
     let press = async {
-        if skip {
-            first_signal(&instance_dir).await;
-            handover_skip.skip();
+        match skip {
+            Skip::Never => return,
+            Skip::OnceAsked => first_signal(&instance_dir).await,
+            Skip::After(wait) => tokio::time::sleep(wait).await,
         }
+        handover_skip.skip();
     };
     let (status, ()) = tokio::join!(server.stop_with_status(), press);
     Stopped {
@@ -96,7 +106,7 @@ async fn stop_after(channel: StopChannel, handover: &str, grace: StopGrace, skip
 #[tokio::test]
 async fn a_server_that_hands_over_gets_one_signal() {
     for &channel in CHANNELS {
-        let stopped = stop_after(channel, "5000", StopGrace::HANDOVER, false).await;
+        let stopped = stop_after(channel, "5000", StopGrace::HANDOVER, Skip::Never).await;
         assert!(
             stopped.status.is_some_and(|s| s.success()),
             "{channel:?}: {:?}",
@@ -111,7 +121,13 @@ async fn a_server_that_hands_over_gets_one_signal() {
 #[tokio::test]
 async fn a_skip_sends_the_second_signal_at_once() {
     for &channel in CHANNELS {
-        let stopped = stop_after(channel, "until the second", StopGrace::HANDOVER, true).await;
+        let stopped = stop_after(
+            channel,
+            "until the second",
+            StopGrace::HANDOVER,
+            Skip::OnceAsked,
+        )
+        .await;
         assert!(stopped.status.is_some_and(|s| s.success()), "{channel:?}");
         assert_eq!(stopped.signals.as_deref(), Some("2"), "{channel:?}");
         assert!(stopped.took < Duration::from_secs(20), "{:?}", stopped.took);
@@ -125,7 +141,7 @@ async fn a_handover_over_its_limit_ends_with_the_second_signal() {
         ..StopGrace::HANDOVER
     };
     for &channel in CHANNELS {
-        let stopped = stop_after(channel, "until the second", grace, false).await;
+        let stopped = stop_after(channel, "until the second", grace, Skip::Never).await;
         assert!(stopped.status.is_some_and(|s| s.success()), "{channel:?}");
         assert_eq!(stopped.signals.as_deref(), Some("2"), "{channel:?}");
     }
@@ -141,9 +157,10 @@ async fn a_server_that_ignores_both_signals_is_killed_and_reaped() {
     };
     for &channel in CHANNELS {
         let limit = Duration::from_secs(20);
-        let stopped = tokio::time::timeout(limit, stop_after(channel, "ignore", grace, false))
-            .await
-            .expect("the kill ends the stop");
+        let stopped =
+            tokio::time::timeout(limit, stop_after(channel, "ignore", grace, Skip::Never))
+                .await
+                .expect("the kill ends the stop");
         let status = stopped.status.expect("a reaped process");
         assert!(!status.success(), "{channel:?}: {status}");
         assert_eq!(stopped.signals.as_deref(), Some("2"), "{channel:?}");
@@ -153,12 +170,39 @@ async fn a_server_that_ignores_both_signals_is_killed_and_reaped() {
 /// Catches a quit that waits 7 minutes for a release that reads no stop requests.
 #[tokio::test]
 async fn a_server_that_takes_no_requests_from_its_input_is_killed_soon() {
-    let stop = stop_after(StopChannel::Input, "deaf", StopGrace::HANDOVER, false);
+    let stop = stop_after(StopChannel::Input, "deaf", StopGrace::HANDOVER, Skip::Never);
     let stopped = tokio::time::timeout(Duration::from_secs(40), stop)
         .await
         .expect("the stop doesn't wait for a handover");
     assert!(stopped.status.is_some_and(|status| !status.success()));
     assert_eq!(stopped.signals, None);
+}
+
+/// Catches a skip that makes such a release take longer to stop than without one.
+#[tokio::test]
+async fn a_skip_leaves_a_server_that_takes_no_requests_no_extra_time() {
+    let skip = Skip::After(Duration::from_secs(2));
+    let stop = stop_after(StopChannel::Input, "deaf", StopGrace::HANDOVER, skip);
+    let stopped = tokio::time::timeout(Duration::from_secs(40), stop)
+        .await
+        .expect("the skip doesn't extend the wait");
+    assert!(stopped.status.is_some_and(|status| !status.success()));
+    assert_eq!(stopped.signals, None);
+}
+
+/// Catches a kill of a server that recorded its request, and still hands over when the time that it
+/// had to do so is up.
+#[tokio::test]
+async fn a_recorded_handover_outlasts_the_time_to_record_it() {
+    let grace = StopGrace::HANDOVER;
+    let stopped = stop_after(StopChannel::Input, "11500", grace, Skip::Never).await;
+    assert!(
+        stopped.status.is_some_and(|s| s.success()),
+        "{:?}",
+        stopped.status
+    );
+    assert_eq!(stopped.signals.as_deref(), Some("1"));
+    assert!(stopped.took > Duration::from_secs(10), "{:?}", stopped.took);
 }
 
 /// Starts a server that `prepare` keeps from starting, and returns the error and its signals.
@@ -205,7 +249,7 @@ async fn a_start_that_takes_too_long_hands_over_once_it_can_have_work() {
         },
         ..ServerTiming::default()
     };
-    for (startup, expected) in [("recovers", "1"), ("migrates", "2")] {
+    for (startup, expected) in [("recovers", "1"), ("busy", "1"), ("migrates", "2")] {
         let starts = |dir: &Path| fs::write(dir.join("startup"), startup).expect("startup");
         let (error, signals, _) = failed_start(starts, timing).await;
         assert!(matches!(error, ServerError::ReadyTimeout { .. }), "{error}");
