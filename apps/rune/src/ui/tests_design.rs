@@ -1,5 +1,6 @@
 //! Page geometry, borders, and semantics across the registered desktop scenes.
 
+mod controls;
 mod settings_tabs;
 mod surfaces;
 mod switches;
@@ -118,7 +119,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
     let heading = UsineTheme::mocha().heading_xl();
     for size in SIZES {
         for &(scene, _) in scenes() {
-            if gate_key(scene).is_some() || is_document(scene) {
+            if gate_key(scene).is_some() || is_document(scene) || scene == "controls" {
                 continue;
             }
             let (rt, _rx) = mount_scene(scene, size, |_| {});

@@ -146,15 +146,73 @@ Give a detail that the operator reads, such as a time, a count, or a line number
 
 Use `ui::components::page_header` for the page heading, optional mark, metadata, and actions. Use `page_scroll` for scrolling pages and `page_frame` for fixed headers. Every non-split page uses the available content width and places navigation tabs directly below the heading. The headless tests in `src/ui/tests_design.rs` and its submodules check the registered scenes at 1360 × 860 and 960 × 620, stationary settings tabs, and rendering in every theme.
 
-Use `page_tabs` and `page_tab` for underlined page navigation. Build `SegmentedControl` with `theme.segmented_kit()` for view switches. Use `ui::components::Switch` for a setting that is on or off, and pass the text of its label as the name for screen readers. Clippy rejects `rune_kit::Switch` in a view, and `scripts/ci/rune-controls.mjs` rejects a view that sets the role `switch`, `tab`, or `tablist` itself. Use theme text styles and `ControlSize::Small` for compact buttons. Page frames use 24 points of horizontal padding and 20 points of vertical padding and section spacing. Use `standard_card` or `nested_standard_card` for full-width columns with 16 points of padding and 12 points between children.
+Use theme text styles, and `ControlSize::Small` for compact buttons. Page frames use 24 points of horizontal padding and 20 points of vertical padding and section spacing. Use `standard_card` or `nested_standard_card` for full-width columns with 16 points of padding and 12 points between children.
 
 For custom layouts, use `panel_card` for cards, `surface_card` for nested surfaces, and `overlay_surface` for floating panels. Pass a row or column to the builder and set the spacing on the result. Mount kit dialogs and popovers with `ThemedOverlay::mount`. Dialogs are 520 points wide. Use `theme.kit.radius.md` for inputs, `xs` or `RADIUS_XXS` for small marks, and 999 for pills and circles.
 
-Use `empty_state` for pages and `compact_empty_state` inside cards. Use `loading_skeleton_panel` for pending reads and `loading_skeleton_row` for lists. Use `Callout::danger()` for errors. Keep the default `note` role for existing failures so screen readers can read them without interrupting on mount. Set `.role("alert")` only when the current read or action fails. Inspect these states with `--scene board-empty`, `tasks-empty`, `conversations-empty`, `task-loading`, `run-drawer-loading`, or `task-failed`.
+Keep the default `note` role of a `Callout` for existing failures, so that screen readers can read them without interrupting on mount. Set `.role("alert")` only when the current read or action fails.
 
-Use `ui::components::data_table` for tables. Give the name or title column a minimum width with `Column::Flex`. It takes the remaining space after the fixed columns. The header and rows scroll together horizontally inside the card. For a virtualized list, use `sticky` to keep the header above the vertical scroll area.
+In a table, give the name or title column a minimum width with `Column::Flex`. It takes the remaining space after the fixed columns. The header and rows scroll together horizontally inside the card. For a virtualized list, use `sticky` to keep the header above the vertical scroll area.
 
 Rune paints borders inside the element. Use `.border_layout()` when a child has a background that reaches the border. Use `inset_header_corners` for a filled header inside a one-point border. Choose `border_subtle` for dividers, `border_input` for fields, `border_strong` for emphasis, and `border_overlay` for floating panels. Use `tone_border` for state colors and accents.
+
+### Controls
+
+Before you add a control to a view, look for it in this table. A component without a crate is in `ui::components`. The last column has scenes that show the control. `controls` shows the states and sizes of the controls in one image:
+
+```sh
+cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --scene controls --size 1360x860 --scale 2 --settle
+```
+
+| Control | Component | Scene |
+| --- | --- | --- |
+| Button | `rune_kit::Button`, `rune_kit::IconButton` | `controls` |
+| Button that asks before it deletes | `two_step_danger_button` | `controls` |
+| Switch | `Switch`. Pass the text of its label as the name for screen readers. | `controls` |
+| Setting in a dialog, moved by a command | `SwitchRow` | `controls`, `app-settings` |
+| Checkbox | `rune_kit::Checkbox` | `controls`, `loops-drawer` |
+| Switch between views, or one of a few options | `rune_kit::SegmentedControl`, built with `theme.segmented_kit()` | `controls`, `loops` |
+| One of a few options in a form | `choice_pills` | `controls`, `agent-detail` |
+| One of many options | `rune_kit::Select` | `controls`, `app-settings-themes` |
+| Tabs of a page | `page_tabs`, `page_tab` | `controls`, `instance-settings` |
+| Menu | `rune_kit::Menu` | `loops-menu` |
+| Filter, choice, or suggestion to press | `Pill::choice` | `controls`, `agent-detail` |
+| Link to another site | `external_pill`, `item_mark_el` | `controls`, `task` |
+| Return to the end of a transcript | `jump_pill`, `floating_pill` | `controls`, `run-long-output` |
+| Text field | `rune_kit::TextInput`, `rune_kit::TextArea` | `controls` |
+| Number field | `rune_kit::NumberField` | `controls`, `loops-drawer` |
+| Filter of a list | `filter_field` | `controls`, `tasks` |
+| Label, hint, and error of a field | `field_block`, `field_row`, `field_divider` | `controls`, `instance-settings` |
+| Buttons of a dialog | `dialog_footer` | `controls` |
+| State, count, tag, or name | `status_badge`, `count_pill`, `tone_pill`, `mono_chip`, `worker_pill`, `Pill` | `controls` |
+| GitHub label | `project_label_chip`, `described_label_chip`, `github_label_chip`, `label_pill` | `controls`, `board` |
+| State or capacity without a word | `state_dot`, `tone_dot`, `slot_bars` | `controls` |
+| Mark of usine, a repository, or a provider | `usine_mark_el`, `usine_mark_running_el`, `repository_mark_el`, `brand_mark_el` | `sidebar`, `agent-detail` |
+| Keyboard shortcut | `keycaps`, `key_legend`, `with_shortcut_help`, `with_menu_shortcut` | `controls`, `task-palette` |
+| Error, warning, or note | `Callout` | `controls` |
+| Notice that disappears | `AppState::push_toast` | `controls` |
+| Nothing to show | `empty_state` for a page, `compact_empty_state` in a card | `controls`, `board-empty`, `tasks-empty`, `conversations-empty` |
+| Pending read | `loading_skeleton_panel`, `loading_skeleton_row` for a list | `controls`, `task-loading`, `run-drawer-loading` |
+| Failed read | `read::project_error`, `read::task_error`, `read::conversation_error` | `task-failed` |
+| Table | `data_table` | `controls`, `tasks` |
+| Name and value | `fact_row` | `controls` |
+| Card | `standard_card`, `nested_standard_card`, `titled_card`, `panel_card`, `surface_card` | `controls`, `overview` |
+| Page, its heading, and its sections | `page_scroll`, `page_frame`, `page_header`, `section_heading` | `overview` |
+| Screen before the app opens | `gate_screen`, `gate_card`, `gate_header`, `gate_target_row` | `boot`, `first-launch` |
+
+Three checks keep one look for each control:
+
+- Clippy rejects `rune_kit::Switch` in a view.
+- `scripts/ci/rune-controls.mjs` rejects a view that sets the role `switch`, `tab`, or `tablist` itself.
+- `src/ui/tests_design/controls.rs` compares the height and the corner radius of each button, checkbox, radio, tab, select, and text field in every scene with the sizes in `DECLARED`. To add a size, list it there, show it in `src/ui/scenes/controls.rs`, and add its key to `SAMPLES`, which lists the sizes and states that the scene must show.
+
+The last check has three lists of controls with another look:
+
+- `KNOWN_DIFFERENCES` names controls that a shared control replaces, each with the issue that does so. Don't add one.
+- `OF_ONE_VIEW` names buttons that one view draws for a place of its own, such as the status bar, the breadcrumbs, and the zoom of the flow. Each keeps the look in the list.
+- `WITHOUT_BOX` names text fields that draw no box: the documents and the search of the command palette. The check doesn't compare their height.
+
+It doesn't compare a place to press that isn't drawn as a button, such as a row, a card, a link, or a heading that unfolds. It also doesn't notice a control that changes from one listed size to another.
 
 ## Prerequisites
 

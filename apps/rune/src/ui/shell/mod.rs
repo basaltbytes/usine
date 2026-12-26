@@ -89,6 +89,9 @@ pub(crate) fn shows_shell(state: &AppState) -> bool {
 }
 
 fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -> El {
+    if let Some(page) = state.scene_page {
+        return page(state);
+    }
     let theme = &state.theme;
     if state.version_gate.blocks_connection() {
         mount_shell_dialogs(state, overlays);

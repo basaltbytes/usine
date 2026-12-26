@@ -4,6 +4,8 @@ Native Rust + Rune desktop client for `usine`.
 
 Load the `rune` skill (`.agents/skills/rune/SKILL.md`) before writing, reviewing, or debugging Rune views, state, `Live` bindings, `virtual_rows` lists, themes, performance, or headless tests in this workspace.
 
+Before you add a control to a view, find its component in the table in [Controls](README.md#controls). The scene `controls` shows their states and sizes.
+
 ## Workspace layout
 
 - **`apps/rune/` (`usine-rune`)** — Rune GPU desktop GUI (`src/main.rs`, `src/state/`, `src/theme.rs`, `src/ui/`).

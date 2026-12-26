@@ -63,17 +63,19 @@ pub(crate) fn mount_scene(
     (rt, rx)
 }
 
+/// The node of the element `key` in the accessibility tree under `node`.
+pub(crate) fn find_node<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
+    if node["key"] == key {
+        return Some(node);
+    }
+    let mut children = node["children"].as_array()?.iter();
+    children.find_map(|child| find_node(child, key))
+}
+
 /// The accessibility node of the element `key`.
 pub(crate) fn accessibility_node(rt: &Runtime<AppState>, key: &str) -> Value {
-    fn find<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
-        if node["key"] == key {
-            return Some(node);
-        }
-        let mut children = node["children"].as_array()?.iter();
-        children.find_map(|child| find(child, key))
-    }
     let tree = rt.accessibility_json();
-    let node = find(&tree, key).unwrap_or_else(|| panic!("missing {key}"));
+    let node = find_node(&tree, key).unwrap_or_else(|| panic!("missing {key}"));
     node.clone()
 }
 

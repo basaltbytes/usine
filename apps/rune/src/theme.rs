@@ -291,6 +291,7 @@ impl UsineTheme {
         kit.c.border_muted = colors.border_subtle;
         kit.c.border_base = colors.border_subtle;
         kit.c.border_weak = colors.border_subtle;
+        kit.c.border_disabled = colors.border_subtle;
         kit.c.border_strong = colors.border_strong;
         kit.c.border_focus = colors.accent;
         kit.c.border_active = colors.accent;
@@ -302,6 +303,7 @@ impl UsineTheme {
         kit.c.pressed = colors.hover_strong;
         kit.c.surface_hover = colors.hover_subtle;
         kit.c.surface_base = colors.surface;
+        kit.c.surface_disabled = colors.surface;
         kit.c.surface_weak = colors.panel;
         kit.c.surface_raised = colors.surface;
         kit.c.surface_raised_base = colors.surface;
