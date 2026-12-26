@@ -713,8 +713,8 @@ mod tests {
     use tokio::sync::mpsc;
     use usine_rune_core::commands::{AppCommand, BackendEvent};
     use usine_rune_core::updater::{
-        InstallSource, MachineState, PolicyDecision, UpdaterEvent, UpdaterSnapshot, UpdaterStatus,
-        step,
+        InstallSource, MachineState, PolicyDecision, Target, UpdateDecision, UpdaterEvent,
+        UpdaterSnapshot, UpdaterStatus, step,
     };
     use usine_rune_core::version_gate::{UpdateChannel, VersionGateState};
 
@@ -933,15 +933,30 @@ mod tests {
         rt.frame(1.0 / 60.0);
     }
 
+    /// The part of the bar `key` that its fill covers.
+    fn drawn_part(rt: &Runtime<AppState>, key: &str) -> f32 {
+        let elements = rt.elements();
+        let bar = elements.iter().find(|e| e.key.as_deref() == Some(key));
+        let path = &bar.unwrap_or_else(|| panic!("missing {key}")).path;
+        let width = |part: &str| {
+            let mut inside = elements.iter().filter(|e| e.path.starts_with(path));
+            let found = inside.find(|e| e.key.as_deref() == Some(part));
+            found.unwrap_or_else(|| panic!("missing {part}")).rect[2]
+        };
+        width("fill") / width("track")
+    }
+
     /// Catches a bar that tells a screen reader another part than the one that is downloaded, such as
-    /// the least that it draws.
+    /// the least that it draws, that looks started before the first byte, or that looks empty after
+    /// it.
     #[test]
     fn the_download_bar_reports_the_part_that_is_downloaded() {
         let (mut rt, _rx) = overview_runtime();
         for (downloaded_bytes, total_bytes, part) in [
-            (0, 100, Some(0.0)),
-            (1, 100, Some(0.01)),
-            (50, 100, Some(0.5)),
+            (0, 100, Some((0.0, 0.0))),
+            (1, 100, Some((0.01, 0.02))),
+            (2, 100, Some((0.02, 0.02))),
+            (50, 100, Some((0.5, 0.5))),
             (50, 0, None),
         ] {
             let status = UpdaterStatus::Downloading {
@@ -956,8 +971,31 @@ mod tests {
             let bar = accessibility_node(&rt, "updates-download-progress");
             let reported = bar["range"][0].as_f64();
             let reported = reported.map(|value| (value * 1e4).round() / 1e4);
-            assert_eq!(reported, part, "{downloaded_bytes} of {total_bytes}: {bar}");
+            assert_eq!(
+                reported,
+                part.map(|(reported, _)| reported),
+                "{downloaded_bytes} of {total_bytes}: {bar}"
+            );
+            if let Some((_, expected)) = part {
+                let drawn = drawn_part(&rt, "updates-download-progress");
+                assert!(
+                    (drawn - expected).abs() < 0.002,
+                    "{downloaded_bytes} of {total_bytes} draws {drawn}"
+                );
+            }
         }
+    }
+
+    /// The updater `launched` after a check that ends in `decision`.
+    fn checked(launched: MachineState, decision: UpdateDecision) -> MachineState {
+        let (checking, _) = step(launched, UpdaterEvent::CheckRequested { manual: true });
+        let finished = UpdaterEvent::CheckFinished {
+            attempt: checking.attempt,
+            checked_at: "2026-12-10T17:55:00Z".to_owned(),
+            decision,
+            signature_target: None,
+        };
+        step(checking, finished).0
     }
 
     /// Catches an account row that is silent about an update that waits for the operator, or that
@@ -966,24 +1004,71 @@ mod tests {
     fn the_account_row_and_its_menu_say_the_same_about_an_update() {
         let (mut rt, _rx) = overview_runtime();
         rt.state.sidebar_ui.account_menu_open = true;
-        let ready = UpdaterStatus::ReadyToRestart {
-            version: "0.11.0".to_owned(),
+        let version = || "0.11.0".to_owned();
+        let url = || "https://usine.example/usine-rune-0.11.0.zip".to_owned();
+        let launched = |source| launched(source, PolicyDecision::Allowed);
+        let direct = || launched(InstallSource::DirectAutoUpdate);
+        let install = UpdateDecision::Install {
+            version: version(),
+            target: Target {
+                url: url(),
+                size: 100,
+                sha256: "0".repeat(64),
+            },
             notes_url: None,
-            is_channel_switch: false,
+            required: false,
         };
-        let managed = |available: Option<&str>| UpdaterStatus::PackageManaged {
-            available_version: available.map(str::to_owned),
-            manager: "Homebrew".to_owned(),
+        let download = UpdateDecision::DownloadOnly {
+            version: version(),
+            url: url(),
+            notes_url: None,
+        };
+        let managed = UpdateDecision::PackageManaged {
+            version: version(),
             command: None,
             notes_url: None,
         };
-        for (status, in_row, in_menu) in [
-            (ready, Some("Ready"), "Ready"),
-            (managed(Some("0.11.0")), Some("New"), "New"),
-            (managed(None), None, "v0.10.0"),
-            (UpdaterStatus::UpToDate, None, "v0.10.0"),
+        let asks_first = MachineState {
+            auto_download: false,
+            ..direct()
+        };
+        let read_only = InstallSource::DownloadOnly {
+            reason: "The app is on a read-only volume.".to_owned(),
+        };
+        for (name, updater, in_row, in_menu) in [
+            (
+                "staged",
+                direct().with_preexisting_staged(version(), None, false),
+                Some("Ready"),
+                "Ready",
+            ),
+            ("direct", checked(asks_first, install), Some("New"), "New"),
+            (
+                "download only",
+                checked(launched(read_only), download),
+                Some("New"),
+                "New",
+            ),
+            (
+                "package manager",
+                checked(launched(apt()), managed),
+                Some("New"),
+                "New",
+            ),
+            (
+                "package manager, up to date",
+                checked(launched(apt()), UpdateDecision::UpToDate),
+                None,
+                "v0.10.0",
+            ),
+            (
+                "direct, up to date",
+                checked(direct(), UpdateDecision::UpToDate),
+                None,
+                "v0.10.0",
+            ),
         ] {
-            rt.state.updater = sample_snapshot(InstallSource::DirectAutoUpdate, status);
+            rt.state.updater = updater.snapshot();
             rt.invalidate();
             rt.settle_all();
             rt.frame(1.0 / 60.0);
@@ -996,10 +1081,10 @@ mod tests {
             };
             let notice = ["Ready", "New"].into_iter();
             let notice = notice.filter(|text| says("sidebar-account", text));
-            assert_eq!(notice.collect::<Vec<_>>(), Vec::from_iter(in_row));
+            assert_eq!(notice.collect::<Vec<_>>(), Vec::from_iter(in_row), "{name}");
             assert!(
                 says("sidebar-account-menu-item-updates", in_menu),
-                "{in_menu}"
+                "{name}: {in_menu}"
             );
         }
     }
@@ -1048,16 +1133,19 @@ mod tests {
         )
     }
 
+    fn apt() -> InstallSource {
+        InstallSource::PackageManager {
+            kind: "apt".to_owned(),
+            display_name: "APT".to_owned(),
+            update_command: None,
+        }
+    }
+
     /// Catches a switch, a row around it or a palette entry that looks usable where the app can't
     /// change its own channel.
     #[test]
     fn the_pre_release_switch_is_usable_only_where_the_app_can_switch() {
         let direct = || launched(InstallSource::DirectAutoUpdate, PolicyDecision::Allowed);
-        let apt = InstallSource::PackageManager {
-            kind: "apt".to_owned(),
-            display_name: "APT".to_owned(),
-            update_command: None,
-        };
         let staged = direct().with_preexisting_staged("0.11.0".to_owned(), None, false);
         let (applying, _) = step(staged, UpdaterEvent::ApplyRequested);
         assert!(matches!(applying.status, UpdaterStatus::Applying { .. }));
@@ -1065,7 +1153,7 @@ mod tests {
         let (mut rt, mut rx) = overview_runtime();
         for (name, updater, usable) in [
             ("direct", direct(), true),
-            ("apt", launched(apt, PolicyDecision::Allowed), false),
+            ("apt", launched(apt(), PolicyDecision::Allowed), false),
             (
                 "source checkout",
                 launched(InstallSource::SourceCheckout, PolicyDecision::Allowed),
