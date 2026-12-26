@@ -176,6 +176,8 @@ export class MachineUnavailableError extends Schema.TaggedError<
   /**
    * What the provider answered about an existing machine: it doesn't have it (`gone`), the machine
    * ended (`ended`), or it refuses the token (`refused`). `unknown` if a later request can succeed.
+   * A gateway before the provider's API can also cause `gone`, so confirm it with the provider's
+   * listing before you delete or stop protecting the machine.
    */
   finding: Schema.Literals(["gone", "ended", "refused", "unknown"]).pipe(
     Schema.withConstructorDefault(Effect.succeed("unknown")),

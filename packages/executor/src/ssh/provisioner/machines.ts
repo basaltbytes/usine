@@ -488,7 +488,9 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
 
   /**
    * Looks up the machine of `entry`'s Attempt, which an earlier process created unless `entry` has
-   * its ID, and records it in `entry`. Returns `false` if the provider doesn't have one.
+   * its ID, and records it in `entry`. Returns `false` if the provider doesn't have one. Fails if
+   * the provider doesn't find the machine but still lists it, because the machine can have the
+   * only copy of the Attempt's work.
    */
   const locateEarlier = Effect.fn("SshExecutor.locateEarlierMachine")(function* (entry: Held) {
     const worker = entry.worker;
@@ -514,8 +516,19 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
       ),
     );
     if (Option.isNone(found)) {
-      earlierMachines.forget(driver, listed.id);
-      const fields = { worker, attemptId, machine: listed.id };
+      const fields = { worker, attemptId, machine: listed.id, provider: driver.provider };
+      if (!(yield* earlierMachines.confirmGone(worker, driver, listed.id))) {
+        yield* Effect.logWarning(
+          "The provider didn't find the Attempt's machine but still lists it; keeping the machine",
+          fields,
+        );
+        return yield* MachineUnavailableError.make({
+          worker,
+          provider: driver.provider,
+          reason: "provider",
+          message: `${driver.provider} answered that machine ${listed.id} of worker "${worker}" doesn't exist, but still lists it`,
+        });
+      }
       yield* Effect.logWarning("The provider no longer has the Attempt's machine", fields);
       return false;
     }

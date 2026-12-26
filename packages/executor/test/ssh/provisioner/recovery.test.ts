@@ -417,7 +417,7 @@ it.live.each(
   (["hetzner", "boat", "boxd"] as const).flatMap((provider) => [
     { provider, status: 401, code: "UNAUTHENTICATED", end: "refused" },
     { provider, status: 403, code: "PERMISSION_DENIED", end: "refused" },
-    { provider, status: 404, code: "NOT_FOUND", end: machineGone },
+    { provider, status: 404, code: "NOT_FOUND", end: "tried again" },
     { provider, status: 422, code: "INVALID_ARGUMENT", end: "tried again" },
     { provider, status: 503, code: "UNAVAILABLE", end: "tried again" },
   ]),
@@ -436,36 +436,81 @@ it.live.each(
     }),
 );
 
-// Only the API itself knows that a machine is gone. Counting a gateway's page as that answer would
-// end the Attempt while its machine still has the checkout.
-it.live.each(["hetzner", "boat"] as const)(
-  "tries a reattachment again when %s's machine read answers 404 without JSON",
-  (provider) =>
+// A gateway before the API can answer 404 for a machine that still has the only copy of the
+// Attempt's work. Counting that as a deletion lets the next sweep delete the machine unsalvaged.
+it.live.each(
+  (["hetzner", "boat"] as const).flatMap((provider) => [
+    { provider, body: "the API's own error", errorPage: undefined },
+    { provider, body: "no body", errorPage: "" },
+    { provider, body: "a gateway's JSON", errorPage: '{"message":"upstream route not found"}' },
+    { provider, body: "HTML", errorPage: "<html>Not Found</html>" },
+  ]),
+)(
+  "keeps a machine that $provider lists but answers 404 for with $body, and salvages it later",
+  ({ provider, errorPage }) =>
     Effect.gen(function* () {
       const { machine, providers } = yield* createdEarlier(provider);
-      providers[provider].readFails = { status: 404, code: "NOT_FOUND", message: "scripted" };
-      providers[provider].errorPage = "<html>Not Found</html>";
-      const ended = yield* reattachmentEnd().pipe(
-        Effect.provide(runtimeOf(machine, providers, addresses[provider])),
-      );
-      assert.strictEqual(ended, "tried again");
+      const listed = provider === "hetzner" ? providers.hetzner.servers : providers.boat.sandboxes;
+      machine.state.cacheExists = true;
+      machine.state.salvage = "dirty";
+      providers[provider].readFails = { status: 404, code: "not_found", message: "scripted" };
+      providers[provider].errorPage = errorPage;
+      yield* Effect.gen(function* () {
+        const executor = yield* Executor;
+        const machines = yield* WorkerMachines;
+        const hold = yield* machines.adopt(WORKER, request.attemptId);
+        assert(Option.isSome(hold));
+        const ended = yield* reattachmentEnd();
+        assert.strictEqual(ended, "tried again");
+        let salvages = 0;
+        const recovery = executor.recover(
+          attempt,
+          {
+            ...sink,
+            salvage: () =>
+              Effect.sync(() => {
+                salvages += 1;
+              }),
+          },
+          Effect.succeed(request.commitAuthor),
+        );
+        yield* recovery.pipe(Effect.flip);
+        yield* machines.release(hold.value);
+        yield* machines.sweep;
+        assert.strictEqual(listed.size, 1, "the machine stays while its read answers 404");
+
+        providers[provider].readFails = undefined;
+        providers[provider].errorPage = undefined;
+        const found = yield* recovery;
+        assert.strictEqual(found, "found");
+        assert.strictEqual(salvages, 1);
+        yield* machines.sweep;
+        assert.strictEqual(listed.size, 0, "the machine is deleted after the salvage");
+      }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, addresses[provider])));
     }),
 );
 
-it.live("ends a reattachment whose machine is deleted after a first try found it", () =>
-  Effect.gen(function* () {
-    const { machine, providers } = yield* createdEarlier("hetzner");
-    machine.state.reachable = false;
-    const ended = yield* reattachmentEnd(
-      Effect.suspend(() => {
-        if (providers.hetzner.servers.size === 0) return Effect.die("tried again without it");
-        providers.hetzner.servers.clear();
-        return Effect.void;
-      }),
-    ).pipe(Effect.provide(runtimeOf(machine, providers, hetznerAddress)));
-    assert.strictEqual(ended, machineGone);
-    assert.strictEqual(providers.hetzner.servers.size, 0);
-  }),
+it.live.each(["hetzner", "boat", "boxd"] as const)(
+  "ends a reattachment whose %s machine is deleted after a first try found it",
+  (provider) =>
+    Effect.gen(function* () {
+      const { machine, providers } = yield* createdEarlier(provider);
+      const existing = {
+        hetzner: providers.hetzner.servers,
+        boat: providers.boat.sandboxes,
+        boxd: providers.boxd.machines,
+      }[provider];
+      machine.state.reachable = false;
+      const ended = yield* reattachmentEnd(
+        Effect.suspend(() => {
+          if (existing.size === 0) return Effect.die("tried again without it");
+          existing.clear();
+          return Effect.void;
+        }),
+      ).pipe(Effect.provide(runtimeOf(machine, providers, addresses[provider])));
+      assert.strictEqual(ended, machineGone);
+      assert.strictEqual(existing.size, 0);
+    }),
 );
 
 it.live("ends a reattachment whose sandbox ended, and keeps the sandbox from a sweep", () =>

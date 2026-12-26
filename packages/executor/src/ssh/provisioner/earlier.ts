@@ -20,10 +20,22 @@ export const earlierMachinesFor = (instance: string) => {
     });
     return listed;
   });
-  /** Drops a machine that the provider no longer has from the listing. */
-  const forget = (driver: MachineDriver, gone: MachineId) => {
-    const kept = (listings.get(driver) ?? []).filter(({ id }) => id !== gone);
+  /**
+   * Asks the provider for a new listing after its read of machine `id` answered that the machine
+   * doesn't exist, which a gateway before the API can also answer. Returns whether the listing
+   * confirms it, and then drops the machine from the cached listing.
+   */
+  const confirmGone = Effect.fn("SshExecutor.confirmMachineGone")(function* (
+    worker: WorkerName,
+    driver: MachineDriver,
+    id: MachineId,
+  ) {
+    yield* Effect.annotateCurrentSpan({ worker, machine: id, provider: driver.provider });
+    const current = yield* driver.list(instance, Option.some(worker));
+    if (current.some((machine) => machine.id === id)) return false;
+    const kept = (listings.get(driver) ?? []).filter((machine) => machine.id !== id);
     listings.set(driver, kept);
-  };
-  return { list, forget };
+    return true;
+  });
+  return { list, confirmGone };
 };
