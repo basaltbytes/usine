@@ -1,5 +1,5 @@
 use crate::state::{
-    AppState, PrFilesCache, Route, StepOutputCache, TaskState, TaskTab, WalkthroughReviewCache,
+    AppState, PrFilesCache, Route, StepOutputCache, TaskState, TaskTab, WalkthroughMarks,
 };
 use crate::ui::scenes::{sample_run_summary, seed_ready_base};
 use serde_json::json;
@@ -550,24 +550,16 @@ fn walkthrough(state: &mut AppState, blocks: Option<serde_json::Value>) {
             at: "2026-12-08T21:26:00Z".to_owned(),
         },
     );
-    ts.walkthrough.reviews.insert(
+    state.walkthrough_marks.insert(
         ("run-142".to_owned(), "walkthrough".to_owned()),
-        WalkthroughReviewCache {
-            ready: true,
-            reconciled: true,
-            state: Some(WalkthroughReviewState {
-                version: 1,
-                walkthrough: "walkthroughs/pr-188.md".to_owned(),
-                pr: Some(188),
-                stamp: "a91f4c82d1b20e31".to_owned(),
-                sections: reviewed_sections,
-                files: BTreeMap::new(),
-            }),
-            persist_failed: false,
-            reset_sections: Vec::new(),
-            reset_files: Vec::new(),
-            reset_dismissed: false,
-        },
+        WalkthroughMarks::loaded(WalkthroughReviewState {
+            version: 1,
+            walkthrough: "walkthroughs/pr-188.md".to_owned(),
+            pr: Some(188),
+            stamp: "a91f4c82d1b20e31".to_owned(),
+            sections: reviewed_sections,
+            files: BTreeMap::new(),
+        }),
     );
     // Expand the primary changed file in section 2, block 0 so the diff & ChangeBar shine immediately.
     ts.walkthrough

@@ -108,6 +108,7 @@ impl AppState {
             lane_move_open: None,
             board_ui: BoardUiState::default(),
             recent: Default::default(),
+            walkthrough_marks: HashMap::new(),
             active_task: None,
             reader_memory: Default::default(),
             active_run: None,
@@ -248,6 +249,7 @@ impl AppState {
         self.lane_move_open = None;
         self.board_ui = BoardUiState::default();
         self.recent = Default::default();
+        self.walkthrough_marks.clear();
         self.active_task = None;
         self.remember_run();
         self.active_run = None;

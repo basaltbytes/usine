@@ -173,7 +173,6 @@ pub enum BackendEvent {
         result: Result<String, String>,
     },
     WalkthroughReviewLoaded {
-        task: TaskKey,
         run_id: String,
         name: String,
         result: Result<Option<WalkthroughReviewState>, String>,

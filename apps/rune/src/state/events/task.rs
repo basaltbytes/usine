@@ -7,9 +7,7 @@ use usine_rune_core::api::types::{
     TaskView,
 };
 use usine_rune_core::commands::{AppCommand, FileComparison, ReadError, TaskKey};
-use usine_rune_core::walkthrough::{
-    WalkthroughReviewState, decode_walkthrough, empty_review_state, reconcile_review_state,
-};
+use usine_rune_core::walkthrough::decode_walkthrough;
 
 use crate::state::task::files_key;
 use crate::state::{AppState, BoardMovePhase, MergeCheck, Pending, TaskState};
@@ -261,7 +259,6 @@ impl AppState {
         result: Result<serde_json::Value, String>,
         pruned: bool,
     ) {
-        let mut changed_marks: Option<WalkthroughReviewState> = None;
         let theme = self.theme.clone();
         let mut page = self.task_for_update(page);
         if let Some(page) = &mut page {
@@ -276,7 +273,7 @@ impl AppState {
         {
             let is_walkthrough = crate::ui::task_detail::outputs::is_walkthrough_output(output);
             let key = (run_id.clone(), name.clone());
-            let cache = active.outputs_cache.entry(key.clone()).or_default();
+            let cache = active.outputs_cache.entry(key).or_default();
             cache.pruned = pruned;
             match result {
                 Ok(value) => {
@@ -290,37 +287,9 @@ impl AppState {
                     cache.decoded_walkthrough = None;
                 }
             }
-            if let Some(Ok(payload)) = active
-                .outputs_cache
-                .get(&key)
-                .and_then(|c| c.decoded_walkthrough.as_ref())
-                && let Some(review) = active.walkthrough.reviews.get_mut(&key)
-                && review.ready
-                && !review.reconciled
-            {
-                if review.persist_failed {
-                    if review.state.is_none() {
-                        review.state = Some(empty_review_state(payload));
-                    }
-                    review.reconciled = true;
-                } else {
-                    let stored = review.state.take();
-                    let rec = reconcile_review_state(payload, stored);
-                    review.reset_sections = rec.reset_sections;
-                    review.reset_files = rec.reset_files;
-                    review.reset_dismissed = false;
-                    review.reconciled = true;
-                    if rec.changed {
-                        changed_marks = Some(rec.state.clone());
-                    }
-                    review.state = Some(rec.state);
-                }
-            }
             active.recompute_open_file_diffs(&theme);
         }
-        if let Some(marks) = changed_marks {
-            self.save_review_marks(run_id, name, marks);
-        }
+        self.reconcile_walkthrough_marks((run_id, name));
     }
 
     pub(super) fn on_project_blob_loaded(
@@ -344,78 +313,6 @@ impl AppState {
             Err(_) => blob.failed = true,
         }
         active.recompute_open_file_diffs(&theme);
-    }
-
-    pub(super) fn on_walkthrough_review_loaded(
-        &mut self,
-        page: &TaskKey,
-        run_id: String,
-        name: String,
-        result: Result<Option<WalkthroughReviewState>, String>,
-    ) {
-        let mut changed_marks: Option<WalkthroughReviewState> = None;
-        if let Some(active) = self.task_for_update(page) {
-            active.answered(&Pending::ReviewMarks(run_id.clone(), name.clone()));
-            let key = (run_id.clone(), name.clone());
-            let payload_opt = active
-                .outputs_cache
-                .get(&key)
-                .and_then(|c| c.decoded_walkthrough.as_ref())
-                .and_then(|r| r.as_ref().ok());
-            let review = active.walkthrough.reviews.entry(key).or_default();
-            review.ready = true;
-            match result {
-                Ok(stored) => {
-                    review.persist_failed = false;
-                    if let Some(payload) = payload_opt {
-                        let rec = reconcile_review_state(payload, stored);
-                        review.reset_sections = rec.reset_sections;
-                        review.reset_files = rec.reset_files;
-                        review.reset_dismissed = false;
-                        review.reconciled = true;
-                        if rec.changed {
-                            changed_marks = Some(rec.state.clone());
-                        }
-                        review.state = Some(rec.state);
-                    } else {
-                        review.state = stored;
-                        review.reconciled = false;
-                    }
-                }
-                Err(_) => {
-                    review.persist_failed = true;
-                    if review.state.is_none()
-                        && let Some(payload) = payload_opt
-                    {
-                        review.state = Some(empty_review_state(payload));
-                        review.reconciled = true;
-                    } else if payload_opt.is_none() {
-                        review.reconciled = false;
-                    }
-                }
-            }
-        }
-        if let Some(marks) = changed_marks {
-            self.save_review_marks(run_id, name, marks);
-        }
-    }
-
-    pub(super) fn on_walkthrough_review_saved(
-        &mut self,
-        run_id: String,
-        name: String,
-        seq: u64,
-        error: Option<String>,
-    ) {
-        let key = (run_id, name);
-        for page in self.all_tasks() {
-            let latest = page.walkthrough.review_save_seqs.get(&key);
-            if seq >= latest.copied().unwrap_or_default()
-                && let Some(review) = page.walkthrough.reviews.get_mut(&key)
-            {
-                review.persist_failed = error.is_some();
-            }
-        }
     }
 
     pub(super) fn on_task_run_history_loaded(

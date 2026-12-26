@@ -98,36 +98,10 @@ pub fn dispatch_step_output(state: &mut AppState, run_id: String, name: String, 
     state.send(AppCommand::LoadStepOutput { task, run_id, name });
 }
 
-/// Dispatches `AppCommand::LoadWalkthroughReview` if not yet ready/loading (or when `force` is true).
-pub fn dispatch_walkthrough_review(
-    state: &mut AppState,
-    run_id: String,
-    name: String,
-    force: bool,
-) {
-    let key = (run_id.clone(), name.clone());
-    let Some(active) = state.active_task.as_mut() else {
-        return;
-    };
-    let known = active.walkthrough.reviews.get(&key);
-    let ready = !force && known.is_some_and(|known| known.ready);
-    if ready || !active.ask(Pending::ReviewMarks(run_id.clone(), name.clone())) {
-        return;
-    }
-    let entry = active.walkthrough.reviews.entry(key).or_default();
-    if force {
-        entry.ready = false;
-        entry.reconciled = false;
-        entry.persist_failed = false;
-    }
-    let task = active.key.clone();
-    state.send(AppCommand::LoadWalkthroughReview { task, run_id, name });
-}
-
 /// Dispatches both step-output content and persisted review marks for a walkthrough output.
 pub fn dispatch_walkthrough_load(state: &mut AppState, run_id: String, name: String, force: bool) {
     dispatch_step_output(state, run_id.clone(), name.clone(), force);
-    dispatch_walkthrough_review(state, run_id, name, force);
+    state.load_walkthrough_marks(run_id, name);
 }
 
 /// Dispatches `AppCommand::LoadProjectBlob` for `sha` when not yet loaded or in flight.

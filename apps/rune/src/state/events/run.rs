@@ -5,7 +5,18 @@ use usine_rune_core::api::types::{RunAgainResult, RunDetailView, RunGitHubChange
 use usine_rune_core::commands::AttentionTarget;
 
 use crate::state::run::RunRead;
-use crate::state::{AppState, Route, RunEditFormState, TabKey};
+use crate::state::{AppState, OpenIn, Route, RunEditFormState, RunState, TabKey};
+
+/// Closes the form if it submitted the action that ended, or keeps it with the error of a refusal.
+fn finish_form(form: &mut Option<RunEditFormState>, result: Result<(), Option<&str>>) {
+    if let Some(mut submitted) = form.take_if(|form| form.submitting)
+        && let Err(error) = result
+    {
+        submitted.submitting = false;
+        submitted.error = error.map(str::to_owned);
+        *form = Some(submitted);
+    }
+}
 
 impl AppState {
     pub(super) fn on_run_github_changes_loaded(
@@ -87,19 +98,24 @@ impl AppState {
         self.on_run_read(detail, read);
     }
 
-    /// Ends the wait of the form that repeats the step `run_id`, on the page that submitted it. After
-    /// a refusal the form stays, with the error if there is one. Another page can have a prompt for
-    /// the same step, which stays too.
-    fn finish_step_form(&mut self, run_id: &str, result: Result<(), Option<&str>>) {
+    /// Ends the wait of the form that submitted an action on `run_id`, on a task page, a run page, or
+    /// the drawer. After a refusal that form stays, with the error if there is one. The other forms
+    /// for the run stay as they are.
+    fn finish_forms(&mut self, run_id: &str, result: Result<(), Option<&str>>) {
+        let drawer = self.run_drawer.as_mut();
+        if let Some(drawer) = drawer.filter(|drawer| drawer.run_id == run_id) {
+            finish_form(&mut drawer.editing, result);
+        }
+        if let Some(run) = self.run_for_update(run_id) {
+            finish_form(&mut run.editing, result);
+        }
         for task in self.all_tasks() {
-            let submitted = |(run, form): &mut (String, RunEditFormState)| {
-                *run == run_id && std::mem::take(&mut form.submitting)
-            };
-            if let Some((run, mut form)) = task.step_editing.take_if(submitted)
-                && let Err(error) = result
-            {
-                form.error = error.map(str::to_owned);
-                task.step_editing = Some((run, form));
+            if let Some((run, form)) = task.step_editing.take() {
+                let mut form = Some(form);
+                if run == run_id {
+                    finish_form(&mut form, result);
+                }
+                task.step_editing = form.map(|form| (run, form));
             }
         }
     }
@@ -116,26 +132,10 @@ impl AppState {
             && drawer.run_id == run_id
         {
             drawer.confirm_cancel = false;
-            if let Some(form) = drawer.editing.as_mut() {
-                form.submitting = false;
-                if let Some(msg) = &error {
-                    form.error = Some(msg.clone());
-                } else {
-                    drawer.editing = None;
-                }
-            }
             drawer.action_error = error.clone();
         }
         if let Some(rs) = self.run_for_update(&run_id) {
             rs.confirm_cancel = false;
-            if let Some(form) = rs.editing.as_mut() {
-                form.submitting = false;
-                if let Some(msg) = &error {
-                    form.error = Some(msg.clone());
-                } else {
-                    rs.editing = None;
-                }
-            }
             rs.action_error = error.clone();
         }
         for active in self.all_tasks() {
@@ -143,7 +143,7 @@ impl AppState {
                 active.step_confirm_cancel = None;
             }
         }
-        self.finish_step_form(
+        self.finish_forms(
             &run_id,
             error.as_deref().map_or(Ok(()), |error| Err(Some(error))),
         );
@@ -171,18 +171,7 @@ impl AppState {
         if let Some(ref ik) = item_key {
             self.board_ui.pending_run_actions.remove(ik);
         }
-        if let Some(drawer) = self.run_drawer.as_mut()
-            && drawer.run_id == run_id
-            && let Some(form) = drawer.editing.as_mut()
-        {
-            form.submitting = false;
-        }
-        if let Some(rs) = self.run_for_update(&run_id)
-            && let Some(form) = rs.editing.as_mut()
-        {
-            form.submitting = false;
-        }
-        self.finish_step_form(
+        self.finish_forms(
             &run_id,
             match &result {
                 Ok(RunAgainResult::Claimed { .. }) => Ok(()),
@@ -202,30 +191,16 @@ impl AppState {
                 if let Some(drawer) = self.run_drawer.as_mut()
                     && drawer.run_id == run_id
                 {
-                    drawer.editing = None;
                     drawer.cycle_blocked = false;
                     drawer.action_error = None;
                 }
                 if let Some(rs) = self.run_for_update(&run_id) {
-                    rs.editing = None;
                     rs.cycle_blocked = false;
                     rs.action_error = None;
                 }
                 self.push_toast("Opened a new run".to_owned(), false);
                 if open_on_claim {
-                    // A run page shows the new run in the place of the old one, in its own tab.
-                    let asked = self
-                        .tab_with(&TabKey::Run(run_id))
-                        .filter(|_| self.run_drawer.is_none());
-                    if let Some(tab) = asked {
-                        let route = Route::RunDetail {
-                            project,
-                            run_id: new_run_id,
-                        };
-                        self.replace_page_in(tab, route);
-                    } else {
-                        self.open_project_run(new_run_id, project);
-                    }
+                    self.open_claimed_run(&run_id, new_run_id, project);
                 }
             }
             Ok(RunAgainResult::CycleBlocked { .. }) => {
@@ -257,18 +232,34 @@ impl AppState {
                     && drawer.run_id == run_id
                 {
                     drawer.action_error = Some(msg.clone());
-                    if let Some(form) = drawer.editing.as_mut() {
-                        form.error = Some(msg.clone());
-                    }
                 }
                 if let Some(rs) = self.run_for_update(&run_id) {
                     rs.action_error = Some(msg.clone());
-                    if let Some(form) = rs.editing.as_mut() {
-                        form.error = Some(msg.clone());
-                    }
                 }
                 self.push_toast(format!("Run again: {msg}"), true);
             }
+        }
+    }
+
+    /// Opens the run that **Run again** of `repeated` started.
+    fn open_claimed_run(&mut self, repeated: &str, run_id: String, project: Option<String>) {
+        // A form that is still there has a prompt that another action left alone.
+        let editing = |run: &mut RunState| run.editing.is_some();
+        let has_prompt = self.run_for_update(repeated).is_some_and(editing);
+        let tab = self
+            .tab_with(&TabKey::Run(repeated.to_owned()))
+            .filter(|_| self.run_drawer.is_none());
+        let route = || Route::RunDetail {
+            project: project.clone(),
+            run_id: run_id.clone(),
+        };
+        match tab {
+            // The run page shows the new run in the place of the old one, in its own tab.
+            Some(tab) if !has_prompt => self.replace_page_in(tab, route()),
+            Some(tab) if tab == self.workspace.selected() => {
+                self.show_page(route(), OpenIn::NewTab);
+            }
+            _ => self.open_project_run(run_id, project),
         }
     }
 }

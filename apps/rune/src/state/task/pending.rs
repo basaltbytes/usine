@@ -12,8 +12,6 @@ pub enum Pending {
     RunText(String),
     /// An output, by its run and name.
     Output(String, String),
-    /// The review marks of a walkthrough, by its run and name.
-    ReviewMarks(String, String),
     /// A file, by its SHA.
     Blob(String),
     /// The merge of a pull request.

@@ -16,6 +16,10 @@ pub(super) struct Recent {
 }
 
 impl Recent {
+    pub(super) fn tasks(&self) -> impl Iterator<Item = &TaskState> {
+        self.tasks.iter()
+    }
+
     /// Keeps a task, also one without a tab that hasn't loaded, until the next trim.
     pub(super) fn put_task(&mut self, entry: TaskState) {
         if let Some(old) = self.tasks.iter_mut().find(|t| t.key.same_as(&entry.key)) {
@@ -121,13 +125,14 @@ impl AppState {
         self.trim_recent();
     }
 
-    /// Keeps the task on screen for its return, also while it loads or when that failed.
+    /// Keeps the task on screen for its return, also while it loads or when that failed. The page
+    /// that opens next trims the kept ones.
     pub(super) fn leave_task(&mut self) {
         self.leave_comments();
         if let Some(mut entry) = self.active_task.take() {
             entry.review.leave();
             entry.close_popovers();
-            self.keep_task(entry);
+            self.recent.put_task(entry);
         }
     }
 
@@ -235,6 +240,7 @@ impl AppState {
         for key in tasks.chain(runs) {
             self.send(AppCommand::ForgetDetail(key));
         }
+        self.trim_walkthrough_marks();
     }
 
     pub fn hover_detail(&self, key: &DetailKey, hovered: bool) {

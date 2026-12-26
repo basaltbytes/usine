@@ -56,14 +56,7 @@ impl AppState {
             self.close_confirmations();
         }
         self.project_error = None;
-        self.lane_move_open = None;
-        self.tasks_pool_popover = None;
-        self.palette_open = false;
-        self.close_menus();
-        self.notification_tray_open = false;
-        self.tray_confirm_cancel = None;
-        self.overview_confirm_cancel = None;
-        self.board_ui.clear_transient();
+        self.close_floating();
         if let Route::RunDetail { run_id, .. } = route
             && let Some(drawer) = self.run_drawer.take()
             && drawer.run_id == *run_id
@@ -112,6 +105,18 @@ impl AppState {
                 self.conversation_ui.page_conversation = Some(shown);
             }
         }
+    }
+
+    /// Closes what floats over every page.
+    pub(in crate::state) fn close_floating(&mut self) {
+        self.lane_move_open = None;
+        self.tasks_pool_popover = None;
+        self.palette_open = false;
+        self.close_menus();
+        self.notification_tray_open = false;
+        self.tray_confirm_cancel = None;
+        self.overview_confirm_cancel = None;
+        self.board_ui.clear_transient();
     }
 
     /// Closes the confirmations and popovers of the settings pages, and of the conversation.

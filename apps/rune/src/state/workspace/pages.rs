@@ -100,12 +100,18 @@ impl AppState {
 
     /// Shows `route` in the tab that has the page, or the task of that page. Without one, the page
     /// takes the place of the page on screen, or gets a tab after it when that page has unsaved
-    /// edits. The only tab of the setup shows every page.
+    /// edits. The only tab of the setup shows every page. A pull request of the task on screen only
+    /// closes what floats over the page, and reads nothing.
     pub(in crate::state) fn show_page(&mut self, route: Route, open_in: OpenIn) {
+        let asked = route.tab_key();
         let route = self.page_for(route);
-        let shown = self.tab_showing(&route.tab_key());
+        let key = route.tab_key();
+        let shown = self.tab_showing(&key);
         let selected = self.workspace.selected();
-        if shown == Some(selected) || !self.can_add_tabs() {
+        if shown == Some(selected) && key != asked {
+            tracing::info!(?asked, ?key, "Stayed on the page that shows the task");
+            self.close_floating();
+        } else if shown == Some(selected) || !self.can_add_tabs() {
             self.show_here(route);
         } else if let Some(id) = shown {
             self.show_tab(id, route);

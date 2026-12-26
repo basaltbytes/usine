@@ -12,11 +12,11 @@ use rune_kit::syntax::lang_for_path;
 use usine_rune_core::api::types::{
     FileChangesScope, FileChangesView, ItemView, PullRequestMergeCheckView, TaskItemView, TaskView,
 };
-use usine_rune_core::commands::{AppCommand, FileComparison, ReadError, TaskKey};
+use usine_rune_core::commands::{FileComparison, ReadError, TaskKey};
 use usine_rune_core::walkthrough::{
     Block, CodeView, FileContentResolution, GapExpansion, SplitDiffRow, UnifiedDiffRow,
     WalkthroughDecodeError, WalkthroughFile, WalkthroughFileDiff, WalkthroughPayload,
-    WalkthroughReviewState, build_file_diff_rows, decode_walkthrough, resolve_file_contents,
+    build_file_diff_rows, decode_walkthrough, resolve_file_contents,
 };
 
 use super::merge::merge_head_moved;
@@ -173,18 +173,6 @@ pub struct BlobLoadCache {
     pub failed: bool,
 }
 
-/// Loaded and reconciled review-mark state for one walkthrough `(run_id, name)`.
-#[derive(Clone, Debug, Default)]
-pub struct WalkthroughReviewCache {
-    pub ready: bool,
-    pub reconciled: bool,
-    pub state: Option<WalkthroughReviewState>,
-    pub persist_failed: bool,
-    pub reset_sections: Vec<String>,
-    pub reset_files: Vec<String>,
-    pub reset_dismissed: bool,
-}
-
 /// Interactive viewer UI state for the `Walkthrough` tab on `TaskDetail`.
 #[derive(Clone, Debug, Default)]
 pub struct WalkthroughUiState {
@@ -192,8 +180,6 @@ pub struct WalkthroughUiState {
     pub hide_reviewed: bool,
     pub revealed_sections: BTreeSet<String>,
     pub picker_open: bool,
-    pub reviews: HashMap<(String, String), WalkthroughReviewCache>,
-    pub review_save_seqs: HashMap<(String, String), u64>,
     pub file_blobs: HashMap<String, BlobLoadCache>,
     pub expanded_file_groups: HashSet<String>,
     pub expanded_files: HashSet<String>,
@@ -207,8 +193,7 @@ pub struct WalkthroughUiState {
 
 impl WalkthroughUiState {
     /// Clears transient per-walkthrough expansion, diff, code-view, and focus state when switching
-    /// to a different walkthrough output while preserving `hide_reviewed`, cached reviews, and
-    /// `review_save_seqs`.
+    /// to a different walkthrough output while preserving `hide_reviewed`.
     pub fn reset_for_walkthrough_switch(&mut self) {
         self.active_section = None;
         self.revealed_sections.clear();
@@ -327,7 +312,6 @@ impl TaskState {
             selected_walkthrough: old.selected_walkthrough,
             walkthrough: WalkthroughUiState {
                 picker_open: false,
-                reviews: HashMap::new(),
                 ..old.walkthrough
             },
             body_expanded: old.body_expanded,
@@ -573,36 +557,6 @@ impl TaskState {
 }
 
 impl AppState {
-    /// Saves the review marks of a walkthrough. The server keeps one set of them for each member, so
-    /// every page that shows the walkthrough gets the marks, and the next save has them all.
-    pub fn save_review_marks(
-        &mut self,
-        run_id: String,
-        name: String,
-        state: WalkthroughReviewState,
-    ) {
-        let key = (run_id, name);
-        let saves = self.all_tasks();
-        let saves = saves.filter_map(|page| page.walkthrough.review_save_seqs.get(&key).copied());
-        let seq = saves.max().unwrap_or_default().saturating_add(1);
-        for page in self.all_tasks() {
-            let walkthrough = &mut page.walkthrough;
-            if let Some(review) = walkthrough.reviews.get_mut(&key)
-                && review.ready
-            {
-                review.state = Some(state.clone());
-                walkthrough.review_save_seqs.insert(key.clone(), seq);
-            }
-        }
-        let (run_id, name) = key;
-        self.send(AppCommand::SaveWalkthroughReview {
-            run_id,
-            name,
-            seq,
-            state,
-        });
-    }
-
     /// Auto-dispatches lazy payloads for the currently active `TaskDetail` tab (`Walkthrough` or
     /// `Files`) once `TaskLoaded` delivers a task snapshot or fresh PR heads.
     pub(super) fn ensure_active_task_tab_loaded(&mut self) {
@@ -624,7 +578,9 @@ impl AppState {
                 {
                     let key = (run_id.clone(), name.clone());
                     let need_output = !active.outputs_cache.contains_key(&key);
-                    let need_review = !active.walkthrough.reviews.contains_key(&key);
+                    // A read of the marks that failed starts again when a page first shows the
+                    // walkthrough, and not at each refresh.
+                    let need_marks = need_output || !self.walkthrough_marks.contains_key(&key);
                     if need_output {
                         crate::ui::task_detail::outputs::dispatch_step_output(
                             self,
@@ -633,10 +589,8 @@ impl AppState {
                             false,
                         );
                     }
-                    if need_review {
-                        crate::ui::task_detail::outputs::dispatch_walkthrough_review(
-                            self, run_id, name, false,
-                        );
+                    if need_marks {
+                        self.load_walkthrough_marks(run_id, name);
                     }
                 }
             }

@@ -223,13 +223,9 @@ pub(super) fn reset_banner_view(
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
         .on_press(move |s: &mut AppState| {
-            if let Some(active) = s.active_task.as_mut()
-                && let Some(review) = active
-                    .walkthrough
-                    .reviews
-                    .get_mut(&(run_id.clone(), output_name.clone()))
-            {
-                review.reset_dismissed = true;
+            let output = (run_id.clone(), output_name.clone());
+            if let Some(marks) = s.walkthrough_marks.get_mut(&output) {
+                marks.reset_dismissed = true;
             }
         })
         .build(&theme.kit)

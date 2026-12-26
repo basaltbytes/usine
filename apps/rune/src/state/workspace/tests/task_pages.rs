@@ -3,6 +3,7 @@
 use usine_rune_core::api::types::{TaskRunsPageView, TaskView};
 use usine_rune_core::commands::{DetailKey, FileComparison, ReadError, TaskKey};
 use usine_rune_core::config::ReviewComments;
+use usine_rune_core::walkthrough::WalkthroughReviewState;
 
 use super::saving::{FIRST, Loaded, SECOND, second_patch, task_and_files};
 use super::*;
@@ -108,19 +109,23 @@ fn select(rt: &mut Runtime<AppState>, rx: &mut UnboundedReceiver<AppCommand>, pa
     sent(rx);
 }
 
-/// Catches two pages and two reads for one task.
+/// Catches two pages for one task, and a read when the task on screen has the pull request.
 #[test]
 fn a_pull_request_opens_the_tab_of_its_task() {
     let (mut rt, mut rx) = open("task-files", 860.0, |_| {});
     sent(&mut rx);
     for open in [PULL, "task.open:core/Acme/Core#188"] {
+        rt.state.palette_open = true;
         run(&mut rt, open);
+        assert!(!rt.state.palette_open);
         assert_eq!(numbers(&rt), [142]);
         run(&mut rt, &format!("tab.open:{open}"));
         assert_eq!(numbers(&rt), [142]);
     }
     let rings = rt.state.workspace.tabs()[0].rings;
     run(&mut rt, &format!("tab.open-behind:{PULL}"));
+    let commands = sent(&mut rx);
+    assert!(commands.is_empty(), "{commands:?}");
     assert_eq!(rt.state.workspace.tabs()[0].rings, rings + 1);
 
     run(&mut rt, "tab.open:nav.overview");
@@ -529,46 +534,158 @@ fn a_retry_closes_only_the_form_that_sent_it() {
     assert_eq!(prompt(&rt), Some(("Prompt on 188".to_owned(), false)));
 }
 
-/// Catches a review mark that a save from the other tab of the same task takes back.
+/// A walkthrough that page 142 has, and that page 188 of the same task waits for on screen.
+struct Walkthrough {
+    run_id: String,
+    name: String,
+    value: serde_json::Value,
+}
+
+impl Walkthrough {
+    fn open() -> (Window, Self) {
+        let (mut rt, rx) = open("task-walkthrough", 4000.0, |_| {});
+        let page = rt.state.active_task.as_ref().expect("a task");
+        let ((run_id, name), cache) = page.outputs_cache.iter().next().expect("an output");
+        let walkthrough = Self {
+            run_id: run_id.clone(),
+            name: name.clone(),
+            value: cache.value.clone().expect("a walkthrough"),
+        };
+        both_show_the_task(&mut rt);
+        ((rt, rx), walkthrough)
+    }
+
+    fn output_for(&self, page: u64) -> BackendEvent {
+        BackendEvent::StepOutputLoaded {
+            task: key(page),
+            run_id: self.run_id.clone(),
+            name: self.name.clone(),
+            result: Ok(self.value.clone()),
+            pruned: false,
+        }
+    }
+
+    fn marks(&self, stored: Option<WalkthroughReviewState>) -> BackendEvent {
+        BackendEvent::WalkthroughReviewLoaded {
+            run_id: self.run_id.clone(),
+            name: self.name.clone(),
+            result: Ok(stored),
+        }
+    }
+}
+
+fn toggle(rt: &mut Runtime<AppState>, section: &str) {
+    click(rt, &format!("walkthrough-mark-reviewed-{section}"));
+}
+
+/// The sections of each save of the marks.
+fn saved_marks(commands: Vec<AppCommand>) -> Vec<Vec<String>> {
+    let saves = commands.into_iter().filter_map(|command| match command {
+        AppCommand::SaveWalkthroughReview { state, .. } => {
+            Some(state.sections.into_keys().collect())
+        }
+        _ => None,
+    });
+    saves.collect()
+}
+
+fn mark_reads(commands: &[AppCommand]) -> usize {
+    let read = |command: &&AppCommand| matches!(command, AppCommand::LoadWalkthroughReview { .. });
+    commands.iter().filter(read).count()
+}
+
+/// Catches a save that takes back a mark of the other tab of the same task, or brings back one that
+/// the operator removed there while this tab was loading.
 #[test]
 fn both_tabs_of_a_task_share_the_marks_of_its_walkthrough() {
-    let (mut rt, mut rx) = open("task-walkthrough", 4000.0, |_| {});
-    let page = rt.state.active_task.as_ref().expect("a task");
-    let (output, cache) = page.outputs_cache.iter().next().expect("an output");
-    let (run_id, name) = output.clone();
-    let value = cache.value.clone().expect("a walkthrough");
-    let marks = page.walkthrough.reviews[output].state.clone();
-    both_show_the_task(&mut rt);
-    click(&mut rt, "task-tab-walkthrough");
-    let output = BackendEvent::StepOutputLoaded {
-        task: key(188),
-        run_id: run_id.clone(),
-        name: name.clone(),
-        result: Ok(value),
-        pruned: false,
-    };
-    let review = BackendEvent::WalkthroughReviewLoaded {
-        task: key(188),
-        run_id,
-        name,
-        result: Ok(marks),
-    };
-    apply(&mut rt, output);
-    apply(&mut rt, review);
-    assert!(on_screen(&rt, "1 / 3 reviewed"));
+    let ((mut rt, mut rx), walkthrough) = Walkthrough::open();
+    let commands = sent(&mut rx);
+    let reads_output = |command: &AppCommand| matches!(command, AppCommand::LoadStepOutput { task, .. } if *task == key(188));
+    assert!(commands.iter().any(reads_output), "{commands:?}");
+    assert_eq!(mark_reads(&commands), 0);
 
-    for (page, section) in [(188, "architecture"), (142, "files-and-tests")] {
-        select(&mut rt, &mut rx, page);
-        rt.click(&format!("walkthrough-mark-reviewed-{section}"));
-        settle(&mut rt);
-    }
-    let mut saved = sent(&mut rx)
-        .into_iter()
-        .filter_map(|command| match command {
-            AppCommand::SaveWalkthroughReview { state, .. } => Some(state.sections),
-            _ => None,
-        });
-    assert_eq!(saved.next().expect("a save").len(), 3);
+    select(&mut rt, &mut rx, 142);
+    toggle(&mut rt, "architecture");
+    toggle(&mut rt, "overview");
+    let saves = saved_marks(sent(&mut rx));
+    assert_eq!(
+        saves,
+        [vec!["architecture", "overview"], vec!["architecture"]]
+    );
+
+    apply(&mut rt, walkthrough.output_for(188));
     select(&mut rt, &mut rx, 188);
-    assert!(on_screen(&rt, "3 / 3 reviewed"));
+    assert!(on_screen(&rt, "1 / 3 reviewed"));
+    toggle(&mut rt, "files-and-tests");
+    let saves = saved_marks(sent(&mut rx));
+    assert_eq!(saves, [["architecture", "files-and-tests"]]);
+    select(&mut rt, &mut rx, 142);
+    assert!(on_screen(&rt, "2 / 3 reviewed"));
+}
+
+/// Catches a second read of the marks, whose late answer takes back what the operator marked after
+/// the first one.
+#[test]
+fn both_tabs_of_a_task_wait_for_one_read_of_the_marks() {
+    let ((mut rt, mut rx), walkthrough) = Walkthrough::open();
+    let output = (walkthrough.run_id.clone(), walkthrough.name.clone());
+    let stored = rt.state.walkthrough_marks[&output].state.clone();
+    let task = shown_task(&rt.state);
+    // Both pages load from the start, as after a restart of the server.
+    apply(&mut rt, BackendEvent::DetailsReset);
+    let mut commands = Vec::new();
+    for page in [142, 188] {
+        press(&mut rt, shortcut(if page == 142 { '1' } else { '2' }));
+        apply(&mut rt, loaded(page, task.clone()));
+        click(&mut rt, "task-tab-walkthrough");
+        apply(&mut rt, walkthrough.output_for(page));
+        commands.extend(sent(&mut rx));
+    }
+    assert_eq!(mark_reads(&commands), 1);
+    toggle(&mut rt, "architecture");
+    assert!(saved_marks(sent(&mut rx)).is_empty());
+
+    apply(&mut rt, walkthrough.marks(stored.clone()));
+    toggle(&mut rt, "architecture");
+    // The answer to a read from before the reset.
+    apply(&mut rt, walkthrough.marks(stored));
+    select(&mut rt, &mut rx, 142);
+    assert!(on_screen(&rt, "2 / 3 reviewed"));
+    toggle(&mut rt, "files-and-tests");
+    let saves = saved_marks(sent(&mut rx));
+    assert_eq!(saves, [["architecture", "files-and-tests", "overview"]]);
+}
+
+/// Catches marks that the app reads again while their save is on its way, and marks that it keeps
+/// after the pages that show them are gone.
+#[test]
+fn marks_stay_until_they_are_saved_and_no_page_has_them() {
+    let ((mut rt, mut rx), walkthrough) = Walkthrough::open();
+    select(&mut rt, &mut rx, 142);
+    toggle(&mut rt, "architecture");
+    apply(&mut rt, BackendEvent::DetailsReset);
+    let output = (walkthrough.run_id.clone(), walkthrough.name.clone());
+    let marks = rt.state.walkthrough_marks[&output].state.as_ref();
+    assert_eq!(marks.expect("marks").sections.len(), 2);
+
+    let saved = BackendEvent::WalkthroughReviewSaved {
+        run_id: walkthrough.run_id,
+        name: walkthrough.name,
+        seq: 1,
+        error: None,
+    };
+    apply(&mut rt, saved);
+    apply(&mut rt, BackendEvent::DetailsReset);
+    assert!(rt.state.walkthrough_marks.is_empty());
+}
+
+/// Catches a page that reads its marks again, and shows none meanwhile, when it returns from behind
+/// the page of another task.
+#[test]
+fn marks_stay_while_another_task_is_on_screen() {
+    let (mut rt, mut rx) = open("task-walkthrough", 4000.0, |_| {});
+    run(&mut rt, "tab.open:task.open:core/acme/core#999");
+    press(&mut rt, shortcut('1'));
+    assert_eq!(mark_reads(&sent(&mut rx)), 0);
+    assert!(on_screen(&rt, "1 / 3 reviewed"));
 }

@@ -128,9 +128,8 @@ impl std::fmt::Debug for AppCommand {
                 .field("repository", repository)
                 .field("sha", sha)
                 .finish(),
-            Self::LoadWalkthroughReview { task, run_id, name } => f
+            Self::LoadWalkthroughReview { run_id, name } => f
                 .debug_struct("LoadWalkthroughReview")
-                .field("task", task)
                 .field("run_id", run_id)
                 .field("name", name)
                 .finish(),

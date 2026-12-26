@@ -119,8 +119,6 @@ pub enum AppCommand {
         sha: String,
     },
     LoadWalkthroughReview {
-        /// The page that asks.
-        task: TaskKey,
         run_id: String,
         name: String,
     },

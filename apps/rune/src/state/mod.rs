@@ -25,6 +25,7 @@ mod sidebar;
 mod task;
 mod theme;
 pub(crate) mod toasts_notify;
+mod walkthrough_marks;
 mod workspace;
 
 #[cfg(test)]
@@ -95,12 +96,13 @@ pub use settings::{
 pub use sidebar::{CONVERSATIONS, RUNNING, SidebarUiState};
 pub use task::{
     BlobLoadCache, CachedFileDiff, Pending, PrCompareChoice, PrFilesCache, PrFilesKey,
-    RunTextCache, StepOutputCache, TaskState, TaskTab, WalkthroughDiffMode, WalkthroughReviewCache,
-    WalkthroughUiState, compute_cached_file_diff,
+    RunTextCache, StepOutputCache, TaskState, TaskTab, WalkthroughDiffMode, WalkthroughUiState,
+    compute_cached_file_diff,
 };
 pub(crate) use theme::Themes;
 pub use theme::UnknownTheme;
 pub use toasts_notify::{TOAST_ERROR_SECS, TOAST_INFO_SECS, ToastPayload};
+pub use walkthrough_marks::{MarksRead, OutputKey, WalkthroughMarks};
 pub use workspace::{OpenIn, Side, Tab, TabId, Workspace};
 
 #[derive(Default)]
@@ -195,6 +197,8 @@ pub struct AppState {
     pub board_ui: BoardUiState,
     reader_memory: usine_rune_core::config::ReaderMemory,
     recent: recent::Recent,
+    /// The review marks of each walkthrough that a page has.
+    pub walkthrough_marks: HashMap<OutputKey, WalkthroughMarks>,
     pub active_task: Option<TaskState>,
     pub active_run: Option<RunState>,
     pub run_drawer: Option<RunDrawerState>,

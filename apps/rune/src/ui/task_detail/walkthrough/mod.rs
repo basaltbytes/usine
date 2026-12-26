@@ -119,30 +119,10 @@ pub fn toggle_section_reviewed(
     output_name: String,
     section_id: String,
 ) {
-    let key = (run_id.clone(), output_name.clone());
-    let next_state = {
-        let Some(active) = state.active_task.as_mut() else {
-            return;
-        };
-        let Some(Ok(payload)) = active
-            .outputs_cache
-            .get(&key)
-            .and_then(|c| c.decoded_walkthrough.as_ref())
-        else {
-            return;
-        };
-        let review = active.walkthrough.reviews.entry(key.clone()).or_default();
-        if !review.ready {
-            return;
-        }
-        let current = review
-            .state
-            .clone()
-            .unwrap_or_else(|| empty_review_state(payload));
+    state.change_walkthrough_marks((run_id, output_name), |payload, marks| {
         let now = chrono::Utc::now().to_rfc3339();
-        toggle_section_mark(payload, &current, &section_id, &now)
-    };
-    state.save_review_marks(run_id, output_name, next_state);
+        toggle_section_mark(payload, marks, &section_id, &now)
+    });
 }
 
 /// Toggles the viewed mark for `(section_id, path)` and saves the marks.
@@ -153,30 +133,10 @@ pub fn toggle_file_reviewed(
     section_id: String,
     path: String,
 ) {
-    let key = (run_id.clone(), output_name.clone());
-    let next_state = {
-        let Some(active) = state.active_task.as_mut() else {
-            return;
-        };
-        let Some(Ok(payload)) = active
-            .outputs_cache
-            .get(&key)
-            .and_then(|c| c.decoded_walkthrough.as_ref())
-        else {
-            return;
-        };
-        let review = active.walkthrough.reviews.entry(key.clone()).or_default();
-        if !review.ready {
-            return;
-        }
-        let current = review
-            .state
-            .clone()
-            .unwrap_or_else(|| empty_review_state(payload));
+    state.change_walkthrough_marks((run_id, output_name), |payload, marks| {
         let now = chrono::Utc::now().to_rfc3339();
-        toggle_file_mark(payload, &current, &section_id, &path, &now)
-    };
-    state.save_review_marks(run_id, output_name, next_state);
+        toggle_file_mark(payload, marks, &section_id, &path, &now)
+    });
 }
 
 fn single_column_walkthrough(state: &AppState, content: El, theme: &UsineTheme) -> El {
@@ -308,11 +268,11 @@ pub fn view(
         }
         Some(c) => match &c.decoded_walkthrough {
             Some(Ok(payload)) => {
-                let review_cache = task_state.walkthrough.reviews.get(&wt_key);
-                let review_ready = review_cache.is_some_and(|r| r.ready);
-                let persist_failed = review_cache.is_some_and(|r| r.persist_failed);
+                let marks = state.walkthrough_marks.get(&wt_key);
+                let review_ready = marks.is_some_and(|r| r.ready());
+                let persist_failed = marks.is_some_and(|r| r.persist_failed);
                 let fallback_review = empty_review_state(payload);
-                let review = review_cache
+                let review = marks
                     .and_then(|r| r.state.as_ref())
                     .unwrap_or(&fallback_review);
                 let strings = WalkthroughStrings::for_lang(payload.lang);
@@ -342,7 +302,7 @@ pub fn view(
                     left_inner = left_inner.child(banner);
                 }
 
-                if let Some(rc) = review_cache
+                if let Some(rc) = marks
                     && !rc.reset_dismissed
                     && (!rc.reset_sections.is_empty() || !rc.reset_files.is_empty())
                 {
