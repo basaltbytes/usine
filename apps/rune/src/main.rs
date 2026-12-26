@@ -504,6 +504,8 @@ mod tests {
             LaunchOptions {
                 instance_dir: Some(path("instance")),
                 server_entry: Some(entry),
+                // The default port can belong to the server of a test that runs at the same time.
+                preferred_port: 0,
                 allow_version_mismatch: true,
                 ..LaunchOptions::default()
             },

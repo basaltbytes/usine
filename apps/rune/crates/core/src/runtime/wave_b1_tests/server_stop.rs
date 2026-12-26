@@ -17,6 +17,8 @@ async fn a_quit_tells_of_a_long_handover_and_the_operator_skips_it() {
         LaunchOptions {
             instance_dir: Some(instance_dir.clone()),
             server_entry: Some(entry),
+            // The default port can belong to the server of a test that runs at the same time.
+            preferred_port: 0,
             allow_version_mismatch: true,
             ..LaunchOptions::default()
         },
