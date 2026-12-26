@@ -9,7 +9,7 @@ import {
   ToolStarted,
 } from "@usine/core/agent/session";
 import { Steer } from "@usine/core/attempt/channel";
-import { Deferred, Effect, Option, Queue } from "effect";
+import { Deferred, Effect, Option, Queue, type Schema } from "effect";
 import { claudeReceipts } from "../../src/harness/claude/codec.ts";
 import { codexReceipts } from "../../src/harness/codex/codec.ts";
 import type { ContinuationPolicy } from "../../src/harness/continuation.ts";
@@ -216,6 +216,29 @@ describe("receipt matching on Claude Code's decoder", () => {
         [id(2), Option.none()],
       ],
     );
+  });
+
+  it("counts a queued turn of an unlisted message until Claude cancels it or a turn opens", () => {
+    const signal = (message: Schema.Json) =>
+      claudeReceipts({ message, sent: [id(1)], betweenTurns: true });
+    const queued = signal({
+      type: "result",
+      subtype: "success",
+      result: "Done",
+      queued_turn_count: 2,
+    });
+    const after = (message: Schema.Json) =>
+      applied(inbox(unread(1, "Sent")), [...queued, ...signal(message)]).inbox.otherTurns;
+    const cancelled = (item: string) => ({
+      type: "command_lifecycle",
+      command_uuid: item,
+      state: "cancelled",
+    });
+    // Message 1 is one of the two queued turns; an earlier process sent the other.
+    assert.strictEqual(after(cancelled(id(1))), 1);
+    assert.strictEqual(after(cancelled(id(2))), 0);
+    const opened = { type: "assistant", message: { model: "claude-sonnet-4-6", content: [] } };
+    assert.strictEqual(after(opened), 0);
   });
 
   it("reads no sent message on a notification's result without a turn", () => {
