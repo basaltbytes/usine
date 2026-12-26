@@ -695,3 +695,88 @@ fn a_plugin_opens_only_its_pages_in_a_tab() {
     assert_eq!(count(&lines, "nav.loops:core: true"), 1, "{lines:?}");
     assert_eq!(rt.state.workspace.len(), tabs + 1);
 }
+
+/// Catches a command that never opens a page because `tab.open` has another one inside, and that
+/// nothing explains.
+#[test]
+fn a_tab_opens_a_page_and_not_another_tab() {
+    let open = r#"async () => {
+      for (const open of ["tab.open:tab.open", "tab.open-behind:tab.open", "tab.open"]) {
+        const answer = await commands.run(`${open}:nav.overview`);
+        console.log(`${open}: ${answer.ran}`);
+      }
+    }"#;
+    let (mut rt, _sent) = mount(vec![two_commands(open, "() => {}")], &[]);
+    rt.state.route = Route::Workers;
+    frame(&mut rt);
+    let tabs = rt.state.workspace.len();
+    press(&mut rt, 'U');
+    for _ in 0..3 {
+        frame(&mut rt);
+    }
+    let lines = log(&rt, "builds");
+    for line in [
+        "tab.open can't run tab.open: name a command that opens a page",
+        "tab.open:tab.open: false",
+        "tab.open-behind can't run tab.open: name a command that opens a page",
+        "tab.open-behind:tab.open: false",
+        "tab.open: true",
+    ] {
+        assert_eq!(count(&lines, line), 1, "{line}: {lines:?}");
+    }
+    assert_eq!(rt.state.workspace.len(), tabs + 1);
+    assert_eq!(page(&rt), "nav.overview");
+}
+
+/// Catches a command ID that ends the app, because reading it takes a call for each `tab.open`.
+#[test]
+fn a_command_that_nests_itself_is_refused() {
+    let nested = r#"const nested = "tab.open:".repeat(100_000) + "nav.overview";"#;
+    let refusal = |lines: &[String], bytes: usize| {
+        let mut lines = lines.iter();
+        let words = format!("…\" has {bytes} bytes. Use at most 512.");
+        lines.any(|line| line.starts_with("The command ID \"tab.open:") && line.ends_with(&words))
+    };
+
+    let entry_of = |item: &str| {
+        let init = format!(
+            r#"import {{ addEntry }} from "@usine/desktop/init";
+{nested}
+addEntry("status_bar", {{ id: "a", show: () => ({{ text: "A", {item} }}) }});"#
+        );
+        let (rt, _sent) = mount(vec![user_script(&init)], &[]);
+        assert_eq!(status(&rt, "user"), Status::On, "{item}");
+        assert_eq!(entry(&rt, "user.a").as_deref(), Some("A"), "{item}");
+        log(&rt, "user")
+    };
+    assert!(refusal(&entry_of("command: nested"), 900_012));
+    assert!(refusal(
+        &entry_of(r#"command: "tab.open", target: nested"#),
+        900_012
+    ));
+
+    let run = format!(
+        r#"import {{ commands }} from "@usine/desktop";
+{nested}
+commands.run(nested).then(({{ ran }}) => console.log(`ran: ${{ran}}`));"#
+    );
+    let (mut rt, _sent) = mount(vec![user_script(&run)], &[]);
+    for _ in 0..3 {
+        frame(&mut rt);
+    }
+    let lines = log(&rt, "user");
+    assert!(refusal(&lines, 900_012), "{lines:?}");
+    assert_eq!(count(&lines, "ran: false"), 1, "{lines:?}");
+
+    let bind = format!(
+        r#"import {{ bindKey }} from "@usine/desktop/init";
+{nested}
+bindKey("mod+u", nested);"#
+    );
+    let (rt, _sent) = mount(vec![user_script(&bind)], &[]);
+    let words = problem(&rt, "user").expect("problem");
+    assert!(
+        words.contains("has 900012 bytes. Use at most 512."),
+        "{words}"
+    );
+}

@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use rune::{Tx, WakeKey};
 use rune_psychoscript::{Data, LogLevel};
 
-use super::draw::{Drawn, decode};
+use super::draw::{Decoded, Drawn, decode};
 use super::engine::Cause;
 use super::faults::describe;
 use super::snapshots::View;
@@ -273,21 +273,26 @@ impl AppState {
         let item = thrown.and_then(|data| {
             let decoded = read_item(&data, running.version.unknown_fields());
             let decoded = decoded.map_err(|error| format!("{full}: {error}"));
-            let (item, unknown) = decoded.inspect_err(|error| {
+            let decoded = decoded.inspect_err(|error| {
                 log.borrow_mut().push(LogLevel::Error, error);
             })?;
-            if !unknown.is_empty() {
-                let note = format!("{full}: ignored {}", unknown.join(", "));
+            if !decoded.unknown.is_empty() {
+                let note = format!("{full}: ignored {}", decoded.unknown.join(", "));
                 log.borrow_mut().push_once(LogLevel::Warn, &note);
             }
-            Ok(item)
+            Ok((decoded.item, decoded.press))
         });
         if let Err(problem) = &item {
             tracing::warn!(plugin = %id, %name, %problem, "Entry of a script not drawn");
         }
+        let (item, press) = match item {
+            Ok((item, press)) => (Ok(item), press),
+            Err(problem) => (Err(problem), None),
+        };
         let views = reading.views.iter();
         let drawn = Drawn {
             item,
+            press,
             refused: old.and_then(|drawn| drawn.refused.clone()),
             version,
             dark,
@@ -309,9 +314,9 @@ impl AppState {
         let running = self.desktop_plugins.get(id).and_then(HostedScript::running);
         let drawn = running.into_iter().flat_map(|running| &running.drawn);
         let refusals: Vec<Option<String>> = drawn
-            .map(|(_, drawn)| {
-                let press = drawn.item.as_ref().ok()?.as_ref()?.press.as_ref()?;
-                self.refuses_script(id, press)
+            .map(|(_, drawn)| match drawn.press.as_ref()? {
+                Ok(press) => self.refuses_script(id, press),
+                Err(refusal) => Some(refusal.clone()),
             })
             .collect();
         let script = self.desktop_plugins.get_mut(id);
@@ -362,15 +367,13 @@ impl AppState {
     }
 }
 
-type Item = (Option<crate::slots::StatusItem>, Vec<String>);
-
-fn read_item(data: &Data, unknown: UnknownFields) -> Result<Item, String> {
+fn read_item(data: &Data, unknown: UnknownFields) -> Result<Decoded, String> {
     let decoded = decode(data)?;
     match decoded.unknown.first() {
         Some(field) if unknown == UnknownFields::Refuse => {
             Err(format!("there is no field {field}"))
         }
-        _ => Ok((decoded.item, decoded.unknown)),
+        _ => Ok(decoded),
     }
 }
 

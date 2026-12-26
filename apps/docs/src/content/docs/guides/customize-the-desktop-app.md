@@ -142,6 +142,8 @@ The function of a status bar entry returns `null` to show nothing, or an object 
 
 This function can't call `commands.run`. To run a command from an entry, use `command`.
 
+A command ID in a script has at most 512 bytes, with the target after its colon. A command that `tab.open` or `tab.open-behind` runs can't be one of these two. If `commands.run` or an entry names a command that can't run, the script's log says why.
+
 `setTimeout`, `setInterval`, and `console` work as in a browser. A delay of less than 50 ms counts as 50 ms, and a script has at most 100 timers. Scripts can't read files or make requests.
 
 `usine.d.ts` has every type, and the names of the icons.
