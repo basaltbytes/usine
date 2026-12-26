@@ -1,7 +1,5 @@
 //! What scripts read, and what they ask of the app.
 
-use std::sync::Mutex;
-
 use usine_rune_core::api::types::NeedView;
 
 use super::versions::{compile, mount_held};
@@ -9,6 +7,7 @@ use super::*;
 use crate::commands::Command;
 use crate::slots::Tone;
 use crate::theme::icons;
+use crate::ui::tests::traced;
 
 /// Catches a request that is lost because a later entry of the script never returns.
 #[test]
@@ -434,24 +433,6 @@ setTimeout(() => toast("Timer ready"), 500);"#;
     assert!(shows(&rt, "init.js: Timer ready"));
 }
 
-/// Runs `work`, and returns what the app wrote to its log meanwhile.
-fn traced<T>(work: impl FnOnce() -> T) -> (T, String) {
-    let folder = tempfile::tempdir().expect("a folder");
-    let file = folder.path().join("usine.log");
-    let writer = std::fs::File::create(&file).expect("a file");
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(Mutex::new(writer))
-        .with_ansi(false)
-        .finish();
-    // With one subscriber alone, `tracing` asks the thread that first comes to a line whether
-    // anybody listens, and that can be the thread of another test. With two, it asks both.
-    let second = tracing::Dispatch::new(tracing_subscriber::registry());
-    let done = tracing::subscriber::with_default(subscriber, work);
-    drop(second);
-    let written = std::fs::read_to_string(&file).expect("the log");
-    (done, written)
-}
-
 /// Catches a refusal that leaves no trace, or one in every frame.
 #[test]
 fn each_refusal_is_in_both_logs_once() {
@@ -721,20 +702,30 @@ fn a_command_on_tabs_is_refused_while_tabs_are_off() {
     assert_eq!(page(&rt), before);
 }
 
-/// Catches a key of `init.js` that does nothing without a word in its log.
+/// Catches a key of `init.js` that does nothing without a word in its log, from the start or once
+/// tabs are turned off.
 #[test]
 fn a_key_of_init_js_for_a_tab_is_refused_while_tabs_are_off() {
     let init = r#"import { bindKey } from "@usine/desktop/init";
 bindKey("mod+u", "tab.new");"#;
     let (mut rt, _sent) = mount(vec![user_script(init)], &[]);
     configure(&mut rt, Value::Null, Value::Null);
-    let lines = log(&rt, "user");
-    assert!(
-        lines.iter().any(|line| line.ends_with("(Tabs are off)")),
-        "{lines:?}"
-    );
+    let refusals = |rt: &Runtime<AppState>| {
+        let lines = log(rt, "user").into_iter();
+        lines
+            .filter(|line| line.ends_with("(Tabs are off)"))
+            .count()
+    };
+    let before = refusals(&rt);
+    assert!(before > 0, "{:?}", log(&rt, "user"));
     press(&mut rt, 'u');
     assert!(!rt.state.palette_open);
+
+    for refused in [before, before + 1] {
+        rt.update(|state, tx| assert!(state.run_command("experimental.toggle:tabs", tx)));
+        frame(&mut rt);
+        assert_eq!(refusals(&rt), refused, "{:?}", log(&rt, "user"));
+    }
 }
 
 /// Catches a command that never opens a page because `tab.open` has another one inside, and that

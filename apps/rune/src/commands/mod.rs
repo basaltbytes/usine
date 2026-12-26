@@ -25,7 +25,7 @@ pub(crate) use dispatch::{OpensPage, Press, before_fields, dispatch};
 pub(crate) use first_party::no_surface_over_page;
 pub use id::{CommandCall, CommandId, InvalidCommandId};
 pub use keymap::SkippedBinding;
-pub(crate) use keymap::{is_plain, json_type};
+pub(crate) use keymap::{StoppedBindings, is_plain, json_type};
 pub(crate) use pages::{
     binding_target, history_target, page_call, repository_target, rule_target, run_page_target,
     run_target, task_route, task_target,
@@ -460,10 +460,16 @@ impl Commands {
         self.rebuild_keymap();
     }
 
-    /// Lists and binds the commands of the features that are on, and refuses the others.
-    pub(crate) fn set_experimental(&mut self, flags: Experimental) {
+    /// Lists and binds the commands of the features that are on, and refuses the others. Returns
+    /// the bindings that this stops.
+    pub(crate) fn set_experimental(&mut self, flags: Experimental) -> StoppedBindings {
+        let before = (self.unresolved(), self.refused_in_scripts());
         self.experimental = flags;
         self.rebuild_keymap();
+        let (mut keymap, mut scripts) = (self.unresolved(), self.refused_in_scripts());
+        keymap.retain(|binding| !before.0.contains(binding));
+        scripts.retain(|binding| !before.1.contains(binding));
+        StoppedBindings { keymap, scripts }
     }
 
     /// Why the command `id` is refused whatever the app shows, because its experimental feature is

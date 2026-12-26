@@ -5,15 +5,14 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-/// A feature that the operator can turn on before it is ready for everybody.
+/// A feature that the operator can turn on before it is ready for everybody. [`FLAGS`] has every
+/// one that exists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Flag {
-    /// Its key under `experimental` in `config.json`.
-    pub name: &'static str,
-    /// What **Settings** calls it.
-    pub label: &'static str,
+    name: &'static str,
+    label: &'static str,
     /// Whether it is on while `config.json` doesn't say.
-    pub default: bool,
+    default: bool,
 }
 
 macro_rules! flags {
@@ -37,6 +36,16 @@ flags! {
 impl Flag {
     pub fn named(name: &str) -> Option<Self> {
         FLAGS.iter().find(|flag| flag.name == name).copied()
+    }
+
+    /// Its key under `experimental` in `config.json`.
+    pub fn name(self) -> &'static str {
+        self.name
+    }
+
+    /// What **Settings** calls it.
+    pub fn label(self) -> &'static str {
+        self.label
     }
 }
 

@@ -20,6 +20,15 @@ pub struct SkippedBinding {
     reason: SkipReason,
 }
 
+/// The key bindings that worked until an experimental feature was turned off.
+#[must_use]
+pub(crate) struct StoppedBindings {
+    /// Those of the operator's `keymap`.
+    pub keymap: Vec<SkippedBinding>,
+    /// Those of scripts, each with the ID of its script.
+    pub scripts: Vec<(String, SkippedBinding)>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum SkipReason {
     NotAnObject,

@@ -80,7 +80,7 @@ pub use conversations::{
     ConversationFilter, ConversationList, ConversationMenu, ConversationPanelState,
     ConversationPanelView, ConversationUiState, ScopeFilter,
 };
-pub use destination::{ConversationTarget, Destination, PendingLeave};
+pub use destination::{ConversationTarget, Destination, PendingLeave, SwitchedIn};
 pub(crate) use formatting::group_digits;
 pub use formatting::{
     clock_label, clock_seconds_label, day_time_label, duration_label_web, elapsed_label,

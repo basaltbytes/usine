@@ -4,7 +4,7 @@ use rune::Provided;
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::config::{Experimental, Flag, TABS};
 
-use super::{AppState, Destination, OpenIn, PendingLeave};
+use super::{AppState, Destination, OpenIn, PendingLeave, SwitchedIn};
 
 impl AppState {
     pub fn is_on(&self, flag: Flag) -> bool {
@@ -16,12 +16,14 @@ impl AppState {
         self.is_on(TABS)
     }
 
-    /// Takes over `experimental` in `config.json` for the first frame.
+    /// Applies `flags`, for the first frame or after a change, and names the key bindings that
+    /// stop working.
     pub fn load_experimental(&mut self, flags: Experimental) {
-        self.commands.set_experimental(flags.clone());
+        let stopped = self.commands.set_experimental(flags.clone());
         // The keys that a control shows and what a middle press on it does follow the flags.
         self.experimental = Provided::new(flags);
         self.desktop_plugins.data_changed();
+        self.report_stopped(&stopped);
     }
 
     /// Turns tabs on for a scene or a test, which has no `config.json`.
@@ -38,7 +40,7 @@ impl AppState {
         let mut now = flags;
         if closes_tabs {
             now.set(TABS, true);
-        } else if let Some(PendingLeave::To(Destination::TabsOff { .. })) = self.leave_guard {
+        } else if let Some(PendingLeave::To(Destination::TabsOff(_))) = self.leave_guard {
             // The file doesn't ask for it any more.
             self.leave_guard = None;
         }
@@ -46,7 +48,10 @@ impl AppState {
             self.load_experimental(now);
         }
         if closes_tabs {
-            self.request_destination(Destination::TabsOff { in_file: true }, OpenIn::Current);
+            self.request_destination(
+                Destination::TabsOff(SwitchedIn::ConfigFile),
+                OpenIn::Current,
+            );
         }
     }
 
@@ -54,7 +59,7 @@ impl AppState {
     pub(crate) fn toggle_experimental(&mut self, flag: Flag) {
         let on = !self.is_on(flag);
         if flag == TABS && !on {
-            self.request_destination(Destination::TabsOff { in_file: false }, OpenIn::Current);
+            self.request_destination(Destination::TabsOff(SwitchedIn::Settings), OpenIn::Current);
         } else {
             self.switch_experimental(flag, on);
             self.save_experimental(flag, on);
@@ -62,12 +67,13 @@ impl AppState {
     }
 
     /// Closes every tab but the one that [stays](AppState::stays_without_tabs), and forgets the
-    /// closed ones. `in_file` says that `config.json` has the change already.
-    pub(super) fn turn_tabs_off(&mut self, in_file: bool) {
+    /// closed ones.
+    pub(super) fn turn_tabs_off(&mut self, place: SwitchedIn) {
         self.keep_one_tab();
         self.switch_experimental(TABS, false);
-        if !in_file {
-            self.save_experimental(TABS, false);
+        match place {
+            SwitchedIn::Settings => self.save_experimental(TABS, false),
+            SwitchedIn::ConfigFile => {}
         }
     }
 
@@ -78,7 +84,7 @@ impl AppState {
     }
 
     fn switch_experimental(&mut self, flag: Flag, on: bool) {
-        tracing::info!(flag = flag.name, on, "Switched an experimental feature");
+        tracing::info!(flag = flag.name(), on, "Switched an experimental feature");
         let mut flags = Experimental::clone(&self.experimental);
         flags.set(flag, on);
         self.load_experimental(flags);

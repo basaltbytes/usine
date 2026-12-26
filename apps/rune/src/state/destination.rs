@@ -43,10 +43,16 @@ pub enum Destination {
     ConnectionSwitch(PendingConnectionSwitch),
     CloseTabs(Vec<TabId>),
     /// The window without tabs, on the page of one of them.
-    TabsOff {
-        /// Whether `config.json` has the change already.
-        in_file: bool,
-    },
+    TabsOff(SwitchedIn),
+}
+
+/// Where the operator turned an experimental feature on or off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwitchedIn {
+    /// The switch in **Settings**, or its command. `config.json` doesn't have the change yet.
+    Settings,
+    /// An edit of `config.json`.
+    ConfigFile,
 }
 
 impl Destination {
@@ -70,7 +76,7 @@ impl Destination {
                 None => Route::InstanceHistory,
             },
             Self::Conversation(_) => Route::Conversations,
-            Self::ConnectionSwitch(_) | Self::CloseTabs(_) | Self::TabsOff { .. } => return None,
+            Self::ConnectionSwitch(_) | Self::CloseTabs(_) | Self::TabsOff(_) => return None,
         })
     }
 }
@@ -220,7 +226,7 @@ impl AppState {
             }
             Destination::ConnectionSwitch(switch) => self.execute_connection_switch(switch),
             Destination::CloseTabs(tabs) => self.close_tabs(&tabs),
-            Destination::TabsOff { in_file } => self.turn_tabs_off(in_file),
+            Destination::TabsOff(place) => self.turn_tabs_off(place),
         }
     }
 
@@ -235,7 +241,7 @@ impl AppState {
         let editor_kept = aside && key == TabKey::Settings;
         match destination {
             Destination::CloseTabs(closing) => closing.contains(&id),
-            Destination::TabsOff { .. } => !self.stays_without_tabs(id),
+            Destination::TabsOff(_) => !self.stays_without_tabs(id),
             Destination::ConnectionSwitch(_) => true,
             Destination::NewBinding { .. } if key == TabKey::Settings => !editor_kept,
             // The editor of a loop's source covers the drawer, and the drawer of another loop
@@ -293,11 +299,12 @@ impl AppState {
         let Some(PendingLeave::To(destination)) = self.leave_guard.take() else {
             return;
         };
-        if let Destination::TabsOff { in_file } = destination {
+        if let Destination::TabsOff(place) = destination {
             // The switch covers the page.
             self.app_settings_open = false;
-            if in_file {
-                self.keep_tabs_on();
+            match place {
+                SwitchedIn::Settings => {}
+                SwitchedIn::ConfigFile => self.keep_tabs_on(),
             }
         }
         if let Some(tab) = self.tab_at_risk(&destination) {

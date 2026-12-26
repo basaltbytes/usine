@@ -170,7 +170,7 @@ impl std::fmt::Debug for AppCommand {
             Self::SetTheme(id) => f.debug_tuple("SetTheme").field(id).finish(),
             Self::SetExperimental { flag, on } => f
                 .debug_struct("SetExperimental")
-                .field("flag", &flag.name)
+                .field("flag", &flag.name())
                 .field("on", on)
                 .finish(),
             Self::ReloadConfig => f.write_str("ReloadConfig"),

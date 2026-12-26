@@ -192,7 +192,7 @@ impl RuntimeActor {
     }
 
     pub(super) fn persist_experimental(&mut self, flag: Flag, on: bool) {
-        info!(flag = flag.name, on, "Changing an experimental feature");
+        info!(flag = flag.name(), on, "Changing an experimental feature");
         self.keep_preference(move |config| config.experimental.set(flag, on));
     }
 

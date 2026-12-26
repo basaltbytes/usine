@@ -490,9 +490,15 @@ fn conversation_panel_open_close_recording() -> motion_gate::Recording {
     r.rec
 }
 
-fn route_switch_recording(tabs: bool) -> motion_gate::Recording {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TabsMode {
+    Off,
+    On,
+}
+
+fn route_switch_recording(tabs: TabsMode) -> motion_gate::Recording {
     let (mut rt, _rx) = build_invariant_runtime("overview", false);
-    if tabs {
+    if tabs == TabsMode::On {
         rt.state.show_tabs();
     }
     let mut r = Run::new(rt, 120.0);
@@ -604,11 +610,11 @@ fn motion_gate_critical_transitions() {
         ),
         (
             "route/switch".to_owned(),
-            Box::new(|| route_switch_recording(false)),
+            Box::new(|| route_switch_recording(TabsMode::Off)),
         ),
         (
             "route/switch-in-tab".to_owned(),
-            Box::new(|| route_switch_recording(true)),
+            Box::new(|| route_switch_recording(TabsMode::On)),
         ),
         (
             "transcript/append".to_owned(),

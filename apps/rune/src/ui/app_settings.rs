@@ -95,11 +95,11 @@ fn note(line: &'static str, theme: &UsineTheme) -> El {
 fn experimental_section(state: &AppState) -> SettingRow {
     let theme = &state.theme;
     let switches = FLAGS.iter().map(|flag| {
-        let command = ids::EXPERIMENTAL_TOGGLE.on(flag.name);
-        SwitchRow::new(flag.label, state.is_on(*flag), command)
+        let command = ids::EXPERIMENTAL_TOGGLE.on(flag.name());
+        SwitchRow::new(flag.label(), state.is_on(*flag), command)
             .autofocus()
             .build(theme)
-            .key(format!("experimental-{}", flag.name))
+            .key(format!("experimental-{}", flag.name()))
     });
     let section = col()
         .w_full()

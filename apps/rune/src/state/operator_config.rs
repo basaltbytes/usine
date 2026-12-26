@@ -7,7 +7,7 @@ use tracing::warn;
 use usine_rune_core::config::OperatorConfig;
 
 use super::AppState;
-use crate::commands::SkippedBinding;
+use crate::commands::{SkippedBinding, StoppedBindings};
 use crate::slots::SkippedEntry;
 use crate::ui::app_settings;
 
@@ -51,6 +51,20 @@ impl AppState {
         self.report(&[], Vec::new(), Vec::new(), tx);
     }
 
+    /// Names the key bindings that stopped when an experimental feature was turned off. While the
+    /// scripts load, it leaves that to [`Self::report_unknown_ids`].
+    pub(super) fn report_stopped(&mut self, stopped: &StoppedBindings) {
+        if !self.desktop_plugins.is_settled() {
+            return;
+        }
+        for (script, binding) in &stopped.scripts {
+            self.note_refusal(script, &binding.to_string());
+        }
+        if let Some(notice) = skipped_notice(&[], &stopped.keymap, &[]) {
+            self.push_toast(notice, true);
+        }
+    }
+
     fn report(
         &mut self,
         file: &[String],
@@ -86,19 +100,30 @@ impl AppState {
         layout: &[SkippedEntry],
         tx: &mut Tx,
     ) {
-        let notices = [
-            skipped("config.json", file),
-            skipped("the config.json keymap", keymap),
-            skipped("the config.json layout", layout),
-        ];
-        let notices: Vec<String> = notices.into_iter().flatten().collect();
-        if notices.is_empty() {
-            return;
+        if let Some(notice) = skipped_notice(file, keymap, layout) {
+            self.push_toast_tx(notice, true, tx);
         }
-        let notice = notices.join(" ");
-        warn!(%notice, "Operator config not fully applied");
-        self.push_toast_tx(notice, true, tx);
     }
+}
+
+/// The one notice for everything that has no effect, or `None` when there is nothing.
+fn skipped_notice(
+    file: &[String],
+    keymap: &[SkippedBinding],
+    layout: &[SkippedEntry],
+) -> Option<String> {
+    let notices = [
+        skipped("config.json", file),
+        skipped("the config.json keymap", keymap),
+        skipped("the config.json layout", layout),
+    ];
+    let notices: Vec<String> = notices.into_iter().flatten().collect();
+    if notices.is_empty() {
+        return None;
+    }
+    let notice = notices.join(" ");
+    warn!(%notice, "Operator config not fully applied");
+    Some(notice)
 }
 
 fn skipped(place: &str, entries: &[impl Display]) -> Option<String> {

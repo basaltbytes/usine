@@ -28,12 +28,12 @@ impl Reader<'_> {
             }
         };
         for flag in FLAGS {
-            match entries.get(flag.name) {
+            match entries.get(flag.name()) {
                 None => {}
                 Some(Value::Bool(on)) => flags.set(*flag, *on),
                 Some(_) => self.skipped.push(format!(
                     "{EXPERIMENTAL}.{} (expected `true` or `false`)",
-                    flag.name
+                    flag.name()
                 )),
             }
         }

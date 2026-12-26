@@ -149,13 +149,56 @@ fn a_key_for_a_tab_is_refused_and_the_default_keys_are_free() {
     assert!(rt.state.has_error_toast("\"mod+j\" (Tabs are off)"));
     assert!(!takes(&mut rt, &shortcut('j')));
     assert!(!rt.state.palette_open);
-    rt.update(|state, tx| assert!(!state.run_command("tab.open:nav.board:core", tx)));
+    for call in ["tab.open:nav.board:core", "tab.select:1"] {
+        rt.update(|state, tx| assert!(!state.run_command(call, tx), "{call}"));
+    }
     assert_eq!(rt.state.route, Route::Overview);
 
     // The same entry works as soon as tabs are on.
     apply(&mut rt, edited(true));
     assert!(takes(&mut rt, &shortcut('j')));
     assert!(rt.state.palette_open);
+}
+
+/// Catches a key of the operator that stops without a word when tabs are turned off, by the switch,
+/// after its question, or in the file, and a notice about a key that still works.
+#[test]
+fn turning_tabs_off_names_the_keys_that_stop() {
+    const NOTICE: &str = "Skipped in the config.json keymap: \"mod+j\" (Tabs are off).";
+    let start = |scene: &str| {
+        let (mut rt, rx) = open(scene, 860.0, |state| state.desktop_plugins.settle());
+        let config = OperatorConfig {
+            keymap: json!({"mod+j": "tab.new", "mod+u": "nav.board:core"}),
+            ..OperatorConfig::default()
+        };
+        apply(&mut rt, BackendEvent::OperatorConfigLoaded(Ok(config)));
+        press(&mut rt, shortcut('j'));
+        assert!(rt.state.palette_open);
+        press(&mut rt, Key::Escape.into());
+        assert!(!rt.state.has_error_toast("Skipped"));
+        (rt, rx)
+    };
+    let stopped = |rt: &mut Runtime<AppState>| {
+        assert!(rt.state.has_error_toast(NOTICE));
+        assert!(!takes(rt, &shortcut('j')));
+        assert!(!rt.state.palette_open);
+    };
+
+    let (mut rt, _rx) = start("overview");
+    run(&mut rt, "experimental.toggle:tabs");
+    stopped(&mut rt);
+
+    let (mut rt, _rx) = start("overview");
+    apply(&mut rt, edited(false));
+    stopped(&mut rt);
+
+    let (mut rt, _rx) = start("tabs-unsaved");
+    press(&mut rt, shortcut('2'));
+    run(&mut rt, "experimental.toggle:tabs");
+    assert!(on_screen(&rt, ASKS));
+    assert!(!rt.state.has_error_toast(NOTICE));
+    click(&mut rt, "leave-guard-discard-btn");
+    stopped(&mut rt);
 }
 
 /// Catches a palette that offers tabs, or that opens a page in one.
