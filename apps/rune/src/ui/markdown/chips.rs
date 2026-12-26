@@ -1,5 +1,5 @@
-use super::{follow_reference, sanitize_key_segment};
-use crate::commands::{ids, task_target};
+use super::sanitize_key_segment;
+use crate::commands::{OpensPage, asks_for_tab, ids, task_target};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
@@ -197,8 +197,9 @@ pub(super) fn build_task_chip(
         .cursor(Cursor::Pointer)
         .help(tooltip.clone())
         .label(tooltip)
+        .opens_page(command.clone())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            if follow_reference(s, command.clone(), tx) {
+            if s.follow_from_cover(command.clone(), tx) {
                 s.supply_task_preview(&repository, number, preview.clone());
             }
         });
@@ -251,8 +252,11 @@ pub(super) fn build_run_chip(
         .help(tooltip.clone())
         .label(tooltip)
         .prefetch_run(&run_id)
+        .opens_page(ids::RUN_OPEN.on(run_id.as_str()))
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            s.close_conversation_panel();
+            if !asks_for_tab(tx) {
+                s.close_conversation_panel();
+            }
             s.follow_link(ids::RUN_OPEN.on(run_id.as_str()), tx);
         });
 

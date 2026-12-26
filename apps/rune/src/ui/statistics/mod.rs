@@ -360,13 +360,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
             body = body.child(chart_card);
 
             // 3. Time per task share bar & per-loop breakdown table.
-            body = body.child(time_per_task_card(
-                stats.data_revision,
-                data,
-                data.time.as_ref(),
-                &stats.time_share_hover,
-                theme,
-            ));
+            body = body.child(time_per_task_card(state, data, data.time.as_ref(), theme));
 
             // 4. Models comparison cards for each agent in `data.agents`.
             let active_agents: Vec<_> = data

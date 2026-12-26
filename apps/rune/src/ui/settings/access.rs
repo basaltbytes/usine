@@ -5,7 +5,7 @@
 mod editor;
 mod grants;
 
-use crate::commands::binding_target;
+use crate::commands::{OpensPage, binding_target};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Column, data_table, empty_state};
@@ -74,6 +74,7 @@ pub fn project_access_view(
         .shrink()
         .min_h(0.0)
         .child(settings_page(
+            state,
             &format!("project-access-scroll-{safe_project}"),
             content,
             theme,
@@ -99,6 +100,7 @@ pub fn project_binding_view(
         .shrink()
         .min_h(0.0)
         .child(settings_page(
+            state,
             &format!("project-binding-scroll-{safe_binding}"),
             binding_detail_page(state, Some(project), binding, theme),
             theme,
@@ -147,7 +149,12 @@ pub fn instance_access_view(state: &AppState, theme: &UsineTheme, _overlays: &mu
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(settings_page("instance-access-scroll", content, theme))
+        .child(settings_page(
+            state,
+            "instance-access-scroll",
+            content,
+            theme,
+        ))
 }
 
 /// Renders `Route::InstanceBinding`.
@@ -165,6 +172,7 @@ pub fn instance_binding_view(
         .shrink()
         .min_h(0.0)
         .child(settings_page(
+            state,
             &format!("instance-binding-scroll-{safe_binding}"),
             binding_detail_page(state, None, binding, theme),
             theme,
@@ -430,6 +438,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(theme.colors.hover_subtle)
+                    .opens_page(command.clone())
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(command.clone(), tx);
                     }),
@@ -468,7 +477,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
             );
             rows.push(tr);
         }
-        table.build(rows, theme)
+        table.build(rows, state, theme)
     };
 
     settings_card("Role bindings", None, Some(count_pill), body, theme)

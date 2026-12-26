@@ -608,6 +608,11 @@ impl RuntimeActor {
                     warn!(%error, "Failed to save run reading positions");
                 }
             }
+            AppCommand::SaveWorkspace(memory) => {
+                if let Err(error) = memory.save(&self.paths.data_dir) {
+                    warn!(%error, "Failed to save the open tabs");
+                }
+            }
             AppCommand::SaveReviewComments(comments) => {
                 // The event says whether it worked.
                 self.save_review_comments(comments).ok();

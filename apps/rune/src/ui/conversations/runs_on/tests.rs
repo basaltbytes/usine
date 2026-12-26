@@ -7,11 +7,12 @@ use usine_rune_core::conversations::computers::TurnAction;
 use usine_rune_core::server::LinkEndReason;
 
 use crate::commands::ids;
-use crate::state::{AppState, Composer, ConversationPanelView, PlaceId, Route};
+use crate::state::{AppState, Composer, ConversationPanelView, Destination, PlaceId, Route};
 use crate::ui::conversations::inbox::inbox_row_key;
 use crate::ui::scenes::computers::{
     claude, codex, computer, on_remote, signed_out, without_supervisor,
 };
+use crate::ui::tests::shortcut;
 use crate::ui::tests_design::keyed;
 use crate::ui::tests_layout::{accessibility_node, mount_scene};
 
@@ -358,6 +359,23 @@ fn escape_closes_the_menu_of_the_panel_and_leaves_the_panel() {
     frame(&mut rt);
     assert!(rt.find("computer_studio").is_none());
     assert_eq!(rt.state.conversation_panel.view, ConversationPanelView::New);
+}
+
+/// Catches a menu that is open again when the member returns to the tab of the conversation.
+#[test]
+fn selecting_another_tab_closes_the_menu() {
+    let (mut rt, _rx) = mounted("conversations-runs-on");
+    rt.state.open_behind(Destination::Route(Route::Overview));
+    frame(&mut rt);
+    assert!(rt.find("computer_studio").is_some());
+
+    rt.key(shortcut('2'));
+    frame(&mut rt);
+    assert_eq!(rt.state.route, Route::Overview);
+    rt.key(shortcut('1'));
+    frame(&mut rt);
+    assert_eq!(rt.state.route, Route::Conversations);
+    assert!(rt.find("computer_studio").is_none());
 }
 
 fn created(rx: &mut Sent) -> Option<Option<PlaceChoice>> {

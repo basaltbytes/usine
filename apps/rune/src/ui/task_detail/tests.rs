@@ -15,7 +15,7 @@ use usine_rune_core::api::types::{
     Message, PullRequestMergeCheckView, TaskAttemptChangesView, TaskIssueLinkView, TaskMergeView,
     TaskOpenedByView, TaskOutputView, TaskRunLaneView, VerifiedIssueView,
 };
-use usine_rune_core::commands::{AppCommand, BackendEvent, ReadError};
+use usine_rune_core::commands::{AppCommand, BackendEvent, FileComparison, ReadError, TaskKey};
 
 use crate::state::{AppState, PrCompareChoice, TaskTab, scenes};
 use crate::ui::scenes::sample_run_summary;
@@ -23,6 +23,14 @@ use crate::ui::task_detail::{available_tabs, history, resolve_active_tab};
 use crate::ui::tests::open_page;
 use crate::ui::tests_design::keyed;
 use crate::ui::{on_key, view as app_view};
+
+/// The address of the page under a number of the project.
+fn page_key(number: u64) -> TaskKey {
+    TaskKey {
+        repository: "acme/core".to_owned(),
+        number,
+    }
+}
 
 fn build_task_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
     let (tx, rx) = mpsc::unbounded_channel();
@@ -282,23 +290,24 @@ fn auto_checked_merge_modal_and_refusal_state() {
         cmds.iter().any(|c| matches!(
             c,
             AppCommand::MergePull {
+                task,
                 repository,
                 pull_number: 188,
                 head,
                 method,
-            } if repository == "acme/core" && head == "a91f4c82d1b20e31" && method == "squash"
+            } if *task == page_key(142) && repository == "acme/core" && head == "a91f4c82d1b20e31" && method == "squash"
         )),
         "Confirm merge must dispatch MergePull, got: {cmds:?}"
     );
 
     // Refused merge check shows refusal label and disables merge confirmation.
     if let Some(active) = rt.state.active_task.as_mut() {
-        active.merging_pr = None;
+        active.answered(&crate::state::Pending::Merge(188));
     }
     apply_event(
         &mut rt,
         BackendEvent::MergeCheckLoaded {
-            repository: "acme/core".to_owned(),
+            task: page_key(142),
             pull_number: 188,
             merge: PullRequestMergeCheckView {
                 pull_request: 188,
@@ -342,7 +351,7 @@ fn merge_check_closes_confirmation_and_reports_a_changed_or_missing_head() {
         apply_event(
             &mut rt,
             BackendEvent::MergeCheckLoaded {
-                repository: "acme/core".to_owned(),
+                task: page_key(142),
                 pull_number: 188,
                 merge: PullRequestMergeCheckView {
                     pull_request: 188,
@@ -392,11 +401,14 @@ fn files_tab_compare_picker_and_unified_diff_viewer() {
             c,
             AppCommand::LoadPullRequestFiles {
                 project,
-                repository,
-                pull_number: 188,
-                scope: FileChangesScope::PullRequestFiles,
-                base,
-                head,
+                comparison: FileComparison {
+                    task: TaskKey { number: 142, .. },
+                    repository,
+                    pull_number: 188,
+                    scope: FileChangesScope::PullRequestFiles,
+                    base,
+                    head,
+                },
             } if project == "core" && repository == "acme/core" && base == "main" && head == "a91f4c82d1b20e31"
         )),
         "opening Files tab must dispatch PullRequestFiles load, got: {cmds:?}"
@@ -406,11 +418,17 @@ fn files_tab_compare_picker_and_unified_diff_viewer() {
     apply_event(
         &mut rt,
         BackendEvent::PullRequestFilesLoaded {
-            repository: "acme/core".to_owned(),
-            pull_number: 188,
-            scope: FileChangesScope::PullRequestFiles,
-            base: "main".to_owned(),
-            head: "a91f4c82d1b20e31".to_owned(),
+            comparison: FileComparison {
+                task: TaskKey {
+                    repository: "acme/core".to_owned(),
+                    number: 142,
+                },
+                repository: "acme/core".to_owned(),
+                pull_number: 188,
+                scope: FileChangesScope::PullRequestFiles,
+                base: "main".to_owned(),
+                head: "a91f4c82d1b20e31".to_owned(),
+            },
             stale_head: false,
             result: Ok(FileChangesView {
                 base: "main".to_owned(),
@@ -514,10 +532,13 @@ fn files_tab_compare_picker_and_unified_diff_viewer() {
         att_cmds.iter().any(|c| matches!(
             c,
             AppCommand::LoadPullRequestFiles {
-                pull_number: 188,
-                scope: FileChangesScope::CommitRangeFiles,
-                base,
-                head,
+                comparison: FileComparison {
+                    pull_number: 188,
+                    scope: FileChangesScope::CommitRangeFiles,
+                    base,
+                    head,
+                    ..
+                },
                 ..
             } if base == "1111111aaaaaaa" && head == "2222222bbbbbbb"
         )),
@@ -624,7 +645,8 @@ fn history_lane_grouping_load_more_runs_details_and_push_jump() {
     assert!(
         text_cmds.iter().any(|c| matches!(
             c,
-            AppCommand::LoadRunText { run_id, part } if run_id == "run-3" && part == "result"
+            AppCommand::LoadRunText { task, run_id, part }
+                if *task == page_key(142) && run_id == "run-3" && part == "result"
         )),
         "expanding Details must dispatch LoadRunText, got: {text_cmds:?}"
     );
@@ -632,6 +654,7 @@ fn history_lane_grouping_load_more_runs_details_and_push_jump() {
     apply_event(
         &mut rt,
         BackendEvent::RunTextLoaded {
+            task: page_key(142),
             run_id: "run-3".to_owned(),
             part: "result".to_owned(),
             result: Ok(
@@ -716,13 +739,14 @@ fn outputs_preview_and_walkthrough_render_loaded_payloads() {
     let cmds = drain_commands(&mut rx);
     assert!(cmds.iter().any(|c| matches!(
         c,
-        AppCommand::LoadStepOutput { run_id, name }
-            if run_id == "run-142" && name == "summary-report"
+        AppCommand::LoadStepOutput { task, run_id, name }
+            if *task == page_key(142) && run_id == "run-142" && name == "summary-report"
     )));
 
     apply_event(
         &mut rt,
         BackendEvent::StepOutputLoaded {
+            task: page_key(142),
             run_id: "run-142".to_owned(),
             name: "summary-report".to_owned(),
             result: Ok(json!({ "status": "verified", "passed": 12 })),
@@ -756,13 +780,14 @@ fn outputs_preview_and_walkthrough_render_loaded_payloads() {
     let wt_cmds = drain_commands(&mut rx);
     assert!(wt_cmds.iter().any(|c| matches!(
         c,
-        AppCommand::LoadStepOutput { run_id, name }
-            if run_id == "run-142" && name == "walkthrough"
+        AppCommand::LoadStepOutput { task, run_id, name }
+            if *task == page_key(142) && run_id == "run-142" && name == "walkthrough"
     )));
 
     apply_event(
         &mut rt,
         BackendEvent::StepOutputLoaded {
+            task: page_key(142),
             run_id: "run-142".to_owned(),
             name: "walkthrough".to_owned(),
             pruned: false,
@@ -869,6 +894,7 @@ fn non_balade_output_named_walkthrough_stays_in_outputs_and_does_not_open_walkth
     apply_event(
         &mut rt,
         BackendEvent::StepOutputLoaded {
+            task: page_key(142),
             run_id: "run-142".to_owned(),
             name: "walkthrough-notes".to_owned(),
             result: Ok(json!("# Plain markdown notes")),
@@ -1225,7 +1251,10 @@ fn multi_pr_files_selection_survives_background_sse_refresh_and_tab_reclick() {
     assert!(
         bg_cmds.iter().any(|c| matches!(
             c,
-            AppCommand::LoadPullRequestFiles { pull_number: 20, head, .. } if head == "bbb2222"
+            AppCommand::LoadPullRequestFiles {
+                comparison: FileComparison { pull_number: 20, head, .. },
+                ..
+            } if head == "bbb2222"
         )),
         "SSE refresh should still prefetch updated PR #20 head in the background, got: {bg_cmds:?}"
     );
@@ -1346,7 +1375,7 @@ fn task_header_keeps_title_wide_and_aligns_mark_to_first_line() {
     apply_event(
         &mut rt,
         BackendEvent::MergeCheckLoaded {
-            repository: "acme/core".to_owned(),
+            task: page_key(142),
             pull_number: 188,
             merge: PullRequestMergeCheckView {
                 pull_request: 188,

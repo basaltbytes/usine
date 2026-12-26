@@ -313,9 +313,9 @@ pub(crate) fn in_app_link(state: &AppState, url: &str) -> Option<CommandCall> {
 /// connected instance's `uiUrl` origin); otherwise opens strict `http:`/`https:` links externally.
 pub fn open_markdown_link(state: &mut AppState, url: &str, tx: &mut Tx) {
     if let Some(link) = in_app_link(state, url) {
-        state.close_conversation_panel();
-        state.close_run_drawer();
-        state.follow_link_at_once(link, tx);
+        if state.follow_from_cover(link, tx) {
+            tx.instant();
+        }
         return;
     }
     open_external_url(state, url, tx);

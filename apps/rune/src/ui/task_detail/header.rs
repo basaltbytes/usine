@@ -12,8 +12,8 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 
-use crate::commands::ids;
 use crate::commands::page::{self, PageControl};
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, BoardMovePhase, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
@@ -23,7 +23,7 @@ use crate::ui::components::{
 };
 use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::merge;
-use crate::ui::tasks::{repository_filter_strip, select_repository};
+use crate::ui::tasks::{open_repository_tasks, repository_strip};
 
 /// Resolves the task's current item number for lane moves (matching Board move semantics):
 /// `task.current` -> matching item in `task.items`, falling back to linked PR or `task.number`.
@@ -258,16 +258,19 @@ pub fn view(
         .then(|| row().gap(8.0).center_y().flex_wrap().children(action_items));
     let mut subtitle = col().w_full().gap(4.0).child(facts);
     if let Some(project) = project.filter(|p| p.repositories.len() > 1) {
-        subtitle = subtitle.child(repository_filter_strip(
+        let link = |pill: El, repository: Option<String>| {
+            let project = project_id.to_owned();
+            let open = move |s: &mut AppState, tx: &mut Tx| {
+                open_repository_tasks(s, &project, repository.as_deref(), tx);
+            };
+            pill.on_middle_press(open.clone()).on_press_tx(open)
+        };
+        subtitle = subtitle.child(repository_strip(
             state,
-            project_id,
             &project.repositories,
             Some(&task.repository),
             theme,
-            |state, project, repository, tx| {
-                select_repository(state, project, repository);
-                state.follow_link(ids::NAV_TASKS.on(project), tx);
-            },
+            link,
         ));
     }
     if let Some(opened_by) = &task.opened_by {
@@ -489,6 +492,7 @@ fn opened_by_line(state: &AppState, opened_by: &TaskOpenedByView, theme: &UsineT
         .cursor(Cursor::Pointer)
         .help(format!("Open originating run {}", opened_by.run_id))
         .prefetch_run(&rid)
+        .opens_page(ids::RUN_OPEN.on(rid.as_str()))
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
         });
@@ -559,6 +563,7 @@ pub fn opened_issues_section(state: &AppState, task: &TaskView, theme: &UsineThe
             .cursor(Cursor::Pointer)
             .help(format!("Open run {}", link.run_id))
             .prefetch_run(&rid)
+            .opens_page(ids::RUN_OPEN.on(rid.as_str()))
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
             });

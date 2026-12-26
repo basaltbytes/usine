@@ -12,8 +12,8 @@ use usine_rune_core::api::types::{
 use super::scripts::chord;
 use super::*;
 use crate::state::{
-    BoardMenuSub, ConversationPanelView, CreateEntityStep, MergeCheck, TaskRunHistoryCache,
-    TaskState,
+    BoardMenuSub, ConversationPanelView, CreateEntityStep, MergeCheck, Pending,
+    TaskRunHistoryCache, TaskState,
 };
 use crate::ui::statistics::scatter_point_px;
 use crate::ui::tests_layout::mount_scene;
@@ -892,11 +892,13 @@ fn the_key_of_merge_shows_on_the_pull_request_that_it_merges() {
     for (merging, other) in [(188, 189), (189, 188)] {
         let page = rt.state.active_task.as_mut().expect("page");
         checked(page, 188).can.merge.allowed = true;
-        page.merging_pr = Some(merging);
+        page.ask(Pending::Merge(merging));
         rt.invalidate();
         frame(&mut rt);
         assert!(!shows(&rt, other), "#{merging} merges");
         assert_eq!(merges(&mut rt), None, "#{merging} merges");
+        let page = rt.state.active_task.as_mut().expect("page");
+        assert!(page.answered(&Pending::Merge(merging)));
     }
 }
 

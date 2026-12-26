@@ -21,6 +21,8 @@ mod file;
 mod reader;
 mod review_comments;
 mod server_discovery;
+mod workspace;
+pub use workspace::{SavedPane, SavedWorkspace, WorkspaceMemory};
 
 pub use crate::env::{REMOTE_TOKEN_ENV, SERVER_ENTRY_ENV};
 pub(crate) use computer::clean_computer_name;

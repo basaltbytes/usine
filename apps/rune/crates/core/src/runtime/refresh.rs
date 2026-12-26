@@ -21,12 +21,6 @@ impl From<DetailKey> for RefreshSlot {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct PullKey {
-    pub repository: String,
-    pub number: u64,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum MergeOrigin {
     #[default]
@@ -45,9 +39,19 @@ pub(crate) enum RefreshSlot {
     UnfoldedLane(String, String),
     Task(TaskKey),
     TaskReview(u64),
-    TaskItem(TaskKey),
-    TaskPrItem { task: TaskKey, pull: u64 },
-    MergeCheck(PullKey),
+    /// The issue or pull request that names the task on the page `task`.
+    TaskItem {
+        task: TaskKey,
+        number: u64,
+    },
+    TaskPrItem {
+        task: TaskKey,
+        pull: u64,
+    },
+    MergeCheck {
+        task: TaskKey,
+        pull: u64,
+    },
     Run(String),
     RunGitHubChanges(String),
     Capabilities,
@@ -83,9 +87,9 @@ impl RefreshSlot {
             self,
             Self::TaskReview(_)
                 | Self::Task(_)
-                | Self::TaskItem(_)
+                | Self::TaskItem { .. }
                 | Self::TaskPrItem { .. }
-                | Self::MergeCheck(_)
+                | Self::MergeCheck { .. }
                 | Self::Run(_)
         )
     }
@@ -102,9 +106,9 @@ impl RefreshSlot {
             | Self::Project(_)
             | Self::UnfoldedLane(..)
             | Self::Task(_)
-            | Self::TaskItem(_)
+            | Self::TaskItem { .. }
             | Self::TaskPrItem { .. }
-            | Self::MergeCheck(_)
+            | Self::MergeCheck { .. }
             | Self::RunGitHubChanges(_)
             | Self::Conversations
             | Self::UnreadConversations => Duration::from_secs(1),
@@ -273,6 +277,7 @@ pub(crate) struct RefreshCoordinator {
     pub(super) hidden: bool,
     pub(super) detail_generation: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
     pub(super) freshness: super::freshness::Freshness,
+    pub(super) task_order: super::task_order::TaskOrder,
     slots: HashMap<RefreshSlot, SlotState>,
 }
 
@@ -349,6 +354,7 @@ impl RefreshCoordinator {
         self.slots.clear();
         self.reads = Default::default();
         self.freshness = Default::default();
+        self.task_order = Default::default();
     }
 
     #[cfg(test)]

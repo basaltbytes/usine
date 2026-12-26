@@ -488,6 +488,7 @@ mod late_reads;
 mod mutations;
 mod notices;
 mod reads;
+mod task_order;
 mod task_review;
 mod transcript;
 

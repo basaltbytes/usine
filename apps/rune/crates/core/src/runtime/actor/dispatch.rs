@@ -187,12 +187,10 @@ impl RuntimeActor {
                     });
                 }
                 AppCommand::MergePull {
-                    repository,
-                    pull_number,
-                    ..
+                    task, pull_number, ..
                 } => {
                     self.sink.emit(BackendEvent::MergePullFinished {
-                        repository,
+                        task,
                         pull_number,
                         error: Some("Local server is not running".to_owned()),
                     });

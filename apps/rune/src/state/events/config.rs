@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, ConfigurationEntityProbe, ConfigurationWriteError};
 
-use crate::state::{AppState, CreateEntityStep, EditorSlot, Route};
+use crate::state::{AppState, CreateEntityStep, EditorSlot, Route, TabKey};
 
 impl AppState {
     pub(super) fn on_configuration_entity_loaded(
@@ -74,19 +74,23 @@ impl AppState {
         }
     }
 
-    /// Only the settings pages create an entity through an editor. The editor takes the name from
-    /// the reply, so a reply for a name that it no longer waits for is ignored.
+    /// The editor that asked takes the name from the reply, also while its tab is set aside. A reply
+    /// for a name that no editor waits for is ignored.
     pub(super) fn on_configuration_entity_probed(
         &mut self,
         kind: String,
         identifier: String,
         result: Result<ConfigurationEntityProbe, String>,
     ) {
-        let ed = &mut self.entity_editor;
-        if ed.kind != kind || ed.create_probe.as_ref() != Some(&identifier) {
+        let waiting = EditorSlot::ALL.into_iter().find(|slot| {
+            let ed = self.editor(*slot);
+            ed.kind == kind && ed.create_probe.as_ref() == Some(&identifier)
+        });
+        let Some(slot) = waiting else {
             tracing::info!(kind, identifier, "Ignored the result of an old name check");
             return;
-        }
+        };
+        let ed = self.editor_mut(slot);
         ed.create_probe = None;
         match result {
             Ok(ConfigurationEntityProbe::Available { head, template }) => {
@@ -175,12 +179,13 @@ impl AppState {
                     ed.creating = false;
                     ed.editing = false;
                     if slot == EditorSlot::LoopSource
-                        && let Route::Loops { project } = &self.route
+                        && let Some(Route::Loops { project }) = self.page_in_tab(&TabKey::Loops)
                         && self.loops_ui.drawer_loop.as_ref() == Some(&identifier)
                     {
                         let text = self.loops_ui.source.source_input.text.clone();
+                        let project = project.clone();
                         self.loops_ui.handle_loop_text_saved(
-                            project,
+                            &project,
                             identifier.clone(),
                             rev.number,
                             text,
@@ -199,8 +204,10 @@ impl AppState {
                 if self.finish_loop_repair(slot) {
                     return;
                 }
+                let tab = self.tab_of_editor(slot.unwrap_or(EditorSlot::Settings));
+                let shown = tab.and_then(|tab| self.tab_route(tab)).cloned();
                 if was_creating {
-                    let next_route = match (&self.route, kind.as_str()) {
+                    let next_route = match (shown.as_ref().unwrap_or(&self.route), kind.as_str()) {
                         (Route::NewProject, "project") => Some(Route::Board {
                             project: identifier.clone(),
                         }),
@@ -227,8 +234,8 @@ impl AppState {
                         }),
                         _ => None,
                     };
-                    if let Some(target) = next_route {
-                        self.navigate(target);
+                    if let (Some(target), Some(tab)) = (next_route, tab) {
+                        self.replace_page_in(tab, target);
                     } else {
                         self.send(AppCommand::LoadConfigurationEntity { kind, identifier });
                     }
@@ -237,7 +244,7 @@ impl AppState {
                         self.fetch_loops();
                     }
                     self.send(AppCommand::LoadConfigurationEntity { kind, identifier });
-                } else if self.route == Route::InstanceSettings
+                } else if shown == Some(Route::InstanceSettings)
                     && kind == "repository"
                     && self.entity_editor.kind == "settings"
                     && self.entity_editor.identifier == "instance"
@@ -279,24 +286,21 @@ impl AppState {
         }
     }
 
-    /// Closes the source of a loop that was saved or deleted, reads the loops again, and opens the
-    /// page that the source held back. Returns whether it closed.
+    /// Closes the source of a loop that was saved or deleted, and reads the loops again. Returns
+    /// whether it closed.
     fn finish_loop_repair(&mut self, slot: Option<EditorSlot>) -> bool {
-        if slot == Some(EditorSlot::LoopSource) && matches!(self.route, Route::Loops { .. }) {
-            let held = self.loops_ui.source.leave_guard.take();
+        let closes =
+            slot == Some(EditorSlot::LoopSource) && self.page_in_tab(&TabKey::Loops).is_some();
+        if closes {
             self.loops_ui.source.reset();
             self.fetch_loops();
-            if let Some(destination) = held {
-                self.open_destination(destination);
-            }
-            return true;
         }
-        false
+        closes
     }
 
     /// Reads the loops of the project on **Loops** again.
     fn fetch_loops(&self) {
-        if let Route::Loops { project } = &self.route {
+        if let Some(Route::Loops { project }) = self.page_in_tab(&TabKey::Loops) {
             self.send(AppCommand::FetchFlowProject {
                 project: project.clone(),
             });
@@ -319,7 +323,7 @@ impl AppState {
                     format!("Deleted {kind} {identifier} (rev #{})", rev.number),
                     false,
                 );
-                let open = self.editor_for(&kind, &identifier);
+                let open = slot.or_else(|| self.editor_for(&kind, &identifier));
                 if slot.is_none() && open.is_some_and(|open| self.editor(open).dirty) {
                     tracing::info!(
                         kind,
@@ -341,7 +345,11 @@ impl AppState {
                 if self.finish_loop_repair(open) {
                     return;
                 }
-                let fallback = match (&self.route, kind.as_str()) {
+                let Some(tab) = self.tab_of_editor(open.unwrap_or(EditorSlot::Settings)) else {
+                    return;
+                };
+                let shown = self.tab_route(tab).unwrap_or(&self.route);
+                let fallback = match (shown, kind.as_str()) {
                     (Route::AgentDetail { agent }, "agent") if agent == &identifier => {
                         Some(Route::Agents)
                     }
@@ -381,7 +389,7 @@ impl AppState {
                     _ => None,
                 };
                 if let Some(target) = fallback {
-                    self.navigate(target);
+                    self.replace_page_in(tab, target);
                 }
             }
             Err(err) => {

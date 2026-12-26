@@ -118,6 +118,13 @@ pub struct TaskView {
     pub merges: Vec<TaskMergeView>,
 }
 
+impl TaskView {
+    /// Whether `number` is the task or one of its items.
+    pub fn goes_by(&self, number: u64) -> bool {
+        self.number == number || self.items.iter().any(|item| item.number == number)
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct TaskLaneRef {
     pub id: String,

@@ -70,14 +70,11 @@ impl AppState {
         let state = self.active_task.as_ref()?;
         let (scope, base, head) =
             files::resolve_pr_compare(state, pull.number, pull.pull_request.as_ref()?);
-        let cache = state.pr_files.get(&(pull.number, scope, base, head))?;
-        if cache.loading || cache.stale_head || cache.error.is_some() {
-            return None;
-        }
+        let changes = state.ready_files(&(pull.number, scope, base, head))?;
         Some(ShownDiff {
             pull: pull.number,
             scope,
-            changes: cache.data.as_ref()?,
+            changes,
             diff: state.pr_diff_states.get(&pull.number)?,
         })
     }

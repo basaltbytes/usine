@@ -1,5 +1,7 @@
 //! Task detail, pull-request file caches, step output caches, and Walkthrough viewer UI state.
 
+mod pending;
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::theme::UsineTheme;
@@ -10,14 +12,16 @@ use rune_kit::syntax::lang_for_path;
 use usine_rune_core::api::types::{
     FileChangesScope, FileChangesView, ItemView, PullRequestMergeCheckView, TaskItemView, TaskView,
 };
-use usine_rune_core::commands::{ReadError, TaskKey};
+use usine_rune_core::commands::{FileComparison, ReadError, TaskKey};
 use usine_rune_core::walkthrough::{
     Block, CodeView, FileContentResolution, GapExpansion, SplitDiffRow, UnifiedDiffRow,
     WalkthroughDecodeError, WalkthroughFile, WalkthroughFileDiff, WalkthroughPayload,
-    WalkthroughReviewState, build_file_diff_rows, decode_walkthrough, resolve_file_contents,
+    build_file_diff_rows, decode_walkthrough, resolve_file_contents,
 };
 
+use super::merge::merge_head_moved;
 use super::{AppState, MergeCheck, MergeConfirmation, Route, RunEditFormState};
+pub use pending::Pending;
 
 /// Active tab on the `TaskDetail` screen (matching `apps/web`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,10 +43,21 @@ pub enum PrCompareChoice {
     },
 }
 
+/// A pull request and the comparison of its files: scope, base, and head.
+pub type PrFilesKey = (u64, FileChangesScope, String, String);
+
+pub(super) fn files_key(comparison: &FileComparison) -> PrFilesKey {
+    (
+        comparison.pull_number,
+        comparison.scope,
+        comparison.base.clone(),
+        comparison.head.clone(),
+    )
+}
+
 /// Cached PR or commit-range file diff payload.
 #[derive(Clone, Debug, Default)]
 pub struct PrFilesCache {
-    pub loading: bool,
     pub data: Option<FileChangesView>,
     pub error: Option<String>,
     pub stale_head: bool,
@@ -51,7 +66,6 @@ pub struct PrFilesCache {
 /// Cached lazy-fetched run text (`GET /api/runs/:id/text/:part`).
 #[derive(Clone, Debug, Default)]
 pub struct RunTextCache {
-    pub loading: bool,
     pub text: Option<String>,
     pub error: Option<String>,
 }
@@ -60,7 +74,6 @@ pub struct RunTextCache {
 /// decode.
 #[derive(Clone, Debug, Default)]
 pub struct StepOutputCache {
-    pub loading: bool,
     pub value: Option<serde_json::Value>,
     pub decoded_walkthrough: Option<Result<WalkthroughPayload, WalkthroughDecodeError>>,
     pub error: Option<String>,
@@ -72,7 +85,6 @@ impl StepOutputCache {
     pub fn from_walkthrough_json(value: serde_json::Value) -> Self {
         let decoded = decode_walkthrough(&value);
         Self {
-            loading: false,
             value: Some(value),
             decoded_walkthrough: Some(decoded),
             error: None,
@@ -157,22 +169,8 @@ pub enum WalkthroughDiffMode {
 /// Lazy-fetched git blob text cache keyed by blob SHA for walkthrough file context expansion.
 #[derive(Clone, Debug, Default)]
 pub struct BlobLoadCache {
-    pub loading: bool,
     pub text: Option<String>,
     pub failed: bool,
-}
-
-/// Loaded and reconciled review-mark state for one walkthrough `(run_id, name)`.
-#[derive(Clone, Debug, Default)]
-pub struct WalkthroughReviewCache {
-    pub loading: bool,
-    pub ready: bool,
-    pub reconciled: bool,
-    pub state: Option<WalkthroughReviewState>,
-    pub persist_failed: bool,
-    pub reset_sections: Vec<String>,
-    pub reset_files: Vec<String>,
-    pub reset_dismissed: bool,
 }
 
 /// Interactive viewer UI state for the `Walkthrough` tab on `TaskDetail`.
@@ -182,8 +180,6 @@ pub struct WalkthroughUiState {
     pub hide_reviewed: bool,
     pub revealed_sections: BTreeSet<String>,
     pub picker_open: bool,
-    pub reviews: HashMap<(String, String), WalkthroughReviewCache>,
-    pub review_save_seqs: HashMap<(String, String), u64>,
     pub file_blobs: HashMap<String, BlobLoadCache>,
     pub expanded_file_groups: HashSet<String>,
     pub expanded_files: HashSet<String>,
@@ -196,15 +192,8 @@ pub struct WalkthroughUiState {
 }
 
 impl WalkthroughUiState {
-    pub fn next_review_save_seq(&mut self, key: &(String, String)) -> u64 {
-        let entry = self.review_save_seqs.entry(key.clone()).or_insert(0);
-        *entry = entry.saturating_add(1);
-        *entry
-    }
-
     /// Clears transient per-walkthrough expansion, diff, code-view, and focus state when switching
-    /// to a different walkthrough output while preserving `hide_reviewed`, cached reviews, and
-    /// `review_save_seqs`.
+    /// to a different walkthrough output while preserving `hide_reviewed`.
     pub fn reset_for_walkthrough_switch(&mut self) {
         self.active_section = None;
         self.revealed_sections.clear();
@@ -224,7 +213,11 @@ pub struct TaskState {
     pub etag: Option<String>,
     pub updated: Option<String>,
     pub preview: Option<super::TaskPreview>,
+    /// The address of the page: the number that it was opened under. [`Self::task`] can have another
+    /// number, when this one is a pull request of it.
     pub key: TaskKey,
+    /// Every request beside the task that has no answer yet.
+    pending: HashSet<Pending>,
     pub task: Option<TaskView>,
     pub item: Option<ItemView>,
     pub pr_item: Option<ItemView>,
@@ -239,14 +232,15 @@ pub struct TaskState {
     pub move_menu_open: bool,
     pub confirm_merge_pr: Option<MergeConfirmation>,
     pub merge_error: Option<String>,
-    pub merging_pr: Option<u64>,
     pub body_expanded: bool,
     pub expanded_pr_changes: HashSet<u64>,
     pub selected_pr_files: Option<u64>,
     pub pr_compare: HashMap<u64, PrCompareChoice>,
-    pub pr_files: HashMap<(u64, FileChangesScope, String, String), PrFilesCache>,
+    pub pr_files: HashMap<PrFilesKey, PrFilesCache>,
     pub review: super::review::TaskReview,
     pub pr_diff_states: HashMap<u64, DiffState>,
+    /// The comparison that each of `pr_diff_states` holds.
+    pr_diff_sources: HashMap<u64, PrFilesKey>,
     pub diff_mode: DiffMode,
     pub diff_wrap: bool,
     pub expanded_diff_files: HashSet<String>,
@@ -256,7 +250,6 @@ pub struct TaskState {
     pub step_editing: Option<(String, RunEditFormState)>,
     pub step_confirm_cancel: Option<String>,
     pub outputs_cache: HashMap<(String, String), StepOutputCache>,
-    pub loading_more_runs: bool,
     pub runs_error: Option<String>,
 }
 
@@ -267,6 +260,7 @@ impl TaskState {
             updated: None,
             preview: None,
             key,
+            pending: HashSet::new(),
             task: None,
             item: None,
             pr_item: None,
@@ -280,7 +274,6 @@ impl TaskState {
             move_menu_open: false,
             confirm_merge_pr: None,
             merge_error: None,
-            merging_pr: None,
             body_expanded: false,
             expanded_pr_changes: HashSet::new(),
             selected_pr_files: None,
@@ -288,6 +281,7 @@ impl TaskState {
             pr_files: HashMap::new(),
             review: Default::default(),
             pr_diff_states: HashMap::new(),
+            pr_diff_sources: HashMap::new(),
             diff_mode: DiffMode::Unified,
             diff_wrap: false,
             expanded_diff_files: HashSet::new(),
@@ -297,9 +291,42 @@ impl TaskState {
             step_editing: None,
             step_confirm_cancel: None,
             outputs_cache: HashMap::new(),
-            loading_more_runs: false,
             runs_error: None,
         }
+    }
+
+    /// Closes what is open over the page.
+    pub(super) fn close_popovers(&mut self) {
+        self.move_menu_open = false;
+        self.confirm_merge_pr = None;
+        self.step_menu_run = None;
+        self.step_confirm_cancel = None;
+        self.walkthrough.picker_open = false;
+    }
+
+    /// Goes back to the time before the first read, with the text and the choices of the operator.
+    pub(super) fn forget_read(&mut self) {
+        let old = std::mem::replace(self, Self::loading(self.key.clone()));
+        *self = Self {
+            active_tab: old.active_tab,
+            selected_walkthrough: old.selected_walkthrough,
+            walkthrough: WalkthroughUiState {
+                picker_open: false,
+                ..old.walkthrough
+            },
+            body_expanded: old.body_expanded,
+            expanded_pr_changes: old.expanded_pr_changes,
+            selected_pr_files: old.selected_pr_files,
+            pr_compare: old.pr_compare,
+            review: old.review,
+            diff_mode: old.diff_mode,
+            diff_wrap: old.diff_wrap,
+            expanded_diff_files: old.expanded_diff_files,
+            expanded_step_details: old.expanded_step_details,
+            step_editing: old.step_editing,
+            ..Self::loading(old.key)
+        };
+        self.review.leave();
     }
 
     pub fn loaded(
@@ -329,9 +356,101 @@ impl TaskState {
         }
     }
 
-    /// Builds or refreshes the virtualized [`DiffState`] for `pull_number` from `changes`,
-    /// applying persisted `diff_mode`, `diff_wrap`, and per-file collapse states.
-    pub fn sync_pr_diff_state(&mut self, pull_number: u64, changes: &FileChangesView) {
+    /// Takes a new read of the task, and keeps how the operator left the page.
+    pub(super) fn reloaded(
+        self,
+        task: TaskView,
+        item: Option<ItemView>,
+        merge: Option<PullRequestMergeCheckView>,
+    ) -> Self {
+        let mut next = Self {
+            item: item.or(self.item),
+            loading: false,
+            load_error: None,
+            preview: None,
+            ..self
+        };
+        if let Some(merge) = merge {
+            next.record_merge_check(merge.pull_request, MergeCheck::Checked(merge));
+        }
+        if let Some(confirmation) = &next.confirm_merge_pr {
+            let open = task.items.iter().find(|i| {
+                i.number == confirmation.pull_number && i.is_pull_request() && i.is_open()
+            });
+            let head = open
+                .and_then(|i| i.pull_request.as_ref())
+                .map(|pr| &pr.head);
+            if head != Some(&confirmation.head) {
+                next.merge_error = head.map(|head| merge_head_moved(head)).or(next.merge_error);
+                next.confirm_merge_pr = None;
+            }
+        }
+        if let Some(pull) = next.merging() {
+            let still_open = task
+                .items
+                .iter()
+                .any(|i| i.number == pull && i.is_pull_request() && i.is_open());
+            if !still_open || task.merges.iter().any(|m| m.pull_request == pull) {
+                next.answered(&Pending::Merge(pull));
+            }
+        }
+        // The new read has the heads that the files are compared with.
+        for files in next.pr_files.values_mut() {
+            files.stale_head = false;
+        }
+        // A pull request that got an issue is now the second description of the page.
+        if let Some(old) = next.item.take_if(|item| item.number != task.number) {
+            next.pr_item.get_or_insert(old);
+        }
+        next.task = Some(task);
+        next.sync_moved_diffs();
+        next
+    }
+
+    /// The task that the page shows, or `None` while an error or a preview takes its place.
+    pub fn shown_task(&self) -> Option<&TaskView> {
+        let missing = matches!(self.load_error, Some(ReadError::NotFound));
+        self.task.as_ref().filter(|_| !missing)
+    }
+
+    /// The files of a comparison, unless **Files** shows a refresh, a read, or an error in their
+    /// place.
+    pub fn ready_files(&self, comparison: &PrFilesKey) -> Option<&FileChangesView> {
+        let files = self.pr_files.get(comparison)?;
+        let waits = self.waits_for(&Pending::Files(comparison.clone()));
+        let ready = !files.stale_head && !waits && files.error.is_none();
+        files.data.as_ref().filter(|_| ready)
+    }
+
+    /// Fills the diff of each pull request whose comparison changed from the files that are already
+    /// there. No read follows that would do it.
+    fn sync_moved_diffs(&mut self) {
+        let items = self.task.iter().flat_map(|task| &task.items);
+        let moved: Vec<_> = items
+            .filter(|item| item.is_pull_request())
+            .filter_map(|pull| {
+                let meta = pull.pull_request.as_ref()?;
+                let (scope, base, head) =
+                    crate::ui::task_detail::files::resolve_pr_compare(self, pull.number, meta);
+                let key = (pull.number, scope, base, head);
+                if self.pr_diff_sources.get(&pull.number) == Some(&key) {
+                    return None;
+                }
+                let files = self.pr_files.get(&key)?.data.clone()?;
+                Some((key, files))
+            })
+            .collect();
+        for (key, files) in moved {
+            tracing::info!(task = ?self.key, comparison = ?key, "Showing the kept files of a moved pull request");
+            self.sync_pr_diff_state(key, &files);
+        }
+    }
+
+    /// Builds or refreshes the virtualized [`DiffState`] of the pull request in `key` from
+    /// `changes`, the files of that comparison, applying persisted `diff_mode`, `diff_wrap`, and
+    /// per-file collapse states.
+    pub fn sync_pr_diff_state(&mut self, key: PrFilesKey, changes: &FileChangesView) {
+        let pull_number = key.0;
         let total_files = changes.files.len();
         let expanded_flags: Vec<bool> = changes
             .files
@@ -354,6 +473,7 @@ impl TaskState {
         state.set_mode(diff_mode);
         state.set_wrap(diff_wrap);
         state.set_files(file_diffs);
+        self.pr_diff_sources.insert(pull_number, key);
         for (idx, expanded) in expanded_flags.into_iter().enumerate() {
             state.set_collapsed(idx, !expanded);
         }
@@ -458,7 +578,9 @@ impl AppState {
                 {
                     let key = (run_id.clone(), name.clone());
                     let need_output = !active.outputs_cache.contains_key(&key);
-                    let need_review = !active.walkthrough.reviews.contains_key(&key);
+                    // A read of the marks that failed starts again when a page first shows the
+                    // walkthrough, and not at each refresh.
+                    let need_marks = need_output || !self.walkthrough_marks.contains_key(&key);
                     if need_output {
                         crate::ui::task_detail::outputs::dispatch_step_output(
                             self,
@@ -467,10 +589,8 @@ impl AppState {
                             false,
                         );
                     }
-                    if need_review {
-                        crate::ui::task_detail::outputs::dispatch_walkthrough_review(
-                            self, run_id, name, false,
-                        );
+                    if need_marks {
+                        self.load_walkthrough_marks(run_id, name);
                     }
                 }
             }
@@ -514,6 +634,8 @@ impl AppState {
                         false,
                     );
                 }
+                // Files that were already there can have filled the diff behind another page.
+                self.place_comments();
                 if needs_lookup {
                     self.load_task_review();
                 }

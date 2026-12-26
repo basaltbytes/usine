@@ -42,22 +42,40 @@ impl TaskPreview {
     }
 }
 
-fn run_title(run: &RunSummaryView, item: Option<&BoardItemLink>) -> String {
-    let subject = item
-        .map(|i| format!("{}#{} · {}", run.repository, i.number, i.title))
-        .unwrap_or_else(|| {
-            if run.item_key.starts_with(&run.repository) {
-                run.item_key.clone()
-            } else {
-                format!("{} · {}", run.repository, run.item_key)
-            }
-        });
-    format!(
-        "{} · {} · {}",
-        run.loop_name,
-        run.state.label_text(),
-        subject
-    )
+/// What the app knows of a run that it hasn't loaded.
+#[derive(Default)]
+pub(crate) struct RunName {
+    pub title: String,
+    pub loop_name: Option<String>,
+    /// The number of the task's issue or pull request.
+    pub number: Option<u64>,
+}
+
+impl RunName {
+    fn of(run: &RunSummaryView, item: Option<&BoardItemLink>) -> Self {
+        let subject = item
+            .map(|i| format!("{}#{} · {}", run.repository, i.number, i.title))
+            .unwrap_or_else(|| {
+                if run.item_key.starts_with(&run.repository) {
+                    run.item_key.clone()
+                } else {
+                    format!("{} · {}", run.repository, run.item_key)
+                }
+            });
+        let state = run.state.label_text();
+        Self {
+            title: format!("{} · {state} · {subject}", run.loop_name),
+            loop_name: Some(run.loop_name.clone()),
+            number: item
+                .map(|i| i.number)
+                .or_else(|| item_number(&run.item_key)),
+        }
+    }
+}
+
+/// The number in the key of an issue or a pull request, such as `acme/core#142`.
+pub(crate) fn item_number(item_key: &str) -> Option<u64> {
+    item_key.rsplit_once('#')?.1.parse().ok()
 }
 
 impl AppState {
@@ -112,6 +130,10 @@ impl AppState {
     }
 
     pub(super) fn run_title(&self, id: &str) -> Option<String> {
+        self.run_name(id).map(|name| name.title)
+    }
+
+    pub(crate) fn run_name(&self, id: &str) -> Option<RunName> {
         let desk = self
             .desk
             .running
@@ -131,7 +153,7 @@ impl AppState {
             );
         for (run, item) in desk {
             if run.id == id {
-                return Some(run_title(run, item));
+                return Some(RunName::of(run, item));
             }
         }
         let history = self
@@ -155,11 +177,11 @@ impl AppState {
                     .chain(&card.run_context)
                     .find(|r| r.id == id)
                 {
-                    return Some(run_title(run, card.origin_item()));
+                    return Some(RunName::of(run, card.origin_item()));
                 }
             }
             if let Some(run) = project.runs.iter().flatten().find(|r| r.id == id) {
-                return Some(run_title(run, None));
+                return Some(RunName::of(run, None));
             }
         }
         let folded = self
@@ -168,7 +190,7 @@ impl AppState {
             .flat_map(|f| &f.items)
             .flat_map(|c| c.run.iter().chain(&c.run_context));
         if let Some(run) = history.chain(task).chain(folded).find(|r| r.id == id) {
-            return Some(run_title(run, None));
+            return Some(RunName::of(run, None));
         }
         let overview = self.overview.as_ref()?;
         for need in overview
@@ -181,19 +203,23 @@ impl AppState {
                 .into_iter()
                 .find(|a| a.run_id == id)
             {
-                return Some(format!(
-                    "{} · {} · Attempt {}",
-                    attempt.loop_name, attempt.repository, attempt.attempt_number
-                ));
+                return Some(RunName {
+                    title: format!(
+                        "{} · {} · Attempt {}",
+                        attempt.loop_name, attempt.repository, attempt.attempt_number
+                    ),
+                    loop_name: Some(attempt.loop_name.clone()),
+                    number: need.item_link().map(|item| item.number),
+                });
             }
             if let Some((fix_id, name)) = need.fix_run()
                 && fix_id == id
             {
-                return Some(format!(
-                    "{} · {}",
-                    name,
-                    need.repository().unwrap_or_default()
-                ));
+                return Some(RunName {
+                    title: format!("{} · {}", name, need.repository().unwrap_or_default()),
+                    loop_name: Some(name.to_owned()),
+                    number: need.item_link().map(|item| item.number),
+                });
             }
         }
         let need = overview
@@ -224,6 +250,10 @@ impl AppState {
         } else {
             parts.push(need.title());
         }
-        Some(parts.join(" · "))
+        Some(RunName {
+            title: parts.join(" · "),
+            loop_name: need.loop_name().map(str::to_owned),
+            number: need.item_link().map(|item| item.number),
+        })
     }
 }

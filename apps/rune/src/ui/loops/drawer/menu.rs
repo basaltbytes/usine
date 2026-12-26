@@ -7,7 +7,7 @@ use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::StoredEntity;
 
-use crate::commands::history_target;
+use crate::commands::{OpensPage, history_target};
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{MENU_MAX_WIDTH, with_menu_shortcut};
@@ -53,6 +53,7 @@ pub(super) fn actions(
         state.shows_view(OperatorView::ProjectConfiguration) && state.can_access_route(&history);
     let id = name.to_owned();
     let open_history = history_target(Some(project), "loop", name);
+    let history_page = open_history.clone();
     let mut menu = menu
         .container(col().w_full().gap(2.0))
         .item(item(
@@ -62,6 +63,7 @@ pub(super) fn actions(
             true,
             None,
             theme,
+            |row| row,
         ))
         .item(item(
             "history",
@@ -70,6 +72,7 @@ pub(super) fn actions(
             can_view_history,
             state.chord(open_history.clone()),
             theme,
+            |row| row.opens_page(history_page),
         ))
         .on_choose_tx(move |s: &mut AppState, _, action, tx| {
             dismiss(s);
@@ -90,6 +93,7 @@ pub(super) fn actions(
             true,
             None,
             theme,
+            |row| row,
         ));
     }
     Popover::new("drawer-actions-popover")
@@ -113,6 +117,7 @@ fn item(
     enabled: bool,
     shortcut: Option<Chord>,
     theme: &UsineTheme,
+    wire: impl FnOnce(El) -> El,
 ) -> MenuItem {
     let ink = if !enabled {
         theme.colors.text_faint
@@ -137,7 +142,7 @@ fn item(
                 .shrink_by(0.0),
         );
     if enabled {
-        content = content.hover(theme.colors.surface).cursor(Cursor::Pointer);
+        content = wire(content.hover(theme.colors.surface).cursor(Cursor::Pointer));
     }
     let item = MenuItem::new(key, label)
         .disabled(!enabled)

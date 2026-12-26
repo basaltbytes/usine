@@ -318,7 +318,7 @@ impl AppState {
     fn shows_files_of(&self, key: &TaskKey) -> bool {
         self.active_task
             .as_ref()
-            .is_some_and(|task| task.key == *key && task.active_tab == Some(TaskTab::Files))
+            .is_some_and(|task| task.key.same_as(key) && task.active_tab == Some(TaskTab::Files))
     }
 
     /// Gives the comments of a batch their new state, or drops those that the supervisor's
@@ -351,12 +351,14 @@ impl AppState {
             return;
         };
         let batches = &mut self.diff_comments.batches;
-        let accepted = |batch: &mut Batch| batch.phase == Phase::Accepted && batch.task() == task;
+        let accepted =
+            |batch: &mut Batch| batch.phase == Phase::Accepted && batch.task().same_as(&task);
         for batch in batches.extract_if(.., accepted).collect::<Vec<_>>() {
             self.finish_batch(&batch, None);
         }
         let batches = &mut self.diff_comments.batches;
-        let waiting = |batch: &mut Batch| batch.phase == Phase::Lookup && batch.task() == task;
+        let waiting =
+            |batch: &mut Batch| batch.phase == Phase::Lookup && batch.task().same_as(&task);
         let waiting: Vec<_> = batches.extract_if(.., waiting).collect();
         if let Err(error) = result {
             for batch in waiting {
@@ -430,7 +432,7 @@ impl AppState {
         let Some(task) = self.active_task.as_ref().map(|task| task.key.clone()) else {
             return;
         };
-        let stays = |batch: &mut Batch| batch.phase != Phase::Sent && batch.task() == task;
+        let stays = |batch: &mut Batch| batch.phase != Phase::Sent && batch.task().same_as(&task);
         let batches = &mut self.diff_comments.batches;
         for batch in batches.extract_if(.., stays).collect::<Vec<_>>() {
             if batch.phase == Phase::Accepted {

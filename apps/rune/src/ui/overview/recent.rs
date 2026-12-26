@@ -1,5 +1,5 @@
 use super::{approval_reason, clickable_task_cell, now};
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, duration_label_web, full_time_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
@@ -102,6 +102,7 @@ pub(super) fn recent_runs_section(state: &AppState, theme: &UsineTheme) -> El {
                 .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .prefetch_run(&rid)
+                .opens_page(ids::RUN_OPEN.on(rid.as_str()))
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     s.run_command(ids::RUN_OPEN.on(rid.as_str()), tx);
                 }),
@@ -152,5 +153,5 @@ pub(super) fn recent_runs_section(state: &AppState, theme: &UsineTheme) -> El {
         );
         rows.push(r);
     }
-    section.child(table.build(rows, theme))
+    section.child(table.build(rows, state, theme))
 }

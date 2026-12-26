@@ -22,7 +22,11 @@ fn lost() -> ReviewOutcome {
     ReviewOutcome::Unconfirmed("The connection closed.".into())
 }
 
-fn load_review(rt: &mut Runtime<AppState>, request: u64, view: Option<ConversationView>) {
+pub(super) fn load_review(
+    rt: &mut Runtime<AppState>,
+    request: u64,
+    view: Option<ConversationView>,
+) {
     let result = Ok(view);
     apply(rt, BackendEvent::TaskReviewLoaded { request, result });
 }
@@ -55,7 +59,7 @@ fn messages(rx: &mut Commands) -> Vec<(bool, u64, String)> {
 }
 
 /// The request for the conversation of the review.
-fn lookup(rx: &mut Commands) -> Option<u64> {
+pub(super) fn lookup(rx: &mut Commands) -> Option<u64> {
     let mut requests = sent(rx).into_iter().filter_map(|command| match command {
         AppCommand::LoadTaskReview { request, .. } => Some(request),
         _ => None,
@@ -278,6 +282,12 @@ fn each_reader_gets_one_message_at_a_time() {
     click(&mut rt, "review-send");
     let second = button(&rt, "send", 1);
     click(&mut rt, &second);
+    rt.update(|state, tx| {
+        let task = state.active_task.as_mut().unwrap();
+        let diff = task.pr_diff_states.get_mut(&188).unwrap();
+        diff.scroll_to_line(TEST, LineRef::new(Side::New, 6), tx);
+    });
+    settle(&mut rt);
     click(&mut rt, "df1.n6/gutter/plus");
     type_text(&mut rt, "Sixth");
     press(&mut rt, Key::Enter, true);

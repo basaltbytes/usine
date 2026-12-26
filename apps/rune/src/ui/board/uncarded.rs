@@ -1,7 +1,7 @@
 //! Table card for project runs whose item has no card on the board, matching
 //! `apps/web/src/features/projects/components/uncarded-runs.tsx`.
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::ui::components::read::DetailPrefetch;
 use std::collections::HashSet;
 
@@ -11,7 +11,7 @@ use usine_rune_core::api::types::{ProjectView, RunSummaryView};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{section_heading, standard_card, status_badge};
+use crate::ui::components::{keep_scroll, section_heading, standard_card, status_badge};
 
 /// Returns the project's runs whose `item_key` is not represented by any card on the board.
 pub fn runs_without_card(project: &ProjectView) -> Vec<&RunSummaryView> {
@@ -41,7 +41,7 @@ pub fn runs_without_card(project: &ProjectView) -> Vec<&RunSummaryView> {
 }
 
 /// Renders the `Runs without a card` panel below the board lanes strip.
-pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
+pub fn view(runs: &[&RunSummaryView], state: &AppState, theme: &UsineTheme) -> El {
     let header = section_heading("Runs without a card", Some(runs.len()), None, theme);
 
     let table_head = row()
@@ -86,7 +86,7 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
 
     for (idx, run) in runs.iter().enumerate() {
         let run_id_row = run.id.clone();
-        let run_id_btn = run.id.clone();
+        let open_run = ids::RUN_OPEN.on(run.id.as_str());
         let mut r = row()
             .key(format!("uncarded-run-row-{}", run.id))
             .w_full()
@@ -98,6 +98,7 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
             .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .prefetch_run(&run_id_row)
+            .opens_page(ids::RUN_OPEN.on(run_id_row.as_str()))
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::RUN_OPEN.on(run_id_row.as_str()), tx);
             })
@@ -137,10 +138,14 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
                         .variant(IconButtonVariant::GhostMuted)
                         .control_size(ControlSize::Small)
                         .label(format!("Open run {}", run.id))
-                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                            s.follow_link(ids::RUN_OPEN.on(run_id_btn.as_str()), tx);
+                        .on_press_tx({
+                            let open_run = open_run.clone();
+                            move |s: &mut AppState, tx: &mut Tx| {
+                                s.follow_link(open_run.clone(), tx);
+                            }
                         })
                         .build(&theme.kit)
+                        .opens_page(open_run)
                         .key(format!("uncarded-open-run-{}", run.id)),
                 ),
             );
@@ -156,5 +161,13 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
         .max_w(1024.0)
         .clip_soft(0.0)
         .child(header)
-        .child(col().w_full().scroll_x().child(rows_col))
+        .child(keep_scroll(
+            col()
+                .key("uncarded-x-scroll")
+                .w_full()
+                .scroll_x()
+                .child(rows_col),
+            "uncarded-x-scroll",
+            state,
+        ))
 }

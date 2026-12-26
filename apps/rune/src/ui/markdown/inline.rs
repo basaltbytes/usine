@@ -1,5 +1,5 @@
 use super::chips::{CHIP_HEIGHT, build_label_chip, build_run_chip, build_task_chip};
-use super::{RenderCtx, collect_inline_replacements, follow_reference};
+use super::{RenderCtx, collect_inline_replacements};
 use crate::commands::{CommandCall, CommandId, ids};
 use crate::state::AppState;
 use crate::ui::components::{
@@ -355,7 +355,7 @@ pub(super) fn render_inline_el(
                 LinkAction::Agent(name) => ids::AGENT_OPEN.on(name.as_str()),
                 LinkAction::Worker(name) => ids::WORKER_OPEN.on(name.as_str()),
             };
-            follow_reference(s, reference, tx);
+            s.follow_from_cover(reference, tx);
         });
     }
     for (at, slot, child) in inline_boxes {

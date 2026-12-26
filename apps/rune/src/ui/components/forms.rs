@@ -112,14 +112,14 @@ pub fn filter_field(
     edit: &TextEdit,
     placeholder: &str,
     width: Option<f32>,
-    of: fn(&mut AppState) -> &mut TextEdit,
+    of: impl Fn(&mut AppState) -> &mut TextEdit + Clone + 'static,
     theme: &UsineTheme,
 ) -> El {
     let mut field = TextInput::new(edit)
         .placeholder(placeholder)
         .leading_icon(&icons::SEARCH)
         .width(width)
-        .on_edit(of);
+        .on_edit(of.clone());
     if !edit.text.is_empty() {
         field = field
             .clear_button()

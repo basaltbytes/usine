@@ -12,13 +12,13 @@ use tracing::{debug, info, warn};
 use crate::api::client::{ApiError, Conditional, UsineClient};
 use crate::api::types::{
     ChangeNotice, ConfigProblem, ConversationEventEntry, ConversationEventsResponse,
-    ConversationView, FileChangesScope, LoopDraftRequest, LoopPreviewRequest, RunDetailView,
-    StatisticsWindow, TaskView,
+    ConversationView, LoopDraftRequest, LoopPreviewRequest, RunDetailView, StatisticsWindow,
+    TaskView,
 };
 use crate::auth_flow::LoopbackCallbackServer;
 use crate::commands::{
-    BackendEvent, ConfigSection, ConfigurationEntityProbe, EventSink, ReadError, TaskKey,
-    TaskLinks, TaskValidator,
+    BackendEvent, ConfigSection, ConfigurationEntityProbe, EventSink, FileComparison, ReadError,
+    TaskKey, TaskLinks, TaskValidator,
 };
 use crate::runtime::browser_auth::{
     BrowserAuthExchangedEvent, BrowserAuthPreparedEvent, RedactedUrl,
@@ -91,7 +91,9 @@ pub(crate) enum InternalEvent {
     TaskFetched {
         generation: ReadGeneration,
         requested: TaskKey,
-        task: TaskRead,
+        /// The place of this read in the order that the task reads started in.
+        read: u64,
+        task: Result<TaskRead, ReadError>,
         source: RefreshSource,
     },
     WalkthroughReviewSaveDone {
@@ -435,14 +437,16 @@ impl ActiveView {
                 .task_review
                 .as_ref()
                 .is_some_and(|read| read.request == *request),
-            RefreshSlot::Task(key) | RefreshSlot::TaskItem(key) => self.task.as_ref() == Some(key),
+            RefreshSlot::Task(key) => self.task.as_ref() == Some(key),
+            RefreshSlot::TaskItem { task, number } => {
+                self.task.as_ref() == Some(task) && self.task_links.number == Some(*number)
+            }
             RefreshSlot::TaskPrItem { task, pull } => {
                 self.task.as_ref() == Some(task) && self.task_links.newest_pr_number == Some(*pull)
             }
-            RefreshSlot::MergeCheck(pull) => self.task.as_ref().is_some_and(|task| {
-                task.repository == pull.repository
-                    && self.task_links.open_prs.contains_key(&pull.number)
-            }),
+            RefreshSlot::MergeCheck { task, pull } => {
+                self.task.as_ref() == Some(task) && self.task_links.open_prs.contains_key(pull)
+            }
             RefreshSlot::Run(run_id) | RefreshSlot::RunGitHubChanges(run_id) => {
                 self.run_id.as_deref() == Some(run_id.as_str())
             }
@@ -593,20 +597,6 @@ impl FetchCtx {
             }
         }
         true
-    }
-
-    pub async fn fetch_computers(&self) -> bool {
-        let result = self.client.computers().await;
-        if let Err(err) = &result {
-            self.observe_api_error(err);
-            debug!(error = %err, "Failed to fetch /api/computers");
-        }
-        let loaded = result.is_ok();
-        self.emit(BackendEvent::ComputersLoaded(result.map_err(|err| {
-            // An instance from before computers has no such operation.
-            ReadError::from_status(&err, 404)
-        })));
-        loaded
     }
 
     pub async fn fetch_unread(&self) -> bool {

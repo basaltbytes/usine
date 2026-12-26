@@ -29,10 +29,12 @@ pub struct SidebarUiState {
 }
 
 impl AppState {
-    /// Closes the menus that open from the sidebar or the inbox.
+    /// Closes the menus that open from the sidebar, the inbox, a tab, or a composer.
     pub fn close_menus(&mut self) {
+        self.workspace.menu = None;
         self.sidebar_ui.account_menu_open = false;
         self.conversation_ui.menu = None;
+        self.computers.menu = None;
     }
 
     /// Docks the sidebar or closes it. The button then no longer holds a peek: an open sidebar has

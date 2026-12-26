@@ -166,8 +166,9 @@ impl AppState {
         if let Some(window) = &self.window {
             window.set_color_scheme(self.color_scheme());
         }
-        if let Some(task) = &mut self.active_task {
-            task.recompute_open_file_diffs(&self.theme);
+        let theme = self.theme.clone();
+        for task in self.all_tasks() {
+            task.recompute_open_file_diffs(&theme);
         }
         true
     }
@@ -180,6 +181,7 @@ mod tests {
     use usine_rune_core::config::OperatorConfig;
 
     use super::*;
+    use crate::state::OpenIn;
     use crate::theme::UsineColors;
     use crate::ui::tests::build_scene_runtime;
 
@@ -232,5 +234,28 @@ mod tests {
         assert_eq!(rt.state.themes.active().id(), LATTE);
         rt.update(|state, tx| assert!(state.choose_theme(MOCHA, tx)));
         assert_eq!(rt.state.themes.active().id(), MOCHA);
+    }
+
+    /// Catches the code of a walkthrough that keeps the colors of the former theme, because its
+    /// task was behind another tab when the operator chose the new one.
+    #[test]
+    fn a_task_behind_another_tab_takes_the_theme() {
+        let spans = |rt: &Runtime<AppState>| {
+            let task = rt.state.active_task.as_ref().expect("a task");
+            let diffs = task.walkthrough.file_diff_cache.values();
+            let spans = diffs.flat_map(|diff| &diff.spans).flatten();
+            spans.map(|span| format!("{span:?}")).collect::<Vec<_>>()
+        };
+        let (mut rt, _sent) = build_scene_runtime("task-walkthrough");
+        rt.update(|state, tx| {
+            let task = state.route.clone();
+            assert!(state.run_command("tab.open:nav.overview", tx));
+            assert!(state.choose_theme(LATTE, tx));
+            state.open_destination(task.into(), OpenIn::Current);
+        });
+        let (mut light, _sent) = build_scene_runtime("task-walkthrough");
+        light.update(|state, tx| assert!(state.choose_theme(LATTE, tx)));
+        assert!(!spans(&light).is_empty());
+        assert_eq!(spans(&rt), spans(&light));
     }
 }

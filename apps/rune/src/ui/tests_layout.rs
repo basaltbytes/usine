@@ -422,6 +422,8 @@ fn collect_layout_violations(elements: &[ElementInfo], vw: f32, vh: f32) -> Vec<
                 || k.contains("chart")
                 || k.contains("mermaid")
                 || k.contains("spark")
+                // A tab of Rune Kit draws its close button over the end of its title, which fades.
+                || k == "pill" && parent.path.contains("/tabs-list/")
         }) || kids.len() < 2
         {
             continue;
@@ -492,6 +494,22 @@ fn all_debug_scenes_fit_without_overflow_at_standard_and_narrow_viewports() {
             let (rt, _rx) = mount_scene(scene_name, (vw, vh), |_| {});
             assert_layout_invariants(&rt, vw, vh, &format!("{scene_name}@{vw}x{vh}"));
         }
+    }
+}
+
+/// Catches a run whose header and message box leave no height for its transcript in the smallest
+/// window, where a wide sidebar wraps the header.
+#[test]
+fn a_run_with_a_tall_header_shows_its_transcript_in_the_smallest_window() {
+    for sidebar in [262.0, 322.0, 340.0] {
+        let (rt, _rx) = mount_scene("run-token-read", (960.0, 620.0), |s| {
+            s.sidebar.set_width(sidebar);
+        });
+        let rect = |key: &str| rt.presented(key).expect(key).0;
+        let [_, _, _, height] = rect("run-detail-scroll");
+        assert!(height >= 120.0, "{height} points beside {sidebar}");
+        let [_, top, _, height] = rect("session-composer");
+        assert!(top + height <= 620.0, "the message box beside {sidebar}");
     }
 }
 

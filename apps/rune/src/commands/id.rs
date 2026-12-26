@@ -1,4 +1,4 @@
-//! The names of commands, and calls of them with a target.
+//! The name of a command, alone and with what it acts on.
 
 use std::borrow::Cow;
 use std::fmt;

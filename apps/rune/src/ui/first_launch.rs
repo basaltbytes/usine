@@ -51,7 +51,7 @@ fn remote_section(state: &AppState, theme: &UsineTheme) -> El {
         .invalid(state.add_remote_error.is_some())
         .on_edit(|s: &mut AppState| &mut s.add_remote_origin)
         .on_change(|s: &mut AppState, _| s.add_remote_error = None)
-        .on_submit(|s: &mut AppState, _| submit_add_remote(s))
+        .on_submit(submit_add_remote)
         .build(&theme.kit)
         .key("first-launch-origin-input");
 
@@ -60,7 +60,7 @@ fn remote_section(state: &AppState, theme: &UsineTheme) -> El {
         .label("Connection display name")
         .width(None)
         .on_edit(|s: &mut AppState| &mut s.add_remote_name)
-        .on_submit(|s: &mut AppState, _| submit_add_remote(s))
+        .on_submit(submit_add_remote)
         .build(&theme.kit)
         .key("first-launch-name-input");
 
@@ -68,7 +68,7 @@ fn remote_section(state: &AppState, theme: &UsineTheme) -> El {
         .icon(&icons::ARROW_UP_RIGHT)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
-        .on_press(submit_add_remote)
+        .on_press_tx(submit_add_remote)
         .build(&theme.kit)
         .key("first-launch-connect-btn");
 
@@ -129,7 +129,7 @@ fn local_section(state: &AppState, theme: &UsineTheme) -> El {
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Regular)
         .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-            pick_instance_folder(s, tx, open_local_folder);
+            pick_instance_folder(s, tx, |s, path, _| open_local_folder(s, path));
         })
         .build(&theme.kit)
         .key("first-launch-choose-folder-btn");

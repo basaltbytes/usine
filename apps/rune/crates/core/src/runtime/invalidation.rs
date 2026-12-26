@@ -208,9 +208,9 @@ impl RefreshPlan {
             Tokens => self.tokens,
             ConfigRepositories
             | RepoLabels(_)
-            | TaskItem(_)
+            | TaskItem { .. }
             | TaskPrItem { .. }
-            | MergeCheck(_) => false,
+            | MergeCheck { .. } => false,
         }
     }
 }

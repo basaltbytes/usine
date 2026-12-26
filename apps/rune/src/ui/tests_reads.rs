@@ -254,8 +254,8 @@ fn setup_banner_waits_for_confirmation_before_discarding_settings_edits() {
     });
     click(&mut rt, "finish-setup");
     assert_eq!(rt.state.route, Route::InstanceSettings);
-    assert!(shows(&rt, "Unsaved changes"));
-    click(&mut rt, "entity-leave-guard-discard-btn");
+    assert!(shows(&rt, "Discard unsaved changes?"));
+    click(&mut rt, "leave-guard-discard-btn");
     assert_eq!(rt.state.route, Route::Setup);
 }
 
@@ -360,7 +360,7 @@ fn active_page_warns_when_its_project_desk_run_configuration_or_flow_read_fails(
 #[test]
 fn run_header_warns_while_the_first_read_keeps_failing() {
     let (mut rt, _) = mount_scene("run", SIZE, |s| {
-        s.active_run = Some(RunState::loading());
+        s.active_run = Some(RunState::loading("run-142"));
         s.refresh.last_updated = None;
     });
     rt.update(|s, tx| {

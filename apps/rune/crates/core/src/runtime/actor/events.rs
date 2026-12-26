@@ -134,10 +134,11 @@ impl RuntimeActor {
             InternalEvent::TaskFetched {
                 generation,
                 requested,
+                read,
                 task,
                 source,
             } if generation.is_current(current) => {
-                self.on_task_fetched(requested, task, source);
+                self.on_task_fetched(requested, read, task, source);
             }
             InternalEvent::SetupActivated { generation } if generation == current => {
                 self.bootstrap_member_absent = false;
@@ -172,11 +173,6 @@ impl RuntimeActor {
                 success,
             } if generation.is_current(current) => {
                 if !success {
-                    if let RefreshSlot::Task(key) = &slot
-                        && self.active_view.task.as_ref() == Some(key)
-                    {
-                        self.active_view.task_validator = None;
-                    }
                     self.refreshes.freshness.forget(&slot);
                 }
                 self.on_refresh_slot_done(slot);

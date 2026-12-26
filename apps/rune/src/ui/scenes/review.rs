@@ -3,7 +3,7 @@ use rune_kit::diff::{LineRange, LineRef, Side};
 use serde_json::json;
 use usine_rune_core::api::types::{
     AuthMember, ConversationMessageView, ConversationRecord, ConversationStatusView,
-    ConversationView, FilePatchView, TurnView,
+    ConversationView, FileChangesScope, FilePatchView, TurnView,
 };
 use usine_rune_core::config::Destination;
 
@@ -100,7 +100,9 @@ pub(crate) fn push(state: &mut AppState, edit: impl Fn(&str) -> String) {
             *text = edit(text);
         }
         let changes = changes.clone();
-        task.sync_pr_diff_state(188, &changes);
+        let whole = FileChangesScope::PullRequestFiles;
+        let key = (188, whole, changes.base.clone(), changes.head.clone());
+        task.sync_pr_diff_state(key, &changes);
     }
     state.place_comments();
 }
