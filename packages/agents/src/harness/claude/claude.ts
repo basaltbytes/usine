@@ -516,7 +516,7 @@ const makeClaudeSessions = Effect.gen(function* () {
       const uuid = id ?? (yield* clientId);
       const { current, betweenTurns } = yield* Ref.get(state);
       const files = id === undefined ? start.attachments : [];
-      if (id === undefined) yield* Ref.update(current.bare, (old) => new Map(old).set(uuid, false));
+      if (id === undefined) yield* Ref.update(current.bare, (old) => new Map(old).set(uuid, true));
       yield* Effect.try({
         try: () => current.input.offer(userMessage(message, uuid, files)),
         catch: (cause) => operationError("steer", spec, "Can't send a message to Claude", cause),

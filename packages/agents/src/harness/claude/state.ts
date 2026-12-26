@@ -14,7 +14,10 @@ export interface ClaudeLaunch {
   readonly sent: Ref.Ref<ReadonlyArray<string>>;
   /** The IDs of the messages that this process cancelled or completed, which start no later turn. */
   readonly ended: Ref.Ref<ReadonlyArray<string>>;
-  /** The bare steers sent to this process, by message ID, and whether Claude still queues each. */
+  /**
+   * The bare steers sent to this process, by message ID, and whether each is unread: Claude queues
+   * it, or hasn't reported it yet.
+   */
   readonly bare: Ref.Ref<ReadonlyMap<string, boolean>>;
   /**
    * The login state shown by `read`; `undecided` if the launch sent no message, the output ended or
@@ -62,7 +65,7 @@ export interface ClaudeState {
   readonly completedTurn: Option.Option<CompletedTurn>;
   /**
    * The launch's `sent` messages at the last model answer of a turn whose result hasn't arrived,
-   * without the bare steers that Claude still queued then, or `None` if no such turn answered.
+   * without the bare steers that were unread then, or `None` if no such turn answered.
    */
   readonly unfinishedTurn: Option.Option<ReadonlyArray<string>>;
   /** The API retries reported in the current turn. */

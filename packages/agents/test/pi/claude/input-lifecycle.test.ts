@@ -75,11 +75,25 @@ const inTool = Effect.gen(function* () {
   return session;
 });
 
-it.effect("answers a bare steer that Claude still queues after a turn without a result", () =>
+it.effect.each([
+  {
+    report: "before the turn's last answer",
+    frames: (queued: ReturnType<typeof lifecycle>) => [queued, assistant("Done"), state("idle")],
+  },
+  {
+    report: "after the turn's last answer",
+    frames: (queued: ReturnType<typeof lifecycle>) => [assistant("Done"), queued, state("idle")],
+  },
+  {
+    report: "after the idle state",
+    frames: (queued: ReturnType<typeof lifecycle>) => [assistant("Done"), state("idle"), queued],
+  },
+])("answers a bare steer that Claude reports queued $report, without a result", ({ frames }) =>
   Effect.gen(function* () {
     const session = yield* inTool;
+    yield* session.write(toolResult);
     const id = yield* session.steer("Also run the linter.");
-    yield* session.write(lifecycle(id, "queued"), toolResult, assistant("Done"), state("idle"));
+    yield* session.write(...frames(lifecycle(id, "queued")));
     assert.isUndefined(session.result.pollUnsafe(), "the queued steer starts a turn");
     yield* Queue.offerAll(session.output, [
       state("running"),
@@ -117,9 +131,9 @@ it.effect.each(["cancelled", "completed"] as const)(
       const second = yield* session.steer("Check the logs.");
       yield* session.write(
         lifecycle(first, "queued"),
-        lifecycle(second, "queued"),
         toolResult,
         assistant("Done"),
+        lifecycle(second, "queued"),
         state("idle"),
         lifecycle(first, end),
       );
