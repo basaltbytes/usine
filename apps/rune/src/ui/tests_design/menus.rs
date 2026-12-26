@@ -1,5 +1,6 @@
 use rune::{Key, KeyEvent, Runtime};
 use tokio::sync::mpsc::UnboundedReceiver;
+use usine_rune_core::api::types::RunSummaryView;
 use usine_rune_core::commands::{AppCommand, BackendEvent, RunActionKind};
 
 use super::mount_scene;
@@ -145,6 +146,7 @@ fn every_menu_works_with_the_keyboard() {
 const HISTORY: &str = "card-menu-run-history";
 const OLDER: &str = "card-menu-history-run-run-older";
 const OLDEST: &str = "card-menu-history-run-run-oldest";
+const RETRY: &str = "card-menu-history-retry";
 
 fn says_loading(rt: &Runtime<AppState>) -> bool {
     let elements = rt.elements();
@@ -171,6 +173,17 @@ fn history_loads(sent: &mut UnboundedReceiver<AppCommand>) -> usize {
     .count()
 }
 
+fn finish_history(rt: &mut Runtime<AppState>, result: Result<Vec<RunSummaryView>, String>) {
+    let loaded = BackendEvent::TaskRunHistoryLoaded {
+        repository: "acme/core".to_owned(),
+        number: 142,
+        result,
+    };
+    rt.update(|state, tx| state.apply_backend_event(loaded, tx));
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+}
+
 /// Delivers the runs that **Run history** waits for.
 fn deliver_history(rt: &mut Runtime<AppState>) {
     let runs = [
@@ -178,16 +191,13 @@ fn deliver_history(rt: &mut Runtime<AppState>) {
         ("run-older", "core/implement", "Succeeded"),
         ("run-oldest", "core/review", "Failed"),
     ];
-    let loaded = BackendEvent::TaskRunHistoryLoaded {
-        repository: "acme/core".to_owned(),
-        number: 142,
-        result: Ok(runs
-            .map(|(id, name, state)| sample_run_summary(id, name, state))
-            .to_vec()),
-    };
-    rt.update(|state, tx| state.apply_backend_event(loaded, tx));
-    rt.settle_all();
-    rt.frame(1.0 / 60.0);
+    let runs = runs.map(|(id, name, state)| sample_run_summary(id, name, state));
+    finish_history(rt, Ok(runs.to_vec()));
+}
+
+/// Tells **Run history** that its runs didn't load.
+fn fail_history(rt: &mut Runtime<AppState>) {
+    finish_history(rt, Err("server unavailable".to_owned()));
 }
 
 /// Catches **Run history** on a card that the arrow keys don't open or close, that loads the runs
@@ -242,6 +252,54 @@ fn left_closes_a_run_history_that_loads_until_right_opens_it_again() {
     press(&mut rt, Key::Right);
     assert_eq!(focused(&rt), OLDER);
     assert_eq!(history_loads(&mut sent), 1);
+}
+
+/// Catches a retry in **Run history** that moves the keyboard to another item of the menu, so that
+/// the next Enter runs that item instead of opening an earlier run or trying again.
+#[test]
+fn a_retry_keeps_the_keyboard_in_the_run_history() {
+    let (mut rt, mut sent) = mount_scene("board", (1360.0, 860.0), |_| {});
+    open_history(&mut rt);
+    fail_history(&mut rt);
+    assert_eq!(focused(&rt), RETRY);
+    assert_eq!(history_loads(&mut sent), 1, "opened");
+
+    press(&mut rt, Key::Enter);
+    assert!(says_loading(&rt));
+    assert_eq!(focused(&rt), HISTORY);
+    fail_history(&mut rt);
+    assert_eq!(focused(&rt), RETRY, "failed again");
+
+    press(&mut rt, Key::Enter);
+    press(&mut rt, Key::Enter);
+    assert!(says_loading(&rt), "Enter while the runs load");
+    assert_eq!(history_loads(&mut sent), 2, "retried twice");
+    deliver_history(&mut rt);
+    assert_eq!(focused(&rt), OLDER);
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Enter);
+    assert_eq!(drawer_run(&rt), Some("run-oldest"));
+}
+
+/// Catches Left during a retry of **Run history** that leaves the keyboard where Right doesn't open
+/// the submenu again, or a late reply that opens it.
+#[test]
+fn left_closes_a_run_history_that_retries_until_right_opens_it_again() {
+    let (mut rt, mut sent) = mount_scene("board", (1360.0, 860.0), |_| {});
+    open_history(&mut rt);
+    fail_history(&mut rt);
+    press(&mut rt, Key::Enter);
+    press(&mut rt, Key::Left);
+    assert!(!says_loading(&rt));
+    assert_eq!(focused(&rt), HISTORY);
+
+    deliver_history(&mut rt);
+    assert!(rt.find(OLDER).is_none());
+    assert_eq!(focused(&rt), HISTORY);
+
+    press(&mut rt, Key::Right);
+    assert_eq!(focused(&rt), OLDER);
+    assert_eq!(history_loads(&mut sent), 2);
 }
 
 /// Catches **Move to** on a card that the arrow keys don't open, that Escape closes together with

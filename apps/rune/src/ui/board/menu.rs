@@ -36,6 +36,7 @@ pub(crate) fn item_subject(kind: &str, number: u64) -> String {
 }
 
 const OPEN_RUN: &str = "card-menu-open-run";
+const RUN_HISTORY: &str = "card-menu-run-history";
 
 fn menu_key(item: &BoardTaskView) -> String {
     format!("card-menu-{}", item.item_key)
@@ -285,7 +286,7 @@ fn run_history(
         Vec::new()
     };
     let menu = MenuItem::new("Run history")
-        .key("card-menu-run-history")
+        .key(RUN_HISTORY)
         .submenu(entries, open);
     with_submenu(menu, BoardMenuSub::RunHistory, move |s| {
         let cache = s.board_ui.run_history.get(&(repository.clone(), number));
@@ -336,12 +337,20 @@ fn history_entries(
         let retry = MenuItem::new("Could not load runs. Retry")
             .key("card-menu-history-retry")
             .danger(true)
-            .on_select(move |s: &mut AppState| {
+            .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
                 // Picking an item closes the submenu, which shows what comes back.
                 s.board_ui.open_menu_sub = Some(BoardMenuSub::RunHistory);
                 load_history(s, &repository, number);
+                tx.focus_when_shown(format!("{RUN_HISTORY}-sub-menu"), tx.by_keys());
             });
-        return vec![MenuEntry::item(retry)];
+        // The retry goes away as the runs load. Until they arrive, the focus is on **Run history**,
+        // as it is while they load for the first time. Without a size, the element returns the focus
+        // of the entries around it.
+        let focus_return = el()
+            .key("focus-return")
+            .size(0.0, 0.0)
+            .focus_return(RUN_HISTORY);
+        return vec![MenuEntry::item(retry), MenuEntry::Custom(focus_return)];
     }
     let runs = cache.runs.iter().flatten();
     let past: Vec<_> = runs
