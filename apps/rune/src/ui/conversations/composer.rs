@@ -73,7 +73,7 @@ fn panel_footer_el(
 }
 
 /// Says why the message can't go yet: its place can't run it until the member chooses another one,
-/// or the instance doesn't know this computer yet.
+/// the app still checks the agents here, or the instance doesn't know this computer yet.
 pub(crate) fn place_notice(
     state: &AppState,
     composer: &Composer,
@@ -82,6 +82,7 @@ pub(crate) fn place_notice(
     let words = match state.place_for(composer) {
         Some(place) if state.takes_messages(&place) => return None,
         Some(_) => Sentence::ChoosePlace.text(),
+        None if state.awaits_agent_check() => Sentence::CheckingAgents.text(),
         None if state.awaits_first_connection() => {
             "You can send once this computer connects to the instance."
         }

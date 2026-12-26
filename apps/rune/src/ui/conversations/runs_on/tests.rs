@@ -46,6 +46,10 @@ fn name(rt: &Runtime<AppState>, key: &str) -> Value {
     accessibility_node(rt, key)["name"].clone()
 }
 
+fn notice(rt: &Runtime<AppState>) -> Value {
+    name(rt, "conv-place-notice")
+}
+
 fn brain(harness: &str, model: &str, effort: &str) -> BrainSpec {
     BrainSpec {
         harness: harness.to_owned(),
@@ -387,7 +391,8 @@ fn created(rx: &mut Sent) -> Option<Option<PlaceChoice>> {
 
 /// Catches a conversation that starts on the instance, or that the instance refuses, although the
 /// member turned this computer on: while its agents are checked, whatever the instance has from an
-/// earlier connection, and before the computer connects for the first time.
+/// earlier connection, and before the computer connects for the first time. Also catches a composer
+/// that doesn't say why it waits.
 #[test]
 fn a_new_conversation_waits_for_this_computer_to_be_known() {
     let (mut rt, mut rx) = mount_scene("conversations-new", SIZE, |state| {
@@ -402,7 +407,7 @@ fn a_new_conversation_waits_for_this_computer_to_be_known() {
     assert_eq!(name(&rt, "conv-runs-on"), json!("Runs on: This computer"));
     send(&mut rt, "Too early");
     assert_eq!(created(&mut rx), None, "its agents are checked");
-    assert!(rt.find("conv-place-notice").is_none());
+    assert_eq!(notice(&rt), json!("Checking this computer's agents…"));
 
     // The instance knows another computer of the member, and not this one.
     let studio = || computer("studio", "Studio", true, vec![codex()]);
@@ -421,7 +426,8 @@ fn a_new_conversation_waits_for_this_computer_to_be_known() {
     for link in [LinkState::Starting, LinkState::Disconnected] {
         change(&mut rt, link);
         assert_eq!(name(&rt, "conv-runs-on"), json!("Runs on: This computer"));
-        assert!(rt.find("conv-place-notice").is_some());
+        let words = "You can send once this computer connects to the instance.";
+        assert_eq!(notice(&rt), json!(words));
         send(&mut rt, "Still too early");
         assert_eq!(created(&mut rx), None, "the instance doesn't know it");
         assert_eq!(rt.state.default_place_to_start(), None);

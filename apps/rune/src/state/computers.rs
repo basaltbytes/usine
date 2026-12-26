@@ -357,6 +357,11 @@ impl AppState {
         self.is_a_place() && this.settings.enabled && !matches!(this.link, LinkState::Ended { .. })
     }
 
+    /// Whether a new conversation waits until the app knows which agents run here.
+    pub(crate) fn awaits_agent_check(&self) -> bool {
+        self.starts_here() && self.computers.awaits_agents()
+    }
+
     /// Whether a new conversation waits until this computer connects to the instance for the first
     /// time. The instance refuses a message for a computer that it doesn't know.
     pub(crate) fn awaits_first_connection(&self) -> bool {
@@ -370,11 +375,11 @@ impl AppState {
     /// on the instance, or on a computer when only that can run it. Returns `None` while this
     /// computer can't take it yet but can soon, since the instance isn't what the member chose.
     pub(crate) fn default_place(&self) -> Option<PlaceChoice> {
-        let computers = &self.computers;
+        if self.awaits_agent_check() || self.awaits_first_connection() {
+            return None;
+        }
         if self.starts_here() {
-            if computers.awaits_agents() || self.awaits_first_connection() {
-                return None;
-            }
+            let computers = &self.computers;
             if let Some(brain) = computers.defaults() {
                 let computer = computers.this.id.clone();
                 return Some(PlaceChoice::Computer { computer, brain });
