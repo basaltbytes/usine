@@ -4,6 +4,7 @@ mod app_settings;
 mod attention;
 mod board;
 pub(crate) mod computers;
+mod controls;
 mod desktop;
 pub(crate) mod detail;
 mod full;
@@ -34,14 +35,15 @@ use self::full::{
     scene_members, scene_overview_stats, scene_plugins, scene_project_access,
     scene_project_settings, scene_tokens, scene_worker_detail, scene_workers,
 };
-use crate::state::{AppState, Route};
+use crate::state::AppState;
 
 type SceneEntry = (&'static str, fn(&mut AppState));
 
 static SCENES: &[SceneEntry] = &[
     ("boot", desktop::scene_boot),
     ("boot-error", desktop::scene_boot_error),
-    ("overview", scene_overview),
+    ("controls", controls::page),
+    ("overview", attention::overview),
     ("needs-attention", attention::needs_attention),
     ("need-details", attention::need_details),
     ("need-permission", attention::permission_request),
@@ -525,9 +527,4 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
         worker_kinds: Vec::new(),
         keyed_providers: Vec::new(),
     };
-}
-
-fn scene_overview(state: &mut AppState) {
-    seed_ready_base(state);
-    state.route = Route::Overview;
 }
