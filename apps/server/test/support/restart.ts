@@ -16,6 +16,10 @@ export const RestartPlan = Schema.Struct({
   restarts: Schema.Int,
   /** How many credential requests of each later start GitHub doesn't answer. */
   tokenFailures: Schema.Int,
+  /** Whether the Worker runs the Attempt in a container of a Docker stand-in. */
+  docker: Schema.Boolean,
+  /** How many times the Docker stand-in fails to list the containers that a restart left. */
+  cleanupFailures: Schema.Int,
 });
 export type RestartPlan = typeof RestartPlan.Type;
 

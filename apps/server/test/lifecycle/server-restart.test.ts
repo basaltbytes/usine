@@ -19,8 +19,8 @@ const TEST_TIMEOUT = 240_000;
 const STEP_TIMEOUT = "60 seconds";
 
 /**
- * Makes an instance whose one SSH Worker is this machine without Docker, with the scripted agent
- * as its `claude`, and an origin repository.
+ * Makes an instance whose one SSH Worker is this machine, with the scripted agent as its `claude`
+ * and, if the plan has Docker, a stand-in for the docker CLI, and an origin repository.
  */
 const makeInstance = Effect.fn("test.makeInstance")(function* (plan: RestartPlan) {
   const fs = yield* FileSystem.FileSystem;
@@ -40,13 +40,16 @@ const makeInstance = Effect.fn("test.makeInstance")(function* (plan: RestartPlan
   yield* script("node", `exec '${execPath}' "$@"`);
   yield* script("claude", `exec '${execPath}' '${fixture("restart-agent.mjs")}' "$@"`);
   yield* script("gh", "echo '[]'");
+  if (plan.docker)
+    yield* script("docker", `exec '${execPath}' '${fixture("restart-docker.mjs")}' "$@"`);
   // As sshd does, runs the command line in a shell with an environment of its own.
   yield* script(
     "ssh",
     `while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
 shift
-# The executor asks for a container runtime with this probe, whose exit status 3 means none.
-case "$1" in *'command -v docker'*) exit 3 ;; esac
+# The executor asks for a container runtime with this probe, whose exit status 3 means none. The
+# answer is the plan's, not that of the runtimes on this machine.
+case "$1" in *'command -v docker'*) ${plan.docker ? "echo docker; echo 27.0.0; exit 0" : "exit 3"} ;; esac
 exec env -i PATH='${bin}:/usr/local/bin:/usr/bin:/bin' HOME='${directory}/home' USINE_RESTART_TEST='${directory}' sh -c "$1"`,
   );
   return directory;
@@ -166,21 +169,27 @@ const runPlan = Effect.fn("test.runPlan")(function* (plan: RestartPlan, stop: St
   return { result, log, pushed };
 });
 
-const RESTART_NOTICE = "The server restarted. Your background commands stopped.";
+const restartNotice = (docker: boolean) =>
+  docker
+    ? "The server restarted. Your background commands stopped and `/tmp` is empty."
+    : "The server restarted. Your background commands stopped.";
 
 const assertKept = (
   { result, log, pushed }: Effect.Success<ReturnType<typeof runPlan>>,
-  { phase, restarts, tokenFailures }: RestartPlan,
+  { phase, restarts, tokenFailures, docker, cleanupFailures }: RestartPlan,
 ) => {
   assert.strictEqual(pushed, "written before the restart\n", "the agent's work is on its branch");
   assert.deepStrictEqual(result, {
     state: "Succeeded",
     attempts: [{ number: 1, outcome: "Succeeded" }],
     restartsMarked: restarts,
-    reconnectErrors: Array.from(
-      { length: tokenFailures },
-      (_, index) => `GitHub didn't answer; ${tokenFailures - index} more to come`,
-    ),
+    reconnectErrors: [
+      ...Array.from({ length: cleanupFailures }, () => "ssh exited with code 1"),
+      ...Array.from(
+        { length: tokenFailures },
+        (_, index) => `GitHub didn't answer; ${tokenFailures - index} more to come`,
+      ),
+    ],
     reconnectingOnceResumed: false,
   });
   const starts = log.flatMap((entry) => ("started" in entry ? [entry] : []));
@@ -194,9 +203,17 @@ const assertKept = (
   if (phase === "between turns") assert.deepStrictEqual(messages, [{ message: "Push the work." }]);
   else {
     assert.lengthOf(messages, restarts);
-    for (const { message } of messages) assert.include(message, RESTART_NOTICE);
+    for (const { message } of messages) assert.include(message, restartNotice(docker));
   }
 };
+
+const PLAN = RestartPlan.make({
+  phase: "a model turn",
+  restarts: 1,
+  tokenFailures: 0,
+  docker: false,
+  cleanupFailures: 0,
+});
 
 // Concurrent, because a server with a running Attempt takes 10 seconds to stop after its second signal.
 describe.skipIf(process.platform !== "linux").concurrent("A forced server restart", () => {
@@ -205,7 +222,7 @@ describe.skipIf(process.platform !== "linux").concurrent("A forced server restar
       `keeps the Attempt, its conversation, and its work after ${stop} during %s`,
       (phase) =>
         Effect.gen(function* () {
-          const plan = { phase, restarts: 1, tokenFailures: 0 };
+          const plan = { ...PLAN, phase };
           const run = yield* runPlan(plan, stop);
           assertKept(run, plan);
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -216,7 +233,18 @@ describe.skipIf(process.platform !== "linux").concurrent("A forced server restar
     "keeps the conversation when GitHub doesn't answer twice, and shows the errors until it resumes",
     () =>
       Effect.gen(function* () {
-        const plan = { phase: "a model turn", restarts: 1, tokenFailures: 2 } as const;
+        const plan = { ...PLAN, tokenFailures: 2 };
+        const run = yield* runPlan(plan, "SIGKILL");
+        assertKept(run, plan);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    TEST_TIMEOUT,
+  );
+
+  it.live(
+    "keeps the conversation in a container when the first cleanup of the old containers fails",
+    () =>
+      Effect.gen(function* () {
+        const plan = { ...PLAN, docker: true, cleanupFailures: 1 };
         const run = yield* runPlan(plan, "SIGKILL");
         assertKept(run, plan);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -227,7 +255,7 @@ describe.skipIf(process.platform !== "linux").concurrent("A forced server restar
     "keeps the conversation after four restarts within 10 minutes",
     () =>
       Effect.gen(function* () {
-        const plan = { phase: "a model turn", restarts: 4, tokenFailures: 0 } as const;
+        const plan = { ...PLAN, restarts: 4 };
         const run = yield* runPlan(plan, "SIGKILL");
         assertKept(run, plan);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
