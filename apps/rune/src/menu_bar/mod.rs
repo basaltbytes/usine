@@ -15,6 +15,7 @@ use rune::{AppHandle, TrayEvent, Tx, WindowHandle};
 use tracing::{error, info};
 use usine_rune_core::commands::{AppCommand, ServerPhase};
 use usine_rune_core::config::{Presence, PresenceChange};
+use usine_rune_core::server::HandoverSkip;
 
 use crate::commands::{CommandCall, ids};
 use crate::state::{AppState, login_item, may_approve, toasts_notify};
@@ -50,6 +51,12 @@ pub(crate) struct MenuBar {
     window_visible: bool,
     /// The question whether to quit is open.
     asks_to_quit: bool,
+    /// The app quits once its server stopped.
+    quitting: bool,
+    /// Without it, in tests and scenes, there is no server to stop.
+    handover_skip: Option<HandoverSkip>,
+    /// The operator skipped the handover, and the server closes.
+    skips_handover: bool,
 }
 
 impl Default for MenuBar {
@@ -65,6 +72,9 @@ impl Default for MenuBar {
             window_hidden: false,
             window_visible: true,
             asks_to_quit: false,
+            quitting: false,
+            handover_skip: None,
+            skips_handover: false,
         }
     }
 }
@@ -166,6 +176,7 @@ impl AppState {
             self.show_window(None);
         }
         self.menu_bar.asks_to_quit &= self.quitting_interrupts_runs();
+        self.sync_server_stop();
     }
 
     fn sync_icon(&mut self, count: usize) {

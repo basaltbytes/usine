@@ -35,11 +35,11 @@ const signalScenario = (
 };
 
 describe("graceful process shutdown", { timeout: SCENARIO_TIMEOUT_MS + 10_000 }, () => {
-  it("waits for admitted work before closing its scope on SIGTERM", () => {
+  it("finishes its handover before closing its scope on SIGTERM", () => {
     const output = signalScenario("complete");
     assert.match(output, /attempt completed/);
-    assert.match(output, /exiting after graceful drain/);
-    assert(output.indexOf("attempt completed") < output.indexOf("exiting after graceful drain"));
+    assert.match(output, /exiting after its handover/);
+    assert(output.indexOf("attempt completed") < output.indexOf("exiting after its handover"));
     assert.notMatch(output, /attempt interrupted/);
   });
 
@@ -55,11 +55,11 @@ describe("graceful process shutdown", { timeout: SCENARIO_TIMEOUT_MS + 10_000 },
     assert.match(output, /attempt interrupted/);
   });
 
-  it("drains recovery during startup without starting trigger streams", () => {
+  it("hands over during startup without starting trigger streams", () => {
     const output = signalScenario("startup");
     assert.match(output, /attempt completed/);
     assert.match(output, /startup completed/);
-    assert.match(output, /exiting after graceful drain/);
+    assert.match(output, /exiting after its handover/);
     assert.notMatch(output, /triggers started|attempt interrupted/);
   });
 

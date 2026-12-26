@@ -44,27 +44,33 @@ start_server() {
   timeout 30s launchctl kickstart "$unit"
 }
 
+# Returns 0 once the process exited, and 1 if it still runs after the given number of seconds.
+wait_until_exited() {
+  local deadline=$((SECONDS+$2))
+  while kill -0 "$1" 2>/dev/null; do
+    if [ "$SECONDS" -ge "$deadline" ]; then return 1; fi
+    sleep 1
+  done
+}
+
+# Sends one signal, so that the server finishes its handover in the given time. The second signal
+# skips the rest of the handover.
 stop_server() {
-  local status main_pid
+  local limit=$1 status=0 main_pid started=$SECONDS
   if launchd_print; then
     main_pid=$(awk '/^[[:space:]]*pid = [0-9]+$/ { print $3; exit }' "$folder/launchd-state.log")
   else
     status=$?
     if [ "$status" -eq 113 ]; then return 0; else return 1; fi
   fi
-  timeout 30s launchctl bootout "$unit" || return 1
-  if [ -z "$main_pid" ]; then return 0; fi
-  sleep 1
-  if ! kill -0 "$main_pid" 2>/dev/null; then return 0; fi
-  kill -TERM "$main_pid" || return 1
-  for ((i=0; i<60; i++)); do
-    if ! kill -0 "$main_pid" 2>/dev/null; then return 0; fi
-    sleep 1
-  done
-  kill -KILL "$main_pid" || return 1
-  for ((i=0; i<5; i++)); do
-    if ! kill -0 "$main_pid" 2>/dev/null; then return 0; fi
-    sleep 1
-  done
-  return 1
+  timeout "$limit" launchctl bootout "$unit" || status=$?
+  # launchctl reports 36 (operation in progress) when the process outlives its own wait.
+  case "$status" in 0|36|124) ;; *) return 1;; esac
+  if [ -z "$main_pid" ]; then [ "$status" -eq 0 ]; return; fi
+  if wait_until_exited "$main_pid" "$((limit-(SECONDS-started)))"; then return 0; fi
+  printf 'upgrade shutdown unit=%s reason=handover-exceeded limit_seconds=%s\n' "$unit" "$limit"
+  kill -TERM "$main_pid" 2>/dev/null || true
+  if wait_until_exited "$main_pid" 60; then return 0; fi
+  kill -KILL "$main_pid" 2>/dev/null || true
+  wait_until_exited "$main_pid" 5
 }

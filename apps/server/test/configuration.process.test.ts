@@ -236,6 +236,10 @@ writeFileSync(file, readFileSync(file, "utf8").replace("harness: codex", "harnes
       } finally {
         yield* server.stop;
       }
+      const left = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+        fileSystem.readFileString(join(directory, ".usine/unfinished-attempts.json")),
+      );
+      expect(left, "the stopped server leaves its count").toMatch(/^\{"pid":\d+,"runs":\[\]\}$/u);
     }).pipe(Effect.provide(Layer.provideMerge(NodeFileSystem.layer, FetchHttpClient.layer))),
   { timeout: 60_000 },
 );

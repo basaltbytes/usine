@@ -21,8 +21,8 @@ import { type ServiceUnit, supervisingService } from "./instance/service.ts";
 import {
   InstanceNotRunningError,
   UnrecordedInstanceError,
-  refuseLiveAttempts,
   refuseMissingEnvironment,
+  startTimeout,
   stopProcess,
 } from "./stop.ts";
 
@@ -146,7 +146,6 @@ export const restart = Effect.fn("Cli.restart")(function* (
   const { pid, record, unit, port, launch } = yield* restartTarget(directory, fallback);
   if (Option.isSome(port)) {
     yield* refuseMissingEnvironment("restart", port.value, directory);
-    yield* refuseLiveAttempts("restart", port.value, options.force, directory);
   } else {
     yield* Effect.logWarning(
       "Skipping the restart checks: the instance process answers on no port",
@@ -156,6 +155,6 @@ export const restart = Effect.fn("Cli.restart")(function* (
     );
   }
   yield* stopProcess("restart", pid, record, unit, options, directory);
-  const started = yield* startAgain(directory, launch, unit, pid, options.timeout);
+  const started = yield* startAgain(directory, launch, unit, pid, startTimeout(options));
   yield* Console.log(startedMessage(started));
 });

@@ -117,6 +117,20 @@ export class ApprovalView extends Schema.Class<
   source: Schema.NullOr(ApprovalSource),
 }) {}
 
+/**
+ * How a running Run shows a restart of its server. A client shows `line` while `active`, and also
+ * over the last state it read while it can't reach the server.
+ */
+export class ReconnectionView extends Schema.Class<
+  ReconnectionView,
+  Brand.Brand<"@usine/api/run/ReconnectionView">
+>("@usine/orchestrator/ReconnectionView")({
+  /** The line to show, such as `Reconnecting`. */
+  line: Schema.NonEmptyString,
+  /** Whether the server itself hasn't reached the Run's open Attempt yet since it started. */
+  active: Schema.Boolean,
+}) {}
+
 /** A Run with its Attempts, result links, and available operator actions. */
 export class RunView extends Schema.Class<RunView, Brand.Brand<"@usine/api/run/RunView">>(
   "@usine/orchestrator/RunView",
@@ -149,6 +163,11 @@ export class RunView extends Schema.Class<RunView, Brand.Brand<"@usine/api/run/R
   ),
   /** The idle upgrade deferring this run before it reserves a worker slot. */
   upgradeWait: Schema.NullOr(UpgradeWait).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
+  /** How to show a restart of the server, or null unless an Attempt of the Run is open. */
+  reconnection: Schema.NullOr(ReconnectionView).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
     Schema.withConstructorDefault(Effect.succeed(null)),
   ),

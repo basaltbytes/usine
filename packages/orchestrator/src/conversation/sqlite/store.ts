@@ -8,12 +8,15 @@ import {
   followUpOf,
   isAttachedMessage,
   isOpen,
+  isRunning,
+  keepCancel,
   Message,
   MessageSequence,
   numbered,
   placed,
   posted,
   replied,
+  requestCancel,
   Turn,
   TurnEvent,
 } from "@usine/core/conversation";
@@ -172,13 +175,21 @@ export const sqliteConversationStoreLayer = Layer.effect(
         const value = yield* encode(TurnJson)(turn);
         yield* sql`INSERT INTO usine_conversation_turns ${sql.insert({ id: turn.id, conversation_id: turn.conversation, message_sequence: turn.message, state: turn.state._tag, value })}`;
       });
+    const loadTurn = (id: Turn["id"]) =>
+      sql`SELECT value FROM usine_conversation_turns WHERE id = ${id}`.pipe(
+        Effect.flatMap(decodeValues(TurnJson)),
+        Effect.map(([turn]) => turn),
+      );
     const replaceTurn = (from: Turn, to: Turn) =>
       Effect.gen(function* () {
-        const value = yield* encode(TurnJson)(to);
+        const stored = yield* loadTurn(from.id);
+        const next = stored === undefined ? to : keepCancel(stored, to);
+        const value = yield* encode(TurnJson)(next);
         const updated =
-          yield* sql`UPDATE usine_conversation_turns SET ${sql.update({ state: to.state._tag, value })} WHERE id = ${from.id} AND state = ${from.state._tag} RETURNING id`;
+          yield* sql`UPDATE usine_conversation_turns SET ${sql.update({ state: next.state._tag, value })} WHERE id = ${from.id} AND state = ${from.state._tag} RETURNING id`;
         if (updated.length === 0)
           return yield* TurnConflict.make({ turn: from.id, expected: from.state._tag });
+        return next;
       });
     const loadConversation = (id: ConversationId) =>
       sql`SELECT value FROM usine_conversations WHERE id = ${id}`.pipe(
@@ -447,19 +458,34 @@ export const sqliteConversationStoreLayer = Layer.effect(
       }),
       transition: Effect.fn("ConversationStore.transition")(function* (from, to) {
         yield* Effect.annotateCurrentSpan({ turn: from.id, from: from.state._tag });
-        yield* replaceTurn(from, to).pipe(
+        return yield* replaceTurn(from, to).pipe(
           transaction,
-          Effect.catchTag("SqlError", failure("change a turn's state")),
+          Effect.catchTag(["SqlError", "SchemaError"], failure("change a turn's state")),
+        );
+      }),
+      cancel: Effect.fn("ConversationStore.cancel")(function* ({ conversation, id }, by) {
+        yield* Effect.annotateCurrentSpan({ conversation, turn: id });
+        return yield* Effect.gen(function* () {
+          const turn = yield* loadTurn(id);
+          if (turn === undefined || !isRunning(turn))
+            return yield* TurnConflict.make({ turn: id, expected: "Running" });
+          const canceling = requestCancel(turn, by);
+          yield* replaceTurn(turn, canceling);
+          return canceling;
+        }).pipe(
+          transaction,
+          Effect.catchTag(["SqlError", "SchemaError"], failure("cancel a turn")),
         );
       }),
       answer: Effect.fn("ConversationStore.answer")(function* (from, to, reply) {
         yield* Effect.annotateCurrentSpan({ turn: from.id });
         return yield* Effect.gen(function* () {
-          yield* replaceTurn(from, to);
-          const sequence = yield* nextMessage(to.conversation);
-          const message = replied(to, reply, sequence);
-          yield* insertMessage(message);
-          return message;
+          const stored = yield* replaceTurn(from, to);
+          if (stored.state._tag === "Succeeded") {
+            const sequence = yield* nextMessage(to.conversation);
+            yield* insertMessage(replied(to, reply, sequence));
+          }
+          return stored;
         }).pipe(
           transaction,
           Effect.catchTag(["SqlError", "SchemaError"], failure("store a turn's answer")),

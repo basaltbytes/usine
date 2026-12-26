@@ -19,7 +19,13 @@ import {
   RunReader,
   summarizeRun,
 } from "@usine/engine/run-reader";
-import type { CapacityWait, RunEngine, RunStoreError, UpgradeDrain } from "@usine/engine/engine";
+import type {
+  AttemptPhase,
+  CapacityWait,
+  RunEngine,
+  RunStoreError,
+  UpgradeDrain,
+} from "@usine/engine/engine";
 import {
   type TranscriptEntry,
   TranscriptPageQuery,
@@ -61,7 +67,13 @@ import {
 import { TranscriptAttemptNotFoundError } from "./errors.ts";
 import { credentialHolderOf } from "../credential-holders.ts";
 import type { MachineQuotaWait } from "@usine/api/workers";
-import { ApprovalView, RunDurationView, RunSummaryView, RunView } from "@usine/api/run";
+import {
+  ApprovalView,
+  ReconnectionView,
+  RunDurationView,
+  RunSummaryView,
+  RunView,
+} from "@usine/api/run";
 
 /** The number of newest rows loaded per Attempt when a drawer opens. */
 const COLD_TRANSCRIPT_LIMIT = 500;
@@ -150,11 +162,13 @@ export const declaredWorkers = (workers: ReadonlyArray<ConfigWorker>): DeclaredW
 
 /**
  * Returns the operator's view of `attempt`, with `report`, the final report it kept, if any, and
- * `outcome`, the Loop outcome applied for that report, if any.
+ * `outcome`, the Loop outcome applied for that report, if any. An open Attempt whose Run
+ * reconnects hasn't resumed after the latest restart, so it has no `reattachedLine`.
  */
 const attemptSummaryView = (
   attempt: RunSummary["attempts"][number] | RunSnapshot["attempts"][number],
   workers: WorkerAccesses,
+  reconnection: ReconnectionView | null,
   report: string | null = null,
   outcome: OutcomeName | null = null,
 ): AttemptSummaryView =>
@@ -178,6 +192,11 @@ const attemptSummaryView = (
       onNone: () => null,
       onSome: DateTime.formatIso,
     }),
+    reattachedLine:
+      Option.isNone(attempt.reattachedAt) ||
+      (Option.isNone(attempt.outcome) && reconnection?.active === true)
+        ? null
+        : "Resumed; the command in progress was stopped",
     outOfMemory: Option.getOrNull(attempt.outOfMemory),
   });
 
@@ -254,14 +273,19 @@ export const readRunningEvents = Effect.fn("Operator.readRunningEvents")(functio
   return new Map(read.map(({ runId, event }) => [runId, event] as const));
 });
 
-/** The Runs that the engine in this process holds: for an upgrade, and for capacity groups. */
+/** What the engine in this process knows about its Runs besides their stored state. */
 export interface EngineWaits {
   readonly upgrade: UpgradeDrain | null;
   readonly capacity: ReadonlyArray<CapacityWait>;
+  /** The engine's start, and what its Attempts do now, or null in a process that drives no Run. */
+  readonly engine: {
+    readonly startedAt: DateTime.Utc;
+    readonly phases: ReadonlyMap<RunId, AttemptPhase>;
+  } | null;
 }
 
 /** The waits of a process that drives no Run, as in setup mode. */
-const noEngineWaits: EngineWaits = { upgrade: null, capacity: [] };
+const noEngineWaits: EngineWaits = { upgrade: null, capacity: [], engine: null };
 
 /** Reads the waits of `engine`, or none without an engine. */
 export const readEngineWaits = (
@@ -273,6 +297,7 @@ export const readEngineWaits = (
       Effect.all({
         upgrade: Effect.map(runs.upgradeDrain, Option.getOrNull),
         capacity: runs.capacityWaits,
+        engine: Effect.map(runs.attemptPhases, (phases) => ({ startedAt: runs.startedAt, phases })),
       }),
   });
 
@@ -322,6 +347,25 @@ export const workerWaits = (
 });
 
 /**
+ * Returns how to show a restart of the server on a Run with an open Attempt. An Attempt that an
+ * earlier process left open reconnects until this one has its checkout.
+ */
+const reconnectionOf = (
+  { run, attempts }: RunSummary,
+  engine: EngineWaits["engine"],
+): ReconnectionView | null => {
+  const last = attempts.at(-1);
+  if (run.state._tag !== "Running" || last === undefined || Option.isSome(last.outcome))
+    return null;
+  const left = engine !== null && DateTime.isLessThan(last.startedAt, engine.startedAt);
+  const phase = engine?.phases.get(run.id);
+  return ReconnectionView.make({
+    line: "Reconnecting",
+    active: left && (phase === undefined || phase === "reattaching"),
+  });
+};
+
+/**
  * Returns the operator's view of a saved Run. `pausedLoops` gives the paused Loops, `workers` how
  * each Attempt's Worker is accessed and who holds the credential its harness used, and `waits` what
  * the Run waits for on its Worker.
@@ -331,11 +375,12 @@ export const runSummaryView = (
   pausedLoops: ReadonlySet<LoopName>,
   workers: DeclaredWorkers,
   waits: WorkerWaits = noWorkerWaits,
-  { upgrade, capacity }: EngineWaits = noEngineWaits,
+  { upgrade, capacity, engine }: EngineWaits = noEngineWaits,
 ): RunSummaryView => {
   const open = RunState.isOpen(snapshot.run.state);
   const providerRetry = providerRetryOf(snapshot, capacity, workers.holderOf);
   const reconnecting = waits.reconnecting.get(snapshot.run.id);
+  const reconnection = reconnectionOf(snapshot, engine);
   const unresolved = !Option.contains(
     snapshot.resolvedFailureAttemptId,
     snapshot.attempts.at(-1)?.id,
@@ -352,6 +397,7 @@ export const runSummaryView = (
     ciWait: snapshot.run.state._tag === "AwaitingCi" ? snapshot.run.state.handoff : null,
     upgradeWait:
       open && upgrade !== null && upgrade.runIds.includes(snapshot.run.id) ? upgrade.wait : null,
+    reconnection,
     providerRetry: Option.getOrNull(providerRetry),
     loopPaused: pausedLoops.has(snapshot.run.loop),
     machineWait: open ? (waits.machines.get(snapshot.run.id) ?? null) : null,
@@ -364,7 +410,9 @@ export const runSummaryView = (
           }),
     openedAt: DateTime.formatIso(snapshot.run.openedAt),
     closedAt: Option.match(snapshot.closedAt, { onNone: () => null, onSome: DateTime.formatIso }),
-    attempts: snapshot.attempts.map((attempt) => attemptSummaryView(attempt, workers.accesses)),
+    attempts: snapshot.attempts.map((attempt) =>
+      attemptSummaryView(attempt, workers.accesses, reconnection),
+    ),
     approvalReason: Option.getOrNull(snapshot.approvalReason),
     approval: Option.match(snapshot.approval, {
       onNone: () => null,
@@ -403,9 +451,10 @@ export const runView = (
   waits: WorkerWaits = noWorkerWaits,
   engine: EngineWaits = noEngineWaits,
   item: RunView["item"] = rawItemRef(snapshot.itemKey),
-): RunView =>
-  RunView.make({
-    ...runSummaryView(summarizeRun(snapshot), pausedLoops, workers, waits, engine),
+): RunView => {
+  const summary = runSummaryView(summarizeRun(snapshot), pausedLoops, workers, waits, engine);
+  return RunView.make({
+    ...summary,
     item,
     issues: Option.toArray(snapshot.step.result).flatMap(({ facts }) =>
       facts.filter((fact) => fact._tag === "Issue"),
@@ -420,6 +469,7 @@ export const runView = (
         ...attemptSummaryView(
           attempt,
           workers.accesses,
+          summary.reconnection,
           Option.getOrNull(Option.map(attempt.result, ({ message }) => message)),
           Option.getOrNull(Option.flatMap(attempt.result, ({ outcome }) => outcome)),
         ),
@@ -427,6 +477,7 @@ export const runView = (
       }),
     ),
   });
+};
 
 const transcriptPayload = (
   payload: AttemptChannel.OutboundPayload | AttemptChannel.InboundPayload,

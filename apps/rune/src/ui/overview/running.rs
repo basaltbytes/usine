@@ -7,7 +7,7 @@ use crate::ui::components::{
     Column, DataTable, data_table, section_heading, usine_mark_running_el,
 };
 use crate::ui::live_clock::LiveClockKind;
-use crate::ui::run::parts::{run_who_el, short_loop_name, upgrade_wait_line};
+use crate::ui::run::parts::{reconnection_line, run_who_el, short_loop_name, upgrade_wait_line};
 use chrono::{DateTime, Utc};
 use rune::{Align, Cursor, El, Tx, col, row, text};
 use std::time::Duration;
@@ -123,6 +123,16 @@ fn render_running_row(
     };
 
     let mut pills: Vec<El> = Vec::new();
+    if let Some(reconnecting) = &run.reconnecting {
+        pills.push(inline_pill(
+            "Reconnecting",
+            theme.colors.warning,
+            Some(reconnecting.plain()),
+            theme,
+        ));
+    } else if let Some(line) = reconnection_line(run.reconnection.as_ref(), state) {
+        pills.push(inline_pill(line, theme.colors.run_waiting, None, theme));
+    }
     if run.ci_wait.is_some() {
         pills.push(inline_pill(
             "Waiting for CI",
@@ -144,14 +154,6 @@ fn render_running_row(
             &format!("Waiting for {}", mw.worker),
             theme.colors.warning,
             Some(mw.message.clone()),
-            theme,
-        ));
-    }
-    if let Some(reconnecting) = &run.reconnecting {
-        pills.push(inline_pill(
-            "Reconnecting",
-            theme.colors.warning,
-            Some(reconnecting.plain()),
             theme,
         ));
     }

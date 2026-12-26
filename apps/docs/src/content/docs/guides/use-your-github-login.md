@@ -34,7 +34,7 @@ usine config edit settings instance
 usine restart
 ```
 
-`usine restart` refuses to stop active attempts unless you pass `--force`. A personal identity requires every worker to be `local` and [`plugins.github.webhooks.mode`](/reference/configuration/plugins/#webhook-hints) to be `off`; otherwise saving fails with `github.identity: personal requires every worker to be local, because attempts get your own GitHub token. Worker build is ssh.` or, at `plugins.github.webhooks.mode`, `github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.`
+Running attempts resume after `usine restart`; pass `--wait` to let them finish first. A personal identity requires every worker to be `local` and [`plugins.github.webhooks.mode`](/reference/configuration/plugins/#webhook-hints) to be `off`; otherwise saving fails with `github.identity: personal requires every worker to be local, because attempts get your own GitHub token. Worker build is ssh.` or, at `plugins.github.webhooks.mode`, `github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.`
 
 At startup, usine reads your token, checks it with GitHub, enrolls your account as an instance admin, and starts the runtime without App setup. Open the sign-in link that `usine up` prints, or run `usine sign-in-link`. To connect a model provider, open `/setup` and use **Provider connections**, or run `usine login claude` or `usine login chatgpt`.
 

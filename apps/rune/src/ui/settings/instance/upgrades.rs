@@ -11,7 +11,7 @@ use crate::commands::page::{self, PageButton, Takes};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Callout, loading_skeleton_panel, open_external_url, surface_card, usine_mark_running_el,
+    Callout, loading_skeleton_panel, open_external_url, usine_mark_running_el,
 };
 use crate::ui::settings::editor::{fact_row, field_divider, settings_card, status_pill};
 
@@ -57,7 +57,11 @@ fn upgrade_phase_pill(view: &UpgradeView, theme: &UsineTheme) -> El {
             .gap(6.0)
             .center_y()
             .child(usine_mark_running_el(12.0, theme))
-            .child(status_pill("Waiting for idle", theme.colors.warning, theme)),
+            .child(status_pill(
+                "Waiting for attempts",
+                theme.colors.warning,
+                theme,
+            )),
         "installing" => row()
             .gap(6.0)
             .center_y()
@@ -154,19 +158,11 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                     .wrap(),
             );
         } else {
-            let status_copy = match view.phase.as_str() {
-                "waiting" => {
-                    "Waiting for running attempts to finish. No new attempts will start.".to_owned()
-                }
-                "installing" => {
-                    "Installing and restarting. The client will reconnect when the server answers."
-                        .to_owned()
-                }
+            let status_copy = match &view.available {
+                _ if phase_busy => view.message.clone().unwrap_or_default(),
                 _ if view.mode == "off" => "Upgrade checks are off.".to_owned(),
-                _ => match &view.available {
-                    Some(ver) => format!("Version {ver} is available."),
-                    None => "No newer version is available.".to_owned(),
-                },
+                Some(ver) => format!("Version {ver} is available."),
+                None => "No newer version is available.".to_owned(),
             };
 
             let mut status_row = row()
@@ -226,7 +222,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                             .key("instance-upgrade-cancel"),
                     ),
                 );
-            } else if view.available.is_some() && !phase_busy && view.phase != "failed" {
+            } else if view.available.is_some() && !phase_busy {
                 let request = state.session_can.as_ref().map(|can| &can.request_upgrade);
                 let start_button = |label: &'static str, timing: &'static str, variant| {
                     let command = ids::UPGRADE_START.on(timing);
@@ -245,46 +241,31 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                         .build(&theme.kit)
                         .key(format!("instance-upgrade-{timing}"))
                 };
+                let sentence =
+                    |copy: &str, font, color| text(copy).font(font).color(color).wrap().w_full();
+                if let Some(effect) = &view.effect {
+                    content =
+                        content.child(sentence(&effect.now, theme.kit.ty.ui, theme.colors.text));
+                }
                 content = content.child(
                     row()
                         .w_full()
-                        .gap(12.0)
+                        .gap(8.0)
                         .flex_wrap()
-                        .child(
-                            surface_card(col(), theme)
-                                .grow(1.0)
-                                .shrink()
-                                .min_w(240.0)
-                                .padding(12.0)
-                                .gap(6.0)
-                                .child(start_button(
-                                    "Upgrade when idle",
-                                    "idle",
-                                    ButtonVariant::Contrast,
-                                ))
-                                .child(
-                                    text("Stops new attempts and waits for running attempts to finish.")
-                                        .font(theme.kit.ty.small)
-                                        .color(theme.colors.text_muted)
-                                        .wrap(),
-                                ),
-                        )
-                        .child(
-                            surface_card(col(), theme)
-                                .grow(1.0)
-                                .shrink()
-                                .min_w(240.0)
-                                .padding(12.0)
-                                .gap(6.0)
-                                .child(start_button("Upgrade now", "now", ButtonVariant::Outline))
-                                .child(
-                                    text("Restarts immediately. Running attempts reattach.")
-                                        .font(theme.kit.ty.small)
-                                        .color(theme.colors.text_muted)
-                                        .wrap(),
-                                ),
-                        ),
+                        .child(start_button("Upgrade now", "now", ButtonVariant::Contrast))
+                        .child(start_button(
+                            "Wait for running attempts",
+                            "idle",
+                            ButtonVariant::Outline,
+                        )),
                 );
+                if let Some(effect) = &view.effect {
+                    content = content.child(sentence(
+                        &effect.idle,
+                        theme.kit.ty.small,
+                        theme.colors.text_muted,
+                    ));
+                }
             }
         }
 
@@ -347,27 +328,17 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
             None => {}
         }
 
-        if let Some(msg) = &view.message
-            && !msg.trim().is_empty()
+        if view.phase == "failed"
+            && let Some(msg) = &view.message
         {
-            if view.phase == "failed" {
-                content = content.child(
-                    Callout::danger()
-                        .role("alert")
-                        .title("Upgrade notice")
-                        .description(msg.clone())
-                        .build(&theme.kit)
-                        .key("instance-upgrade-message-err"),
-                );
-            } else {
-                content = content.child(
-                    text(msg.clone())
-                        .role("status")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_muted)
-                        .wrap(),
-                );
-            }
+            content = content.child(
+                Callout::danger()
+                    .role("alert")
+                    .title("Upgrade notice")
+                    .description(msg.clone())
+                    .build(&theme.kit)
+                    .key("instance-upgrade-message-err"),
+            );
         }
 
         if let Some(action_err) = &ui.action_error {

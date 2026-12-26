@@ -339,7 +339,7 @@ it.live(
     Effect.gen(function* () {
       const f = yield* fixture();
       yield* Effect.addFinalizer(() =>
-        Effect.promise(() => f.usine("stop", "--force", "--timeout", "10")).pipe(
+        Effect.promise(() => f.usine("stop", "--timeout", "10")).pipe(
           Effect.ensuring(
             Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
               fileSystem.remove(f.root, { recursive: true, force: true }),
@@ -404,7 +404,7 @@ it.live(
     Effect.gen(function* () {
       const f = yield* fixture();
       yield* Effect.addFinalizer(() =>
-        Effect.promise(() => f.usine("stop", "--force", "--timeout", "10")).pipe(
+        Effect.promise(() => f.usine("stop", "--timeout", "10")).pipe(
           Effect.ensuring(
             Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
               fileSystem.remove(f.root, { recursive: true, force: true }),

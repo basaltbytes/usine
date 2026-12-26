@@ -1,7 +1,9 @@
 //! Executable-level CLI dispatch tests for detached desktop update helpers.
 
 use std::process::Command;
+use std::time::{Duration, Instant};
 use usine_rune_core::updater::platform::linux::APPLY_LINUX_UPDATE_FLAG;
+use usine_rune_core::updater::platform::predecessor::spawn_successor;
 
 #[cfg(unix)]
 #[test]
@@ -79,4 +81,23 @@ fn binary_rejects_incomplete_apply_linux_update_without_starting_gui() {
         stderr.contains("requires --pid"),
         "expected --apply-linux-update argument error, got stderr: {stderr}"
     );
+}
+
+/// Catches an updated app that starts beside the one it replaces, which still hands its server
+/// over.
+#[test]
+fn an_updated_app_starts_once_the_one_it_replaces_ends() {
+    // It ends at once when it starts, over the arguments that are missing.
+    let mut command = Command::new(env!("CARGO_BIN_EXE_usine-rune"));
+    let (mut app, input) =
+        spawn_successor(command.arg(APPLY_LINUX_UPDATE_FLAG)).expect("spawn the updated app");
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(app.try_wait().expect("poll").is_none(), "it didn't wait");
+
+    drop(input);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while app.try_wait().expect("poll").is_none() {
+        assert!(Instant::now() < deadline, "it still waits");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }

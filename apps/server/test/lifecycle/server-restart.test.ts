@@ -11,7 +11,7 @@ import { AgentLogEntry, RestartPhase, RestartPlan, RestartResult } from "../supp
 
 const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
 
-/** How the test stops the server: `usine stop --force` sends two signals. */
+/** How the test stops the server: a second signal skips the handover. */
 type Stop = "two signals" | "SIGKILL";
 
 /** Allows for a CI machine under load. */
@@ -151,7 +151,7 @@ const runPlan = Effect.fn("test.runPlan")(function* (plan: RestartPlan, stop: St
   const last = plan.restarts + 1;
   const server = yield* startServer(directory, last);
   yield* written(directory, last, "result.json", server);
-  // No Attempt runs any more, so the first signal ends the drain.
+  // No Attempt runs any more, so the first signal ends the server.
   yield* signal(server, "SIGTERM");
   yield* interrupted(server);
   const result = yield* fs

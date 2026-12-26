@@ -33,7 +33,7 @@ use crate::runtime::setup_flow::PendingSetupManifest;
 use crate::runtime::updates::UpdaterHandle;
 #[cfg(test)]
 use crate::runtime::updates::UpdaterTestOverride;
-use crate::server::{CrashWindow, ManagedServer};
+use crate::server::{CrashWindow, HandoverSkip, ManagedServer};
 use crate::walkthrough::WalkthroughReviewState;
 
 const SSE_COALESCE_WINDOW: std::time::Duration = std::time::Duration::from_millis(250);
@@ -178,6 +178,7 @@ pub(super) struct RuntimeActor {
     pub(super) instance_dir: PathBuf,
     pub(super) sink: Arc<dyn EventSink>,
     pub(super) active_pid: Arc<AtomicU32>,
+    pub(super) handover_skip: HandoverSkip,
     pub(super) generation: Arc<AtomicU64>,
     pub(super) server: Option<ManagedServer>,
     pub(super) client: Option<Arc<UsineClient>>,
@@ -225,6 +226,7 @@ pub(crate) async fn run_actor(
     config: ActorStartConfig,
     mut cmd_rx: mpsc::UnboundedReceiver<AppCommand>,
     active_pid: Arc<AtomicU32>,
+    handover_skip: HandoverSkip,
 ) {
     let mut allow_volatile_fallback = false;
     let paths = match config.paths_override {
@@ -271,6 +273,7 @@ pub(crate) async fn run_actor(
         instance_dir: instance_dir.clone(),
         sink: config.sink,
         active_pid,
+        handover_skip,
         generation: Arc::new(AtomicU64::new(0)),
         server: None,
         client: None,

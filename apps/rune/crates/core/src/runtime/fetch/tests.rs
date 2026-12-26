@@ -69,6 +69,7 @@ fn sample_run_detail(
             ci_wait: None,
             handoff: None,
             upgrade_wait: None,
+            reconnection: None,
             provider_retry: None,
             machine_wait: None,
             reconnecting: None,

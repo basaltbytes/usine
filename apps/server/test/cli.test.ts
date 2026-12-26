@@ -249,31 +249,31 @@ describe("usine CLI", () => {
     }),
   );
 
-  it.live("parses the lifecycle commands with their timeout, force, and check flags", () =>
+  it.live("parses the lifecycle commands with their timeout, wait, and check flags", () =>
     Effect.gen(function* () {
       const parse = (args: ReadonlyArray<string>) =>
         parseCli(args, { ...noEnvironment, port: Option.some("invalid") });
       const status = yield* parse(["status"]);
       const stop = yield* parse(["stop"]);
-      const restart = yield* parse(["restart", "--timeout", "30", "--force"]);
+      const restart = yield* parse(["restart", "--timeout", "30", "--wait"]);
       const upgrade = yield* parse(["upgrade", "0.4.0", "--check", "--timeout=5"]);
       const latest = yield* parse(["upgrade"]);
       const detached = yield* parseCli(["up", "--detach"], noEnvironment);
 
       assert.strictEqual(status._tag, "StatusCommand");
       assert(stop._tag === "StopCommand");
-      assert.strictEqual(Duration.toSeconds(stop.options.timeout), 120);
-      assert.isFalse(stop.options.force);
+      assert.deepStrictEqual(stop.options.timeout, Option.none());
+      assert.isFalse(stop.options.wait);
       assert(restart._tag === "RestartCommand");
-      assert.strictEqual(Duration.toSeconds(restart.options.timeout), 30);
-      assert.isTrue(restart.options.force);
+      assert.deepStrictEqual(restart.options.timeout, Option.some(Duration.seconds(30)));
+      assert.isTrue(restart.options.wait);
       assert(upgrade._tag === "UpgradeCommand");
       assert.deepStrictEqual(upgrade.version, Option.some("0.4.0"));
       assert.isTrue(upgrade.check);
       const next = yield* parse(["upgrade", "--channel", "next"]);
       assert(next._tag === "UpgradeCommand");
       assert.deepStrictEqual(next.version, Option.some("next"));
-      assert.strictEqual(Duration.toSeconds(upgrade.options.timeout), 5);
+      assert.deepStrictEqual(upgrade.options.timeout, Option.some(Duration.seconds(5)));
       assert(latest._tag === "UpgradeCommand");
       assert.deepStrictEqual(latest.version, Option.none());
       assert(detached._tag === "UpCommand");

@@ -17,7 +17,7 @@ import {
   Schedule,
   Schema,
 } from "effect";
-import { DEFAULT_LIFECYCLE_TIMEOUT_SECONDS, Port, type UpCommand } from "./cli.ts";
+import { DEFAULT_START_TIMEOUT_SECONDS, Port, type UpCommand } from "./cli.ts";
 import { InstanceInUseError } from "./instance/lock.ts";
 import { type InstanceLaunch, ProcessId, currentLaunch, instanceFiles } from "./instance/record.ts";
 import { hasStarted } from "./instance/operator-api.ts";
@@ -454,7 +454,7 @@ export const upDetached = Effect.fn("Cli.upDetached")(function* (
     launch,
     service,
     ProcessId.make(process.pid),
-    Duration.seconds(DEFAULT_LIFECYCLE_TIMEOUT_SECONDS),
+    Duration.seconds(DEFAULT_START_TIMEOUT_SECONDS),
   );
   yield* Console.log(startedMessage(started));
 });

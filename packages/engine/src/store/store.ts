@@ -79,6 +79,12 @@ const makeRunStore = Effect.gen(function* () {
     actions: operatorActions,
   }).pipe(Effect.provideService(ChangeBus, bus));
 
+  const recordReattach = Effect.fn("RunStore.recordReattach")(function* (attemptId: AttemptId) {
+    yield* Effect.annotateCurrentSpan({ attemptId });
+    const at = yield* DateTime.now;
+    yield* inTransaction((tx) => tx.recordReattach(attemptId, at));
+  }, persistence("record attempt reattach"));
+
   const recordSalvage = Effect.fn("RunStore.recordSalvage")(function* (
     attemptId: AttemptId,
     salvage: AttemptSalvage,
@@ -256,6 +262,7 @@ const makeRunStore = Effect.gen(function* () {
     recordSalvage,
     recordComments,
     recordOutOfMemory,
+    recordReattach,
     attemptWindows,
     discardLeftovers,
     discardClosedAttempt,
@@ -385,6 +392,8 @@ export class RunStore extends Context.Service<
       submission: Submission,
       requestedRunId: RunId,
     ) => Effect.Effect<Claim, RunStoreError>;
+    /** Records that this process has the checkout of an Attempt that an earlier one started. */
+    readonly recordReattach: (attemptId: AttemptId) => Effect.Effect<void, RunStoreError>;
     /** Records what the executor kept of an Attempt's workspace, whatever the outcome. */
     readonly recordSalvage: (
       attemptId: AttemptId,

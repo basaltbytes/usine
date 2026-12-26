@@ -13,6 +13,7 @@ import {
   PermissionRequestId,
   PermissionRequest,
   CallEffect,
+  isSameCall,
   requested,
   settle,
 } from "../src/permission-request.ts";
@@ -88,6 +89,21 @@ it("preserves resolved and newly created targets when a settled permission reque
   const existing = settle(request, at, { _tag: "Succeeded", result: "ok" });
   assert(existing.state._tag === "Ran");
   assert.isUndefined(existing.state.created);
+});
+
+it("recognizes a repeated call only by an equal operation, target, and arguments", () => {
+  const call = (over: { operation?: string; target?: string; lane?: string } = {}) =>
+    OperationCall.make({
+      ...request.call,
+      operation: OperationName.make(over.operation ?? "moveBoardItem"),
+      target: CallTarget.make(over.target ?? "owner/repo#3"),
+      arguments: { number: 3, body: { lane: over.lane ?? "ready" } },
+    });
+  assert.isTrue(isSameCall(call(), call()), "a rerun must not repeat an approved call");
+  // A different call must ask for its own permission.
+  assert.isFalse(isSameCall(call(), call({ operation: "removeBoardItem" })));
+  assert.isFalse(isSameCall(call(), call({ target: "owner/repo#4" })));
+  assert.isFalse(isSameCall(call(), call({ lane: "done" })));
 });
 
 it("rejects a stored call effect without an identity", () => {

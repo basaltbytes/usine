@@ -213,19 +213,8 @@ export const attemptOperations = Effect.gen(function* () {
           return AttemptRecoveryFailed.make();
         }
         if (decision._tag === "ReattachAttempt") {
-          const reattachedAt = yield* DateTime.now;
-          const attempt = Attempt.make({
-            ...decision.attempt,
-            reattachedAt: Option.some(reattachedAt),
-          });
-          yield* tx.recordReattach(attempt.id, reattachedAt);
+          const { attempt } = decision;
           yield* Effect.annotateCurrentSpan({ attemptId: attempt.id });
-          yield* Effect.logInfo("Attempt reattached after an orchestrator restart", {
-            runId,
-            attemptId: attempt.id,
-            number: attempt.number,
-            worker: attempt.worker,
-          });
           if (attempt.worker !== worker) {
             // The Run reserves a slot on the Attempt's own Worker (#177), so a lease on another
             // Worker is a `StepExecutor` defect.

@@ -296,6 +296,11 @@ export class AttemptView extends Schema.Class<
   reattachedAt: Schema.NullOr(Schema.String).pipe(
     Schema.withConstructorDefault(Effect.succeed(null)),
   ),
+  /** The line that says what the restart of `reattachedAt` did to the Attempt, or null. */
+  reattachedLine: Schema.NullOr(Schema.NonEmptyString).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
   /** The processes the kernel killed in the Attempt's container for memory, or null if none. */
   outOfMemory: Schema.NullOr(OutOfMemoryKills).pipe(
     Schema.withConstructorDefault(Effect.succeed(null)),

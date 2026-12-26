@@ -1,9 +1,22 @@
-use usine_rune_core::api::types::{Message, ProviderRetryView, RunDetailView, UpgradeWaitView};
+use usine_rune_core::api::types::{
+    Message, ProviderRetryView, ReconnectionView, RunDetailView, UpgradeWaitView,
+};
 
-use crate::state::{full_time_label, machine_provider_label};
+use crate::state::{AppState, full_time_label, machine_provider_label};
 
 pub(crate) fn upgrade_wait_line(wait: &UpgradeWaitView) -> String {
     format!("Waiting for the upgrade restart to {}", wait.target)
+}
+
+/// The server's line for a running run whose server restarts: until its attempt resumed, and while
+/// this app has no connection to the server.
+pub(crate) fn reconnection_line<'a>(
+    reconnection: Option<&'a ReconnectionView>,
+    state: &AppState,
+) -> Option<&'a str> {
+    reconnection
+        .filter(|view| view.active || !state.sse_live)
+        .map(|view| view.line.as_str())
 }
 
 /// A wait that takes precedence over the normal status and activity summary.
@@ -186,7 +199,7 @@ mod tests {
     #[test]
     fn shows_the_servers_sentence_without_escapes_while_reconnecting() {
         assert_eq!(
-            run_state_line(&scene("run-reconnecting")),
+            run_state_line(&scene("run-reattaching")),
             "Reconnecting to the attempt on build_1 after a server restart. Last error: The machine can't be reached"
         );
     }

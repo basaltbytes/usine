@@ -59,7 +59,7 @@ The [status bar](../docs/src/content/docs/guides/use-the-desktop-app.md) shows t
 
 `src/menu_bar/` owns the [icon and its menu](../docs/src/content/docs/guides/use-the-desktop-app.md#use-usine-from-the-menu-bar-or-system-tray). `model.rs` builds the menu from `AppState` as plain data, `icon.rs` holds the native tray, and `window.rs` hides the window and quits. A headless run makes no icon, so the tests read the model. A window that you open with `--scene` makes no icon either, doesn't change **Open at login**, and quits when you close it. A press on an item runs a registered command, such as `need.approve:<entry ID>`.
 
-On macOS the icon is the brand mark in one color, drawn in code. On Windows and Linux it is a PNG from `packaging/tray/`, which `scripts/generate-icons.sh` renders with each number. Use `--scene quit-confirm` to inspect the question before a quit that interrupts runs.
+On macOS the icon is the brand mark in one color, drawn in code. On Windows and Linux it is a PNG from `packaging/tray/`, which `scripts/generate-icons.sh` renders with each number. Use `--scene quit-confirm` to inspect the question before a quit that interrupts runs, and `--scene quit-waits` to inspect the wait for the local server after it.
 
 ## Command palette
 
@@ -110,7 +110,7 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
 - **`usine-rune-core` (`crates/core/`)** — Pure-Rust backend crate with no GUI dependencies:
   - Login-shell `PATH` discovery with marker-delimited parsing and a non-secret allowlist cache (`shell_env.rs`)
   - Idempotent essential-mode workspace bootstrap (`bootstrap.rs`)
-  - Managed local `@usine/server` child process lifecycle with bounded log rotation, secret redaction, rolling crash-window backoff, and two-stage `SIGTERM` shutdown (`server/`)
+  - Managed local `@usine/server` child process lifecycle with bounded log rotation, secret redaction, rolling crash-window backoff, and a two-stage shutdown that leaves the server time to hand its runs over, over `SIGTERM` or, on Windows, its standard input (`server/`)
   - Async HTTP client with local member-session upgrades and a shared connection pool for remote API requests and events (`api/client/`)
   - Chunk-safe SSE change stream (`GET /api/changes`) with `Last-Event-ID` reconnection (`api/sse.rs`)
   - Background Tokio runtime actor and headless live smoke test (`runtime/`)

@@ -41,6 +41,7 @@ import { permissionsLayer } from "../../src/conversation/permissions/permissions
 import type { PermissionStore } from "../../src/conversation/permissions/store.ts";
 import type { ComputerStore } from "../../src/computers/store.ts";
 import type { ConversationStore } from "../../src/conversation/store.ts";
+import { SupervisorHandover } from "../../src/conversation/handover.ts";
 import { SupervisorSourceTrees } from "../../src/supervisor-sandbox.ts";
 import { CurrentInstance } from "../../src/current-instance/current-instance.ts";
 import { fixedInstance } from "../support/current-instance.ts";
@@ -82,7 +83,13 @@ export const request = (text: string): ConversationRequest => ({
 /** The commit that every turn reads of each repository. */
 export const head = CommitSha.make("0123456789abcdef0123456789abcdef01234567");
 
-type ObservedTurn = { message: string; seat: SupervisorSeat; outcomes: TurnRequests["outcomes"] };
+type ObservedTurn = {
+  message: string;
+  seat: SupervisorSeat;
+  outcomes: TurnRequests["outcomes"];
+  /** The tokens that the conversation spent before the turn's session. */
+  spent: number | undefined;
+};
 
 /** Runs the scripted tool calls before the harness replies, unless the poster lost access. */
 const access = (
@@ -109,8 +116,9 @@ const access = (
           needsTotal: 3,
           run: (run, turn, observe) =>
             Effect.gen(function* () {
-              const { message, seat } = turn;
-              observed.push({ message, seat, outcomes: requests.outcomes });
+              const { message, seat, usage } = turn;
+              const spent = Option.getOrUndefined(usage)?.totalTokens;
+              observed.push({ message, seat, outcomes: requests.outcomes, spent });
               const pending = yield* Ref.getAndSet(calls, []);
               yield* Effect.forEach(pending, (call, index) =>
                 requests.call(call, Option.some(`call-${index}`)).pipe(Effect.orDie),
@@ -126,6 +134,8 @@ export interface Setup {
   readonly scripts: Array<Script>;
   readonly settings?: Settings;
   readonly sandbox?: SupervisorPlacementService;
+  /** Holds the turns and answers of the start until it completes. */
+  readonly released?: Effect.Effect<void>;
   /** Records the change notices instead of a change bus, when given. */
   readonly published?: Array<ScopedChange>;
   /** The directory that holds each repository's exported source; `/sources` by default. */
@@ -169,6 +179,7 @@ export const conversations = (
     const current = yield* Ref.make(loaded);
     const layer = conversationsLayer.pipe(
       Layer.provideMerge(permissionsLayer),
+      Layer.provideMerge(SupervisorHandover.layer(setup.released)),
       Layer.provideMerge(
         computersLayer.pipe(Layer.provide(setup.computers ?? memoryComputerStoreLayer)),
       ),

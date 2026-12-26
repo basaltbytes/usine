@@ -35,6 +35,7 @@ import {
   MessageAttachments,
   awaitComputer,
   bodyText,
+  Canceled,
   cancelTurn,
   Conversation,
   ConversationId,
@@ -56,6 +57,9 @@ import {
   moveToInstance,
   placed,
   posted,
+  keepCancel,
+  requestCancel,
+  requeueTurn,
   restartTurn,
   resumePoint,
   startTurn,
@@ -359,6 +363,71 @@ it("holds the queue with a waiting turn until it moves to the instance or ends",
     ["Canceled", "Computer", false, false, false],
   ]);
   assert.deepStrictEqual([moved.id, moved.message], [first.id, first.message]);
+});
+
+it("runs a turn that stops cut again however often they do, also after a wait for a computer", () => {
+  const computer = { computer: ComputerId.make("laptop"), name: ComputerName.make("Laptop") };
+  let turn = restartTurn(running("t1", 1), "replayed");
+  const { ranOn } = turn;
+  assert(Option.isSome(ranOn), "a running turn has its place");
+  // More cuts than the six rolling restarts of a long investigation.
+  for (let cut = 1; cut <= 12; cut += 1) {
+    const again = requeueTurn(turn);
+    assert.strictEqual(again.state.cuts, cut);
+    assert.isUndefined(again.restarted, "the cut session's record goes with it");
+    const moved = moveToInstance(awaitComputer(again, computer, at(2)));
+    turn = startTurn(moved, at(3), ranOn.value);
+  }
+});
+
+it.effect("stores the member who canceled a running turn first, until the turn ends", () =>
+  Effect.gen(function* () {
+    const [ada, grace] = [OperatorLogin.make("ada"), OperatorLogin.make("grace")];
+    const canceling = requestCancel(requestCancel(running("t1", 1), ada), grace);
+    const codec = Schema.toCodecJson(TurnState);
+    const stored = yield* Schema.encodeEffect(codec)(canceling.state);
+    const read = yield* Schema.decodeEffect(codec)(stored);
+    assert.deepStrictEqual(read, canceling.state);
+    assert.strictEqual(canceling.state.canceledBy, ada);
+    assert.deepStrictEqual(canceling.state.startedAt, running("t1", 1).state.startedAt);
+    const replayed = restartTurn(running("t1", 1), "replayed");
+    const kept = keepCancel(canceling, replayed);
+    assert(kept.state._tag === "Running");
+    assert.deepStrictEqual([kept.state.canceledBy, kept.restarted], [ada, "replayed"]);
+    assert.deepStrictEqual(keepCancel(running("t1", 1), replayed), replayed);
+    const failure = TurnError.make({ message: "The model is gone" });
+    const failed = failTurn(replayed, at(4), failure, usage(10));
+    assert.deepStrictEqual(
+      keepCancel(canceling, failed),
+      cancelTurn(replayed, at(4), ada, usage(10)),
+      "a late end becomes the canceled one",
+    );
+    assert.deepStrictEqual(keepCancel(replayed, failed), failed);
+  }),
+);
+
+it("cancels a turn whose answer arrives after the cancel request, and saves no session", () => {
+  const ada = OperatorLogin.make("ada");
+  const session = HarnessSession.make({ id: HarnessSessionId.make("answered"), cwd: "/work" });
+  const answered = succeedTurn(running("t1", 1), at(4), session, usage(10));
+  const kept = keepCancel(requestCancel(running("t1", 1), ada), answered);
+  assert.deepStrictEqual(
+    kept.state,
+    Canceled.make({ startedAt: Option.some(at(1)), endedAt: at(4), by: ada, usage: usage(10) }),
+  );
+  assert.deepStrictEqual(resumePoint([kept], running("t2", 5)).session, Option.none());
+});
+
+it("keeps the member, time, and usage of a canceled end when another member asked first", () => {
+  const [ada, grace] = [OperatorLogin.make("ada"), OperatorLogin.make("grace")];
+  const canceled = cancelTurn(running("t1", 1), at(4), grace, usage(10));
+  const kept = keepCancel(requestCancel(running("t1", 1), ada), canceled);
+  assert.deepStrictEqual(kept, canceled);
+});
+
+it("starts a queued turn without a cancellation", () => {
+  const started = running("t1", 1);
+  assert.deepStrictEqual(keepCancel(queued("t1", 1), started), started);
 });
 
 it("keeps a conversation's place until a post sets another one", () => {

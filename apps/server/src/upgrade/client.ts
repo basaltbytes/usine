@@ -33,7 +33,7 @@ export const requestSystemUpgrade = Effect.fn("Cli.requestSystemUpgrade")(
     }
     yield* client.operator.requestUpgrade({
       payload: UpgradeRequest.make({
-        timing: command.options.force ? "now" : "idle",
+        timing: command.options.wait ? "idle" : "now",
         version: Option.some(target),
       }),
     });

@@ -32,8 +32,8 @@ use self::detail::{
 };
 use self::full::{
     scene_access, scene_agent_detail, scene_agents, scene_history, scene_instance_settings,
-    scene_members, scene_overview_stats, scene_plugins, scene_project_access,
-    scene_project_settings, scene_tokens, scene_worker_detail, scene_workers,
+    scene_instance_settings_upgrading, scene_members, scene_overview_stats, scene_plugins,
+    scene_project_access, scene_project_settings, scene_tokens, scene_worker_detail, scene_workers,
 };
 use crate::state::AppState;
 
@@ -119,8 +119,10 @@ static SCENES: &[SceneEntry] = &[
     ("run-creating", |s| run::machine(s, "creating")),
     ("run-preparing", |s| run::machine(s, "preparing")),
     ("run-quota", run::quota),
-    ("run-reconnecting", run::reconnecting),
+    ("run-reattaching", run::reattaching),
     ("run-upgrade", run::upgrade),
+    ("run-reconnecting", run::reconnecting),
+    ("run-resumed", run::resumed),
     ("run-capacity", |s| run::capacity(s, false)),
     ("run-capacity-probe", |s| run::capacity(s, true)),
     ("run-without-intervene", permissions::run_without_intervene),
@@ -204,6 +206,10 @@ static SCENES: &[SceneEntry] = &[
     ("worker-detail", scene_worker_detail),
     ("plugins", scene_plugins),
     ("instance-settings", scene_instance_settings),
+    (
+        "instance-settings-upgrading",
+        scene_instance_settings_upgrading,
+    ),
     ("access", scene_access),
     ("project-access", scene_project_access),
     ("history", scene_history),
@@ -226,6 +232,7 @@ static SCENES: &[SceneEntry] = &[
     ),
     ("app-settings-no-tray", app_settings::no_tray),
     ("quit-confirm", app_settings::quit_confirm),
+    ("quit-waits", app_settings::quit_waits),
     ("app-settings-themes", app_settings::themes),
     ("status-bar-usage", status_bar::priced),
     ("status-bar-usage-partial", status_bar::partial),
@@ -334,6 +341,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
                 salvage: None,
                 start: None,
                 reattached_at: None,
+                reattached_line: None,
                 out_of_memory: None,
             },
             item: Some(BoardItemLink {

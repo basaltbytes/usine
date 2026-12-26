@@ -26,7 +26,7 @@ Fields in this table belong to `settings`.
 | `supervisor_limits` | object | defaults below | Resource limits for supervisor sandbox containers (requires restart). See [Host limits](#host-limits). |
 | `output_retention_days` | integer ≥ 1 | keep all | Days after an issue or pull request closes or merges before usine deletes the content of its [step outputs](/reference/configuration/agents/#step-outputs). See [Output retention](#output-retention). |
 | `upgrade_channel` | `latest` or `next` | `latest` | npm channel for instance-local `@usine/server` pins and managed global installations. |
-| `upgrade_mode` | `off`, `propose`, or `automatic` | `propose` | For managed global installations, disable checks, propose upgrades, or install once active attempts finish. |
+| `upgrade_mode` | `off`, `propose`, or `automatic` | `propose` | For managed global installations, disable checks, propose upgrades, or install as soon as a check finds a release. |
 | `web_pages` | `all` or `essential` | `all` | Pages shown in the web UI: every page, or essential operational pages only. See [Web pages](#web-pages). |
 
 usine ignores obsolete `coordinator`, `parent_model`, and `parent_effort` keys in imported files and strips them from stored settings; every attempt runs on the event-driven [coordinator](/reference/configuration/agents/#coordinator).

@@ -24,6 +24,10 @@ export const configuredLaunchdService = Config.option(
 const LAUNCHCTL_TIMEOUT = "30 seconds";
 /** The `launchctl print` exit code for a job that isn't loaded. */
 const LAUNCHCTL_UNKNOWN_SERVICE = 113;
+/** The `launchctl bootout` exit code while the job's process still runs after its `SIGTERM`. */
+const LAUNCHCTL_IN_PROGRESS = 36;
+/** How long to wait for `launchctl bootout`, which can block until the job's process exits. */
+const BOOTOUT_WAIT = "10 seconds";
 
 export const launchctl = (service: LaunchdService, args: ReadonlyArray<string>) =>
   runCommand("launchctl", args, "/", LAUNCHCTL_TIMEOUT).pipe(
@@ -89,6 +93,21 @@ export const launchdPlist = Effect.fn("Instance.launchdPlist")(function* (servic
     "LaunchAgents",
     `${service.slice(service.lastIndexOf("/") + 1)}.plist`,
   );
+});
+
+/** Asks launchd to unload the job, which sends its process `SIGTERM`. Doesn't wait for its exit. */
+export const stopLaunchdService = Effect.fn("Instance.stopLaunchdService")(function* (
+  service: LaunchdService,
+) {
+  yield* Effect.annotateCurrentSpan({ service });
+  const result = yield* runCommand("launchctl", ["bootout", service], "/", LAUNCHCTL_TIMEOUT, [
+    LAUNCHCTL_IN_PROGRESS,
+  ]).pipe(
+    Effect.mapError(({ command, reason }) => LaunchctlError.make({ command, service, reason })),
+    Effect.timeoutOption(BOOTOUT_WAIT),
+  );
+  if (!Option.exists(result, ({ exitCode }) => exitCode === 0))
+    yield* Effect.logInfo("launchd still unloads the job", { service });
 });
 
 export const startLaunchdService = Effect.fn("Instance.startLaunchdService")(function* (

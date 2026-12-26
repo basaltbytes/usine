@@ -301,11 +301,20 @@ export class OutcomesMessage extends Schema.Class<
 export const Message = Schema.Union([MemberMessage, SupervisorMessage, OutcomesMessage]);
 export type Message = typeof Message.Type;
 
-/** A turn that waits for the conversation's earlier turns to end. */
+/**
+ * How many times a stop of the orchestrator cut the turn while it ran, absent when none did. The
+ * turn then runs again from its message.
+ */
+const cuts = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(Schema.optionalKey);
+
+/** A turn that waits for the conversation's earlier turns to end, or to run again after a stop. */
 export class Queued extends Schema.TaggedClass<
   Queued,
   Brand.Brand<"@usine/core/conversation/Queued">
->("TurnState/Queued")("Queued", {}) {}
+>(
+  // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
+  "TurnState/Queued",
+)("Queued", { cuts }) {}
 
 /**
  * A turn for a computer that isn't connected. It holds the conversation's queue until the computer
@@ -322,6 +331,7 @@ export class Waiting extends Schema.TaggedClass<
   /** The computer's name, for members. */
   name: ComputerName,
   since: Schema.DateTimeUtc,
+  cuts,
 }) {}
 
 /** A turn whose supervisor session is running. */
@@ -330,6 +340,9 @@ export class Running extends Schema.TaggedClass<
   Brand.Brand<"@usine/core/conversation/Running">
 >("TurnState/Running")("Running", {
   startedAt: Schema.DateTimeUtc,
+  cuts,
+  /** The member who canceled the turn, whose session then still stops. It doesn't run again. */
+  canceledBy: OperatorLogin.pipe(Schema.optionalKey),
 }) {}
 
 /**
@@ -350,7 +363,10 @@ export class Succeeded extends Schema.TaggedClass<
   usage,
 }) {}
 
-/** The orchestrator stopped while the turn ran. */
+/**
+ * The orchestrator stopped while the turn ran. Only turns that an earlier version stored have it:
+ * a turn that a stop cuts runs again.
+ */
 export class Interrupted extends Schema.TaggedClass<
   Interrupted,
   Brand.Brand<"@usine/core/conversation/Interrupted">
@@ -410,6 +426,7 @@ export class Canceled extends Schema.TaggedClass<
  *   queued ──► running ──► succeeded | failed | canceled
  *   queued ──► waiting ──► running
  *   waiting ──► queued, on the instance
+ *   running ──► queued, after a stop of the orchestrator cut it, unless a member canceled it
  *   queued | waiting ──► canceled
  *
  * Each transition accepts only a turn in its legal source state.
@@ -490,23 +507,45 @@ type TurnFields = Omit<Parameters<typeof Turn.make>[0], "state">;
 const withState = <S extends TurnState>(turn: TurnFields, state: S) =>
   Turn.make({ ...turn, state }) as Turn & { readonly state: S };
 
+const cutsOf = ({ state }: PendingTurn | RunningTurn) =>
+  state.cuts === undefined ? {} : { cuts: state.cuts };
+
 export const startTurn = (turn: PendingTurn, at: DateTime.Utc, ranOn: RanOn): RunningTurn =>
-  withState({ ...turn, ranOn: Option.some(ranOn) }, Running.make({ startedAt: at }));
+  withState(
+    { ...turn, ranOn: Option.some(ranOn) },
+    Running.make({ startedAt: at, ...cutsOf(turn) }),
+  );
+
+/**
+ * Returns `turn`, which a stop of the orchestrator cut, queued to run again from its message. Its
+ * stored events stay.
+ */
+export const requeueTurn = (turn: RunningTurn): QueuedTurn => {
+  const { restarted: _, ...fields } = turn;
+  return withState(
+    { ...fields, ranOn: Option.none() },
+    Queued.make({ cuts: (turn.state.cuts ?? 0) + 1 }),
+  );
+};
 
 /** Returns `turn` waiting for its `computer` to connect. */
 export const awaitComputer = (
   turn: QueuedTurn,
   { computer, name }: Pick<Waiting, "computer" | "name">,
   at: DateTime.Utc,
-): WaitingTurn => withState(turn, Waiting.make({ computer, name, since: at }));
+): WaitingTurn => withState(turn, Waiting.make({ computer, name, since: at, ...cutsOf(turn) }));
 
 /** Returns `turn` queued to run on the instance, as a member asked. */
 export const moveToInstance = (turn: WaitingTurn): QueuedTurn =>
-  withState({ ...turn, place: instancePlace }, Queued.make({}));
+  withState({ ...turn, place: instancePlace }, Queued.make(cutsOf(turn)));
 
 /** Records what `turn` did with the earlier messages in a new harness session. */
 export const restartTurn = (turn: RunningTurn, restarted: SessionRestart): RunningTurn =>
   withState({ ...turn, restarted }, turn.state);
+
+/** Records that `by` canceled `turn`, unless another member did first. */
+export const requestCancel = (turn: RunningTurn, by: OperatorLogin): RunningTurn =>
+  withState(turn, Running.make({ ...turn.state, canceledBy: turn.state.canceledBy ?? by }));
 
 export const succeedTurn = (
   turn: RunningTurn,
@@ -545,6 +584,20 @@ export const cancelTurn = (
       usage: spent,
     }),
   );
+
+/**
+ * Returns `next` with the cancellation of `stored`, which a write that began earlier lacks: a turn
+ * that runs keeps it, and an answer or a failure becomes the canceled end.
+ */
+export const keepCancel = (stored: Turn, next: Turn): Turn => {
+  if (!isRunning(stored) || stored.state.canceledBy === undefined) return next;
+  const { canceledBy } = stored.state;
+  if (isRunning(next)) return requestCancel(next, canceledBy);
+  const { state } = next;
+  return state._tag === "Succeeded" || state._tag === "Failed"
+    ? cancelTurn(withState(next, stored.state), state.endedAt, canceledBy, state.usage)
+    : next;
+};
 
 /**
  * Returns where a turn of `member` runs in a conversation at `place`: on the computer only when it

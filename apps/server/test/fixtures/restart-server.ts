@@ -257,7 +257,7 @@ NodeRuntime.runMain(
           running: followPlan(plan, engine, Context.get(services, WorkerStatus)).pipe(
             Effect.andThen(Effect.never),
           ),
-          drain: engine.drain,
+          handover: engine.handover,
         };
       }),
       shutdown,
