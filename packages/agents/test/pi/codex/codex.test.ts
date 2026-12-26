@@ -3393,7 +3393,10 @@ describe("Codex child backend", () => {
           clients.map(({ environment, host }) => [environment, host]),
           [[request().environment, LocalProcess.make()]],
         );
-        yield* running.steer(taskTurn("Check the test output."));
+        yield* running.intervene(
+          Steer.make({ message: "Check the test output." }),
+          () => Effect.void,
+        );
         yield* running.interrupt;
         const [events, result] = yield* Effect.all([
           Stream.runCollect(running.events),

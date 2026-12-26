@@ -108,7 +108,6 @@ const resumeAndLoseProcess = (child: ChildRequest, journal: ChildSessionJournal[
         return {
           running: {
             session: child.session,
-            steer: () => Effect.void,
             intervene: controls.intervene,
             interrupt: Effect.void,
             events: Stream.fromQueue(controls.channel.events),

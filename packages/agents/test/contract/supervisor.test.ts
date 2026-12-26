@@ -140,7 +140,6 @@ const scriptedClaude = (session: {
             session: spec.session,
             events: session.events,
             result: session.result,
-            steer: () => Effect.void,
             interrupt: Effect.void,
             intervene: () =>
               Effect.succeed(AttemptChannel.InterventionState.make({ held: false, paused: false })),

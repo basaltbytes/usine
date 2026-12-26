@@ -261,7 +261,6 @@ const makeClaudeSessions = Effect.gen(function* () {
       const query = sdk.open(input, { ...options, spawnClaudeCodeProcess: owner.spawn }, tools);
       const sent = yield* Ref.make<ReadonlyArray<string>>([]);
       const ended = yield* Ref.make<ReadonlyArray<string>>([]);
-      const bare = yield* Ref.make<ReadonlyMap<string, boolean>>(new Map());
       const output = yield* Queue.make<ClaudeOutput, SessionOperationError | Cause.Done>();
       yield* Effect.forkScoped(
         Stream.fromAsyncIterable(query, (cause) =>
@@ -313,7 +312,6 @@ const makeClaudeSessions = Effect.gen(function* () {
         output,
         sent,
         ended,
-        bare,
         login,
         retained,
         prompted: Ref.get(prompted),
@@ -516,7 +514,6 @@ const makeClaudeSessions = Effect.gen(function* () {
       const uuid = id ?? (yield* clientId);
       const { current, betweenTurns } = yield* Ref.get(state);
       const files = id === undefined ? start.attachments : [];
-      if (id === undefined) yield* Ref.update(current.bare, (old) => new Map(old).set(uuid, true));
       yield* Effect.try({
         try: () => current.input.offer(userMessage(message, uuid, files)),
         catch: (cause) => operationError("steer", spec, "Can't send a message to Claude", cause),
@@ -657,18 +654,16 @@ const makeClaudeSessions = Effect.gen(function* () {
 
     /**
      * Records that Claude cancelled or completed message `id`. Unless another message starts a turn,
-     * settles the last one: with its answer or, once a bare steer ended, as failed without a result.
+     * settles the last one with its answer.
      */
     const endMessage = Effect.fn("ClaudeRuntime.endMessage")(function* (
       id: OperatorMessageId,
       outcome: "cancelled" | "completed",
     ) {
       yield* Effect.annotateCurrentSpan({ sessionId: session.id, messageId: id, outcome });
-      const { current: launch, completedTurn, unfinishedTurn, idle } = yield* Ref.get(state);
+      const { current: launch, completedTurn } = yield* Ref.get(state);
       yield* Ref.update(launch.ended, (ended) => [...ended, id]);
       if (outcome === "cancelled") yield* conversation.messageCancelled(id);
-      if (idle && Option.isSome(unfinishedTurn) && (yield* Ref.get(launch.bare)).has(id))
-        yield* conversation.failUnlessUnread(unanswered, sentSince(unfinishedTurn.value));
       if (Option.isNone(completedTurn)) return;
       const turn = completedTurn.value;
       if (turn.phase === "superseded") yield* finishTurn(turn);
@@ -698,20 +693,16 @@ const makeClaudeSessions = Effect.gen(function* () {
         const report = decodeMessageReport(message);
         if (Option.isSome(report)) {
           const { command_uuid: id, state: reported } = report.value;
-          yield* Ref.update(launch.bare, (bare) =>
-            bare.has(id) ? new Map(bare).set(id, reported === "queued") : bare,
-          );
           if (reported === "cancelled" || reported === "completed") yield* endMessage(id, reported);
           return;
         }
         if (isTurnAnswer(message)) {
-          const bare = yield* Ref.get(launch.bare);
           yield* Ref.update(state, (current) => ({
             ...current,
             betweenTurns: false,
             idle: false,
             completedTurn: Option.none(),
-            unfinishedTurn: Option.some(sent.filter((id) => bare.get(id) !== true)),
+            unfinishedTurn: Option.some(sent),
           }));
           yield* conversation.turnStarted;
         }
@@ -925,11 +916,6 @@ const makeClaudeSessions = Effect.gen(function* () {
     });
     yield* Effect.forkScoped(recovery.loop);
 
-    const steer = Effect.fn("ClaudeRuntime.steer")((message: UserTurnText) =>
-      Effect.logDebug("Steering Claude child session", {
-        sessionId: session.id,
-      }).pipe(Effect.andThen(conversation.steer(message, send)), Effect.asVoid),
-    );
     const interrupt = Effect.logInfo("Interrupting Claude child session", {
       sessionId: session.id,
     }).pipe(
@@ -947,7 +933,6 @@ const makeClaudeSessions = Effect.gen(function* () {
       events: Stream.fromQueue(channel.events),
       interrupt,
       result: Deferred.await(channel.result),
-      steer,
       intervene: conversation.intervene,
     } satisfies RunningSession;
     return {

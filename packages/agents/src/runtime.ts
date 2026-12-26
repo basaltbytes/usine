@@ -38,7 +38,6 @@ import {
   Stream,
 } from "effect";
 import { ChildHost } from "./child-host/child-host.ts";
-import type { UserTurnText } from "./harness/user-turn.ts";
 
 /** The checkout directory of an attempt. */
 export const WorkingDirectory = Schema.NonEmptyString.pipe(Schema.brand("AgentWorkingDirectory"));
@@ -617,12 +616,6 @@ export interface RunningSession {
   readonly events: Stream.Stream<AgentSessionEvent, AgentSessionError>;
   /** Waits for the session's final message, or fails with the error that ended it. */
   readonly result: Effect.Effect<SessionResult, AgentSessionError>;
-  /**
-   * Adds guidance to the running session without creating a new attempt. No operator message
-   * stands for it, so nothing reports its read, and the harness's record of it never acknowledges
-   * an operator message with the same text; `intervene` sends operator messages.
-   */
-  readonly steer: (message: UserTurnText) => Effect.Effect<void, AgentSessionError>;
   /** Requests that the session stop its current work. */
   readonly interrupt: Effect.Effect<void, AgentSessionError>;
   /**

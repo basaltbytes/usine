@@ -5,7 +5,6 @@ import { TestClock } from "effect/testing";
 import { BACKGROUND_TURN_GRACE } from "../../../src/harness/conversation/background.ts";
 import { ConversationFactory } from "../../../src/harness/conversation/conversation.ts";
 import { ChildBackend, ChildRequest } from "../../../src/runtime.ts";
-import { taskTurn } from "../../../src/harness/user-turn.ts";
 import { noDelivery } from "../conversation/fixture.ts";
 import {
   answered,
@@ -271,7 +270,7 @@ it.effect("reports a steer read on the turn after a notification without a turn"
 it.effect.each([
   { sent: "is accepted", max: Option.none<number>(), answer: "Lint passed" },
   { sent: "is accepted under a wait limit", max: Option.some(6), answer: "Waiting for CI" },
-])("answers a bare steer that $sent before the grace period ends", ({ max, answer }) =>
+])("answers a steer that $sent before the grace period ends", ({ max, answer }) =>
   Effect.gen(function* () {
     const { output, sdk } = yield* openOutput([...answeredWithWork, tasks()]);
     const logs = infoLines();
@@ -282,7 +281,7 @@ it.effect.each([
       const result = yield* Effect.forkChild(running.result);
       while (snapshots(logs.lines) < 2) yield* Effect.yieldNow;
       yield* TestClock.adjust(Duration.subtract(BACKGROUND_TURN_GRACE, Duration.seconds(1)));
-      yield* running.steer(taskTurn("Also run the linter."));
+      yield* running.intervene(Steer.make({ message: "Also run the linter." }), noDelivery);
       yield* TestClock.adjust("2 seconds");
       assert.isUndefined(result.pollUnsafe(), "the steer's turn replaces the answer");
       if (Option.isSome(max)) yield* TestClock.adjust("1 minute");
@@ -371,18 +370,16 @@ it.effect("fails a session whose turn answered and went idle without a result", 
 );
 
 it.effect.each([
-  { steer: "a steer that Claude hasn't read", bare: false, sentFirst: true },
-  { steer: "a bare steer sent after the turn's last message", bare: true, sentFirst: false },
-])("answers $steer after a turn that goes idle without a result", ({ bare, sentFirst }) =>
+  { steer: "a steer that Claude hasn't read", sentFirst: true },
+  { steer: "a steer sent after the turn's last message", sentFirst: false },
+])("answers $steer after a turn that goes idle without a result", ({ sentFirst }) =>
   Effect.gen(function* () {
     const { output, sdk } = yield* openOutput([state("running")]);
     const logs = infoLines();
     yield* Effect.gen(function* () {
       const running = yield* (yield* ChildBackend).launch(request());
       const result = yield* Effect.forkChild(running.result);
-      const steer = bare
-        ? running.steer(taskTurn("Also run the linter."))
-        : running.intervene(Steer.make({ message: "Also run the linter." }), noDelivery);
+      const steer = running.intervene(Steer.make({ message: "Also run the linter." }), noDelivery);
       if (sentFirst) yield* steer;
       yield* Queue.offerAll(output, [assistant("Checking the logs."), tasks()]);
       while (snapshots(logs.lines) < 1) yield* Effect.yieldNow;

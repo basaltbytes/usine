@@ -16,7 +16,6 @@ import {
   oldExecutionEnds,
   SESSION,
 } from "./scripted-bridge.ts";
-import { taskTurn } from "../../src/harness/user-turn.ts";
 
 describe("OpenCode runtime", () => {
   it.live("posts all attachment paths in the OpenCode prompt on open and resume", () =>
@@ -158,30 +157,6 @@ describe("OpenCode runtime", () => {
       const refused = yield* Fiber.join(pause).pipe(Effect.flip);
       assert.strictEqual(refused._tag, "SessionOperationError");
       yield* interrupted(bridge, running);
-      for (const line of oldExecutionEnds) yield* bridge.emit(line);
-      const idle = yield* until("SessionIdle");
-      assert(idle._tag === "SessionIdle");
-      assert.deepStrictEqual(idle.message, Option.some("OLD"));
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("ends the turn at the interrupt when a steer comes before the interrupt's answer", () =>
-    Effect.gen(function* () {
-      const { bridge, running, until } = yield* launched("OLD");
-      const pause = yield* Effect.forkScoped(
-        running.intervene(Interrupt.make(), () => Effect.void),
-      );
-      const interrupt = yield* bridge.request;
-      assert.strictEqual(interrupt.path, `/api/session/${SESSION}/interrupt`);
-      // The steer goes out before OpenCode answers the interrupt, so it starts no successor.
-      const steering = yield* Effect.forkScoped(running.steer(taskTurn("Use the other approach.")));
-      const posted = yield* bridge.request;
-      assertPrompt(posted, "Use the other approach.");
-      yield* bridge.reply(posted, 200, { data: { id: "msg_early" } });
-      yield* Fiber.join(steering);
-      yield* bridge.reply(interrupt, 200, { interrupted: true });
-      yield* Fiber.join(pause);
-      yield* bridge.emit(event("session.inbox.enqueued", { inboxID: "msg_early" }));
       for (const line of oldExecutionEnds) yield* bridge.emit(line);
       const idle = yield* until("SessionIdle");
       assert(idle._tag === "SessionIdle");

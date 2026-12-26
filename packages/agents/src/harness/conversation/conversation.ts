@@ -336,12 +336,11 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
    * The harness's record of it in that turn then reads no operator message with the same text, and
    * an `after-turn` input stays separate until `turnEnded` so a delayed receipt of the ending turn
    * never consumes it. If `send` fails, `message` stays an own input until a turn ends or a
-   * process restart clears the own inputs, unless `failed` is `forget`. The caller holds the mutex.
+   * process restart clears the own inputs. The caller holds the mutex.
    */
   const sendOwn = <A extends MessageTaken | void, E>(
     message: UserTurnText,
     send: (message: UserTurnText) => Effect.Effect<A, E>,
-    failed: "keep" | "forget" = "keep",
   ) =>
     send(message).pipe(
       Effect.tap((taken) =>
@@ -351,14 +350,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
             : { ...inbox, own: [...inbox.own, message] },
         ),
       ),
-      Effect.onError(() =>
-        failed === "keep"
-          ? updateInbox((inbox) => ({ ...inbox, own: [...inbox.own, message] }))
-          : Effect.logInfo(
-              "The session's steer failed; it leaves no own input for the harness's record",
-              { sessionId: session.id },
-            ),
-      ),
+      Effect.onError(() => updateInbox((inbox) => ({ ...inbox, own: [...inbox.own, message] }))),
     );
 
   const turnEnded = Effect.fn("SessionConversation.turnEnded")(function* () {
@@ -852,19 +844,6 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       message: UserTurnText,
       send: (message: UserTurnText) => Effect.Effect<A, E>,
     ) => mutex.withPermits(1)(sendOwn(message, send)),
-    /**
-     * Sends a steer without an operator message ID as the session's own input, as `sendOwn` does.
-     * An accepted steer requests a turn, as an operator message does, so the end of a grace period
-     * no longer returns the waiting answer. If `send` fails, the steer leaves no own input, so a
-     * later operator message with the same text is read at its record.
-     */
-    steer: <A extends MessageTaken | void, E>(
-      message: UserTurnText,
-      send: (message: UserTurnText) => Effect.Effect<A, E>,
-    ) =>
-      mutex.withPermits(1)(
-        sendOwn(message, send, "forget").pipe(Effect.tap(() => requestTurn((current) => current))),
-      ),
     recover: Effect.fn("SessionConversation.recover")(function* (
       tools: ReadonlyArray<InterruptedTool>,
       send: (

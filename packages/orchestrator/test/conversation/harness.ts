@@ -131,7 +131,6 @@ export const scriptedHarness = (scripts: Array<Script>, starts: Array<Start>) =>
                 }),
               ),
             ),
-            steer: () => Effect.void,
             interrupt: Effect.void,
             intervene: () =>
               Effect.succeed(AttemptChannel.InterventionState.make({ held: false, paused: false })),

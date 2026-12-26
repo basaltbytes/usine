@@ -1,7 +1,12 @@
 import { assert, it } from "@effect/vitest";
 import { NodeServices } from "@effect/platform-node";
 import { HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
-import { Interrupt, OperatorMessage, type OperatorMessageId } from "@usine/core/attempt/channel";
+import {
+  Interrupt,
+  OperatorMessage,
+  type OperatorMessageId,
+  Steer,
+} from "@usine/core/attempt/channel";
 import { Cause, Deferred, Effect, Fiber, Layer, Option, Queue, Schema, Stream } from "effect";
 import {
   ChildRequest,
@@ -15,7 +20,7 @@ import { CodexAppServer, type CodexNotification } from "../../../src/harness/cod
 import { codexRuntime } from "../../../src/harness/codex/codex.ts";
 import { codex } from "../../../src/harness/codex/descriptor.ts";
 import { request, successfulResponses, userMessage } from "./fixture.ts";
-import { operatorTurn, serverRestartTurn, taskTurn } from "../../../src/harness/user-turn.ts";
+import { serverRestartTurn } from "../../../src/harness/user-turn.ts";
 
 /** What a session sends after a server restart. */
 const RESTART_MESSAGE = `${serverRestartTurn(request().host)}\n${CONTINUATION_MESSAGE}`;
@@ -131,7 +136,7 @@ it.effect.each(["continuation", "operator message"] as const)(
     }),
 );
 
-it.effect("drops an ended turn's own input when a bare steer queues during an interrupt", () =>
+it.effect("drops an ended turn's own input when a steer queues during an interrupt", () =>
   Effect.gen(function* () {
     const notifications = yield* Queue.make<CodexNotification, Cause.Done>();
     const receipts = yield* Queue.make<ReadonlyArray<string>>();
@@ -171,26 +176,26 @@ it.effect("drops an ended turn's own input when a bare steer queues during an in
       const running = yield* sessions.launch(req);
       const interrupting = yield* running.interrupt.pipe(Effect.forkChild);
       yield* Deferred.await(interruptStarted);
-      yield* running.steer(taskTurn("Check the diff"));
+      yield* running.intervene(Steer.make({ message: "Check the diff" }), () => Effect.void);
       const repeated = OperatorMessage.make({ message: req.prompt });
       yield* running.intervene(repeated, (state) =>
         Effect.sync(() => {
           if (Option.isSome(state)) reads.push(repeated.id);
         }),
       );
-      assert.strictEqual(turns, 1, "the bare steer and operator message wait for turn 1 to end");
+      assert.strictEqual(turns, 1, "the steer and the operator message wait for turn 1 to end");
       yield* Queue.offer(notifications, {
         method: "turn/completed",
         params: { turn: { id: "turn-1", status: "interrupted", error: null } },
       });
       yield* Deferred.await(nextTurn);
-      yield* recordInTurn(notifications, receipts, "thread-1", "turn-2", "bare", "Check the diff");
+      yield* recordInTurn(notifications, receipts, "thread-1", "turn-2", "steer", "Check the diff");
       assert.deepStrictEqual(reads, []);
       yield* recordInTurn(notifications, receipts, "thread-1", "turn-2", "op", req.prompt);
       assert.deepStrictEqual(
         reads,
         [repeated.id],
-        "the bare steer did not retain turn 1's unrecorded task",
+        "the steer did not retain turn 1's unrecorded task",
       );
       yield* Deferred.succeed(interruptResponse, undefined);
       yield* Fiber.join(interrupting);
@@ -569,7 +574,7 @@ it.effect("holds the conversation lock across turnEnded until Codex resets its t
       const session = resumed.value;
 
       const steering = yield* session.running
-        .steer(taskTurn("In-flight steer"))
+        .intervene(Steer.make({ message: "In-flight steer" }), () => Effect.void)
         .pipe(Effect.forkChild);
       yield* Deferred.await(steerStarted);
       yield* Queue.offer(notifications, turn1Completed);
@@ -594,143 +599,6 @@ it.effect("holds the conversation lock across turnEnded until Codex resets its t
     }).pipe(
       Effect.provide([server, NodeServices.layer]),
       Effect.provideService(ChildSessionJournal, ChildSessionJournal.noop),
-    );
-  }),
-);
-
-it.effect("reads no operator message at the record of a bare steer with the same text", () =>
-  Effect.gen(function* () {
-    const notifications = yield* Queue.make<CodexNotification, Cause.Done>();
-    const receipts = yield* Queue.make<ReadonlyArray<string>>();
-    const reads: Array<OperatorMessageId> = [];
-    const responses = new Map(
-      Object.entries(successfulResponses([{ id: "gpt-5.6-terra", model: "gpt-5.6-terra" }])),
-    );
-    const server = Layer.succeed(CodexAppServer)({
-      stop: () => Effect.void,
-      open: () =>
-        Effect.succeed({
-          notifications: Stream.fromQueue(notifications),
-          notify: () => Effect.void,
-          close: Queue.end(notifications).pipe(Effect.asVoid),
-          request: (_operation, method) =>
-            Effect.succeed(
-              method === "turn/start" ? { turn: { id: "turn-1" } } : (responses.get(method) ?? {}),
-            ),
-        }),
-    });
-    yield* Effect.gen(function* () {
-      const runtime = yield* codexRuntime;
-      const sessions = childContinuation(HarnessCatalog.make({ descriptors: [codex] }), runtime);
-      const running = yield* sessions.launch(request());
-      const guidance = OperatorMessage.make({ message: "Check the diff" });
-      yield* running.intervene(guidance, (state) =>
-        Effect.sync(() => {
-          if (Option.isSome(state)) reads.push(guidance.id);
-        }),
-      );
-      yield* running.steer(operatorTurn(guidance));
-      yield* recordInTurn(notifications, receipts, "thread-1", "turn-1", "first", guidance.message);
-      assert.deepStrictEqual(reads, [], "the record may be the bare steer's");
-      yield* recordInTurn(
-        notifications,
-        receipts,
-        "thread-1",
-        "turn-1",
-        "second",
-        guidance.message,
-      );
-      assert.deepStrictEqual(reads, [guidance.id]);
-    }).pipe(
-      Effect.provide([server, NodeServices.layer]),
-      Effect.provideService(ChildSessionJournal, {
-        ...ChildSessionJournal.noop,
-        received: (items) => Queue.offer(receipts, items).pipe(Effect.asVoid),
-      }),
-    );
-  }),
-);
-
-it.effect("leaves no own input behind a bare steer that Codex refuses", () =>
-  Effect.gen(function* () {
-    const notifications = yield* Queue.make<CodexNotification, Cause.Done>();
-    const receipts = yield* Queue.make<ReadonlyArray<string>>();
-    const reads: Array<OperatorMessageId> = [];
-    const sent: Array<string> = [];
-    const responses = new Map(
-      Object.entries(successfulResponses([{ id: "gpt-5.6-terra", model: "gpt-5.6-terra" }])),
-    );
-    let turns = 0;
-    const server = Layer.succeed(CodexAppServer)({
-      stop: () => Effect.void,
-      open: () =>
-        Effect.succeed({
-          notifications: Stream.fromQueue(notifications),
-          notify: () => Effect.void,
-          close: Queue.end(notifications).pipe(Effect.asVoid),
-          request: (_operation, method, params) =>
-            Effect.gen(function* () {
-              if (method !== "turn/start" && method !== "turn/steer")
-                return responses.get(method) ?? {};
-              const { input } = yield* Schema.decodeUnknownEffect(SentText)(params).pipe(
-                Effect.orDie,
-              );
-              const text = input[0]?.text ?? "";
-              sent.push(`${method} ${text}`);
-              if (method === "turn/steer") {
-                if (sent.filter((line) => line.startsWith("turn/steer")).length > 1) return {};
-                return yield* SessionOperationError.make({
-                  operation: "steer",
-                  sessionId: Option.none(),
-                  message: "No active turn",
-                  cause: new Error("turn/steer refused"),
-                });
-              }
-              turns += 1;
-              return { turn: { id: `turn-${turns}` } };
-            }),
-        }),
-    });
-    yield* Effect.gen(function* () {
-      const runtime = yield* codexRuntime;
-      const sessions = childContinuation(HarnessCatalog.make({ descriptors: [codex] }), runtime);
-      const running = yield* sessions.launch(request());
-      const idle = yield* Queue.make<void>();
-      yield* Effect.forkScoped(
-        running.events.pipe(
-          Stream.runForEach((event) =>
-            event._tag === "SessionIdle" ? Queue.offer(idle, undefined) : Effect.void,
-          ),
-        ),
-      );
-      yield* Effect.flip(running.steer(taskTurn("Check the diff")));
-      const guidance = OperatorMessage.make({ message: "Check the diff" });
-      yield* running.intervene(guidance, (state) =>
-        Effect.sync(() => {
-          if (Option.isSome(state)) reads.push(guidance.id);
-        }),
-      );
-      yield* recordInTurn(notifications, receipts, "thread-1", "turn-1", "first", guidance.message);
-      assert.deepStrictEqual(reads, [guidance.id], "the refused steer has no record to claim");
-      yield* Queue.offer(notifications, {
-        method: "turn/completed",
-        params: { turn: { id: "turn-1", status: "completed", error: null } },
-      });
-      // The operator's message holds the session, so turn 1 ends in an idle report.
-      yield* Queue.take(idle);
-      yield* running.intervene(OperatorMessage.make({ message: "Next" }), noDelivery);
-      assert.deepStrictEqual(sent, [
-        `turn/start ${request().prompt}`,
-        "turn/steer Check the diff",
-        "turn/steer Check the diff",
-        "turn/start Next",
-      ]);
-    }).pipe(
-      Effect.provide([server, NodeServices.layer]),
-      Effect.provideService(ChildSessionJournal, {
-        ...ChildSessionJournal.noop,
-        received: (items) => Queue.offer(receipts, items).pipe(Effect.asVoid),
-      }),
     );
   }),
 );

@@ -208,16 +208,14 @@ export const piTurns = Effect.fn("PiTurns.start")(function* (options: {
     Effect.flatMap(Ref.get(launched), (started) =>
       started ? queueSteer(message) : startTurn(message).pipe(Effect.as("read" as const)),
     );
-  const steer = (message: UserTurnText) => conversation.steer(message, send).pipe(Effect.asVoid);
   return {
     recover: (tools: ReadonlyArray<InterruptedTool>) => conversation.recover(tools, send),
     intervene: conversation.intervene,
-    steer,
     interrupt: Effect.tryPromise({
       try: () => options.sdk.abort(),
       catch: (cause) => options.error("interrupt", cause),
     }),
-  } satisfies Pick<RunningSession, "intervene" | "steer" | "interrupt"> & {
+  } satisfies Pick<RunningSession, "intervene" | "interrupt"> & {
     readonly recover: (
       tools: ReadonlyArray<InterruptedTool>,
     ) => Effect.Effect<void, AgentSessionError>;

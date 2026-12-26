@@ -2,7 +2,7 @@ import { assert } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
 import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { type AgentSessionEvent, AgentSessionId, ChildSession } from "@usine/core/agent/session";
-import { Interrupt } from "@usine/core/attempt/channel";
+import { Interrupt, Steer } from "@usine/core/attempt/channel";
 import { WorkerName } from "@usine/core/worker";
 import {
   type Cause,
@@ -34,7 +34,6 @@ import {
   type SessionOperationError,
   WorkingDirectory,
 } from "../../src/runtime.ts";
-import { taskTurn } from "../../src/harness/user-turn.ts";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -414,7 +413,9 @@ const readsLookup = (lookup: Lookup, path: string) =>
  */
 export const forkedCheck = (bridge: ScriptedBridge, running: RunningSession, lookup: Lookup) =>
   Effect.gen(function* () {
-    const steering = yield* Effect.forkScoped(running.steer(taskTurn("Reply STEERED instead.")));
+    const steering = yield* Effect.forkScoped(
+      running.intervene(Steer.make({ message: "Reply STEERED instead." }), () => Effect.void),
+    );
     const posted = yield* bridge.request;
     for (const line of firstExecutionEnds) yield* bridge.emit(line);
     yield* Effect.sleep("50 millis");

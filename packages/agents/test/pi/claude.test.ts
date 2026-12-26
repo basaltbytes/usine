@@ -68,7 +68,6 @@ import {
   Steer,
 } from "@usine/core/attempt/channel";
 import { type ChildHost, RemoteShell } from "../../src/child-host/child-host.ts";
-import { taskTurn } from "../../src/harness/user-turn.ts";
 import { ChildProcessLost } from "../../src/child-host/process.ts";
 import {
   AgentResultError,
@@ -2762,7 +2761,7 @@ describe("Claude child backend", () => {
           const result = yield* Effect.forkChild(running.result);
           yield* Deferred.await(prompted);
           assert.strictEqual((yield* Queue.take(inputs)).message.content, request().prompt);
-          yield* running.steer(taskTurn("Run the tests."));
+          yield* running.intervene(Steer.make({ message: "Run the tests." }), () => Effect.void);
           assert.strictEqual((yield* Queue.take(inputs)).message.content, "Run the tests.");
           yield* Queue.offerAll(outputs[0]!, [
             turn("before", 100, [
