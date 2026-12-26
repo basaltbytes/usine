@@ -71,6 +71,7 @@ rm -rf "$SMOKE_DIR"
 - The host starts, stops, and starts again a whole `Accepted` version: the code with its manifest. Tests build their scripts with `RawScript::check`, as the reader does.
 - `trial.rs` compiles each script in another process of the app first, because the parser ends its process on code that nests too deeply. A script reaches the parser only through `Compiler`, which does this for every script outside a scene.
 - An idle frame enters no script. `Engine::calls_made` tells a test how many calls there were.
+- Read each command ID that a script gives with `read_call` in `api.rs`, which limits its length. `CommandCall::from` doesn't.
 - A command that only opens or arranges something needs `Command::open_to_plugins`. Without it, plugins can't run the command.
 - A new slot needs a row in `slots` of `contract.json`.
 - `RUNE-PIN:` marks a workaround for the pinned engine. Check these comments when you bump the pin.

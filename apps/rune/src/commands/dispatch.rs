@@ -19,7 +19,7 @@ impl AppState {
             call
         };
         let Some(run) = self.commands.handler(&call, self) else {
-            match self.commands.refusal(&call) {
+            match self.commands.refusal(&call.id) {
                 Some(reason) => info!(command = %call, reason, "Refused a command"),
                 None => debug!(command = %call, "Command unavailable"),
             }

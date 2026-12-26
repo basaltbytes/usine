@@ -466,9 +466,10 @@ impl Commands {
         self.rebuild_keymap();
     }
 
-    /// Why `call` is refused whatever the app shows, because its experimental feature is off.
-    pub(crate) fn refusal(&self, call: &CommandCall) -> Option<&'static str> {
-        self.get(&call.id)?.refusal(&self.experimental)
+    /// Why the command `id` is refused whatever the app shows, because its experimental feature is
+    /// off.
+    pub(crate) fn refusal(&self, id: &CommandId) -> Option<&'static str> {
+        self.get(id)?.refusal(&self.experimental)
     }
 
     /// The commands that `ev` can run, in the order to try them, and the chord that matched.
