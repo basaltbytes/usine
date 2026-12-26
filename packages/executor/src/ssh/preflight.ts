@@ -26,6 +26,7 @@ import { classifyDiskFull } from "../disk-full.ts";
 import { machineCredentialRoute } from "./api-keys.ts";
 import type { SshContainers } from "./container.ts";
 import { verifyFreeDisk } from "./disk.ts";
+import { verifyTemporaryStorage } from "./temporary-storage.ts";
 import { gatewayExportedEnvironment } from "./gateway/environment.ts";
 import { verifyGateway } from "./gateway/preflight.ts";
 import { configureTailnetGateway } from "./gateway/tailnet.ts";
@@ -92,7 +93,8 @@ const containerLogins = Effect.fn("SshExecutor.containerLogins")(function* (
  * Verifies an SSH Worker's machine: SSH connects, the root is a writable directory, Git runs,
  * memory is enough for the concurrent Attempts, the Gateway (if any) responds and is reachable,
  * the container runtime and attempt image work when installed, the root and the image storage
- * have the free disk space of the Worker's threshold, and each brain is ready. With `image`
+ * have the free disk space of the Worker's threshold, programs run from the storage of the
+ * attempts' `/tmp`, and each brain is ready. With `image`
  * `pull`, the default, pulls the Attempt image and removes older images of its repository. With
  * `defer`, a machine without the image skips the checks that run the image, and the report gives
  * the image as `missingImage` and the brains as deferred. For a fixed tailnet worker, configures
@@ -205,6 +207,8 @@ export const sshMachinePreflightFor = (
         : Option.none(),
       "preflight",
     );
+    if (containerCheck._tag === "Container")
+      yield* verifyTemporaryStorage(commands, machine, "preflight");
     // Only containers record out-of-memory kills, so only they need the kernel log.
     const findings =
       containerCheck._tag === "Container"

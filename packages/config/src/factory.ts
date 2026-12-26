@@ -207,9 +207,9 @@ export class WorkerContainer extends Schema.Class<
   memoryMib: Schema.OptionFromOptionalKey(ContainerMemoryMib),
   /** The process limit per attempt container, or `None` to derive it at preflight. */
   pids: Schema.OptionFromOptionalKey(ContainerPids),
-  /** The shared-memory capacity in MiB, or `None` for 2048, capped at the memory limit. */
+  /** The `/dev/shm` capacity in MiB, or `None` for `tmpfsSizeMib`, capped at the memory limit. */
   shmSizeMib: Schema.OptionFromOptionalKey(ContainerScratchMib),
-  /** The temporary-file capacity in MiB, or `None` for 2048, capped at the memory limit. */
+  /** The `/dev/shm` capacity in MiB if `shmSizeMib` is `None`, or `None` for 2048. */
   tmpfsSizeMib: Schema.OptionFromOptionalKey(ContainerScratchMib),
 }) {}
 
