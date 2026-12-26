@@ -452,8 +452,8 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
         new Set([process]),
       );
   });
-  // Runs once per destination and worker, before its first container starts. A failure is
-  // cached and propagated; the containers and connection records stay until the next process.
+  // Succeeds once per destination and worker, before its first container starts. A failure is
+  // propagated, and the next access tries again; until then the containers and records stay.
   const reclaim = yield* reclaimOnceFor(
     (machine: SshMachine) => `${machine.shell.destination} ${machine.address.name}`,
     (machine) =>
