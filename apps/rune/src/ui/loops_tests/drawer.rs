@@ -102,7 +102,7 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
         ConfigProblem, ConfigurationEntityKey, ConfigurationEntityView,
     };
     use usine_rune_core::commands::BackendEvent;
-    use usine_rune_core::flow::EntitySaveStatus;
+    use usine_rune_core::flow::EntitySaveFailure;
 
     let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
     let id = "core/implement";
@@ -121,7 +121,7 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
     );
     ui.save_errors.insert(
         format!("loop:{id}"),
-        EntitySaveStatus::Failed {
+        EntitySaveFailure::Failed {
             message: "Previous save failed".into(),
         },
     );

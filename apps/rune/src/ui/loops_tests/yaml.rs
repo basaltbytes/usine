@@ -5,7 +5,7 @@ use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::ConfigurationEntityView;
 use usine_rune_core::commands::{AppCommand, BackendEvent};
-use usine_rune_core::flow::{EntitySave, EntitySaveStatus};
+use usine_rune_core::flow::{EntitySave, EntitySaveFailure};
 
 use super::drawer::click_in_drawer;
 use super::read_only::{
@@ -62,12 +62,34 @@ fn yaml_saved(revision: u64, text: &str) -> BackendEvent {
     }
 }
 
-fn yaml_refused(status: EntitySaveStatus) -> BackendEvent {
+fn yaml_refused(name: &str, failure: EntitySaveFailure) -> BackendEvent {
     BackendEvent::LoopTextSaveFailed {
         project: "core".into(),
-        name: ID.into(),
-        status,
+        name: name.into(),
+        failure,
     }
+}
+
+fn unavailable() -> EntitySaveFailure {
+    EntitySaveFailure::Failed {
+        message: "service unavailable".into(),
+    }
+}
+
+/// Delivers the configuration after another member deleted `core/implement`, and a read of the page
+/// at `head_number`.
+fn read_after_deletion(rt: &mut Runtime<AppState>, head_number: u64) {
+    let mut configuration = rt.state.configuration.clone().expect("a configuration");
+    configuration.loops.retain(|entry| entry.name != ID);
+    apply(rt, BackendEvent::ConfigurationLoaded(configuration));
+    read_without_loops(rt, head_number);
+}
+
+/// Returns whether the page's **Save** takes a press.
+fn save_is_enabled(rt: &Runtime<AppState>) -> bool {
+    rt.elements()
+        .iter()
+        .any(|element| element.key.as_deref() == Some("loops-save-btn") && element.focusable)
 }
 
 fn sent(rx: &mut UnboundedReceiver<AppCommand>) -> Vec<AppCommand> {
@@ -90,29 +112,29 @@ fn save_form(
 }
 
 /// Catches a save that replaces another member's change without a conflict, also after that member
-/// put the old text back.
+/// went back to an older text.
 #[test]
 fn a_save_names_the_revision_that_the_edit_started_from() {
     for restored in [false, true] {
         let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
         let old = implement(&rt);
         let edited = edit_yaml(&mut rt);
-        let theirs = next_revision(&rt, "Add tests.");
+        let mut theirs = next_revision(&rt, "Add tests.");
         read_as_editor(&mut rt, theirs.clone());
         if restored {
-            let mut entity = old.clone();
-            entity.number = theirs.number + 1;
-            read_as_editor(&mut rt, entity);
+            theirs = next_revision(&rt, "From before.");
+            theirs.text = format!("{}From before.", old.text);
+            read_as_editor(&mut rt, theirs.clone());
         }
         let save = save_yaml(&mut rt, &mut rx);
         assert_eq!(save, Some((old.number, old.text, edited.clone())));
 
-        let conflict = EntitySaveStatus::Stale {
+        let conflict = EntitySaveFailure::Stale {
             expected: old.number,
             current: theirs.number,
             message: "The configuration changed.".into(),
         };
-        apply(&mut rt, yaml_refused(conflict));
+        apply(&mut rt, yaml_refused(ID, conflict));
         assert!(rt.find("drawer-stale-callout").is_some());
         assert_eq!(copied_yaml(&mut rt), Some(edited));
 
@@ -127,6 +149,108 @@ fn a_save_names_the_revision_that_the_edit_started_from() {
         assert!(rt.find("drawer-stale-callout").is_none());
         assert_eq!(copied_yaml(&mut rt), Some(theirs.text));
         assert!(!rt.state.loops_ui.has_unsaved_changes());
+    }
+}
+
+/// Catches a save that names another revision than the one that the text was read at: after a read of
+/// the same text at a newer revision, and after a late read of an older one.
+#[test]
+fn an_edit_starts_from_the_newest_revision_of_its_text() {
+    for late_read in [false, true] {
+        let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+        let old = implement(&rt);
+        let mut newest = old.clone();
+        newest.number += 1;
+        if late_read {
+            newest.text.push_str("Add tests.");
+        }
+        read_as_editor(&mut rt, newest.clone());
+        if late_read {
+            read_as_editor(&mut rt, old);
+        }
+        press(&mut rt, YAML);
+        assert_eq!(copied_yaml(&mut rt), Some(newest.text.clone()));
+        let edited = edit_yaml(&mut rt);
+        let save = save_yaml(&mut rt, &mut rx);
+        assert_eq!(save, Some((newest.number, newest.text, edited)));
+    }
+}
+
+/// Catches a next save that names the saved revision with the text that the app sent, which the
+/// server stored formatted, or with the text of a later revision.
+#[test]
+fn an_edit_during_a_save_starts_from_the_stored_text() {
+    for read_first in [false, true] {
+        let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+        let old = implement(&rt);
+        let edited = edit_yaml(&mut rt);
+        assert!(save_yaml(&mut rt, &mut rx).is_some());
+        click_key(&mut rt, "drawer-yaml-editor");
+        command_key(&mut rt, 'z');
+        refresh(&mut rt);
+        assert_eq!(yaml_tab(&rt), old.text);
+
+        let stored = next_revision(&rt, "Formatted.");
+        let reply = yaml_saved(stored.number, &edited);
+        if read_first {
+            read_as_editor(&mut rt, stored.clone());
+            apply(&mut rt, reply);
+        } else {
+            apply(&mut rt, reply);
+            read_as_editor(&mut rt, stored.clone());
+        }
+        let theirs = next_revision(&rt, "Add tests.");
+        read_as_editor(&mut rt, theirs);
+
+        assert_eq!(copied_yaml(&mut rt).as_ref(), Some(&old.text));
+        let save = save_yaml(&mut rt, &mut rx);
+        let expected = (stored.number, stored.text, old.text);
+        assert_eq!(save, Some(expected), "{read_first}");
+    }
+}
+
+/// Catches a save of an edit that the drawer doesn't show, from the button or the shortcut.
+#[test]
+fn save_writes_what_the_drawer_shows() {
+    let press_save: fn(&mut Runtime<AppState>) = |rt| press(rt, "loops-save-btn");
+    let shortcut: fn(&mut Runtime<AppState>) = |rt| {
+        rt.update(|s, tx| {
+            s.run_command(ids::FLOW_SAVE, tx);
+        });
+    };
+    for save in [press_save, shortcut] {
+        let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+        let old = implement(&rt);
+        let edited = edit_yaml(&mut rt);
+        assert!(save_is_enabled(&rt));
+        press(&mut rt, FORM);
+        assert!(!save_is_enabled(&rt));
+        sent(&mut rx);
+        save(&mut rt);
+        assert!(sent(&mut rx).is_empty());
+
+        press(&mut rt, "drawer-trig-without-rm-blocked");
+        assert!(save_is_enabled(&rt));
+        sent(&mut rx);
+        save(&mut rt);
+        let commands = sent(&mut rx);
+        assert!(
+            matches!(&commands[..], [AppCommand::SaveFlowBatch { saves, .. }] if saves.len() == 1),
+            "{commands:?}"
+        );
+        apply(&mut rt, form_saved(ID, old.number + 1));
+        assert!(!save_is_enabled(&rt));
+
+        press(&mut rt, YAML);
+        assert_eq!(copied_yaml(&mut rt).as_ref(), Some(&edited));
+        sent(&mut rx);
+        save(&mut rt);
+        let commands = sent(&mut rx);
+        assert!(
+            matches!(&commands[..], [AppCommand::SaveLoopText { expected, original_text, text, .. }]
+                if *expected == old.number && *original_text == old.text && *text == edited),
+            "{commands:?}"
+        );
     }
 }
 
@@ -328,44 +452,108 @@ fn the_yaml_is_saved_once_until_the_server_answers() {
             .any(|command| matches!(command, AppCommand::SaveLoopText { .. }))
     );
 
-    let failed = EntitySaveStatus::Failed {
-        message: "service unavailable".into(),
-    };
-    apply(&mut rt, yaml_refused(failed));
+    apply(&mut rt, yaml_refused(ID, unavailable()));
     assert!(rt.find("drawer-failed-callout").is_some());
     let save = save_yaml(&mut rt, &mut rx);
     assert_eq!(save.map(|(.., text)| text), Some(edited));
 }
 
-/// Catches a deleted loop that looks like one whose read failed.
+/// Catches the refusal for another loop, from an earlier visit to the project, that ends the running
+/// save of the open one.
+#[test]
+fn a_refusal_for_another_loop_leaves_the_running_save() {
+    let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+    let revision = implement(&rt).number + 1;
+    let edited = edit_yaml(&mut rt);
+    assert!(save_yaml(&mut rt, &mut rx).is_some());
+    apply(&mut rt, yaml_refused(REVIEW, unavailable()));
+    assert!(rt.find("drawer-failed-callout").is_none());
+    assert_eq!(save_yaml(&mut rt, &mut rx), None);
+
+    apply(&mut rt, yaml_saved(revision, &edited));
+    let more = edit_yaml(&mut rt);
+    let save = save_yaml(&mut rt, &mut rx);
+    assert_eq!(save, Some((revision, edited, more)));
+}
+
+/// Catches a deleted loop that looks like one whose read failed, and one that the page still names
+/// after its last unsaved change is discarded.
 #[test]
 fn a_deleted_loop_with_unsaved_changes_is_named() {
-    for yaml in [false, true] {
+    type Discard = fn(&mut Runtime<AppState>);
+    let banner: Discard = |rt| press(rt, "discard-deleted-loop-core/implement");
+    let page: Discard = |rt| press(rt, "loops-discard-btn");
+    let dialog: Discard = |rt| {
+        press(rt, "drawer-close-btn");
+        press(rt, "leave-guard-discard-btn");
+    };
+    for (name, yaml, discard) in [
+        ("banner, form", false, banner),
+        ("banner, YAML", true, banner),
+        ("page, form", false, page),
+        ("page, YAML", true, page),
+        ("dialog, YAML", true, dialog),
+    ] {
         let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
         if yaml {
             edit_yaml(&mut rt);
         } else {
             press(&mut rt, "drawer-trig-without-rm-blocked");
         }
-        let head = implement(&rt).number + 1;
-        read_without_loops(&mut rt, head);
-        assert!(!shows_text(&rt, DELETED), "{yaml}");
+        let read = implement(&rt).number;
+        read_without_loops(&mut rt, read + 1);
+        assert!(!shows_text(&rt, DELETED), "{name}");
 
-        let mut configuration = rt.state.configuration.clone().expect("a configuration");
-        configuration.loops.retain(|entry| entry.name != ID);
-        apply(&mut rt, BackendEvent::ConfigurationLoaded(configuration));
-        read_without_loops(&mut rt, head);
-        assert!(shows_text(&rt, DELETED), "{yaml}");
-        assert!(rt.find("flow-loop-drawer").is_some(), "{yaml}");
+        // This read can be from before the loop was created.
+        read_after_deletion(&mut rt, read);
+        assert!(!shows_text(&rt, DELETED), "{name}");
+
+        read_after_deletion(&mut rt, read + 1);
+        assert!(shows_text(&rt, DELETED), "{name}");
+        assert!(rt.find("flow-loop-drawer").is_some(), "{name}");
+        assert!(!save_is_enabled(&rt), "{name}");
         sent(&mut rx);
         press(&mut rt, "loops-save-btn");
-        assert!(sent(&mut rx).is_empty(), "{yaml}");
+        assert!(sent(&mut rx).is_empty(), "{name}");
 
-        press(&mut rt, "discard-deleted-loop-core/implement");
-        assert!(!shows_text(&rt, DELETED), "{yaml}");
-        assert!(rt.find("flow-loop-drawer").is_none(), "{yaml}");
-        assert!(!rt.state.loops_ui.has_unsaved_changes(), "{yaml}");
+        discard(&mut rt);
+        assert!(!shows_text(&rt, DELETED), "{name}");
+        assert!(rt.find("flow-loop-drawer").is_none(), "{name}");
+        assert!(!rt.state.loops_ui.has_unsaved_changes(), "{name}");
     }
+}
+
+/// Catches a deleted loop that stays open although nothing of it is unsaved.
+#[test]
+fn a_deleted_loop_without_unsaved_changes_closes() {
+    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+    let head = implement(&rt).number + 1;
+    read_after_deletion(&mut rt, head);
+    assert!(rt.find("flow-loop-drawer").is_none());
+    assert!(!shows_text(&rt, DELETED));
+}
+
+/// Catches a deleted loop that is sent with the other drafts, or that keeps them from being saved.
+#[test]
+fn a_save_leaves_out_a_deleted_loop() {
+    let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+    let head = implement(&rt).number + 1;
+    press(&mut rt, "drawer-trig-without-rm-blocked");
+    rt.update(|s, tx| assert!(s.run_command("loop.open:core/review", tx)));
+    refresh(&mut rt);
+    press(&mut rt, "drawer-condition-input");
+    rt.paste(" && true");
+    refresh(&mut rt);
+    read_after_deletion(&mut rt, head);
+    assert!(shows_text(&rt, DELETED));
+
+    let saves = save_form(&mut rt, &mut rx);
+    let saved: Vec<_> = saves.iter().map(|save| &save.key.identifier).collect();
+    assert_eq!(saved, [REVIEW]);
+    apply(&mut rt, form_saved(REVIEW, head + 1));
+    assert!(shows_text(&rt, DELETED));
+    assert!(!save_is_enabled(&rt));
+    assert!(save_form(&mut rt, &mut rx).is_empty());
 }
 
 /// Catches YAML that a save of the member's own form makes stale, and that reverts it when saved.
@@ -380,9 +568,9 @@ fn a_form_save_leaves_the_yaml_nothing_to_save() {
         let revision = saved.number;
         if read_first {
             read_as_editor(&mut rt, saved.clone());
-            apply(&mut rt, form_saved(revision));
+            apply(&mut rt, form_saved(ID, revision));
         } else {
-            apply(&mut rt, form_saved(revision));
+            apply(&mut rt, form_saved(ID, revision));
             assert!(rt.find("loops-save-btn").is_none());
             read_as_editor(&mut rt, saved.clone());
         }
@@ -402,7 +590,7 @@ fn a_late_reply_to_a_form_save_keeps_the_newer_read() {
     let mut theirs = next_revision(&rt, "Add tests.");
     theirs.number = revision + 1;
     read_as_editor(&mut rt, theirs.clone());
-    apply(&mut rt, form_saved(revision));
+    apply(&mut rt, form_saved(ID, revision));
 
     assert_eq!(rt.state.loops_ui.prompt_edit.text, "Add tests.");
     let edited = edit_yaml(&mut rt);
@@ -448,13 +636,17 @@ fn a_revision_that_the_form_cant_show_stays_open_as_yaml() {
         read_as_editor(&mut rt, broken.clone());
         assert!(rt.find("drawer-unreadable-callout").is_some(), "{edits}");
         press(&mut rt, YAML);
-        let shown = edited.clone().unwrap_or(broken.text);
+        let shown = edited.clone().unwrap_or_else(|| broken.text.clone());
         assert_eq!(copied_yaml(&mut rt), Some(shown), "{edits}");
         assert_eq!(shows_text(&rt, UNSAVED), edits);
         if let Some(edited) = edited {
             let save = save_yaml(&mut rt, &mut rx);
             assert_eq!(save, Some((old.number, old.text.clone(), edited)));
+            apply(&mut rt, yaml_refused(ID, unavailable()));
+            click_in_drawer(&mut rt, "drawer-discard-yaml-btn");
+            assert_eq!(copied_yaml(&mut rt).as_ref(), Some(&broken.text));
         }
+        assert!(rt.find("drawer-discard-yaml-btn").is_none(), "{edits}");
 
         let mut fixed = old;
         fixed.number = broken.number + 1;

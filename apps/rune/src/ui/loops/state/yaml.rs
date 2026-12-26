@@ -2,7 +2,7 @@
 
 use rune::TextEdit;
 use tracing::info;
-use usine_rune_core::flow::EntitySaveStatus;
+use usine_rune_core::flow::EntitySaveFailure;
 
 use super::LoopsUiState;
 
@@ -17,7 +17,7 @@ pub(in crate::ui::loops) struct YamlRevision {
 #[derive(Debug, Default)]
 pub struct YamlEditor {
     pub edit: TextEdit,
-    /// What the text is an edit of. Only a load and the reply to the editor's own save change it.
+    /// What the text is an edit of. Only a load and the editor's own save change it.
     base: YamlRevision,
     /// The text that `edit` was loaded with. It differs from the base after a save during which the
     /// member went on typing.
@@ -46,9 +46,16 @@ impl YamlEditor {
     }
 
     /// Moves text without an edit to `latest`. The cursor and the undo history stay when the text
-    /// is the same.
+    /// is the same. An edit stays, and so does its revision.
     fn follow(&mut self, latest: YamlRevision) {
-        if self.sent.is_some() || self.is_edited() || latest.number < self.base.number {
+        if self.sent.is_some() || self.is_edited() {
+            // The reply to a save has the text that was sent. The server can store it formatted.
+            if latest.number == self.base.number {
+                self.base.text = latest.text;
+            }
+            return;
+        }
+        if latest.number < self.base.number {
             return;
         }
         if latest.text == self.base.text {
@@ -100,6 +107,11 @@ impl LoopsUiState {
         self.drawer_loop.is_some() && self.yaml.is_edited() && !self.shows_viewed_yaml()
     }
 
+    /// Returns the revision that the unsaved YAML is an edit of.
+    pub(in crate::ui::loops) fn yaml_edit_revision(&self) -> Option<u64> {
+        self.is_yaml_dirty().then_some(self.yaml.base.number)
+    }
+
     /// Returns whether the YAML has an edit that the server can take now.
     pub(in crate::ui::loops) fn can_save_yaml(&self) -> bool {
         !self.saving
@@ -131,6 +143,14 @@ impl LoopsUiState {
         (self.yaml.base.clone(), text)
     }
 
+    /// Makes **Save** available again after the reply to a save of the YAML of `name`. While the
+    /// editor waits for its own save, the reply for another loop is from an earlier visit.
+    fn end_yaml_save(&mut self, name: &str) {
+        if self.yaml.sent.is_none() || self.drawer_loop.as_deref() == Some(name) {
+            self.saving = false;
+        }
+    }
+
     /// Takes in a save of the loop's YAML. A draft of its form stays.
     pub fn handle_loop_text_saved(
         &mut self,
@@ -142,7 +162,7 @@ impl LoopsUiState {
         if self.project.as_deref() != Some(project) {
             return;
         }
-        self.saving = false;
+        self.end_yaml_save(&name);
         self.head_number = self.head_number.max(revision);
         self.save_errors.remove(&format!("loop:{name}"));
         self.loop_problems.remove(&name);
@@ -171,19 +191,19 @@ impl LoopsUiState {
         &mut self,
         project: &str,
         name: &str,
-        status: EntitySaveStatus,
+        failure: EntitySaveFailure,
     ) {
         if self.project.as_deref() != Some(project) {
             return;
         }
-        self.saving = false;
+        self.end_yaml_save(name);
         if self.drawer_loop.as_deref() != Some(name) || self.yaml.sent.take().is_none() {
             info!(loop_id = %name, "The YAML that wasn't saved is closed");
             return;
         }
         self.follow_yaml();
         if self.is_yaml_dirty() {
-            self.note_save_failure(&format!("loop:{name}"), status);
+            self.note_save_failure(&format!("loop:{name}"), failure);
         }
     }
 }

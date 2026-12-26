@@ -81,7 +81,7 @@ A member who can't move a card can't drag it, and **Move to** in its menu gives 
 
 The **Loops** page is read-only unless the last read of the project's configuration entity allows `can.replaceConfigurationEntity`, and **New loop** needs the project's `can.createEntity.loop`. The drawer then shows each field as a fact and doesn't ask the server to check the loop. A failed reload of that entity, such as with **Reload lanes**, also ends edit access.
 
-`YamlEditor` (`src/ui/loops/state/yaml.rs`) holds the text of the drawer's **YAML** tab with the revision and text that it was loaded from. Only a load or the server's answer to the editor's own save changes that base, and a save sends it. Text without an edit follows each read. `src/ui/loops/state/reads.rs` keeps the last read of each loop, apart from what a save stored and no read has yet.
+`YamlEditor` (`src/ui/loops/state/yaml.rs`) holds the text of the drawer's **YAML** tab with the revision and text that it was loaded from. Only a load or the editor's own save changes that base, and a save sends it. After a save, the base takes the text that the server stored, which can be formatted differently. Text without an edit follows each read. `src/ui/loops/state/reads.rs` keeps the last read of each loop, apart from what a save stored and no read has yet.
 
 Use `--scene board-menu-read-only`, `--scene task-read-only`, `--scene conversations-read-only`, `--scene loops-read-only`, `--scene loops-drawer-read-only`, `--scene run-without-intervene`, `--scene run-access-denied`, or `--scene no-project-access` to inspect these states.
 

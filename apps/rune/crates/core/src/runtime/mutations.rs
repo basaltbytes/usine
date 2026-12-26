@@ -442,7 +442,7 @@ impl FetchCtx {
                         let key = ConfigurationEntityKey::new("loop", &name);
                         self.emit(BackendEvent::LoopTextSaveFailed {
                             project,
-                            status: save_failure(&key, err),
+                            failure: save_failure(&key, err),
                             name,
                         });
                     }

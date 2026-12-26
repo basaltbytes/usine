@@ -319,10 +319,10 @@ impl AppState {
             BackendEvent::LoopTextSaveFailed {
                 project,
                 name,
-                status,
+                failure,
             } => {
                 self.loops_ui
-                    .handle_loop_text_save_failed(&project, &name, status);
+                    .handle_loop_text_save_failed(&project, &name, failure);
             }
             BackendEvent::LoopCheckLoaded {
                 request_id,

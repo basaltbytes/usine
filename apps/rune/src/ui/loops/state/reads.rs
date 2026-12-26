@@ -81,6 +81,23 @@ impl LoopsUiState {
             || self.drawer_loop.as_deref() == Some(id) && self.is_yaml_dirty()
     }
 
+    /// Returns the loops that another member deleted while this one has unsaved changes to them.
+    pub(in crate::ui::loops) fn deleted_unsaved(&self) -> impl Iterator<Item = &str> {
+        self.deleted
+            .iter()
+            .map(String::as_str)
+            .filter(|id| self.has_unsaved_loop(id))
+    }
+
+    /// Forgets the deleted loops whose unsaved changes are gone.
+    pub(in crate::ui::loops) fn forget_clean_deleted(&mut self) {
+        let clean = self.deleted.iter().filter(|id| !self.has_unsaved_loop(id));
+        for id in clean.cloned().collect::<Vec<_>>() {
+            info!(loop_id = %id, "Forgot the deleted loop: its changes are discarded");
+            self.forget_loop(&id);
+        }
+    }
+
     /// Returns the newest revision of the loop that a read or a save delivered.
     fn known_revision(&self, id: &str, read: &StoredEntity) -> u64 {
         let form = self.saved_forms.get(id).map(|(saved, _)| saved.number);
@@ -163,7 +180,7 @@ impl LoopsUiState {
             .filter_map(|id| self.current_loop(id))
     }
 
-    /// Removes everything that the app knows about a loop, and its draft.
+    /// Removes everything that the app knows about a loop, and its draft. Closes its drawer.
     pub(in crate::ui::loops) fn forget_loop(&mut self, id: &str) {
         self.stored_loops.remove(id);
         self.saved_forms.remove(id);
@@ -174,5 +191,8 @@ impl LoopsUiState {
         self.loop_problems.remove(id);
         self.check_errors.remove(id);
         self.save_errors.remove(&format!("loop:{id}"));
+        if self.drawer_loop.as_deref() == Some(id) {
+            self.close_drawer();
+        }
     }
 }

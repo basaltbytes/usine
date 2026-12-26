@@ -3,7 +3,7 @@ use crate::api::types::AttentionRef;
 use crate::commands::{
     AttentionTarget, ConversationCreateOrigin, InterveneKind, ReviewOutcome, ReviewSend,
 };
-use crate::flow::EntitySaveStatus;
+use crate::flow::EntitySaveFailure;
 
 fn mutation_family(command: &AppCommand) -> &'static str {
     match command {
@@ -192,7 +192,7 @@ impl RuntimeActor {
                     self.sink.emit(BackendEvent::LoopTextSaveFailed {
                         project,
                         name,
-                        status: EntitySaveStatus::Failed {
+                        failure: EntitySaveFailure::Failed {
                             message: message.clone(),
                         },
                     });

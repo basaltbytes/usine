@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{
     Can, ConfigurationEntityKey, ConfigurationEntityView, FactoryOverview, ProjectView,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent};
-use usine_rune_core::flow::{EntitySaveResult, EntitySaveStatus, Focus};
+use usine_rune_core::flow::{EntitySaveFailure, EntitySaveResult, EntitySaveStatus, Focus};
 
 use super::drawer::click_in_drawer;
 use super::{build_loops_runtime, can, click_key, project_entity, stored_entity};
@@ -418,23 +418,23 @@ pub(super) fn copied_yaml(rt: &mut Runtime<AppState>) -> Option<String> {
     clipboard.text().map(|text| text.to_string())
 }
 
-/// Returns the reply to a save of the open loop's form and of the lanes, which failed.
-pub(super) fn form_saved(revision: u64) -> BackendEvent {
+/// Returns the reply to a save of the form of `loop_id` and of the lanes, which failed.
+pub(super) fn form_saved(loop_id: &str, revision: u64) -> BackendEvent {
     let result = |id: String, key, status| EntitySaveResult { id, key, status };
     BackendEvent::FlowSaveFinished {
         project: "core".into(),
         results: vec![
             result(
-                format!("loop:{ID}"),
-                ConfigurationEntityKey::new("loop", ID),
+                format!("loop:{loop_id}"),
+                ConfigurationEntityKey::new("loop", loop_id),
                 EntitySaveStatus::Saved { revision },
             ),
             result(
                 "lanes".into(),
                 ConfigurationEntityKey::new("project", "core"),
-                EntitySaveStatus::Failed {
+                EntitySaveStatus::NotSaved(EntitySaveFailure::Failed {
                     message: "service unavailable".into(),
-                },
+                }),
             ),
         ],
         summary: "Saved 1 of 2 changes.".into(),
@@ -721,7 +721,7 @@ fn losing_access_after_a_form_save_shows_the_last_read_of_the_loop() {
                 read(&mut rt, Some(allowed.clone()), entity);
             }
             let last = implement(&rt);
-            apply(&mut rt, form_saved(saved));
+            apply(&mut rt, form_saved(ID, saved));
 
             let ended = if fails {
                 reload_failure("core", "project", "core")
@@ -757,7 +757,7 @@ fn losing_access_after_a_second_save_shows_the_latest_yaml() {
         click_key(&mut rt, "drawer-trig-without-rm-blocked");
         let last = next_revision(&rt, "Implement the issue.");
         read(&mut rt, Some(allowed), last.clone());
-        apply(&mut rt, form_saved(last.number));
+        apply(&mut rt, form_saved(ID, last.number));
 
         let second = last.number + 1;
         let latest = if saves_yaml {
@@ -773,7 +773,7 @@ fn losing_access_after_a_second_save_shows_the_latest_yaml() {
         } else {
             click_key(&mut rt, "drawer-stream/segment1");
             assert!(rt.state.loops_ui.drafts.loops.contains_key(ID));
-            apply(&mut rt, form_saved(second));
+            apply(&mut rt, form_saved(ID, second));
             last.text
         };
         let (saved, ..) = rt.state.loops_ui.effective_loop_pair(ID).unwrap();
@@ -798,7 +798,7 @@ fn a_form_save_that_ends_after_access_leaves_no_yaml_edit() {
     let denied = denied(&rt);
     let saved = next_revision(&rt, "Implement the issue.");
     read(&mut rt, Some(denied.clone()), saved.clone());
-    apply(&mut rt, form_saved(saved.number));
+    apply(&mut rt, form_saved(ID, saved.number));
     click_key(&mut rt, "drawer-mode-seg/segment1");
     refresh(&mut rt);
     assert_eq!(yaml_tab(&rt), saved.text);

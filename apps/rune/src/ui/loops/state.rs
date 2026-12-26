@@ -12,10 +12,10 @@ use usine_rune_core::api::types::{
     ConfigProblem, ConfigurationEntityView, ConfigurationView, LoopPreviewResponse,
 };
 use usine_rune_core::flow::{
-    EntitySaveResult, EntitySaveStatus, FlowDrafts, FlowLabel, FlowLane, FlowLayout, FlowLoop,
-    Focus, LabelFields, LayoutEdge, LinkedSet, MomentRef, StoredEntity, TriggerLabelKey,
-    canonical_label_name, label_row, label_slot, lanes_json, layout_flow, linked, read_lanes,
-    same_label,
+    EntitySaveFailure, EntitySaveResult, EntitySaveStatus, FlowDrafts, FlowLabel, FlowLane,
+    FlowLayout, FlowLoop, Focus, LabelFields, LayoutEdge, LinkedSet, MomentRef, StoredEntity,
+    TriggerLabelKey, canonical_label_name, label_row, label_slot, lanes_json, layout_flow, linked,
+    read_lanes, same_label,
 };
 
 use crate::state::EntityEditorState;
@@ -147,13 +147,13 @@ pub struct LoopsUiState {
     newer_yaml: HashMap<String, yaml::YamlRevision>,
     /// The loops whose current revision the form can't show.
     pub(super) unreadable: HashMap<String, UnreadableForm>,
-    /// The loops that another member deleted while this one has unsaved changes to them.
+    /// The loops that another member deleted while this one had unsaved changes to them.
     pub(super) deleted: BTreeSet<String>,
     pub entities_hydrated: bool,
     pub loading_entities: bool,
     pub saving: bool,
     pub save_summary: Option<String>,
-    pub save_errors: HashMap<String, EntitySaveStatus>,
+    pub save_errors: HashMap<String, EntitySaveFailure>,
 
     // Camera state (always synced with Live handles so gestures use Tx::live_only cleanly)
     pub pan: [f32; 2],
@@ -587,9 +587,9 @@ impl LoopsUiState {
                 EntitySaveStatus::Skipped { .. } => {
                     had_error = true;
                 }
-                other => {
+                EntitySaveStatus::NotSaved(failure) => {
                     had_error = true;
-                    self.note_save_failure(&res.id, other.clone());
+                    self.note_save_failure(&res.id, failure.clone());
                 }
             }
         }
@@ -597,14 +597,14 @@ impl LoopsUiState {
     }
 
     /// Keeps why the save step `id`, such as `loop:core/implement`, failed.
-    fn note_save_failure(&mut self, id: &str, status: EntitySaveStatus) {
-        if let EntitySaveStatus::Invalid { problems, .. } = &status
+    fn note_save_failure(&mut self, id: &str, failure: EntitySaveFailure) {
+        if let EntitySaveFailure::Invalid { problems, .. } = &failure
             && let Some(loop_id) = id.strip_prefix("loop:")
         {
             let mapped = problems.iter().map(|p| p.to_config_problem()).collect();
             self.loop_problems.insert(loop_id.to_owned(), mapped);
         }
-        self.save_errors.insert(id.to_owned(), status);
+        self.save_errors.insert(id.to_owned(), failure);
     }
 
     pub fn handle_loop_created(
@@ -653,9 +653,6 @@ impl LoopsUiState {
             return;
         }
         self.forget_loop(name);
-        if self.drawer_loop.as_deref() == Some(name) {
-            self.close_drawer();
-        }
         if matches!(&self.selected, Some(Focus::Loop(id)) if id == name) {
             self.selected = None;
         }
@@ -745,7 +742,7 @@ impl LoopsUiState {
     pub fn problems_for_loop(&self, loop_id: &str) -> Vec<ConfigProblem> {
         let mut out = Vec::new();
         if let Some(draft) = self.drafts.loops.get(loop_id)
-            && let Some(EntitySaveStatus::Invalid { problems, .. }) = &draft.failure
+            && let Some(EntitySaveFailure::Invalid { problems, .. }) = &draft.failure
         {
             for p in problems {
                 out.push(p.to_config_problem());

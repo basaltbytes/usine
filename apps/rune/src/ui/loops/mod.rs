@@ -18,7 +18,7 @@ use rune::{Cx, El, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{LoopCan, LoopFileView, QuarantinedLoopView};
 use usine_rune_core::commands::AppCommand;
-use usine_rune_core::flow::{EntitySaveStatus, project_loops, project_quarantined, short_name};
+use usine_rune_core::flow::{EntitySaveFailure, project_loops, project_quarantined, short_name};
 
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton};
@@ -292,9 +292,9 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
     let mut rows: Vec<El> = Vec::new();
     let saving = state.loops_ui.saving;
 
-    for id in &state.loops_ui.deleted {
+    for id in state.loops_ui.deleted_unsaved() {
         let short = short_name(id);
-        let deleted = id.clone();
+        let deleted = id.to_owned();
         rows.push(
             row()
                 .key(format!("deleted-loop-{id}"))
@@ -326,7 +326,7 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
                         .control_size(ControlSize::Small)
                         .disabled(saving)
                         .on_press(move |s: &mut AppState| {
-                            actions::discard_deleted_loop(s, &deleted);
+                            s.loops_ui.forget_loop(&deleted);
                         })
                         .build(&theme.kit)
                         .key(format!("discard-deleted-loop-{id}")),
@@ -465,13 +465,13 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
     )
 }
 
-fn format_save_failure(status: &EntitySaveStatus) -> String {
-    match status {
-        EntitySaveStatus::Stale { .. } => {
+fn format_save_failure(failure: &EntitySaveFailure) -> String {
+    match failure {
+        EntitySaveFailure::Stale { .. } => {
             "The configuration changed since this page read it. Reload drops this change."
                 .to_owned()
         }
-        EntitySaveStatus::Invalid { message, problems } => {
+        EntitySaveFailure::Invalid { message, problems } => {
             if problems.is_empty() {
                 message.clone()
             } else {
@@ -482,9 +482,7 @@ fn format_save_failure(status: &EntitySaveStatus) -> String {
                     .join(" ")
             }
         }
-        EntitySaveStatus::Failed { message } => message.clone(),
-        EntitySaveStatus::Skipped { reason } => reason.clone(),
-        EntitySaveStatus::Saved { .. } => String::new(),
+        EntitySaveFailure::Failed { message } => message.clone(),
     }
 }
 

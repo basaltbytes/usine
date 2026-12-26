@@ -17,6 +17,12 @@ use crate::ui::loops::state::{
     NewLoopModalState, PreviewModalState, REVEAL_MARGIN, YamlEditor, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP,
 };
 
+/// What a press of **Save** writes.
+enum NextSave {
+    Yaml,
+    Drafts,
+}
+
 impl LoopsUiState {
     /// Replaces the form and the YAML of the drawer with those of the loop, which it shows.
     pub fn sync_drawer_buffers(&mut self, loop_id: &str) {
@@ -72,6 +78,16 @@ impl LoopsUiState {
         self.payload_picker_open = None;
         self.drawer_overlay = None;
         self.trigger_add_picker = None;
+    }
+
+    /// Returns what **Save** writes: what the drawer shows, if the server can take it now. The form
+    /// drafts of the page are next when the source has nothing to save.
+    fn next_save(&self) -> Option<NextSave> {
+        if self.drawer_mode == DrawerEditorMode::Yaml && self.can_save_yaml() {
+            Some(NextSave::Yaml)
+        } else {
+            self.can_save_drafts().then_some(NextSave::Drafts)
+        }
     }
 
     /// Returns whether there is a draft that the server can take now.
@@ -281,15 +297,7 @@ pub(crate) fn discard_yaml(state: &mut AppState) {
     ui.save_errors.remove(&format!("loop:{id}"));
     ui.loop_problems.remove(&id);
     ui.check_errors.remove(&id);
-}
-
-/// Discards the unsaved changes to a loop that another member deleted.
-pub(super) fn discard_deleted_loop(state: &mut AppState, id: &str) {
-    let ui = &mut state.loops_ui;
-    ui.forget_loop(id);
-    if ui.drawer_loop.as_deref() == Some(id) {
-        ui.close_drawer();
-    }
+    ui.forget_clean_deleted();
 }
 
 /// Highlights the lines of the label `name` on the canvas, or stops highlighting them.
@@ -447,10 +455,7 @@ pub fn save_flow_changes(state: &mut AppState) {
         return;
     };
     let ui = &mut state.loops_ui;
-    // The form's drafts go first while the form shows. Each save writes what is on screen.
-    let drafts_first = ui.drawer_mode == DrawerEditorMode::Form && ui.can_save_drafts();
-    if ui.can_save_yaml()
-        && !drafts_first
+    if matches!(ui.next_save(), Some(NextSave::Yaml))
         && let Some(name) = ui.drawer_loop.clone()
     {
         let (base, text) = ui.start_yaml_save();
@@ -488,6 +493,7 @@ pub fn discard_flow_changes(state: &mut AppState) {
     if let Some(open_id) = state.loops_ui.drawer_loop.clone() {
         state.loops_ui.sync_drawer_buffers(&open_id);
     }
+    state.loops_ui.forget_clean_deleted();
 }
 
 pub fn open_preview_modal(state: &mut AppState, loop_id: &str, for_resume: bool) {
@@ -599,7 +605,7 @@ pub(crate) fn can_save(state: &AppState) -> bool {
     matches!(state.route, Route::Loops { .. })
         && state.can_read_overview()
         && state.loops_ui.can_edit()
-        && (state.loops_ui.can_save_yaml() || state.loops_ui.can_save_drafts())
+        && state.loops_ui.next_save().is_some()
 }
 
 /// Releases the Space-pan shield when the Space key comes up.

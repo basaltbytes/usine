@@ -17,7 +17,7 @@ use crate::api::types::{
     WorkerPreflightView, WorkersResponse,
 };
 use crate::config::SavedConnection;
-use crate::flow::{EntitySaveResult, EntitySaveStatus};
+use crate::flow::{EntitySaveFailure, EntitySaveResult};
 use crate::keychain::KeychainStatus;
 use crate::updater::UpdaterSnapshot;
 use crate::version_gate::VersionGateState;
@@ -240,7 +240,7 @@ pub enum BackendEvent {
     LoopTextSaveFailed {
         project: String,
         name: String,
-        status: EntitySaveStatus,
+        failure: EntitySaveFailure,
     },
     LoopCheckLoaded {
         request_id: u64,
