@@ -5,6 +5,8 @@
 //   ends it.
 // - `startup` keeps it from being ready: `recovers` after its version answers, `busy` while it
 //   takes the request for its version and doesn't answer, and `migrates` before that.
+// - `short-steps` is how many of its runs finish a short step. Another run never does. Without the
+//   file, it doesn't tell what a restart does to its runs.
 // - `no-token` keeps it from writing the admin token.
 const fs = require("node:fs");
 const http = require("node:http");
@@ -34,6 +36,16 @@ const versions = {
   revision: null,
   minimumClientRevision: null,
 };
+const upgrade = () => {
+  const attempts = Array.from({ length: Number(read("short-steps")) }, (_, index) => ({
+    run: `run-${index}`,
+    effect: "waits",
+    reason: "It stores its results.",
+  }));
+  attempts.push({ run: "run-agent", effect: "resumes", reason: "Its agent runs." });
+  const release = { running: "0.14.0", channel: "latest", mode: "off", supported: false };
+  return { ...release, phase: "idle", attempts };
+};
 http
   .createServer((req, res) => {
     const startup = read("startup");
@@ -42,6 +54,7 @@ http
       "/api/ready": { ok: true },
       "/api/version": "0.14.0",
       "/api/versions": versions,
+      "/api/upgrade": fs.existsSync("short-steps") ? upgrade() : undefined,
     }[req.url];
     const starts = startup === "migrates" || (startup !== "" && req.url === "/api/ready");
     res.writeHead(starts ? 503 : body ? 200 : 404, { "content-type": "application/json" });
