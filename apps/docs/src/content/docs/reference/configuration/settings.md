@@ -50,7 +50,7 @@ After 15 minutes, **Needs attention** lists each remaining task with its kind an
 
 Set `max_background_wait_minutes` to cap that wait. When the limit expires while background work is still running, usine returns the child's last answer, stops the background tasks, logs a warning, and salvages uncommitted work on write-access checkouts. Changes apply to new attempts; operator holds and pauses keep the child open past the limit.
 
-The same limit applies when Claude Code is idle but hasn't read a message that it was sent, for example because the message was lost in a restart. When the limit expires, the child fails with an error that says that no turn started, and usine salvages uncommitted work on write-access checkouts. The time counts from when Claude Code becomes idle, or from the release of a held child. Without a limit, the child waits until Claude Code reports the message or you send another one.
+The same limit applies when Claude Code is idle but hasn't read a message that it was sent, for example because the message was lost in a restart. When the limit expires, the child fails with an error that says that no turn started, and usine salvages uncommitted work on write-access checkouts. The time counts from when Claude Code becomes idle, or from the release of a held child. If you send another message meanwhile and Claude Code drops it, or completes it without a turn, the time starts again. A Claude Code version that doesn't report when it is idle has no such limit. Without a limit, the child waits until Claude Code reports the message or you send another one.
 
 ### Reattachment after a restart
 

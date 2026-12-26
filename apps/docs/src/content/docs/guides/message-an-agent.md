@@ -23,9 +23,9 @@ Confirm that your message appears in the transcript and the attempt displays **O
 
 The session returns the answer of the last turn that your messages or its task started. For a Claude Code session, this has these effects:
 
-- If Claude Code drops a queued message, the message shows **Not acted on**. A held session goes back to its last answer, and **Release child** returns it. A session that your message resumed from a pause is paused again: release doesn't return its answer until you send another message.
-- After an orchestrator restart, the session waits for the turn of a message that Claude Code hasn't read yet, instead of returning the answer from before it. If Claude Code lost the message, send it again, or set [`max_background_wait_minutes`](/reference/configuration/settings/#background-work) so that the session fails after that time.
-- If a turn ends without a result, the session fails with "The agent session ended without an answer", even while it is held.
+- If Claude Code drops a queued message, the message shows **Not acted on**. A held session goes back to its last answer, and **Release child** returns it. If your message resumed a session that was idle in a pause, the session is paused again: release doesn't return its answer until you send another message. If the answer was still waiting for background work, or was kept after that work ended, the pause doesn't come back.
+- After an orchestrator restart, the session waits for the turn of a message that Claude Code hasn't read yet, instead of returning the answer from before it. If Claude Code lost the message, send it again, or set [`max_background_wait_minutes`](/reference/configuration/settings/#background-work) so that the session fails after that time. The limit applies only if Claude Code reports when it is idle. A Claude Code version that doesn't report it has no such limit, and its first result covers the unread messages unless it names the messages that it read.
+- If a turn ends without a result and no other message can still start a turn, the session fails with "The agent session ended without an answer", even while it is held. Otherwise, the session waits for the turn of that message.
 
 If a held child replies to you without producing any commit, pull request, comment, or step output, the attempt fails once you release it. Messages that could not be delivered before a session ended show **Not acted on**. See the [Operator HTTP API](/reference/operator-api/) for programmatic steering.
 
