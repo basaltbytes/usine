@@ -16,8 +16,8 @@ use usine_rune_core::commands::{AppCommand, BrowserAuthState, SetupManifestState
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    Callout, loading_skeleton_panel, nested_standard_card, open_external_url, page_heading,
-    page_scroll, standard_card, status_badge, surface_card,
+    Callout, field_block, loading_skeleton_panel, nested_standard_card, open_external_url,
+    page_heading, page_scroll, standard_card, status_badge, surface_card,
 };
 
 use providers::providers_section;
@@ -271,39 +271,6 @@ fn submit_setup_manifest(state: &mut AppState) {
     state.send(AppCommand::StartSetupManifest { name, organization });
 }
 
-fn labeled_input(
-    label: &str,
-    hint: Option<&str>,
-    is_error: bool,
-    input: El,
-    theme: &UsineTheme,
-) -> El {
-    let mut block = col()
-        .w_full()
-        .gap(4.0)
-        .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.small_medium)
-                .color(theme.colors.text_secondary),
-        )
-        .child(input);
-    if let Some(msg) = hint {
-        let color = if is_error {
-            theme.ink(theme.colors.run_failed)
-        } else {
-            theme.colors.text_muted
-        };
-        block = block.child(
-            text(msg.to_owned())
-                .font(theme.kit.ty.small)
-                .color(color)
-                .wrap_anywhere()
-                .w_full(),
-        );
-    }
-    block
-}
-
 fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineTheme) -> El {
     let mut card = nested_standard_card(theme)
         .key("setup-create-app-card")
@@ -353,17 +320,17 @@ fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineT
                 submit_setup_manifest,
                 theme,
             );
-            card.child(labeled_input(
+            card.child(field_block(
                 "GitHub App name",
+                None,
                 too_long.then_some("App name must be 34 characters or fewer."),
-                too_long,
                 name_input,
                 theme,
             ))
-            .child(labeled_input(
+            .child(field_block(
                 "GitHub organization",
                 Some(&guidance.hint),
-                false,
+                None,
                 org_input,
                 theme,
             ))

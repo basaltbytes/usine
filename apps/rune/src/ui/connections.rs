@@ -445,18 +445,6 @@ fn detail_kv_row(
         )
 }
 
-fn labeled_input(label: &str, input: El, theme: &UsineTheme) -> El {
-    col()
-        .w_full()
-        .gap(4.0)
-        .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted),
-        )
-        .child(input)
-}
-
 fn active_saved_connection(state: &AppState) -> Option<&SavedConnection> {
     state.active_connection()
 }
