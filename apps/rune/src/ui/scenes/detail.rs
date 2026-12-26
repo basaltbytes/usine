@@ -79,8 +79,10 @@ pub(crate) fn sample_run_detail() -> RunDetailView {
             ci_wait: None,
             handoff: None,
             upgrade_wait: None,
+            reconnection: None,
             provider_retry: None,
             machine_wait: None,
+            reconnecting: None,
             loop_paused: false,
             opened_at: "2026-12-08T21:30:00Z".to_owned(),
             closed_at: None,
@@ -107,6 +109,7 @@ pub(crate) fn sample_run_detail() -> RunDetailView {
                     salvage: None,
                     start: None,
                     reattached_at: None,
+                    reattached_line: None,
                     out_of_memory: None,
                 },
                 AttemptView {
@@ -124,6 +127,7 @@ pub(crate) fn sample_run_detail() -> RunDetailView {
                     salvage: None,
                     start: None,
                     reattached_at: None,
+                    reattached_line: None,
                     out_of_memory: None,
                 },
             ],
@@ -336,7 +340,7 @@ pub(crate) fn scene_setup(state: &mut AppState) {
         dismissed_needs: Vec::new(),
         web_pages: "essential".to_owned(),
     });
-    state.route = Route::Setup;
+    state.set_tabs_aside();
     state.setup = Some(SetupStateView {
         raw: json!({
             "_tag": "PersonalReady",

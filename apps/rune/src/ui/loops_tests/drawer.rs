@@ -69,7 +69,7 @@ fn drawer_keeps_unknown_option_fields_when_editing_check_and_priority() {
     rt.click("drawer-check-input");
     rt.paste("usine/check");
     rt.frame(1.0 / 60.0);
-    rt.click("drawer-priority-input");
+    click_in_drawer(&mut rt, "drawer-priority-input");
     rt.paste("7");
     rt.frame(1.0 / 60.0);
 
@@ -316,10 +316,10 @@ fn drawer_switches_to_schedule_and_edits_a_registered_plugin_stream() {
     });
     rt.invalidate();
     rt.frame(0.1);
-    click_key(&mut rt, "drawer-stream-schedule");
+    click_key(&mut rt, "drawer-stream/segment2");
     assert!(rt.find("drawer-trigger-cron").is_some());
     assert!(rt.find("drawer-trigger-tz").is_some());
-    click_key(&mut rt, "drawer-stream-alerts.event");
+    click_key(&mut rt, "drawer-stream/segment3");
     click_key(&mut rt, "drawer-backfill/segment1");
     let Some(id) = rt.state.loops_ui.drawer_loop.clone() else {
         panic!("missing drawer")
@@ -337,7 +337,7 @@ fn drawer_switches_to_schedule_and_edits_a_registered_plugin_stream() {
     assert_eq!(value["trigger"]["backfill"], true);
     assert!(value["trigger"].get("cron").is_none());
 
-    click_key(&mut rt, "drawer-stream-alerts.tick");
+    click_key(&mut rt, "drawer-stream/segment4");
     let value = &rt.state.loops_ui.drafts.loops[&id].value;
     assert_eq!(value["trigger"]["on"], "alerts.tick");
     assert!(value.get("item").is_none());
@@ -403,6 +403,8 @@ fn control_space_opens_payload_fields_in_expressions_and_both_prompt_editors() {
         });
         rt.frame(0.1);
         rt.settle_all();
+        rt.update(move |_, tx| tx.scroll_center_in_instant("loop-drawer-scroll", field));
+        rt.frame(0.1);
         rt.click(field);
         while rx.try_recv().is_ok() {}
         rt.key(KeyEvent {
@@ -467,7 +469,7 @@ fn condition_picker_waits_for_capabilities_and_inserts_a_filtered_plugin_field()
     .expect("alerts stream");
     rt.invalidate();
     rt.frame(0.1);
-    click_key(&mut rt, "drawer-stream-alerts.event");
+    click_key(&mut rt, "drawer-stream/segment3");
     rt.state.loops_ui.condition_edit = rune::TextEdit::new("item.res");
     rt.state.loops_ui.condition_edit.set_caret(8);
     click_key(&mut rt, "drawer-condition-fields-btn");
@@ -623,7 +625,7 @@ fn page_shortcuts_work_once_an_outcome_form_is_out_of_sight() {
         click_in_drawer(&mut rt, "drawer-add-outcome-btn");
         assert!(rt.find("outcome-form").is_some(), "{name}");
         let press_overview = |rt: &mut Runtime<AppState>| {
-            rt.key(crate::ui::tests::shortcut('1'));
+            rt.key(crate::ui::tests::shifted('o'));
             rt.frame(1.0 / 60.0);
         };
         press_overview(&mut rt);

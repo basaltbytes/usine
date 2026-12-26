@@ -2,6 +2,7 @@
 
 mod admin;
 mod config;
+mod connections;
 mod flow;
 mod incoming;
 mod plugins;
@@ -15,7 +16,7 @@ use usine_rune_core::commands::{BackendEvent, BrowserAuthState, ServerPhase};
 
 use crate::ui::live_clock::arm_wake_if_needed;
 
-use super::{AppState, LanePage, Route, SetupRead};
+use super::{AppState, LanePage, Route, SetupRead, TabKey};
 use server::server_target_changed;
 
 const MAX_LOG_LINES: usize = 400;
@@ -78,11 +79,6 @@ impl AppState {
             }
             BackendEvent::OverviewLoaded(overview) => {
                 let was_empty = self.overview.is_none();
-                let was_needs_setup = self
-                    .overview
-                    .as_ref()
-                    .is_some_and(FactoryOverview::is_needs_setup);
-                let needs_setup = overview.is_needs_setup();
                 let avatar_projects: Vec<ProjectView> = overview.projects().to_vec();
                 for project in overview.projects() {
                     self.projects
@@ -91,6 +87,7 @@ impl AppState {
                         .or_insert_with(|| project.clone());
                 }
                 self.overview = Some(overview);
+                self.on_full_overview();
                 self.early_attention = None;
                 self.hide_approved_entries();
                 if was_empty {
@@ -100,34 +97,12 @@ impl AppState {
                 for project in &avatar_projects {
                     self.request_project_avatars(project);
                 }
-                self.sync_route_after_overview(was_needs_setup, needs_setup);
+                self.sync_route_after_overview();
             }
-            BackendEvent::OverviewShellLoaded(shell) => {
-                let was_empty = self.overview.is_none();
-                let was_needs_setup = self
-                    .overview
-                    .as_ref()
-                    .is_some_and(FactoryOverview::is_needs_setup);
-                let needs_setup = shell.is_needs_setup();
-                let avatar_projects: Vec<ProjectView> = shell.projects().to_vec();
-                for project in shell.projects() {
-                    let pid = project.project_id().into_owned();
-                    self.projects
-                        .entry(pid)
-                        .and_modify(|existing| existing.merge_shell(project))
-                        .or_insert_with(|| project.clone());
-                }
-                self.overview = Some(FactoryOverview::merge_shell(self.overview.take(), shell));
-                if was_empty {
-                    tx.instant();
-                }
-                if let Some((needs_you, dismissed_needs)) = self.early_attention.take() {
-                    self.show_attention(needs_you, dismissed_needs);
-                }
-                for project in &avatar_projects {
-                    self.request_project_avatars(project);
-                }
-                self.sync_route_after_overview(was_needs_setup, needs_setup);
+            BackendEvent::OverviewShellLoaded(shell) => self.on_overview_shell(shell, tx),
+            BackendEvent::OverviewLoadedWithoutAttention(overview) => {
+                self.on_full_overview();
+                self.on_overview_shell(overview, tx);
             }
             BackendEvent::AttentionLoaded {
                 needs_you,
@@ -196,46 +171,39 @@ impl AppState {
             } => self.on_task_pr_item_loaded(key, item),
             BackendEvent::TaskRunsPageLoaded {
                 key,
-                offset: _,
+                offset,
                 result,
-            } => self.on_task_runs_page_loaded(key, result),
+            } => self.on_task_runs_page_loaded(key, offset, result),
             BackendEvent::PullRequestFilesLoaded {
-                repository,
-                pull_number,
-                scope,
-                base,
-                head,
+                comparison,
                 result,
                 stale_head,
-            } => self.on_pull_request_files_loaded(
-                repository,
-                pull_number,
-                (scope, base, head),
-                result,
-                stale_head,
-            ),
+            } => self.on_pull_request_files_loaded(&comparison, result, stale_head),
             BackendEvent::RunGitHubChangesLoaded { run_id, result } => {
                 self.on_run_github_changes_loaded(run_id, result);
             }
             BackendEvent::RunTextLoaded {
+                task,
                 run_id,
                 part,
                 result,
-            } => self.on_run_text_loaded(run_id, part, result),
+            } => self.on_run_text_loaded(&task, run_id, part, result),
             BackendEvent::StepOutputLoaded {
+                task,
                 run_id,
                 name,
                 result,
                 pruned,
-            } => self.on_step_output_loaded(run_id, name, result, pruned),
-            BackendEvent::ProjectBlobLoaded { sha, result } => {
-                self.on_project_blob_loaded(sha, result);
+            } => self.on_step_output_loaded(&task, run_id, name, result, pruned),
+            BackendEvent::ProjectBlobLoaded { task, sha, result } => {
+                self.on_project_blob_loaded(&task, sha, result);
             }
             BackendEvent::WalkthroughReviewLoaded {
                 run_id,
                 name,
+                read,
                 result,
-            } => self.on_walkthrough_review_loaded(run_id, name, result),
+            } => self.on_walkthrough_review_loaded(run_id, name, read, result),
             BackendEvent::WalkthroughReviewSaved {
                 run_id,
                 name,
@@ -254,20 +222,20 @@ impl AppState {
                 result,
             } => self.on_task_run_history_loaded(repository, number, result),
             BackendEvent::MergeCheckLoaded {
-                repository,
+                task,
                 pull_number,
                 merge,
-            } => self.on_merge_check_loaded(repository, pull_number, merge),
+            } => self.on_merge_check_loaded(&task, pull_number, merge),
             BackendEvent::MergeCheckFailed {
-                repository,
+                task,
                 pull_number,
                 error,
-            } => self.on_merge_check_failed(&repository, pull_number, error),
+            } => self.on_merge_check_failed(&task, pull_number, error),
             BackendEvent::MergePullFinished {
-                repository,
+                task,
                 pull_number,
                 error,
-            } => self.on_merge_pull_finished(repository, pull_number, error),
+            } => self.on_merge_pull_finished(&task, pull_number, error),
             BackendEvent::EarlierTranscriptFailed {
                 run_id,
                 attempt_id,
@@ -315,11 +283,11 @@ impl AppState {
                 loop_entities,
                 ..
             } => {
-                let matches_route = matches!(
-                    &self.route,
-                    Route::Loops { project: active } if active == &project
+                let shown = matches!(
+                    self.page_in_tab(&TabKey::Loops),
+                    Some(Route::Loops { project: shown }) if *shown == project
                 );
-                if matches_route {
+                if shown {
                     self.loops_ui.hydrate_from_entities(
                         &project,
                         head_number,
@@ -399,6 +367,11 @@ impl AppState {
             }
             BackendEvent::TaskReviewSent { request, outcome } => self.review_sent(request, outcome),
             BackendEvent::ReviewCommentsSaved(result) => self.comments_saved(result),
+            BackendEvent::ComputersLoaded(result) => self.on_computers_loaded(result),
+            BackendEvent::ThisComputerChanged(this) => self.on_this_computer_changed(this),
+            BackendEvent::TurnActionFinished { turn_id, error, .. } => {
+                self.on_turn_action_finished(turn_id, error);
+            }
             BackendEvent::ConversationsLoaded(list) => self.on_conversations_loaded(list),
             BackendEvent::ConversationsLoadFailed(error) => {
                 self.on_conversations_load_failed(error);
@@ -453,8 +426,10 @@ impl AppState {
                 folded_lanes,
                 folded_sidebar,
                 reader,
+                workspace,
                 review_comments,
             } => {
+                self.on_workspace_memory(workspace);
                 self.sidebar_ui.folded = folded_sidebar;
                 self.reader_memory = reader;
                 self.load_comments(review_comments);
@@ -487,22 +462,7 @@ impl AppState {
                 }
             },
             BackendEvent::SseConnectionChanged(live) => self.sse_live = live,
-            BackendEvent::SessionLoaded(session) => {
-                self.upgrade_ui.can_check = session
-                    .can
-                    .as_ref()
-                    .is_some_and(|can| can.check_upgrade.allowed);
-                self.session_can = session.can;
-                self.session_permissions = session.permissions;
-                self.session_operations = session.operations;
-                self.session_loaded = true;
-                self.signed_out = false;
-                self.identify_author(session.member.as_ref().map(|member| member.id));
-                self.server.member_login = session.member.map(|member| member.login);
-                if self.configuration.is_none() {
-                    self.load_sidebar_configuration();
-                }
-            }
+            BackendEvent::SessionLoaded(session) => self.on_session_loaded(session),
             BackendEvent::StatisticsLoaded { window, result } => {
                 let matches_overview = window == self.statistics.window;
                 let matches_agent = window == self.statistics.agent_window;
@@ -567,13 +527,19 @@ impl AppState {
                 identifier,
                 save,
                 result,
-            } => self.on_configuration_entity_saved(kind, identifier, save, result),
+            } => {
+                self.on_configuration_entity_saved(kind, identifier, save, result);
+                self.release_held();
+            }
             BackendEvent::ConfigurationEntityDeleted {
                 kind,
                 identifier,
                 save,
                 result,
-            } => self.on_configuration_entity_deleted(kind, identifier, save, result),
+            } => {
+                self.on_configuration_entity_deleted(kind, identifier, save, result);
+                self.release_held();
+            }
             BackendEvent::ConfigurationWritesLoaded(writes) => {
                 self.on_configuration_writes_loaded(writes);
             }
@@ -605,6 +571,7 @@ impl AppState {
             BackendEvent::MemberRemoved { id, error } => self.on_member_removed(id, error),
             BackendEvent::GitHubIdentityLoaded(result) => self.on_github_identity_loaded(result),
             BackendEvent::UpgradeLoaded(result) => self.on_upgrade_loaded(result),
+            BackendEvent::StopWaitsForRuns(runs) => self.set_finishing_runs(runs),
             BackendEvent::UpgradeStarted { error } => self.on_upgrade_started(error),
             BackendEvent::UpgradeCancelled { error } => self.on_upgrade_cancelled(error),
             BackendEvent::SupervisorGrantsLoaded(result) => {
@@ -651,29 +618,12 @@ impl AppState {
                 active_connection_id,
                 running_connection_id,
                 keychain_status,
-            } => {
-                let was_loaded = self.connections_loaded;
-                let prev_effective_id = self.effective_connection_id().map(ToOwned::to_owned);
-                let grew = connections.len() > self.connections.len();
-                self.connections_loaded = true;
-                self.connections = connections;
-                self.active_connection_id = active_connection_id;
-                self.running_connection_id = running_connection_id;
-                self.keychain_status = keychain_status;
-                self.forget_removed_connection();
-                let next_effective_id = self.effective_connection_id();
-                let next_is_none = next_effective_id.is_none();
-                let target_changed = next_effective_id != prev_effective_id.as_deref();
-                if (was_loaded || prev_effective_id.is_some()) && target_changed {
-                    self.reset_instance_state();
-                    if self.connections.is_empty() && next_is_none {
-                        self.connections_modal_open = false;
-                    }
-                }
-                if grew && self.add_remote_error.is_some() {
-                    self.add_remote_error = None;
-                }
-            }
+            } => self.on_connections_updated(
+                connections,
+                active_connection_id,
+                running_connection_id,
+                keychain_status,
+            ),
             BackendEvent::AuthInfoLoaded(info) => {
                 self.auth_info = Some(info);
             }
@@ -745,9 +695,34 @@ impl AppState {
             self.anchor_unclocked_toasts(tx.clock());
             crate::ui::live_clock::sync_toast_wake(self, tx);
         }
+        self.sync_workspace(tx);
         self.sync_presence();
         self.sync_refresh_wake(tx);
         arm_wake_if_needed(self, tx);
+    }
+
+    /// Updates everything of Overview except the entries that need attention.
+    fn on_overview_shell(&mut self, shell: FactoryOverview, tx: &mut Tx) {
+        let was_empty = self.overview.is_none();
+        let avatar_projects: Vec<ProjectView> = shell.projects().to_vec();
+        for project in shell.projects() {
+            let pid = project.project_id().into_owned();
+            self.projects
+                .entry(pid)
+                .and_modify(|existing| existing.merge_shell(project))
+                .or_insert_with(|| project.clone());
+        }
+        self.overview = Some(FactoryOverview::merge_shell(self.overview.take(), shell));
+        if was_empty {
+            tx.instant();
+        }
+        if let Some((needs_you, dismissed_needs)) = self.early_attention.take() {
+            self.show_attention(needs_you, dismissed_needs);
+        }
+        for project in &avatar_projects {
+            self.request_project_avatars(project);
+        }
+        self.sync_route_after_overview();
     }
 
     fn open_browser_flow_url(&mut self, url: &str, label: &str, tx: &mut Tx) {

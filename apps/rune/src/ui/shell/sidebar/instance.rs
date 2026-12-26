@@ -4,7 +4,7 @@ use rune::{El, Icon, text};
 use usine_rune_core::api::types::OperatorView;
 
 use super::row::{TreeRow, labelled_section, set_open};
-use crate::commands::{CommandCall, CommandId, ids};
+use crate::commands::{CommandCall, CommandId, OpensPage, asks_for_tab, ids};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{brand_mark_el, tone_dot};
@@ -206,14 +206,20 @@ fn group(
         .selected(on_list || (entity_open && !open))
         .detail(text(count.clone()))
         .description(count)
-        .build_with(format!("nav-{fold_key}"), theme, move |s, tx| {
-            if s.route == list {
-                set_open(s, fold_key, !open, tx);
-            } else {
-                set_open(s, fold_key, true, tx);
-                s.run_command(open_list.clone(), tx);
+        .build_with(format!("nav-{fold_key}"), theme, {
+            let open_list = open_list.clone();
+            move |s, tx| {
+                if asks_for_tab(tx) {
+                    s.run_command(open_list.clone(), tx);
+                } else if s.route == list {
+                    set_open(s, fold_key, !open, tx);
+                } else {
+                    set_open(s, fold_key, true, tx);
+                    s.run_command(open_list.clone(), tx);
+                }
             }
-        });
+        })
+        .opens_page(open_list);
     let mut rows = vec![head];
     if open {
         rows.extend(entities);

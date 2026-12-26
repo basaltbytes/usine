@@ -10,6 +10,7 @@ pub mod inbox;
 pub(crate) mod menu;
 pub mod panel;
 pub mod permission;
+pub(crate) mod runs_on;
 pub mod thread;
 
 use rune::{El, Key, KeyEvent, Tx, col, icon, row, text};

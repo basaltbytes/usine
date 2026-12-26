@@ -22,14 +22,15 @@ const observeSignals = (requested: Deferred.Deferred<void>, forced: Deferred.Def
   );
 
 /**
- * Runs `startup` and its work, and on shutdown drains them within `deadline` before runtime
- * resources close. Reads `deadline` when the drain starts.
+ * Runs `startup` and its work, and on shutdown ends them with `handover` within `deadline` before
+ * runtime resources close. A second signal skips the handover. Reads `deadline` when the shutdown
+ * starts.
  */
 export const withGracefulShutdown = <A, E, R, E2, R2>(
   startup: Effect.Effect<
     {
       readonly running: Effect.Effect<A, E, R>;
-      readonly drain: Effect.Effect<void>;
+      readonly handover: Effect.Effect<void>;
     },
     E2,
     R2
@@ -70,31 +71,31 @@ export const withGracefulShutdown = <A, E, R, E2, R2>(
               Fiber.interrupt(running).pipe(Effect.interruptible),
               { startImmediately: true },
             );
-            const drain = Fiber.join(started).pipe(
+            const handover = Fiber.join(started).pipe(
               Effect.matchEffect({
                 onFailure: (error) =>
                   Effect.logWarning("Runtime startup failed during shutdown", { error }),
-                onSuccess: ({ drain }) => drain,
+                onSuccess: ({ handover }) => handover,
               }),
             );
             // Finalizers are uninterruptible; raced waits must remain
-            // interruptible so the losing drain or signal wait can be stopped.
+            // interruptible so the losing handover or signal wait can be stopped.
             const outcome = yield* Effect.raceFirst(
-              Effect.all([drain, Fiber.join(stopping)], { concurrency: "unbounded" }).pipe(
-                // An infinite deadline never elapses; only the second signal ends the drain.
+              Effect.all([handover, Fiber.join(stopping)], { concurrency: "unbounded" }).pipe(
+                // An infinite deadline never elapses; only the second signal then ends the handover.
                 Effect.timeoutOption(limit),
                 Effect.map((result) =>
-                  Option.isSome(result) ? ("drained" as const) : ("deadline" as const),
+                  Option.isSome(result) ? ("handed-over" as const) : ("deadline" as const),
                 ),
                 Effect.interruptible,
               ),
               Deferred.await(forced).pipe(Effect.as("forced" as const), Effect.interruptible),
             );
-            if (outcome === "drained") {
-              yield* Effect.logInfo("Orchestrator exiting after graceful drain");
+            if (outcome === "handed-over") {
+              yield* Effect.logInfo("Orchestrator exiting after its handover");
             } else {
               yield* Effect.logWarning(
-                "Orchestrator stopping before drain completed; unfinished Attempts will recover on restart",
+                "Orchestrator stopping before its handover completed; the next start recovers unfinished Attempts",
                 { reason: outcome },
               );
               // Cancel Attempts now, even if a trigger's finalizer is slow.

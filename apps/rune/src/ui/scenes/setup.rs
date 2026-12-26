@@ -60,7 +60,9 @@ pub(super) fn workflows_withheld(state: &mut AppState) {
 
 fn supervisor(state: &mut AppState, reason: Option<&str>) {
     scene_instance_settings(state);
+    let settings = std::mem::take(&mut state.entity_editor);
     scene_setup(state);
+    state.entity_editor = settings;
     state.setup = Some(SetupStateView {
         raw: json!({"_tag":"Ready","problems":[]}),
     });

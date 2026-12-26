@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use usine_rune_core::api::types::{BoardItemLink, DeskView, PollStatusView};
 
-use crate::commands::task_target;
+use crate::commands::{OpensPage, task_target};
 use crate::state::{AppState, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{item_mark_el, page_header, page_scroll};
@@ -178,7 +178,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         .child(header)
         .children(sections.map(|(_, section)| section));
 
-    page_scroll("overview-scroll", content, theme)
+    page_scroll(state, "overview-scroll", content, theme)
 }
 
 /// The [`Origins`] of the current render, built for the first section that has rows.
@@ -318,6 +318,7 @@ fn clickable_task_cell(
         .shrink()
         .min_w(0.0)
         .prefetch_task(&repo, number)
+        .opens_page(command.clone())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             if s.follow_link(command.clone(), tx) {
                 s.supply_task_preview(&repo, number, preview.clone());
@@ -851,8 +852,10 @@ mod tests {
                     ci_wait: None,
                     handoff: None,
                     upgrade_wait: None,
+                    reconnection: None,
                     provider_retry: None,
                     machine_wait: None,
+                    reconnecting: None,
                     loop_paused: false,
                     opened_at: started.clone(),
                     closed_at: None,
@@ -883,6 +886,7 @@ mod tests {
                     salvage: None,
                     start: None,
                     reattached_at: None,
+                    reattached_line: None,
                     out_of_memory: None,
                 },
                 item: Some(BoardItemLink {

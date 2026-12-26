@@ -397,6 +397,9 @@ enum NoticeOrigin {
         session: AgentSessionView,
         snapshot: bool,
     },
+    ServerRestart {
+        session: AgentSessionView,
+    },
     Operator {
         operator: String,
     },

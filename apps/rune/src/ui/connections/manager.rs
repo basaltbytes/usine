@@ -9,11 +9,10 @@ use usine_rune_core::config::SavedConnection;
 use crate::commands::ids;
 use crate::state::{AppState, PendingConnectionSwitch};
 use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
-use crate::ui::components::{Callout, compact_empty_state, standard_card, tone_pill};
+use crate::ui::components::{Callout, compact_empty_state, field_block, standard_card, tone_pill};
 
 use super::{
-    base_row, format_token_expiry, keychain_notice_callout, labeled_input, pick_instance_folder,
-    signs_out,
+    base_row, format_token_expiry, keychain_notice_callout, pick_instance_folder, signs_out,
 };
 
 /// Mounts the Connections manager modal dialog whenever `state.connections_modal_open` is `true`.
@@ -135,14 +134,15 @@ fn saved_connections_section(state: &AppState, theme: &UsineTheme) -> El {
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Small)
         .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
-            pick_instance_folder(state, tx, |s, path| {
+            pick_instance_folder(state, tx, |s, path, tx| {
                 s.connections_modal_open = false;
                 s.add_remote_error = None;
                 s.renaming_connection_id = None;
-                s.request_connection_switch(PendingConnectionSwitch::AddLocalConnection {
+                let switch = PendingConnectionSwitch::AddLocalConnection {
                     instance_dir: path,
                     name: None,
-                });
+                };
+                s.request_connection_switch(switch, tx);
             });
         })
         .build(&theme.kit)
@@ -330,13 +330,12 @@ fn saved_connection_row(
             .label(format!("Switch to connection {}", conn.name))
             .cursor(Cursor::Pointer)
             .hover(theme.colors.hover_subtle)
-            .on_press(move |s: &mut AppState| {
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.connections_modal_open = false;
                 s.add_remote_error = None;
                 s.renaming_connection_id = None;
-                s.request_connection_switch(PendingConnectionSwitch::SelectConnection {
-                    id: id.clone(),
-                });
+                let switch = PendingConnectionSwitch::SelectConnection { id: id.clone() };
+                s.request_connection_switch(switch, tx);
             });
     }
 
@@ -367,11 +366,10 @@ fn saved_connection_row(
         })
         .disabled(!can_remove);
     if can_remove {
-        remove_btn = remove_btn.on_press(move |s: &mut AppState| {
+        remove_btn = remove_btn.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             if s.is_active_or_running_connection(&remove_id) {
-                s.request_connection_switch(PendingConnectionSwitch::RemoveConnection {
-                    id: remove_id.clone(),
-                });
+                let id = remove_id.clone();
+                s.request_connection_switch(PendingConnectionSwitch::RemoveConnection { id }, tx);
             } else {
                 if s.renaming_connection_id.as_deref() == Some(remove_id.as_str()) {
                     s.renaming_connection_id = None;
@@ -421,7 +419,7 @@ fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
         .invalid(state.add_remote_error.is_some())
         .on_edit(|s: &mut AppState| &mut s.add_remote_origin)
         .on_change(|s: &mut AppState, _| s.add_remote_error = None)
-        .on_submit(|s: &mut AppState, _| submit_add_remote(s))
+        .on_submit(submit_add_remote)
         .build(&theme.kit)
         .key("connections-remote-origin-input");
 
@@ -430,7 +428,7 @@ fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
         .label("Connection display name")
         .width(None)
         .on_edit(|s: &mut AppState| &mut s.add_remote_name)
-        .on_submit(|s: &mut AppState, _| submit_add_remote(s))
+        .on_submit(submit_add_remote)
         .build(&theme.kit)
         .key("connections-remote-name-input");
 
@@ -438,7 +436,7 @@ fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
         .icon(&icons::PLUS)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
-        .on_press(submit_add_remote)
+        .on_press_tx(submit_add_remote)
         .build(&theme.kit)
         .key("connections-add-remote-btn");
 
@@ -449,8 +447,14 @@ fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
                 .font(theme.kit.ty.small_medium)
                 .color(theme.colors.text),
         )
-        .child(labeled_input("Origin URL", origin_input, theme))
-        .child(labeled_input("Display name (optional)", name_input, theme));
+        .child(field_block("Origin URL", None, None, origin_input, theme))
+        .child(field_block(
+            "Display name (optional)",
+            None,
+            None,
+            name_input,
+            theme,
+        ));
 
     if let Some(err) = &state.add_remote_error {
         form = form.child(
@@ -464,7 +468,7 @@ fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
     form.child(row().w_full().justify_end().pt(2.0).child(submit_btn))
 }
 
-pub(crate) fn submit_add_remote(state: &mut AppState) {
+pub(crate) fn submit_add_remote(state: &mut AppState, tx: &mut Tx) {
     let raw_origin = state.add_remote_origin.text.trim().to_owned();
     if raw_origin.is_empty() {
         state.add_remote_error = Some("Enter a remote instance origin URL.".to_owned());
@@ -485,5 +489,6 @@ pub(crate) fn submit_add_remote(state: &mut AppState) {
     state.add_remote_name = TextEdit::default();
     state.renaming_connection_id = None;
     state.connections_modal_open = false;
-    state.request_connection_switch(PendingConnectionSwitch::AddRemoteConnection { origin, name });
+    let switch = PendingConnectionSwitch::AddRemoteConnection { origin, name };
+    state.request_connection_switch(switch, tx);
 }

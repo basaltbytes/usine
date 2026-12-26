@@ -1,6 +1,7 @@
 import type { OperatorMessage, Steer } from "@usine/core/attempt/channel";
 import { Schema } from "effect";
 import type { PromptAttachment, PromptContent } from "./contract.ts";
+import type { ChildHost } from "../child-host/child-host.ts";
 import type { InterruptedTool } from "../runtime.ts";
 
 const UserTurnText = Schema.String.pipe(Schema.brand("UserTurnText"));
@@ -32,6 +33,17 @@ const CONTINUATION_MESSAGE =
   "usine resumed this saved conversation after an interruption. Check the checkout and the results of any commands or tool calls you started before repeating work. Continue the task and return your final report. If the task is complete, return the final report again.";
 
 export const CONTINUATION_TURN: UserTurnText = UserTurnText.make(CONTINUATION_MESSAGE);
+
+/**
+ * What an agent lost when a server restart stopped its harness process. A container's `/tmp` goes
+ * with the container; any other host keeps its own.
+ */
+export const serverRestartTurn = (host: ChildHost): UserTurnText =>
+  UserTurnText.make(
+    host._tag !== "LocalProcess" && host.container !== undefined
+      ? "The server restarted. Your background commands stopped and `/tmp` is empty."
+      : "The server restarted. Your background commands stopped.",
+  );
 
 /** The result text belongs to the tool. Only its disposition goes in the continuation. */
 export const recoveredToolNote = (tool: InterruptedTool, applied: boolean): UserTurnText =>

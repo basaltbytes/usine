@@ -1,6 +1,7 @@
 import { KanbanIcon, LinkSimpleIcon, SquaresFourIcon, UserIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ConversationId, defaultFormat, type TurnId } from "@usine/core/conversation";
+import { sentence } from "@usine/api/computer/sentences";
 import { isApiError } from "@usine/api/errors";
 import { DateTime } from "effect";
 import { type RefObject, useState } from "react";
@@ -17,18 +18,22 @@ import { Skeleton } from "~/components/ui/skeleton";
 import { PanelFooter } from "~/components/conversations/footer";
 import { PaneHeader } from "~/components/conversations/pane-header";
 import { PromptInput } from "~/components/conversations/prompt-input";
+import { RunsOn } from "~/components/conversations/runs-on";
 import { TimelineEmpty, TurnMessages } from "~/components/conversations/timeline";
 import { ConversationUsage } from "~/components/conversations/usage";
 import { useMember, useReadOnlyReason, useScopeName } from "~/hooks/use-conversation-access";
 import { useConversationFilter } from "~/components/conversations/filter/provider";
 import { useMarkRead } from "~/hooks/use-mark-read";
+import { usePlaces } from "~/hooks/use-places";
+import { useRefreshConversation } from "~/hooks/use-refresh-conversation";
+import { useTurnActions } from "~/hooks/use-turn-actions";
 import { type Draft, draftText, messageBody } from "~/lib/conversations/attachments";
 import { conversationApi, rejectionMessage } from "~/lib/api";
+import { type PlaceChoice, placeOf, placePayload } from "~/lib/conversations/computers";
 import {
   conversationEventsQuery,
   conversationKey,
   conversationQuery,
-  conversationsQuery,
 } from "~/lib/conversations/queries";
 import {
   conversationMissing,
@@ -92,6 +97,8 @@ const notReadyMessage = (cause: unknown) =>
     ? { title: notReadyTitle, message: cause.message }
     : { message: rejectionMessage(cause) };
 
+type Post = Draft & { readonly place: PlaceChoice | undefined };
+
 type ThreadBodyProps = {
   readonly id: ConversationId;
   readonly record: Conversation;
@@ -107,14 +114,17 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
   const { keepRead } = useConversationFilter();
   useMarkRead(id, record, keepRead);
   const [draft, setDraft] = useState("");
+  const [files, setFiles] = useState<ReadonlyArray<File>>([]);
+  const places = usePlaces();
+  const [picked, setPicked] = useState<PlaceChoice>();
+  const current = placeOf(record.conversation.place, member);
+  const place = picked ?? current;
+  // Only the member moves a conversation, so a message waits for their choice.
+  const unplaced = place._tag === "Instance" && !places.instance.available;
   const timeline = conversationTimeline(record, events.data ?? []);
-  const refresh = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: conversationKey(id) }),
-      queryClient.invalidateQueries({ queryKey: conversationsQuery().queryKey }),
-    ]);
+  const refresh = useRefreshConversation(id);
   const post = useMutation({
-    mutationFn: async (draft: Draft) => {
+    mutationFn: async ({ place, ...draft }: Post) => {
       const body = await messageBody(id, draft);
       return conversationApi((client) =>
         client.postMessage({
@@ -123,6 +133,8 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
             body,
             format: defaultFormat,
             reply: { format: defaultFormat },
+            // Without a choice, the conversation keeps its place.
+            ...(place !== undefined && { place: placePayload(place) }),
           },
         }),
       );
@@ -143,13 +155,14 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
         queryClient.setQueryData(conversationKey(id), context.previous);
       setDraft((current) => (current === "" ? text : current));
     },
-    onSettled: refresh,
+    onSuccess: () => setFiles([]),
+    onSettled: async (_posted, error, { place }) => {
+      await refresh();
+      // The conversation has this place now. A choice made since then is for the next message.
+      if (error === null) setPicked((latest) => (latest === place ? undefined : latest));
+    },
   });
-  const cancel = useMutation({
-    mutationFn: (turn: TurnId) =>
-      conversationApi((client) => client.cancelTurn({ params: { conversation: id, turn } })),
-    onSettled: refresh,
-  });
+  const { cancel, run } = useTurnActions(id);
   const failure = post.isError ? notReadyMessage(post.error) : undefined;
   const running = timeline.find(({ turn }) => turn.state._tag === "Running")?.turn;
   const canceling = (turn: TurnId) => cancel.isPending && cancel.variables === turn;
@@ -162,7 +175,7 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
               {timeline.length === 0 ? (
                 <TimelineEmpty>{emptyConversation}</TimelineEmpty>
               ) : (
-                timeline.map((entry) => (
+                timeline.map((entry, index) => (
                   <TurnMessages
                     key={entry.turn.id}
                     entry={entry}
@@ -174,6 +187,15 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
                     pending={isPending(entry.turn)}
                     own={member !== undefined && entry.turn.member.id === member.id}
                     canceling={canceling(entry.turn.id)}
+                    acting={run.isPending && run.variables.entry.turn.id === entry.turn.id}
+                    act={
+                      readOnly === undefined &&
+                      entry.turn.member.id === member?.id &&
+                      (entry.turn.state._tag === "Waiting" || index === timeline.length - 1)
+                        ? (action) => run.mutate({ entry, action })
+                        : undefined
+                    }
+                    onInstance={places.instance.available}
                     cancel={
                       readOnly === undefined && !isPending(entry.turn) && isUnstarted(entry.turn)
                         ? () => cancel.mutate(entry.turn.id)
@@ -188,17 +210,23 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
           <MessageScrollerButton />
         </MessageScroller>
       </MessageScrollerProvider>
-      <PanelFooter readOnly={readOnly}>
+      <PanelFooter readOnly={readOnly} onComputer={current._tag === "Computer"}>
         <div className="space-y-3">
           {failure !== undefined && <ErrorAlert {...failure} />}
           {cancel.isError && <ErrorAlert message={rejectionMessage(cancel.error)} />}
+          {run.isError && <ErrorAlert {...notReadyMessage(run.error)} />}
+          {unplaced && <p className="text-sm text-muted-foreground">{sentence("choosePlace")}</p>}
           <PromptInput
             inputRef={composerRef}
             context={context}
             value={draft}
             change={setDraft}
+            files={files}
+            changeFiles={setFiles}
             sending={post.isPending}
-            send={(draft, clear) => post.mutate(draft, { onSuccess: clear })}
+            blocked={unplaced}
+            send={(draft) => post.mutate({ ...draft, place: picked })}
+            controls={<RunsOn places={places} value={place} change={setPicked} />}
             stop={
               readOnly === undefined && running !== undefined
                 ? () => cancel.mutate(running.id)

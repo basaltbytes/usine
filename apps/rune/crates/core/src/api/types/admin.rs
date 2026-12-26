@@ -74,6 +74,35 @@ pub struct UpgradeView {
     pub message: Option<String>,
     #[serde(default)]
     pub outcome: Option<UpgradeOutcomeView>,
+    #[serde(default)]
+    pub effect: Option<UpgradeEffectView>,
+    /// One entry for each run with an attempt, or `None` from a server that doesn't tell.
+    #[serde(default)]
+    pub attempts: Option<Vec<RestartEffectView>>,
+}
+
+impl UpgradeView {
+    /// How many runs a stop of the server waits for, while each finishes a short step.
+    pub fn runs_in_short_step(&self) -> Option<usize> {
+        let attempts = self.attempts.as_ref()?;
+        Some(attempts.iter().filter(|it| it.effect == "waits").count())
+    }
+}
+
+/// What a restart does to the attempt of one run: it `resumes` after it, or the restart `waits`
+/// for it.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct RestartEffectView {
+    pub run: String,
+    pub effect: String,
+    pub reason: String,
+}
+
+/// The server's sentences about what each upgrade timing does to the running attempts.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct UpgradeEffectView {
+    pub now: String,
+    pub idle: String,
 }
 
 /// Who revoked a standing grant and when.
@@ -431,9 +460,20 @@ mod tests {
                 "target": "0.7.0",
                 "reason": "Health check failed",
                 "failureStage": "health-check"
+            },
+            "attempts": [
+                { "run": "run-1", "effect": "resumes", "reason": "Its agent runs." }
+            ],
+            "effect": {
+                "now": "1 attempt stops its current command and resumes.",
+                "idle": "The upgrade waits until 1 attempt finishes."
             }
         }))
         .expect("upgrade view");
+        assert_eq!(
+            upgrade.effect.as_ref().map(|effect| effect.now.as_str()),
+            Some("1 attempt stops its current command and resumes.")
+        );
         assert_eq!(
             upgrade.outcome,
             Some(UpgradeOutcomeView::RolledBack {

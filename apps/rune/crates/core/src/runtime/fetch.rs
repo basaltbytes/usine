@@ -12,13 +12,13 @@ use tracing::{debug, info, warn};
 use crate::api::client::{ApiError, Conditional, UsineClient};
 use crate::api::types::{
     ChangeNotice, ConfigProblem, ConversationEventEntry, ConversationEventsResponse,
-    ConversationView, FileChangesScope, LoopDraftRequest, LoopPreviewRequest, RunDetailView,
-    StatisticsWindow, TaskView,
+    ConversationView, LoopDraftRequest, LoopPreviewRequest, RunDetailView, StatisticsWindow,
+    TaskView,
 };
 use crate::auth_flow::LoopbackCallbackServer;
 use crate::commands::{
-    BackendEvent, ConfigSection, ConfigurationEntityProbe, EventSink, ReadError, TaskKey,
-    TaskLinks, TaskValidator,
+    BackendEvent, ConfigSection, ConfigurationEntityProbe, EventSink, FileComparison, ReadError,
+    TaskKey, TaskLinks, TaskValidator,
 };
 use crate::runtime::browser_auth::{
     BrowserAuthExchangedEvent, BrowserAuthPreparedEvent, RedactedUrl,
@@ -41,6 +41,8 @@ impl ReadGeneration {
 /// Internal notifications sent from async fetch/SSE/timer tasks back to the runtime actor.
 #[derive(Debug)]
 pub(crate) enum InternalEvent {
+    /// Independent of the server, so it belongs to no generation.
+    Computer(crate::runtime::computer::ComputerEvent),
     SseNotice {
         generation: u64,
         notice: ChangeNotice,
@@ -89,7 +91,9 @@ pub(crate) enum InternalEvent {
     TaskFetched {
         generation: ReadGeneration,
         requested: TaskKey,
-        task: TaskRead,
+        /// The place of this read in the order that the task reads started in.
+        read: u64,
+        task: Result<TaskRead, ReadError>,
         source: RefreshSource,
     },
     WalkthroughReviewSaveDone {
@@ -433,14 +437,16 @@ impl ActiveView {
                 .task_review
                 .as_ref()
                 .is_some_and(|read| read.request == *request),
-            RefreshSlot::Task(key) | RefreshSlot::TaskItem(key) => self.task.as_ref() == Some(key),
+            RefreshSlot::Task(key) => self.task.as_ref() == Some(key),
+            RefreshSlot::TaskItem { task, number } => {
+                self.task.as_ref() == Some(task) && self.task_links.number == Some(*number)
+            }
             RefreshSlot::TaskPrItem { task, pull } => {
                 self.task.as_ref() == Some(task) && self.task_links.newest_pr_number == Some(*pull)
             }
-            RefreshSlot::MergeCheck(pull) => self.task.as_ref().is_some_and(|task| {
-                task.repository == pull.repository
-                    && self.task_links.open_prs.contains_key(&pull.number)
-            }),
+            RefreshSlot::MergeCheck { task, pull } => {
+                self.task.as_ref() == Some(task) && self.task_links.open_prs.contains_key(pull)
+            }
             RefreshSlot::Run(run_id) | RefreshSlot::RunGitHubChanges(run_id) => {
                 self.run_id.as_deref() == Some(run_id.as_str())
             }
@@ -453,7 +459,8 @@ impl ActiveView {
             RefreshSlot::FlowProject(project) => {
                 self.loops_open && self.project.as_deref() == Some(project.as_str())
             }
-            RefreshSlot::ConversationStatus
+            RefreshSlot::Computers
+            | RefreshSlot::ConversationStatus
             | RefreshSlot::Conversations
             | RefreshSlot::UnreadConversations => true,
             RefreshSlot::ActiveConversation => self.conversation_id.is_some(),

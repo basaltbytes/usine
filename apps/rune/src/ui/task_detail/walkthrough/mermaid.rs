@@ -135,15 +135,18 @@ fn render_fallback(
                 .child(copy_btn),
         )
         .child(
-            col()
-                .w_full()
-                .padding(12.0)
-                .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-                .scroll_x()
-                .child(
-                    text(source.to_owned())
-                        .font(theme.kit.ty.mono)
-                        .color(theme.colors.text_secondary),
-                ),
+            ctx.keep_scroll(
+                col()
+                    .w_full()
+                    .padding(12.0)
+                    .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
+                    .scroll_x()
+                    .child(
+                        text(source.to_owned())
+                            .font(theme.kit.ty.mono)
+                            .color(theme.colors.text_secondary),
+                    ),
+                &format!("{block_key}-source-scroll"),
+            ),
         )
 }

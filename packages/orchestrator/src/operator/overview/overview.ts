@@ -91,16 +91,17 @@ import type { RunSummaryView } from "@usine/api/run";
 import {
   type EngineWaits,
   readEngineWaits,
+  type WorkerWaits,
   readRunningEvents,
   runSummaryView,
+  workerWaits,
   declaredWorkers,
   workerAccesses,
 } from "../projection.ts";
 import { RunUsageReader } from "../usage/usage.ts";
 import type { RunUsageView } from "@usine/api/run";
 import { taskHistoryUsage } from "../usage/projection.ts";
-import { quotaWaits } from "../machines/projection.ts";
-import { type ProvisioningPause, WorkerStatus } from "../../worker-status.ts";
+import { WorkerStatus } from "../../worker-status.ts";
 import { workerAttentionFor } from "../worker-attention.ts";
 
 /** What the overview reads from the GitHub access check. */
@@ -251,7 +252,7 @@ const makeOverviewReader = Effect.gen(function* () {
     failuresOfSources: ReadonlyArray<PluginSourceFailure>,
     revision: Option.Option<ProjectionRevision>,
     unconfirmedStops: ReadonlyArray<UnconfirmedStop>,
-    provisioning: ReadonlyArray<ProvisioningPause>,
+    waits: WorkerWaits,
     engineWaits: EngineWaits,
     access: AccessState,
     tokenUnavailable: Option.Option<TokenUnavailability>,
@@ -267,7 +268,6 @@ const makeOverviewReader = Effect.gen(function* () {
     );
     const paused = new Set(states.filter((state) => state.paused).map((state) => state.loop));
     const runWorkers = declaredWorkers(instance.config.workers);
-    const waits = quotaWaits(provisioning);
     const views = snapshots.map((snapshot) =>
       runSummaryView(snapshot, paused, runWorkers, waits, engineWaits),
     );
@@ -682,6 +682,7 @@ const makeOverviewReader = Effect.gen(function* () {
           failuresOfSources,
           unconfirmedStops,
           provisioning,
+          reconnecting,
           access,
           tokenUnavailable,
         ] = yield* Effect.all(
@@ -691,12 +692,14 @@ const makeOverviewReader = Effect.gen(function* () {
             readSourceFailures,
             stops.list,
             workerStatus.provisioning,
+            workerStatus.reconnecting,
             readAccess,
             tokens.current,
           ] as const,
           { concurrency: "unbounded" },
         );
         const engineWaits = yield* readWaits;
+        const waits = workerWaits(provisioning, reconnecting);
         const reports = {
           sourcesReported,
           accessReported: access.reported,
@@ -730,6 +733,7 @@ const makeOverviewReader = Effect.gen(function* () {
             failuresOfSources,
             unconfirmedStops.map(({ attemptId }) => attemptId),
             provisioning,
+            reconnecting,
             engineWaits,
             Option.match(access.report, {
               onNone: () => null,
@@ -748,7 +752,7 @@ const makeOverviewReader = Effect.gen(function* () {
             failuresOfSources,
             revision,
             unconfirmedStops,
-            provisioning,
+            waits,
             engineWaits,
             access,
             tokenUnavailable,
@@ -771,7 +775,7 @@ const makeOverviewReader = Effect.gen(function* () {
           failuresOfSources,
           revision,
           unconfirmedStops,
-          provisioning,
+          waits,
           engineWaits,
           access,
           tokenUnavailable,

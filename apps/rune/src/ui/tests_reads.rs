@@ -254,8 +254,8 @@ fn setup_banner_waits_for_confirmation_before_discarding_settings_edits() {
     });
     click(&mut rt, "finish-setup");
     assert_eq!(rt.state.route, Route::InstanceSettings);
-    assert!(shows(&rt, "Unsaved changes"));
-    click(&mut rt, "entity-leave-guard-discard-btn");
+    assert!(shows(&rt, "Discard unsaved changes?"));
+    click(&mut rt, "leave-guard-discard-btn");
     assert_eq!(rt.state.route, Route::Setup);
 }
 
@@ -360,7 +360,7 @@ fn active_page_warns_when_its_project_desk_run_configuration_or_flow_read_fails(
 #[test]
 fn run_header_warns_while_the_first_read_keeps_failing() {
     let (mut rt, _) = mount_scene("run", SIZE, |s| {
-        s.active_run = Some(RunState::loading());
+        s.active_run = Some(RunState::loading("run-142"));
         s.refresh.last_updated = None;
     });
     rt.update(|s, tx| {
@@ -401,6 +401,46 @@ fn disconnect_polls_the_active_view_each_minute_until_reconnected() {
     poll_at(&mut rt, 181.0);
     assert_eq!(refreshes(), 0);
     assert!(!status(&rt).contains("disconnected"));
+}
+
+#[test]
+fn a_run_reconnects_through_a_restart_and_then_says_that_it_resumed() {
+    let resumed = "Resumed; the command in progress was stopped";
+    let (mut rt, _commands) = mount_scene("run-reconnecting", SIZE, |_| {});
+    assert!(shows(&rt, "Running, attempt 2"));
+    assert!(shows(&rt, "Reconnecting"));
+    assert!(!shows(&rt, resumed));
+
+    // The new server answers before the attempt resumed.
+    let reconnection = |s: &mut AppState, active| {
+        let detail = s.active_run.as_mut().unwrap().detail.as_mut().unwrap();
+        detail.run.reconnection.as_mut().unwrap().active = active;
+    };
+    rt.update(|s, tx| {
+        reconnection(s, true);
+        s.apply_backend_event(BackendEvent::SseConnectionChanged(true), tx);
+    });
+    rt.settle_all();
+    assert!(shows(&rt, "Reconnecting"));
+    rt.update(|s, _| reconnection(s, false));
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    assert!(shows(&rt, "Running, attempt 2"));
+    assert!(!shows(&rt, "Reconnecting"));
+
+    let (rt, _commands) = mount_scene("run-resumed", SIZE, |_| {});
+    assert!(shows(&rt, resumed));
+}
+
+#[test]
+fn a_run_whose_reattachment_failed_shows_the_error_without_a_second_reconnecting_line() {
+    let (rt, _commands) = mount_scene("run-reattaching", SIZE, |_| {});
+    assert!(shows(
+        &rt,
+        "Reconnecting to the attempt on build_1 after a server restart. Last error: The machine can't be reached"
+    ));
+    assert!(!shows(&rt, "Reconnecting"));
 }
 
 #[test]

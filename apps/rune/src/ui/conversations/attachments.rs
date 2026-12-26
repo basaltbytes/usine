@@ -14,6 +14,7 @@ pub(crate) fn with_files(
     target: Composer,
     draft: &DraftFiles,
     sending: bool,
+    controls: Option<El>,
     theme: &UsineTheme,
 ) -> El {
     let busy = sending || draft.reading.is_some();
@@ -45,7 +46,7 @@ pub(crate) fn with_files(
                     );
                 });
     }
-    let mut chips = row().w_full().gap(6.0).center_y().flex_wrap().child(button);
+    let mut chips = row().gap(6.0).center_y().flex_wrap().child(button);
     for (index, file) in draft.files.iter().enumerate() {
         let remove = target.clone();
         let mut chip = Pill::new(file.name.clone())
@@ -69,7 +70,17 @@ pub(crate) fn with_files(
         let chip = chip.build(theme);
         chips = chips.child(chip);
     }
-    let mut body = col().w_full().gap(4.0).child(input).child(chips);
+    let bar = match controls {
+        None => chips.w_full(),
+        Some(controls) => row()
+            .w_full()
+            .gap(8.0)
+            .flex_wrap()
+            .items_start()
+            .child(chips.grow(1.0).shrink().min_w(120.0))
+            .child(controls),
+    };
+    let mut body = col().w_full().gap(4.0).child(input).child(bar);
     if let Some(error) = &draft.error {
         body = body.child(
             text(error.clone())

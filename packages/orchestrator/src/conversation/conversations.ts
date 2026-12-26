@@ -24,8 +24,6 @@ import {
   ConversationId,
   type EndedTurn,
   failTurn,
-  Interrupted,
-  isOpen,
   isPending,
   isRunning,
   isWaiting,
@@ -51,7 +49,6 @@ import {
 import type { OperatorLogin } from "@usine/core/operator";
 import type { RepositoryName } from "@usine/core/repository";
 import {
-  type Brand,
   Cause,
   Clock,
   DateTime,
@@ -76,9 +73,15 @@ import { type TurnInput, turnPrompt } from "./context.ts";
 import { earlierMessages, earlierPart } from "./earlier.ts";
 import { Conversations, SupervisorSourceTrees } from "./service.ts";
 import { Permissions } from "./permissions/permissions.ts";
+import type { PermissionStoreError } from "./permissions/store.ts";
+import { TurnStopped } from "./turn-stopped.ts";
 import { resolvePlaces, type TurnPlacement } from "./places.ts";
 import { ConversationStore, type ConversationStoreError, type TurnConflict } from "./store.ts";
-import { isUsage, ranAt, storedUsage } from "./usage.ts";
+import { causeFields } from "./cause-fields.ts";
+import { isUsage, ranAt, spentBefore } from "./usage.ts";
+import { SupervisorHandover } from "./handover.ts";
+import { cancelLeftTurn, cancelRun, recoverTurns } from "./recovery.ts";
+import { type Active, activeOn, without, withoutIdle, type Worker } from "./workers.ts";
 import {
   type ConversationRecord,
   lastActivity,
@@ -111,29 +114,7 @@ export {
   type SupervisorPlacementFacts,
 } from "./service.ts";
 export type { PlaceRequest } from "./places.ts";
-
-/** Why a running turn ended without an answer, with the usage it reported. */
-class TurnStopped extends Schema.TaggedError<
-  TurnStopped,
-  Brand.Brand<"@usine/orchestrator/conversation/conversations/TurnStopped">
->("@usine/orchestrator/TurnStopped")("TurnStopped", {
-  failure: TurnFailure,
-  usage: Schema.Option(SessionTokensUpdated),
-}) {}
-
-/** The running turn of a conversation's worker. */
-interface Active {
-  readonly turn: TurnId;
-  readonly cancel: Deferred.Deferred<OperatorLogin>;
-  /** The turn once its end is stored. */
-  readonly ended: Deferred.Deferred<Turn>;
-}
-
-interface Worker {
-  /** Whether a message arrived after the worker last looked for a queued turn. */
-  readonly pending: boolean;
-  readonly active: Option.Option<Active>;
-}
+export { SupervisorHandover } from "./handover.ts";
 
 /** How many session events of a turn wait to be stored before its harness waits too. */
 const UNSTORED_EVENTS = 64;
@@ -148,23 +129,9 @@ const lostAccess = ({ member }: Turn, { scope }: Conversation) =>
   `${member.login} can no longer operate on ${scope._tag === "Project" ? `project ${scope.project}` : "the instance"}`;
 
 /**
- * The name, such as a tag, and the message of the first failure or defect of `cause`, and the
- * whole cause, as strings: a log line prints them in full, where it prints a nested cause as
- * `[Object]`.
- */
-const causeFields = <E>(cause: Cause.Cause<E>) => {
-  const [first] = Cause.prettyErrors(cause);
-  return {
-    error: first?.name ?? "Empty",
-    message: first?.message ?? "",
-    cause: Cause.pretty(cause),
-  };
-};
-
-/**
- * Runs members' conversations with the supervisor. At startup, a turn that was running ends as
- * `failed` with the interrupted marker, and queued turns run. A turn whose run dies ends as
- * `failed`, and the conversation's next queued turn runs.
+ * Runs members' conversations with the supervisor. Once `SupervisorHandover` releases the start, a
+ * turn that a stop cut runs again from its message, in the same conversation, and then the queued
+ * turns run. A turn whose run dies ends as `failed`, and the conversation's next queued turn runs.
  */
 export const conversationsLayer = Layer.effect(
   Conversations,
@@ -179,6 +146,8 @@ export const conversationsLayer = Layer.effect(
     const harnesses = yield* Effect.context<Harnesses>();
     const scope = yield* Effect.scope;
     const workers = yield* SynchronizedRef.make(new Map<ConversationId, Worker>());
+    const handover = yield* SupervisorHandover;
+    const recovered = yield* Deferred.make<void>();
 
     const notify = (conversation: Conversation) =>
       bus.publish([
@@ -257,17 +226,15 @@ export const conversationsLayer = Layer.effect(
         const message = record.messages.find(({ sequence }) => sequence === running.message);
         if (message === undefined)
           return yield* Effect.die(new Error(`Turn ${running.id} has no stored message`));
+        const unread = <A>(read: Effect.Effect<A, PermissionStoreError>) =>
+          Effect.mapError(read, () =>
+            stopped("usine couldn't read the outcomes of the permission requests."),
+          );
         const input: TurnInput =
           message.role === "usine"
             ? {
                 _tag: "Outcomes",
-                requests: yield* permissions
-                  .answeredOf(message.reports)
-                  .pipe(
-                    Effect.mapError(() =>
-                      stopped("usine couldn't read the outcomes of the permission requests."),
-                    ),
-                  ),
+                requests: yield* permissions.answeredOf(message.reports).pipe(unread),
               }
             : { _tag: "Message", text: yield* bodyText(message.body) };
         const member = yield* access
@@ -308,6 +275,9 @@ export const conversationsLayer = Layer.effect(
           record.turns.filter(({ message: sequence }) => sequence < running.message),
           running,
         );
+        const spent = yield* spentBefore(store, running, resume.usage).pipe(
+          Effect.mapError(({ operation }) => stopped(`usine could not ${operation}.`)),
+        );
         const seat = yield* placement
           .open(
             SeatRequest.make({
@@ -320,6 +290,11 @@ export const conversationsLayer = Layer.effect(
             }),
           )
           .pipe(Effect.mapError(unavailable));
+        const again = yield* Effect.transposeOption(
+          Option.map(Option.fromUndefinedOr(running.state.cuts), () =>
+            permissions.requestsOf(running.id).pipe(unread),
+          ),
+        );
         const current = yield* turnPrompt({
           persona: supervisorPersona,
           member: running.member,
@@ -331,6 +306,7 @@ export const conversationsLayer = Layer.effect(
           needsTotal: member.needsTotal,
           reply: running.reply,
           input,
+          again,
         });
         if (Option.isSome(resume.session) && !seat.restored)
           yield* Effect.logWarning(
@@ -359,7 +335,7 @@ export const conversationsLayer = Layer.effect(
                 brain: supervisorBrain,
                 seat,
                 saved: reopened,
-                usage: resume.usage,
+                usage: spent,
                 message: text,
                 attachments,
               }),
@@ -433,14 +409,23 @@ export const conversationsLayer = Layer.effect(
         Effect.as(true),
         Effect.catchTag("TurnConflict", () => Effect.succeed(false)),
       );
+    /** Stores with `write` that `running` ended as `next`, and returns the stored end. */
     const ended = Effect.fn("Conversations.ended")(function* (
       conversation: Conversation,
       running: RunningTurn,
       next: EndedTurn,
+      write: ReturnType<typeof store.transition> = store.transition(running, next),
     ) {
-      yield* store.transition(running, next);
+      const stored = yield* write;
       yield* notify(conversation);
-      return next;
+      if (stored.state._tag === "Canceled" && next.state._tag !== "Canceled")
+        yield* Effect.logInfo("The supervisor turn ended after its cancellation; it is canceled", {
+          conversation: conversation.id,
+          turn: next.id,
+          by: stored.state.by,
+          end: next.state._tag,
+        });
+      return stored;
     });
     const fail = (
       conversation: Conversation,
@@ -601,27 +586,34 @@ export const conversationsLayer = Layer.effect(
         );
       const at = yield* now;
       const succeeded = succeedTurn(running, at, reply.saved, total(reply.usage));
-      yield* store.answer(running, succeeded, Reply.make({ body: body.value, at, sources }));
-      yield* notify(conversation);
-      yield* Effect.logInfo("Supervisor turn answered", {
-        conversation: conversation.id,
-        turn: running.id,
-        events: yield* Ref.get(storedEvents),
-      });
-      return succeeded;
+      const write = store.answer(running, succeeded, Reply.make({ body: body.value, at, sources }));
+      const end = yield* ended(conversation, running, succeeded, write);
+      if (end.state._tag === "Succeeded")
+        yield* Effect.logInfo("Supervisor turn answered", {
+          conversation: conversation.id,
+          turn: running.id,
+          events: yield* Ref.get(storedEvents),
+        });
+      return end;
     }, Effect.scoped);
 
+    /**
+     * Queues the report of the requests that members answered while `turn`, which ended, ran. Logs a
+     * failure instead of failing.
+     */
+    const followUp = (turn: Turn) =>
+      permissions.followUp(turn).pipe(
+        Effect.catchTags({
+          ConversationStoreError: ({ operation }) =>
+            Effect.logError("Follow-up turn not queued; the next start retries", { operation }),
+          PermissionStoreError: ({ operation }) =>
+            Effect.logError("Follow-up turn not queued; the next start retries", { operation }),
+          ConversationNotFound: () => Effect.void,
+        }),
+      );
+
     /** Ends the conversation's worker, unless something woke it: then returns false. */
-    const rest = (id: ConversationId) =>
-      SynchronizedRef.modify(workers, (all) => {
-        const copy = new Map(all);
-        if (all.get(id)?.pending === true) {
-          copy.set(id, { pending: false, active: Option.none() });
-          return [false, copy];
-        }
-        copy.delete(id);
-        return [true, copy];
-      });
+    const rest = (id: ConversationId) => SynchronizedRef.modify(workers, withoutIdle(id));
 
     /**
      * Runs the conversation's turns in message order until none is left, or until the next one
@@ -629,6 +621,7 @@ export const conversationsLayer = Layer.effect(
      * then, or runs as many turns as it can.
      */
     const drain = Effect.fn("Conversations.drain")(function* (id: ConversationId) {
+      yield* Deferred.await(recovered);
       while (true) {
         const record = yield* store.get(id);
         const next = Option.flatMap(record, ({ turns }) =>
@@ -641,20 +634,21 @@ export const conversationsLayer = Layer.effect(
         const pending = next.value;
         const place = yield* Effect.result(places.resolve(pending));
         if (place._tag === "Failure") {
-          if (isWaiting(pending)) {
+          const { computer, computerName: name, full } = place.failure;
+          if (isWaiting(pending) && (pending.state.full ?? false) === full) {
             if (yield* rest(id)) return;
             continue;
           }
-          const { computer, computerName: name } = place.failure;
           const at = yield* now;
           // The computer can connect before this is stored, so the loop looks once more.
-          if (yield* transitioned(pending, awaitComputer(pending, { computer, name }, at))) {
+          if (yield* transitioned(pending, awaitComputer(pending, { computer, name, full }, at))) {
             yield* notify(record.value.conversation);
             yield* Effect.logInfo("Supervisor turn waits for its member's computer", {
               conversation: id,
               turn: pending.id,
               member: pending.member.login,
               computer,
+              full,
             });
           }
           continue;
@@ -662,12 +656,12 @@ export const conversationsLayer = Layer.effect(
         const active: Active = {
           turn: pending.id,
           cancel: yield* Deferred.make<OperatorLogin>(),
-          ended: yield* Deferred.make<Turn>(),
+          ended: yield* Deferred.make<void>(),
         };
         yield* SynchronizedRef.update(workers, (all) =>
           new Map(all).set(id, { pending: false, active: Option.some(active) }),
         );
-        const end = yield* begin(record.value, pending, place.success.ranOn).pipe(
+        const ran = yield* begin(record.value, pending, place.success.ranOn).pipe(
           Effect.flatMap(
             Option.match({
               onNone: () => Effect.succeedNone,
@@ -675,21 +669,22 @@ export const conversationsLayer = Layer.effect(
                 Effect.asSome(runTurn(record.value, running, place.success, active)),
             }),
           ),
+          handover.turn,
+          Effect.ensuring(Deferred.succeed(active.ended, undefined)),
           Effect.ensuring(place.success.release),
         );
-        if (Option.isSome(end)) {
-          yield* Deferred.succeed(active.ended, end.value);
-          // A member can answer the turn's requests while it runs; its end then queues the report.
-          yield* permissions.followUp(end.value).pipe(
-            Effect.catchTags({
-              ConversationStoreError: ({ operation }) =>
-                Effect.logError("Follow-up turn not queued; the next start retries", { operation }),
-              PermissionStoreError: ({ operation }) =>
-                Effect.logError("Follow-up turn not queued; the next start retries", { operation }),
-              ConversationNotFound: () => Effect.void,
-            }),
+        if (Option.isNone(ran)) {
+          yield* Effect.logInfo(
+            "The server stops; the next start runs the supervisor turn that didn't start or was cut",
+            {
+              conversation: id,
+              turn: pending.id,
+            },
           );
+          return yield* SynchronizedRef.update(workers, without(id));
         }
+        const end = ran.value;
+        if (Option.isSome(end)) yield* followUp(end.value);
         yield* SynchronizedRef.update(workers, (all) =>
           new Map(all).set(id, { pending: all.get(id)?.pending ?? false, active: Option.none() }),
         );
@@ -711,11 +706,7 @@ export const conversationsLayer = Layer.effect(
                     conversation: id,
                     ...causeFields(cause),
                   }),
-              SynchronizedRef.update(workers, (current) => {
-                const copy = new Map(current);
-                copy.delete(id);
-                return copy;
-              }),
+              SynchronizedRef.update(workers, without(id)),
             ),
           ),
           Effect.forkIn(scope),
@@ -723,7 +714,7 @@ export const conversationsLayer = Layer.effect(
         );
       });
 
-    /** Runs the turns that wait for a computer that connected, or that has a place again. */
+    /** Has the turns that wait for a computer look again whether it can take them. */
     const resumeWaiting = Effect.fn("Conversations.resumeWaiting")(
       function* ({ member, computer }: Vacancy) {
         yield* Effect.annotateCurrentSpan({ member, computer });
@@ -733,10 +724,13 @@ export const conversationsLayer = Layer.effect(
         );
         for (const conversation of new Set(waiting.map((turn) => turn.conversation)))
           yield* wake(conversation);
-        yield* Effect.logInfo("A computer takes turns again; those that wait for it start", {
-          computer,
-          turns: waiting.length,
-        });
+        yield* Effect.logInfo(
+          "A computer connected, disconnected, or has a place again; its waiting turns look again",
+          {
+            computer,
+            turns: waiting.length,
+          },
+        );
       },
       Effect.retry({ times: 3, schedule: Schedule.spaced("1 second") }),
       Effect.catchTag("ConversationStoreError", ({ operation }) =>
@@ -747,23 +741,15 @@ export const conversationsLayer = Layer.effect(
     );
 
     const recover = Effect.gen(function* () {
-      const interrupted = (yield* store.open).filter(isRunning);
-      for (const turn of interrupted) {
-        const usage = yield* storedUsage(store, turn);
-        const at = yield* now;
-        yield* store.transition(turn, failTurn(turn, at, Interrupted.make({}), usage));
-        yield* Effect.logWarning("Supervisor turn interrupted by a restart", {
-          conversation: turn.conversation,
-          turn: turn.id,
-        });
-      }
+      const { cut, canceled } = yield* recoverTurns(store, notify);
       // Before reading the queued turns, so that the follow-ups that a stop left out run too.
       yield* permissions.recover;
       const open = yield* store.open;
       const waiting = new Set(open.map(({ conversation }) => conversation));
       for (const conversation of waiting) yield* wake(conversation);
       yield* Effect.logInfo("Conversations recovered", {
-        interrupted: interrupted.length,
+        cut,
+        canceled,
         conversations: waiting.size,
       });
     }).pipe(
@@ -777,7 +763,12 @@ export const conversationsLayer = Layer.effect(
       }),
       Effect.withSpan("Conversations.recover"),
     );
-    yield* recover;
+    // Turns wait for it, so that it finds only the turns that an earlier process left running.
+    yield* handover.released.pipe(
+      Effect.andThen(recover),
+      Effect.andThen(Deferred.succeed(recovered, undefined)),
+      Effect.forkScoped({ startImmediately: true }),
+    );
     yield* Stream.fromSubscription(vacancies).pipe(
       Stream.runForEach(resumeWaiting),
       Effect.forkScoped,
@@ -803,25 +794,32 @@ export const conversationsLayer = Layer.effect(
     });
     yield* dispatchEvents(instances, status, postEvent, announce);
 
+    /**
+     * Cancels a turn that was read as running. When its run left it as running, or no worker runs
+     * it, stores the cancellation itself, so that the next start doesn't run the turn again.
+     * Returns `None` when the turn's state changed first.
+     */
     const cancelRunning = Effect.fn("Conversations.cancelRunning")(function* (
-      id: ConversationId,
-      turnId: TurnId,
+      conversation: Conversation,
+      id: TurnId,
       by: OperatorLogin,
     ) {
-      const worker = (yield* SynchronizedRef.get(workers)).get(id);
-      const active = Option.filter(
-        Option.flatMap(Option.fromUndefinedOr(worker), ({ active }) => active),
-        ({ turn }) => turn === turnId,
-      );
+      yield* Effect.annotateCurrentSpan({ conversation: conversation.id, turn: id });
+      const running = yield* SynchronizedRef.get(workers);
+      const active = activeOn(running, conversation.id, id);
       if (Option.isSome(active)) {
-        yield* Deferred.succeed(active.value.cancel, by);
-        return yield* Deferred.await(active.value.ended);
+        yield* cancelRun(store, conversation.id, active.value, by);
+        yield* Deferred.await(active.value.ended);
       }
-      const current = yield* readable(id);
-      const latest = current.turns.find(({ id: candidate }) => candidate === turnId);
-      if (latest === undefined || isOpen(latest))
-        return yield* Effect.die(new Error(`Turn ${turnId} is open, but no worker runs it`));
-      return latest;
+      const { turns } = yield* readable(conversation.id);
+      const left = turns.find((turn) => turn.id === id);
+      if (left === undefined || !isRunning(left)) return Option.none<Turn>();
+      const at = yield* now;
+      const canceled = yield* cancelLeftTurn(store, left, at, by);
+      if (Option.isNone(canceled)) return Option.none<Turn>();
+      yield* notify(conversation);
+      yield* followUp(canceled.value);
+      return canceled;
     });
 
     const cancel = Effect.fn("Conversations.cancel")(function* (
@@ -832,11 +830,16 @@ export const conversationsLayer = Layer.effect(
       yield* Effect.annotateCurrentSpan({ conversation: id, turn: turnId });
       const { conversation } = yield* readable(id);
       yield* requireOn("operate", conversation);
+      yield* Deferred.await(recovered);
       while (true) {
         const { turns } = yield* readable(id);
         const turn = turns.find(({ id: candidate }) => candidate === turnId);
         if (turn === undefined) return yield* TurnNotFound.make({ conversation: id, turn: turnId });
-        if (isRunning(turn)) return yield* cancelRunning(id, turnId, by);
+        if (isRunning(turn)) {
+          const canceled = yield* cancelRunning(conversation, turnId, by);
+          if (Option.isSome(canceled)) return canceled.value;
+          continue;
+        }
         if (!isPending(turn)) return turn;
         const at = yield* now;
         const canceled = cancelTurn(turn, at, by, Option.none());
@@ -984,6 +987,7 @@ export const conversationsLayer = Layer.effect(
       cancel,
       move,
       answer: Effect.fn("Conversations.answer")(function* (id, request, answer, by) {
+        yield* Deferred.await(recovered);
         return yield* permissions.answer(id, request, answer, by, wake);
       }),
     });

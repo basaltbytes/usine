@@ -48,7 +48,7 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Regular)
             .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
-                connections::pick_instance_folder(state, tx, |s, path| s.switch_instance(path));
+                connections::pick_instance_folder(state, tx, |s, path, _| s.switch_instance(path));
             })
             .build(&theme.kit)
             .key("signed-out-switch-folder");
@@ -199,7 +199,9 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Regular)
                 .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
-                    connections::pick_instance_folder(state, tx, |s, path| s.switch_instance(path));
+                    connections::pick_instance_folder(state, tx, |s, path, _| {
+                        s.switch_instance(path)
+                    });
                 })
                 .build(&theme.kit)
                 .key("boot-switch-folder"),

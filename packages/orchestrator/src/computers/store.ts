@@ -55,8 +55,13 @@ export class ComputerStore extends Context.Service<
       id: ComputerId,
       name: ComputerName,
     ) => Effect.Effect<Option.Option<Computer>, ComputerStoreError>;
-    /** Removes a computer. Returns whether the member had it. */
+    /** Removes a computer, and remembers its ID. Returns whether the member had it. */
     readonly remove: (
+      member: GitHubUserId,
+      id: ComputerId,
+    ) => Effect.Effect<boolean, ComputerStoreError>;
+    /** Whether the member removed a computer with this ID, which never comes back. */
+    readonly isRemoved: (
       member: GitHubUserId,
       id: ComputerId,
     ) => Effect.Effect<boolean, ComputerStoreError>;

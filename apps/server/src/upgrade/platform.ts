@@ -11,6 +11,7 @@ import { LaunchdService, launchctl, launchdPlist, launchdState } from "../instan
 import { type ServiceError, supervisingService, serviceState } from "../instance/service.ts";
 import { dependenciesOf, resolveVersion } from "../registry.ts";
 import { UpgradeError, type UpgradePlatform } from "./control.ts";
+import type { UpgradeAcceptance } from "./hold.ts";
 
 const failure = (error: { readonly message: string }) =>
   UpgradeError.make({ message: error.message });
@@ -30,7 +31,8 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
   const unit = yield* supervisingService(record).pipe(Effect.mapError(serviceFailure));
   const script = yield* realPathOrSelf(record.launch.script);
   const suffix = "/lib/node_modules/@usine/server/dist/main.js";
-  if (Option.isNone(unit) || !script.endsWith(suffix)) return Option.none<UpgradePlatform>();
+  if (Option.isNone(unit) || !script.endsWith(suffix))
+    return Option.none<UpgradePlatform & UpgradeAcceptance>();
   const prefix = script.slice(0, -suffix.length);
   const service = unit.value;
   const launchd = Schema.is(LaunchdService)(service);
@@ -43,6 +45,7 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
   const fs = yield* FileSystem.FileSystem;
   const folder = path.join(directory, ".usine", "upgrade");
   const resultPath = path.join(folder, "result.json");
+  const unacceptedPath = path.join(folder, "unaccepted");
   const checkDependencies = Effect.fn("Server.checkUpgradeDependencies")(
     function* (target: ReleaseVersion) {
       yield* Effect.annotateCurrentSpan({ previous, target });
@@ -97,13 +100,18 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
             ...result.value,
             status: "failed",
             reason:
-              "The upgrade helper stopped before recording an outcome. Check its service output.",
+              "The upgrade helper stopped before recording an outcome. Check its service output, then restart usine: until then, a new version that it didn't accept starts no attempt.",
           }),
         );
       }
     }
     return result;
   });
+  const unaccepted = Effect.gen(function* () {
+    if (!(yield* fs.exists(unacceptedPath))) return Option.none<string>();
+    const version = yield* fs.readFileString(unacceptedPath);
+    return Option.some(version.trim());
+  }).pipe(Effect.mapError(failure));
   const helperPlist = Schema.is(LaunchdService)(helperUnit) ? yield* launchdPlist(helperUnit) : "";
   const preflight = Effect.fn("Server.upgradePreflight")(function* () {
     yield* Effect.annotateCurrentSpan({ previous, unit: service, helperUnit, prefix });
@@ -123,6 +131,13 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
           message: `Install ${helperUnit} and its polkit rule before upgrading. See the server setup guide.`,
         });
       }
+    }
+    // The helper records a good upgrade before it archives the backup.
+    const helper = yield* serviceState(helperUnit).pipe(Effect.mapError(serviceFailure));
+    if (helper.active === "active" || helper.active === "activating") {
+      return yield* UpgradeError.make({
+        message: `${helperUnit} still archives the backup of the last upgrade. Request the upgrade again once it is done.`,
+      });
     }
     if (launchd) {
       yield* runCommand(
@@ -200,6 +215,8 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
       checkDependencies(target).pipe(Effect.annotateLogs({ previous, target }), provideSpawner),
     preflight: preflight().pipe(provideSpawner),
     outcome: outcome.pipe(provideSpawner),
+    unaccepted,
+    recover: fs.remove(unacceptedPath, { force: true }).pipe(Effect.mapError(failure)),
     launch: (target) => launch(target).pipe(provideSpawner),
     lookup: (channel) =>
       resolveVersion(directory, SERVER_PACKAGE, channel).pipe(
@@ -207,5 +224,5 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
         Effect.mapError(failure),
         provideSpawner,
       ),
-  } satisfies UpgradePlatform);
+  } satisfies UpgradePlatform & UpgradeAcceptance);
 });

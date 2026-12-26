@@ -43,7 +43,7 @@ interface TranscriptPosition {
 
 /**
  * The source of a notice: a session event, a provider retry or recovery, a session's background
- * work, an operator input receipt, or an Attempt envelope.
+ * work, a server restart, an operator input receipt, or an Attempt envelope.
  */
 type NoticeOrigin =
   | {
@@ -70,6 +70,7 @@ type NoticeOrigin =
       /** A snapshot of the session's background work, or the finish that its wait limit caused. */
       readonly event: BackgroundWorkUpdated | SessionFinished;
     }
+  | { readonly _tag: "ServerRestart"; readonly session: AgentSession }
   | { readonly _tag: "Operator"; readonly operator: string }
   | { readonly _tag: "Envelope"; readonly payload: TranscriptEventView["payload"] };
 
@@ -292,6 +293,22 @@ const sessionEntries = (
                 tone: "warning",
               },
           { _tag: "Background", session: group.session, event },
+        ),
+      );
+      continue;
+    }
+    if (event._tag === "SessionStarted" && event.serverRestarted === true) {
+      entries.push(
+        notice(
+          at,
+          {
+            kind: "status",
+            label: "Server restarted",
+            detail: "",
+            format: "plain",
+            tone: "plain",
+          },
+          { _tag: "ServerRestart", session: group.session },
         ),
       );
       continue;

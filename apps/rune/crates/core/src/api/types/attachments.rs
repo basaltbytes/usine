@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize, Serializer};
+use serde_json::Value;
 
 pub const MAX_ATTACHMENTS: usize = 8;
 pub const MAX_ATTACHMENT_BYTES: usize = 2 * 1024 * 1024;
@@ -34,6 +35,8 @@ pub enum MessageBody {
         text: String,
         attachments: Vec<Attachment>,
     },
+    /// The body of a message that the server has, as it is.
+    Stored(Value),
 }
 
 #[derive(Clone, Serialize)]

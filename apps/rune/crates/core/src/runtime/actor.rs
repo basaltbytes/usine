@@ -22,6 +22,7 @@ use crate::keychain::SecretStore;
 use crate::plugins::PluginReader;
 use crate::runtime::ActorStartConfig;
 use crate::runtime::browser_auth::PendingBrowserAuth;
+use crate::runtime::computer::Computers;
 use crate::runtime::connections::{ActiveTarget, VerifiedVersion, resolve_initial_target};
 use crate::runtime::fetch::{
     ActiveView, FetchCtx, InternalEvent, RevisionsFilter, build_avatar_http_client,
@@ -34,7 +35,7 @@ use crate::runtime::setup_flow::PendingSetupManifest;
 use crate::runtime::updates::UpdaterHandle;
 #[cfg(test)]
 use crate::runtime::updates::UpdaterTestOverride;
-use crate::server::{CrashWindow, ManagedServer};
+use crate::server::{CrashWindow, HandoverSkip, ManagedServer};
 use crate::walkthrough::WalkthroughReviewState;
 
 const SSE_COALESCE_WINDOW: std::time::Duration = std::time::Duration::from_millis(250);
@@ -179,6 +180,7 @@ pub(super) struct RuntimeActor {
     pub(super) instance_dir: PathBuf,
     pub(super) sink: Arc<dyn EventSink>,
     pub(super) active_pid: Arc<AtomicU32>,
+    pub(super) handover_skip: HandoverSkip,
     pub(super) generation: Arc<AtomicU64>,
     pub(super) server: Option<ManagedServer>,
     pub(super) client: Option<Arc<UsineClient>>,
@@ -219,6 +221,7 @@ pub(super) struct RuntimeActor {
     plugins: Option<PluginReader>,
     /// The script that blocked the window, until `config.json` has it off.
     blocked_plugin: Option<String>,
+    pub(super) computers: Computers,
     #[cfg(test)]
     pub(super) preconnected_local: Option<(String, String)>,
     #[cfg(test)]
@@ -229,6 +232,7 @@ pub(crate) async fn run_actor(
     config: ActorStartConfig,
     mut cmd_rx: mpsc::UnboundedReceiver<AppCommand>,
     active_pid: Arc<AtomicU32>,
+    handover_skip: HandoverSkip,
 ) {
     let mut allow_volatile_fallback = false;
     let paths = match config.paths_override {
@@ -262,7 +266,15 @@ pub(crate) async fn run_actor(
     let (internal_tx, mut internal_rx) = mpsc::unbounded_channel();
 
     let setup_poll_interval = config.setup_poll_interval;
+    #[cfg_attr(not(test), allow(unused_mut))]
+    let mut computers = Computers::new(&paths);
+    #[cfg(test)]
+    if let Some((cli, restart)) = config.computer_cli {
+        computers.cli = Some(cli);
+        computers.restart = restart;
+    }
     let mut actor = RuntimeActor {
+        computers,
         review_comments: ReviewCommentsFile::new(&paths.data_dir),
         options: config.options,
         paths,
@@ -275,6 +287,7 @@ pub(crate) async fn run_actor(
         instance_dir: instance_dir.clone(),
         sink: config.sink,
         active_pid,
+        handover_skip,
         generation: Arc::new(AtomicU64::new(0)),
         server: None,
         client: None,
@@ -339,6 +352,7 @@ pub(crate) async fn run_actor(
     config_write_poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
+        actor.sync_computers();
         while let Some(cmd) = actor.deferred_commands.pop_front() {
             if !actor.handle_command(cmd, &mut cmd_rx).await {
                 actor.shutdown().await;
@@ -604,6 +618,11 @@ impl RuntimeActor {
                     warn!(%error, "Failed to save run reading positions");
                 }
             }
+            AppCommand::SaveWorkspace(memory) => {
+                if let Err(error) = memory.save(&self.paths.data_dir) {
+                    warn!(%error, "Failed to save the open tabs");
+                }
+            }
             AppCommand::SaveReviewComments(comments) => {
                 // The event says whether it worked.
                 self.save_review_comments(comments).ok();
@@ -704,4 +723,4 @@ mod refresh;
 mod task;
 
 #[cfg(test)]
-mod tests;
+pub(in crate::runtime) mod tests;

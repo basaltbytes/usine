@@ -6,6 +6,7 @@
 mod admin;
 mod attachments;
 mod board;
+mod computers;
 mod configuration;
 mod contract;
 mod conversations;
@@ -18,6 +19,7 @@ mod statistics;
 pub use admin::*;
 pub use attachments::*;
 pub use board::*;
+pub use computers::*;
 pub use configuration::*;
 pub use contract::*;
 pub use conversations::*;

@@ -97,7 +97,7 @@ cargo run --manifest-path apps/rune/Cargo.toml --release -- \
 
 Select your account at the bottom of the sidebar and choose **Connections…**, or select the instance name in the status bar. From there, switch between saved local folders and remote instances, add connections, or remove old entries.
 
-- **Local folders**: Select **Add local folder…** in **Connections…** and choose a directory. If `usine.yaml` is absent, the app writes a starter `usine.yaml`, creates `agents/` and `.gitignore`, and starts `@usine/server` on loopback. Switching connections or quitting the app stops the managed local server cleanly.
+- **Local folders**: Select **Add local folder…** in **Connections…** and choose a directory. If `usine.yaml` is absent, the app writes a starter `usine.yaml`, creates `agents/` and `.gitignore`, and starts `@usine/server` on loopback. Switching connections or quitting the app stops the managed local server, which first [hands its runs over](#close-the-window-or-quit).
 - **Remote instances**: Enter an `https://` origin URL (or a loopback `http://` URL with an explicit port) and an optional display name, then select **Add & connect**.
 
 The app uses HTTP/2 when the remote server offers it and also supports HTTP/1.1. It requests Brotli or gzip compression for API responses. The live event stream stays uncompressed.
@@ -168,11 +168,30 @@ Select the arrow beside **Running**, **Conversations**, a project, **Agents**, o
 
 Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Desktop plugins…**, **Settings…**, **Updates…**, or **Sign out**.
 
+The path at the top of a page, such as **Core › Tasks**, stays in place while the page scrolls. Select an entry to open that page.
+
+### Work in tabs
+
+The app opens pages in tabs at the top of the window. A page you open replaces the page in the current tab. If a tab already shows that page, the app selects the tab instead. If a tab shows the task of a pull request, opening that pull request selects the tab. A pull request that you open before its task keeps its own tab, and the two tabs can then show the same task. **Loops**, **Conversations**, and the settings and administration pages use one tab each, whichever project, conversation, or entity you open in them.
+
+- To open a page in a new tab and stay on the current page, hold **Command** on macOS or **Ctrl** on Windows and Linux while you select a link, or select it with the middle mouse button. A run you open this way opens on its own page, not in the drawer. If a tab already shows the page, that tab flashes.
+- To open a conversation in a new tab, you can also right-click it and select **Open in new tab**.
+- To open a new tab with a page of your choice, select **+** or press **Command+T** on macOS or **Ctrl+T** on Windows and Linux. Then choose the page in the command palette. In the open palette, **Command+Enter** or **Ctrl+Enter** opens the selected page in a new tab too.
+- To switch tabs, select one, or press **Command+1** to **Command+8** on macOS or **Ctrl+1** to **Ctrl+8** on Windows and Linux. **9** in place of the number selects the last tab. The command palette lists the open tabs under **Tabs**. When a tab has the keyboard focus, the arrow keys select the tab beside it, and the menu key or **Shift+F10** opens its menu.
+- To change the order of the tabs, drag one.
+- To close a tab, select its close button, or press **Command+W** on macOS or **Ctrl+W** on Windows and Linux. Right-click a tab for **Close others** and **Close to the right**. With **Shift**, **Command+T** or **Ctrl+T** opens the last closed tab again. The app remembers 10 closed tabs for each connection.
+
+Each tab keeps its scroll position, filters, folded files and lanes, and messages you haven't sent. An edit icon marks a tab with unsaved changes. If you open another page from there, it opens in a new tab. The app asks before it discards the changes, for example when you close the tab, open another entity in it, or switch connections.
+
+When you restart the app or return to a saved connection, its tabs come back with their scroll positions. Unsaved changes and messages you haven't sent don't come back after a restart.
+
+While an instance is not set up yet, the app shows only the tab of the setup, and **+** is hidden. If this happens to an instance you already work in, your tabs return in their order, with their unsaved changes, when the setup is complete. If the **Supervisor setup** form has unsaved changes then, save or discard them first.
+
 ### Archive and filter conversations
 
 To take a conversation out of your lists, hover over it in the sidebar or the supervisor inbox and select the archive button, or right-click it and select **Archive**. The conversation leaves the lists at once, and returns with an error if the server refuses. It is archived only for you and marked read. When someone posts a message or a later turn fails, it returns to your lists. To return it yourself, turn on the **Archived** filter, hover over the conversation, and select the unarchive button, or right-click it and select **Unarchive**.
 
-The same menu has **Open** and **Copy link**, which copies the conversation's address in the web UI. While the menu is open, press the letter beside an entry to select it. If you set a shortcut for an entry of that conversation, the menu shows it before the letter, for example `Ctrl+J or O`. On the open conversation, the menu also shows a shortcut that you set without a conversation ID. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry. The filter menu shows only shortcuts with **Command**, **Ctrl**, or **Alt**, because it can use any other key itself, for example to move the highlight. If an entry has several shortcuts, the menu shows the first one with such a modifier.
+The same menu has **Open**, **Open in new tab**, and **Copy link**, which copies the conversation's address in the web UI. While the menu is open, press the letter beside an entry to select it. If you set a shortcut for an entry of that conversation, the menu shows it before the letter, for example `Ctrl+J or O`. On the open conversation, the menu also shows a shortcut that you set without a conversation ID. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry. The filter menu shows only shortcuts with **Command**, **Ctrl**, or **Alt**, because it can use any other key itself, for example to move the highlight. If an entry has several shortcuts, the menu shows the first one with such a modifier.
 
 To filter the conversations, select the filter button beside **Conversations** in the sidebar or in the supervisor inbox:
 
@@ -221,9 +240,11 @@ If someone else approved or ended the run first, the entry leaves the menu witho
 
 While the icon shows, closing the window only hides it. The app, its live updates, and the local server that it manages keep running. To bring the window back, select **Open usine** in the menu, or start usine again. On macOS, you can also select the Dock icon.
 
-To quit, select **Quit usine** in the menu, or press **Command+Q** on macOS or **Ctrl+Q** on Windows and Linux. If the app manages a local server with runs in progress, it asks first, because quitting interrupts them. They continue when you open usine again.
+To quit, select **Quit usine** in the menu, or press **Command+Q** on macOS or **Ctrl+Q** on Windows and Linux. If the app manages a local server with runs or a conversation in progress, it asks first. They continue when you open usine again. It also asks while a conversation runs [on this computer for a remote instance](#run-conversations-on-this-computer). Quitting stops that conversation, and you can run it again later.
 
-Without the icon, closing the window quits the app. This is the case when you [turn the icon off](#change-app-settings), and on a Linux desktop without a system tray. GNOME has none unless you install an extension that adds one, such as AppIndicator.
+Before the local server stops, it [finishes the short steps](/guides/upgrade-an-instance/#what-happens-to-running-attempts) of its runs, for five minutes at most, and its running conversations, for two. If that takes longer than a moment, a dialog says how many runs are in a short step, and the app quits once the server stopped. To interrupt the steps in progress instead, select **Quit now**. When you switch connections, the same dialog offers **Stop now**. When the system ends your session, the app interrupts the steps in progress, and quits within a few seconds.
+
+Without the icon, closing the window quits the app, and the app asks first only while a conversation runs on this computer. This is the case when you [turn the icon off](#change-app-settings), and on a Linux desktop without a system tray. GNOME has none unless you install an extension that adds one, such as AppIndicator.
 
 ### Change app settings
 
@@ -239,6 +260,8 @@ A change applies at once:
 - **Show a badge on usine's icon** shows the number of entries that need you on the app's icon in the Dock or on the taskbar. It is on by default, on macOS and Windows only.
 
 The app saves the last three in `usine-rune/config.json`, as `menu_bar`, `theme`, and `app_badge`. `menu_bar` and `app_badge` are `true` or `false`.
+
+**Supervisor**, below these settings, sets up this computer for your conversations. See [Run conversations on this computer](#run-conversations-on-this-computer).
 
 #### Themes
 
@@ -279,7 +302,7 @@ If you see **No project access**, ask an instance admin to grant you a role. You
 
 Rest the pointer on a board card, task row, or run entry for 150 milliseconds to start loading its details. If you open it while it loads, the app uses the same request. The heading shows information from the list while the rest of the page loads.
 
-The app keeps the eight most recent tasks and four most recent runs in memory, including the open task and run. When you return to one, you can read the saved copy while the app checks for changes. A run keeps up to 1,500 transcript events. Expand the drawer to continue reading on the run page.
+The app keeps every task and run that has a tab in memory, and otherwise the eight most recent tasks and four most recent runs. When you return to one, you can read the saved copy while the app checks for changes. A run keeps up to 1,500 transcript events. Expand the drawer to continue reading on the run page.
 
 Switching connections, restarting the app, or receiving a reset from the server clears these copies. While live updates stay connected, returning to **Overview**, **Board**, or **Tasks** reuses list data until the server reports a relevant change.
 
@@ -307,7 +330,7 @@ Admins can select **New repository** to register a repository with the instance.
 
 To change the column order on the board, drag the handle beside a lane under **Board lanes**, or use the up and down buttons. Select **Save changes** to apply the new order.
 
-On **Board**, scroll within a lane to load more cards. A spinner appears as you approach the end of the list. If the next page fails to load, select **Retry** in that lane.
+On **Board**, scroll within a lane to load more cards. **Loading tasks…** appears as you approach the end of the list. If the next page fails to load, select **Retry** in that lane.
 
 ## Review a task
 
@@ -315,7 +338,7 @@ Open a task from **Board** or **Tasks**. If the project has several repositories
 
 - On **Result**, select **Download JSON** beside a step output and choose where to save `<name>.json`. The app marks outputs removed by the retention policy as **Pruned**.
 - If the server returned only part of an issue or pull request description, select **The rest is on GitHub** to read the full text.
-- On **Walkthrough**, code excerpts and file diffs use syntax highlighting for recognized file types. In **Unified** and **Split** views, a stronger background marks the words that changed.
+- On **Walkthrough**, code excerpts and file diffs use syntax highlighting for recognized file types. In **Unified** and **Split** views, a stronger background marks the words that changed. If two tabs show the same walkthrough, a section or file that you mark as reviewed in one is also marked in the other.
 - On **Files**, compare the whole pull request or select an attempt that pushed commits. If only the whole pull request is available, the page tells you whether usine recorded any attempts for that pull request and whether they pushed new commits.
 
 ### Comment on lines of a diff
@@ -336,7 +359,7 @@ If a message fails, its comments stay in the diff with the error. Select **Retry
 
 To list the comments that you haven't sent, select the comment count above the diff. Select a comment to scroll to its lines. When new commits move the lines, their comments move with them. When new commits change or remove the lines, the comment is **Outdated** and shows only in the list, with all the lines that you selected. You can still edit, send, or delete it. While the box holds a change of a comment, **Delete** is unavailable for that comment. An open box whose lines are gone moves to the list too, with its text.
 
-Comments that you haven't sent and the text of the open box stay on this computer. You find them again after you restart the app. They belong to the instance and to the member who wrote them, so the app shows them only while that member is signed in to that instance. When you remove the connection to an instance, the app deletes its comments. If the app can't read the saved comments, it keeps the file as `review-comments.json.bad` and starts a new one.
+Comments that you haven't sent and the text of the open box stay on this computer. You find them again after you restart the app. If two tabs show the same task, one opened from its issue and one from its pull request, each tab has its own comments. Comments belong to the instance and to the member who wrote them, so the app shows them only while that member is signed in to that instance. When you remove the connection to an instance, the app deletes its comments. If the app can't read the saved comments, it keeps the file as `review-comments.json.bad` and starts a new one.
 
 ## Check when a page last updated
 
@@ -368,9 +391,11 @@ In project and instance settings, use the tabs below the heading to switch betwe
 
 On a task, select **Result**, **Files**, **Issue**, or **Walkthrough** when available. The underline marks the active tab on task and settings pages.
 
-Use the segmented controls to switch between **Flow** and **List** on **Loops**, choose a run drawer tab, or compare changes in **Unified** or **Split** view. In **History**, select a revision kind to filter the list. Scroll the control horizontally if the window is too narrow to show all kinds. In statistics, select **7d**, **30d**, or **all** to change the reporting period.
+Use the segmented controls to switch between **Flow** and **List** on **Loops**, choose a run drawer tab, or compare changes in **Unified** or **Split** view. In **History**, select a revision kind to filter the list. If the window is too narrow for all kinds in one row, they continue on the next. In statistics, select **7d**, **30d**, or **all** to change the reporting period.
 
 A switch turns a setting on or off, and looks and works the same on every page. Click it, or press **Tab** to reach it and then **Space** or **Enter**. A screen reader reads the name of the setting and whether it is on.
+
+A menu opens with its first entry highlighted. Move through it with the arrow keys, select an entry with **Enter** or **Space**, and close the menu with **Escape**. On an entry with an arrow, such as **Move to** in the menu of a card, press **Right** to open its entries and **Left** to go back.
 
 ## Manage desktop plugins
 
@@ -404,12 +429,12 @@ To choose your own shortcuts, edit `usine-rune/config.json` under your platform'
     "mod+shift+p": "palette.open",
     "mod+m": "task.move:ready",
     "j": "view.refresh",
-    "mod+1": null
+    "mod+9": null
   }
 }
 ```
 
-To apply your changes without restarting the app, open the command palette and run **Reload config.json**. Tooltips, buttons, and the palette show the new shortcuts, as do the account menu, the filter menu of the conversation lists, and the menus of conversations, loops, runs, and tasks.
+To apply your changes without restarting the app, open the command palette and run **Reload config.json**. Tooltips, buttons, and the palette show the new shortcuts, as do the account menu, the filter menu of the conversation lists, the menus of **Runs on** and the controls beside it, and the menus of conversations, loops, runs, and tasks.
 
 - Write a shortcut as modifiers and one key, joined by `+`. Uppercase and lowercase are the same.
 - The modifiers are `mod`, `ctrl`, `alt`, `shift`, and `cmd`. `mod` is **Command** on macOS and **Ctrl** on Windows and Linux.
@@ -419,7 +444,7 @@ To apply your changes without restarting the app, open the command palette and r
 - To remove a shortcut, set it to `null`.
 - If several commands have the same shortcut, the one in `keymap` runs. Without one in `keymap`, the shortcut in your `init.js` runs. Without either, the first command that can run now does: those of the app come first, then those of the plugins in the order of their IDs.
 - A shortcut without `mod`, `ctrl`, `alt`, or `cmd` does nothing while you type in a field.
-- Holding a shortcut runs its command once. Only the zoom commands repeat while you hold the key.
+- Holding a shortcut runs its command once. Only the zoom commands, `tab.next`, and `tab.previous` repeat while you hold the key.
 - While a run drawer is open, shortcuts for the page beside it still work. The `run` and `session` commands act on the run in the drawer.
 
 If an entry has an unknown key or command ID, or a target that the command can't use, the app skips it, names it in an error message, and applies the others. If another value in the file is wrong, such as an unknown `update_channel`, the app names it in the same way, uses the default, and keeps your value in the file. One wrong connection or folded lane doesn't affect the other entries. If two connections have the same `id`, the app uses the first one. If you change the `id` of a connection while the app runs, you stay signed in. An error message shows a wrong key or value only when it looks like a chord or an ID. Otherwise, the message gives its place in the file.
@@ -448,7 +473,8 @@ These commands work on any page where they apply:
 | `theme.select:<theme>`, such as `theme.select:catppuccin-latte` | Change the [theme](#change-app-settings) | None |
 | `app-badge.toggle` | Show or hide the badge on the app's icon, on macOS and Windows | None |
 | `window.show` | Show the window and bring it to the front | None |
-| `app.quit` | Quit the app, after a confirmation if that interrupts runs | `mod+q` |
+| `app.quit` | Quit the app, after a confirmation if that interrupts runs or a conversation on this computer | `mod+q` |
+| `app.keep-running` | Answer **Cancel** or **Keep running** when the app asks before it quits | None |
 | `need.open:<entry ID>` | Open the page of an entry in **Needs attention** | None |
 | `need.approve:<entry ID>` | Approve the run of an entry in **Needs attention** | None |
 | `updates.open` | Open **Updates…** | None |
@@ -461,7 +487,19 @@ These commands work on any page where they apply:
 | `<plugin>.<command>`, such as `builds.open` | Run a command of a desktop plugin | Set by the plugin |
 | `update-channel.toggle` | Start or stop [getting pre-release versions](#get-pre-release-versions) of the app | None |
 | `account.sign-out` | Sign out, after a confirmation | None |
-| `nav.overview` | Open **Overview** | `mod+1` |
+| `tab.new` | Choose a page to open in a new tab | `mod+t` |
+| `tab.open:<command>`, such as `tab.open:nav.board:core` | Open a page in a new tab. The command is one that opens a page. | None |
+| `tab.open-behind:<command>` | Open a page in a new tab and stay on the current page | None |
+| `tab.select:1` to `tab.select:8` | Select a tab by its position | `mod+1` to `mod+8` |
+| `tab.select:last` | Select the last tab | `mod+9` |
+| `tab.next` | Select the next tab | `mod+shift+]`, `mod+alt+right` |
+| `tab.previous` | Select the previous tab | `mod+shift+[`, `mod+alt+left` |
+| `tab.close[:<position>]` | Close a tab. Without a position, this command and the next three act on the selected tab. | `mod+w` |
+| `tab.close-others[:<position>]` | Close every other tab | None |
+| `tab.close-right[:<position>]` | Close the tabs to the right of a tab | None |
+| `tab.move-left[:<position>]`, `tab.move-right[:<position>]` | Move a tab by one position | None |
+| `tab.reopen` | Open the last closed tab again | `mod+shift+t` |
+| `nav.overview` | Open **Overview** | `mod+shift+o` |
 | `nav.conversations`, `nav.setup`, `nav.agents`, `nav.workers`, `nav.plugins`, `nav.members`, `nav.settings`, `nav.access`, `nav.history`, `nav.tokens` | Open a page of the instance | None |
 | `nav.board:<project>`, `nav.tasks:<project>`, `nav.loops:<project>`, `nav.project-settings:<project>`, `nav.project-access:<project>`, `nav.project-history:<project>` | Open a page of a project | None |
 | `project.new` | Open **New project** | None |
@@ -484,6 +522,19 @@ These commands work on any page where they apply:
 | `conversation.toggle-filter:unread`, `conversation.toggle-filter:archived` | Turn a filter of the conversations on or off | None |
 | `conversation.clear-filters` | Turn off every filter of the conversations | None |
 | `conversation.filter-project:all`, `conversation.filter-project:instance`, `conversation.filter-project:<project>` | List the conversations of every scope, of the instance, or of a project. For a project whose ID is `all` or `instance`, use `project:all` or `project:instance` as the target. | None |
+| `conversation.run-on:instance`, `conversation.run-on:computer:<computer ID>` | Choose [where the open conversation runs](#choose-where-a-conversation-runs) | None |
+| `conversation.set-agent:<agent>`, `conversation.set-model:<model>`, `conversation.set-effort:<effort>` | Choose the agent (`claude` or `codex`), model, or effort, such as `high`, of the open conversation on a computer | None |
+| `turn.run-on-instance[:<turn ID>]`, `turn.try-again[:<turn ID>]`, `turn.cancel[:<turn ID>]` | Run a message that waits or failed on the instance, send it again, or cancel one that waits. Without an ID, the command acts on the latest one. | None |
+| `computer.toggle` | Turn **Run my conversations on this computer** on or off | None |
+| `computer.decline` | Answer **Not now** to the offer to use this computer | None |
+| `computer.check` | Check the agents on this computer again | None |
+| `computer.set-agent:<agent>`, `computer.set-model:<model>`, `computer.set-effort:<effort>` | Choose the defaults for new conversations on this computer | None |
+| `computer.save-name`, `computer.save-path:<agent>` | Save the name of this computer, or the path of an agent, that you typed in **Settings…** | None |
+| `computer.sign-in:<agent>`, `computer.cancel-sign-in` | Sign in to an agent on this computer, or cancel the sign-in | None |
+| `computer.install:<agent>`, `computer.terminal-sign-in:<agent>` | Show or hide the command that installs an agent or signs in to it | None |
+| `computer.copy-command:<agent>`, `computer.open-install-page:<agent>` | Copy the command that installs, updates, or signs in to an agent, or open the page about its installation | None |
+| `computer.remove:<computer ID>` | Remove one of your computers from the instance, after a confirmation | None |
+| `computer.keep` | Keep the computer that the app asks about before it removes it | None |
 | `history.open:<kind>/<identifier>@<project>`, such as `history.open:loop/core/implement@core` | Open the history of a loop or of another entity in a project | None |
 | `history.open:<kind>/<identifier>`, such as `history.open:agent/<agent>` or `history.open:worker/<worker>` | Open the history of an entity in the instance. If the identifier contains `@`, end the target with another `@`. | None |
 | `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a sidebar group: `running`, `conversations`, `agents`, `workers`, or `project:<project>` | None |
@@ -525,7 +576,7 @@ These commands work while the page or run drawer offers the action. For a comman
 | `provider.connect:<target>/<provider>`, `provider.disconnect:<target>/<provider>` | Connect or disconnect a model provider | None |
 | `repository.new`, `member.new` | Register a repository or add a member | None |
 | `upgrade.check` | Check for a server upgrade | None |
-| `upgrade.start:idle`, `upgrade.start:now` | Upgrade the server when idle or now | None |
+| `upgrade.start:now`, `upgrade.start:idle` | Upgrade the server now, or after the running attempts finish | None |
 
 The shortcuts for sending a message, closing a dialog, moving in a list, and inserting a payload field don't change.
 
@@ -557,10 +608,10 @@ This table lists the entries in their default order:
 | `inspector.agent` | `model-warning`, `execution`, `used-by`, `history`, `delete` |
 | `inspector.worker` | `settings`, `logins`, `history`, `delete` |
 | `overview` | `statistics`, `no-projects`, `needs-attention`, `running`, `stalled`, `recent-runs`, `workers` |
-| `app_settings` | `login-item`, `menu-bar`, `theme`, `app-badge` |
+| `app_settings` | `login-item`, `menu-bar`, `theme`, `app-badge`, `supervisor` |
 | `menu_bar` | `needs-attention`, `failed`, `running` |
 
-Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, `usage` shows while a run is running, `model-warning` shows while no connected worker offers the agent's model, `app-badge` shows on macOS and Windows, `login-item` shows where the system can open the app at login, and `instance` shows only the pages that you can open.
+Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, `usage` shows while a run is running, `model-warning` shows while no connected worker offers the agent's model, `app-badge` shows on macOS and Windows, `login-item` shows where the system can open the app at login, `supervisor` shows while you're signed in and conversations are available, and `instance` shows only the pages that you can open.
 
 The `app_settings` key arranges the rows of **Settings…** in the account menu. If the list leaves no row to show, the app doesn't offer **Settings…**.
 
@@ -573,6 +624,8 @@ If a list has an unknown entry ID, the app skips it, names it in an error messag
 ## Inspect a run
 
 Check the line below the heading on the run page or in the drawer. It shows the current attempt, the result, or why the run is waiting. For example, it identifies the worker where an earlier attempt still needs to stop. Pausing a loop holds new attempts and retries. An attempt already in progress keeps running.
+
+In a small window, the details below the run's heading scroll, so that the transcript keeps its space.
 
 The run page shows one attempt at a time. As you scroll, the outline highlights the checkpoint for the first visible entry. Select a checkpoint to jump to it.
 
@@ -597,7 +650,7 @@ Some actions, such as **Discard leftovers**, ask you to confirm before they run.
 
 **Removed workers** in **Instance > Workers** lists each worker that has running or recorded attempts but isn't in the configuration, even if you dismissed its entry. **Discard leftovers** asks for confirmation there too. It is available after the last attempt on the worker ends.
 
-While an action runs, its button shows a spinner, or its progress for **Return the answer now**, **Cancel run**, and **Dismiss**. Until the server responds, you can’t repeat the action or select another action on the same entry or run. This applies everywhere that the run has buttons: its entry, its item under **Stalled**, its card, its drawer, and its page. When you act on a run or reset a cycle budget, the entry disappears on success. If the action fails, the error appears beside the button, and the buttons become available again. If the server restarts during an action, the buttons also become available again. Check the result before you retry. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
+While an action runs, its button shows the moving usine mark, or its progress for **Return the answer now**, **Cancel run**, and **Dismiss**. Until the server responds, you can’t repeat the action or select another action on the same entry or run. This applies everywhere that the run has buttons: its entry, its item under **Stalled**, its card, its drawer, and its page. When you act on a run or reset a cycle budget, the entry disappears on success. If the action fails, the error appears beside the button, and the buttons become available again. If the server restarts during an action, the buttons also become available again. Check the result before you retry. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
 
 Each item under **Stalled**, and each stalled card on **Board**, shows the one action that the server picks to unblock it, such as **Resume** or **Reset cycle budget**. The action is disabled, with the reason in its tooltip, if you can't use it.
 
@@ -655,6 +708,57 @@ While the supervisor replies, the status shows the latest reasoning line the har
 The header shows cumulative token usage, reported cost, and the change since the preceding usage report. Select the token count for a breakdown. When the harness reports context usage, hover over **Context window** to see how many tokens the latest request used and the window size.
 
 The unread count refreshes when the desktop window regains focus, including after you read a thread in the web UI. For more about access, file limits, and permission requests, see [Ask the supervisor](/guides/ask-the-supervisor/).
+
+## Run conversations on this computer
+
+When you're connected to a remote instance, the supervisor can run on your computer, with your own Claude Code or Codex sign-in. The instance keeps the conversations and runs the tools. See [Run the supervisor on your computer](/guides/run-the-supervisor-on-your-computer/) for the requirements and for what an agent can do on your computer. On a local connection, **Supervisor** says **Conversations already run on this computer.**
+
+### Set up this computer
+
+1. Select your account at the bottom of the sidebar, choose **Settings…**, and go to **Supervisor**.
+2. Under **This computer**, check the row of **Claude Code** or **Codex**. If it says **Signed in**, such as **Signed in · Claude Max**, continue with the next step. Otherwise, fix what the row says:
+   - **Not installed**: select **Install**, run the command in a terminal, and select **Check again**.
+   - **Not signed in**: select **Sign in** and finish in your browser. The row shows **Waiting for sign-in…** until you do. To use a terminal instead, select **Sign in from a terminal**, run the command, and select **Check again**.
+   - **Update required**: the row shows the version that you have and the lowest version that works. Run the command and select **Check again**.
+   - **No models available**: the agent is signed in, but offers no model. Check your plan, and select **Check again**.
+   - **Can't be checked**: usine can't use the agent's folder on this computer. Make sure that you can write to it, and select **Check again**.
+3. Turn on **Run my conversations on this computer**. Below the switch, the app says **Connecting…**, **Connected**, or **Not connected** while it tries again.
+
+Your computer runs your conversations while the app is open, for each connection whose switch is on, also while another connection is open. It goes on when you [close the window](#close-the-window-or-quit) and the app stays behind its icon. When you quit, conversations on this computer wait until you open the app again. If a conversation is running, the app asks before it quits: **Quit** stops it, and **Keep running** returns to the app.
+
+The first time you start a conversation with a signed-in agent while the switch is off, the app asks whether to run your conversations with it. Select **Use this computer** to turn the switch on, or **Not now**. After you answer, the app doesn't ask again.
+
+**Supervisor** also has these settings:
+
+- **Name** is what the instance and your other apps call this computer.
+- **Path** is the program to run for an agent. Leave it empty to use the one that your login shell finds, which the empty field shows. If a path that you enter has no program, the app says so. The app never runs another program instead.
+- **Agent**, **Model**, and **Effort** are the defaults for new conversations. The models come from the agent's own list.
+- **Computers** lists all of your computers on this instance, with the agent and sign-in that a connected one uses, such as **Connected · Claude Code · Claude Max**, or the time that it was last seen. **Remove** takes a computer off the list and stops its connection. If you remove this computer, its switch turns off too.
+
+If you remove this computer in the web UI or in another app, the switch turns off, and **Supervisor** says that the instance removed it. The computer returns only when you turn the switch on again. It then has a new ID on that connection, and conversations that ran on it wait until you choose another place for them.
+
+The app keeps the ID of this computer in `computer-id` in its data folder, and the new IDs in `computer-ids.json` beside it. If it can't use one of these files, or can't save a new ID, it doesn't connect this computer, and **Supervisor** shows the path of the file. Make sure that you can read and write the file and its folder, or restore the file from a backup, and select **Check again**. If the file is damaged, delete it. This computer then gets a new ID.
+
+If you give a connection another `id` in `config.json` while the app can't read or save `computer-ids.json`, your keychain keeps the change, and the app saves it later, also after a restart. If the file has a different ID for the connection by then, the app doesn't change that ID, and doesn't connect this computer on the connection, even if you change the `id` back. To use the ID that the connection had, remove the entries of its old and new `id` from the file, and select **Check again**. To use the ID in the file, disconnect, and sign in again. If another connection got the old `id`, it waits until you do one of these, and then keeps its own ID.
+
+If the instance refuses this computer, **Supervisor** says why and what to do, such as which side to update. After you fix the cause, select **Check again**. The app also tries again when it reconnects to the instance. If the instance says that the token has less access than you, see the [prerequisites](/guides/run-the-supervisor-on-your-computer/#prerequisites).
+
+The app saves the switch, the name, and the defaults for each connection as `computer`, in its entry under `connections` in `usine-rune/config.json`. It saves the paths for all connections as `harnesses.claude.path` and `harnesses.codex.path`.
+
+### Choose where a conversation runs
+
+Select **Runs on** below the message box, and choose **Instance**, **This computer**, or another of your computers. The line under each place names the agent and sign-in that it uses, or says why it can't run your message, such as **Not connected**. On a computer, you can also choose the agent, model, and effort.
+
+A new conversation starts on **This computer** when the switch is on and an agent can run, also while the computer connects, and otherwise on **Instance**. After a start, the send button waits until the app has checked the agents. The first time that you turn on the switch, it also waits until this computer connects to the instance. To send sooner, choose another place. A conversation keeps its place until you choose another one. If you removed its computer, or if the instance can't run it, choose another place under **Runs on**.
+
+Under each answer, a line says where it ran, such as **Ran on MacBook Pro · Claude Max** or **Ran on the instance**. When an answer can't run or doesn't finish, the conversation says why:
+
+- **Waiting for MacBook Pro to connect.** The message runs when the computer connects. Select **Run on the instance** to run only this message there now, or **Cancel**.
+- **Waiting for MacBook Pro to finish another conversation.** The computer runs as many conversations as it can. The message runs when one ends, and has the same two buttons.
+- **MacBook Pro disconnected before the answer was complete.** Select **Try again** to send the message again.
+- **Usage limit reached. Resets at 3:45 PM.** Select **Try again** after the limit resets, or **Run on the instance**, which sends the message again and moves the conversation there.
+
+You see **Try again** and **Run on the instance** only for your own messages, and **Run on the instance** only when the instance has a supervisor that you can use.
 
 ## Create a GitHub issue
 

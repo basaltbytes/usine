@@ -569,6 +569,7 @@ fn poll_toast_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     state.last_clock = now;
     crate::ui::settings::editor::poll_draft(state, now, tx);
+    state.poll_workspace(now, tx);
     if let Some(due) = state.poll_comments(now) {
         tx.wake_at_key(COMMENT_WAKE, due);
     }
@@ -918,8 +919,10 @@ mod tests {
                 ci_wait: None,
                 handoff: None,
                 upgrade_wait: None,
+                reconnection: None,
                 provider_retry: None,
                 machine_wait: None,
+                reconnecting: None,
                 loop_paused: false,
                 opened_at: now_iso.clone(),
                 closed_at: None,
@@ -939,6 +942,7 @@ mod tests {
                     salvage: None,
                     start: None,
                     reattached_at: None,
+                    reattached_line: None,
                     out_of_memory: None,
                 }],
                 approval: None,
@@ -1101,8 +1105,10 @@ mod tests {
             ci_wait: None,
             handoff: None,
             upgrade_wait: None,
+            reconnection: None,
             provider_retry: None,
             machine_wait: None,
+            reconnecting: None,
             loop_paused: false,
             opened_at: "2026-12-08T21:00:00Z".to_owned(),
             closed_at: None,
@@ -1155,6 +1161,7 @@ mod tests {
                 salvage: None,
                 start: None,
                 reattached_at: None,
+                reattached_line: None,
                 out_of_memory: None,
             },
             item: None,

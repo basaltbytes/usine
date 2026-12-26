@@ -30,6 +30,7 @@ import {
   readMarkerView,
   requestView,
   summaryView,
+  eventView,
   turnView,
 } from "@usine/orchestrator/operator/http";
 import { ACTIONS_PAGE, EVENTS_PAGE } from "@usine/api/conversation";
@@ -239,7 +240,7 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
         const events = yield* conversation
           .events(params.conversation, after, EVENTS_PAGE)
           .pipe(Effect.catch(failure));
-        return { events, next: events.at(-1)?.sequence ?? after };
+        return { events: events.map(eventView), next: events.at(-1)?.sequence ?? after };
       }),
     )
     .handle("uploadAttachment", ({ params, payload }) =>

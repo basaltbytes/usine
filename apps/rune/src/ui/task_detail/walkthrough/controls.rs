@@ -1,11 +1,11 @@
 use super::WalkthroughStrings;
-use crate::state::{AppState, TaskState};
+use crate::state::{AppState, Pending, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::Callout;
 use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::outputs;
-use rune::{Color, Cursor, El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover};
+use rune::{El, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
 use usine_rune_core::api::types::{TaskOutputView, TaskView};
 use usine_rune_core::walkthrough::{WalkthroughErrorCard, diff_size_from_raw};
 
@@ -19,10 +19,9 @@ pub fn diff_size_el(
     if output.pruned_at.is_some() {
         return None;
     }
-    let cache = task_state
-        .outputs_cache
-        .get(&(output.run_id.clone(), output.name.clone()))?;
-    if cache.loading || cache.pruned {
+    let key = (output.run_id.clone(), output.name.clone());
+    let cache = task_state.outputs_cache.get(&key)?;
+    if cache.pruned || task_state.waits_for(&Pending::Output(key.0, key.1)) {
         return None;
     }
     let stats = cache
@@ -57,8 +56,7 @@ pub fn diff_size_el(
     )
 }
 
-/// Renders the compact walkthrough selector dropdown + overlay `Popover` when a task has multiple
-/// walkthrough outputs.
+/// The button that names the shown walkthrough, for a task with several. Its menu picks another.
 pub fn picker_el(
     task: &TaskView,
     task_state: &TaskState,
@@ -67,7 +65,8 @@ pub fn picker_el(
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) -> El {
-    let trigger_key = "task-walkthrough-picker-btn";
+    const MENU: &str = "task-walkthrough-picker";
+    let open = task_state.walkthrough.picker_open;
     let active_key = outputs::walkthrough_key(selected);
 
     let option_label = |w: &TaskOutputView| -> String {
@@ -78,87 +77,60 @@ pub fn picker_el(
         }
     };
 
-    if task_state.walkthrough.picker_open {
-        let mut menu = col().key("task-walkthrough-picker-menu").w_full().gap(2.0);
-        for w in walkthroughs {
+    if open {
+        let menu = Menu::new(MENU)
+            .label("Walkthroughs")
+            .placement(Placement::BottomEnd)
+            .gutter(4.0)
+            .min_width(210.0)
+            .open(true)
+            .on_close(close_picker);
+        let items = walkthroughs.iter().map(|w| {
             let wkey = outputs::walkthrough_key(w);
             let is_active = wkey == active_key;
-            let label = option_label(w);
             let rid = w.run_id.clone();
             let name = w.name.clone();
             let pruned = w.pruned_at.is_some();
-            menu = menu.child(
-                row()
-                    .key(format!("walkthrough-pick-{wkey}"))
-                    .w_full()
-                    .h(28.0)
-                    .px(8.0)
-                    .gap(8.0)
-                    .center_y()
-                    .justify_between()
-                    .radius(theme.kit.radius.sm)
-                    .fill(if is_active {
-                        theme.colors.accent.alpha(0.14)
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .hover(theme.colors.surface_hover.alpha(0.75))
-                    .cursor(Cursor::Pointer)
-                    .on_press(move |s: &mut AppState| {
-                        if let Some(a) = s.active_task.as_mut() {
-                            a.walkthrough.picker_open = false;
-                            if !is_active {
-                                a.selected_walkthrough = Some(wkey.clone());
-                                a.walkthrough.reset_for_walkthrough_switch();
-                            }
-                        }
-                        if !pruned {
-                            outputs::dispatch_walkthrough_load(s, rid.clone(), name.clone(), false);
-                        }
-                    })
-                    .child(
-                        text(label)
-                            .font(theme.mono_sm())
-                            .color(if is_active {
-                                theme.ink(theme.colors.accent)
-                            } else {
-                                theme.colors.text
-                            })
-                            .truncate(),
-                    )
-                    .children(
-                        is_active.then(|| icon(&icons::CHECK, 12.0).color(theme.colors.accent)),
-                    ),
-            );
-        }
-
-        Popover::new("task-walkthrough-picker-popover")
-            .anchor_key(trigger_key)
-            .placement(Placement::BottomEnd)
-            .gutter(4.0)
-            .padding(4.0)
-            .min_width(210.0)
-            .open(true)
-            .on_close(|s: &mut AppState| {
-                if let Some(a) = s.active_task.as_mut() {
-                    a.walkthrough.picker_open = false;
-                }
-            })
-            .child(menu)
-            .mount(theme, overlays);
+            MenuItem::new(option_label(w))
+                .key(format!("walkthrough-pick-{wkey}"))
+                .checked(is_active)
+                .on_select(move |s: &mut AppState| {
+                    close_picker(s);
+                    if !is_active && let Some(a) = s.active_task.as_mut() {
+                        a.selected_walkthrough = Some(wkey.clone());
+                        a.walkthrough.reset_for_walkthrough_switch();
+                    }
+                    if !pruned {
+                        outputs::dispatch_walkthrough_load(s, rid.clone(), name.clone(), false);
+                    }
+                })
+        });
+        items.fold(menu, Menu::item).mount(theme, overlays);
     }
 
-    Button::new(option_label(selected))
+    let button = Button::new(option_label(selected))
         .variant(ButtonVariant::Outline)
         .control_size(ControlSize::Small)
         .trailing(icon(&icons::CHEVRON_DOWN, 12.0).color(theme.colors.text_muted))
+        .expanded(open)
         .on_press(|s: &mut AppState| {
             if let Some(a) = s.active_task.as_mut() {
-                a.walkthrough.picker_open = !a.walkthrough.picker_open;
+                a.walkthrough.picker_open = true;
             }
         })
         .build(&theme.kit)
-        .key(trigger_key)
+        .key("task-walkthrough-picker-btn");
+    Menu::new(MENU)
+        .trigger(button)
+        .open(open)
+        .build_trigger(&theme.kit)
+        .shrink_by(0.0)
+}
+
+fn close_picker(state: &mut AppState) {
+    if let Some(active) = state.active_task.as_mut() {
+        active.walkthrough.picker_open = false;
+    }
 }
 
 /// Renders an unresolved reference [`WalkthroughErrorCard`] (top-level or per-section).
@@ -224,13 +196,9 @@ pub(super) fn reset_banner_view(
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
         .on_press(move |s: &mut AppState| {
-            if let Some(active) = s.active_task.as_mut()
-                && let Some(review) = active
-                    .walkthrough
-                    .reviews
-                    .get_mut(&(run_id.clone(), output_name.clone()))
-            {
-                review.reset_dismissed = true;
+            let output = (run_id.clone(), output_name.clone());
+            if let Some(marks) = s.walkthrough_marks.get_mut(&output) {
+                marks.reset_dismissed = true;
             }
         })
         .build(&theme.kit)

@@ -12,8 +12,11 @@ import { NativeSelect } from "~/components/ui/native-select";
 import { PanelFooter } from "~/components/conversations/footer";
 import { PaneHeader } from "~/components/conversations/pane-header";
 import { PromptInput } from "~/components/conversations/prompt-input";
+import { RunsOn } from "~/components/conversations/runs-on";
 import { INSTANCE_CHOICE, useMember, useScopeChoices } from "~/hooks/use-conversation-access";
+import { usePlaces } from "~/hooks/use-places";
 import { type Draft, draftText, firstMessage } from "~/lib/conversations/attachments";
+import { firstPlace, type PlaceChoice, placePayload } from "~/lib/conversations/computers";
 import { conversationApi, rejectionMessage } from "~/lib/api";
 import { conversationStatusQuery, conversationsQuery } from "~/lib/conversations/queries";
 import {
@@ -34,7 +37,9 @@ type NewConversationProps = {
   readonly composerRef: RefObject<HTMLTextAreaElement | null>;
 };
 
-/** Starts a conversation: picks its scope, then sends the first message. */
+type Start = Draft & { readonly scope: AccessScope; readonly place: PlaceChoice };
+
+/** Starts a conversation: picks its scope and where it runs, then sends the first message. */
 export const NewConversation = ({ project, opened, back, composerRef }: NewConversationProps) => {
   const queryClient = useQueryClient();
   const member = useMember();
@@ -43,6 +48,10 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
   const select = useId();
   const [chosen, setChosen] = useState<string>();
   const [draft, setDraft] = useState("");
+  const [files, setFiles] = useState<ReadonlyArray<File>>([]);
+  const places = usePlaces();
+  const [picked, setPicked] = useState<PlaceChoice>();
+  const place = picked ?? firstPlace(places.instance, places.computers);
   const value =
     chosen ??
     choices.find((choice) => choice.value === project)?.value ??
@@ -50,12 +59,13 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
     choices[0]?.value;
   const scope = choices.find((choice) => choice.value === value)?.scope;
   const start = useMutation({
-    mutationFn: async ({ text, files, scope }: Draft & { readonly scope: AccessScope }) => {
-      const initial = await firstMessage({ text, files });
+    mutationFn: async ({ text, files, scope, place }: Start) => {
+      const { message, ...initial } = await firstMessage({ text, files });
       return conversationApi((client) =>
         client.startConversation({
           payload: {
             scope,
+            message: { ...message, place: placePayload(place) },
             ...initial,
           },
         }),
@@ -64,6 +74,7 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
     onMutate: () => setDraft(""),
     onError: (_error, { text }) => setDraft((current) => (current === "" ? text : current)),
     onSuccess: async (record) => {
+      setFiles([]);
       await queryClient.invalidateQueries({ queryKey: conversationsQuery().queryKey });
       opened(record.conversation.id);
     },
@@ -128,8 +139,18 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
               inputRef={composerRef}
               value={draft}
               change={setDraft}
+              files={files}
+              changeFiles={setFiles}
               sending={start.isPending}
-              send={(draft, clear) => start.mutate({ ...draft, scope }, { onSuccess: clear })}
+              send={(draft) => start.mutate({ ...draft, scope, place })}
+              controls={
+                <RunsOn
+                  places={places}
+                  value={place}
+                  change={setPicked}
+                  disabled={start.isPending}
+                />
+              }
             />
           )}
         </div>

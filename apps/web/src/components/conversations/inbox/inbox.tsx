@@ -1,5 +1,4 @@
 import { ChatsCircleIcon } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
 import type { ConversationId } from "@usine/core/conversation";
 import type { ProjectId } from "@usine/core/project";
 import { type RefObject, useEffect, useRef } from "react";
@@ -7,7 +6,7 @@ import { InboxList } from "~/components/conversations/inbox/list";
 import { NewConversation } from "~/components/conversations/new-conversation";
 import { Thread } from "~/components/conversations/thread";
 import { useMember, useScopeChoices } from "~/hooks/use-conversation-access";
-import { conversationStatusQuery } from "~/lib/conversations/queries";
+import { usePlaces } from "~/hooks/use-places";
 import { noConversationOpen, noConversationOpenDetail } from "~/lib/conversations/strings";
 import { cn } from "~/lib/utils";
 
@@ -45,11 +44,11 @@ export const Inbox = ({
   escapeToList = false,
   className,
 }: InboxProps) => {
-  const status = useQuery(conversationStatusQuery());
+  const places = usePlaces();
   const member = useMember();
   const choices = useScopeChoices();
   const start =
-    status.data?.state === "ready" && member !== undefined && choices.length > 0
+    (places.status === "ready" || places.available) && member !== undefined && choices.length > 0
       ? () => select("new")
       : undefined;
   const opened = target !== "inbox";

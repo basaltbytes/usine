@@ -36,8 +36,8 @@ import { dependenciesOf, resolveVersion } from "../registry.ts";
 import { planPlugins, pluginLines, refuseIncompatiblePlugins } from "./plugins.ts";
 import {
   UnrecordedInstanceError,
-  refuseLiveAttempts,
   refuseMissingEnvironment,
+  startTimeout,
   stopProcess,
 } from "../stop.ts";
 
@@ -256,10 +256,9 @@ const runningLine = (record: InstanceRecord, from: string) =>
 
 /**
  * Updates the instance's `@usine/*` pins to the requested release or the configured channel.
- * Refuses while attempts are live, unless `--force`, and when a plugin doesn't accept the release's
- * `@usine/plugin`. Writes the `overrides` entries of the plugins that an adapter serves, also when
- * the pin is already at the release. Backs up the stores to `.usine/backups/`, stops the
- * instance, installs with the instance's package manager, commits the pin change, and starts the
+ * Refuses when a plugin doesn't accept the release's `@usine/plugin`. Writes the `overrides` entries of the plugins that an adapter serves, also when
+ * the pin is already at the release. Stops the instance, backs up the stores to
+ * `.usine/backups/`, installs with the instance's package manager, commits the pin change, and starts the
  * instance again if it was running.
  */
 export const upgrade = Effect.fn("Cli.upgrade")(function* (
@@ -392,12 +391,6 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
   }
   if (Option.isSome(running)) {
     yield* refuseMissingEnvironment("upgrade", running.value.launch.port, directory);
-    yield* refuseLiveAttempts(
-      "upgrade",
-      running.value.launch.port,
-      command.options.force,
-      directory,
-    );
   }
   const unit = Option.isSome(running)
     ? yield* supervisingService(running.value)
@@ -425,17 +418,31 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
       path.join(files.backups, `runtime-${backupStamp(now)}-${writer}.sqlite`),
     );
   }
-  if (Option.isSome(backupPath)) {
+  if (Option.isSome(backupPath))
     yield* fileSystem
       .makeDirectory(files.backups, { recursive: true, mode: 0o700 })
       .pipe(Effect.mapError(fileError(files.backups)));
-    yield* backup(directory, backupPath.value);
-  } else {
-    yield* Console.log("No runtime store to back up: .usine/runtime.sqlite does not exist.");
-  }
-
   if (Option.isSome(running)) {
     yield* stopProcess("upgrade", running.value.pid, running, unit, command.options, directory);
+  }
+  // After the stop, so that going back to the backup loses nothing that the server still wrote.
+  if (Option.isSome(backupPath)) {
+    yield* backup(directory, backupPath.value).pipe(
+      Effect.tapError(() =>
+        Option.match(running, {
+          onNone: () => Effect.void,
+          onSome: ({ launch, pid }) =>
+            Console.log("The backup failed. Starting usine again without the upgrade.").pipe(
+              Effect.andThen(
+                startAgain(directory, launch, unit, pid, startTimeout(command.options)),
+              ),
+              Effect.flatMap((started) => Console.log(startedMessage(started))),
+            ),
+        }),
+      ),
+    );
+  } else {
+    yield* Console.log("No runtime store to back up: .usine/runtime.sqlite does not exist.");
   }
 
   const failure = (
@@ -495,7 +502,7 @@ export const upgrade = Effect.fn("Cli.upgrade")(function* (
     running.value.launch,
     unit,
     running.value.pid,
-    command.options.timeout,
+    startTimeout(command.options),
   ).pipe(
     Effect.catchTags({
       DetachedStartError: (error) =>

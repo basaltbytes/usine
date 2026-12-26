@@ -23,6 +23,20 @@ impl RefreshPlan {
 }
 
 impl FetchCtx {
+    fn finish_turn_action(
+        &self,
+        conversation_id: &str,
+        turn_id: String,
+        result: Result<(), ApiError>,
+    ) {
+        self.emit(BackendEvent::TurnActionFinished {
+            conversation_id: conversation_id.to_owned(),
+            turn_id,
+            error: result.as_ref().err().map(ToString::to_string),
+        });
+        self.finish_action("Run the message again", result);
+    }
+
     pub(super) async fn execute_admin_mutation(
         &self,
         cmd: AppCommand,
@@ -52,6 +66,7 @@ impl FetchCtx {
                 title,
                 anchor,
                 body,
+                place,
                 origin,
             } => {
                 let _ = self.ensure_member_session().await;
@@ -63,6 +78,7 @@ impl FetchCtx {
                         anchor,
                         &body,
                         uploads,
+                        place,
                     )
                     .await
                 {
@@ -118,11 +134,12 @@ impl FetchCtx {
                 uploads,
                 conversation_id,
                 body,
+                place,
             } => {
                 let _ = self.ensure_member_session().await;
                 let res = self
                     .client
-                    .send_conversation_message(&conversation_id, &body, &uploads)
+                    .send_conversation_message(&conversation_id, &body, &uploads, place)
                     .await;
                 let success = res.is_ok();
                 if let Some(request) = review_request {
@@ -148,6 +165,55 @@ impl FetchCtx {
                 if success {
                     plan = RefreshPlan::conversation(&view, &conversation_id);
                 }
+            }
+            AppCommand::MoveTurnToInstance {
+                conversation_id,
+                turn_id,
+            } => {
+                let _ = self.ensure_member_session().await;
+                let result = self
+                    .client
+                    .move_turn_to_instance(&conversation_id, &turn_id)
+                    .await;
+                self.finish_turn_action(&conversation_id, turn_id, result.map(|_| ()));
+                // A refusal can say that the turn already runs.
+                plan = RefreshPlan::conversation(&view, &conversation_id);
+            }
+            AppCommand::RunTurnAgain {
+                conversation_id,
+                turn_id,
+                body,
+                format,
+                place,
+            } => {
+                let _ = self.ensure_member_session().await;
+                let result = self
+                    .client
+                    .repeat_conversation_message(&conversation_id, body, format, place)
+                    .await;
+                self.finish_turn_action(&conversation_id, turn_id, result.map(|_| ()));
+                plan = RefreshPlan::conversation(&view, &conversation_id);
+            }
+            AppCommand::RemoveComputer { id } => {
+                let _ = self.ensure_member_session().await;
+                let result = self.client.remove_computer(&id).await;
+                self.finish_action("Remove computer", result);
+                plan.computers = true;
+            }
+            AppCommand::RenameComputer { id, name } => {
+                let _ = self.ensure_member_session().await;
+                match self.client.rename_computer(&id, name).await {
+                    // The instance learns the name when the computer connects for the first time.
+                    Err(ApiError::Http { status: 404, .. }) => {}
+                    result => self.finish_action("Rename computer", result.map(|_| ())),
+                }
+                plan.computers = true;
+            }
+            AppCommand::ReportComputer { id } => {
+                if let Err(err) = self.client.check_computer(&id).await {
+                    info!(computer = %id, error = %err, "The instance has an older report of a computer");
+                }
+                plan.computers = true;
             }
             AppCommand::CancelConversationTurn {
                 conversation_id,

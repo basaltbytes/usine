@@ -274,8 +274,10 @@ fn accessibility_json_core_scenes_have_well_formed_named_interactive_controls() 
                 anchor: None,
                 created_by: "operator".to_owned(),
                 created_at: "2026-12-08T21:20:00Z".to_owned(),
+                place: Default::default(),
             },
             last_turn: None,
+            running: false,
             last_message: 2,
             last_activity: "2026-12-08T21:44:00Z".to_owned(),
             preview: "Checking loop status.".to_owned(),
@@ -328,19 +330,19 @@ const MOTION_ALLOW: &[AllowRow] = &[
         "route/switch",
         "top-level route navigation intentionally swaps screens immediately via tx.instant()",
     )
-    .max(2),
+    .max(3),
     AllowRow::new(
         "pop-out",
         "page-container/",
         "route/switch",
         "top-level route navigation intentionally unmounts the outgoing screen immediately via tx.instant()",
     )
-    .max(2),
+    .max(3),
     AllowRow::new(
-        "jump",
-        "toolbar/leading",
+        "text-swap",
+        "title/label",
         "route/switch",
-        "rune-kit Toolbar leading slot resizes instantaneously to fit the new route's breadcrumb trail",
+        "the selected tab names the new page as the page swaps via tx.instant()",
     )
     .max(2),
 ];
@@ -447,8 +449,10 @@ fn conversation_panel_open_close_recording() -> motion_gate::Recording {
             anchor: None,
             created_by: "operator".to_owned(),
             created_at: "2026-12-08T21:20:00Z".to_owned(),
+            place: Default::default(),
         },
         last_turn: None,
+        running: false,
         last_message: 2,
         last_activity: "2026-12-08T21:44:00Z".to_owned(),
         preview: "Checking loop status.".to_owned(),

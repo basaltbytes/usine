@@ -59,19 +59,35 @@ impl RuntimeActor {
         self.with_store(|store| store.set(&key(id), &secret))
     }
 
-    /// Deletes the token of the running connection, unless another server issued it.
-    pub(super) fn forget_active_token(&self) {
+    /// Forgets the token of the running connection, which the member disconnected.
+    pub(super) fn disconnect_active(&mut self) {
+        if let Some(id) = self.active_target.connection_id().map(ToOwned::to_owned) {
+            self.settle_computer_id(&id);
+        }
+        self.forget_active_token();
+    }
+
+    /// Forgets the token of the running connection, also one from the command line. A stored token
+    /// that another server issued stays.
+    pub(super) fn forget_active_token(&mut self) {
         let ActiveTarget::Remote {
-            connection_id: Some(id),
+            connection_id,
             origin,
+            cli_token,
             ..
-        } = &self.active_target
+        } = &mut self.active_target
         else {
             return;
         };
-        match self.stored_token(id) {
-            Ok(Some(stored)) if !same_origin(&stored.origin, origin) => {}
-            _ => self.delete_token(id),
+        *cli_token = None;
+        let (id, origin) = (connection_id.clone(), origin.clone());
+        self.computers.mark_stale();
+        let Some(id) = id else {
+            return;
+        };
+        match self.stored_token(&id) {
+            Ok(Some(stored)) if !same_origin(&stored.origin, &origin) => {}
+            _ => self.delete_token(&id),
         }
     }
 
@@ -88,8 +104,8 @@ impl RuntimeActor {
         }
     }
 
-    /// Moves the tokens of connections that got another ID in the file.
-    pub(super) fn move_tokens(&self, moved: &[MovedConnection]) {
+    /// Moves the tokens and the computer IDs of connections that got another ID in the file.
+    pub(super) fn follow_moved(&mut self, moved: &[MovedConnection]) {
         // Two connections can swap their IDs, so this reads every token before it writes one.
         let mut moves = Vec::new();
         for MovedConnection { id, origin, to } in moved {
@@ -101,6 +117,7 @@ impl RuntimeActor {
                 }
             }
         }
+        self.follow_computer_ids(moved);
         let mut done = Vec::new();
         for (from, to, origin, token) in &moves {
             match self.store_token(to, origin, token) {
@@ -124,7 +141,13 @@ impl RuntimeActor {
         }
     }
 
-    fn token_for(&self, id: &str, origin: &str) -> Result<Option<String>, SecretStoreError> {
+    /// Returns the token of connection `id` if `origin` issued it.
+    pub(super) fn token_for(
+        &mut self,
+        id: &str,
+        origin: &str,
+    ) -> Result<Option<String>, SecretStoreError> {
+        self.load_unsaved_ids();
         let stored = self.stored_token(id)?;
         let issued_here = |stored: &StoredToken| same_origin(&stored.origin, origin);
         if stored.as_ref().is_some_and(|stored| !issued_here(stored)) {
@@ -146,13 +169,14 @@ impl RuntimeActor {
     }
 
     fn delete_token(&self, id: &str) {
+        self.computers.mark_stale();
         if let Err(err) = self.with_store(|store| store.delete(&key(id))) {
             warn!(connection_id = %id, error = %err, "Failed to delete remote token from secret store");
         }
     }
 
     /// Emits `ConnectionsUpdated` when the secret store turns out to be unavailable during `run`.
-    fn with_store<T>(&self, run: impl FnOnce(&dyn SecretStore) -> T) -> T {
+    pub(super) fn with_store<T>(&self, run: impl FnOnce(&dyn SecretStore) -> T) -> T {
         let was_available = self.secret_store.status().is_available();
         let result = run(self.secret_store.as_ref());
         if was_available && !self.secret_store.status().is_available() {

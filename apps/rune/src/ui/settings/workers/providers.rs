@@ -13,11 +13,9 @@ use super::serialize::{
 };
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{Switch, surface_card};
+use crate::ui::components::{SegmentedControl, Switch, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::editor::{
-    choice_pills, field_block, field_divider, field_problem, field_row,
-};
+use crate::ui::settings::editor::{field_block, field_divider, field_problem, field_row};
 
 pub(super) fn ssh_provisioner_fields_section(
     state: &AppState,
@@ -133,27 +131,24 @@ pub(super) fn ssh_provisioner_fields_section(
         }
         "boat" => {
             let current_sz = get_path_str(&ed.form_value, &["provisioner", "size"]);
-            let sz_opts: Vec<(String, String)> = BOAT_SIZES
-                .iter()
-                .map(|&s| (s.to_owned(), s.to_owned()))
-                .collect();
             let w_sz = worker_name.to_owned();
-            let sz_pills = choice_pills(
-                &format!("worker-boat-size-{safe_w}"),
-                &sz_opts,
+            let sz_pills = SegmentedControl::new(
+                format!("worker-boat-size-{safe_w}"),
+                "Machine size",
+                BOAT_SIZES.iter().map(|&size| (size, size)),
                 if current_sz.is_empty() {
                     "default"
                 } else {
                     current_sz.as_str()
                 },
-                busy,
-                move |s: &mut AppState, val: String| {
-                    let obj = ensure_worker_object(s, &w_sz);
-                    set_nested_value(obj, &["provisioner", "size"], Some(Value::String(val)));
-                    s.entity_editor.changed();
-                },
-                theme,
-            );
+            )
+            .disabled(busy)
+            .on_pick(move |s, val, _| {
+                let obj = ensure_worker_object(s, &w_sz);
+                set_nested_value(obj, &["provisioner", "size"], Some(val.into()));
+                s.entity_editor.changed();
+            })
+            .build(theme);
             sec = sec
                 .child(field_block(
                     "Machine size",

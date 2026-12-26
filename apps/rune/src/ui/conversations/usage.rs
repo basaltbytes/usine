@@ -1,10 +1,11 @@
 use rune::{Cursor, El, col, row, text};
-use rune_kit::{Placement, Popover, Progress};
+use rune_kit::{Placement, Popover};
 use usine_rune_core::api::types::ConversationView;
 use usine_rune_core::conversations::{ConversationUsage, conversation_usage};
 
 use crate::state::{AppState, format_cost, format_int, format_tokens};
 use crate::theme::{ThemedOverlay, UsineTheme};
+use crate::ui::components::ProgressBar;
 
 const TRIGGER: &str = "conversation-usage";
 
@@ -105,11 +106,9 @@ pub(super) fn context_meter(usage: &ConversationUsage, theme: &UsineTheme) -> Op
     let context = usage.total.context.as_ref().filter(|c| c.window > 0)?;
     let fraction = (context.used as f32 / context.window as f32).min(1.0);
     Some(
-        Progress::new(Some(fraction))
-            .label("Context window")
-            .show_value()
-            .value_text(format!("{:.0}%", fraction * 100.0))
-            .build(&theme.kit)
+        ProgressBar::new("Context window", Some(fraction))
+            .captioned()
+            .build(theme)
             .key("conversation-context")
             .help(format!(
                 "{} of {} tokens used",

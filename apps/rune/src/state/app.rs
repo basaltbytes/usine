@@ -4,19 +4,15 @@ use rune_kit::ToastStack;
 use rune_kit::diff::DiffState;
 use rune_kit::shell::PaneState;
 use std::collections::{HashMap, HashSet};
-use std::hash::Hash;
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 use usine_rune_core::api::types::{
-    Action, ConfigurationCapabilitiesView, DeskView, NeedView, OperatorView, ProjectView,
+    Action, ConfigurationCapabilitiesView, DeskView, NeedView, ProjectView,
 };
-use usine_rune_core::commands::{
-    AppCommand, BackendEvent, BrowserAuthState, ServerSnapshot, SetupManifestState,
-};
+use usine_rune_core::commands::{AppCommand, BrowserAuthState, ServerSnapshot, SetupManifestState};
 use usine_rune_core::config::SavedConnection;
 use usine_rune_core::keychain::KeychainStatus;
-use usine_rune_core::references::ReferenceCatalog;
 use usine_rune_core::updater::{InstallSource, UpdaterSnapshot, UpdaterStatus};
 use usine_rune_core::version_gate::{
     BUILD_CHANNEL, CLIENT_VERSION, VersionGateState, default_update_channel,
@@ -96,6 +92,8 @@ impl AppState {
             sidebar_ui: Default::default(),
             inspector: Inspector::default(),
             route: Route::Overview,
+            workspace: Default::default(),
+            leave_guard: None,
             overview: None,
             desk: DeskView::default(),
             projects: HashMap::new(),
@@ -106,6 +104,8 @@ impl AppState {
             lane_move_open: None,
             board_ui: BoardUiState::default(),
             recent: Default::default(),
+            walkthrough_marks: HashMap::new(),
+            last_marks_read: 0,
             active_task: None,
             reader_memory: Default::default(),
             active_run: None,
@@ -152,6 +152,7 @@ impl AppState {
             conversation_events: HashMap::new(),
             conversation_panel: ConversationPanelState::default(),
             conversation_ui: ConversationUiState::default(),
+            computers: Default::default(),
             composer_input: TextEdit::default(),
             new_conversation_input: TextEdit::default(),
             creating_conversation: false,
@@ -162,7 +163,7 @@ impl AppState {
             providers_error: None,
             api_key_inputs: HashMap::new(),
             provider_code_input: TextEdit::default(),
-            tasks_filter: TextEdit::default(),
+            tasks_filter: HashMap::new(),
             tasks_repository_filter: HashMap::new(),
             tasks_pool_popover: None,
             commands: Default::default(),
@@ -237,6 +238,8 @@ impl AppState {
         self.setup_identity_refusal = None;
         self.last_opened_setup_url = None;
         self.route = Route::Overview;
+        self.workspace.reset();
+        self.leave_guard = None;
         self.overview = None;
         self.desk = DeskView::default();
         self.projects.clear();
@@ -247,6 +250,7 @@ impl AppState {
         self.lane_move_open = None;
         self.board_ui = BoardUiState::default();
         self.recent = Default::default();
+        self.walkthrough_marks.clear();
         self.active_task = None;
         self.remember_run();
         self.active_run = None;
@@ -288,6 +292,7 @@ impl AppState {
         self.conversation_events.clear();
         self.conversation_panel = ConversationPanelState::default();
         self.conversation_ui = ConversationUiState::default();
+        self.leave_computers();
         self.composer_input = TextEdit::default();
         self.new_conversation_input = TextEdit::default();
         self.creating_conversation = false;
@@ -299,7 +304,7 @@ impl AppState {
         self.providers_error = None;
         self.api_key_inputs.clear();
         self.provider_code_input = TextEdit::default();
-        self.tasks_filter = TextEdit::default();
+        self.tasks_filter.clear();
         self.tasks_repository_filter.clear();
         self.tasks_pool_popover = None;
         self.palette_open = false;
@@ -540,8 +545,15 @@ impl AppState {
         tightest
     }
 
+    /// Returns how many attempts of runs and turns of conversations run now.
     pub fn running_total(&self) -> usize {
-        self.desk.running.len()
+        self.desk.running.len() + self.running_conversations()
+    }
+
+    /// Returns how many conversations of the instance run now.
+    pub(crate) fn running_conversations(&self) -> usize {
+        let conversations = self.conversations.iter();
+        conversations.filter(|entry| entry.is_running()).count()
     }
 
     /// Whether the instance answered that no run is in progress and nothing needs the operator.
@@ -726,43 +738,6 @@ impl AppState {
             }
             _ => None,
         }
-    }
-
-    /// Builds a read-only [`ReferenceCatalog`] snapshot for resolving inline Markdown references.
-    pub fn reference_catalog(&self) -> ReferenceCatalog<'_> {
-        ReferenceCatalog {
-            overview: self.overview.as_ref(),
-            projects: &self.projects,
-            projects_full: Some(&self.projects_full),
-            desk: Some(&self.desk),
-            configuration: self.configuration.as_ref(),
-            shows_configuration: self.shows_configuration_links(),
-        }
-    }
-
-    fn shows_configuration_links(&self) -> bool {
-        self.shows_view(OperatorView::Configuration) && self.is_admin()
-    }
-
-    /// Changes the catalog's version with an event that carries a part of it.
-    pub(super) fn observe_catalog(&mut self, event: &BackendEvent) {
-        if matches!(
-            event,
-            BackendEvent::OverviewLoaded(_)
-                | BackendEvent::OverviewShellLoaded(_)
-                | BackendEvent::DeskLoaded(_)
-                | BackendEvent::ProjectLoaded(_)
-                | BackendEvent::ProjectFullLoaded(_)
-                | BackendEvent::ConfigurationLoaded(_)
-        ) {
-            self.catalog_revision += 1;
-        }
-    }
-
-    /// Part of the version of memoized prose: it changes when a reference can resolve to something
-    /// else, such as a task that has moved on.
-    pub(crate) fn catalog_version(&self) -> impl Hash {
-        (self.catalog_revision, self.shows_configuration_links())
     }
 }
 

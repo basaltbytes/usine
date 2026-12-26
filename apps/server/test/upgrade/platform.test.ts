@@ -18,6 +18,7 @@ import { InstanceLaunch, InstanceRecord, ProcessId } from "../../src/instance/re
 import { LaunchdService } from "../../src/instance/launchd.ts";
 import { SystemdUnit } from "../../src/instance/systemd.ts";
 import { makeUpgrades, UpgradeError } from "../../src/upgrade/control.ts";
+import { upgradeHold } from "../../src/upgrade/hold.ts";
 import { systemUpgradePlatform } from "../../src/upgrade/platform.ts";
 
 const platformAt = (folder: string, manager: "systemd" | "launchd" = "systemd") =>
@@ -67,7 +68,7 @@ it.live.each(["node", "flock"])(
         symlinkSync("/bin/bash", join(folder, "bash"));
         executable(
           "systemctl",
-          'case "$2" in --property=MainPID) echo 4242;; --property=LoadState) echo loaded;; *) exit 1;; esac',
+          'case "$2" in --property=MainPID) echo 4242;; --property=LoadState) echo loaded;; --property=ActiveState) state=inactive; if [ -f "$PATH/helper-state" ]; then state=$(<"$PATH/helper-state"); fi; echo "ActiveState=$state";; *) exit 1;; esac',
         );
         for (const command of commands) {
           if (command !== missing) executable(command, "exit 0");
@@ -80,6 +81,8 @@ it.live.each(["node", "flock"])(
             running: "1.0.0",
             settings: Effect.succeed({ upgradeChannel: "latest", upgradeMode: "propose" }),
             platform: Result.succeed(platform.value),
+            defer: () => Effect.void,
+            attempts: Effect.succeedNone,
             drain: () => Ref.set(drained, true),
             resume: Effect.void,
           });
@@ -98,6 +101,11 @@ it.live.each(["node", "flock"])(
           expect((yield* upgrades.status).phase).toBe("idle");
           executable(missing, "exit 0");
           yield* platform.value.preflight;
+          for (const state of ["activating", "active"]) {
+            writeFileSync(join(folder, "helper-state"), state);
+            const busy = yield* platform.value.preflight.pipe(Effect.flip);
+            expect(busy.message, state).toContain("still archives the backup of the last upgrade");
+          }
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
       } finally {
         rmSync(folder, { recursive: true, force: true });
@@ -116,7 +124,7 @@ it.live(
         symlinkSync("/bin/bash", join(folder, "bash"));
         executable(
           "systemctl",
-          'case "$2" in --property=MainPID) echo 4242;; --property=LoadState) echo loaded;; *) exit 1;; esac',
+          'case "$2" in --property=MainPID) echo 4242;; --property=LoadState) echo loaded;; --property=ActiveState) state=inactive; if [ -f "$PATH/helper-state" ]; then state=$(<"$PATH/helper-state"); fi; echo "ActiveState=$state";; *) exit 1;; esac',
         );
         for (const command of commands.filter((name) => name !== "npm"))
           executable(command, "exit 0");
@@ -147,6 +155,8 @@ esac`,
               ...platform.value,
               launch: () => Ref.set(launched, true),
             }),
+            defer: () => Effect.void,
+            attempts: Effect.succeedNone,
             drain: () => Ref.set(drained, true),
             resume: Effect.void,
           });
@@ -228,6 +238,15 @@ esac`,
         const outcome = yield* platform.value.outcome;
         assert(Option.isSome(outcome));
         expect(outcome.value.status).toBe("failed");
+        const unmarked = yield* platform.value.unaccepted;
+        assert.isTrue(Option.isNone(unmarked), "the helper marks the version, not its request");
+        writeFileSync(join(folder, ".usine/upgrade/unaccepted"), "1.1.0\n");
+        // The helper was killed: only the mark still says that nothing accepted the version.
+        const held = yield* upgradeHold("1.1.0", platform);
+        assert.isTrue(Option.isSome(held));
+        yield* platform.value.recover;
+        const recovered = yield* upgradeHold("1.1.0", platform);
+        assert.isTrue(Option.isNone(recovered));
         executable("launchctl", 'echo "Operation not permitted" >&2; exit 1');
         const error = yield* platform.value.preflight.pipe(Effect.flip);
         expect(error.message).toContain("Operation not permitted");

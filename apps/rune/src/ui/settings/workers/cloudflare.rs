@@ -9,11 +9,9 @@ use super::helpers::{CLOUDFLARE_INSTANCE_TYPES, dynamic_api_key_providers, provi
 use super::serialize::{ensure_worker_object, get_path_str};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{compact_empty_state, surface_card};
+use crate::ui::components::{SegmentedControl, compact_empty_state, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::editor::{
-    FormSection, choice_pills, field_block, field_problem, status_pill,
-};
+use crate::ui::settings::editor::{FormSection, field_block, field_problem, status_pill};
 
 fn llm_providers_section(state: &AppState, worker_name: &str, theme: &UsineTheme) -> FormSection {
     let ed = &state.entity_editor;
@@ -224,27 +222,24 @@ pub(super) fn cloudflare_sections(
     let safe_w = sanitize_key_segment(worker_name);
 
     let current_itype = get_path_str(&ed.form_value, &["instance_type"]);
-    let itype_opts: Vec<(String, String)> = CLOUDFLARE_INSTANCE_TYPES
-        .iter()
-        .map(|&t| (t.to_owned(), t.to_owned()))
-        .collect();
     let w_it = worker_name.to_owned();
-    let itype_pills = choice_pills(
-        &format!("worker-cf-instance-type-{safe_w}"),
-        &itype_opts,
+    let itype_pills = SegmentedControl::new(
+        format!("worker-cf-instance-type-{safe_w}"),
+        "Instance type",
+        CLOUDFLARE_INSTANCE_TYPES.iter().map(|&kind| (kind, kind)),
         if current_itype.is_empty() {
             "standard-4"
         } else {
             current_itype.as_str()
         },
-        busy,
-        move |s: &mut AppState, val: String| {
-            let obj = ensure_worker_object(s, &w_it);
-            obj.insert("instance_type".to_owned(), Value::String(val));
-            s.entity_editor.changed();
-        },
-        theme,
-    );
+    )
+    .disabled(busy)
+    .on_pick(move |s, val, _| {
+        let obj = ensure_worker_object(s, &w_it);
+        obj.insert("instance_type".to_owned(), val.into());
+        s.entity_editor.changed();
+    })
+    .build(theme);
 
     let sandbox = FormSection::new(
         "Cloudflare sandbox",

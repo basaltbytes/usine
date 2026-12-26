@@ -1,11 +1,11 @@
 use rune::{El, row};
-use rune_kit::{Button, ButtonVariant, Spinner};
+use rune_kit::{Button, ButtonVariant};
 use usine_rune_core::api::types::{AccessProblemEntry, SetupStateView};
 
 use super::{action_row, callout_box, first_member_card, muted_small, recovery, title_text};
 use crate::state::{AppState, SetupRead};
 use crate::theme::UsineTheme;
-use crate::ui::components::{Callout, nested_standard_card};
+use crate::ui::components::{Callout, nested_standard_card, usine_mark_running_el};
 use crate::ui::stall::{NoticeContext, render_notice_action_button};
 
 pub(super) fn check_button(state: &AppState, label: &str, theme: &UsineTheme) -> El {
@@ -15,12 +15,7 @@ pub(super) fn check_button(state: &AppState, label: &str, theme: &UsineTheme) ->
         .disabled(checking)
         .on_press(AppState::check_setup);
     if checking {
-        button = button.leading(
-            Spinner::new()
-                .size(14.0)
-                .build(&theme.kit)
-                .key("setup-spinner"),
-        );
+        button = button.leading(usine_mark_running_el(14.0, theme));
     }
     row().child(button.build(&theme.kit).key("setup-check"))
 }

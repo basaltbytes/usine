@@ -24,6 +24,11 @@ export interface TurnContext {
   readonly needsTotal: number;
   readonly reply: MessageFormat;
   readonly input: TurnInput;
+  /**
+   * The permission requests that the turn made before a restart of usine cut it, or `None` for a
+   * turn that runs for the first time.
+   */
+  readonly again: Option.Option<ReadonlyArray<PermissionRequest>>;
 }
 
 const grantText = ({ permission, scope }: PermissionGrant) =>
@@ -164,6 +169,14 @@ export const turnPrompt = Effect.fn("Conversations.turnPrompt")(function* (conte
           ...context.needsYou.map((need) => `- ${fenced(need)}`),
         ];
   const lines = input._tag === "Outcomes" ? yield* outcomeLines(input.requests) : [];
+  const earlier = Option.getOrElse(context.again, () => []);
+  const requested =
+    earlier.length === 0
+      ? []
+      : [
+          "Permission requests that you made for this message before the restart:",
+          ...(yield* outcomeLines(earlier)).map((line) => `- ${line}`),
+        ];
   const outcomes =
     input._tag === "Outcomes"
       ? [
@@ -185,6 +198,11 @@ export const turnPrompt = Effect.fn("Conversations.turnPrompt")(function* (conte
       : `Source, read-only under the working directory: ${context.repositories.join(", ")}`,
     "Read tasks, runs, transcripts, and step outputs through your tools; they act as the member.",
     "Use usine's operator tools for GitHub writes. Never use the harness's own tools or host credentials to write to GitHub. To file an issue, call createIssue once with the full title and body. If the member wants to start work, include the writable destination in toLane in that same call.",
+    ...(Option.isNone(context.again)
+      ? []
+      : [
+          "usine restarted while you worked on the message below, so you start it again without what you did since. The usine-data block lists the permission requests that you already made for it. Don't make them again: the same call returns the earlier request and its outcome, and runs nothing.",
+        ]),
     ...referenceLines(context),
     "A tool that changes the factory runs at once only when a member's standing grant covers the call. Otherwise usine stores a permission request, runs nothing, and returns that the request waits for a member. Make the requests you need, then end the turn. When every request of the turn has an answer, the conversation's next turn starts with the outcomes.",
     `Answer in the format: ${context.reply}`,
@@ -193,6 +211,7 @@ export const turnPrompt = Effect.fn("Conversations.turnPrompt")(function* (conte
     ...anchor,
     ...needs,
     ...outcomes,
+    ...requested,
     "</usine-data>",
     "</usine-context>",
     "",

@@ -96,6 +96,7 @@ fn demo_saved_connections() -> Vec<SavedConnection> {
                 instance_dir: PathBuf::from("/Users/operator/usine-factory"),
             },
             last_used_at: Some(SCENE_NOW_MS - 3_600_000),
+            computer: None,
         },
         SavedConnection {
             id: REMOTE_CONN_ID.to_owned(),
@@ -105,6 +106,7 @@ fn demo_saved_connections() -> Vec<SavedConnection> {
                 device_token_name: Some(DEVICE_TOKEN_NAME.to_owned()),
             },
             last_used_at: Some(SCENE_NOW_MS),
+            computer: None,
         },
     ]
 }

@@ -80,7 +80,7 @@ Press Ctrl+C in the terminal running `usine up`, or run this command from the in
 usine stop
 ```
 
-The orchestrator stops admitting work and waits for active attempts to finish. Run `usine up` from the same folder to start it again with its saved configuration.
+The orchestrator starts no other attempt and stops within a few minutes. Run `usine up` from the same folder to start it again with its saved configuration; attempts that were running resume. To let them finish first, run `usine stop --wait`.
 
 ## Check the result
 

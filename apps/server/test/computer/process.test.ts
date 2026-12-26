@@ -11,6 +11,7 @@ import {
   type ComputerMessage,
   decodeComputerFrame,
   encodeInstanceFrame,
+  type InstanceMessage,
   LINK_MAX_CALLS,
   LINK_MAX_FRAME_BYTES,
   LINK_MAX_TURNS,
@@ -234,27 +235,40 @@ describe("the link that a computer opens", () => {
     }).pipe(Effect.scoped, platform),
   );
 
+  /** Runs a link to an instance that answers `Hello` with `answer`, and returns why it ended. */
+  const endedBy = Effect.fn(function* (answer: InstanceMessage) {
+    const origin = yield* listen(
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const socket = yield* Effect.orDie(request.upgrade);
+        const pull = yield* Socket.readerString(socket);
+        const { write } = yield* socket.writer;
+        yield* pull;
+        yield* Effect.flatMap(encodeInstanceFrame(answer), write);
+        return yield* Effect.forever(pull);
+      }).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty())),
+    );
+    const instance = yield* instanceAt(origin, token);
+    return yield* keepLinked(
+      { origin, token, id: laptopId, name: ComputerName.make("Laptop"), version: "0.0.0-test" },
+      waitingPlace(Effect.succeed([])),
+      instance,
+    ).pipe(Effect.flip);
+  });
+
   it.live("ends with what to do when its member has too many computers", () =>
     Effect.gen(function* () {
-      const origin = yield* listen(
-        Effect.gen(function* () {
-          const request = yield* HttpServerRequest.HttpServerRequest;
-          const socket = yield* Effect.orDie(request.upgrade);
-          const pull = yield* Socket.readerString(socket);
-          const { write } = yield* socket.writer;
-          yield* pull;
-          const ended = yield* encodeInstanceFrame({ _tag: "LinkEnded", reason: "limit" });
-          yield* write(ended);
-          return yield* Effect.forever(pull);
-        }).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty())),
-      );
-      const instance = yield* instanceAt(origin, token);
-      const ended = yield* keepLinked(
-        { origin, token, id: laptopId, name: ComputerName.make("Laptop"), version: "0.0.0-test" },
-        waitingPlace(Effect.succeed([])),
-        instance,
-      ).pipe(Effect.flip);
+      const ended = yield* endedBy({ _tag: "LinkEnded", reason: "limit" });
       assert.include(ended.message, "You already have 20 computers on this instance. Remove one");
+    }).pipe(Effect.scoped, platform),
+  );
+
+  it.live("ends with the side to update when the versions don't match", () =>
+    Effect.gen(function* () {
+      for (const update of ["computer", "instance"] as const) {
+        const ended = yield* endedBy({ _tag: "ProtocolMismatch", update, message: "Update it" });
+        assert.strictEqual(ended.reason, `update-${update}`);
+      }
     }).pipe(Effect.scoped, platform),
   );
 

@@ -39,6 +39,7 @@ export const navigationCopy = {
   history: "History",
   settings: "Settings",
   general: "General",
+  supervisor: "Supervisor",
   agents: "Agents",
   workers: "Workers",
   plugins: "Plugins",

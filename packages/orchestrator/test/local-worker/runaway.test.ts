@@ -68,6 +68,7 @@ const freshExecution = (runId: RunId, attemptId: AttemptId) => {
       state: RunState.start(RunState.Pending.make()),
       openedAt: selected.event.receivedAt,
     }),
+    itemKey: selected.itemKey,
     step: Step.make({ runId, name: selected.step, result: Option.none() }),
     repository: selected.repository,
     revision: selected.revision,

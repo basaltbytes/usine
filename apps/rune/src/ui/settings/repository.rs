@@ -9,17 +9,17 @@ use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::{ConfigProjectView, LabelStateView, RepositoryConfigView};
 use usine_rune_core::flow::parse_hex_rgb;
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, rgb};
 use crate::ui::components::{
-    Pill, compact_empty_state, github_label_chip, mono_chip, repository_mark_with_pixels,
-    surface_card,
+    Pill, SegmentedControl, compact_empty_state, github_label_chip, keep_scroll, mono_chip,
+    repository_mark_with_pixels, surface_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, choice_pills, dispatch_entity_save, entity_editor_shell,
-    fact_row, field_block, field_divider, field_problem, settings_card, settings_page, status_pill,
+    EditorLayout, EntityEditorConfig, dispatch_entity_save, entity_editor_shell, fact_row,
+    field_block, field_divider, field_problem, settings_card, settings_page, status_pill,
 };
 use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
 
@@ -199,30 +199,30 @@ fn repository_form_card(state: &AppState, repository: &str, theme: &UsineTheme) 
         tags_control = tags_control.child(preview);
     }
 
-    let merge_options = vec![
-        (String::new(), "Default".to_owned()),
-        ("merge".to_owned(), "merge".to_owned()),
-        ("squash".to_owned(), "squash".to_owned()),
-        ("rebase".to_owned(), "rebase".to_owned()),
-    ];
     let selected_method = form_merge_method(&ed.form_value);
     let repo_for_method = repository.to_owned();
-    let merge_pills = choice_pills(
-        &format!("repo-merge-method-{safe_repo}"),
-        &merge_options,
-        &selected_method,
-        busy,
-        move |s: &mut AppState, val: String| {
-            let obj = ensure_repo_object(s, &repo_for_method);
-            if val.is_empty() {
-                obj.remove("merge_method");
-            } else {
-                obj.insert("merge_method".to_owned(), Value::String(val));
-            }
-            s.entity_editor.changed();
-        },
-        theme,
-    );
+    let merge_pills = SegmentedControl::new(
+        format!("repo-merge-method-{safe_repo}"),
+        "Merge method",
+        [
+            ("", "Default"),
+            ("merge", "merge"),
+            ("squash", "squash"),
+            ("rebase", "rebase"),
+        ],
+        selected_method,
+    )
+    .disabled(busy)
+    .on_pick(move |s, val, _| {
+        let obj = ensure_repo_object(s, &repo_for_method);
+        if val.is_empty() {
+            obj.remove("merge_method");
+        } else {
+            obj.insert("merge_method".to_owned(), val.into());
+        }
+        s.entity_editor.changed();
+    })
+    .build(theme);
 
     let body = col()
         .w_full()
@@ -389,6 +389,7 @@ fn facts_and_labels_section(
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(theme.colors.accent.alpha(0.14))
+                    .opens_page(settings.clone())
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(settings.clone(), tx);
                     })
@@ -408,6 +409,7 @@ fn facts_and_labels_section(
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(theme.colors.hover_subtle)
+                    .opens_page(board.clone())
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(board.clone(), tx);
                     })
@@ -445,6 +447,7 @@ fn facts_and_labels_section(
                         .role("link")
                         .cursor(Cursor::Pointer)
                         .focusable(true)
+                        .opens_page(command.clone())
                         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                             s.follow_link(command.clone(), tx);
                         }),
@@ -568,11 +571,20 @@ fn facts_and_labels_section(
             }
             table_inner = table_inner.child(r);
         }
+        let area = format!("repo-declared-labels-x-scroll-{safe_repo}");
         surface_card(col(), theme)
             .key(format!("repo-declared-labels-table-{safe_repo}"))
             .w_full()
             .clip_soft(0.0)
-            .child(col().w_full().scroll_x().child(table_inner))
+            .child(keep_scroll(
+                col()
+                    .key(area.clone())
+                    .w_full()
+                    .scroll_x()
+                    .child(table_inner),
+                &area,
+                state,
+            ))
     };
 
     let labels_card = settings_card("Labels usine manages", None, aside, labels_body, theme);
@@ -685,7 +697,7 @@ fn repository_detail_page(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(settings_page(&scroll_key, page_content, theme))
+        .child(settings_page(state, &scroll_key, page_content, theme))
 }
 
 // ---------------------------------------------------------------------------
@@ -841,7 +853,7 @@ mod tests {
         assert!(texts.iter().any(|t| t.contains("#0e8a16")));
         assert!(texts.iter().any(|t| t.contains("On GitHub")));
 
-        rt.click("repo-merge-method-acme_web-rebase");
+        rt.click("repo-merge-method-acme_web/segment3");
         rt.frame(1.0 / 60.0);
         assert_eq!(
             rt.state.entity_editor.form_value["merge_method"],

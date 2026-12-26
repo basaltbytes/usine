@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{
 use super::*;
 
 /// Catches an approved entry that an old read of Overview brings back, and a second approval for
-/// it. The runtime sends such a read as a shell, and the read after the approval can fail.
+/// it. The runtime sends such a read without its entries, and the read after the approval can fail.
 #[test]
 fn an_approved_entry_stays_gone_until_a_read_from_after_the_approval() {
     let needs = || [9, 12].map(|number| approval(number, true));
@@ -26,7 +26,7 @@ fn an_approved_entry_stays_gone_until_a_read_from_after_the_approval() {
     let approval_sent = sent_approval(&mut sent, "run-12");
     for event in [
         answered(&approval_sent, None),
-        BackendEvent::OverviewShellLoaded(old),
+        BackendEvent::OverviewLoadedWithoutAttention(old),
         BackendEvent::AttentionLoadFailed("Unavailable".to_owned()),
     ] {
         let case = format!("{event:?}");
@@ -136,18 +136,20 @@ fn an_approval_before_the_first_overview_is_sent_once_and_keeps_the_other_entrie
     };
     let failed = || BackendEvent::AttentionLoadFailed("Unavailable".to_owned());
     // The runtime takes the entries out of the old Overview.
-    let shell = || {
+    let overview = || {
         let ready = json!({ "_tag": "Ready" });
-        BackendEvent::OverviewShellLoaded(serde_json::from_value(ready).expect("overview"))
+        BackendEvent::OverviewLoadedWithoutAttention(
+            serde_json::from_value(ready).expect("overview"),
+        )
     };
     let need = NeedView::from_raw(approval(12, true));
     let approve_run_12 = need.actions().remove(0);
     for events in [
-        vec![finished(), attention(&[9]), shell()],
-        vec![finished(), shell(), attention(&[9])],
-        vec![finished(), failed(), shell(), attention(&[9])],
-        vec![finished(), shell(), failed(), attention(&[9])],
-        vec![attention(&[9, 12]), finished(), shell(), failed()],
+        vec![finished(), attention(&[9]), overview()],
+        vec![finished(), overview(), attention(&[9])],
+        vec![finished(), failed(), overview(), attention(&[9])],
+        vec![finished(), overview(), failed(), attention(&[9])],
+        vec![attention(&[9, 12]), finished(), overview(), failed()],
     ] {
         let (mut rt, mut sent) = mount_scene("overview", (1360.0, 860.0), |state| {
             state.overview = None;

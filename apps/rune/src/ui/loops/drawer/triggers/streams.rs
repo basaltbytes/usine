@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
-use rune::{El, TextEdit, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl, TextInput};
+use rune::{El, TextEdit, col, text};
+use rune_kit::TextInput;
 use serde_json::Value;
 use usine_rune_core::api::types::{
     ConfigurationCapabilitiesView, StreamCapabilityView, StreamSettingField,
@@ -10,9 +10,13 @@ use usine_rune_core::flow::{FlowLoop, FlowStream};
 
 use crate::state::AppState;
 use crate::theme::UsineTheme;
+use crate::ui::components::SegmentedControl;
 use crate::ui::loops::drawer::facts::text_fact;
 use crate::ui::loops::state::{edit_loop_field_and_check, trigger_loop_check};
 use crate::ui::markdown::sanitize_key_segment;
+
+/// The label of the control that sets the stream of a loop.
+pub(super) const RUNS_ON: &str = "Runs on";
 
 fn descriptor<'a>(
     capabilities: &'a ConfigurationCapabilitiesView,
@@ -135,7 +139,7 @@ pub(in crate::ui::loops::drawer) fn facts(
         .into_iter()
         .find(|(stream, _)| *stream == flow.stream)
         .map_or_else(|| flow.stream.as_wire().to_owned(), |(_, label)| label);
-    let mut facts = col().w_full().child(text_fact("Runs on", label, theme));
+    let mut facts = col().w_full().child(text_fact(RUNS_ON, label, theme));
     for field in &current.setting_fields {
         facts = facts.child(text_fact(&field.label, setting_text(flow, field), theme));
     }
@@ -152,50 +156,37 @@ pub(in crate::ui::loops::drawer) fn facts(
 
 pub(super) fn controls(state: &AppState, flow: &FlowLoop, theme: &UsineTheme) -> (El, bool) {
     let current = descriptor(&state.capabilities, &flow.stream);
-    let mut buttons = row().w_full().gap(4.0).flex_wrap();
-    for (stream, label) in options(&state.capabilities) {
-        let id = flow.id.clone();
-        let key = sanitize_key_segment(stream.as_wire());
-        buttons = buttons.child(
-            Button::new(label)
-                .variant(if flow.stream == stream {
-                    ButtonVariant::Contrast
-                } else {
-                    ButtonVariant::Outline
-                })
-                .control_size(ControlSize::Small)
-                .on_press(move |s| switch(s, &id, stream.clone()))
-                .build(&theme.kit)
-                .key(format!("drawer-stream-{key}")),
-        );
-    }
-    let mut body = col().w_full().gap(8.0).child(buttons);
+    let id = flow.id.clone();
+    let runs_on = SegmentedControl::new(
+        "drawer-stream",
+        RUNS_ON,
+        options(&state.capabilities),
+        flow.stream.clone(),
+    )
+    .fill()
+    .on_pick(move |s, stream, _| switch(s, &id, stream))
+    .build(theme);
+    let mut body = col().w_full().gap(8.0).child(runs_on);
     for field in &current.setting_fields {
         body = body.child(setting(state, flow, field, theme));
     }
     if current.subject == "item" {
         let id = flow.id.clone();
-        let index = match flow.backfill {
-            None => 0,
-            Some(true) => 1,
-            Some(false) => 2,
-        };
         body = body
             .child(text("Backfill").font(theme.kit.ty.small_medium))
             .child(
-                SegmentedControl::new(&["Default", "On", "Off"], Some(index))
-                    .label("Backfill")
-                    .width(None)
-                    .on_pick(move |s, i, _| {
-                        edit_loop_field_and_check(
-                            s,
-                            &id,
-                            "trigger.backfill",
-                            (i != 0).then_some(Value::Bool(i == 1)),
-                        )
-                    })
-                    .build(&theme.segmented_kit())
-                    .key("drawer-backfill"),
+                SegmentedControl::new(
+                    "drawer-backfill",
+                    "Backfill",
+                    [(None, "Default"), (Some(true), "On"), (Some(false), "Off")],
+                    flow.backfill,
+                )
+                .fill()
+                .on_pick(move |s, backfill, _| {
+                    let backfill = backfill.map(Value::Bool);
+                    edit_loop_field_and_check(s, &id, "trigger.backfill", backfill);
+                })
+                .build(theme),
             );
     }
     (body, current.labels)

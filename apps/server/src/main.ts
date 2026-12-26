@@ -69,6 +69,16 @@ const runCommand = Effect.fnUntraced(function* (directory: InstanceDirectory) {
         Effect.promise(() => import("./computer/cli.ts")),
         ({ computerCommand }) => Effect.scoped(computerCommand(command)),
       ).pipe(Effect.provideService(References.LogToStderr, true)),
+    ComputerCheckCommand: (command) =>
+      Effect.flatMap(
+        Effect.promise(() => import("./computer/cli.ts")),
+        ({ computerCheckCommand }) => computerCheckCommand(command),
+      ).pipe(Effect.provideService(References.LogToStderr, true)),
+    ComputerSignInCommand: (command) =>
+      Effect.flatMap(
+        Effect.promise(() => import("./computer/cli.ts")),
+        ({ computerSignInCommand }) => computerSignInCommand(command),
+      ),
     SignInCommand: (command) =>
       Effect.flatMap(
         Effect.promise(() => import("./auth/cli.ts")),

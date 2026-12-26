@@ -311,6 +311,7 @@ impl RuntimeActor {
     }
 
     pub(super) fn emit_connections_updated(&self) {
+        self.computers.mark_stale();
         self.sink.emit(BackendEvent::ConnectionsUpdated {
             connections: self.config.values().connections.clone(),
             active_connection_id: self.config.values().active_connection_id.clone(),
@@ -461,6 +462,7 @@ impl RuntimeActor {
         }
 
         if existing.is_remote() {
+            self.settle_computer_id(id);
             self.forget_removed_token(id);
         }
 
@@ -555,6 +557,10 @@ impl RuntimeActor {
                 } else {
                     None
                 }
+            }
+            Some(AppCommand::Computer(command)) => {
+                self.handle_computer_command(command);
+                None
             }
             Some(
                 cmd @ (AppCommand::CheckForUpdates

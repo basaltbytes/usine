@@ -6,7 +6,7 @@ use super::RuntimeActor;
 use crate::commands::{AppCommand, BackendEvent};
 use crate::config::{
     ConfigFile, PersistedConfig, PresenceChange, ReaderMemory, ReviewComments, SaveError,
-    lane_fold_key,
+    WorkspaceMemory, lane_fold_key,
 };
 use crate::runtime::connections::ActiveTarget;
 
@@ -46,6 +46,7 @@ impl RuntimeActor {
         }
         self.sink.emit(BackendEvent::PreferencesLoaded {
             reader: ReaderMemory::load(&self.paths.data_dir),
+            workspace: WorkspaceMemory::load(&self.paths.data_dir),
             review_comments,
             folded_lanes: config.folded_lanes.clone(),
             folded_sidebar: config.folded_sidebar.clone(),
@@ -139,7 +140,7 @@ impl RuntimeActor {
     fn show_hand_edits(&mut self) -> bool {
         let edits = self.config.take_edits();
         for moved in &edits.moved {
-            self.move_tokens(moved);
+            self.follow_moved(moved);
         }
         if edits.connections {
             self.relink_active_target(&edits.moved);
@@ -161,6 +162,9 @@ impl RuntimeActor {
         }
         if edits.plugins {
             self.emit_disabled_plugins();
+        }
+        if edits.harnesses {
+            self.computers.mark_stale();
         }
         if edits.theme {
             self.emit_theme();

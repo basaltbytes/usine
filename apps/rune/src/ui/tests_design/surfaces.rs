@@ -21,7 +21,6 @@ pub(super) fn check_surfaces(
         "desktop-updates" | "desktop-updates-pre-release" => Some("updates-modal-dialog"),
         "need-details" => Some("need-details-dialog-dialog"),
         "notification-tray" => Some("notification-tray-content"),
-        "loops-menu" => Some("drawer-actions-popover-content"),
         "loops-label-edit" => Some("flow-label-editor-content"),
         "loops-drawer" => Some("flow-loop-drawer"),
         "run-drawer" | "run-drawer-loading" => Some("run-drawer"),
@@ -47,6 +46,11 @@ pub(super) fn check_surfaces(
             if key.ends_with("-dialog") {
                 assert_eq!(el.rect[2], 520.0, "{context} {}", el.path);
             }
+        } else if el.role == "menu" {
+            assert_eq!(el.fill, theme.colors.canvas, "{context} {}", el.path);
+            assert_eq!(el.radius, theme.kit.radius.md, "{context} {}", el.path);
+            let border = Some(theme.colors.border_overlay);
+            assert_eq!(el.border_color, border, "{context} {}", el.path);
         } else if card(key) {
             let nested =
                 ancestors(elements, el).any(|i| elements[i].key.as_deref().is_some_and(card));
@@ -162,6 +166,13 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
         theme.mono_table(),
         theme.heading_lg(),
         theme.heading_xl(),
+        // A tab of Rune Kit.
+        TextStyle {
+            size: 13.0,
+            line_height: 16.0,
+            tracking: 0.0,
+            ..ty.ui_medium
+        },
         // The key beside an entry of a Rune Kit menu.
         TextStyle {
             line_height: 11.0,
@@ -178,8 +189,10 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
                 // Rune Kit gives its menus and selects a scroll bar that the theme can't style.
                 let in_list = |key| el.path.contains(key) && el.path.contains("/scroll-bar/");
                 let kit_scroll_bar = ["-menu/", "app-theme-content/"].into_iter().any(in_list);
+                let kit_tab_line = el.path.contains("/tabs-list/") && el.path.ends_with("/line");
                 if (el.fill.a > 0.0 || el.border_color.is_some())
                     && !kit_scroll_bar
+                    && !kit_tab_line
                     // A pill or a circle has at least half of its shorter side.
                     && el.radius < el.rect[2].min(el.rect[3]) / 2.0
                     && ![0.0, 2.0, 4.0, 6.0, 8.0, 12.0].contains(&el.radius)

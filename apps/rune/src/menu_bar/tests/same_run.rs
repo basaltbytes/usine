@@ -240,7 +240,10 @@ fn a_card_and_the_drawer_beside_it_run_a_run_again_once() {
         assert_eq!(run_commands(&mut sent), once, "{first:?}");
         assert!(!enabled(&rt, DRAWER), "{first:?}");
         press(&mut rt, &CARD[..1]);
-        assert!(rt.find("board-card-menu-body").is_some(), "{first:?}");
+        assert!(
+            rt.find("card-menu-acme/core#139-menu").is_some(),
+            "{first:?}"
+        );
         assert!(rt.find(CARD[1]).is_none(), "{first:?}");
         // A press that was on its way when the controls changed.
         let item = || Some("acme/core#139".to_owned());

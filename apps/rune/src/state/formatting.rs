@@ -39,28 +39,9 @@ pub fn relative_time(iso: &str) -> String {
     parsed.format("%Y-%m-%d").to_string()
 }
 
-/// Formats an ISO-8601 timestamp as compact elapsed shorthand (`now`, `12m`, `3h`, `4d`) matching
-/// `apps/web/src/lib/strings.ts::elapsedLabel`.
+/// Formats the time since an ISO-8601 timestamp as `now`, `12m`, `3h`, or `4d`.
 pub fn elapsed_label(iso: &str) -> String {
-    let Ok(parsed) = DateTime::parse_from_rfc3339(iso) else {
-        return iso.to_owned();
-    };
-    let secs = Utc::now()
-        .signed_duration_since(parsed.with_timezone(&Utc))
-        .num_seconds()
-        .max(0);
-    if secs < 60 {
-        return "now".to_owned();
-    }
-    let mins = secs / 60;
-    if mins < 60 {
-        return format!("{mins}m");
-    }
-    let hours = mins / 60;
-    if hours < 24 {
-        return format!("{hours}h");
-    }
-    format!("{}d", hours / 24)
+    usine_rune_core::transcript::elapsed_label(iso, &Utc::now())
 }
 
 /// Formats an ISO-8601 timestamp as short day + 24h clock (`09 Dec 21:30`) in local time.

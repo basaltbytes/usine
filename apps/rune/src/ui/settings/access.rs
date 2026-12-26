@@ -5,7 +5,7 @@
 mod editor;
 mod grants;
 
-use crate::commands::binding_target;
+use crate::commands::{OpensPage, binding_target};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Column, data_table, empty_state};
@@ -74,6 +74,7 @@ pub fn project_access_view(
         .shrink()
         .min_h(0.0)
         .child(settings_page(
+            state,
             &format!("project-access-scroll-{safe_project}"),
             content,
             theme,
@@ -99,6 +100,7 @@ pub fn project_binding_view(
         .shrink()
         .min_h(0.0)
         .child(settings_page(
+            state,
             &format!("project-binding-scroll-{safe_binding}"),
             binding_detail_page(state, Some(project), binding, theme),
             theme,
@@ -147,7 +149,12 @@ pub fn instance_access_view(state: &AppState, theme: &UsineTheme, _overlays: &mu
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(settings_page("instance-access-scroll", content, theme))
+        .child(settings_page(
+            state,
+            "instance-access-scroll",
+            content,
+            theme,
+        ))
 }
 
 /// Renders `Route::InstanceBinding`.
@@ -165,6 +172,7 @@ pub fn instance_binding_view(
         .shrink()
         .min_h(0.0)
         .child(settings_page(
+            state,
             &format!("instance-binding-scroll-{safe_binding}"),
             binding_detail_page(state, None, binding, theme),
             theme,
@@ -430,6 +438,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(theme.colors.hover_subtle)
+                    .opens_page(command.clone())
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(command.clone(), tx);
                     }),
@@ -468,7 +477,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
             );
             rows.push(tr);
         }
-        table.build(rows, theme)
+        table.build(rows, state, theme)
     };
 
     settings_card("Role bindings", None, Some(count_pill), body, theme)
@@ -493,7 +502,7 @@ mod tests {
         serialize_binding_value,
     };
     use crate::state::{AppState, Route};
-    use crate::ui::tests_layout::accessibility_node;
+    use crate::ui::tests_layout::{accessibility_node, find_node};
 
     fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
         let mut out = Vec::new();
@@ -508,11 +517,11 @@ mod tests {
         out
     }
 
-    fn is_checked(rt: &Runtime<AppState>, key: &str) -> bool {
-        let states = &accessibility_node(rt, key)["states"];
-        states
-            .as_array()
-            .is_some_and(|s| s.contains(&json!("checked")))
+    fn is_picked(rt: &Runtime<AppState>, group: &str, segment: &str) -> bool {
+        let group = accessibility_node(rt, group);
+        let segment = find_node(&group, segment).expect(segment);
+        let states = segment["states"].as_array();
+        states.is_some_and(|states| states.contains(&json!("checked")))
     }
 
     fn make_access_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
@@ -802,10 +811,10 @@ mod tests {
         brt.frame(0.0);
         brt.settle_all();
 
-        assert!(is_checked(&brt, "binding-member-choice-7"));
-        assert!(!is_checked(&brt, "binding-member-choice-42"));
+        assert!(is_picked(&brt, "binding-member", "segment0"));
+        assert!(!is_picked(&brt, "binding-member", "segment1"));
 
-        brt.click("binding-scope-project_core");
+        brt.click("binding-scope/segment1");
         brt.frame(1.0 / 60.0);
         assert_eq!(brt.state.entity_editor.form_value["role"], json!("viewer"));
         assert_eq!(
@@ -813,7 +822,7 @@ mod tests {
             json!({ "_tag": "Project", "project": "core", "region": "eu" })
         );
 
-        brt.click("binding-role-operator");
+        brt.click("binding-role/segment1");
         brt.frame(1.0 / 60.0);
         brt.click("entity-save-binding-ada-admin");
         brt.frame(1.0 / 60.0);

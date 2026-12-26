@@ -3,7 +3,7 @@ import type { InstanceRecord } from "./record.ts";
 import {
   LaunchdService,
   type LaunchctlError,
-  launchctl,
+  stopLaunchdService,
   launchdState,
   startLaunchdService,
   supervisingLaunchdService,
@@ -39,7 +39,7 @@ export const startService = Effect.fn("Instance.startService")(function* (unit: 
 
 export const stopService = Effect.fn("Instance.stopService")(function* (unit: ServiceUnit) {
   yield* Effect.annotateCurrentSpan({ unit });
-  if (Schema.is(LaunchdService)(unit)) yield* launchctl(unit, ["bootout", unit]);
+  if (Schema.is(LaunchdService)(unit)) yield* stopLaunchdService(unit);
   else yield* systemctl(unit, ["stop", "--no-block"]);
 });
 

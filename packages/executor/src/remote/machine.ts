@@ -92,11 +92,13 @@ export interface RemoteWorker<M extends RemoteMachine> {
   readonly machineFor: (worker: WorkerName) => Effect.Effect<M, ExecutorError>;
   /**
    * Returns the machine an Attempt runs on, if the Worker kind creates one per Attempt.
-   * Defaults to `machineFor`.
+   * Defaults to `machineFor`. With `reattach`, fails with the cause `CheckoutGone` if the machine
+   * no longer exists.
    */
   readonly attemptMachine?: (
     worker: WorkerName,
     attemptId: AttemptId,
+    reattach: boolean,
   ) => Effect.Effect<M, ExecutorError>;
   /**
    * Returns the machine with `attempt`'s leftover checkout and the paths under its `attempts`

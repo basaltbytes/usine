@@ -1,7 +1,7 @@
 //! Conversation thread timeline view (facts header, interleaved turns/activity/permission cards,
 //! turn state footers, auto-scroll, and pinned Jump-to-latest overlay).
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::ui::components::read::DetailPrefetch;
 use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
@@ -14,9 +14,10 @@ use usine_rune_core::api::types::{
     ConversationView, OperatorView, RequestStateView, TurnStateView,
 };
 use usine_rune_core::commands::AppCommand;
+use usine_rune_core::conversations::computers::{TurnAction, ran_on_label, waiting_line};
 use usine_rune_core::conversations::{
     ActivityStep, ConversationTurn, ConversationUsage, TurnPrompt, build_conversation_timeline,
-    conversation_usage, failure_reason, waiting_for_computer_label,
+    conversation_usage, failure_reason,
 };
 use usine_rune_core::references::ReferenceScope;
 use usine_rune_core::transcript::ToolState;
@@ -247,8 +248,14 @@ pub fn thread_view(
             prev_at != s.conversation_ui.at_bottom
                 || prev_unread != s.conversation_ui.unread_updates
         })
-        .child(content)
-        .scroll_bar_styled(theme.scroll_bar());
+        .child(content);
+    let scroll = if in_panel {
+        scroll
+    } else {
+        // A thread at its end keeps no position: it goes on with the messages that come.
+        scroll.chain_scroll_offset(state.offsets().keeper(&scroll_key, true))
+    }
+    .scroll_bar_styled(theme.scroll_bar());
 
     let mut scroll_wrap = col()
         .key(format!("{prefix}-conv-viewport-{safe_cid}"))
@@ -364,6 +371,7 @@ fn thread_header(
             badge = badge
                 .cursor(Cursor::Pointer)
                 .prefetch_run(reference)
+                .opens_page(ids::RUN_OPEN.on(run_id.as_str()))
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(ids::RUN_OPEN.on(run_id.as_str()), tx);
                 });

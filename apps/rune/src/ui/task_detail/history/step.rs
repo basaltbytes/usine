@@ -1,8 +1,9 @@
 use super::StepParams;
-use super::menu::{step_edit_form, step_menu_trigger_and_popover};
-use crate::commands::ids;
+use super::menu::{step_edit_form, step_menu};
+use crate::commands::{OpensPage, ids};
 use crate::state::{
-    AppState, PrCompareChoice, TaskTab, day_time_label, duration_label_web, full_time_label,
+    AppState, Pending, PrCompareChoice, TaskTab, day_time_label, duration_label_web,
+    full_time_label,
 };
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
@@ -55,7 +56,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
     let dur_el = live_or_static_step_duration_el(run, now, state, theme);
 
     let rid_loop = run.id.clone();
-    let rid_open = run.id.clone();
+    let open_run = ids::RUN_OPEN.on(run.id.as_str());
 
     let node_glyph = if verdict.state == "Failed" {
         icon(&icons::CLOSE, 11.0)
@@ -75,6 +76,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         .cursor(Cursor::Pointer)
         .help(format!("Open {} run", run.loop_name))
         .prefetch_run(&rid_loop)
+        .opens_page(ids::RUN_OPEN.on(rid_loop.as_str()))
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(ids::RUN_OPEN.on(rid_loop.as_str()), tx);
         })
@@ -109,8 +111,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
 
     header_left = header_left.child(run_who_el(&run.agent, latest_brain, state, theme));
 
-    let menu_btn =
-        step_menu_trigger_and_popover(state, task_state, run, project_id, theme, overlays);
+    let menu_btn = step_menu(state, task_state, run, project_id, theme, overlays);
 
     let header_right = row()
         .gap(8.0)
@@ -126,10 +127,14 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
             Button::new("Open run")
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    s.follow_link(ids::RUN_OPEN.on(rid_open.as_str()), tx);
+                .on_press_tx({
+                    let open_run = open_run.clone();
+                    move |s: &mut AppState, tx: &mut Tx| {
+                        s.follow_link(open_run.clone(), tx);
+                    }
                 })
                 .build(&theme.kit)
+                .opens_page(open_run)
                 .prefetch_run(&run.id)
                 .key(format!("task-step-open-run-{}", run.id)),
         )
@@ -251,7 +256,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
             );
         }
     } else if details_expanded {
-        if text_cache.is_some_and(|c| c.loading) {
+        if task_state.waits_for(&Pending::RunText(run.id.clone())) {
             card = card.child(
                 text("Loading result details…")
                     .font(theme.kit.ty.small)
@@ -414,24 +419,22 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
 }
 
 fn dispatch_run_result_text(state: &mut AppState, run_id: String, force: bool) {
-    let should_fetch = if let Some(active) = state.active_task.as_mut() {
-        let entry = active.run_texts.entry(run_id.clone()).or_default();
-        if entry.loading || (!force && entry.text.is_some()) {
-            false
-        } else {
-            entry.loading = true;
-            entry.error = None;
-            true
-        }
-    } else {
-        false
+    let Some(active) = state.active_task.as_mut() else {
+        return;
     };
-    if should_fetch {
-        state.send(AppCommand::LoadRunText {
-            run_id,
-            part: "result".to_owned(),
-        });
+    let known = active.run_texts.get(&run_id);
+    let loaded = known.is_some_and(|known| known.text.is_some());
+    if (loaded && !force) || !active.ask(Pending::RunText(run_id.clone())) {
+        return;
     }
+    let texts = &mut active.run_texts;
+    texts.entry(run_id.clone()).or_default().error = None;
+    let task = active.key.clone();
+    state.send(AppCommand::LoadRunText {
+        task,
+        run_id,
+        part: "result".to_owned(),
+    });
 }
 
 fn run_effects_row(
@@ -466,18 +469,16 @@ fn run_effects_row(
                 .cursor(Cursor::Pointer)
                 .help("Open this attempt's diff in the Files tab")
                 .on_press(move |s: &mut AppState| {
+                    let choice = PrCompareChoice::Attempt {
+                        attempt_id: att_id.clone(),
+                        base: base.clone(),
+                        head: head.clone(),
+                    };
                     if let Some(active) = s.active_task.as_mut() {
                         active.active_tab = Some(TaskTab::Files);
                         active.selected_pr_files = Some(pr_num);
                         active.expanded_pr_changes.insert(pr_num);
-                        active.pr_compare.insert(
-                            pr_num,
-                            PrCompareChoice::Attempt {
-                                attempt_id: att_id.clone(),
-                                base: base.clone(),
-                                head: head.clone(),
-                            },
-                        );
+                        active.pr_compare.insert(pr_num, choice);
                     }
                     dispatch_pr_files(
                         s,

@@ -31,7 +31,7 @@ describe("a member's computers", () => {
       assert.deepStrictEqual(listed, expected);
     });
 
-  it.live("shows whether each is connected, and stays removed after its link closes", () =>
+  it.live("shows whether each is connected, and never takes a removed one back", () =>
     Effect.gen(function* () {
       const store = yield* memoryStore;
       const { layer } = yield* conversations(store, { scripts: [] });
@@ -48,10 +48,59 @@ describe("a member's computers", () => {
         yield* expectComputers(ada.id, []);
         yield* computer.say({ _tag: "HarnessesChecked", harnesses: [reportOf("Claude Max")] });
         yield* expectComputers(ada.id, []);
-        const back = yield* connect(ada);
+        const refused = yield* connect(ada).pipe(Effect.flip);
+        assert.strictEqual(refused._tag, "ComputerRemoved");
+        yield* expectComputers(ada.id, []);
+        const back = yield* connect(ada, Effect.succeed(true), { id: ComputerId.make("laptop-2") });
         yield* back.disconnect;
         yield* expectComputers(ada.id, [["ada-laptop", false]]);
       }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  // Catches a computer that hears of a removal that a restart of the instance then undoes.
+  it.live("stores a removal before it ends the link, also when the request goes away", () =>
+    Effect.gen(function* () {
+      const stored = yield* Deferred.make<void>();
+      const answer = yield* Deferred.make<void>();
+      const failing = yield* Ref.make(true);
+      const store = Layer.effect(
+        ComputerStore,
+        Effect.map(ComputerStore, (computers) => ({
+          ...computers,
+          remove: (...of: Parameters<typeof computers.remove>) =>
+            Effect.gen(function* () {
+              if (yield* Ref.getAndSet(failing, false))
+                return yield* ComputerStoreError.make({
+                  operation: "remove a computer",
+                  cause: "full",
+                });
+              const removed = yield* computers.remove(...of);
+              yield* Deferred.succeed(stored, undefined);
+              yield* Deferred.await(answer);
+              return removed;
+            }),
+        })),
+      ).pipe(Layer.provide(memoryComputerStoreLayer));
+      yield* Effect.gen(function* () {
+        const computers = yield* Computers;
+        const computer = yield* connect(ada);
+        const failed = yield* computers.remove(ada.id, laptop).pipe(Effect.flip);
+        assert.strictEqual(failed._tag, "ComputerStoreError");
+        yield* expectComputers(ada.id, [["ada-laptop", true]]);
+
+        const ended = yield* Effect.forkScoped(computer.ended);
+        const removing = yield* Effect.forkScoped(computers.remove(ada.id, laptop));
+        yield* Deferred.await(stored);
+        assert.isUndefined(ended.pollUnsafe(), "the link ends once the removal is stored");
+        const interrupting = yield* Effect.forkScoped(Fiber.interrupt(removing), {
+          startImmediately: true,
+        });
+        yield* Deferred.succeed(answer, undefined);
+        yield* Fiber.join(interrupting);
+        const reason = yield* Fiber.join(ended).pipe(Effect.timeout("2 seconds"));
+        assert.strictEqual(reason, "removed");
+      }).pipe(Effect.provide(computersLayer.pipe(Layer.provide([store, changeBusLayer]))));
     }).pipe(Effect.scoped),
   );
 

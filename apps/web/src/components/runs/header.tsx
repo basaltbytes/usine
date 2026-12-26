@@ -19,6 +19,7 @@ import { StateMark } from "~/components/status-badge";
 import { useNow } from "~/hooks/use-now";
 import { durationLabel } from "~/lib/strings";
 import { providerLabel, providerMachineNoun } from "~/lib/workers/strings";
+import { useReconnection } from "~/hooks/runs/reconnection";
 import { runStateLine } from "~/lib/runs/strings";
 import { type RunItem, runHeaderItems, runItem } from "~/lib/runs/item";
 import { cn } from "~/lib/utils";
@@ -106,6 +107,7 @@ export const RunHeader = ({
   className,
 }: RunHeaderProps) => {
   const { run } = detail;
+  const reconnection = useReconnection(run);
   const item = runItem(run, overview, detail.eventPayload);
   const items = runHeaderItems(run, item, taskCard(overview, run.itemKey), detail.settledItemState);
   return (
@@ -148,6 +150,10 @@ export const RunHeader = ({
               <CiWaitLine run={run} />
             )}
           </span>
+          {/* The state line already has the longer sentence once a try has failed. */}
+          {reconnection !== null && run.reconnecting === null && (
+            <span role="status">{reconnection}</span>
+          )}
           {Option.isNone(item) && <SourceItem item={run.item} />}
           <PullRequestMarks pullRequests={Option.toArray(items.pullRequest)} />
           {run.issues.map((issue) => (

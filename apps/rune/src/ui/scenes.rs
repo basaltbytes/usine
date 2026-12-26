@@ -3,10 +3,12 @@
 mod app_settings;
 mod attention;
 mod board;
+pub(crate) mod computers;
 mod controls;
 mod desktop;
 pub(crate) mod detail;
 mod full;
+mod menus;
 mod permissions;
 pub(crate) mod plugins;
 mod reads;
@@ -15,12 +17,13 @@ mod run;
 mod setup;
 mod sidebar;
 mod status_bar;
+mod tabs;
 
 use usine_rune_core::api::types::{
     AgentBrain, AttemptSummaryView, BoardItemLink, BoardLaneView, Can, CycleBudgetAskView,
     DeskView, FactoryOverview, LastOutcomeView, LoopView, PollStatusView, PreflightCheckView,
-    ResumeCommandView, RunCan, RunStateView, RunSummaryView, RunningAttemptView, StallReasonView,
-    StalledItemView, WorkerDeskView, WorkerSlots,
+    ResumeCommandView, RunningAttemptView, StallReasonView, StalledItemView, WorkerDeskView,
+    WorkerSlots,
 };
 
 use self::detail::{
@@ -32,8 +35,8 @@ use self::detail::{
 };
 use self::full::{
     scene_access, scene_agent_detail, scene_agents, scene_history, scene_instance_settings,
-    scene_members, scene_overview_stats, scene_plugins, scene_project_access,
-    scene_project_settings, scene_tokens, scene_worker_detail, scene_workers,
+    scene_instance_settings_upgrading, scene_members, scene_overview_stats, scene_plugins,
+    scene_project_access, scene_project_settings, scene_tokens, scene_worker_detail, scene_workers,
 };
 use crate::state::AppState;
 
@@ -60,6 +63,8 @@ static SCENES: &[SceneEntry] = &[
     ("no-project-access", permissions::no_project_access),
     ("board", reads::board),
     ("board-empty", reads::board_empty),
+    ("board-menu-runs", menus::board_runs),
+    ("board-menu-lanes", menus::board_lanes),
     ("board-menu-read-only", permissions::board_menu),
     ("board-not-found", reads::board_missing),
     ("board-error", reads::board_failed),
@@ -75,6 +80,8 @@ static SCENES: &[SceneEntry] = &[
     ("tasks", reads::tasks),
     ("tasks-empty", reads::tasks_empty),
     ("task", scene_task),
+    ("task-menu-lanes", menus::task_lanes),
+    ("task-menu-run", menus::task_run),
     ("task-from-card", reads::task_from_card),
     ("task-failed", reads::task_failed),
     ("task-loading", reads::task_loading),
@@ -99,12 +106,14 @@ static SCENES: &[SceneEntry] = &[
     ("task-files-no-attempts", reads::files_without_attempts),
     ("task-files-no-commits", reads::files_without_commits),
     ("task-walkthrough", scene_task_walkthrough),
+    ("task-walkthrough-picker", menus::task_walkthroughs),
     ("walkthrough-tables", scene_walkthrough_tables),
     ("run", scene_run),
     ("run-pending", |s| run::waiting(s, "Pending", |_| {})),
     ("run-approval", |s| {
         run::waiting(s, "Waiting", |d| d.run.can.approve = Can::allowed())
     }),
+    ("run-menu", menus::run_actions),
     ("run-queued", |s| run::waiting(s, "Queued", |_| {})),
     ("run-awaiting-ci", |s| run::ended(s, "AwaitingCi")),
     ("run-handed-off", |s| run::ended(s, "HandedOff")),
@@ -119,7 +128,10 @@ static SCENES: &[SceneEntry] = &[
     ("run-creating", |s| run::machine(s, "creating")),
     ("run-preparing", |s| run::machine(s, "preparing")),
     ("run-quota", run::quota),
+    ("run-reattaching", run::reattaching),
     ("run-upgrade", run::upgrade),
+    ("run-reconnecting", run::reconnecting),
+    ("run-resumed", run::resumed),
     ("run-capacity", |s| run::capacity(s, false)),
     ("run-capacity-probe", |s| run::capacity(s, true)),
     ("run-without-intervene", permissions::run_without_intervene),
@@ -165,6 +177,14 @@ static SCENES: &[SceneEntry] = &[
         "sidebar-conversations-filtered",
         sidebar::conversations_filtered,
     ),
+    ("tabs", tabs::tabs),
+    ("tabs-one", tabs::one),
+    ("tabs-hover", tabs::hover),
+    ("tabs-many", tabs::many),
+    ("tabs-menu", tabs::menu),
+    ("tabs-unsaved", tabs::unsaved),
+    ("tabs-breadcrumbs", tabs::breadcrumbs),
+    ("tabs-breadcrumbs-narrow", tabs::breadcrumbs_narrow),
     ("inbox-hover", sidebar::inbox_hover),
     ("inbox-menu", sidebar::inbox_menu),
     ("inbox-filtered", sidebar::inbox_filtered),
@@ -195,6 +215,10 @@ static SCENES: &[SceneEntry] = &[
     ("worker-detail", scene_worker_detail),
     ("plugins", scene_plugins),
     ("instance-settings", scene_instance_settings),
+    (
+        "instance-settings-upgrading",
+        scene_instance_settings_upgrading,
+    ),
     ("access", scene_access),
     ("project-access", scene_project_access),
     ("history", scene_history),
@@ -210,6 +234,18 @@ static SCENES: &[SceneEntry] = &[
     ),
     ("app-settings", app_settings::dialog),
     ("app-settings-focus", app_settings::focused),
+    ("computer-signed-in", computers::settings_signed_in),
+    ("computer-not-installed", computers::settings_not_installed),
+    ("computer-not-signed-in", computers::settings_not_signed_in),
+    (
+        "computer-update-required",
+        computers::settings_update_required,
+    ),
+    ("conversations-runs-on", computers::composer_open),
+    ("conversations-computer-offer", computers::offer),
+    ("conversations-turn-waiting", computers::waiting),
+    ("conversations-usage-limit", computers::usage_limit),
+    ("conversations-quit", computers::quit),
     ("app-settings-all", app_settings::all),
     (
         "app-settings-login-off-in-system",
@@ -217,6 +253,8 @@ static SCENES: &[SceneEntry] = &[
     ),
     ("app-settings-no-tray", app_settings::no_tray),
     ("quit-confirm", app_settings::quit_confirm),
+    ("quit-waits", app_settings::quit_waits),
+    ("quit-waits-no-step", app_settings::quit_waits_no_step),
     ("app-settings-themes", app_settings::themes),
     ("status-bar-usage", status_bar::priced),
     ("status-bar-usage-partial", status_bar::partial),
@@ -261,68 +299,7 @@ pub(crate) fn demo_brain() -> AgentBrain {
 #[cfg(test)]
 pub(crate) use attention::removed_worker;
 pub(crate) use desktop::ready_server;
-
-pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunSummaryView {
-    let allowed_for = |status: &str| {
-        if state == status {
-            Can::allowed()
-        } else {
-            Can::denied()
-        }
-    };
-    RunSummaryView {
-        id: id.to_owned(),
-        item_key: "acme/core#142".to_owned(),
-        loop_name: loop_name.to_owned(),
-        repository: "acme/core".to_owned(),
-        agent: "coding-agent".to_owned(),
-        agent_brain: demo_brain(),
-        state: RunStateView::from(state),
-        ci_wait: None,
-        handoff: None,
-        upgrade_wait: None,
-        provider_retry: None,
-        machine_wait: None,
-        loop_paused: false,
-        opened_at: "2026-12-08T21:10:00Z".to_owned(),
-        closed_at: (state != "Running").then(|| "2026-12-08T21:24:00Z".to_owned()),
-        attempts: vec![AttemptSummaryView {
-            id: format!("att-{id}-1"),
-            number: 1,
-            worker: "local-worker".to_owned(),
-            worker_access: None,
-            brain: demo_brain(),
-            agent: "coding-agent".to_owned(),
-            operator_intervened: false,
-            started_at: "2026-12-08T21:10:02Z".to_owned(),
-            outcome: run::outcome(state),
-            ended_at: (state != "Running").then(|| "2026-12-08T21:24:00Z".to_owned()),
-            salvage: None,
-            start: None,
-            reattached_at: None,
-            out_of_memory: None,
-        }],
-        approval: None,
-        approval_reason: None,
-        run_again: None,
-        pull_request_url: Some("https://github.com/acme/core/pull/188".to_owned()),
-        failure_unresolved: state == "Failed",
-        can: RunCan {
-            approve: allowed_for("Waiting"),
-            retry: allowed_for("Failed"),
-            retry_with_current_agent: allowed_for("Failed"),
-            edit_and_retry: allowed_for("Failed"),
-            resolve_failure: allowed_for("Failed"),
-            apply_ci_labels: Can::denied(),
-            pick_outcome: Can::denied(),
-            cancel: allowed_for("Running"),
-            run_again: allowed_for("Succeeded"),
-            intervene: allowed_for("Running"),
-        },
-        pickable_outcomes: None,
-        incomplete_workflow_run_ids: None,
-    }
-}
+pub(crate) use run::sample_run_summary;
 
 pub(crate) fn seed_ready_base(state: &mut AppState) {
     state.mark_scene_fixture();
@@ -394,6 +371,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
                 salvage: None,
                 start: None,
                 reattached_at: None,
+                reattached_line: None,
                 out_of_memory: None,
             },
             item: Some(BoardItemLink {

@@ -48,16 +48,6 @@ import { deskQuery } from "~/lib/desk/queries";
 import { runDetailQuery } from "~/lib/runs/queries";
 import { invalidateChanges } from "~/lib/changes";
 import { ChangeNotice } from "@usine/api/changes";
-import { ConversationView } from "@usine/api/conversation";
-import { defaultFormat } from "@usine/core/conversation";
-import {
-  ada,
-  conversationId,
-  conversationOf,
-  conversationServer,
-  encodedResponse,
-  queued,
-} from "~/lib/conversations/fixture";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 import { runState } from "~/lib/testing/run-state";
@@ -82,13 +72,11 @@ declare module "vitest/browser" {
 }
 
 const network = globalThis.fetch.bind(globalThis);
-/** Answers the page's requests; a test replaces it to serve a group of the API itself. */
-let answer: typeof network = network;
 // The development server proxies /api to a local instance if one runs. It answers 401 to a request
 // that no test stubs, which sends the page to /sign-in and disconnects the test. Such a request
 // fails here as it does without an instance.
 globalThis.fetch = async (input, init) => {
-  const response = await answer(input, init);
+  const response = await network(input, init);
   return response.status === 401 ? new Response("{}", { status: 500 }) : response;
 };
 
@@ -880,9 +868,9 @@ const passedRun = (id: RunId) =>
 
 /**
  * Renders `taskOverview`'s project page with the drawer of `view` open, from a cache that requests
- * nothing. `member` is the signed-in member, or null for the local admin token.
+ * nothing. The session is the local admin token's, without a member.
  */
-const openDrawer = async (view: RunView, member: typeof ada | null = null) => {
+const openDrawer = async (view: RunView) => {
   const parent = ParentSession.make({
     id: AgentSessionId.make(`${view.id}-parent`),
     agent,
@@ -892,7 +880,7 @@ const openDrawer = async (view: RunView, member: typeof ada | null = null) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  queryClient.setQueryData(sessionQuery().queryKey, sessionOf(adminGrants, member));
+  queryClient.setQueryData(sessionQuery().queryKey, sessionOf(adminGrants, null));
   seedViews(queryClient, overview);
   queryClient.setQueryData(
     deskQuery().queryKey,
@@ -1066,50 +1054,6 @@ it("leaves the page behind clickable, stays open after a click outside, and clos
     expect(router.state.location.search.run).toBeUndefined();
   } finally {
     close();
-  }
-});
-
-it("starts a conversation anchored to the run from the message box and opens it", async () => {
-  const id = RunId.make("steer-run");
-  const record = conversationOf(
-    [{ turn: "t-1", member: ada, text: "Why was no change needed?", minute: 1, state: queued }],
-    { title: "review-pr run on #12" },
-  );
-  const fake = conversationServer((url, init) => network(url, init));
-  const started: Array<unknown> = [];
-  answer = async (input, init) => {
-    const { pathname } = new URL(String(input), globalThis.location.href);
-    // The page reads the session again, so the member is served as well as cached.
-    if (pathname === "/api/auth/session") return Response.json(sessionOf(adminGrants, ada));
-    if (pathname !== "/api/conversations" || init?.method !== "POST")
-      return fake.fetch(input, init);
-    started.push(await new Response(init.body).json());
-    fake.server.conversations.set(record.conversation.id, record);
-    return encodedResponse(ConversationView, record);
-  };
-  const { router, close } = await openDrawer(passedRun(id), ada);
-  try {
-    const box = page
-      .getByRole("dialog")
-      .getByPlaceholder("Message the supervisor about this run", { exact: false });
-    await box.fill("Why was no change needed?");
-    await userEvent.keyboard("{Enter}");
-    await expect.poll(() => router.state.location.search.conversation).toBe(conversationId);
-    expect(started).toEqual([
-      {
-        scope: { _tag: "Project", project: "basaltbytes-usine" },
-        anchor: { kind: "run", reference: id },
-        title: "basaltbytes-usine/review-pr run on #12",
-        message: {
-          body: `About the basaltbytes-usine/review-pr run ${id} on basaltbytes/usine:\n\nWhy was no change needed?`,
-          format: defaultFormat,
-          reply: { format: defaultFormat },
-        },
-      },
-    ]);
-  } finally {
-    close();
-    answer = network;
   }
 });
 

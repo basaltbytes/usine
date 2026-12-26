@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Attachment, AuthMember, Message};
+use super::{Attachment, AuthMember, Message, Place, RanOn};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ConversationStatusView {
@@ -31,6 +31,9 @@ pub struct ConversationListResponse {
 pub struct ConversationListEntry {
     pub conversation: ConversationRecord,
     pub last_turn: Option<TurnView>,
+    /// Whether any turn runs. An instance from before this field leaves it out.
+    #[serde(default)]
+    pub running: bool,
     pub last_message: u64,
     pub last_activity: String,
     pub preview: String,
@@ -39,6 +42,15 @@ pub struct ConversationListEntry {
     /// field, so a response without it doesn't decode.
     #[serde(deserialize_with = "Option::deserialize")]
     pub archived: Option<bool>,
+}
+
+impl ConversationListEntry {
+    /// Whether the supervisor answers now, also while a later message waits. A turn that waits in a
+    /// queue or for a computer doesn't count.
+    pub fn is_running(&self) -> bool {
+        let turn = self.last_turn.as_ref();
+        self.running || turn.is_some_and(|turn| turn.parsed_state().is_running())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -50,6 +62,9 @@ pub struct ConversationRecord {
     pub anchor: Option<Value>,
     pub created_by: String,
     pub created_at: String,
+    /// Where the conversation's next turns run.
+    #[serde(default)]
+    pub place: Place,
 }
 
 impl ConversationRecord {
@@ -236,6 +251,8 @@ pub enum TurnStateView {
         computer: String,
         name: String,
         since: String,
+        /// Whether the computer is connected and has no place for another turn.
+        full: bool,
     },
     Running {
         started_at: String,
@@ -283,6 +300,7 @@ impl TurnStateView {
                 computer: str_field(value, "computer"),
                 name: str_field(value, "name"),
                 since: str_field(value, "since"),
+                full: value.get("full").and_then(Value::as_bool).unwrap_or(false),
             },
             "Running" => Self::Running {
                 started_at: str_field(value, "startedAt"),
@@ -356,6 +374,12 @@ pub struct TurnView {
     /// The sentence shown above the turn, such as that the supervisor started a new session.
     #[serde(default)]
     pub notice: Option<Message>,
+    /// Where the turn runs.
+    #[serde(default)]
+    pub place: Place,
+    /// `None` before the turn starts, and in records from before places.
+    #[serde(default)]
+    pub ran_on: Option<RanOn>,
 }
 
 impl TurnView {
@@ -812,6 +836,7 @@ mod tests {
                 computer: "laptop".to_owned(),
                 name: "MacBook Pro".to_owned(),
                 since: "2026-12-10T10:00:00Z".to_owned(),
+                full: false,
             }
         );
         assert_eq!(

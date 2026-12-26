@@ -4,7 +4,9 @@ import {
   MessageBody,
   MessageSequence,
   type Turn,
+  TurnEvent,
 } from "@usine/core/conversation";
+import { SessionStarted } from "@usine/core/agent/session";
 import { coreMessage } from "@usine/api/messages";
 import { Option, Schema } from "effect";
 import { isGrantable } from "../operator/operations/permissions.ts";
@@ -42,6 +44,16 @@ const restartNotice = ({ restarted, state }: Turn) => {
   }
 };
 
+/**
+ * Returns the state of `turn` as its readers see it. The folders of a session on a member's computer
+ * stay private, since they can name the member's account there.
+ */
+const stateView = ({ place, state }: Turn): (typeof TurnView.Type)["state"] => {
+  if (state._tag !== "Succeeded" || place._tag !== "Computer") return state;
+  const { cwd: _cwd, home: _home, ...session } = state.session;
+  return { ...state, session: { ...session, home: Option.none() } };
+};
+
 /** Returns the API view of `turn`. */
 export const turnView = (turn: Turn): typeof TurnView.Type => ({
   id: turn.id,
@@ -52,9 +64,21 @@ export const turnView = (turn: Turn): typeof TurnView.Type => ({
   queuedAt: turn.queuedAt,
   place: turn.place,
   ranOn: Option.getOrNull(turn.ranOn),
-  state: turn.state,
+  state: stateView(turn),
   notice: restartNotice(turn),
 });
+
+/**
+ * Returns `entry` as the conversation's readers see it, without the harness's saved session, whose
+ * folders can name the account of the member on whose computer the turn ran.
+ */
+export const eventView = (entry: TurnEvent): TurnEvent =>
+  entry.event._tag === "SessionStarted"
+    ? TurnEvent.make({
+        ...entry,
+        event: SessionStarted.make({ ...entry.event, harnessSession: Option.none() }),
+      })
+    : entry;
 
 const isText = Schema.is(Schema.String);
 
@@ -81,6 +105,7 @@ const previewOf = (body: MessageBody): string => {
 export const summaryView = (summary: ConversationSummary): typeof ConversationSummaryView.Type => ({
   conversation: summary.conversation,
   lastTurn: Option.getOrNull(Option.map(summary.lastTurn, turnView)),
+  running: summary.running,
   lastMessage: Option.match(summary.lastMessage, {
     onNone: () => MessageSequence.make(1),
     onSome: ({ sequence }) => sequence,

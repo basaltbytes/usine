@@ -10,7 +10,7 @@ use usine_rune_core::api::types::{
     ConfigurationEntityView, ConfigurationView, GitHubIdentityView, HarnessPresentationView,
     InstanceSettingsView, ProviderAccepts, ProviderEntryView, ProviderLoginView,
     ProviderStatusView, ProviderTargetView, RepositoryConfigView, SupervisorSettingsView,
-    UpgradeOutcomeView, UpgradeView,
+    UpgradeEffectView, UpgradeOutcomeView, UpgradeView,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigSection, ServerPhase};
 
@@ -18,7 +18,7 @@ use super::{
     release_ref, serialize_settings_value, settings_view, supervisor_harness_options,
     upgrade_compare_url,
 };
-use crate::state::{AppState, Destination, Route};
+use crate::state::{AppState, Destination, PendingLeave, Route};
 use crate::ui::tests_layout::{accessibility_node, mount_scene};
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
@@ -222,6 +222,11 @@ fn make_instance_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
             reason: "Health check failed".to_owned(),
             failure_stage: "health-check".to_owned(),
         }),
+        effect: Some(UpgradeEffectView {
+            now: "7 attempts stop their current command and resume.".to_owned(),
+            idle: "The upgrade waits until 7 attempts finish.".to_owned(),
+        }),
+        attempts: None,
     });
     (state, rx)
 }
@@ -317,6 +322,11 @@ fn settings_save_preserves_unknown_keys_and_omits_unset_and_retired_fields() {
         TextEdit::new("   "),
     );
 
+    inputs.insert(
+        "settings.max_reattach_minutes".to_owned(),
+        TextEdit::new("20"),
+    );
+
     let out = serialize_settings_value(&base, &inputs);
     assert_eq!(out.get("version"), Some(&json!(2)));
     assert_eq!(out["extra_top_key"], 123);
@@ -345,6 +355,7 @@ fn settings_save_preserves_unknown_keys_and_omits_unset_and_retired_fields() {
     assert_eq!(settings["max_factory_depth"], 5);
     assert_eq!(settings.get("max_children"), Some(&json!(4)));
     assert_eq!(settings.get("max_attempt_minutes"), Some(&json!(45)));
+    assert_eq!(settings.get("max_reattach_minutes"), Some(&json!(20)));
     assert!(!settings.contains_key("max_attempt_tokens"));
     assert!(!settings.contains_key("allow_usage_credits"));
     assert!(!settings.contains_key("supervisor"));
@@ -461,7 +472,17 @@ fn instance_settings_renders_own_tools_unassigned_repos_providers_and_upgrades()
     );
     assert!(rt.find("instance-prov-code-paste-login-paste-1").is_some());
 
-    // Trigger "Upgrade when idle" and verify command payload.
+    // The server's sentence is above the buttons, and "Upgrade now" is the first of them.
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "7 attempts stop their current command and resume.")
+    );
+    let now = rt.find("instance-upgrade-now").expect("upgrade now");
+    let wait = rt.find("instance-upgrade-idle").expect("wait for attempts");
+    assert!(now.0 < wait.0);
+
+    // Trigger "Wait for running attempts" and verify command payload.
     rt.click("instance-upgrade-idle");
     rt.frame(1.0 / 60.0);
     match rx.try_recv().expect("expected StartUpgrade") {
@@ -488,7 +509,7 @@ fn instance_settings_renders_own_tools_unassigned_repos_providers_and_upgrades()
     rt.invalidate();
     rt.frame(1.0 / 60.0);
 
-    rt.click("instance-repo-candidate-acme_new-service");
+    rt.click("instance-repo-candidates-item-acme_new-service");
     rt.frame(1.0 / 60.0);
     rt.click("instance-repo-register-btn");
     rt.frame(1.0 / 60.0);
@@ -743,14 +764,17 @@ fn rule_actions_cannot_replace_unsaved_instance_settings() {
         "rule-history-triage",
     ] {
         rt.click(key);
-        assert!(rt.state.entity_editor.leave_guard.is_none(), "{key}");
+        assert!(rt.state.leave_guard.is_none(), "{key}");
         assert_eq!(rt.state.route, Route::InstanceSettings);
     }
     rt.click("instance-tab-general");
     rt.click("entity-save-settings-instance");
-    let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
-        panic!("expected settings save");
-    };
+    let mut sent = std::iter::from_fn(|| rx.try_recv().ok());
+    let save = sent.find_map(|command| match command {
+        AppCommand::SaveConfigurationEntity { replacement, .. } => Some(replacement),
+        _ => None,
+    });
+    let replacement = save.expect("settings save");
     assert_eq!(
         replacement.value.unwrap()["settings"]["supervisor_persona"],
         "Check the failing tests first."
@@ -870,7 +894,7 @@ fn discard_restores_the_new_rule_template_and_renaming_keeps_edits() {
 #[test]
 fn new_rule_saves_paused_with_project_scope_and_typed_filters() {
     let (mut rt, mut rx) = new_rule_draft();
-    rt.click("rule-scope-core");
+    rt.click("rule-scope/segment1");
     rt.click("rule-field-max_cycles");
     rt.paste("6");
     rt.click("rule-field-selector.repos");
@@ -967,11 +991,13 @@ fn back_keeps_unsaved_rule_edits_and_stay_allows_saving_the_draft() {
         ],
     );
     rt.click("rule-paused");
-    rt.click("rule-scope-");
+    rt.click("rule-scope/segment0");
     rt.click("rule-back");
     assert_eq!(
-        rt.state.entity_editor.leave_guard,
-        Some(Destination::Route(Route::InstanceSettings))
+        rt.state.leave_guard,
+        Some(PendingLeave::To(Destination::Route(
+            Route::InstanceSettings
+        )))
     );
     assert_eq!(
         rt.state.route,
@@ -979,7 +1005,7 @@ fn back_keeps_unsaved_rule_edits_and_stay_allows_saving_the_draft() {
             rule: "triage".to_owned()
         }
     );
-    rt.click("entity-leave-guard-stay-btn");
+    rt.click("leave-guard-stay-btn");
     rt.click("entity-save-rule-triage");
     let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
         panic!("expected rule save");

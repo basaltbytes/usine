@@ -24,7 +24,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, ConfigSection, ConfigurationWriteError, ConversationCreateOrigin,
-    PermissionAnswer,
+    PermissionAnswer, TaskKey,
 };
 use usine_rune_core::conversations::PendingMessage;
 use usine_rune_core::version_gate::VersionGateState;
@@ -55,6 +55,13 @@ pub(crate) fn shortcut(c: char) -> KeyEvent {
             ..Mods::default()
         },
     }
+}
+
+/// Shift, Command, and a character.
+pub(crate) fn shifted(c: char) -> KeyEvent {
+    let mut key = shortcut(c);
+    key.mods.shift = true;
+    key
 }
 
 /// Runs a command that has to be available.
@@ -112,12 +119,14 @@ fn overview_refresh_keeps_first_seen_times_pending_spinners_and_refusals() {
     rt.settle_all();
     let elements = rt.elements();
     assert!(
-        elements.iter().any(|el| el.role == "progressbar"
-            && el
-                .path
-                .split('/')
-                .any(|key| key == "need-notice-action-delivery-0")),
-        "the pending Send again button should contain a spinner"
+        elements
+            .iter()
+            .any(|el| el.key.as_deref() == Some("usine-tile-0")
+                && el
+                    .path
+                    .split('/')
+                    .any(|key| key == "need-notice-action-delivery-0")),
+        "the pending Send again button should contain the busy mark"
     );
     let refusal = "You need write access to this repository.";
     let has = |shows: fn(&rune::ElementInfo) -> Option<&str>, expected| {
@@ -392,7 +401,7 @@ fn keyboard_shortcuts_toggle_palette_sidebar_and_dispatch_commands() {
         "Escape should close command palette"
     );
 
-    // Re-open ⌘K, press Down -> Enter to navigate to the second item (Core Engine — Board)
+    // Re-open ⌘K, press Down, then find the board and press Enter.
     rt.key(KeyEvent {
         key: Key::Command('k'),
         mods: Mods {
@@ -408,6 +417,8 @@ fn keyboard_shortcuts_toggle_palette_sidebar_and_dispatch_commands() {
         rt.state.palette_index, 1,
         "Down should advance palette selection"
     );
+    rt.paste("core · board");
+    rt.frame(1.0 / 60.0);
     rt.key(KeyEvent::from(Key::Enter));
     rt.frame(1.0 / 60.0);
     assert!(
@@ -419,7 +430,7 @@ fn keyboard_shortcuts_toggle_palette_sidebar_and_dispatch_commands() {
         Route::Board {
             project: "core".to_owned()
         },
-        "Enter on second palette item should navigate to Core Board"
+        "Enter on the board's row should open it"
     );
     while rx.try_recv().is_ok() {}
 
@@ -547,7 +558,10 @@ fn switch_instance_clears_stale_overview_so_boot_error_renders() {
 fn deliver_merge_check_for_linked_pr(state: &mut AppState, _dt: f64, tx: &mut Tx) -> bool {
     state.apply_backend_event(
         BackendEvent::MergeCheckLoaded {
-            repository: "acme/core".to_owned(),
+            task: TaskKey {
+                repository: "acme/core".to_owned(),
+                number: 142,
+            },
             pull_number: 188,
             merge: usine_rune_core::api::types::PullRequestMergeCheckView {
                 pull_request: 188,
@@ -649,8 +663,10 @@ fn conversation_panel_opens_steps_back_on_escape_and_pops_out_to_page() {
             anchor: None,
             created_by: "operator".to_owned(),
             created_at: "2026-12-08T21:20:00Z".to_owned(),
+            place: Default::default(),
         },
         last_turn: None,
+        running: false,
         last_message: 2,
         last_activity: "2026-12-08T21:44:00Z".to_owned(),
         preview: "Checking loop status.".to_owned(),
@@ -883,6 +899,8 @@ fn conversations_thread_renders_burst_result_panel_chips_and_two_step_queued_can
             queued_at: "2026-12-08T21:46:00Z".to_owned(),
             state: json!({ "_tag": "Queued" }),
             notice: None,
+            place: Default::default(),
+            ran_on: None,
         });
     }
     rt.invalidate();
@@ -995,6 +1013,7 @@ pub(crate) fn sample_conversation_view(id: &str, title: &str, msg_body: &str) ->
             anchor: None,
             created_by: "operator".to_owned(),
             created_at: "2026-12-08T21:00:00Z".to_owned(),
+            place: Default::default(),
         },
         messages: vec![ConversationMessageView {
             automatic: None,
@@ -1061,6 +1080,8 @@ fn stale_conversation_load_and_events_do_not_clobber_active_thread_or_mark_read(
             queued_at: "2026-12-08T21:01:00Z".to_owned(),
             state: json!({ "_tag": "Completed", "endedAt": "2026-12-08T21:02:00Z" }),
             notice: None,
+            place: Default::default(),
+            ran_on: None,
         });
         state.apply_backend_event(BackendEvent::ConversationLoaded(stale), tx);
         state.apply_backend_event(
@@ -1837,7 +1858,7 @@ fn full_mode_permission_card_unlocks_allow_always_and_dispatches_always_answer()
 }
 
 #[test]
-fn full_mode_loops_drawer_unlocks_edit_agent_button_with_leave_guard() {
+fn full_mode_loops_drawer_unlocks_edit_agent_button_and_keeps_its_edits() {
     let (mut rt, _rx) = build_scene_runtime("loops-drawer");
 
     // Essential mode hides "Edit agent".
@@ -1846,7 +1867,7 @@ fn full_mode_loops_drawer_unlocks_edit_agent_button_with_leave_guard() {
         "essential mode Loops drawer must not render Edit agent link"
     );
 
-    // Full mode shows "Edit agent" and respects LeaveGuard when the draft is dirty.
+    // Full mode shows "Edit agent".
     set_web_pages(&mut rt.state, "all");
     rt.invalidate();
     rt.settle_all();
@@ -1860,25 +1881,26 @@ fn full_mode_loops_drawer_unlocks_edit_agent_button_with_leave_guard() {
     rt.click("drawer-trig-without-rm-blocked");
     assert!(rt.state.loops_ui.has_unsaved_changes());
     rt.click("drawer-edit-agent-btn");
-    assert!(
-        rt.state.loops_ui.leave_guard.is_some(),
-        "clicking Edit agent with unsaved changes must open LeaveGuard"
-    );
-    assert_eq!(
-        rt.state.route,
-        Route::Loops {
-            project: "core".to_owned(),
-        }
-    );
 
-    // Confirming Discard proceeds cleanly to Route::AgentDetail for the selected agent.
-    rt.click("leave-guard-discard-btn");
+    // The agent opens in a tab of its own, so that the draft stays in the tab of the loops.
     assert_eq!(
         rt.state.route,
         Route::AgentDetail {
             agent: "coding-agent".to_owned(),
         }
     );
+    assert!(rt.state.leave_guard.is_none());
+    assert_eq!(rt.state.workspace.len(), 2);
+
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    rt.key(shortcut('1'));
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    assert!(matches!(rt.state.route, Route::Loops { .. }));
+    assert!(rt.state.loops_ui.has_unsaved_changes());
+    assert!(rt.find("drawer-edit-agent-btn").is_some());
+    assert!(rt.find("drawer-trig-without-rm-blocked").is_none());
 }
 
 #[test]
@@ -2140,6 +2162,8 @@ fn full_mode_backend_events_update_stores_and_reset_clears_them() {
                 phase: "idle".to_owned(),
                 target: None,
                 message: None,
+                attempts: None,
+                effect: None,
                 outcome: None,
             })),
             tx,
@@ -2738,10 +2762,10 @@ fn m1_m4_entity_editor_delete_create_conflicts_and_dirty_leave_guard() {
         "create StaleRevision must not issue 404 LoadConfigurationEntity"
     );
 
-    // m4: Dirty EntityEditorState prompts leave guard on request_navigate; Stay keeps draft, Discard leaves.
+    // m4: another settings page takes the place of a dirty one: Stay keeps the draft, Discard leaves.
     rt.state.entity_editor.dirty = true;
     rt.state.entity_editor.saving = false;
-    open_page(&mut rt.state, Route::Overview);
+    open_page(&mut rt.state, Route::Workers);
     assert_eq!(
         rt.state.route,
         Route::AgentDetail {
@@ -2750,12 +2774,12 @@ fn m1_m4_entity_editor_delete_create_conflicts_and_dirty_leave_guard() {
     );
     rt.invalidate();
     rt.frame(1.0 / 60.0);
-    assert!(rt.find("entity-leave-guard-stay-btn").is_some());
-    assert!(rt.find("entity-leave-guard-discard-btn").is_some());
+    assert!(rt.find("leave-guard-stay-btn").is_some());
+    assert!(rt.find("leave-guard-discard-btn").is_some());
 
-    rt.click("entity-leave-guard-stay-btn");
+    rt.click("leave-guard-stay-btn");
     rt.frame(1.0 / 60.0);
-    assert!(rt.find("entity-leave-guard-stay-btn").is_none());
+    assert!(rt.find("leave-guard-stay-btn").is_none());
     assert!(rt.state.entity_editor.dirty);
     assert_eq!(
         rt.state.route,
@@ -2764,13 +2788,13 @@ fn m1_m4_entity_editor_delete_create_conflicts_and_dirty_leave_guard() {
         }
     );
 
-    open_page(&mut rt.state, Route::Overview);
+    open_page(&mut rt.state, Route::Workers);
     rt.invalidate();
     rt.frame(1.0 / 60.0);
-    rt.click("entity-leave-guard-discard-btn");
+    rt.click("leave-guard-discard-btn");
     rt.frame(1.0 / 60.0);
     assert!(!rt.state.entity_editor.dirty);
-    assert_eq!(rt.state.route, Route::Overview);
+    assert_eq!(rt.state.route, Route::Workers);
 }
 
 #[test]

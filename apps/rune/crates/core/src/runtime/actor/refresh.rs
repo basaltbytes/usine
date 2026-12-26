@@ -243,6 +243,7 @@ impl RuntimeActor {
         self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
         self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
         self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
+        self.dispatch_refresh_slot(RefreshSlot::Computers, SlotOptions::default());
         self.refresh_conversations();
     }
 
@@ -358,10 +359,7 @@ impl RuntimeActor {
             }
             _ => None,
         };
-        let merge_task = match &slot {
-            RefreshSlot::MergeCheck(_) => self.active_view.task.clone(),
-            _ => None,
-        };
+        let task_read = self.refreshes.task_order.start();
         let run_tail_after = match &slot {
             RefreshSlot::Run(run_id)
                 if !options.full_reload && self.active_view.run_id.as_ref() == Some(run_id) =>
@@ -437,19 +435,19 @@ impl RuntimeActor {
                 }
                 RefreshSlot::Task(key) => {
                     success = ctx
-                        .fetch_task(key.clone(), task_validator, options.source)
+                        .fetch_task(key.clone(), task_read, task_validator, options.source)
                         .await;
                 }
-                RefreshSlot::TaskItem(key) => {
-                    ctx.fetch_task_item(key.clone()).await;
+                RefreshSlot::TaskItem { task, number } => {
+                    ctx.fetch_task_item(task.clone(), *number).await;
                 }
                 RefreshSlot::TaskPrItem { task, pull } => {
                     ctx.fetch_task_pr_item(task.clone(), *pull).await;
                 }
-                RefreshSlot::MergeCheck(pull) => {
+                RefreshSlot::MergeCheck { task, pull } => {
                     ctx.fetch_merge_check(
-                        merge_task.as_ref(),
-                        pull,
+                        task,
+                        *pull,
                         options.merge_head.as_deref(),
                         options.merge_origin,
                     )
@@ -473,6 +471,7 @@ impl RuntimeActor {
                 RefreshSlot::FlowProject(project) => {
                     ctx.fetch_flow_project(project).await;
                 }
+                RefreshSlot::Computers => success = ctx.fetch_computers().await,
                 RefreshSlot::ConversationStatus => {
                     success = ctx.fetch_conversation_status().await;
                 }
@@ -593,6 +592,7 @@ impl RefreshBatch {
             Attention,
             PluginOperations,
             Agents,
+            Computers,
             ConversationStatus,
             Conversations,
             UnreadConversations,

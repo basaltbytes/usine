@@ -1,0 +1,317 @@
+{
+  "now": "2026-10-22T09:00:00.000Z",
+  "turns": [
+    {
+      "name": "waits for its computer",
+      "place": "computer",
+      "state": {
+        "_tag": "Waiting",
+        "computer": "laptop",
+        "name": "MacBook Pro",
+        "since": "2026-10-22T08:59:00.000Z"
+      },
+      "line": "Waiting for MacBook Pro to connect.",
+      "actions": ["runOnInstance", "cancel"]
+    },
+    {
+      "name": "waits for a place on its computer",
+      "place": "computer",
+      "state": {
+        "_tag": "Waiting",
+        "computer": "laptop",
+        "name": "MacBook Pro",
+        "since": "2026-10-22T08:59:00.000Z",
+        "full": true
+      },
+      "line": "Waiting for MacBook Pro to finish another conversation.",
+      "actions": ["runOnInstance", "cancel"]
+    },
+    {
+      "name": "lost its computer",
+      "place": "computer",
+      "state": {
+        "_tag": "Failed",
+        "usage": null,
+        "startedAt": "2026-10-22T08:58:00.000Z",
+        "endedAt": "2026-10-22T08:59:00.000Z",
+        "failure": {
+          "_tag": "TurnError",
+          "message": "MacBook Pro disconnected before the answer was complete."
+        }
+      },
+      "line": "MacBook Pro disconnected before the answer was complete.",
+      "actions": ["tryAgain"]
+    },
+    {
+      "name": "reached the limit of the member's plan",
+      "place": "computer",
+      "state": {
+        "_tag": "Failed",
+        "usage": null,
+        "startedAt": "2026-10-22T08:58:00.000Z",
+        "endedAt": "2026-10-22T08:59:00.000Z",
+        "failure": {
+          "_tag": "LimitReached",
+          "message": "You've hit your limit.",
+          "resetsAt": "2026-10-22T15:45:00.000Z"
+        }
+      },
+      "line": "Usage limit reached. Resets at 3:45 PM.",
+      "actions": ["tryAgain", "runOnInstance"]
+    },
+    {
+      "name": "reached the instance's limit, which resets on another day",
+      "place": "instance",
+      "state": {
+        "_tag": "Failed",
+        "usage": null,
+        "startedAt": "2026-10-22T08:58:00.000Z",
+        "endedAt": "2026-10-22T08:59:00.000Z",
+        "failure": {
+          "_tag": "LimitReached",
+          "message": "You've hit your limit.",
+          "resetsAt": "2026-10-25T00:05:00.000Z"
+        }
+      },
+      "line": "Usage limit reached. Resets at 12:05 AM on 25 Oct.",
+      "actions": ["tryAgain"]
+    },
+    {
+      "name": "reached a limit that names no reset",
+      "place": "computer",
+      "state": {
+        "_tag": "Failed",
+        "usage": null,
+        "startedAt": "2026-10-22T08:58:00.000Z",
+        "endedAt": "2026-10-22T08:59:00.000Z",
+        "failure": {
+          "_tag": "LimitReached",
+          "message": "You've hit your limit.",
+          "resetsAt": null
+        }
+      },
+      "line": "You've hit your limit.",
+      "actions": ["tryAgain", "runOnInstance"]
+    }
+  ],
+  "ranOn": [
+    {
+      "ranOn": {
+        "place": "instance",
+        "computer": null,
+        "member": "ada",
+        "signIn": null
+      },
+      "line": "Ran on the instance"
+    },
+    {
+      "ranOn": {
+        "place": "computer",
+        "computer": "MacBook Pro",
+        "member": "ada",
+        "signIn": "Claude Max"
+      },
+      "line": "Ran on MacBook Pro · Claude Max"
+    },
+    {
+      "ranOn": {
+        "place": "computer",
+        "computer": "MacBook Pro",
+        "member": "ada",
+        "signIn": null
+      },
+      "line": "Ran on MacBook Pro"
+    }
+  ],
+  "computers": [
+    {
+      "connected": true,
+      "harnesses": [
+        {
+          "harness": "claude",
+          "found": true,
+          "version": "2.1.354",
+          "minimumVersion": "2.1.300",
+          "meetsMinimum": true,
+          "signedIn": true,
+          "signIn": "Claude Max",
+          "problem": null,
+          "models": [
+            {
+              "id": "claude-opus-5-6",
+              "label": "Opus 5.6"
+            }
+          ]
+        },
+        {
+          "harness": "codex",
+          "found": true,
+          "version": "0.177.1",
+          "minimumVersion": "0.160.0",
+          "meetsMinimum": true,
+          "signedIn": false,
+          "signIn": null,
+          "problem": null,
+          "models": []
+        }
+      ],
+      "line": "Claude Code · Claude Max",
+      "available": true
+    },
+    {
+      "connected": false,
+      "harnesses": [
+        {
+          "harness": "claude",
+          "found": true,
+          "version": "2.1.354",
+          "minimumVersion": "2.1.300",
+          "meetsMinimum": true,
+          "signedIn": true,
+          "signIn": "Claude Max",
+          "problem": null,
+          "models": [
+            {
+              "id": "claude-opus-5-6",
+              "label": "Opus 5.6"
+            }
+          ]
+        }
+      ],
+      "line": "Not connected",
+      "available": false
+    },
+    {
+      "connected": true,
+      "harnesses": [
+        {
+          "harness": "claude",
+          "found": false,
+          "version": null,
+          "minimumVersion": "2.1.300",
+          "meetsMinimum": false,
+          "signedIn": false,
+          "signIn": null,
+          "problem": null,
+          "models": []
+        },
+        {
+          "harness": "codex",
+          "found": true,
+          "version": "0.177.1",
+          "minimumVersion": "0.160.0",
+          "meetsMinimum": true,
+          "signedIn": false,
+          "signIn": null,
+          "problem": null,
+          "models": []
+        }
+      ],
+      "line": "Not signed in",
+      "available": false
+    },
+    {
+      "connected": true,
+      "harnesses": [
+        {
+          "harness": "claude",
+          "found": true,
+          "version": "2.1.354",
+          "minimumVersion": "2.1.300",
+          "meetsMinimum": true,
+          "signedIn": true,
+          "signIn": "Claude Max",
+          "problem": null,
+          "models": []
+        }
+      ],
+      "line": "No models available",
+      "available": false
+    },
+    {
+      "connected": true,
+      "harnesses": [
+        {
+          "harness": "claude",
+          "found": true,
+          "version": "2.0.0",
+          "minimumVersion": "2.1.300",
+          "meetsMinimum": false,
+          "signedIn": false,
+          "signIn": null,
+          "problem": null,
+          "models": []
+        },
+        {
+          "harness": "codex",
+          "found": false,
+          "version": null,
+          "minimumVersion": "0.160.0",
+          "meetsMinimum": false,
+          "signedIn": false,
+          "signIn": null,
+          "problem": null,
+          "models": []
+        }
+      ],
+      "line": "Update required",
+      "available": false
+    },
+    {
+      "connected": true,
+      "harnesses": [],
+      "line": "Not installed",
+      "available": false
+    }
+  ],
+  "instance": [
+    {
+      "state": "ready",
+      "refusal": null,
+      "line": "",
+      "available": true
+    },
+    {
+      "state": "setup-required",
+      "refusal": null,
+      "line": "Not set up on this instance",
+      "available": false
+    },
+    {
+      "state": "ready",
+      "refusal": "Only instance admins can ask it.",
+      "line": "Only instance admins can ask it.",
+      "available": false
+    }
+  ],
+  "listed": [
+    {
+      "connected": true,
+      "available": true,
+      "line": "Claude Code · Claude Max",
+      "lastSeen": "2026-10-22T09:00:00.000Z",
+      "shows": "Connected · Claude Code · Claude Max"
+    },
+    {
+      "connected": true,
+      "available": false,
+      "line": "Not signed in",
+      "lastSeen": "2026-10-22T09:00:00.000Z",
+      "shows": "Connected · Not signed in"
+    },
+    {
+      "connected": false,
+      "available": false,
+      "line": "Not connected",
+      "lastSeen": "2026-09-15T08:00:00.000Z",
+      "shows": "Last seen 37d ago"
+    },
+    {
+      "connected": false,
+      "available": false,
+      "line": "Not connected",
+      "lastSeen": "2026-10-22T08:59:50.000Z",
+      "shows": "Last seen just now"
+    }
+  ]
+}

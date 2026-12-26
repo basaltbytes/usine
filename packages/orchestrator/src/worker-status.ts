@@ -134,6 +134,16 @@ export interface ProvisioningPause {
   readonly blocked: boolean;
 }
 
+/** A Run whose Attempt couldn't be reattached after a restart yet, and is tried again. */
+export interface ReconnectingRun {
+  /** The run associated with this entry. */
+  readonly runId: RunId;
+  /** The Worker whose slot the Attempt keeps. */
+  readonly worker: WorkerName;
+  /** Why the last try failed, for operators. */
+  readonly error: string;
+}
+
 /** The last preflight of one harness on a Worker. */
 export interface HarnessPreflight {
   /** The coding-agent CLI checked by preflight. */
@@ -395,6 +405,8 @@ export class WorkerStatus extends Context.Service<
     readonly machineStarts: Effect.Effect<ReadonlyArray<MachineStarts>>;
     /** The provisioned Workers whose last machine creation failed. */
     readonly provisioning: Effect.Effect<ReadonlyArray<ProvisioningPause>>;
+    /** The Runs whose reattachment failed at least once and is tried again. */
+    readonly reconnecting: Effect.Effect<ReadonlyArray<ReconnectingRun>>;
   }
 >()("@usine/orchestrator/worker-status/WorkerStatus") {
   /** A status with no Workers, no queued Runs, and no preflights, as in setup mode. */
@@ -415,5 +427,6 @@ export class WorkerStatus extends Context.Service<
     machines: Effect.succeed([]),
     machineStarts: Effect.succeed([]),
     provisioning: Effect.succeed([]),
+    reconnecting: Effect.succeed([]),
   });
 }

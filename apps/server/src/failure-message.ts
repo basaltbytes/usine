@@ -12,7 +12,11 @@ import { type ServiceUnit, serviceOutput, serviceStartCommand } from "./instance
 import type { upDetached } from "./detach.ts";
 import type { exportRun } from "./export-run.ts";
 import type { rerunWorkflow } from "./rerun-workflow.ts";
-import type { computerCommand } from "./computer/cli.ts";
+import type {
+  computerCheckCommand,
+  computerCommand,
+  computerSignInCommand,
+} from "./computer/cli.ts";
 import type { mcpCommand } from "./mcp/cli.ts";
 import type { providerCommand } from "./providers/cli.ts";
 import type { instanceEnvironment } from "./instance/environment.ts";
@@ -41,6 +45,8 @@ export type CliFailure =
   | Effect.Error<ReturnType<typeof exportRun>>
   | Effect.Error<ReturnType<typeof mcpCommand>>
   | Effect.Error<ReturnType<typeof computerCommand>>
+  | Effect.Error<ReturnType<typeof computerCheckCommand>>
+  | Effect.Error<ReturnType<typeof computerSignInCommand>>
   | Effect.Error<ReturnType<typeof rerunWorkflow>>
   | Effect.Error<ReturnType<typeof signIn>>
   | Effect.Error<ReturnType<typeof providerCommand>>;
@@ -124,22 +130,22 @@ const stopTimeout = (
   runs: ReadonlyArray<string>,
   unit: Option.Option<ServiceUnit>,
 ): string => {
-  const still = `usine (pid ${pid}) is still stopping after ${Duration.format(timeout)}${waitingFor(runs)}. Its drain continues.`;
+  const still = `usine (pid ${pid}) is still stopping after ${Duration.format(timeout)}${waitingFor(runs)}. It goes on.`;
   return Match.value(command).pipe(
     Match.when(
       "stop",
       () =>
-        `${still} Run usine stop again to keep waiting, or usine stop --force to stop without waiting; the next usine up reattaches the running attempts.`,
+        `${still} Run usine stop --wait to keep waiting, or usine stop to stop now; the next usine up resumes the running attempts.`,
     ),
     Match.when(
       "restart",
       () =>
-        `usine restart started no new process: ${still} Wait for it with usine stop, then run ${startCommand(unit)}, or run usine restart --force to stop without waiting.`,
+        `usine restart started no new process: ${still} Wait for it with usine stop --wait, then run ${startCommand(unit)}, or run usine restart to restart now.`,
     ),
     Match.when(
       "upgrade",
       () =>
-        `usine upgrade left the pin unchanged: ${still} Run usine upgrade again after it exits, or run usine upgrade --force to stop without waiting.`,
+        `usine upgrade left the pin unchanged: ${still} Run usine upgrade again after it exits, or run it now without --wait.`,
     ),
     Match.exhaustive,
   );
@@ -287,8 +293,8 @@ const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>
       `usine restart left the instance running: usine (pid ${pid}) runs without a readable .usine/instance.json, and the ports it listens on are unknown (${clause(reason)}). usine restart can't check its running attempts or gateway variables without them. Run usine restart as the user that started usine, or stop it with usine stop, then start it with usine up --detach.`,
     MissingEnvironmentError: ({ command, variables }) =>
       `usine ${command} left the instance running: neither this shell nor .env sets ${variables.join(", ")}, which the new usine up reads at startup for its ${variables.length === 1 ? "gateway" : "gateways"}. The new process gets the environment of the shell that runs usine ${command}, and reads .env in the instance folder. Add ${variables.length === 1 ? "it" : "them"} to .env, then run usine ${command} again.`,
-    LiveAttemptsError: ({ command, runs }) =>
-      `usine ${command} left the instance running: ${runList(runs)} ${runs.length === 1 ? "has a running attempt" : "have running attempts"}. Wait for ${runs.length === 1 ? "it" : "them"} to end, or run usine ${command} --force to stop without waiting; the next start reattaches the attempts.`,
+    WaitRequestError: ({ command, path, reason }) =>
+      `usine ${command} left the instance running: could not change ${path} (${clause(reason)}). Run the command as the user that started usine.`,
     DetachedStartError: ({ outcome, pid, exit, timeout, port, log, tail }) =>
       outcome === "exited"
         ? `usine up exited (${Option.getOrElse(exit, () => "unknown status")}) before it finished starting on port ${port}. ${logLines(tail)}`

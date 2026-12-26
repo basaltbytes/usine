@@ -16,8 +16,8 @@ use usine_rune_core::commands::{AppCommand, BrowserAuthState, SetupManifestState
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    Callout, loading_skeleton_panel, nested_standard_card, open_external_url, page_heading,
-    page_scroll, standard_card, status_badge, surface_card,
+    Callout, field_block, loading_skeleton_panel, nested_standard_card, open_external_url,
+    page_heading, page_scroll, standard_card, status_badge, surface_card,
 };
 
 use providers::providers_section;
@@ -61,7 +61,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         .child(github_identity_section(state, setup, theme))
         .children(can_activate.then(|| recovery::supervisor(state, theme)))
         .child(providers);
-    page_scroll("setup-scroll", content, theme)
+    page_scroll(state, "setup-scroll", content, theme)
 }
 
 fn spread_row() -> El {
@@ -271,39 +271,6 @@ fn submit_setup_manifest(state: &mut AppState) {
     state.send(AppCommand::StartSetupManifest { name, organization });
 }
 
-fn labeled_input(
-    label: &str,
-    hint: Option<&str>,
-    is_error: bool,
-    input: El,
-    theme: &UsineTheme,
-) -> El {
-    let mut block = col()
-        .w_full()
-        .gap(4.0)
-        .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.small_medium)
-                .color(theme.colors.text_secondary),
-        )
-        .child(input);
-    if let Some(msg) = hint {
-        let color = if is_error {
-            theme.ink(theme.colors.run_failed)
-        } else {
-            theme.colors.text_muted
-        };
-        block = block.child(
-            text(msg.to_owned())
-                .font(theme.kit.ty.small)
-                .color(color)
-                .wrap_anywhere()
-                .w_full(),
-        );
-    }
-    block
-}
-
 fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineTheme) -> El {
     let mut card = nested_standard_card(theme)
         .key("setup-create-app-card")
@@ -353,17 +320,17 @@ fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineT
                 submit_setup_manifest,
                 theme,
             );
-            card.child(labeled_input(
+            card.child(field_block(
                 "GitHub App name",
+                None,
                 too_long.then_some("App name must be 34 characters or fewer."),
-                too_long,
                 name_input,
                 theme,
             ))
-            .child(labeled_input(
+            .child(field_block(
                 "GitHub organization",
                 Some(&guidance.hint),
-                false,
+                None,
                 org_input,
                 theme,
             ))
@@ -644,6 +611,7 @@ mod tests {
 
     use super::view;
     use crate::state::AppState;
+    use crate::ui::tests_layout::assert_label_above;
 
     const INTERACTIVE_ROLES: &[&str] = &[
         "button",
@@ -823,13 +791,13 @@ mod tests {
         click(&mut rt, "instance-supervisor-enabled");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        rt.click("instance-supervisor-harness-remote");
+        rt.click("instance-supervisor-harness/segment1");
         rt.frame(1.0 / 60.0);
         assert_eq!(
             rt.state.entity_editor.form_value["settings"]["supervisor"]["harness"],
             "remote"
         );
-        click(&mut rt, "instance-supervisor-effort-high");
+        click(&mut rt, "instance-supervisor-effort/segment1");
         assert_eq!(
             rt.state.entity_editor.form_value["settings"]["supervisor"]["effort"],
             "high"
@@ -984,8 +952,8 @@ mod tests {
         });
 
         assert!(rt.find("setup-create-app-card").is_some());
-        assert!(rt.find("setup-app-name-input").is_some());
-        assert!(rt.find("setup-app-org-input").is_some());
+        assert_label_above(&rt, "setup-app-name-input", "GitHub App name");
+        assert_label_above(&rt, "setup-app-org-input", "GitHub organization");
         assert_setup_invariants(&rt, "NoApp form");
 
         click(&mut rt, "setup-create-app-btn");
@@ -1184,6 +1152,13 @@ mod tests {
             s.setup = Some(setup.clone());
             s.server.phase = ServerPhase::Ready;
         });
+        let shows_the_busy_mark = |rt: &Runtime<AppState>| {
+            let elements = rt.elements();
+            let mut button = elements.iter().filter(|e| e.path.contains("setup-check"));
+            button.any(|e| {
+                e.key.as_deref() == Some("usine-tile-0") && e.visible[2] > 0.0 && !e.exiting
+            })
+        };
         let mut stopped = rt.state.server.clone();
         stopped.phase = ServerPhase::Idle;
         for result in [
@@ -1198,12 +1173,12 @@ mod tests {
             assert!(visible_texts(&rt).iter().any(|t| t == "Check installation"));
             click(&mut rt, "setup-check");
             assert!(matches!(rx.try_recv().unwrap(), AppCommand::CheckSetup));
-            assert!(rt.find("setup-spinner").is_some());
+            assert!(shows_the_busy_mark(&rt));
             click(&mut rt, "setup-check");
             assert!(rx.try_recv().is_err());
             rt.update(|s, tx| s.apply_backend_event(result, tx));
             rt.frame(1.0 / 60.0);
-            assert!(rt.find("setup-spinner").is_none());
+            assert!(!shows_the_busy_mark(&rt));
         }
         click(&mut rt, "setup-check");
         assert!(matches!(rx.try_recv().unwrap(), AppCommand::CheckSetup));

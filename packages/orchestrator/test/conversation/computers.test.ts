@@ -448,31 +448,38 @@ describe("a turn that can't run on its computer", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("fails before the computer hears of it when its harness still can't run", () =>
+  it.live.each([
+    {
+      why: "is signed out",
+      change: { signedIn: false, signIn: Option.none() },
+      line: "Claude Code isn't signed in on ada-laptop.",
+    },
+    {
+      why: "offers no models",
+      change: { models: [] },
+      line: "Claude Code on ada-laptop offers no models. Check its account there.",
+    },
+  ])("fails before the computer hears of it when its harness still $why", ({ change, line }) =>
     Effect.gen(function* () {
       const store = yield* memoryStore;
       const { layer } = yield* conversations(store, { scripts: [] });
-      const signedOut = HarnessReport.make({
-        ...reportOf("Claude Max"),
-        signedIn: false,
-        signIn: Option.none(),
-      });
+      const unusable = HarnessReport.make({ ...reportOf("Claude Max"), ...change });
       yield* Effect.gen(function* () {
         const service = yield* Conversations;
-        const computer = yield* connect(ada, Effect.succeed(true), { report: signedOut });
+        const computer = yield* connect(ada, Effect.succeed(true), { report: unusable });
         const { conversation } = yield* service.start(
           { ...request("Hello"), message: { ...message("Hello"), ...onLaptop } },
           as(ada),
         );
         yield* computer.take("CheckHarnesses");
-        yield* computer.say({ _tag: "HarnessesChecked", harnesses: [signedOut] });
+        yield* computer.say({ _tag: "HarnessesChecked", harnesses: [unusable] });
         const { turns } = yield* lastState(conversation.id, "Failed");
         const state = turns[0]?.state;
         assert(state?._tag === "Failed" && state.failure._tag === "TurnError");
-        assert.strictEqual(state.failure.message, "Claude Code isn't signed in on ada-laptop.");
+        assert.strictEqual(state.failure.message, line);
         assert.notInclude(computer.sent, "OpenSeat");
 
-        // The member signs in, so the computer's next report is another one.
+        // The member fixes it, so the computer's next report is another one.
         yield* service.post(conversation.id, message("Again"), as(ada));
         yield* computer.take("CheckHarnesses");
         yield* computer.say({ _tag: "HarnessesChecked", harnesses: [reportOf("Claude Pro")] });

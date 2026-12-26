@@ -23,7 +23,7 @@ import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { computersLayer } from "@usine/orchestrator/computers";
 import { memoryComputerStoreLayer } from "@usine/orchestrator/computers/memory";
-import { conversationsLayer } from "@usine/orchestrator/conversation";
+import { conversationsLayer, SupervisorHandover } from "@usine/orchestrator/conversation";
 import { memoryConversationStoreLayer } from "@usine/orchestrator/conversation/memory";
 import { permissionsLayer } from "@usine/orchestrator/conversation/permissions";
 import { memoryPermissionStoreLayer } from "@usine/orchestrator/conversation/permissions/memory";
@@ -190,6 +190,7 @@ export const serveWith = Effect.fn("test.serve")(function* ({
     Layer.provide(
       Layer.mergeAll(
         Layer.succeedContext(stores),
+        SupervisorHandover.layer(),
         operator,
         editor,
         changeBusLayer,
@@ -311,7 +312,10 @@ const LogEntry = Schema.fromJsonString(
 const CLI = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
 const CODEX = fileURLToPath(new URL("../fixtures/codex.mjs", import.meta.url));
 
-/** A member's computer: a home folder with a scripted Codex, on which `usine computer` can run. */
+/**
+ * A member's computer: a home folder with a scripted Codex, on which `usine computer` can run. Its
+ * `PATH` has another Codex and Claude Code, which only note that they ran.
+ */
 export const computer = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -319,12 +323,25 @@ export const computer = Effect.gen(function* () {
   const codex = `${home}/codex`;
   yield* fs.writeFileString(codex, `#!/bin/sh\nexec "${process.execPath}" "${CODEX}" "$@"\n`);
   yield* fs.chmod(codex, 0o755);
+  const programs = `${home}/programs`;
+  yield* fs.makeDirectory(programs);
+  for (const harness of ["claude", "codex"]) {
+    const other = `${programs}/${harness}`;
+    yield* fs.writeFileString(other, `#!/bin/sh\necho ${harness} >> "${home}/others"\nexit 1\n`);
+    yield* fs.chmod(other, 0o755);
+  }
+  const searched = Config.String("PATH").pipe(Effect.map((path) => `${programs}:${path}`));
 
   /** Starts `usine computer`, with model API keys in its environment. */
-  const start = Effect.fn(function* (origin: string, token: Redacted.Redacted<string>) {
+  const start = Effect.fn(function* (
+    origin: string,
+    token: Redacted.Redacted<string>,
+    flags: ReadonlyArray<string> = [],
+  ) {
     const parent = yield* Effect.scope;
     const scope = yield* Scope.fork(parent);
-    const path = yield* Config.String("PATH");
+    const path = yield* searched;
+    const input = yield* Deferred.make<void>();
     const handle = yield* spawner
       .spawn(
         ChildProcess.make(
@@ -343,6 +360,7 @@ export const computer = Effect.gen(function* () {
             codex,
             "--data",
             `${home}/data`,
+            ...flags,
           ],
           {
             cwd: home,
@@ -353,7 +371,9 @@ export const computer = Effect.gen(function* () {
               OPENAI_API_KEY: "sk-not-for-the-harness",
             },
             extendEnv: false,
-            stdin: Stream.make(new TextEncoder().encode(`${Redacted.value(token)}\n`)),
+            stdin: Stream.make(new TextEncoder().encode(`${Redacted.value(token)}\n`)).pipe(
+              Stream.concat(Deferred.await(input).pipe(Stream.fromEffect, Stream.drain)),
+            ),
           },
         ),
       )
@@ -366,6 +386,10 @@ export const computer = Effect.gen(function* () {
       Effect.forkIn(scope),
     );
     return {
+      /** The lines of standard output, as they come. */
+      lines: handle.stdout.pipe(Stream.decodeText(), Stream.splitLines),
+      /** Closes standard input, as the end of the app that started the process does. */
+      closeInput: Deferred.succeed(input, undefined),
       /** Ends the process as a crash does. */
       kill: Effect.ignore(handle.kill({ killSignal: "SIGKILL" })).pipe(
         Effect.andThen(Scope.close(scope, Exit.void)),
@@ -374,6 +398,42 @@ export const computer = Effect.gen(function* () {
       ended: Effect.all([handle.exitCode, Deferred.await(errors)]),
     };
   });
+  /**
+   * Runs `usine computer <args>` with the agents of `scripts`, or the scripted Codex, and returns its
+   * exit code and output.
+   */
+  const run = Effect.fn(function* (
+    args: ReadonlyArray<string>,
+    scripts: Partial<Record<"claude" | "codex", string>> = {},
+  ) {
+    const path = yield* searched;
+    const flags = ["--codex", codex];
+    for (const [harness, script] of Object.entries(scripts)) {
+      const binary = `${home}/other-${harness}`;
+      yield* fs.writeFileString(binary, `#!/bin/sh\n${script}\n`);
+      yield* fs.chmod(binary, 0o755);
+      if (harness === "codex") flags[1] = binary;
+      else flags.push(`--${harness}`, binary);
+    }
+    const handle = yield* spawner.spawn(
+      ChildProcess.make(
+        process.execPath,
+        ["--experimental-strip-types", "--no-warnings", CLI, "computer", ...args].concat([
+          ...flags,
+          "--data",
+          `${home}/data`,
+        ]),
+        { cwd: home, env: { HOME: home, PATH: path, DISPLAY: ":7" }, extendEnv: false },
+      ),
+    );
+    const text = <E>(stream: Stream.Stream<Uint8Array, E>) =>
+      stream.pipe(Stream.decodeText(), Stream.mkString);
+    const [code, stdout, stderr] = yield* Effect.all(
+      [handle.exitCode, text(handle.stdout), text(handle.stderr)],
+      { concurrency: "unbounded" },
+    );
+    return { code, stdout, stderr };
+  }, Effect.scoped);
   /** What the scripted Codex logged, without its passive checks. */
   const log = Effect.gen(function* () {
     const file = `${home}/codex.log`;
@@ -383,9 +443,14 @@ export const computer = Effect.gen(function* () {
       Schema.decodeEffect(LogEntry)(line),
     );
   });
+  /** The agents that ran from `PATH`, once for each run. */
+  const others = fs.readFileString(`${home}/others`).pipe(
+    Effect.map((lines) => lines.trim().split("\n")),
+    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed<Array<string>>([])),
+  );
   /** Has the scripted Codex remove its saved threads. */
   const forget = fs.writeFileString(`${home}/forgotten`, "");
-  return { start, log, forget };
+  return { start, run, log, others, forget };
 });
 
 /** Waits until the member's computer is connected. */

@@ -10,6 +10,7 @@ import {
   machineWaitLine,
   messageDeliveryLabel,
   queuedMessageLabel,
+  reconnectingLine,
   runStateName,
 } from "~/lib/runs/strings";
 import { CurrentActivity } from "~/components/runs/transcript/activity";
@@ -116,6 +117,10 @@ export const RunSummary = ({ detail }: RunSummaryProps) => {
     return <p className="text-muted-foreground">{upgradeWaitLine(run.upgradeWait)}</p>;
   if (run.machineWait !== null)
     return <p className="text-muted-foreground">{machineWaitLine(run.machineWait)}</p>;
+  if (run.reconnecting !== null)
+    return (
+      <p className="wrap-anywhere text-muted-foreground">{reconnectingLine(run.reconnecting)}</p>
+    );
   switch (run.state._tag) {
     case "Pending":
       return <p className="text-muted-foreground">Opened, not scheduled yet</p>;

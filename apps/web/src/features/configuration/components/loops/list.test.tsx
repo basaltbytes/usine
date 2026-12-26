@@ -562,6 +562,10 @@ describe("Settings page", () => {
     );
     assert.include(
       page,
+      "settings.max_reattach_minutes Not set After a restart, usine tries to reconnect to an attempt without a limit.",
+    );
+    assert.include(
+      page,
       "settings.allow_usage_credits false A Claude Code child stops at its first request on usage credits, and the attempt waits for the plan limit to reset.",
     );
     assert.include(

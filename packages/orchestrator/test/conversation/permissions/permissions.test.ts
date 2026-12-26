@@ -43,6 +43,7 @@ import {
 } from "@usine/core/permission-request";
 import { ProjectId } from "@usine/core/project";
 import { DateTime, Deferred, Effect, Fiber, Layer, Option, Ref } from "effect";
+import { TestClock } from "effect/testing";
 import { memoryConversationStoreLayer } from "../../../src/conversation/memory.ts";
 import { ActingCalls } from "../../../src/conversation/permissions/acting.ts";
 import { memoryPermissionStoreLayer } from "../../../src/conversation/permissions/memory.ts";
@@ -50,6 +51,7 @@ import {
   Permissions,
   permissionsLayer,
 } from "../../../src/conversation/permissions/permissions.ts";
+import { SupervisorHandover } from "../../../src/conversation/handover.ts";
 import { PermissionStore } from "../../../src/conversation/permissions/store.ts";
 import { ConversationStore } from "../../../src/conversation/store.ts";
 
@@ -155,6 +157,7 @@ const fixture = (hold: Effect.Effect<void> = Effect.void) =>
     });
     const open = permissionsLayer.pipe(
       Layer.provideMerge(Layer.succeedContext(stores)),
+      Layer.provideMerge(SupervisorHandover.layer()),
       Layer.provide(Layer.mergeAll(acting, NodeServices.layer, NodeCrypto.layer)),
     );
     return { access, ran, open };
@@ -197,6 +200,43 @@ const running = (id: string, scope: AccessScope, poster: TurnMember = ada) =>
   });
 
 describe("supervisor permissions", () => {
+  it.effect("keeps a handover waiting for an allowed call that still runs", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const { ran, open } = yield* fixture(
+          Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release))),
+        );
+        yield* Effect.gen(function* () {
+          const permissions = yield* Permissions;
+          const handover = yield* SupervisorHandover;
+          const { conversation, turn } = yield* running("c1", factory);
+          const waiting = yield* permissions.gate(
+            conversation,
+            turn,
+            retry(factory),
+            Option.none(),
+          );
+          const answering = yield* Effect.forkChild(
+            permissions.answer(conversation.id, waiting.id, "once", as(ada), noWake),
+          );
+          yield* Deferred.await(started);
+          // The member's request closed; the call it allowed goes on.
+          yield* Fiber.interrupt(answering);
+          const finishing = yield* Effect.forkChild(handover.finish("2 minutes"), {
+            startImmediately: true,
+          });
+          yield* TestClock.adjust("1 minute");
+          assert.isUndefined(finishing.pollUnsafe(), "the allowed call still runs");
+          yield* Deferred.succeed(release, undefined);
+          yield* Fiber.join(finishing);
+          assert.deepStrictEqual(ran, [retry(factory)]);
+        }).pipe(Effect.provide(open));
+      }),
+    ),
+  );
+
   it.effect("runs a granted call and clears attention on denial in another project", () =>
     Effect.gen(function* () {
       const { ran, open } = yield* fixture();

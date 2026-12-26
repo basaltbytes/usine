@@ -6,9 +6,9 @@ use usine_rune_core::api::types::PluginManifestView;
 use super::detail::ensure_plugin_object;
 use crate::state::AppState;
 use crate::theme::UsineTheme;
-use crate::ui::components::Switch;
+use crate::ui::components::{SegmentedControl, Switch};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::editor::{choice_pills, field_block, field_problem};
+use crate::ui::settings::editor::{field_block, field_problem};
 
 fn resolve<'a>(schema: &'a Value, node: &'a Value) -> &'a Value {
     node["$ref"]
@@ -89,17 +89,18 @@ pub(super) fn append(
                     .filter_map(Value::as_str)
                     .map(|s| (s.to_owned(), s.to_owned()))
                     .collect();
-                choice_pills(
-                    &id,
-                    &options,
+                SegmentedControl::new(
+                    id.as_str(),
+                    label.as_str(),
+                    options,
                     value.and_then(Value::as_str).unwrap_or_default(),
-                    ed.is_writing(),
-                    move |s, selected| {
-                        ensure_plugin_object(s).insert(name.clone(), selected.into());
-                        s.entity_editor.changed();
-                    },
-                    theme,
                 )
+                .disabled(ed.is_writing())
+                .on_pick(move |s, selected, _| {
+                    ensure_plugin_object(s).insert(name.clone(), selected.into());
+                    s.entity_editor.changed();
+                })
+                .build(theme)
             } else if shape["type"] == "boolean" {
                 let checked = value
                     .or_else(|| node.get("default"))

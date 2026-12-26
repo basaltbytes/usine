@@ -194,7 +194,7 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
         .child(create_token_card(state, theme))
         .child(active_tokens_card(state, theme));
 
-    settings_page("tokens-scroll", body, theme)
+    settings_page(state, "tokens-scroll", body, theme)
 }
 
 // ---------------------------------------------------------------------------
@@ -662,7 +662,7 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.tokens_ui.editing_id.as_deref(), Some("tok-1"));
 
-        rt.click("token-edit-ops-mode-tok-1-clear");
+        rt.click("token-edit-ops-mode-tok-1/segment1");
         rt.frame(1.0 / 60.0);
         assert_eq!(
             rt.state.tokens_ui.edit_operations_mode,
@@ -787,7 +787,7 @@ mod tests {
         );
 
         // Select explicit Replace mode -> stays active even after losing focus and clicking a scope checkbox.
-        rt.click("token-edit-ops-mode-tok-1-replace");
+        rt.click("token-edit-ops-mode-tok-1/segment2");
         rt.frame(1.0 / 60.0);
         assert_eq!(
             rt.state.tokens_ui.edit_operations_mode,

@@ -4,7 +4,7 @@ import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from "@usine/core/conversation"
 import type { Draft } from "~/lib/conversations/attachments";
 import { ErrorAlert } from "~/components/error-alert";
 import { Button } from "~/components/ui/button";
-import { type Ref, useId, useRef, useState } from "react";
+import { type ReactNode, type Ref, useId, useRef, useState } from "react";
 import {
   InputGroup,
   InputGroupAddon,
@@ -36,14 +36,21 @@ type PromptInputProps = {
   readonly value: string;
   readonly context?: ContextUsage | undefined;
   readonly change: (value: string) => void;
-  readonly send: (draft: Draft, clear: () => void) => void;
+  /** The attached files, which the owner of the draft keeps while it shows no message box. */
+  readonly files: ReadonlyArray<File>;
+  readonly changeFiles: (files: ReadonlyArray<File>) => void;
+  readonly send: (draft: Draft) => void;
   readonly sending: boolean;
+  /** Whether the message can't be sent yet, for example without a place to run. */
+  readonly blocked?: boolean;
   /** Cancels the running turn, or `undefined` when no turn runs or the member may not cancel. */
   readonly stop?: (() => void) | undefined;
   readonly stopping?: boolean;
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   /** The text of the empty box; by default it asks for a question or a follow-up. */
   readonly placeholder?: string;
+  /** The controls beside the send button, such as where the message runs. */
+  readonly controls?: ReactNode;
 };
 
 /**
@@ -55,16 +62,19 @@ export const PromptInput = ({
   value,
   context,
   change,
+  files,
+  changeFiles,
   send,
   sending,
+  blocked = false,
   stop,
   stopping = false,
   inputRef,
   placeholder,
+  controls,
 }: PromptInputProps) => {
   const hint = useId();
   const picker = useRef<HTMLInputElement>(null);
-  const [files, setFiles] = useState<ReadonlyArray<File>>([]);
   const [tooLarge, setTooLarge] = useState(false);
   const empty = value.trim().length === 0 && files.length === 0;
   const add = (incoming: FileList) => {
@@ -74,7 +84,7 @@ export const PromptInput = ({
       next.length > MAX_ATTACHMENTS ||
       next.reduce((size, file) => size + file.size, 0) > MAX_ATTACHMENT_BYTES;
     setTooLarge(over);
-    if (!over) setFiles(next);
+    if (!over) changeFiles(next);
   };
   return (
     <form
@@ -93,9 +103,9 @@ export const PromptInput = ({
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        if (empty || sending) return;
+        if (empty || sending || blocked) return;
         setTooLarge(false);
-        send({ text: value, files }, () => setFiles([]));
+        send({ text: value, files });
         event.currentTarget.querySelector("textarea")?.focus();
       }}
     >
@@ -124,7 +134,7 @@ export const PromptInput = ({
               disabled={sending}
               aria-label={removeAttachmentLabel(file.name)}
               onClick={() => {
-                setFiles(files.filter((_, position) => position !== index));
+                changeFiles(files.filter((_, position) => position !== index));
                 setTooLarge(false);
               }}
             >
@@ -180,6 +190,7 @@ export const PromptInput = ({
           >
             {composerHint}
           </InputGroupText>
+          <div className="ml-auto min-w-0">{controls}</div>
           {stop !== undefined && empty && !sending ? (
             <InputGroupButton
               appearance="round"
@@ -188,7 +199,7 @@ export const PromptInput = ({
               size="icon-sm"
               aria-label={stopping ? stoppingLabel : stopLabel}
               disabled={stopping}
-              className="ml-auto pointer-coarse:size-11 max-sm:size-11"
+              className="shrink-0 self-end pointer-coarse:size-11 max-sm:size-11"
               onClick={(event) => {
                 // The second click of a double-click on Send lands here once the draft clears.
                 if (event.detail > 1) return;
@@ -207,8 +218,8 @@ export const PromptInput = ({
               variant="default"
               size="icon-sm"
               aria-label={sending ? sendingLabel : sendLabel}
-              disabled={empty || sending}
-              className="ml-auto pointer-coarse:size-11 max-sm:size-11"
+              disabled={empty || sending || blocked}
+              className="shrink-0 self-end pointer-coarse:size-11 max-sm:size-11"
             >
               {sending ? <Spinner /> : <ArrowUpIcon weight="bold" />}
             </InputGroupButton>

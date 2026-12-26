@@ -63,7 +63,7 @@ The [status bar](../docs/src/content/docs/guides/use-the-desktop-app.md) shows t
 
 `src/menu_bar/` owns the [icon and its menu](../docs/src/content/docs/guides/use-the-desktop-app.md#use-usine-from-the-menu-bar-or-system-tray). `model.rs` builds the menu from `AppState` as plain data, `icon.rs` holds the native tray, and `window.rs` hides the window and quits. A headless run makes no icon, so the tests read the model. A window that you open with `--scene` makes no icon either, doesn't change **Open at login**, and quits when you close it. A press on an item runs a registered command, such as `need.approve:<entry ID>`.
 
-On macOS the icon is the brand mark in one color, drawn in code. On Windows and Linux it is a PNG from `packaging/tray/`, which `scripts/generate-icons.sh` renders with each number. Use `--scene quit-confirm` to inspect the question before a quit that interrupts runs.
+On macOS the icon is the brand mark in one color, drawn in code. On Windows and Linux it is a PNG from `packaging/tray/`, which `scripts/generate-icons.sh` renders with each number. Use `--scene quit-confirm` to inspect the question before a quit that interrupts runs, `--scene conversations-quit` for one that stops a conversation of a remote instance on this computer, and `--scene quit-waits` to inspect the wait for the local server after it. `quit-waits-no-step` shows that wait while no run is in a short step. The runs and the conversations of the local server continue when the app opens again.
 
 ## Command palette
 
@@ -86,6 +86,8 @@ Use `--scene board-menu-read-only`, `--scene task-read-only`, `--scene conversat
 ## Supervisor conversations
 
 [Message the supervisor](../docs/src/content/docs/guides/use-the-desktop-app.md#message-the-supervisor) from a conversation or the run drawer. Attach files with the picker, paste, or drag and drop. Sent messages stay visible while the thread refreshes. The thread shows image previews, download links, live reasoning, operation targets, and reported token and cost totals. The composer shows context usage when available. The sidebar, toolbar, and inbox refresh their unread counts from the server when the window regains focus.
+
+On a remote connection, [conversations can run on this computer](../docs/src/content/docs/guides/use-the-desktop-app.md#run-conversations-on-this-computer). The core runs `usine computer <origin> --report` for each saved connection whose switch is on and that has a sign-in, also while another connection is open. It uses the server entry of local instances. Each command writes to `computer.log` and starts again after an unexpected end. It stops when the member turns off the switch, signs out, or disconnects, also with a token from the command line, when the connection gets another address, and when the app quits. A link that ended for good, such as for a version that doesn't match, starts again on **Check again** or when the app reconnects to the instance. The same applies when the app can't use the files with this computer's IDs, `computer-id` and `computer-ids.json` in its data folder: it starts no link then, and never replaces a file that it can't read or that holds anything other than IDs. Each connection gets its own new ID when its instance removed the current one, and its link starts once that ID is saved. `crates/core/src/runtime/computer.rs` holds these processes, the checks of the agents, and their sign-in. The sentences about computers come from `packages/api/src/computer/sentences.json`, which the web UI shows too. Inspect the states with `--scene computer-signed-in`, `computer-not-installed`, `computer-not-signed-in`, `computer-update-required`, `conversations-runs-on`, `conversations-computer-offer`, `conversations-turn-waiting`, `conversations-usage-limit`, and `conversations-quit`.
 
 A turn's `notice` from the server shows as a line above the turn. Inspect it with `--scene conversations-restarted`.
 
@@ -114,7 +116,7 @@ The Cargo workspace contains three crates with `#![forbid(unsafe_code)]`:
 - **`usine-rune-core` (`crates/core/`)** — Pure-Rust backend crate with no GUI dependencies:
   - Login-shell `PATH` discovery with marker-delimited parsing and a non-secret allowlist cache (`shell_env.rs`)
   - Idempotent essential-mode workspace bootstrap (`bootstrap.rs`)
-  - Managed local `@usine/server` child process lifecycle with bounded log rotation, secret redaction, rolling crash-window backoff, and two-stage `SIGTERM` shutdown (`server/`)
+  - Managed local `@usine/server` child process lifecycle with bounded log rotation, secret redaction, rolling crash-window backoff, and a two-stage shutdown that leaves the server time to hand its runs over, over `SIGTERM` or, on Windows, its standard input (`server/`)
   - Async HTTP client with local member-session upgrades and a shared connection pool for remote API requests and events (`api/client/`)
   - Chunk-safe SSE change stream (`GET /api/changes`) with `Last-Event-ID` reconnection (`api/sse.rs`)
   - Files of `init.js` and the plugin folders: discovery, manifest checks, and the watcher (`plugins/`)
@@ -132,6 +134,8 @@ The Cargo workspace contains three crates with `#![forbid(unsafe_code)]`:
 
 A control that opens a page runs a command, so a key and a script can do the same. The palette lists the commands of the pages in the navigation, and of the run or conversation that a drawer or panel shows. It leaves out commands on one item, such as `repository.open`, and those marked `unlisted`, such as `rule.new`. `page_call` in `src/commands/pages.rs` gives the command of each `Route`. In a page, run it with `AppState::follow_link`, which fades to the next page. The state methods that open a page take a `CommandScope`, which only `crate::commands` can create. `src/commands/tests/controls.rs` lists controls with the command that each one runs. Add a row there for a new control. A control in memoized content or in a virtual row can't supply a command of the page, because it isn't built in every render.
 
+A control that opens a page also opens it behind the current tab on a middle click: add `.opens_page(call)` from `OpensPage`. `AppState::follow_link` reads the modifier of a click.
+
 ### Themes
 
 A theme is a set of `UsineColors` under a stable ID. To add one, copy the file of a theme in `src/theme/palettes/`, declare its module in `src/theme/palettes.rs`, and list its `preset()` in `first_party`. The theme then shows in **Settings…** and in the command palette. The tests in `palettes.rs` check its contrast, and `src/ui/tests_design/surfaces.rs` renders every scene in it. `AppState::register_theme` adds a theme for an owner other than the app. `init.js` and plugins can't add one yet.
@@ -141,6 +145,12 @@ In a view, use the tokens of `theme.colors`. A color literal, or a branch on `th
 The tokens for the accent and the states are for dots, bars, borders, and icons. Give text in one of these colors `theme.ink(color)`, the shade of the color that reads in the theme. `Pill` and `Callout` do so themselves.
 
 Give a detail that the operator reads, such as a time, a count, or a line number, `theme.detail_ink`. `text_faint` is too weak for text: use it for placeholders, disabled text, separators, and icons. Light a row under the pointer with `hover_subtle`, on which `text_muted` and `detail_ink` still read. On the fill of a selected row, use `theme.row_detail_ink(true)`, and in a box with the fill `surface`, `theme.control_ink(color)`.
+
+### Tabs
+
+[Work in tabs](../docs/src/content/docs/guides/use-the-desktop-app.md#work-in-tabs) describes how pages open and close. `AppState::route` is the page on screen, and `Workspace` (`src/state/workspace/`) holds the route of every other tab. `Route::tab_key` says which routes share a tab. The app saves the tabs of the 20 connections used last in `workspace.json`.
+
+Rune forgets the position of a scrolling area that leaves the screen. `page_scroll` keeps it with the tab. Pass any other scrolling area of a page to `keep_scroll` before you add its scroll bar, and add it to `every_scrolling_area_of_a_page_comes_back_in_place` in `src/state/workspace/tests/scrolling.rs`. The diff on **Files** reports no offset, so the tab keeps the row at its top instead, one for each pull request and each attempt you compare, and saves them as `rows`. Inspect the strip with `--scene tabs`, `tabs-many`, `tabs-menu`, or `tabs-unsaved`, and the breadcrumbs with `tabs-breadcrumbs`.
 
 ### Page layout
 
@@ -161,7 +171,7 @@ Rune paints borders inside the element. Use `.border_layout()` when a child has 
 Before you add a control to a view, look for it in this table. A component without a crate is in `ui::components`. The last column has scenes that show the control. `controls` shows the states and sizes of the controls in one image:
 
 ```sh
-cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --scene controls --size 1360x860 --scale 2 --settle
+cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --scene controls --size 1360x1060 --scale 2 --settle
 ```
 
 | Control | Component | Scene |
@@ -170,12 +180,13 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | Button that asks before it deletes | `two_step_danger_button` | `controls` |
 | Switch | `Switch`. Pass the text of its label as the name for screen readers. | `controls` |
 | Setting in a dialog, moved by a command | `SwitchRow` | `controls`, `app-settings` |
-| Checkbox | `rune_kit::Checkbox` | `controls`, `loops-drawer` |
-| Switch between views, or one of a few options | `rune_kit::SegmentedControl`, built with `theme.segmented_kit()` | `controls`, `loops` |
-| One of a few options in a form | `choice_pills` | `controls`, `agent-detail` |
+| Checkbox | `Checkbox`, which shows its name beside the box | `controls`, `tokens`, `loops-drawer` |
+| Switch between views, or one of a few options | `SegmentedControl`. The segments wrap to more rows where they don't fit in one. | `controls`, `loops`, `agent-detail` |
 | One of many options | `rune_kit::Select` | `controls`, `app-settings-themes` |
+| One of many options, all in view | `OptionList` | `controls` |
 | Tabs of a page | `page_tabs`, `page_tab` | `controls`, `instance-settings` |
-| Menu | `rune_kit::Menu` | `loops-menu` |
+| Tabs of the window | `rune_kit::shell::TabStrip`, in `src/ui/shell/tabs.rs` | `controls`, `tabs`, `tabs-many` |
+| Menu | `rune_kit::Menu`. `build_trigger` wraps the button that opens it, and `ThemedOverlay::mount` shows it. If an item opens a page, use `mount_with_pages`, so that a middle click opens it in a tab behind. `MenuItemExt::chord` shows the key of an item. | `board-menu-lanes`, `loops-menu`, `task-menu-run` |
 | Filter, choice, or suggestion to press | `Pill::choice` | `controls`, `agent-detail` |
 | Link to another site | `external_pill`, `item_mark_el` | `controls`, `task` |
 | Return to the end of a transcript | `jump_pill`, `floating_pill` | `controls`, `run-long-output` |
@@ -187,8 +198,10 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | State, count, tag, or name | `status_badge`, `count_pill`, `tone_pill`, `mono_chip`, `worker_pill`, `Pill` | `controls` |
 | GitHub label | `project_label_chip`, `described_label_chip`, `github_label_chip`, `label_pill` | `controls`, `board` |
 | State or capacity without a word | `state_dot`, `tone_dot`, `slot_bars` | `controls` |
-| Mark of usine, a repository, or a provider | `usine_mark_el`, `usine_mark_running_el`, `repository_mark_el`, `brand_mark_el` | `sidebar`, `agent-detail` |
-| Keyboard shortcut | `keycaps`, `key_legend`, `with_shortcut_help`, `with_menu_shortcut` | `controls`, `task-palette` |
+| How much of a whole is done or used | `ProgressBar` | `controls`, `overview-stats`, `task-walkthrough` |
+| Wait for something that has no measure | `usine_mark_running_el`, beside the words that say what the app waits for | `controls`, `sidebar` |
+| Mark of usine, a repository, or a provider | `usine_mark_el`, `repository_mark_el`, `brand_mark_el` | `sidebar`, `agent-detail` |
+| Keyboard shortcut | `keycaps`, `key_legend`, `with_shortcut_help` | `controls`, `task-palette` |
 | Error, warning, or note | `Callout` | `controls` |
 | Notice that disappears | `AppState::push_toast` | `controls` |
 | Nothing to show | `empty_state` for a page, `compact_empty_state` in a card | `controls`, `board-empty`, `tasks-empty`, `conversations-empty` |
@@ -202,13 +215,12 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 
 Three checks keep one look for each control:
 
-- Clippy rejects `rune_kit::Switch` in a view.
-- `scripts/ci/rune-controls.mjs` rejects a view that sets the role `switch`, `tab`, or `tablist` itself.
+- Clippy rejects the kit's own version of these components in a view, such as `rune_kit::Checkbox` or `rune_kit::Progress`, and a menu that `ThemedOverlay::mount` doesn't show. `clippy.toml` lists them.
+- `scripts/ci/rune-controls.mjs` rejects a view that sets the role `checkbox`, `menu`, `menuitem`, `option`, `progressbar`, `radio`, `radiogroup`, `switch`, `tab`, or `tablist` itself.
 - `src/ui/tests_design/controls.rs` compares the height and the corner radius of each button, checkbox, radio, tab, select, and text field in every scene with the sizes in `DECLARED`. To add a size, list it there, show it in `src/ui/scenes/controls.rs`, and add its key to `SAMPLES`, which lists the sizes and states that the scene must show.
 
-The last check has three lists of controls with another look:
+The last check has two lists of controls with another look:
 
-- `KNOWN_DIFFERENCES` names controls that a shared control replaces, each with the issue that does so. Don't add one.
 - `OF_ONE_VIEW` names buttons that one view draws for a place of its own, such as the status bar, the breadcrumbs, and the zoom of the flow. Each keeps the look in the list.
 - `WITHOUT_BOX` names text fields that draw no box: the documents and the search of the command palette. The check doesn't compare their height.
 

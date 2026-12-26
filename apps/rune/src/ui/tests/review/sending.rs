@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::state::TaskTab;
-use usine_rune_core::commands::ConversationCreateOrigin;
+use crate::ui::scenes::computers::{claude, on_remote};
+use usine_rune_core::commands::{ConversationCreateOrigin, LinkState, ThisComputer};
 use usine_rune_core::config::CommentState as SavedState;
 
 const IN_DOUBT: &str = "Couldn't confirm that this was sent";
@@ -21,7 +22,11 @@ fn lost() -> ReviewOutcome {
     ReviewOutcome::Unconfirmed("The connection closed.".into())
 }
 
-fn load_review(rt: &mut Runtime<AppState>, request: u64, view: Option<ConversationView>) {
+pub(super) fn load_review(
+    rt: &mut Runtime<AppState>,
+    request: u64,
+    view: Option<ConversationView>,
+) {
     let result = Ok(view);
     apply(rt, BackendEvent::TaskReviewLoaded { request, result });
 }
@@ -54,7 +59,7 @@ fn messages(rx: &mut Commands) -> Vec<(bool, u64, String)> {
 }
 
 /// The request for the conversation of the review.
-fn lookup(rx: &mut Commands) -> Option<u64> {
+pub(super) fn lookup(rx: &mut Commands) -> Option<u64> {
     let mut requests = sent(rx).into_iter().filter_map(|command| match command {
         AppCommand::LoadTaskReview { request, .. } => Some(request),
         _ => None,
@@ -277,6 +282,12 @@ fn each_reader_gets_one_message_at_a_time() {
     click(&mut rt, "review-send");
     let second = button(&rt, "send", 1);
     click(&mut rt, &second);
+    rt.update(|state, tx| {
+        let task = state.active_task.as_mut().unwrap();
+        let diff = task.pr_diff_states.get_mut(&188).unwrap();
+        diff.scroll_to_line(TEST, LineRef::new(Side::New, 6), tx);
+    });
+    settle(&mut rt);
     click(&mut rt, "df1.n6/gutter/plus");
     type_text(&mut rt, "Sixth");
     press(&mut rt, Key::Enter, true);
@@ -671,4 +682,71 @@ fn changed_text_stays_in_the_box_once_the_original_arrived() {
             assert_eq!(comments(&rt)[0].quote.range.from, 115);
         }
     }
+}
+
+/// Catches a comment that can't go to a review's conversation on the instance while this computer,
+/// where only new conversations start, waits for its first connection.
+#[test]
+fn a_reply_to_a_review_does_not_wait_for_this_computer() {
+    let await_connection = |s: &mut AppState| {
+        on_remote(s, true, vec![claude()]);
+        s.server.url = Some("https://usine.example.com".into());
+        s.identify_author(Some(MEMBER));
+        s.on_computers_loaded(Ok(Vec::new()));
+        let mut this = s.computers.this.clone();
+        this.link = LinkState::Disconnected;
+        s.on_this_computer_changed(this);
+        assert!(s.awaits_first_connection());
+        comment(s, (REDUCER, 115, 115), supervisor(), "Why sort?");
+    };
+    let (mut rt, mut rx) = page_in_conversation(await_connection);
+    press_send(&mut rt);
+    let sent_to_supervisor: Vec<_> = messages(&mut rx).into_iter().map(|m| m.0).collect();
+    assert_eq!(sent_to_supervisor, [true]);
+
+    // The app finds the conversation only when it looks for it.
+    let (mut rt, mut rx) = page(await_connection);
+    reopen_files(&mut rt);
+    press_send(&mut rt);
+    let request = lookup(&mut rx).unwrap();
+    load_review(&mut rt, request, Some(conversation("Not a comment")));
+    assert_eq!(messages(&mut rx).len(), 1);
+
+    // A review without one would start it.
+    let (mut rt, _rx) = page(await_connection);
+    rt.state.active_task.as_mut().unwrap().set_review(0, None);
+    assert!(!rt.state.diff_destinations().contains(&supervisor()));
+}
+
+/// Catches a review that starts on the instance although the member runs conversations on this
+/// computer, also when the computer changes while the app looks for the conversation of the review.
+#[test]
+fn a_review_starts_on_this_computer_once_that_can_take_it() {
+    let (mut rt, mut rx) = page(|s| {
+        on_remote(s, true, vec![claude()]);
+        s.server.url = Some("https://usine.example.com".into());
+        s.identify_author(Some(MEMBER));
+        comment(s, (REDUCER, 115, 115), supervisor(), "Why sort?");
+    });
+    let checked = rt.state.computers.this.clone();
+    let mut unchecked = checked.clone();
+    unchecked.check.reports = None;
+
+    let mut look_up = |rt: &mut Runtime<AppState>, this: ThisComputer| {
+        reopen_files(rt);
+        press_send(rt);
+        let request = lookup(&mut rx).unwrap();
+        apply(rt, BackendEvent::ThisComputerChanged(this));
+        load_review(rt, request, None);
+        let started = sent(&mut rx).into_iter().find_map(|command| match command {
+            AppCommand::CreateConversation { place, .. } => Some(place),
+            _ => None,
+        });
+        apply(rt, BackendEvent::ThisComputerChanged(checked.clone()));
+        started
+    };
+    assert_eq!(look_up(&mut rt, unchecked), None);
+    assert!(shows(&rt, "This computer can't take the message yet."));
+    let place = look_up(&mut rt, checked.clone()).unwrap().unwrap();
+    assert_eq!(place.computer(), Some("laptop"));
 }

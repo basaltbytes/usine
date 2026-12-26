@@ -101,6 +101,14 @@
       "types": "./dist/computer/computer.d.ts",
       "default": "./dist/computer/computer.js"
     },
+    "./computer/agents": {
+      "types": "./dist/computer/agents.d.ts",
+      "default": "./dist/computer/agents.js"
+    },
+    "./computer/sentences": {
+      "types": "./dist/computer/sentences.d.ts",
+      "default": "./dist/computer/sentences.js"
+    },
     "./computer/link": {
       "types": "./dist/computer/link.d.ts",
       "default": "./dist/computer/link.js"

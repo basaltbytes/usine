@@ -209,7 +209,9 @@ fn the_project_of_the_open_run_is_highlighted_when_the_layout_hides_running() {
     refresh(&mut rt);
     let selected = |rt: &Runtime<AppState>| {
         let rows = rt.elements().into_iter().filter(|e| e.item_selected);
-        rows.filter_map(|e| e.key).collect::<Vec<_>>()
+        let keys = rows.filter_map(|e| e.key);
+        keys.filter(|key| key.starts_with("nav-"))
+            .collect::<Vec<_>>()
     };
     assert_eq!(selected(&rt), ["nav-run-run-142"]);
     arrange(&mut rt, json!({ "sidebar": ["projects"] }));

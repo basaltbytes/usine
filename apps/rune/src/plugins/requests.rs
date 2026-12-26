@@ -11,7 +11,7 @@ use super::draw;
 use super::engine::{Cause, Engine, TIME_LIMIT};
 use super::faults::{Limit, describe, log_line, notice};
 use super::{HostedScript, ScriptState, Wanted};
-use crate::commands::CommandCall;
+use crate::commands::{CommandCall, ids};
 use crate::state::AppState;
 
 /// How many commands of scripts can run inside one another.
@@ -213,6 +213,15 @@ impl AppState {
     /// Why the script `id` can never run `call`, or `None` when it can. `init.js` runs every
     /// command, and a plugin its own and those that only open or arrange something.
     pub(super) fn refuses_script(&self, id: &str, call: &CommandCall) -> Option<String> {
+        if [ids::TAB_OPEN, ids::TAB_OPEN_BEHIND].contains(&call.id)
+            && let Some(page) = call.target.as_deref()
+        {
+            // These run the command in their target.
+            let refusal = self.refuses_script(id, &CommandCall::from(page));
+            if refusal.is_some() {
+                return refusal;
+            }
+        }
         match self.commands.is_open_to_plugins(&call.id) {
             None => Some(format!("There is no command {}", call.id)),
             Some(open) if open || self.is_users(id) || call.id.area() == id => None,

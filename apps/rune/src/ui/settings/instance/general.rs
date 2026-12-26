@@ -8,14 +8,13 @@ use usine_rune_core::api::types::ConfigurationCapabilitiesView;
 use usine_rune_core::version_gate::UpdateChannel;
 
 use super::serialize::{string_field_from_value, value_at};
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{Callout, Switch, compact_empty_state};
+use crate::ui::components::{Callout, SegmentedControl, Switch, compact_empty_state};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    choice_pills, ensure_nested_object, field_block, field_divider, field_problem, field_row,
-    settings_card,
+    ensure_nested_object, field_block, field_divider, field_problem, field_row, settings_card,
 };
 use crate::ui::settings::effort::{EFFORT_HINT, EffortControl, effort_control};
 
@@ -198,16 +197,26 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                 .child(col().grow(1.0).shrink().min_w(240.0).child(
                     settings_text_field(
                         state,
-                        "settings.output_retention_days",
-                        &["settings", "output_retention_days"],
-                        "Output retention (days)",
-                        "Keep all",
-                        Some("Days"),
+                        "settings.max_reattach_minutes",
+                        &["settings", "max_reattach_minutes"],
+                        "Reconnect limit after a restart (minutes)",
+                        "No limit",
+                        Some("Minutes"),
                         disabled,
                         theme,
                     ),
                 )),
         )
+        .child(settings_text_field(
+            state,
+            "settings.output_retention_days",
+            &["settings", "output_retention_days"],
+            "Output retention (days)",
+            "Keep all",
+            Some("Days"),
+            disabled,
+            theme,
+        ))
         .child(field_divider(theme))
         .child(field_row(
             "Allow usage credits",
@@ -255,69 +264,65 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         .child(field_row(
             "Web pages",
             None,
-            choice_pills(
+            SegmentedControl::new(
                 "instance-web-pages",
-                &[
-                    ("all".to_owned(), "All".to_owned()),
-                    ("essential".to_owned(), "Essential".to_owned()),
-                ],
+                "Web pages",
+                [("all", "All"), ("essential", "Essential")],
                 web_pages,
-                disabled,
-                |s: &mut AppState, next: String| {
-                    let root = ensure_root_object(s);
-                    let settings = ensure_nested_object(root, "settings");
-                    settings.insert("web_pages".to_owned(), Value::String(next));
-                    s.entity_editor.changed();
-                },
-                theme,
-            ),
+            )
+            .disabled(disabled)
+            .on_pick(|s, next, _| {
+                let root = ensure_root_object(s);
+                let settings = ensure_nested_object(root, "settings");
+                settings.insert("web_pages".to_owned(), next.into());
+                s.entity_editor.changed();
+            })
+            .build(theme),
             theme,
         ))
         .child(field_divider(theme))
         .child(field_row(
             "Upgrade channel",
             None,
-            choice_pills(
+            SegmentedControl::new(
                 "instance-upgrade-channel",
-                &[UpdateChannel::Stable, UpdateChannel::Next].map(|channel| {
-                    (
-                        channel.npm_dist_tag().to_owned(),
-                        channel.label().to_owned(),
-                    )
-                }),
+                "Upgrade channel",
+                [UpdateChannel::Stable, UpdateChannel::Next]
+                    .map(|channel| (channel.npm_dist_tag(), channel.label())),
                 upgrade_channel,
-                disabled,
-                |s: &mut AppState, next: String| {
-                    let root = ensure_root_object(s);
-                    let settings = ensure_nested_object(root, "settings");
-                    settings.insert("upgrade_channel".to_owned(), Value::String(next));
-                    s.entity_editor.changed();
-                },
-                theme,
-            ),
+            )
+            .disabled(disabled)
+            .on_pick(|s, next, _| {
+                let root = ensure_root_object(s);
+                let settings = ensure_nested_object(root, "settings");
+                settings.insert("upgrade_channel".to_owned(), next.into());
+                s.entity_editor.changed();
+            })
+            .build(theme),
             theme,
         ))
         .child(field_divider(theme))
         .child(field_row(
             "Upgrade mode",
             None,
-            choice_pills(
+            SegmentedControl::new(
                 "instance-upgrade-mode",
-                &[
-                    ("off".to_owned(), "Off".to_owned()),
-                    ("propose".to_owned(), "Propose".to_owned()),
-                    ("automatic".to_owned(), "Automatic".to_owned()),
+                "Upgrade mode",
+                [
+                    ("off", "Off"),
+                    ("propose", "Propose"),
+                    ("automatic", "Automatic"),
                 ],
                 upgrade_mode,
-                disabled,
-                |s: &mut AppState, next: String| {
-                    let root = ensure_root_object(s);
-                    let settings = ensure_nested_object(root, "settings");
-                    settings.insert("upgrade_mode".to_owned(), Value::String(next));
-                    s.entity_editor.changed();
-                },
-                theme,
-            ),
+            )
+            .disabled(disabled)
+            .on_pick(|s, next, _| {
+                let root = ensure_root_object(s);
+                let settings = ensure_nested_object(root, "settings");
+                settings.insert("upgrade_mode".to_owned(), next.into());
+                s.entity_editor.changed();
+            })
+            .build(theme),
             theme,
         ));
 
@@ -402,6 +407,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                     s.follow_link_at_once(ids::NAV_PLUGINS, tx);
                 })
                 .build(&theme.kit)
+                .opens_page(ids::NAV_PLUGINS)
                 .key("instance-open-plugins-link"),
         );
     }
@@ -582,20 +588,21 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
                 theme,
             )
         } else {
-            choice_pills(
+            SegmentedControl::new(
                 "instance-supervisor-harness",
-                &harness_opts,
-                &selected_harness,
-                disabled,
-                |s: &mut AppState, next: String| {
-                    let root = ensure_root_object(s);
-                    let settings = ensure_nested_object(root, "settings");
-                    let sup = ensure_nested_object(settings, "supervisor");
-                    sup.insert("harness".to_owned(), Value::String(next));
-                    s.entity_editor.changed();
-                },
-                theme,
+                "Harness",
+                harness_opts,
+                selected_harness.as_str(),
             )
+            .disabled(disabled)
+            .on_pick(|s, next, _| {
+                let root = ensure_root_object(s);
+                let settings = ensure_nested_object(root, "settings");
+                let sup = ensure_nested_object(settings, "supervisor");
+                sup.insert("harness".to_owned(), Value::String(next));
+                s.entity_editor.changed();
+            })
+            .build(theme)
         };
 
         supervisor_body = supervisor_body

@@ -73,12 +73,16 @@ impl ThemedOverlay for Popover {
 
 impl ThemedOverlay for Menu {
     /// Insets the rows from the surface, so that the lit row is a rounded shape inside it.
+    #[expect(clippy::disallowed_methods, reason = "every other menu is built here")]
     fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>) {
         let start = overlays.len();
         self.padding(4.0)
             .build_overlay(&theme.overlay_kit(), overlays);
-        if let Some(surface) = overlays[start..].last_mut() {
-            surface.set_border(1.0, theme.colors.border_overlay);
+        // An open submenu is a surface of its own.
+        for layer in &mut overlays[start..] {
+            if layer.key_ref().is_some_and(|key| key.ends_with("-menu")) {
+                layer.set_border(1.0, theme.colors.border_overlay);
+            }
         }
     }
 }

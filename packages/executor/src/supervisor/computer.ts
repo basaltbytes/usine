@@ -1,9 +1,11 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's FileSystem can't check whether this process can run a file.
+import { access, constants } from "node:fs/promises";
 import { LocalProcess } from "@usine/agents/child-host";
 import { Harnesses, ProbeTarget } from "@usine/agents/harness/node";
 import { SupervisorUnavailable } from "@usine/agents/supervisor";
 import type { Harness } from "@usine/core/agent/brain";
 import { WorkerName } from "@usine/core/worker";
-import { Array as Arr, Duration, Effect, FileSystem, Option } from "effect";
+import { Array as Arr, Duration, Effect, FileSystem, Option, Path } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { allowlistedEnvironment, collectOutput } from "../child-command.ts";
 import { HOST_ENVIRONMENT_ALLOWLIST, harnessDefaults } from "../child-environment.ts";
@@ -61,38 +63,106 @@ const loginShellPath = Effect.fn("SupervisorComputer.loginShellPath")(function* 
   return Option.getOrElse(path, () => inherited);
 });
 
+/** What separates the folders of a `PATH`. */
+const pathDelimiter = Effect.map(Path.Path, ({ sep }) => (sep === "\\" ? ";" : ":"));
+
+/** Whether `file` is a program that this process can run. Logs why a file can't be read. */
+const isProgram = Effect.fn("SupervisorComputer.isProgram")(function* (file: string) {
+  yield* Effect.annotateCurrentSpan({ file });
+  const fs = yield* FileSystem.FileSystem;
+  const isFile = yield* fs.stat(file).pipe(
+    Effect.map(({ type }) => type === "File"),
+    Effect.catchTag("PlatformError", ({ reason }) =>
+      reason._tag === "NotFound"
+        ? Effect.succeed(false)
+        : Effect.logWarning("Can't tell whether a file is a program", {
+            file,
+            reason: reason._tag,
+          }).pipe(Effect.as(false)),
+    ),
+  );
+  if (!isFile) return false;
+  return yield* Effect.tryPromise({
+    try: () => access(file, constants.X_OK),
+    catch: (cause) => ({ reason: cause instanceof Error ? cause.message : String(cause) }),
+  }).pipe(
+    Effect.as(true),
+    Effect.catch(({ reason }) =>
+      Effect.logInfo("Passed over a file that this process can't run", { file, reason }).pipe(
+        Effect.as(false),
+      ),
+    ),
+  );
+});
+
+/** Refuses a path that the member set and that has no program, instead of running another one. */
+const requirePrograms = Effect.fn("SupervisorComputer.requirePrograms")(function* (
+  binaries: ReadonlyMap<Harness, string>,
+) {
+  for (const [harness, binary] of binaries) {
+    if (yield* isProgram(binary)) continue;
+    yield* Effect.logWarning("The path that the member set for a harness has no program", {
+      harness,
+      binary,
+    });
+    return yield* SupervisorUnavailable.make({
+      message: `${binary} isn't a program. Correct the path of ${harness}, or remove it`,
+    });
+  }
+});
+
+/** Returns a shell script that becomes `binary`, so that no other program runs when it can't. */
+const launcherOf = (binary: string) =>
+  `#!/bin/sh\nexec '${binary.replaceAll("'", `'\\''`)}' "$@"\n`;
+
 /**
- * Links each binary that the member set under its harness's name, in a new directory under `root`
- * that the scope removes, and returns that directory.
+ * Writes a launcher for each binary that the member set, under its harness's name, in a new
+ * directory under `root` that the scope removes, and returns that directory. A search of `PATH`
+ * goes on after a program that can't start, such as a script without its interpreter, and would run
+ * another binary of the harness. It ends at a launcher, which always starts. It fails when `PATH`
+ * can't name a folder under `root`, or when no program can run from there.
  */
-const linkBinaries = Effect.fn("SupervisorComputer.linkBinaries")(function* (
+const launchBinaries = Effect.fn("SupervisorComputer.launchBinaries")(function* (
   root: string,
   binaries: ReadonlyMap<Harness, string>,
 ) {
   const fs = yield* FileSystem.FileSystem;
+  const { sep } = yield* Path.Path;
+  const delimiter = yield* pathDelimiter;
+  if (root.includes(delimiter)) {
+    yield* Effect.logWarning("PATH can't name the data folder, so its launchers wouldn't run", {
+      root,
+      delimiter,
+    });
+    return yield* SupervisorUnavailable.make({
+      message: `The path of the data folder ${root} contains "${delimiter}", so your own binaries can't run from it. Choose another data folder`,
+    });
+  }
   yield* fs.makeDirectory(root, { recursive: true });
   // The member can choose a `root` that has other files, so only this new directory is usine's.
   const directory = yield* fs.makeTempDirectoryScoped({ directory: root, prefix: "binaries-" });
-  yield* Effect.forEach(
-    binaries,
-    ([harness, binary]) =>
-      fs
-        .symlink(binary, `${directory}/${harness}`)
-        .pipe(
-          Effect.andThen(
-            Effect.logInfo("Using the harness binary that the member set", { harness, binary }),
-          ),
-        ),
-    { discard: true },
-  );
+  for (const [harness, binary] of binaries) {
+    // Windows finds only an `.exe` by its name, and doesn't search on after it.
+    if (sep === "\\") yield* fs.symlink(binary, `${directory}/${harness}.exe`);
+    else {
+      const launcher = `${directory}/${harness}`;
+      yield* fs.writeFileString(launcher, launcherOf(binary), { mode: 0o700 });
+      if (!(yield* isProgram(launcher)))
+        return yield* SupervisorUnavailable.make({
+          message: `Programs can't run from ${root}. Choose another data folder`,
+        });
+    }
+    yield* Effect.logInfo("Using the harness binary that the member set", { harness, binary });
+  }
   return directory;
 });
 
 /**
  * The environment of a harness on a member's computer: the variables that every harness session
  * gets, without the model keys and base URLs that the member's shell can hold, so the harness uses
- * its stored sign-in. `PATH` is the login shell's, after the binaries that the member set, whose
- * links last until the scope closes.
+ * its stored sign-in. `PATH` is the login shell's, after the launchers of the binaries that the
+ * member set, which last until the scope closes. It fails when a path that the member set has no
+ * program.
  */
 export const computerEnvironment = Effect.fn("SupervisorComputer.environment")(function* ({
   root,
@@ -101,13 +171,15 @@ export const computerEnvironment = Effect.fn("SupervisorComputer.environment")(f
   const environment = yield* allowlistedEnvironment(HOST_ENVIRONMENT_ALLOWLIST);
   const path = yield* loginShellPath(environment);
   if (binaries.size === 0) return { ...environment, PATH: path };
-  const directory = yield* linkBinaries(root, binaries);
-  return { ...environment, PATH: `${directory}:${path}` };
+  yield* requirePrograms(binaries);
+  const directory = yield* launchBinaries(root, binaries);
+  return { ...environment, PATH: `${directory}${yield* pathDelimiter}${path}` };
 });
 
 /**
  * Supervisor seats on a member's computer, on which the harness gets only the `read` tools. They
- * last until the scope closes. `inspect` reports each harness that can run there, without a model call.
+ * last until the scope closes. `inspect` reports each harness that can run there, without a model
+ * call, and `binaryOf` returns the path of the program that a harness runs.
  */
 export const makeComputerSeats = Effect.fn("SupervisorComputer.make")(function* (
   options: ComputerSeatOptions,
@@ -174,5 +246,18 @@ export const makeComputerSeats = Effect.fn("SupervisorComputer.make")(function* 
     });
     return Arr.getSomes(reports);
   });
-  return { ...seats, inspect: inspect() };
+  const delimiter = yield* pathDelimiter;
+  const path = yield* Path.Path;
+  const names = (harness: Harness) =>
+    delimiter === ";" ? [`${harness}.exe`, `${harness}.cmd`] : [harness];
+  const binaryOf = Effect.fn("SupervisorComputer.binaryOf")(function* (harness: Harness) {
+    const set = options.binaries.get(harness);
+    if (set !== undefined) return Option.some(set);
+    for (const folder of member.PATH.split(delimiter))
+      for (const name of names(harness))
+        if (folder !== "" && (yield* isProgram(path.join(folder, name))))
+          return Option.some(path.join(folder, name));
+    return Option.none<string>();
+  });
+  return { ...seats, inspect: inspect(), binaryOf };
 });

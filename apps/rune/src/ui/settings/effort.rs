@@ -5,7 +5,7 @@ use rune_kit::TextInput;
 
 use crate::state::AppState;
 use crate::theme::UsineTheme;
-use crate::ui::components::{Pill, choice_pills};
+use crate::ui::components::{Pill, SegmentedControl};
 
 pub(super) const EFFORT_HINT: &str =
     "The harness gets this text as written, so any value that it supports works.";
@@ -75,27 +75,19 @@ pub(super) fn effort_control(
         .build(&theme.kit)
         .key(field_key.to_owned());
 
-    let suggestions: Vec<(String, String)> = state
-        .capabilities
-        .efforts
-        .iter()
-        .map(|effort| (effort.clone(), effort.clone()))
-        .collect();
-    let pills = (!suggestions.is_empty()).then(|| {
-        choice_pills(
-            pills_key,
-            &suggestions,
-            current.trim(),
-            disabled,
-            move |s: &mut AppState, chosen: String| {
+    let efforts = &state.capabilities.efforts;
+    let suggestions = efforts.iter().map(|effort| (effort.clone(), effort));
+    let pills = (!efforts.is_empty()).then(|| {
+        SegmentedControl::new(pills_key, label, suggestions, current.trim())
+            .disabled(disabled)
+            .on_pick(move |s, chosen, _| {
                 s.entity_editor
                     .form_inputs
                     .insert(input_key.to_owned(), TextEdit::new(chosen.clone()));
                 set(s, chosen);
                 s.entity_editor.changed();
-            },
-            theme,
-        )
+            })
+            .build(theme)
     });
     col().w_full().gap(8.0).children(pills).child(field)
 }

@@ -7,6 +7,7 @@ import {
 } from "./checks.ts";
 import { machineReuseFor } from "./reuse.ts";
 import { machineStartsFor } from "./starts.ts";
+import { machineSweepFor } from "./sweep.ts";
 import { machineHolds, machineStatusOf, type Held } from "./holds.ts";
 import { provisionerTailnetsFor } from "./tailnet/bootstrap.ts";
 import type { BrainSpec } from "@usine/core/agent/brain";
@@ -26,7 +27,6 @@ import {
   Path,
   Random,
   Ref,
-  Result,
 } from "effect";
 import {
   type ExecutorError,
@@ -39,7 +39,10 @@ import {
   WorkerCapabilityError,
   WorkerMachines,
 } from "../../executor.ts";
+import { CheckoutGone } from "../../reattachment.ts";
 import type { RemoteCommands } from "../../remote/commands.ts";
+import { earlierMachinesFor } from "./earlier.ts";
+import { locateError, machineTimedOut, operationError } from "./errors.ts";
 import {
   machineReuseOf,
   type MachineGateway,
@@ -57,7 +60,6 @@ import { machineDriversFor } from "./drivers.ts";
 import { machineConnections } from "./connection.ts";
 import {
   attemptTag,
-  type ListedMachine,
   type MachineDriver,
   type MachineEndpoint,
   machineName,
@@ -113,10 +115,6 @@ const randomHex = (length: number) =>
     Effect.map((digits) => digits.map((digit) => digit.toString(16)).join("")),
   );
 
-const operationError =
-  (operation: "prepare" | "cleanup") => (error: { readonly message: string }) =>
-    ExecutorOperationError.make({ operation, message: error.message, cause: error });
-
 /**
  * Returns the machines of the SSH executor's provisioned Workers: the `WorkerMachines` port for
  * the scheduler, the machine of each Attempt for preparation and recovery, and the provisioned
@@ -137,7 +135,9 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
   const scope = yield* Effect.scope;
   const checks = machineChecksFor(options.verifyMachine);
   const protectedAttempts = new Set<AttemptId>();
-  const earlierMachines = new WeakMap<MachineDriver, ReadonlyArray<ListedMachine>>();
+  /** The holds that `adopt` gave to Attempts whose machine nothing has looked up yet. */
+  const adopted = new Map<AttemptId, MachineHold>();
+  const earlierMachines = earlierMachinesFor(options.instance);
   const process = yield* randomHex(12);
   const readyTimeoutFor = (entry: SshWorkerEntry) =>
     Duration.fromInputUnsafe(
@@ -183,23 +183,6 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
     );
   });
 
-  /** Lists `worker`'s machines once per process, for the Attempts of earlier processes. */
-  const earlierMachinesOf = Effect.fn("SshExecutor.listEarlierMachines")(function* (
-    worker: WorkerName,
-    driver: MachineDriver,
-  ) {
-    const cached = earlierMachines.get(driver);
-    if (cached !== undefined) return cached;
-    const listed = yield* driver.list(instance, Option.some(worker));
-    earlierMachines.set(driver, listed);
-    yield* Effect.logInfo("Listed the machines of a provisioned Worker for its earlier Attempts", {
-      worker,
-      provider: driver.provider,
-      machines: listed.length,
-    });
-    return listed;
-  });
-
   /**
    * Deletes the held machine, or keeps it as `deleting` for the next sweep if that fails. An
    * unlocated machine is looked up by its Attempt first.
@@ -225,7 +208,7 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
       : yield* Option.match(found.attemptId, {
           onNone: () => Effect.succeedNone,
           onSome: (attemptId) =>
-            earlierMachinesOf(found.worker, driver).pipe(
+            earlierMachines.list(found.worker, driver).pipe(
               Effect.map((listed) =>
                 Option.map(
                   Option.fromNullishOr(
@@ -332,18 +315,6 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
   });
 
   const checkMachine = checks.check;
-
-  const timedOut = (
-    worker: WorkerName,
-    provider: MachineProvider,
-    readyTimeout: Duration.Duration,
-  ) =>
-    MachineUnavailableError.make({
-      worker,
-      provider,
-      reason: "timeout",
-      message: `The new ${provider} machine of worker "${worker}" didn't answer through its remote shell within ${Duration.format(readyTimeout)}`,
-    });
 
   const reuse = machineReuseFor({
     entries: options.entries,
@@ -459,7 +430,7 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
         Effect.tap(tailnets.join),
         Effect.timeoutOrElse({
           duration: readyTimeout,
-          orElse: () => Effect.fail(timedOut(worker, driver.provider, readyTimeout)),
+          orElse: () => Effect.fail(machineTimedOut(worker, driver.provider, readyTimeout)),
         }),
       );
       const prepared = yield* ready.pipe(
@@ -516,38 +487,64 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
   );
 
   /**
-   * Looks up the machine that an earlier process created for `entry`'s Attempt and records it
-   * in `entry`. Returns `false` if the provider doesn't list one.
+   * Looks up the machine of `entry`'s Attempt, which an earlier process created unless `entry` has
+   * its ID, and records it in `entry`. Returns `false` if the provider doesn't have one. Fails if
+   * the provider doesn't find the machine but still lists it, because the machine can have the
+   * only copy of the Attempt's work.
    */
   const locateEarlier = Effect.fn("SshExecutor.locateEarlierMachine")(function* (entry: Held) {
     const worker = entry.worker;
     const attemptId = Option.getOrUndefined(entry.attemptId);
     if (attemptId === undefined) return false;
     const { workerEntry, driver } = entry;
-    const listed = (yield* earlierMachinesOf(worker, driver)).find(({ tags }) =>
-      Option.contains(tags.attempt, attemptTag(attemptId)),
-    );
+    const listed = Option.isSome(entry.id)
+      ? { id: entry.id.value, createdAt: entry.since, attempts: entry.uses }
+      : (yield* earlierMachines.list(worker, driver)).find(({ tags }) =>
+          Option.contains(tags.attempt, attemptTag(attemptId)),
+        );
     if (listed === undefined) return false;
     const readyTimeout = readyTimeoutFor(workerEntry);
-    const machine = yield* machineOf(workerEntry, driver, listed.id, Option.none()).pipe(
+    const found = yield* machineOf(workerEntry, driver, listed.id, Option.none()).pipe(
       Effect.timeoutOrElse({
         duration: readyTimeout,
-        orElse: () => Effect.fail(timedOut(worker, driver.provider, readyTimeout)),
+        orElse: () => Effect.fail(machineTimedOut(worker, driver.provider, readyTimeout)),
       }),
+      Effect.asSome,
+      Effect.catchIf(
+        (error) => error._tag === "MachineUnavailableError" && error.finding === "gone",
+        () => Effect.succeedNone,
+      ),
     );
+    if (Option.isNone(found)) {
+      const fields = { worker, attemptId, machine: listed.id, provider: driver.provider };
+      if (!(yield* earlierMachines.confirmGone(worker, driver, listed.id))) {
+        yield* Effect.logWarning(
+          "The provider didn't find the Attempt's machine but still lists it; keeping the machine",
+          fields,
+        );
+        return yield* MachineUnavailableError.make({
+          worker,
+          provider: driver.provider,
+          reason: "provider",
+          message: `${driver.provider} answered that machine ${listed.id} of worker "${worker}" doesn't exist, but still lists it`,
+        });
+      }
+      yield* Effect.logWarning("The provider no longer has the Attempt's machine", fields);
+      return false;
+    }
     yield* update(entry.hold, (current) => ({
       ...current,
       state: "located",
       id: Option.some(listed.id),
       since: listed.createdAt,
       uses: listed.attempts,
-      machine: Option.some(machine),
+      machine: found,
     }));
     yield* Effect.logInfo("Found the machine an earlier process created for the Attempt", {
       worker,
       attemptId,
       machine: listed.id,
-      host: machine.shell.destination,
+      host: found.value.shell.destination,
       holder: entry.holder,
     });
     return true;
@@ -555,12 +552,14 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
 
   /**
    * Returns the machine of `attemptId`: the one this process holds, or else one an earlier
-   * process created, which it then holds as `holder`. `None` if the provider lists none.
+   * process created, which it then holds as `holder`. `None` if the provider has none. With
+   * `reread`, also asks the provider for a machine that this process located before.
    */
   const locate = Effect.fn("SshExecutor.locateMachine")(function* (
     worker: WorkerName,
     attemptId: AttemptId,
     holder: Held["holder"],
+    reread?: boolean,
   ) {
     const existing = yield* byAttempt(attemptId);
     let entry = Option.getOrUndefined(existing);
@@ -572,6 +571,7 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
       );
       const driver = yield* drivers.forEntry(workerEntry);
       entry = yield* register({
+        hold: adopted.get(attemptId),
         worker,
         workerEntry,
         driver,
@@ -583,13 +583,17 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
         run: Option.none(),
         attemptId: Option.some(attemptId),
         machine: Option.none(),
-        holder,
-        checkout: false,
+        holder: adopted.has(attemptId) ? "lease" : holder,
+        // Its earlier process can have left the checkout there. A recovery's inspection corrects this.
+        checkout: true,
       });
+      adopted.delete(attemptId);
+      protectedAttempts.delete(attemptId);
     }
     if (holder === "lease" && entry.holder !== "lease")
       yield* update(entry.hold, (current) => ({ ...current, holder }));
-    if (entry.state === "located") return Option.some({ hold: entry.hold, machine: entry.machine });
+    if (entry.state === "located" && reread !== true)
+      return Option.some({ hold: entry.hold, machine: entry.machine });
     if (!(yield* locateEarlier(entry))) {
       yield* unregister(entry.hold);
       return Option.none();
@@ -618,26 +622,31 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
       protectedAttempts.delete(attemptId);
       return Option.none<MachineHold>();
     }
-    const located = yield* locate(worker, attemptId, "lease").pipe(Effect.result);
-    if (Result.isSuccess(located)) {
+    const existing = yield* byAttempt(attemptId);
+    if (Option.isSome(existing)) {
       protectedAttempts.delete(attemptId);
-      if (Option.isNone(located.success))
-        yield* Effect.logInfo("The Attempt's machine is gone; its slot holds no machine", {
-          worker,
-          attemptId,
-        });
-      return Option.map(located.success, ({ hold }) => hold);
+      yield* update(existing.value.hold, (current) => ({ ...current, holder: "lease" }));
+      return Option.some(existing.value.hold);
     }
-    yield* Effect.logWarning(
-      "Could not look up the machine of an Attempt from before the restart; it stays held, so no sweep deletes it, and its next use looks it up again",
-      { worker, attemptId, message: located.failure.message },
+    const hold = MachineHold.make(`attempt-${attemptId}`);
+    adopted.set(attemptId, hold);
+    yield* Effect.logInfo(
+      "Held the machine of an Attempt from before the restart, so no sweep deletes it; its preparation or recovery looks it up",
+      { worker, attemptId, hold },
     );
-    const attemptMachine = yield* byAttempt(attemptId);
-    return Option.map(attemptMachine, ({ hold }) => hold);
+    return Option.some(hold);
   });
 
   const release = Effect.fn("SshExecutor.releaseMachine")(function* (hold: MachineHold) {
     yield* Effect.annotateCurrentSpan({ hold });
+    for (const [attemptId, issued] of adopted)
+      if (issued === hold) {
+        adopted.delete(attemptId);
+        return yield* Effect.logWarning(
+          "The released slot's machine was never looked up and can have its Attempt's checkout, so it stays for recovery or the next process",
+          { attemptId },
+        );
+      }
     const entry = yield* entryOf(hold);
     if (Option.isSome(entry) && entry.value.state === "idle")
       return yield* Effect.logDebug("Machine release was already completed", {
@@ -678,90 +687,13 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
       yield* discard(entry.value.hold, "its kept checkout was removed");
   });
 
-  /** Lists `entry`'s machines and deletes those no Attempt or creation in this process holds. */
-  const sweepWorker = Effect.fn("SshExecutor.sweepMachines")(function* (entry: SshWorkerEntry) {
-    const worker = entry.address.name;
-    yield* Effect.annotateCurrentSpan({ worker });
-    const driver = yield* drivers.forEntry(entry);
-    const listed = yield* driver.list(instance, Option.some(worker));
-    const current = [...(yield* Ref.get(held)).values()].filter(
-      (machine) => machine.worker === worker && machine.provider === driver.provider,
-    );
-    const listedIds = new Set(listed.map(({ id }) => id));
-    const holding = (machine: ListedMachine) =>
-      current.find(
-        (entry) =>
-          Option.contains(entry.id, machine.id) ||
-          (Option.isNone(entry.id) &&
-            Option.exists(entry.attemptId, (attemptId) =>
-              Option.contains(machine.tags.attempt, attemptTag(attemptId)),
-            )),
-      );
-    let deleted = 0;
-    let failed = 0;
-    for (const machine of listed) {
-      const holder = holding(machine);
-      if (holder !== undefined) {
-        if (holder.state === "deleting") {
-          if (Option.isNone(holder.id))
-            yield* update(holder.hold, (found) => ({ ...found, id: Option.some(machine.id) }));
-          yield* discard(holder.hold, "an earlier deletion failed");
-          const machineEntry = yield* entryOf(holder.hold);
-          if (Option.isSome(machineEntry)) failed += 1;
-        }
-        continue;
-      }
-      if (
-        Option.exists(machine.tags.attempt, (tag) =>
-          [...protectedAttempts].some(
-            (id) =>
-              attemptTag(id) === tag &&
-              !current.some((held) => Option.contains(held.attemptId, id)),
-          ),
-        )
-      )
-        continue;
-      const removed = yield* destroy(driver, worker, machine.id).pipe(
-        Effect.as(true),
-        Effect.tapError((error) =>
-          Effect.logWarning("Could not delete a machine no Attempt holds", {
-            worker,
-            machine: machine.id,
-            message: error.message,
-          }),
-        ),
-        Effect.orElseSucceed(() => false),
-      );
-      if (!removed) {
-        failed += 1;
-        continue;
-      }
-      deleted += 1;
-      yield* Effect.logInfo("Deleted a machine that no Attempt holds", {
-        worker,
-        provider: driver.provider,
-        machine: machine.id,
-        attemptTag: Option.getOrElse(machine.tags.attempt, () => "none"),
-        runTag: machine.tags.run,
-        createdAt: DateTime.formatIso(machine.createdAt),
-      });
-    }
-    // Drops the machines whose deletion failed but which the provider no longer lists.
-    for (const machine of current)
-      if (
-        machine.driver === driver &&
-        machine.state === "deleting" &&
-        Option.exists(machine.id, (id) => !listedIds.has(id))
-      )
-        yield* unregister(machine.hold);
-    yield* Effect.logDebug("Swept the machines of a provisioned Worker", {
-      worker,
-      listed: listed.length,
-      deleted,
-      held: current.length,
-      failed,
-    });
-    return failed;
+  const sweepWorker = machineSweepFor({
+    instance,
+    drivers,
+    holds,
+    protectedAttempts,
+    discard,
+    destroy,
   });
 
   const sweep = Effect.fn("SshExecutor.sweepProvisionedMachines")(function* () {
@@ -844,19 +776,23 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
     ),
   );
 
-  /** Returns the machine of an Attempt for its preparation. Fails if it has none. */
+  /**
+   * Returns the machine of an Attempt for its preparation. Fails if it has none. Each try of a
+   * reattachment asks the provider, so a machine deleted between two tries ends it.
+   */
   const attemptMachine = Effect.fn("SshExecutor.attemptMachine")(function* (
     worker: WorkerName,
     attemptId: AttemptId,
+    reattach: boolean,
   ) {
-    yield* Effect.annotateCurrentSpan({ worker, attemptId });
+    yield* Effect.annotateCurrentSpan({ worker, attemptId, reattach });
     const existing = yield* byAttempt(attemptId);
     if (Option.isNone(existing)) {
       const entry = yield* options.attemptEntry(worker, attemptId);
       if (Option.isSome(entry.machine)) return entry.machine.value;
     }
-    const located = yield* locate(worker, attemptId, "lease").pipe(
-      Effect.mapError(operationError("prepare")),
+    const located = yield* locate(worker, attemptId, "lease", reattach).pipe(
+      Effect.mapError(locateError(worker)),
     );
     const machine = Option.flatMap(located, ({ machine }) => machine);
     if (Option.isSome(machine)) {
@@ -870,7 +806,7 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
     return yield* ExecutorOperationError.make({
       operation: "prepare",
       message: `Worker "${worker}" has no machine for the attempt`,
-      cause: new Error(`no machine for attempt ${attemptId}`),
+      cause: CheckoutGone.make({ missing: `machine of attempt ${attemptId}` }),
     });
   });
 

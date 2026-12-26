@@ -14,12 +14,14 @@ use thiserror::Error;
 use tracing::{info, warn};
 
 use super::{
-    ConfigError, MAX_FOLDED_LANES, MAX_RECENT_INSTANCES, OperatorConfig, PersistedConfig,
-    PluginSettings, SavedConnection, is_id_like, same_origin, write_atomically,
+    ComputerSettings, ConfigError, MAX_FOLDED_LANES, MAX_RECENT_INSTANCES, OperatorConfig,
+    PersistedConfig, SavedConnection, is_id_like, same_origin, write_atomically,
 };
 
+mod plugins;
+
 /// The top-level keys that the app writes.
-const APP_KEYS: [&str; 11] = [
+const APP_KEYS: [&str; 12] = [
     "instance_dir",
     "recent_instances",
     FOLDED_LANES,
@@ -29,6 +31,7 @@ const APP_KEYS: [&str; 11] = [
     "update_channel",
     "app_badge",
     PLUGINS,
+    "harnesses",
     "menu_bar",
     "theme",
 ];
@@ -38,7 +41,8 @@ const ACTIVE_CONNECTION: &str = "active_connection_id";
 const PLUGINS: &str = "plugins";
 
 /// The keys of a connection that the app leaves out when they have no value.
-const OPTIONAL_CONNECTION_KEYS: [&str; 2] = ["device_token_name", "last_used_at"];
+const OPTIONAL_CONNECTION_KEYS: [&str; 3] = ["device_token_name", "last_used_at", COMPUTER];
+const COMPUTER: &str = "computer";
 
 /// How long an editor may leave the file empty while it saves.
 const EDITOR_WRITE: Duration = Duration::from_millis(50);
@@ -78,6 +82,7 @@ pub(crate) struct HandEdits {
     pub update_channel: bool,
     pub presence: bool,
     pub plugins: bool,
+    pub harnesses: bool,
     pub theme: bool,
     pub operator: bool,
 }
@@ -312,6 +317,7 @@ impl ConfigFile {
             self.edits.update_channel |= values.update_channel != old.update_channel;
             self.edits.presence |= values.presence() != old.presence();
             self.edits.plugins |= values.plugins != old.plugins;
+            self.edits.harnesses |= values.harnesses != old.harnesses;
             self.edits.theme |= values.theme != old.theme;
             self.edits.operator |= values.operator != old.operator;
             let moved = moved_connections(&old.connections, &values.connections, &document);
@@ -436,22 +442,6 @@ impl ConfigFile {
         list
     }
 
-    /// Returns the file's object with the app's `plugins` set in it. An entry keeps its other keys,
-    /// and one that the app can't use stays until the app sets it.
-    fn render_plugins(&self, plugins: Document) -> Document {
-        let entries = self.document.get(PLUGINS).and_then(Value::as_object);
-        let mut entries = entries.cloned().unwrap_or_default();
-        for (id, settings) in plugins {
-            match (entries.get_mut(&id), settings) {
-                (Some(Value::Object(entry)), Value::Object(settings)) => entry.extend(settings),
-                (_, settings) => {
-                    entries.insert(id, settings);
-                }
-            }
-        }
-        entries
-    }
-
     /// Whether `values` hold a new choice of the active connection, which can be the one that the
     /// app opened because it can't read the file's own choice. Only a choice updates this time.
     fn selects_connection(&self, values: &PersistedConfig) -> bool {
@@ -551,6 +541,7 @@ fn parse(document: &Document) -> (PersistedConfig, Unread) {
         update_channel: reader.key("update_channel", "`stable` or `next`"),
         app_badge: reader.key("app_badge", "`true` or `false`"),
         plugins: reader.plugins(),
+        harnesses: reader.key("harnesses", "an object with an agent's `path`"),
         menu_bar: reader.key("menu_bar", "`true` or `false`"),
         theme: reader.key("theme", "a string"),
         operator: OperatorConfig::default(),
@@ -635,32 +626,6 @@ impl Reader<'_> {
         values
     }
 
-    fn plugins(&mut self) -> BTreeMap<String, PluginSettings> {
-        let entries = match self.document.get(PLUGINS) {
-            None => return BTreeMap::new(),
-            Some(Value::Object(entries)) => entries,
-            Some(_) => {
-                self.skip_key(PLUGINS, "an object");
-                return BTreeMap::new();
-            }
-        };
-        let mut values = BTreeMap::new();
-        for (index, (id, entry)) in entries.iter().enumerate() {
-            let problem = match (entry.as_object(), &entry["enabled"]) {
-                (None, _) => " (expected an object)",
-                (_, Value::Null) => continue,
-                (_, Value::Bool(enabled)) => {
-                    values.insert(id.clone(), PluginSettings { enabled: *enabled });
-                    continue;
-                }
-                _ => ".enabled (expected `true` or `false`)",
-            };
-            let place = place(id, index);
-            self.skipped.push(format!("{PLUGINS}[{place}]{problem}"));
-        }
-        values
-    }
-
     fn skip_key(&mut self, key: &'static str, expected: &str) {
         self.skipped.push(format!("{key} (expected {expected})"));
         self.unread.keys.push(key);
@@ -732,6 +697,9 @@ fn connection_problem(entry: &Value) -> &'static str {
         target.1
     } else if !entry["last_used_at"].is_null() && !entry["last_used_at"].is_i64() {
         ".last_used_at (expected a whole number)"
+    } else if !entry[COMPUTER].is_null() && ComputerSettings::deserialize(&entry[COMPUTER]).is_err()
+    {
+        ".computer (expected an object with `enabled`)"
     } else {
         ".device_token_name (expected a string)"
     }

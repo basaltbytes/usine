@@ -1,5 +1,5 @@
 use super::{Origins, approval_reason, clickable_task_cell, inline_pill, now};
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, clock_label, full_time_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
@@ -7,7 +7,7 @@ use crate::ui::components::{
     Column, DataTable, data_table, section_heading, usine_mark_running_el,
 };
 use crate::ui::live_clock::LiveClockKind;
-use crate::ui::run::parts::{run_who_el, short_loop_name, upgrade_wait_line};
+use crate::ui::run::parts::{reconnection_line, run_who_el, short_loop_name, upgrade_wait_line};
 use chrono::{DateTime, Utc};
 use rune::{Align, Cursor, El, Tx, col, row, text};
 use std::time::Duration;
@@ -57,7 +57,7 @@ pub(super) fn running_section(state: &AppState, theme: &UsineTheme) -> El {
     let rows = running
         .iter()
         .map(|entry| render_running_row(entry, state, lookup, now, theme));
-    section.child(RUNNING.build(rows, theme))
+    section.child(RUNNING.build(rows, state, theme))
 }
 
 const RUNNING: DataTable<4> = data_table(
@@ -123,6 +123,16 @@ fn render_running_row(
     };
 
     let mut pills: Vec<El> = Vec::new();
+    if let Some(reconnecting) = &run.reconnecting {
+        pills.push(inline_pill(
+            "Reconnecting",
+            theme.colors.warning,
+            Some(reconnecting.plain()),
+            theme,
+        ));
+    } else if let Some(line) = reconnection_line(run.reconnection.as_ref(), state) {
+        pills.push(inline_pill(line, theme.colors.run_waiting, None, theme));
+    }
     if run.ci_wait.is_some() {
         pills.push(inline_pill(
             "Waiting for CI",
@@ -265,6 +275,7 @@ fn render_running_row(
             .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .prefetch_run(&rid)
+            .opens_page(ids::RUN_OPEN.on(rid.as_str()))
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.run_command(ids::RUN_OPEN.on(rid.as_str()), tx);
             }),

@@ -79,6 +79,26 @@ pub(crate) fn accessibility_node(rt: &Runtime<AppState>, key: &str) -> Value {
     node.clone()
 }
 
+/// Checks that the text `label` is on screen right above the field `key`.
+pub(crate) fn assert_label_above(rt: &Runtime<AppState>, key: &str, label: &str) {
+    let elements = rt.elements();
+    let mut fields = elements.iter().filter(|e| e.key.as_deref() == Some(key));
+    let [x, y, ..] = fields
+        .next()
+        .unwrap_or_else(|| panic!("missing {key}"))
+        .rect;
+    let mut texts = elements
+        .iter()
+        .filter(|e| e.text.as_deref() == Some(label) && e.visible[2] > 0.0 && e.visible[3] > 0.0);
+    assert!(
+        texts.any(|e| {
+            let gap = y - (e.rect[1] + e.rect[3]);
+            (0.0..=8.0).contains(&gap) && (e.rect[0] - x).abs() < 1.0
+        }),
+        "no label {label:?} above {key}"
+    );
+}
+
 fn collect_unlabeled_interactive(node: &Value, path: &mut Vec<String>, out: &mut Vec<String>) {
     let role = node.get("role").and_then(Value::as_str).unwrap_or("");
     let key = node.get("key").and_then(Value::as_str).unwrap_or("");
@@ -422,6 +442,8 @@ fn collect_layout_violations(elements: &[ElementInfo], vw: f32, vh: f32) -> Vec<
                 || k.contains("chart")
                 || k.contains("mermaid")
                 || k.contains("spark")
+                // A tab of Rune Kit draws its close button over the end of its title, which fades.
+                || k == "pill" && parent.path.contains("/tabs-list/")
         }) || kids.len() < 2
         {
             continue;
@@ -492,6 +514,22 @@ fn all_debug_scenes_fit_without_overflow_at_standard_and_narrow_viewports() {
             let (rt, _rx) = mount_scene(scene_name, (vw, vh), |_| {});
             assert_layout_invariants(&rt, vw, vh, &format!("{scene_name}@{vw}x{vh}"));
         }
+    }
+}
+
+/// Catches a run whose header and message box leave no height for its transcript in the smallest
+/// window, where a wide sidebar wraps the header.
+#[test]
+fn a_run_with_a_tall_header_shows_its_transcript_in_the_smallest_window() {
+    for sidebar in [262.0, 322.0, 340.0] {
+        let (rt, _rx) = mount_scene("run-token-read", (960.0, 620.0), |s| {
+            s.sidebar.set_width(sidebar);
+        });
+        let rect = |key: &str| rt.presented(key).expect(key).0;
+        let [_, _, _, height] = rect("run-detail-scroll");
+        assert!(height >= 120.0, "{height} points beside {sidebar}");
+        let [_, top, _, height] = rect("session-composer");
+        assert!(top + height <= 620.0, "the message box beside {sidebar}");
     }
 }
 

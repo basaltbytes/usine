@@ -2,17 +2,17 @@ use super::{
     MEMBER_ID_INPUT_KEY, normalize_role_for_scope, project_display_name, resolve_binding_draft,
     resolve_member_login, role_label, role_tone, serialize_binding_value, write_binding_draft,
 };
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{Pill, compact_empty_state, surface_card};
+use crate::ui::components::{SegmentedControl, compact_empty_state, surface_card};
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, choice_pills, create_entity_panel, dispatch_entity_save,
+    EditorLayout, EntityEditorConfig, create_entity_panel, dispatch_entity_save,
     entity_editor_shell, fact_row, field_block, field_divider, field_problem, settings_card,
     status_pill,
 };
 use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
-use rune::{Cursor, El, TextEdit, Tx, col, icon, row, text};
+use rune::{El, TextEdit, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use usine_rune_core::api::types::PermissionScope;
 
@@ -68,6 +68,7 @@ pub(super) fn binding_create_panel(
             dispatch_entity_save(s, value);
         },
         |s: &mut AppState, _| s.entity_editor.reset(),
+        None,
         theme,
     ))
 }
@@ -205,43 +206,19 @@ fn binding_form_body(
     // 2. Member selector: enrolled member pills + numeric ID fallback
     let mut member_section = col().w_full().gap(12.0);
     if !state.members_ui.members.is_empty() {
-        let mut pills = row().w_full().gap(6.0).flex_wrap().center_y();
-        for member in &state.members_ui.members {
-            let selected = draft.member == Some(member.id);
-            let m_id = member.id;
-            let b_name = draft.name.clone();
-            let b_scope = draft.scope.clone();
-            let b_role = draft.role.clone();
-            let mut pill = Pill::choice(format!("@{}", member.login), selected, theme)
-                .trail(
-                    text(format!("#{}", member.id))
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text_muted),
-                )
-                .build(theme)
-                .key(format!("binding-member-choice-{}", member.id))
-                .role("radio")
-                .label(member.login.clone())
-                .checked(selected);
-            if disabled {
-                pill = pill.opacity(0.5);
-            } else {
-                pill = pill.cursor(Cursor::Pointer).focusable(true).on_press(
-                    move |s: &mut AppState| {
-                        s.entity_editor.form_inputs.remove(MEMBER_ID_INPUT_KEY);
-                        write_binding_draft(
-                            s,
-                            &b_name,
-                            Some(m_id),
-                            b_scope.clone(),
-                            b_role.clone(),
-                        );
-                    },
-                );
-            }
-            pills = pills.child(pill);
-        }
-        member_section = member_section.child(pills);
+        let members = &state.members_ui.members;
+        let options = members
+            .iter()
+            .map(|member| (Some(member.id), format!("@{} #{}", member.login, member.id)));
+        let (name, scope, role) = (draft.name.clone(), draft.scope.clone(), draft.role.clone());
+        let picker = SegmentedControl::new("binding-member", "Member", options, draft.member)
+            .disabled(disabled)
+            .on_pick(move |s, member, _| {
+                s.entity_editor.form_inputs.remove(MEMBER_ID_INPUT_KEY);
+                write_binding_draft(s, &name, member, scope.clone(), role.clone());
+            })
+            .build(theme);
+        member_section = member_section.child(picker);
     } else if state.members_ui.loading {
         member_section = member_section.child(
             text("Loading enrolled members…")
@@ -264,7 +241,7 @@ fn binding_form_body(
                         .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
                             s.follow_link(ids::NAV_MEMBERS, tx);
                         })
-                        .build(&theme.kit)
+                        .build(&theme.kit).opens_page(ids::NAV_MEMBERS)
                         .key("binding-open-members"),
                 ),
         );
@@ -318,49 +295,43 @@ fn binding_form_body(
     let scope_name = draft.name.clone();
     let scope_member = draft.member;
     let scope_cur_role = draft.role.clone();
-    let scope_pills = choice_pills(
-        "binding-scope",
-        &scope_options,
-        &selected_scope_key,
-        disabled,
-        move |s: &mut AppState, next_key: String| {
-            let next_scope = if next_key == "instance" {
-                PermissionScope::Instance
-            } else {
-                let proj_id = next_key
-                    .strip_prefix("project:")
-                    .unwrap_or(&next_key)
-                    .to_owned();
-                PermissionScope::Project { project: proj_id }
-            };
-            let next_role = normalize_role_for_scope(&scope_cur_role, &next_scope);
-            write_binding_draft(s, &scope_name, scope_member, next_scope, next_role);
-        },
-        theme,
-    );
+    let scope_pills =
+        SegmentedControl::new("binding-scope", "Scope", scope_options, selected_scope_key)
+            .disabled(disabled)
+            .on_pick(move |s, next_key, _| {
+                let next_scope = if next_key == "instance" {
+                    PermissionScope::Instance
+                } else {
+                    let proj_id = next_key
+                        .strip_prefix("project:")
+                        .unwrap_or(&next_key)
+                        .to_owned();
+                    PermissionScope::Project { project: proj_id }
+                };
+                let next_role = normalize_role_for_scope(&scope_cur_role, &next_scope);
+                write_binding_draft(s, &scope_name, scope_member, next_scope, next_role);
+            })
+            .build(theme);
 
     // 4. Role selector: ["admin"] when Instance, else ["viewer", "operator", "maintainer"]
-    let role_options: Vec<(String, String)> = match &draft.scope {
-        PermissionScope::Instance => vec![("admin".to_owned(), "Admin".to_owned())],
+    let role_options = match &draft.scope {
+        PermissionScope::Instance => vec![("admin", "Admin")],
         PermissionScope::Project { .. } => vec![
-            ("viewer".to_owned(), "Viewer".to_owned()),
-            ("operator".to_owned(), "Operator".to_owned()),
-            ("maintainer".to_owned(), "Maintainer".to_owned()),
+            ("viewer", "Viewer"),
+            ("operator", "Operator"),
+            ("maintainer", "Maintainer"),
         ],
     };
     let role_name = draft.name.clone();
     let role_member = draft.member;
     let role_scope = draft.scope.clone();
-    let role_pills = choice_pills(
-        "binding-role",
-        &role_options,
-        &draft.role,
-        disabled,
-        move |s: &mut AppState, next_role: String| {
+    let role_pills = SegmentedControl::new("binding-role", "Role", role_options, draft.role)
+        .disabled(disabled)
+        .on_pick(move |s, next_role, _| {
+            let next_role = next_role.to_owned();
             write_binding_draft(s, &role_name, role_member, role_scope.clone(), next_role);
-        },
-        theme,
-    );
+        })
+        .build(theme);
 
     let body = col()
         .key("binding-form-fields")

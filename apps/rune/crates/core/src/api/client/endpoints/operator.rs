@@ -1,5 +1,8 @@
 use super::*;
-use crate::api::types::{Attachment, MAX_ATTACHMENT_BYTES, MessageBody, Uploads, draft_text};
+use crate::api::types::{
+    Attachment, ComputerView, ComputersView, MAX_ATTACHMENT_BYTES, MessageBody, PlaceChoice,
+    RenameComputerRequest, Uploads, draft_text,
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 
 impl UsineClient {
@@ -101,6 +104,7 @@ impl UsineClient {
         anchor: Option<ConversationAnchorPayload>,
         body: &str,
         uploads: Uploads,
+        place: Option<PlaceChoice>,
     ) -> Result<ConversationView, ApiError> {
         let scope = match project {
             Some(p) => ConversationScopePayload::Project {
@@ -119,6 +123,7 @@ impl UsineClient {
                     body: MessageBody::Text(draft_text(body, &uploads)),
                     format: Some("markdown".to_owned()),
                     reply: None,
+                    place,
                 },
                 uploads,
             },
@@ -131,6 +136,7 @@ impl UsineClient {
         id: &str,
         body: &str,
         uploads: &Uploads,
+        place: Option<PlaceChoice>,
     ) -> Result<u64, ApiError> {
         let body = if uploads.is_empty() {
             MessageBody::Text(body.to_owned())
@@ -151,6 +157,33 @@ impl UsineClient {
                 attachments,
             }
         };
+        let message = SendMessageRequest {
+            body,
+            format: Some("markdown".to_owned()),
+            reply: None,
+            place,
+        };
+        self.post_message(id, &message).await
+    }
+
+    /// Posts the `body` of an earlier message again, to run at `place`.
+    pub async fn repeat_conversation_message(
+        &self,
+        id: &str,
+        body: Value,
+        format: String,
+        place: PlaceChoice,
+    ) -> Result<u64, ApiError> {
+        let message = SendMessageRequest {
+            body: MessageBody::Stored(body),
+            format: Some(format),
+            reply: None,
+            place: Some(place),
+        };
+        self.post_message(id, &message).await
+    }
+
+    async fn post_message(&self, id: &str, message: &SendMessageRequest) -> Result<u64, ApiError> {
         #[derive(serde::Deserialize)]
         struct Posted {
             message: Message,
@@ -159,18 +192,49 @@ impl UsineClient {
         struct Message {
             sequence: u64,
         }
-        let posted: Posted = self
-            .send_json(
-                Method::POST,
-                &["api", "conversations", id, "messages"],
-                &SendMessageRequest {
-                    body,
-                    format: Some("markdown".to_owned()),
-                    reply: None,
-                },
-            )
-            .await?;
+        let path = ["api", "conversations", id, "messages"];
+        let posted: Posted = self.send_json(Method::POST, &path, message).await?;
         Ok(posted.message.sequence)
+    }
+
+    /// Lists the calling member's computers.
+    pub async fn computers(&self) -> Result<Vec<ComputerView>, ApiError> {
+        let view: ComputersView = self.get_json(&["api", "computers"], &[]).await?;
+        Ok(view.computers)
+    }
+
+    pub async fn rename_computer(&self, id: &str, name: String) -> Result<ComputerView, ApiError> {
+        let path = ["api", "computers", id, "name"];
+        self.send_json(Method::PUT, &path, &RenameComputerRequest { name })
+            .await
+    }
+
+    pub async fn remove_computer(&self, id: &str) -> Result<(), ApiError> {
+        self.send_no_content(Method::DELETE, &["api", "computers", id])
+            .await
+    }
+
+    /// Has a connected computer check its agents again.
+    pub async fn check_computer(&self, id: &str) -> Result<ComputerView, ApiError> {
+        self.send_empty(Method::POST, &["api", "computers", id, "check"])
+            .await
+    }
+
+    /// Queues a turn that waits for a computer to run on the instance.
+    pub async fn move_turn_to_instance(
+        &self,
+        conversation_id: &str,
+        turn_id: &str,
+    ) -> Result<TurnView, ApiError> {
+        let path = [
+            "api",
+            "conversations",
+            conversation_id,
+            "turns",
+            turn_id,
+            "move",
+        ];
+        self.send_empty(Method::POST, &path).await
     }
 
     pub async fn mark_conversation_read(&self, id: &str, through: u64) -> Result<Value, ApiError> {

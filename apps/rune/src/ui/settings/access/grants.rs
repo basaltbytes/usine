@@ -1,11 +1,11 @@
 use super::project_display_name;
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Column, data_table, empty_state, loading_skeleton_panel};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{settings_card, status_pill, two_step_danger_button};
-use rune::{El, col, row, text};
+use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
     PermissionRequestView, RequestAllowanceView, RequestStateView, StandingGrantView,
@@ -167,7 +167,7 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
             );
             rows.push(tr);
         }
-        table.build(rows, theme)
+        table.build(rows, state, theme)
     };
 
     settings_card("Standing grants", None, Some(refresh_btn), body, theme)
@@ -306,15 +306,19 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                 );
             }
 
-            let conv_id = call.conversation.clone();
+            let open = ids::CONVERSATION_OPEN.on(call.conversation.as_str());
             let open_btn = Button::new("Open")
                 .icon(&icons::ARROW_UP_RIGHT)
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
-                .on_press_tx(move |s: &mut AppState, tx| {
-                    s.follow_link_at_once(ids::CONVERSATION_OPEN.on(conv_id.as_str()), tx);
+                .on_press_tx({
+                    let open = open.clone();
+                    move |s: &mut AppState, tx: &mut Tx| {
+                        s.follow_link_at_once(open.clone(), tx);
+                    }
                 })
                 .build(&theme.kit)
+                .opens_page(open)
                 .key(format!("access-call-open-{safe_id}"));
 
             let tr = table.row(
@@ -354,7 +358,7 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
             );
             rows.push(tr);
         }
-        table.build(rows, theme)
+        table.build(rows, state, theme)
     };
 
     settings_card("Allowed calls", None, Some(refresh_btn), body, theme)

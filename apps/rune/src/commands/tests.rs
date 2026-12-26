@@ -281,7 +281,7 @@ fn a_chord_runs_a_page_command_while_its_page_offers_it() {
 /// Catches a French keyboard losing ⌘1, because its digit row types digits with Shift.
 #[test]
 fn a_digit_chord_works_where_digits_need_shift() {
-    let (mut rt, _sent) = open("board", Value::Null);
+    let (mut rt, _sent) = open("tabs", Value::Null);
     let mut one = shortcut('1');
     one.mods = Mods {
         cmd: true,
@@ -411,15 +411,15 @@ fn every_page_action_has_its_own_id_and_target() {
 #[test]
 fn a_task_without_a_known_project_opens_in_its_repository() {
     let (mut rt, _sent) = open("overview", Value::Null);
-    for (project, repository) in [("core", "acme/app"), ("acme/app", "acme/app")] {
-        let task = super::task_target(project, repository, 7);
+    for (project, repository, number) in [("core", "acme/app", 7), ("acme/app", "acme/app", 8)] {
+        let task = super::task_target(project, repository, number);
         rt.update(|state, tx| {
             assert!(state.run_command(task, tx));
         });
         let expected = Route::TaskDetail {
             project: project.to_owned(),
             repository: repository.to_owned(),
-            number: 7,
+            number,
         };
         assert_eq!(rt.state.route, expected);
     }

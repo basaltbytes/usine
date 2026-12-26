@@ -2,6 +2,7 @@
 
 pub mod linux;
 pub mod macos;
+pub mod predecessor;
 pub mod windows;
 
 use std::fs::{self, OpenOptions};

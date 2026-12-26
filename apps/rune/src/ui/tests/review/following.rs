@@ -1,6 +1,8 @@
 //! Comments while the diff under them changes: a push, another range, another pull request.
 
+use super::two_pages::{loaded, page_of, show};
 use super::*;
+use crate::state::Route;
 use usine_rune_core::api::types::FilePatchView;
 
 const NEXT_HEAD: &str = "0c5d7e9fa1b23c4d";
@@ -35,7 +37,8 @@ fn a_push_moves_comments_to_the_new_lines_and_the_new_commit() {
     });
     load_task(&mut rt, 188, NEXT_HEAD);
     let asked = sent(&mut rx).into_iter().any(|command| {
-        matches!(command, AppCommand::LoadPullRequestFiles { pull_number: 188, head, .. } if head == NEXT_HEAD)
+        matches!(command, AppCommand::LoadPullRequestFiles { comparison, .. }
+            if comparison.pull_number == 188 && comparison.head == NEXT_HEAD)
     });
     assert!(asked);
     let files = changed(&rt.state, NEXT_HEAD, add_line);
@@ -369,4 +372,30 @@ fn a_head_that_is_no_commit_takes_no_comment_and_replaces_no_file() {
     );
     assert!(matches!(comments(&rt)[0].state, CommentState::Failed(_)));
     assert!(shows(&rt, "Retry"));
+}
+
+/// Catches a diff that shows files it already had without the comments on their lines.
+#[test]
+fn comments_show_on_a_diff_that_fills_without_a_read() {
+    for parked in [false, true] {
+        let (mut rt, _) = page(|s| {
+            comment(s, (REDUCER, 115, 115), run_144(), "Why sort?");
+        });
+        let first = loaded(142, task(&mut rt.state).clone());
+        load_task(&mut rt, 188, NEXT_HEAD);
+        let files = changed(&rt.state, NEXT_HEAD, add_line);
+        load_files(&mut rt, 188, WHOLE, files);
+        assert_eq!(comments(&rt)[0].quote.range.from, 116);
+        if parked {
+            show(&mut rt, Route::Overview);
+        }
+        apply(&mut rt, first);
+        if parked {
+            show(&mut rt, page_of(142));
+        }
+        assert_eq!(comments(&rt)[0].quote.range.from, 115, "parked: {parked}");
+        let line = rt.presented("df0.n115/line").unwrap().0;
+        let row = rt.presented(&row(&rt, 0)).unwrap().0;
+        assert!((line[1] + line[3] - row[1]).abs() < 1.);
+    }
 }

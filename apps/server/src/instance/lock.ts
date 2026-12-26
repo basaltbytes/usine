@@ -84,7 +84,7 @@ const removeFile = (fileSystem: FileSystem.FileSystem, path: string) =>
 
 /**
  * Records the `stoppingSince` of the process on its first `SIGINT` or `SIGTERM`, so that `usine stop`
- * doesn't send a second signal that would end the drain.
+ * doesn't send a second signal that would skip the handover.
  */
 const markStoppingOnSignal = (files: InstanceFiles, record: InstanceRecord) =>
   Effect.gen(function* () {

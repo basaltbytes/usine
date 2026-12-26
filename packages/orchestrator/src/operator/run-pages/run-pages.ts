@@ -42,7 +42,7 @@ import {
 import { settledItemState } from "../../board/items.ts";
 import { WorkerStatus } from "../../worker-status.ts";
 import { repositoryScope } from "../access.ts";
-import { machineView, quotaWaits } from "../machines/projection.ts";
+import { machineView } from "../machines/projection.ts";
 import { fillText } from "../page.ts";
 import {
   declaredWorkers,
@@ -51,6 +51,7 @@ import {
   readUnrecordedEnds,
   runDuration,
   runSummaryView,
+  workerWaits,
   runView,
   transcriptEvent,
 } from "../projection.ts";
@@ -167,16 +168,18 @@ const makeRunPages = Effect.gen(function* () {
     runId: RunId,
   ) {
     yield* Effect.annotateCurrentSpan({ runId });
-    const [snapshot, states, unconfirmedStops, inFlight, provisioning] = yield* Effect.all(
-      [
-        reader.inspect(runId),
-        controls.states,
-        stops.list,
-        workerStatus.machines,
-        workerStatus.provisioning,
-      ] as const,
-      { concurrency: "unbounded" },
-    );
+    const [snapshot, states, unconfirmedStops, inFlight, provisioning, reconnecting] =
+      yield* Effect.all(
+        [
+          reader.inspect(runId),
+          controls.states,
+          stops.list,
+          workerStatus.machines,
+          workerStatus.provisioning,
+          workerStatus.reconnecting,
+        ] as const,
+        { concurrency: "unbounded" },
+      );
     yield* requirePermission("read", repositoryScope(instance, snapshot.repository));
     const openAttempt = snapshot.attempts.find((attempt) => Option.isNone(attempt.outcome));
     // The machines are oldest first, so the last is the newest Attempt's.
@@ -206,7 +209,7 @@ const makeRunPages = Effect.gen(function* () {
       snapshot,
       paused,
       runWorkers: declaredWorkers(instance.config.workers),
-      waits: quotaWaits(provisioning),
+      waits: workerWaits(provisioning, reconnecting),
       engineWaits,
       agentDefinitionChanged:
         currentAgent !== undefined && !sameAgent(snapshot.agent, currentAgent.agent),

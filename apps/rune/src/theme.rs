@@ -17,7 +17,7 @@ pub(crate) use palettes::{default_preset, first_party};
 use rune::color::{over, srgb_decode};
 use rune::{Color, Shadow, TextStyle};
 use rune_kit::{
-    DialogMetrics, Kit, PaletteFocus, PaletteSeed, ScrollBarStyle, SegmentedMetrics, StateColors,
+    CheckboxColors, DialogMetrics, Kit, PaletteFocus, PaletteSeed, ScrollBarStyle, StateColors,
     SwitchLook, SwitchMetrics, TextAreaMetrics, legible, legible_on_all,
 };
 use usine_rune_core::flow::label_text_color_rgb;
@@ -25,7 +25,6 @@ use usine_rune_core::flow::label_text_color_rgb;
 use crate::slots::Tone;
 
 pub const RADIUS_XXS: f32 = 2.0;
-pub const SEGMENT_PADDING: f32 = 6.0;
 /// What WCAG 2.2 asks of text.
 pub(crate) const TEXT_CONTRAST: f32 = 4.5;
 /// What WCAG 2.2 asks of icons and large text.
@@ -362,6 +361,11 @@ impl UsineTheme {
         };
         kit.metrics.switch = Some(switches);
         kit.metrics.switch_look = Some(SwitchLook::flat(&kit));
+        kit.metrics.checkbox = Some(CheckboxColors {
+            fill: colors.accent,
+            border: tone_border(colors.accent),
+            mark: colors.ink_on_accent,
+        });
         kit.metrics.dialog = Some(DialogMetrics {
             radius: kit.radius.lg,
             title: Some(kit.ty.ui_medium),
@@ -469,19 +473,6 @@ impl UsineTheme {
     pub fn detail_kit(&self) -> Kit {
         let mut kit = self.kit.clone();
         kit.c.text_faint = self.detail_ink;
-        kit
-    }
-
-    pub fn segmented_kit(&self) -> Kit {
-        // SegmentedControl sets the line height to 13 scaled points independently of ty.ui.
-        let label = self.kit.ty.ui_compact;
-        let mut kit = self.kit.with_text_scale(label.line_height / 13.0);
-        kit.ty.ui = label;
-        kit.metrics.segmented = Some(SegmentedMetrics {
-            padding_x: SEGMENT_PADDING,
-            ..SegmentedMetrics::kit(&self.kit)
-        });
-        kit.segments_fit_labels = true;
         kit
     }
 }

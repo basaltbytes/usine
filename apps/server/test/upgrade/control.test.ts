@@ -1,3 +1,4 @@
+import type { AttemptPhase } from "@usine/engine/engine";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import {
   ReleaseVersion,
@@ -6,13 +7,28 @@ import {
   UpgradeRecord,
 } from "@usine/core/upgrade";
 import { UpgradeRequest } from "@usine/api/upgrade";
-import { Deferred, Effect, Fiber, Logger, Option, Queue, Ref, Result, Schema } from "effect";
+import {
+  Deferred,
+  Effect,
+  Fiber,
+  Logger,
+  Option,
+  Queue,
+  Ref,
+  Result,
+  Schedule,
+  Schema,
+} from "effect";
+import { RunId } from "@usine/core/run";
 import { TestClock } from "effect/testing";
 import { expect, it } from "@effect/vitest";
 import { makeUpgrades, UpgradeError, type UpgradePlatform } from "../../src/upgrade/control.ts";
 
 const previous = ReleaseVersion.make("1.0.0");
 const target = ReleaseVersion.make("1.0.1-next.42.gabcdef0");
+
+/** An engine without attempts that defers none. */
+const engine = { defer: () => Effect.void, attempts: Effect.succeedNone };
 
 const checkLogs = () => {
   const entries: Array<unknown> = [];
@@ -47,6 +63,7 @@ it.live("rejects unavailable upgrades with the reason", () =>
         running: previous,
         settings: Effect.succeed({ upgradeChannel: "latest", upgradeMode: "automatic" }),
         platform: Result.fail(UpgradeError.make({ message })),
+        ...engine,
         drain: () => Ref.set(drained, true),
         resume: Effect.void,
       });
@@ -73,6 +90,7 @@ it.effect("refreshes the offer on demand without starting an automatic upgrade",
       running: previous,
       settings: Effect.succeed({ upgradeChannel: "next", upgradeMode: "automatic" }),
       platform: Result.succeed(f.platform),
+      ...engine,
       drain: () => Deferred.await(f.drained),
       resume: Effect.void,
     });
@@ -99,7 +117,7 @@ it.effect("refreshes the offer on demand without starting an automatic upgrade",
     expect((yield* bus.open).history).toHaveLength(1);
 
     yield* upgrades.check();
-    expect((yield* upgrades.status).phase).toBe("waiting");
+    expect((yield* upgrades.status).phase).toBe("installing");
   }).pipe(Effect.provide(changeBusLayer)),
 );
 
@@ -120,6 +138,7 @@ it.effect("a slow poll cannot replace the release found by a later manual check"
             return version;
           }),
       }),
+      ...engine,
       drain: () => Effect.void,
       resume: Effect.void,
     });
@@ -134,21 +153,23 @@ it.effect("a slow poll cannot replace the release found by a later manual check"
   }),
 );
 
-it.live("checks the selected channel and waits for all admitted attempts before installing", () =>
+it.live("installs an idle upgrade once the running attempts finish", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const bus = yield* ChangeBus;
       const f = yield* fixture;
       const upgrades = yield* makeUpgrades({
         running: previous,
-        settings: Effect.succeed({ upgradeChannel: "next", upgradeMode: "automatic" }),
+        settings: Effect.succeed({ upgradeChannel: "next", upgradeMode: "propose" }),
         platform: Result.succeed(f.platform),
+        ...engine,
         drain: () => Deferred.await(f.drained),
         resume: Effect.void,
       });
       yield* upgrades.check();
       const requestsState = yield* Ref.get(f.requests);
       expect(requestsState).toEqual(["next"]);
+      yield* upgrades.request(UpgradeRequest.make({ timing: "idle", version: Option.none() }));
 
       expect((yield* upgrades.status).phase).toBe("waiting");
       const launchedDone = yield* Deferred.isDone(f.launched);
@@ -172,7 +193,7 @@ it.live("checks the selected channel and waits for all admitted attempts before 
   ).pipe(Effect.provide(changeBusLayer)),
 );
 
-it.live("proposes without draining, and an immediate request bypasses the idle wait", () =>
+it.live("proposes without draining, and a request that names no timing doesn't wait", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const f = yield* fixture;
@@ -180,6 +201,7 @@ it.live("proposes without draining, and an immediate request bypasses the idle w
         running: previous,
         settings: Effect.succeed({ upgradeChannel: "latest", upgradeMode: "propose" }),
         platform: Result.succeed(f.platform),
+        ...engine,
         drain: () => Deferred.await(f.drained),
         resume: Effect.void,
       });
@@ -188,7 +210,7 @@ it.live("proposes without draining, and an immediate request bypasses the idle w
       expect((yield* upgrades.status).available).toBe(target);
 
       expect((yield* upgrades.status).phase).toBe("idle");
-      yield* upgrades.request(UpgradeRequest.make({ timing: "now", version: Option.none() }));
+      yield* upgrades.request(UpgradeRequest.make({ version: Option.none() }));
       const launchedResult = yield* Deferred.await(f.launched);
       expect(launchedResult).toBe(target);
       const duplicate = yield* upgrades
@@ -211,6 +233,7 @@ it.live("does not check when off, downgrade automatically, or retry a health-che
         running: previous,
         settings: Ref.get(settings),
         platform: Result.succeed(f.platform),
+        ...engine,
         drain: () => Effect.void,
         resume: Effect.void,
       });
@@ -248,6 +271,7 @@ it.live("does not check when off, downgrade automatically, or retry a health-che
         running: "2.0.0",
         settings: Ref.get(settings),
         platform: Result.succeed(f.platform),
+        ...engine,
         drain: () => Effect.void,
         resume: Effect.void,
       });
@@ -273,6 +297,7 @@ it.live("rejects a cached candidate from the previous channel", () =>
           ...f.platform,
           lookup: (selected) => Effect.succeed(selected === "next" ? target : stable),
         }),
+        ...engine,
         drain: () => Deferred.await(f.drained),
         resume: Effect.void,
       });
@@ -319,6 +344,7 @@ it.live("rejects an automatic candidate when the channel changes during its look
           ...f.platform,
           lookup: () => Ref.set(channel, "latest").pipe(Effect.as(target)),
         }),
+        ...engine,
         drain: () => Effect.void,
         resume: Effect.void,
       });
@@ -349,6 +375,7 @@ it.live("does not drain or install when automatic mode changes to propose during
           ...f.platform,
           lookup: () => Ref.set(currentMode, "propose").pipe(Effect.as(target)),
         }),
+        ...engine,
         drain: () => Ref.set(drainStarted, true),
         resume: Effect.void,
       });
@@ -378,6 +405,7 @@ it.live("refuses a missing helper before closing admission", () =>
           ...f.platform,
           preflight: Effect.fail(UpgradeError.make({ message: "Missing helper unit" })),
         }),
+        ...engine,
         drain: () => Ref.set(drainStarted, true),
         resume: Effect.void,
       });
@@ -408,6 +436,7 @@ it.effect("resumes admission when the helper fails while the server runs", () =>
           lookup: () => Ref.get(candidate),
           launch: (version) => Queue.offer(launches, version).pipe(Effect.asVoid),
         }),
+        ...engine,
         drain: () => Effect.void,
         resume: Ref.set(resumed, true),
       });
@@ -446,7 +475,7 @@ it.live("waits for registry propagation in automatic mode without closing admiss
     Effect.gen(function* () {
       const f = yield* fixture;
       const ready = yield* Ref.make(false);
-      const drainStarted = yield* Ref.make(false);
+      const deferred = yield* Ref.make(false);
       const upgrades = yield* makeUpgrades({
         running: previous,
         settings: Effect.succeed({ upgradeChannel: "next", upgradeMode: "automatic" }),
@@ -461,7 +490,9 @@ it.live("waits for registry propagation in automatic mode without closing admiss
               ),
             ),
         }),
-        drain: () => Ref.set(drainStarted, true),
+        ...engine,
+        defer: () => Ref.set(deferred, true),
+        drain: () => Effect.void,
         resume: Effect.void,
       });
       yield* upgrades.check().pipe(Effect.flip);
@@ -475,8 +506,8 @@ it.live("waits for registry propagation in automatic mode without closing admiss
 
         expect((yield* upgrades.status).phase).toBe("idle");
       }
-      const drainStartedState = yield* Ref.get(drainStarted);
-      expect(drainStartedState).toBe(false);
+      const deferredState = yield* Ref.get(deferred);
+      expect(deferredState).toBe(false);
       const launchedDone = yield* Deferred.isDone(f.launched);
       expect(launchedDone).toBe(false);
       yield* Ref.set(ready, true);
@@ -485,8 +516,8 @@ it.live("waits for registry propagation in automatic mode without closing admiss
       expect((yield* upgrades.status).available).toBe(target);
       const launchedResult = yield* Deferred.await(f.launched);
       expect(launchedResult).toBe(target);
-      const currentDrainStartedState = yield* Ref.get(drainStarted);
-      expect(currentDrainStartedState).toBe(true);
+      const deferredAfterRequest = yield* Ref.get(deferred);
+      expect(deferredAfterRequest).toBe(true);
     }),
   ),
 );
@@ -526,6 +557,7 @@ it.live("keeps the verified release and install outcome while a newer release is
                     return yield* UpgradeError.make({ message: reason });
                 }),
         }),
+        ...engine,
         drain: () => Deferred.await(f.drained),
         resume: Effect.void,
       });
@@ -591,6 +623,7 @@ it.live.each([
           running: previous,
           settings: Effect.succeed({ upgradeChannel: "next", upgradeMode: "automatic" }),
           platform: Result.succeed(f.platform),
+          ...engine,
           drain: () => Effect.void,
           resume: Effect.void,
         });
@@ -613,18 +646,26 @@ it.live(
       Effect.gen(function* () {
         const f = yield* fixture;
         const resumed = yield* Ref.make(false);
+        const mode = yield* Ref.make<"propose" | "automatic">("propose");
         const upgrades = yield* makeUpgrades({
           running: previous,
-          settings: Effect.succeed({ upgradeChannel: "next", upgradeMode: "automatic" }),
+          settings: Ref.get(mode).pipe(
+            Effect.map((upgradeMode) => ({ upgradeChannel: "next" as const, upgradeMode })),
+          ),
           platform: Result.succeed(f.platform),
+          ...engine,
           drain: () => Deferred.await(f.drained),
           resume: Ref.set(resumed, true),
         });
         yield* upgrades.check();
+        yield* upgrades.request(
+          UpgradeRequest.make({ timing: "idle", version: Option.some(target) }),
+        );
         const waiting = yield* upgrades.status;
         expect(waiting.target).toBe(target);
-        expect(waiting.message).toContain("New attempts are deferred");
+        expect(waiting.message).toContain("No other attempt starts until then");
         yield* upgrades.cancel;
+        yield* Ref.set(mode, "automatic");
         const resumedState = yield* Ref.get(resumed);
         expect(resumedState).toBe(true);
 
@@ -643,4 +684,115 @@ it.live(
         expect((yield* upgrades.status).phase).toBe("installing");
       }),
     ),
+);
+
+it.live("starts no attempt after a request, says what it does to each, and allows a new one", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const deferred = yield* Ref.make(Option.none<ReleaseVersion>());
+      const upgrades = yield* makeUpgrades({
+        running: previous,
+        settings: Effect.succeed({ upgradeChannel: "next", upgradeMode: "propose" }),
+        platform: Result.succeed({
+          ...f.platform,
+          launch: () => Effect.fail(UpgradeError.make({ message: "The helper didn't start" })),
+        }),
+        defer: (version) => Ref.set(deferred, Option.some(version)),
+        drain: () => Effect.die("An upgrade now doesn't wait for running attempts"),
+        resume: Ref.set(deferred, Option.none()),
+        attempts: Effect.succeedSome(
+          new Map([
+            [RunId.make("run-1"), "running" as const],
+            [RunId.make("run-2"), "preparing" as const],
+          ]),
+        ),
+      });
+      const status = yield* upgrades.status;
+      expect(status.attempts.map(({ run, effect }) => [run, effect])).toEqual([
+        ["run-1", "resumes"],
+        ["run-2", "waits"],
+      ]);
+      expect(status.effect?.now).toBe(
+        "1 attempt stops its current command and resumes. The restart waits at most 5 minutes for 1 attempt that starts or finishes.",
+      );
+      const now = UpgradeRequest.make({ version: Option.some(target) });
+      yield* upgrades.request(now);
+      const whenAccepted = yield* Ref.get(deferred);
+      expect(whenAccepted).toEqual(Option.some(target));
+      const failed = yield* upgrades.status.pipe(
+        Effect.repeat({
+          schedule: Schedule.spaced("5 millis"),
+          until: ({ phase }) => phase === "failed",
+        }),
+      );
+      expect(failed.message).toBe("The helper didn't start");
+      const afterFailure = yield* Ref.get(deferred);
+      expect(afterFailure).toEqual(Option.none());
+      yield* upgrades.request(now);
+    }),
+  ),
+);
+
+/** What the status says about an upgrade while attempts are in `phases`, each of a run named after its place. */
+const statusDuring = Effect.fn("test.statusDuring")(function* (
+  phases: ReadonlyArray<AttemptPhase>,
+) {
+  const f = yield* fixture;
+  const upgrades = yield* makeUpgrades({
+    running: previous,
+    settings: Effect.succeed({ upgradeChannel: "next", upgradeMode: "propose" }),
+    platform: Result.succeed(f.platform),
+    ...engine,
+    drain: () => Deferred.await(f.drained),
+    resume: Effect.void,
+    attempts: Effect.succeedSome(
+      new Map(phases.map((phase, index) => [RunId.make(`run-${index}`), phase])),
+    ),
+  });
+  return yield* upgrades.status;
+});
+
+it.live.each([
+  [
+    ["running", "running", "running", "running", "running", "running", "running"],
+    "7 attempts stop their current command and resume.",
+    "The upgrade waits until 7 attempts finish, which can take hours, and no other attempt starts until then.",
+  ],
+  [
+    ["running"],
+    "1 attempt stops its current command and resumes.",
+    "The upgrade waits until 1 attempt finishes, which can take hours, and no other attempt starts until then.",
+  ],
+  [
+    ["finishing", "reattaching"],
+    "The restart waits at most 5 minutes for 2 attempts that start or finish.",
+    "The upgrade waits until 2 attempts finish, which can take hours, and no other attempt starts until then.",
+  ],
+  [[], "No attempt is running.", "No attempt is running, so the upgrade starts at once."],
+] as const)("the status says what an upgrade does to attempts that are %s", ([phases, now, idle]) =>
+  Effect.gen(function* () {
+    const { effect } = yield* statusDuring(phases);
+    expect(effect).toEqual({ now, idle });
+  }).pipe(Effect.scoped),
+);
+
+it.live("the status says why a restart resumes or waits for an attempt in each phase", () =>
+  Effect.gen(function* () {
+    const { attempts } = yield* statusDuring(["preparing", "reattaching", "running", "finishing"]);
+    expect(attempts.map(({ run, effect, reason }) => [run, effect, reason])).toEqual([
+      ["run-0", "waits", "It prepares its checkout, and the restart waits until its agent runs."],
+      [
+        "run-1",
+        "waits",
+        "It resumes after an earlier restart, and this restart waits until it has resumed.",
+      ],
+      [
+        "run-2",
+        "resumes",
+        "Its agent runs, so its command in progress stops and it resumes after the restart.",
+      ],
+      ["run-3", "waits", "It stores its results, and the restart waits until they are stored."],
+    ]);
+  }).pipe(Effect.scoped),
 );

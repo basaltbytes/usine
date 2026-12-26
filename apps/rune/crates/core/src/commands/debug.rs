@@ -6,6 +6,7 @@ impl std::fmt::Debug for AppCommand {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::SaveReaderMemory(_) => f.write_str("SaveReaderMemory"),
+            Self::SaveWorkspace(_) => f.write_str("SaveWorkspace"),
             Self::SaveReviewComments(_) => f.write_str("SaveReviewComments"),
             Self::SendReview(send) => f
                 .debug_struct("SendReview")
@@ -83,19 +84,11 @@ impl std::fmt::Debug for AppCommand {
                 .finish(),
             Self::LoadPullRequestFiles {
                 project,
-                repository,
-                pull_number,
-                scope,
-                base,
-                head,
+                comparison,
             } => f
                 .debug_struct("LoadPullRequestFiles")
                 .field("project", project)
-                .field("repository", repository)
-                .field("pull_number", pull_number)
-                .field("scope", scope)
-                .field("base", base)
-                .field("head", head)
+                .field("comparison", comparison)
                 .finish(),
             Self::OpenRun { run_id, .. } => {
                 f.debug_struct("OpenRun").field("run_id", run_id).finish()
@@ -111,30 +104,35 @@ impl std::fmt::Debug for AppCommand {
                 .field("attempt_id", attempt_id)
                 .field("before", before)
                 .finish(),
-            Self::LoadRunText { run_id, part } => f
+            Self::LoadRunText { task, run_id, part } => f
                 .debug_struct("LoadRunText")
+                .field("task", task)
                 .field("run_id", run_id)
                 .field("part", part)
                 .finish(),
-            Self::LoadStepOutput { run_id, name } => f
+            Self::LoadStepOutput { task, run_id, name } => f
                 .debug_struct("LoadStepOutput")
+                .field("task", task)
                 .field("run_id", run_id)
                 .field("name", name)
                 .finish(),
             Self::LoadProjectBlob {
+                task,
                 project,
                 repository,
                 sha,
             } => f
                 .debug_struct("LoadProjectBlob")
+                .field("task", task)
                 .field("project", project)
                 .field("repository", repository)
                 .field("sha", sha)
                 .finish(),
-            Self::LoadWalkthroughReview { run_id, name } => f
+            Self::LoadWalkthroughReview { run_id, name, read } => f
                 .debug_struct("LoadWalkthroughReview")
                 .field("run_id", run_id)
                 .field("name", name)
+                .field("read", read)
                 .finish(),
             Self::SaveWalkthroughReview {
                 run_id,
@@ -275,22 +273,24 @@ impl std::fmt::Debug for AppCommand {
                 .field("to_lane", to_lane)
                 .finish(),
             Self::CheckMerge {
-                repository,
+                task,
                 pull_number,
                 head,
             } => f
                 .debug_struct("CheckMerge")
-                .field("repository", repository)
+                .field("task", task)
                 .field("pull_number", pull_number)
                 .field("head", head)
                 .finish(),
             Self::MergePull {
+                task,
                 repository,
                 pull_number,
                 head,
                 method,
             } => f
                 .debug_struct("MergePull")
+                .field("task", task)
                 .field("repository", repository)
                 .field("pull_number", pull_number)
                 .field("head", head)
@@ -349,6 +349,18 @@ impl std::fmt::Debug for AppCommand {
                 .field("anchor", anchor)
                 .field("origin", origin)
                 .finish(),
+            Self::MoveTurnToInstance { turn_id, .. } => {
+                f.debug_tuple("MoveTurnToInstance").field(turn_id).finish()
+            }
+            Self::RunTurnAgain { turn_id, place, .. } => f
+                .debug_struct("RunTurnAgain")
+                .field("turn_id", turn_id)
+                .field("place", place)
+                .finish(),
+            Self::Computer(command) => f.debug_tuple("Computer").field(command).finish(),
+            Self::RemoveComputer { id } => f.debug_tuple("RemoveComputer").field(id).finish(),
+            Self::RenameComputer { id, .. } => f.debug_tuple("RenameComputer").field(id).finish(),
+            Self::ReportComputer { id } => f.debug_tuple("ReportComputer").field(id).finish(),
             Self::SendConversationMessage {
                 conversation_id, ..
             } => f

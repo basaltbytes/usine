@@ -673,3 +673,25 @@ addEntry("status_bar", { id: "words", show: () => {
     let read = log(&rt, "user");
     assert_eq!(read[read.len() - 2..], [words(&needs), words(&reasons)]);
 }
+
+/// Catches a plugin that reaches a command through `tab.open` that it can't run by itself, and one
+/// that can't open a page in a tab.
+#[test]
+fn a_plugin_opens_only_its_pages_in_a_tab() {
+    let open = r#"async () => {
+      for (const page of ["conversation.new", "nav.loops:core"]) {
+        const answer = await commands.run(`tab.open:${page}`);
+        console.log(`${page}: ${answer.ran}`);
+      }
+    }"#;
+    let (mut rt, _sent) = mount(vec![two_commands(open, "() => {}")], &[]);
+    let tabs = rt.state.workspace.len();
+    press(&mut rt, 'U');
+    frame(&mut rt);
+    let lines = log(&rt, "builds");
+    let refusal = "A plugin can't run conversation.new";
+    assert_eq!(count(&lines, refusal), 1, "{lines:?}");
+    assert_eq!(count(&lines, "conversation.new: false"), 1, "{lines:?}");
+    assert_eq!(count(&lines, "nav.loops:core: true"), 1, "{lines:?}");
+    assert_eq!(rt.state.workspace.len(), tabs + 1);
+}

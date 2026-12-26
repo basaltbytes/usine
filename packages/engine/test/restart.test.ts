@@ -434,7 +434,7 @@ describe("engine restart", () => {
               kind: "local",
               release: Effect.void,
             }),
-          execute: (execution) =>
+          execute: (execution, io) =>
             Ref.updateAndGet(executions, (seen) => [
               ...seen,
               [execution.attempt.id, execution.reattach] as const,
@@ -444,9 +444,7 @@ describe("engine restart", () => {
                   ? Ref.update(live, (ids) => new Set([...ids, execution.attempt.id])).pipe(
                       Effect.andThen(Effect.never),
                     )
-                  : Effect.succeed(
-                      StepCompletion.fromResult(stepResult("finished by the reattached parent")),
-                    ),
+                  : Effect.as(io.checkoutAcquired, StepCompletion.fromResult(stepResult("done"))),
               ),
             ),
         });

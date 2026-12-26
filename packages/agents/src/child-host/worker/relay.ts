@@ -16,7 +16,6 @@ import {
   readFileSync,
   readSync,
   rmSync,
-  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -76,7 +75,7 @@ export const relay = async (files: OwnerFiles, launch: Launch, sources: WorkerSo
     existsSync(files.root) &&
     (!files.ownerAlive(files.pidFile) ||
       readFileSync(files.environmentFile, "utf8") !== environmentHash ||
-      Date.now() - statSync(files.heartbeat).mtimeMs > launch.lease)
+      existsSync(files.expired))
   ) {
     await files.stopOwner();
     rmSync(files.root, { recursive: true, force: true });

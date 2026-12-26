@@ -141,6 +141,7 @@ impl FetchCtx {
                 }
             },
             AppCommand::MergePull {
+                task,
                 repository,
                 pull_number,
                 head,
@@ -150,18 +151,15 @@ impl FetchCtx {
                     .client
                     .merge_pull(&repository, pull_number, &head, &method)
                     .await;
-                if let Err(ref err) = res {
-                    self.observe_api_error(err);
+                match &res {
+                    Ok(_) => plan = RefreshPlan::work(),
+                    Err(err) => self.observe_api_error(err),
                 }
-                let error = res.as_ref().err().map(ToString::to_string);
                 self.emit(BackendEvent::MergePullFinished {
-                    repository,
+                    task,
                     pull_number,
-                    error,
+                    error: res.err().map(|err| err.to_string()),
                 });
-                if res.is_ok() {
-                    plan = RefreshPlan::work();
-                }
             }
             AppCommand::RunAction {
                 run_id,

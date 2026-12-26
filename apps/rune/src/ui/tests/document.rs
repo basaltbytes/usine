@@ -122,12 +122,12 @@ fn a_pending_deletion_locks_the_form_and_the_source() {
 #[test]
 fn a_pending_deletion_locks_the_provider_suggestions() {
     for (kind, suggestion) in [
-        ("ssh", "worker-gw-prov-sug-eu-hetzner-1-1"),
-        ("ssh", "worker-prov-apikey-sug-eu-hetzner-1-1"),
-        ("cloudflare", "worker-cf-prov-sug-eu-hetzner-1-1"),
+        (1, "worker-gw-prov-sug-eu-hetzner-1-1"),
+        (1, "worker-prov-apikey-sug-eu-hetzner-1-1"),
+        (2, "worker-cf-prov-sug-eu-hetzner-1-1"),
     ] {
         let (mut rt, mut rx) = mount_scene("worker-detail", (1360.0, 4000.0), |_| {});
-        click(&mut rt, &format!("worker-kind-eu-hetzner-1-{kind}"));
+        click(&mut rt, &format!("worker-kind-eu-hetzner-1/segment{kind}"));
         click(&mut rt, "entity-delete-arm-worker-eu-hetzner-1");
         let refused = confirm_deletion(&mut rt, &mut rx, "worker-eu-hetzner-1");
         let filled = |rt: &Runtime<AppState>| {

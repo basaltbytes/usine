@@ -16,6 +16,7 @@ import {
   memoryStore,
   message,
   request,
+  until,
 } from "../conversation/fixture.ts";
 import { brain, scriptedHarness } from "../conversation/harness.ts";
 import {
@@ -189,7 +190,16 @@ describe("the limits of a turn on a computer", () => {
         const beyond = yield* start;
         const last = yield* start;
         yield* lastState(beyond.conversation, "Waiting");
-        yield* lastState(last.conversation, "Waiting");
+        const full = yield* lastState(last.conversation, "Waiting");
+        const isFull = (record: typeof full) => {
+          const state = record.turns.at(-1)?.state;
+          return state?._tag === "Waiting" && state.full === true;
+        };
+        assert.isTrue(isFull(full), "the turn waits for a place, and not for a connection");
+        const since = (record: typeof full) => {
+          const state = record.turns.at(-1)?.state;
+          return state?._tag === "Waiting" ? state.since : undefined;
+        };
         const seats = () => computer.sent.filter((tag) => tag === "OpenSeat").length;
         assert.strictEqual(seats(), LINK_MAX_TURNS, "the computer hears of no turn that waits");
 
@@ -199,6 +209,18 @@ describe("the limits of a turn on a computer", () => {
         yield* lastState(beyond.conversation, "Succeeded");
         yield* lastState(last.conversation, "Succeeded");
         assert.strictEqual(seats(), LINK_MAX_TURNS + 2);
+
+        // The canceled turn's place fills again, and then the computer goes away.
+        yield* Effect.tap(start, () => computer.openSeat);
+        const cut = yield* start;
+        const waited = yield* lastState(cut.conversation, "Waiting");
+        assert.isTrue(isFull(waited));
+        yield* computer.disconnect;
+        const offline = yield* until(cut.conversation, (turns) => {
+          const state = turns.at(-1)?.state;
+          return state?._tag === "Waiting" && state.full !== true;
+        });
+        assert.deepStrictEqual(since(offline), since(waited), "it waits since the same time");
       }).pipe(asOperator, Effect.provide(layer));
     }).pipe(Effect.scoped),
   );

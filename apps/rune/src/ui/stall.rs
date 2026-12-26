@@ -2,12 +2,13 @@
 //! Overview `Stalled` table, and `TaskDetail` screen.
 
 use rune::{Cursor, El, Span, Tx, col, rich, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Loader};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{Action, AgentBrain, StalledItemView};
 
 use crate::commands::page::{self, PageControl, Takes};
 use crate::state::{AppState, OperationCall, OperationStatus};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::usine_mark_running_el;
 
 /// Where a [`stall_action_button`] is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -193,7 +194,7 @@ pub(crate) fn render_notice_action_button(
                 .variant(variant)
                 .control_size(ControlSize::Small);
             if matches!(status, OperationStatus::Pending) {
-                btn = btn.leading(Loader::new().size(12.0).build(&theme.kit));
+                btn = btn.leading(usine_mark_running_el(12.0, theme));
             }
             if !can.allowed {
                 btn = btn.help(

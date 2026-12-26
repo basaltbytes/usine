@@ -21,7 +21,7 @@ use crate::runtime::connections::ActiveTarget;
 use crate::runtime::fetch::InternalEvent;
 use crate::runtime::refresh::{RefreshSlot, SlotOptions};
 use crate::runtime::setup_flow::PreflightError;
-use crate::server::{CrashDecision, ManagedServer, ServerError, ServerLaunchSpec};
+use crate::server::{CrashDecision, ManagedServer, ServerLaunchSpec};
 use crate::shell_env::load_runtime_env;
 
 impl RuntimeActor {
@@ -181,45 +181,36 @@ impl RuntimeActor {
         if self.allow_volatile_fallback {
             spec = spec.with_allow_volatile_instance();
         }
+        spec.handover_skip = Some(self.handover_skip.subscribe());
 
         self.snapshot.phase = ServerPhase::Starting;
         self.snapshot.port = Some(port);
         self.snapshot.url = Some(format!("http://127.0.0.1:{port}"));
         self.emit_snapshot();
 
-        let (cancel_tx, cancel_rx) = watch::channel(false);
-        let mut start_fut = std::pin::pin!(ManagedServer::start(
-            spec,
-            Some(Arc::clone(&self.sink)),
-            Some(cancel_rx),
-        ));
-
-        let mut interrupt_outcome: Option<BootOutcome> = None;
-
-        let start_result = loop {
-            tokio::select! {
-                res = &mut start_fut => break res,
-                maybe_cmd = cmd_rx.recv() => {
-                    if let Some(outcome) = self.handle_boot_interrupt(maybe_cmd).await {
-                        interrupt_outcome = Some(outcome);
-                        if cancel_tx.send(true).is_err() {
-                            debug!("Cancel channel closed during server startup");
+        let mut server = match ManagedServer::spawn(spec, Some(Arc::clone(&self.sink))) {
+            Ok(server) => server,
+            Err(err) => {
+                self.handle_server_failure(err.to_string(), gen_id);
+                return BootOutcome::Failed;
+            }
+        };
+        let ready = {
+            let mut ready = std::pin::pin!(server.become_ready());
+            loop {
+                tokio::select! {
+                    res = &mut ready => break Ok(res),
+                    maybe_cmd = cmd_rx.recv() => {
+                        if let Some(outcome) = self.handle_boot_interrupt(maybe_cmd).await {
+                            break Err(outcome);
                         }
-                        if let Ok(server) = start_fut.await {
-                            server.stop().await;
-                        }
-                        break Err(ServerError::Cancelled);
                     }
                 }
             }
         };
 
-        if let Some(outcome) = interrupt_outcome {
-            return outcome;
-        }
-
-        match start_result {
-            Ok(server) => {
+        match ready {
+            Ok(Ok(())) => {
                 let base_url = server.base_url().to_owned();
                 let preflight = self.preflight_local_version_and_auth_info(&base_url).await;
                 let preflight_version = match preflight {
@@ -228,7 +219,7 @@ impl RuntimeActor {
                         let log_file = server.log_file().to_path_buf();
                         let server_port = server.port();
                         let fallback_ver = server.version().map(ToOwned::to_owned);
-                        server.stop().await;
+                        self.stopping(server.stop()).await;
                         self.active_pid.store(0, Ordering::SeqCst);
                         self.snapshot = ServerSnapshot {
                             phase: ServerPhase::Idle,
@@ -247,12 +238,12 @@ impl RuntimeActor {
                         return BootOutcome::Failed;
                     }
                     Err(PreflightError::Error(err)) => {
-                        server.stop().await;
+                        self.stopping(server.stop()).await;
                         self.enter_terminal_error(err, restart_attempt);
                         return BootOutcome::Failed;
                     }
                     Err(PreflightError::Interrupted(outcome)) => {
-                        server.stop().await;
+                        self.stopping(server.stop()).await;
                         return outcome;
                     }
                 };
@@ -261,7 +252,7 @@ impl RuntimeActor {
                 {
                     Ok(client) => Arc::new(client),
                     Err(err) => {
-                        server.stop().await;
+                        self.stopping(server.stop()).await;
                         self.enter_terminal_error(err.to_string(), restart_attempt);
                         return BootOutcome::Failed;
                     }
@@ -290,8 +281,12 @@ impl RuntimeActor {
                 self.spawn_initial_load(InitialReads::AfterOverview);
                 BootOutcome::Started
             }
-            Err(ServerError::Cancelled) => BootOutcome::Failed,
-            Err(err) => {
+            Err(outcome) => {
+                self.stopping(server.stop()).await;
+                outcome
+            }
+            Ok(Err(err)) => {
+                self.stopping(server.stop()).await;
                 self.handle_server_failure(err.to_string(), gen_id);
                 BootOutcome::Failed
             }
@@ -647,13 +642,13 @@ impl RuntimeActor {
 
     pub(super) async fn stop_active_server(&mut self) {
         self.stop_sse_nowait();
-        self.client = None;
         self.clear_in_flight_review_saves();
         self.clear_refresh_state();
         self.sink.emit(BackendEvent::SseConnectionChanged(false));
         if let Some(server) = self.server.take() {
-            server.stop().await;
+            self.stopping(server.stop()).await;
         }
+        self.client = None;
         self.active_pid.store(0, Ordering::SeqCst);
     }
 
@@ -742,12 +737,11 @@ impl RuntimeActor {
     }
 
     pub(super) async fn shutdown(&mut self) {
-        self.snapshot.phase = ServerPhase::Stopping;
-        self.emit_snapshot();
         self.stop_updater();
         self.cancel_pending_browser_auth_silent();
         self.cancel_pending_setup_manifest_silent();
         self.bump_gen();
+        self.stop_computers().await;
         self.stop_active_server().await;
         info!("Background runtime actor shut down cleanly");
     }

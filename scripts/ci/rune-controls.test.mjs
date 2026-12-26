@@ -26,6 +26,37 @@ ${view}:6 builds its own tab. Use page_tab from ui::components.
   );
 });
 
+test("names the shared component of each role", (t) => {
+  const { write, run } = repository(t, "rune-controls");
+  write(
+    view,
+    `el().role("radiogroup");
+el().role("radio");
+el().role("checkbox");
+el().role("menu");
+el().role("menuitem");
+el().role("menuitemcheckbox");
+el().role("menuitemradio");
+el().role("option");
+el().role("progressbar");`,
+  );
+  const result = run();
+  assert.equal(result.status, 1);
+  assert.equal(
+    result.stderr,
+    `${view}:1 builds its own radiogroup. Use SegmentedControl from ui::components.
+${view}:2 builds its own radio. Use SegmentedControl from ui::components.
+${view}:3 builds its own checkbox. Use Checkbox from ui::components.
+${view}:4 builds its own menu. Use Menu from rune_kit.
+${view}:5 builds its own menuitem. Use Menu from rune_kit.
+${view}:6 builds its own menuitemcheckbox. Use Menu from rune_kit.
+${view}:7 builds its own menuitemradio. Use Menu from rune_kit.
+${view}:8 builds its own option. Use OptionList from ui::components.
+${view}:9 builds its own progressbar. Use ProgressBar or usine_mark_running_el from ui::components.
+`,
+  );
+});
+
 test("a continued string, a raw literal or an escaped character cannot hide a role", (t) => {
   const { write, run } = repository(t, "rune-controls");
   write(

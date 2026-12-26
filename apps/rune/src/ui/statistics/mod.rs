@@ -10,7 +10,8 @@ use crate::state::AppState;
 pub(crate) use crate::state::format_int;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Callout, compact_empty_state, loading_skeleton_panel, panel_card, standard_card,
+    Callout, SegmentedControl, compact_empty_state, loading_skeleton_panel, panel_card,
+    standard_card,
 };
 use crate::ui::settings::editor::status_pill;
 use crate::ui::statistics::charts::tasks_done_chart;
@@ -21,7 +22,7 @@ use metrics::{
     kpi_first_time_right_card, kpi_tasks_done_card, kpi_tokens_per_task_card, time_per_task_card,
 };
 use rune::{El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{StatisticsView, StatisticsWindow, UntimedTasksView};
 use usine_rune_core::commands::AppCommand;
 
@@ -163,7 +164,8 @@ fn window_subtitle(data: &StatisticsView) -> Option<String> {
 
 fn window_switch(
     active: StatisticsWindow,
-    on_pick: impl Fn(&mut AppState, StatisticsWindow) + Clone + 'static,
+    key: String,
+    on_pick: impl Fn(&mut AppState, StatisticsWindow) + 'static,
     theme: &UsineTheme,
 ) -> El {
     let windows = [
@@ -172,13 +174,13 @@ fn window_switch(
         StatisticsWindow::All,
     ];
     SegmentedControl::new(
-        &windows.map(StatisticsWindow::as_query_str),
-        windows.iter().position(|&window| window == active),
+        key,
+        "Statistics window",
+        windows.map(|window| (window, window.as_query_str())),
+        active,
     )
-    .label("Statistics window")
-    .fit()
-    .on_pick(move |s: &mut AppState, index, _| on_pick(s, windows[index]))
-    .build(&theme.segmented_kit())
+    .on_pick(move |s, window, _| on_pick(s, window))
+    .build(theme)
 }
 
 fn untimed_line(u: &UntimedTasksView) -> String {
@@ -213,6 +215,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
     let subtitle = current_data.and_then(window_subtitle);
     let toggle = window_switch(
         stats.window,
+        "stats-window".to_owned(),
         |s, next| {
             if s.statistics.window == next
                 && s.statistics.data_for(next).is_some()
@@ -233,8 +236,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
             }
         },
         theme,
-    )
-    .key("stats-window");
+    );
 
     let mut title_block = col().gap(2.0).child(
         row()
@@ -347,13 +349,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
             body = body.child(chart_card);
 
             // 3. Time per task share bar & per-loop breakdown table.
-            body = body.child(time_per_task_card(
-                stats.data_revision,
-                data,
-                data.time.as_ref(),
-                &stats.time_share_hover,
-                theme,
-            ));
+            body = body.child(time_per_task_card(state, data, data.time.as_ref(), theme));
 
             // 4. Models comparison cards for each agent in `data.agents`.
             let active_agents: Vec<_> = data
@@ -872,7 +868,7 @@ mod tests {
         assert!(texts.iter().any(|t| t == "35%"));
         assert!(texts.iter().any(|t| t == "provider-x"));
 
-        rt.click("stats-breakdown-tab-model");
+        rt.click("stats-breakdown-tab/segment2");
         rt.frame(1.0 / 60.0);
         assert_eq!(
             rt.state.statistics.breakdown_tab,

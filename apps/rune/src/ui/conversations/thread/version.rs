@@ -64,6 +64,8 @@ pub(super) fn conversation_feed_version(
         .canceling_turns
         .len()
         .hash(&mut hasher);
+    state.computers.acting_turns.len().hash(&mut hasher);
+    state.computers.turn_errors.len().hash(&mut hasher);
     hasher.finish()
 }
 
@@ -102,6 +104,15 @@ pub(super) fn turn_memo_version(
         .canceling_turns
         .contains(&turn.turn_id)
         .hash(&mut hasher);
+    let computers = &state.computers;
+    let acting = computers.acting_turns.contains(&turn.turn_id);
+    let error = computers.turn_errors.get(&turn.turn_id);
+    (acting, error).hash(&mut hasher);
+    turn.ran_on.as_ref().map(ran_on_label).hash(&mut hasher);
+    let view = state.conversation(conversation_id);
+    if let Some((notice, actions)) = view.and_then(|view| state.turn_notice(view, turn)) {
+        (notice.line, actions).hash(&mut hasher);
+    }
 
     if let Some(prompt) = &turn.prompt {
         match prompt {
@@ -150,7 +161,7 @@ pub(super) fn turn_memo_version(
         TurnStateView::Succeeded { .. } => 2u8.hash(&mut hasher),
         TurnStateView::Failed { failure, .. } => {
             3u8.hash(&mut hasher);
-            text_fingerprint(&failure_reason(failure)).hash(&mut hasher);
+            text_fingerprint(&failure_reason(failure, &state.local_now())).hash(&mut hasher);
         }
         TurnStateView::Canceled { by, .. } => {
             4u8.hash(&mut hasher);
@@ -160,9 +171,9 @@ pub(super) fn turn_memo_version(
             5u8.hash(&mut hasher);
             raw.hash(&mut hasher);
         }
-        TurnStateView::Waiting { name, .. } => {
+        TurnStateView::Waiting { name, full, .. } => {
             6u8.hash(&mut hasher);
-            name.hash(&mut hasher);
+            (name, full).hash(&mut hasher);
         }
     }
 

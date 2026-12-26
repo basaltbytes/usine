@@ -220,7 +220,8 @@ const makeLocalExecutor = (options: LocalExecutorOptions) =>
       isLive: lifecycle.isLive,
       outcome: lifecycle.outcome,
       preflight,
-      prepare: (request) =>
+      maxReattachMinutes: lifecycle.maxReattachMinutes,
+      prepare: (request, retry) =>
         lifecycle.prepare(
           request,
           verifyHarnessReadiness(
@@ -229,6 +230,7 @@ const makeLocalExecutor = (options: LocalExecutorOptions) =>
             [request.agent.brain],
             harnessReadiness,
           ).pipe(Effect.as(placeFor(request))),
+          retry,
         ),
       sweep: Effect.void,
     });

@@ -3,7 +3,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::controls::opens_a_card_menu;
 use super::presses::{PERSONA, command_enter, hold};
 use super::scripts::{NOTHING, SYNC, Said, acme, chord, hears, says};
 use super::*;
@@ -166,11 +165,9 @@ fn assert_account_menu_shows(rt: &Runtime<AppState>, letters: [Option<&str>; 4])
         let key = format!("sidebar-account-menu-item-{item}");
         let label = letter.map(|letter| chord(&format!("mod+{letter}")).label());
         assert_eq!(shortcut_of(rt, &key), json!(label), "{item}");
-        let inside = rt.elements().into_iter().filter(|e| e.path.contains(&key));
-        let caps = inside.filter_map(|e| e.text.filter(|text| text.chars().count() == 1));
-        let caps: Vec<_> = caps.filter(|text| text != "⌘").collect();
-        let expected: Vec<_> = letter.map(str::to_uppercase).into_iter().collect();
-        assert_eq!(caps, expected, "{item}");
+        let mut inside = rt.elements().into_iter().filter(|e| e.path.contains(&key));
+        let shown = inside.find(|e| e.key.as_deref() == Some("shortcut"));
+        assert_eq!(shown.and_then(|e| e.text), label, "{item}");
     }
 }
 
@@ -308,15 +305,14 @@ fn share_on_target(rt: &mut Runtime<AppState>, id: CommandId, target: &str) {
 /// run beside it.
 #[test]
 fn a_past_run_on_a_card_shows_its_own_key() {
-    let (mut rt, _sent) = open("board", Value::Null);
-    opens_a_card_menu(&mut rt.state);
+    let (mut rt, _sent) = open("board-menu-runs", Value::Null);
     share_on_target(&mut rt, ids::RUN_OPEN, "run-older");
     for (run, shows) in [("run-older", true), ("run-oldest", false)] {
         let key = format!("card-menu-history-run-{run}");
         let label = shows.then(|| chord("mod+j").label());
         assert_eq!(shortcut_of(&rt, &key), json!(label), "{run}");
         let texts = texts_in(&rt, &key);
-        assert_eq!(texts.last().is_some_and(|text| text == "J"), shows, "{run}");
+        assert_eq!(texts.last() == label.as_ref(), shows, "{run}");
     }
 }
 
@@ -336,7 +332,8 @@ fn the_menu_of_a_conversation_shows_its_own_key_beside_the_letter() {
             conversation.clone_into(id);
             rt.invalidate();
             frame(&mut rt);
-            for (item, shown) in [("open", open), ("archive", "A")] {
+            let shown = [("open", open), ("open-in-new-tab", "T"), ("archive", "A")];
+            for (item, shown) in shown {
                 assert_eq!(shortcut_of(&rt, item), shown, "{scene}: {conversation}");
                 let texts = texts_in(&rt, item);
                 assert_eq!(texts.last().map(String::as_str), Some(shown), "{scene}");
@@ -403,35 +400,37 @@ fn the_menu_of_a_conversation_offers_the_keys_that_work_while_it_is_open() {
     }
 }
 
-/// Catches keycaps that run past the edge of a card's menu, or that push a label out of its row.
+/// Catches a key that runs past the edge of a card's menu, or that pushes a label out of its row.
 #[test]
 fn long_keys_fit_in_the_menu_of_a_card() {
     let long = "mod+alt+shift+cmd+backspace";
-    for (run, item, label) in [
-        ("run-142", "card-menu-open-run", "Open run"),
+    for (run, menu, item, label) in [
+        (
+            "run-142",
+            "card-menu-acme/core#142-menu",
+            "card-menu-open-run",
+            "Open run",
+        ),
         (
             "run-older",
+            "card-menu-run-history-sub-menu",
             "card-menu-history-run-run-older",
             "core/implement",
         ),
     ] {
-        let (mut rt, _sent) = open("board", json!({ long: format!("run.open:{run}") }));
-        opens_a_card_menu(&mut rt.state);
-        rt.invalidate();
-        frame(&mut rt);
+        let (rt, _sent) = open(
+            "board-menu-runs",
+            json!({ long: format!("run.open:{run}") }),
+        );
         assert_eq!(shortcut_of(&rt, item), chord(long).label());
         let elements = rt.elements();
         let find = |key: &str| elements.iter().find(|e| e.key.as_deref() == Some(key));
-        let surface = find("board-card-menu-content").expect("menu").rect;
         let row = find(item).expect("item");
+        let surface = find(menu).expect("menu").rect;
         let inside = elements.iter().filter(|e| e.path.starts_with(&row.path));
         let texts: Vec<_> = inside.filter(|e| e.text.is_some()).collect();
         assert_eq!(texts[0].text.as_deref(), Some(label));
-        let ty = &rt.state.theme.kit.ty;
-        let font = match run {
-            "run-142" => ty.ui,
-            _ => ty.small_medium,
-        };
+        let font = rt.state.theme.kit.ty.ui_compact;
         let (needed, _) = rune::text::measure(label, &[], font, None);
         assert!(
             texts[0].visible[2] >= needed - 0.5,
@@ -454,7 +453,10 @@ fn texts_in(rt: &Runtime<AppState>, key: &str) -> Vec<String> {
     let elements = rt.elements();
     let item = elements.iter().find(|e| e.key.as_deref() == Some(key));
     let item = item.unwrap_or_else(|| panic!("missing {key}"));
-    let inside = elements.iter().filter(|e| e.path.starts_with(&item.path));
+    let inside = elements.iter().filter(|e| {
+        let rest = e.path.strip_prefix(&item.path);
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    });
     inside.filter_map(|e| e.text.clone()).collect()
 }
 
@@ -472,6 +474,35 @@ pub(super) fn assert_item_shows(rt: &Runtime<AppState>, key: &str, letter: Optio
         }
         None => assert_eq!(texts.len(), 1, "{key}: {texts:?}"),
     }
+}
+
+/// Catches a key of `tab.close` that no other command can share, and one that closes the window or a
+/// tab because the command that shares it can't run.
+#[test]
+fn a_command_can_share_the_key_that_closes_a_tab() {
+    let said = Said::default();
+    let (mut rt, _sent) = open("tabs-unsaved", Value::Null);
+    let applies = Rc::new(RefCell::new(true));
+    let when = applies.clone();
+    let command = says(SYNC, "Synced", &said).chord(chord("mod+w"));
+    let command = command.when(move |_, _| *when.borrow());
+    rt.state.commands.register_for(acme(), command);
+    press(&mut rt, shortcut('1'));
+    press(&mut rt, shortcut('w'));
+    assert!(rt.find("leave-guard-stay-btn").is_some());
+    assert_eq!(said.take(), NOTHING);
+
+    // Behind the dialog, `tab.close` can't run.
+    hold(&mut rt, &shortcut('w'));
+    assert_eq!(said.take(), ["Synced"]);
+    applies.replace(false);
+    let mut taken = false;
+    rt.update(|state, tx| taken = crate::ui::on_key(state, &shortcut('w'), tx));
+    frame(&mut rt);
+    assert!(taken);
+    assert_eq!(said.take(), NOTHING);
+    assert_eq!(rt.state.workspace.len(), 2);
+    assert!(rt.find("leave-guard-stay-btn").is_some());
 }
 
 /// Catches a held key that goes on with another command once the first one changed the page.

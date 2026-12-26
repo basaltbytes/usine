@@ -1,24 +1,29 @@
 //! The scene with every control of `ui/components/` and the kit controls that the app uses.
 
 use rune::{Align, Chord, ChordKey, ChordMod, El, TextEdit, col, row, text};
+use rune_kit::shell::TabItem;
 use rune_kit::{
-    Button, ButtonVariant, Checkbox, ControlSize, IconButton, IconButtonVariant, NumberField,
-    NumberFieldState, SegmentedControl, Select, SelectAppearance, State, TextArea, TextInput,
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, NumberField,
+    NumberFieldState, Select, SelectAppearance, State, TextArea, TextInput,
 };
 
 use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Callout, Column, Pill, Switch, SwitchRow, choice_pills, compact_empty_state, count_pill,
-    data_table, described_label_chip, dialog_footer, external_pill, fact_row, field_block,
-    field_divider, field_row, filter_field, floating_pill, gate_target_row, item_mark_el,
-    jump_pill, key_legend, keycaps, loading_skeleton_row, mono_chip, nested_standard_card,
-    page_tab, page_tabs, panel_card, section_heading, slot_bars, state_dot, status_badge,
-    tone_pill, two_step_danger_button, worker_pill,
+    Callout, Checkbox, Column, OptionList, Pill, ProgressBar, SegmentedControl, Switch, SwitchRow,
+    compact_empty_state, count_pill, data_table, described_label_chip, dialog_footer,
+    external_pill, fact_row, field_block, field_divider, field_row, filter_field, floating_pill,
+    gate_target_row, item_mark_el, jump_pill, key_legend, keycaps, loading_skeleton_row, mono_chip,
+    nested_standard_card, page_tab, page_tabs, panel_card, section_heading, slot_bars, state_dot,
+    status_badge, tone_pill, two_step_danger_button, usine_mark_running_el, worker_pill,
 };
+use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::shell::tabs::styled as window_tabs;
 
 const COLUMN: f32 = 426.0;
+/// The width inside a card: a column without the padding and the border of the card.
+const INSIDE: f32 = COLUMN - 22.0;
 const NAME: f32 = 74.0;
 const URL: &str = "https://github.com/acme/core/pull/188";
 const STATES: [(&str, State); 3] = [
@@ -50,7 +55,7 @@ fn view(state: &AppState) -> El {
         .h_full()
         .fill(theme.colors.canvas)
         // A forced state can't show the focus of one choice in a group.
-        .on_mount(|_: &mut AppState, tx| tx.focus("controls-choices-Off", true))
+        .on_mount(|_: &mut AppState, tx| tx.focus("segment0", true))
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         })
@@ -62,8 +67,17 @@ fn view(state: &AppState) -> El {
                 .gap(16.0)
                 .items_start()
                 .flex_wrap()
-                .child(column(vec![buttons(theme), pills(theme), labels(theme)]))
-                .child(column(vec![switches(theme), choices(theme), tabs(theme)]))
+                .child(column(vec![
+                    buttons(theme),
+                    pills(theme),
+                    labels(theme),
+                    progress(theme),
+                ]))
+                .child(column(vec![
+                    switches(theme),
+                    choices(theme),
+                    tabs(state, theme),
+                ]))
                 .child(column(vec![fields(state, theme), messages(theme)])),
         )
 }
@@ -305,11 +319,9 @@ fn switches(theme: &UsineTheme) -> El {
         let switch = switch(name, on).disabled(true);
         sample(switch.build(theme), "switch", name)
     };
-    let checkbox = |name: &str, on: bool| Checkbox::new(on).label(name).hide_label();
-    let checkbox = |name: &str, on, state| {
-        let checkbox = checkbox(&format!("Checkbox, {name}"), on).state(state);
-        sample(checkbox.build(&theme.kit), "checkbox", name)
-    };
+    let checkbox = |name: &str, on: bool| Checkbox::new(name, on).on_toggle(|_| {});
+    let checked = |name, on| sample(checkbox(name, on).build(theme), "checkbox", name);
+    let locked = checkbox("disabled", true).disabled(true).build(theme);
     let lines = vec![
         line(
             "Switch",
@@ -333,10 +345,14 @@ fn switches(theme: &UsineTheme) -> El {
         line(
             "Checkbox",
             [
-                checkbox("off", false, State::Rest),
-                checkbox("on", true, State::Rest),
-                checkbox("disabled", true, State::Disabled),
-                checkbox("focused", true, State::Focus),
+                checked("off", false),
+                checked("on", true),
+                sample(locked, "checkbox", "disabled"),
+                focused(checked("focused", true), 6.0, theme),
+                checkbox("With its details", true)
+                    .code("tracker.create")
+                    .detail("The plugin, and what it needs")
+                    .build(theme),
             ],
             theme,
         ),
@@ -345,18 +361,23 @@ fn switches(theme: &UsineTheme) -> El {
 }
 
 fn choices(theme: &UsineTheme) -> El {
-    let options = ["Off", "On", "Other"].map(|name| (name.to_owned(), name.to_owned()));
-    let pills = |key, disabled| choice_pills(key, &options, "On", disabled, |_, _| {}, theme);
-    let segments = || {
-        SegmentedControl::new(&["Off", "On", "Other"], Some(1))
-            .label("Segments")
-            .fit()
-            .on_pick(|_: &mut AppState, _, _| {})
+    let segments = |key| {
+        SegmentedControl::new(
+            key,
+            "Segments",
+            [("off", "Off"), ("on", "On"), ("other", "Other")],
+            "on",
+        )
+        .on_pick(|_, _, _| {})
     };
-    let kit = theme.segmented_kit();
-    let states = segments()
-        .segment_state(0, State::Focus)
-        .segment_state(2, State::Disabled);
+    let mark = || row().size(8.0, 8.0).radius(999.0).fill(theme.colors.accent);
+    let long = ["Existing machine", "Hetzner", "Cloudflare", "A computer"];
+    let wraps = SegmentedControl::new(
+        "controls-segments-wrap",
+        "Segments, in two rows",
+        long.map(|label| (label, label)),
+        "Cloudflare",
+    );
     let select = |key, state| {
         Select::new(key, &["Select", "Other"])
             .appearance(SelectAppearance::Field)
@@ -367,31 +388,26 @@ fn choices(theme: &UsineTheme) -> El {
             // The list of a closed select is empty.
             .build(&theme.kit, &mut Vec::new())
     };
-    let lines = vec![
+    let mut lines = vec![
         line(
             "Segments",
             [
-                segments().build(&kit).key("controls-segments"),
-                states.build(&kit).key("controls-segments-states"),
+                segments("controls-segments").build(theme),
+                segments("controls-segments-disabled")
+                    .disabled(true)
+                    .build(theme),
+                segments("controls-segments-marks")
+                    .marks(|value| (*value != "off").then(mark))
+                    .build(theme),
             ],
             theme,
         ),
         line(
             "As tabs",
-            [segments()
-                .as_tabs()
-                .build(&kit)
-                .key("controls-segments-tabs")],
+            [segments("controls-segments-tabs").as_tabs().build(theme)],
             theme,
         ),
-        line(
-            "Choice pills",
-            [
-                pills("controls-choices", false),
-                pills("controls-choices-disabled", true),
-            ],
-            theme,
-        ),
+        line("In rows", [wraps.on_pick(|_, _, _| {}).build(theme)], theme),
         line(
             "Select",
             [
@@ -402,10 +418,19 @@ fn choices(theme: &UsineTheme) -> El {
             theme,
         ),
     ];
+    let options = ["Option", "Option, picked"].into_iter();
+    let options = options.fold(
+        OptionList::new("controls-options", "Options"),
+        |list, label| {
+            let picked = label != "Option";
+            list.option(sanitize_key_segment(label), label, mark(), picked)
+        },
+    );
+    lines.push(options.on_pick(|_, _| {}).build(theme));
     card("One of several", lines, theme)
 }
 
-fn tabs(theme: &UsineTheme) -> El {
+fn tabs(state: &AppState, theme: &UsineTheme) -> El {
     let table = data_table(
         "controls",
         [Column::Flex("Table", 120.0), Column::Right("Runs", 60.0)],
@@ -418,7 +443,20 @@ fn tabs(theme: &UsineTheme) -> El {
     };
     let rows = [("core/implement", "12"), ("core/review", "7")]
         .map(|(name, runs)| table.row(row().py(4.0), [cell(name), cell(runs).align(Align::End)]));
+    let on_and_off = [("on", "Window tab, on"), ("off", "Window tab, off")]
+        .map(|(id, title)| TabItem::new(id, title).icon(&icons::TASKS));
+    let strip = window_tabs(Some(INSIDE), theme)
+        // A title and the close button fade into the card, not into the toolbar.
+        .fill(theme.colors.panel)
+        .tabs(on_and_off)
+        .active(Some("on"))
+        .on_select(|_: &mut AppState, _, _| {})
+        .on_close(|_: &mut AppState, _, _| {});
     let lines = vec![
+        row()
+            .key("controls-window-tabs")
+            .w_full()
+            .child(strip.build(&theme.detail_kit())),
         page_tabs("controls-tabs", theme)
             .child(page_tab("controls-tab-on", "Tab, on", true, theme))
             .child(page_tab("controls-tab-off", "Tab, off", false, theme))
@@ -427,7 +465,7 @@ fn tabs(theme: &UsineTheme) -> El {
                 0.0,
                 theme,
             )),
-        table.build(rows, theme),
+        table.build(rows, state, theme),
         nested_standard_card(theme)
             .child(fact_row("Fact", cell("In a nested card"), theme))
             .child(loading_skeleton_row(2, theme)),
@@ -451,7 +489,16 @@ fn fields(state: &AppState, theme: &UsineTheme) -> El {
             .label(name)
             .width(Some(98.0))
     };
-    let filter = |edit| filter_field(edit, "Filter", Some(140.0), |s| &mut s.tasks_filter, theme);
+    let filter = |edit: &TextEdit| {
+        filter_field(
+            edit,
+            "Filter",
+            Some(140.0),
+            |s| s.tasks_filter.entry("core".to_owned()).or_default(),
+            theme,
+        )
+    };
+    let typed = state.tasks_filter.get("core").cloned().unwrap_or_default();
     let numbers = STATES.map(|(label, state)| {
         let number = NumberField::new(&NumberFieldState::new(Some(5.0)))
             .label("Number")
@@ -500,7 +547,7 @@ fn fields(state: &AppState, theme: &UsineTheme) -> El {
         line(
             "Filter",
             [
-                filter(&state.tasks_filter).key("controls-filter"),
+                filter(&typed).key("controls-filter"),
                 filter(&TextEdit::new("review")).key("controls-filter-filled"),
             ],
             theme,
@@ -541,4 +588,16 @@ fn messages(theme: &UsineTheme) -> El {
     ];
     let lines = callouts.map(|callout| callout.build(&theme.kit)).into();
     card("Messages", lines, theme)
+}
+
+fn progress(theme: &UsineTheme) -> El {
+    let busy = [12.0, 14.0, 16.0].map(|size| usine_mark_running_el(size, theme));
+    let bar = ProgressBar::new("Bar", Some(0.6)).build(theme);
+    let named = ProgressBar::new("Bar with its name", Some(0.25))
+        .value("1 of 4 parts")
+        .tone(theme.colors.run_active)
+        .captioned()
+        .build(theme);
+    let lines = vec![line("Busy", busy, theme), line("Bar", [bar], theme), named];
+    card("Progress", lines, theme)
 }

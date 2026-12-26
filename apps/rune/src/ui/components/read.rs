@@ -1,14 +1,15 @@
-use rune::{El, col, text};
+use rune::{El, Tx, col, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::commands::{DetailKey, ReadError, TaskKey};
 
 use super::{Callout, page_header, page_scroll};
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::AppState;
 use crate::theme::UsineTheme;
 
 pub fn loading_page(state: &AppState, key: &str, title: &str, panel: El, theme: &UsineTheme) -> El {
     page_scroll(
+        state,
         key,
         col()
             .child(page_header(
@@ -56,10 +57,14 @@ pub fn task_error(
             let button = Button::new("Back to the board")
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular)
-                .on_press_tx(move |state: &mut AppState, tx| {
-                    state.follow_link_at_once(board.clone(), tx);
+                .on_press_tx({
+                    let board = board.clone();
+                    move |state: &mut AppState, tx: &mut Tx| {
+                        state.follow_link_at_once(board.clone(), tx);
+                    }
                 })
                 .build(&theme.kit)
+                .opens_page(board)
                 .key("task-back-to-board");
             ("Task not found", format!("{project} #{number}"), button)
         }
@@ -132,6 +137,7 @@ fn error_page(
         .build(&theme.kit)
         .key(key);
     page_scroll(
+        state,
         "read-error-scroll",
         col().child(page_header(
             state,

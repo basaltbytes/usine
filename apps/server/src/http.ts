@@ -136,10 +136,10 @@ const requireProjectRepository = (project: ProjectId, repository: RepositoryName
     }),
   );
 
-/** The groups whose operations act for a member, which a supervisor turn can't call. */
-/** The efforts that the forms suggest. An agent can have any other. */
+/** The efforts that the clients suggest. An agent can have any other. */
 const SUGGESTED_EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
+/** The groups whose operations act for a member, which a supervisor turn can't call. */
 const memberGroups: ReadonlySet<string> = new Set([
   OperatorApi.groups.computer.identifier,
   OperatorApi.groups.conversation.identifier,

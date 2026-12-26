@@ -10,11 +10,11 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 
 use super::{
-    DiffLineKind, EditorLayout, EntityEditorConfig, choice_pills, compute_line_diff,
-    create_entity_panel, entity_editor_shell, field_problem, generate_save_token,
+    DiffLineKind, EditorLayout, EntityEditorConfig, compute_line_diff, create_entity_panel,
+    entity_editor_shell, field_problem, generate_save_token,
 };
 use crate::state::{AppState, CreateEntityStep, EditorSlot, Route};
-use crate::ui::components::Switch;
+use crate::ui::components::{SegmentedControl, Switch};
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -324,10 +324,6 @@ fn create_entity_panel_probes_name_and_primitives_toggle_and_select() {
 
     fn create_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         let theme = &state.theme;
-        let opts = vec![
-            ("a".to_owned(), "Alpha".to_owned()),
-            ("b".to_owned(), "Beta".to_owned()),
-        ];
         col()
             .w(800.0)
             .h(600.0)
@@ -341,14 +337,16 @@ fn create_entity_panel_probes_name_and_primitives_toggle_and_select() {
                     .build(theme)
                     .key("test-switch"),
             )
-            .child(choice_pills(
-                "test-pills",
-                &opts,
-                if state.entity_editor.dirty { "b" } else { "a" },
-                false,
-                |s, v| s.entity_editor.dirty = v == "b",
-                theme,
-            ))
+            .child(
+                SegmentedControl::new(
+                    "test-segments",
+                    "Letter",
+                    [(false, "Alpha"), (true, "Beta")],
+                    state.entity_editor.dirty,
+                )
+                .on_pick(|s, dirty, _| s.entity_editor.dirty = dirty)
+                .build(theme),
+            )
             .child(create_entity_panel(
                 state,
                 EditorLayout::Page(vec![]),
@@ -362,6 +360,7 @@ fn create_entity_panel_probes_name_and_primitives_toggle_and_select() {
                     .color(theme.colors.text),
                 |_| {},
                 |_, _| {},
+                None,
                 theme,
             ))
     }
@@ -371,7 +370,7 @@ fn create_entity_panel_probes_name_and_primitives_toggle_and_select() {
     rt.settle_all();
 
     rt.click("test-switch");
-    rt.click("test-pills-b");
+    rt.click("test-segments/segment1");
     assert!(rt.state.entity_editor.persona_preview);
     assert!(rt.state.entity_editor.dirty);
 

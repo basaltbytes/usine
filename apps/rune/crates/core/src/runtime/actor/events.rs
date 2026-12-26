@@ -1,13 +1,14 @@
 use super::*;
 
 impl RuntimeActor {
-    pub(super) async fn handle_internal(
+    pub(in crate::runtime) async fn handle_internal(
         &mut self,
         event: InternalEvent,
         cmd_rx: &mut mpsc::UnboundedReceiver<AppCommand>,
     ) -> bool {
         let current = self.current_gen();
         match event {
+            InternalEvent::Computer(event) => self.on_computer_event(event),
             InternalEvent::SseNotice { generation, notice } if generation == current => {
                 self.handle_change_notice(notice);
             }
@@ -21,9 +22,12 @@ impl RuntimeActor {
                 if !connected {
                     self.overview_loaded = false;
                     self.had_sse_disconnect = true;
-                } else if self.had_sse_disconnect {
-                    self.had_sse_disconnect = false;
-                    self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());
+                } else {
+                    self.retry_ended_link();
+                    if self.had_sse_disconnect {
+                        self.had_sse_disconnect = false;
+                        self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());
+                    }
                 }
             }
             InternalEvent::RestartDue { generation } if generation == current => {
@@ -130,10 +134,11 @@ impl RuntimeActor {
             InternalEvent::TaskFetched {
                 generation,
                 requested,
+                read,
                 task,
                 source,
             } if generation.is_current(current) => {
-                self.on_task_fetched(requested, task, source);
+                self.on_task_fetched(requested, read, task, source);
             }
             InternalEvent::SetupActivated { generation } if generation == current => {
                 self.bootstrap_member_absent = false;
@@ -168,11 +173,6 @@ impl RuntimeActor {
                 success,
             } if generation.is_current(current) => {
                 if !success {
-                    if let RefreshSlot::Task(key) = &slot
-                        && self.active_view.task.as_ref() == Some(key)
-                    {
-                        self.active_view.task_validator = None;
-                    }
                     self.refreshes.freshness.forget(&slot);
                 }
                 self.on_refresh_slot_done(slot);
@@ -203,7 +203,7 @@ impl RuntimeActor {
                 disconnected,
             } if generation == current => {
                 if disconnected {
-                    self.forget_active_token();
+                    self.disconnect_active();
                     self.snapshot.member_login = None;
                     self.stop_sse_nowait();
                     self.clear_in_flight_review_saves();

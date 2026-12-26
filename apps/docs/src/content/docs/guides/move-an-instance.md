@@ -16,10 +16,10 @@ Transfer an instance to a new host while preserving configuration, run history, 
 1. Run `usine status` on the source to note the installed version, install that version on the destination, and stop the source orchestrator:
 
    ```sh
-   usine stop
+   usine stop --wait
    ```
 
-   Keep the source stopped so only one orchestrator runs the instance. Use `--force` only if the destination must reattach active attempts.
+   Keep the source stopped so only one orchestrator runs the instance. `--wait` lets the running attempts finish. Leave it out only if the destination must resume them.
 
 2. Copy the instance folder as the destination owner, excluding dependencies, logs, backups, and runtime lock files:
 

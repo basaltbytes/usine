@@ -396,7 +396,9 @@ async fn first_notice_dispatches_immediately_and_next_notice_waits_for_window_en
     assert!(actor.overview_loaded);
 }
 
-fn test_actor(sink: Arc<dyn EventSink>) -> (RuntimeActor, mpsc::UnboundedReceiver<InternalEvent>) {
+pub(in crate::runtime) fn test_actor(
+    sink: Arc<dyn EventSink>,
+) -> (RuntimeActor, mpsc::UnboundedReceiver<InternalEvent>) {
     let (internal_tx, internal_rx) = mpsc::unbounded_channel();
     let root = std::env::temp_dir().join("usine-rune-actor-test");
     let paths = DesktopPaths::from_roots(
@@ -407,6 +409,7 @@ fn test_actor(sink: Arc<dyn EventSink>) -> (RuntimeActor, mpsc::UnboundedReceive
     );
 
     let actor = RuntimeActor {
+        computers: Computers::new(&paths),
         options: LaunchOptions::default(),
         config: ConfigFile::open(paths.config_file.clone()),
         review_comments: ReviewCommentsFile::new(&paths.data_dir),
@@ -422,6 +425,7 @@ fn test_actor(sink: Arc<dyn EventSink>) -> (RuntimeActor, mpsc::UnboundedReceive
         instance_dir: root.join("instance"),
         sink,
         active_pid: Arc::new(AtomicU32::new(0)),
+        handover_skip: HandoverSkip::default(),
         generation: Arc::new(AtomicU64::new(1)),
         server: None,
         client: None,
@@ -487,6 +491,7 @@ mod late_reads;
 mod mutations;
 mod notices;
 mod reads;
+mod task_order;
 mod task_review;
 mod transcript;
 
@@ -507,6 +512,7 @@ async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_wor
     );
 
     let mut actor = RuntimeActor {
+        computers: Computers::new(&paths),
         options: LaunchOptions::default(),
         config: ConfigFile::open(paths.config_file.clone()),
         review_comments: ReviewCommentsFile::new(&paths.data_dir),
@@ -522,6 +528,7 @@ async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_wor
         instance_dir: root.join("instance"),
         sink: sink.clone(),
         active_pid: Arc::new(AtomicU32::new(0)),
+        handover_skip: HandoverSkip::default(),
         generation: Arc::new(AtomicU64::new(1)),
         server: None,
         client: None,
@@ -804,6 +811,7 @@ async fn sign_out_error_preserves_client_and_providers_and_config_write_tracking
             .expect("valid remote loopback client"),
     );
     let mut actor = RuntimeActor {
+        computers: Computers::new(&paths),
         options,
         config: ConfigFile::open(paths.config_file.clone()),
         review_comments: ReviewCommentsFile::new(&paths.data_dir),
@@ -821,6 +829,7 @@ async fn sign_out_error_preserves_client_and_providers_and_config_write_tracking
         instance_dir: root.join("instance"),
         sink: sink.clone(),
         active_pid: Arc::new(AtomicU32::new(0)),
+        handover_skip: HandoverSkip::default(),
         generation: Arc::new(AtomicU64::new(1)),
         server: None,
         client: Some(client),

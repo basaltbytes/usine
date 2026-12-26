@@ -4,6 +4,8 @@ mod app;
 mod attachments;
 mod attention;
 mod board;
+mod catalog;
+mod computers;
 mod conversations;
 mod destination;
 mod dock_badge;
@@ -13,7 +15,7 @@ pub(crate) mod login_item;
 mod merge;
 mod operations;
 mod operator_config;
-mod preview;
+pub(crate) mod preview;
 mod reader;
 mod recent;
 mod refresh;
@@ -25,6 +27,8 @@ mod sidebar;
 mod task;
 mod theme;
 pub(crate) mod toasts_notify;
+mod walkthrough_marks;
+mod workspace;
 
 #[cfg(test)]
 mod tests;
@@ -69,11 +73,13 @@ pub use board::{
     FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, LanePage, TaskRunHistoryCache,
     TrackedBoardMove,
 };
+pub(crate) use computers::AGENTS;
+pub use computers::{AgentHelp, ComputersState, ControlHost, PlaceControl, PlaceId, PlaceOption};
 pub use conversations::{
     ConversationFilter, ConversationList, ConversationMenu, ConversationPanelState,
     ConversationPanelView, ConversationUiState, ScopeFilter,
 };
-pub use destination::{ConversationTarget, Destination};
+pub use destination::{ConversationTarget, Destination, PendingLeave};
 pub(crate) use formatting::group_digits;
 pub use formatting::{
     clock_label, clock_seconds_label, day_time_label, duration_label_web, elapsed_label,
@@ -83,7 +89,7 @@ pub use formatting::{
 pub use merge::{MergeCheck, MergeConfirmation, NO_HEAD, NO_METHOD, merge_refusal};
 pub use operations::{OperationCall, OperationStatus};
 pub use preview::TaskPreview;
-pub use route::Route;
+pub use route::{Route, TabKey};
 pub use run::{
     AttemptCacheFingerprint, DisclosureState, OutlineSelection, ReaderDocumentCacheKey,
     RunDrawerState, RunDrawerTab, RunEditFormState, RunEditIntent, RunState,
@@ -95,13 +101,15 @@ pub use settings::{
 };
 pub use sidebar::{CONVERSATIONS, RUNNING, SidebarUiState};
 pub use task::{
-    BlobLoadCache, CachedFileDiff, PrCompareChoice, PrFilesCache, RunTextCache, StepOutputCache,
-    TaskState, TaskTab, WalkthroughDiffMode, WalkthroughReviewCache, WalkthroughUiState,
+    BlobLoadCache, CachedFileDiff, Pending, PrCompareChoice, PrFilesCache, PrFilesKey,
+    RunTextCache, StepOutputCache, TaskState, TaskTab, WalkthroughDiffMode, WalkthroughUiState,
     compute_cached_file_diff,
 };
 pub(crate) use theme::Themes;
 pub use theme::UnknownTheme;
 pub use toasts_notify::{TOAST_ERROR_SECS, TOAST_INFO_SECS, ToastPayload};
+pub use walkthrough_marks::{MarksRead, OutputKey, WalkthroughMarks};
+pub use workspace::{OpenIn, Side, Tab, TabId, Workspace};
 
 #[derive(Default)]
 pub enum SetupRead {
@@ -176,7 +184,11 @@ pub struct AppState {
     pub sidebar: PaneState,
     pub sidebar_ui: SidebarUiState,
     pub inspector: Inspector,
+    /// The page on screen.
     pub route: Route,
+    pub workspace: Workspace,
+    /// What the dialog about unsaved edits holds back.
+    pub leave_guard: Option<PendingLeave>,
     pub overview: Option<FactoryOverview>,
     pub desk: DeskView,
     /// Lightweight `X-Usine-View: board` project projections (used by Board and metadata lookups).
@@ -191,6 +203,10 @@ pub struct AppState {
     pub board_ui: BoardUiState,
     reader_memory: usine_rune_core::config::ReaderMemory,
     recent: recent::Recent,
+    /// The review marks of each walkthrough that a page has.
+    pub walkthrough_marks: HashMap<OutputKey, WalkthroughMarks>,
+    /// The number of the last read of review marks. It only grows, also when the marks are gone.
+    last_marks_read: u64,
     pub active_task: Option<TaskState>,
     pub active_run: Option<RunState>,
     pub run_drawer: Option<RunDrawerState>,
@@ -242,6 +258,7 @@ pub struct AppState {
     pub conversation_events: HashMap<String, Vec<ConversationEventEntry>>,
     pub conversation_panel: ConversationPanelState,
     pub conversation_ui: ConversationUiState,
+    pub computers: ComputersState,
     pub composer_input: TextEdit,
     pub new_conversation_input: TextEdit,
     pub creating_conversation: bool,
@@ -252,7 +269,8 @@ pub struct AppState {
     pub providers_error: Option<String>,
     pub api_key_inputs: HashMap<String, TextEdit>,
     pub provider_code_input: TextEdit,
-    pub tasks_filter: TextEdit,
+    /// The text filter of each project's **Tasks**.
+    pub tasks_filter: HashMap<String, TextEdit>,
     pub tasks_repository_filter: HashMap<String, String>,
     pub tasks_pool_popover: Option<String>,
     pub commands: Commands,

@@ -1,9 +1,10 @@
-import { ComputerId, ComputerName, HarnessReport } from "@usine/core/computer";
+import { ComputerId, ComputerName } from "@usine/core/computer";
 import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
 import { StaleOn, staleOn } from "../changes.ts";
 import { ComputerNotConnected, ComputerNotFound, StoreFailed } from "../errors/errors.ts";
 import { OperatorHttpPolicy } from "../operator/policy.ts";
+import { AgentViews, AvailabilityView } from "./agents.ts";
 
 /** One of the calling member's computers, whose harness can run their supervisor turns. */
 export const ComputerView = Schema.Struct({
@@ -13,8 +14,10 @@ export const ComputerView = Schema.Struct({
   connected: Schema.Boolean,
   /** When the link was last known to be open. */
   lastSeen: Schema.DateTimeUtc,
+  /** Whether a turn can run on the computer now, and why not. */
+  ...AvailabilityView.fields,
   /** What the computer last reported about Claude Code and Codex. */
-  harnesses: Schema.Array(HarnessReport),
+  harnesses: AgentViews,
 }).annotate({ title: "Computer" });
 
 export const ComputersView = Schema.Struct({
@@ -45,7 +48,7 @@ export const computerGroup = HttpApiGroup.make("computer")
       .annotate(OpenApi.Summary, "List your computers")
       .annotate(
         OpenApi.Description,
-        "Lists the calling member's computers by name. Each says whether it is connected, and what it last reported about Claude Code and Codex: the version, whether it is new enough, the kind of sign-in, and the models. A credential without a member gets an empty list.",
+        "Lists the calling member's computers by name. Each says whether it is connected, and what it last reported about Claude Code and Codex: the version, whether it is new enough, the kind of sign-in, and the models. `available` says whether a turn can run on the computer, or with one of its agents, and `line` is the sentence that a client shows: the agent and its sign-in, or the reason. A credential without a member gets an empty list.",
       ),
     HttpApiEndpoint.put("renameComputer", "/api/computers/:computer/name", {
       error: computerErrors,
@@ -65,7 +68,7 @@ export const computerGroup = HttpApiGroup.make("computer")
       .annotate(OpenApi.Summary, "Remove a computer")
       .annotate(
         OpenApi.Description,
-        "Closes the link of one of the calling member's computers and forgets it. A turn that runs there fails, and a turn that waits for it keeps waiting until a member moves or cancels it. Starting `usine computer` there adds the computer again.",
+        "Closes the link of one of the calling member's computers and forgets it. A turn that runs there fails, and a turn that waits for it keeps waiting until a member moves or cancels it. The instance refuses the computer's ID from then on, so the computer comes back only with a new one: when a member turns on its switch in the desktop app again, or starts `usine computer` with a new `--id`.",
       ),
     HttpApiEndpoint.post("checkComputer", "/api/computers/:computer/check", {
       error: computerErrors,

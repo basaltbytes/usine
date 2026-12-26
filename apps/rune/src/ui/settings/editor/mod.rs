@@ -29,8 +29,8 @@ pub(crate) use self::document::{
     shows_source,
 };
 pub use self::primitives::{
-    EditorLayout, choice_pills, fact_row, field_block, field_divider, field_row, settings_card,
-    settings_page, settings_page_header, status_pill, two_step_danger_button,
+    EditorLayout, fact_row, field_block, field_divider, field_row, settings_card, settings_page,
+    settings_page_header, status_pill, two_step_danger_button,
 };
 pub(crate) use self::section::FormSection;
 pub use self::shell::{

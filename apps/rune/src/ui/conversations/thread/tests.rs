@@ -82,6 +82,8 @@ fn conversation_thread_virtualizes_80_turns_and_preserves_scroll_anchor_with_zer
             queued_at: "2026-12-08T21:00:00Z".to_owned(),
             state: json!({ "_tag": "Succeeded" }),
             notice: None,
+            place: Default::default(),
+            ran_on: None,
         });
     }
 
@@ -104,6 +106,7 @@ fn conversation_thread_virtualizes_80_turns_and_preserves_scroll_anchor_with_zer
             anchor: None,
             created_by: "operator".to_owned(),
             created_at: "2026-12-08T21:00:00Z".to_owned(),
+            place: Default::default(),
         },
         messages,
         turns,
@@ -192,6 +195,8 @@ fn conversation_thread_virtualizes_80_turns_and_preserves_scroll_anchor_with_zer
             queued_at: "2026-12-08T21:31:00Z".to_owned(),
             state: json!({ "_tag": "Running" }),
             notice: None,
+            place: Default::default(),
+            ran_on: None,
         });
     }
     rt.invalidate();
@@ -276,6 +281,8 @@ fn check_pending_turn(order: DeliveryOrder) {
             queued_at: "2026-12-08T21:00:00Z".to_owned(),
             state: json!({ "_tag": "Succeeded" }),
             notice: None,
+            place: Default::default(),
+            ran_on: None,
         });
     }
 
@@ -308,6 +315,7 @@ fn check_pending_turn(order: DeliveryOrder) {
             anchor: None,
             created_by: "operator".to_owned(),
             created_at: "2026-12-08T21:00:00Z".to_owned(),
+            place: Default::default(),
         },
         messages,
         turns,
@@ -372,6 +380,8 @@ fn check_pending_turn(order: DeliveryOrder) {
             queued_at: "2026-12-08T21:00:50Z".to_owned(),
             state: json!({ "_tag": "Succeeded" }),
             notice: None,
+            place: Default::default(),
+            ran_on: None,
         });
     }
 
@@ -999,20 +1009,14 @@ fn a_turn_that_waits_for_a_computer_says_so_and_can_be_canceled() {
     let shown = |rt: &Runtime<AppState>| {
         rt.elements()
             .into_iter()
-            .filter(|el| el.text.as_deref() == Some("Waiting for MacBook Pro to connect"))
+            .filter(|el| el.text.as_deref() == Some("Waiting for MacBook Pro to connect."))
             .count()
     };
     assert_eq!(shown(&rt), 1, "the thread says it under the turn");
 
-    for key in ["turn-cancel-turn-2", "turn-confirm-cancel-turn-2"] {
-        let Some((x, y)) = rt.find(key) else {
-            panic!("a waiting turn has {key}");
-        };
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
-    }
+    rt.click("turn-cancel-turn-2");
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
     let canceled = std::iter::from_fn(|| commands.try_recv().ok()).any(|command| {
         matches!(
             command,

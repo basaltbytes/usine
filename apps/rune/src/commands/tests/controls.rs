@@ -11,10 +11,7 @@ use usine_rune_core::api::types::{
 
 use super::scripts::chord;
 use super::*;
-use crate::state::{
-    BoardMenuSub, ConversationPanelView, CreateEntityStep, MergeCheck, TaskRunHistoryCache,
-    TaskState,
-};
+use crate::state::{ConversationPanelView, CreateEntityStep, MergeCheck, Pending, TaskState};
 use crate::ui::statistics::scatter_point_px;
 use crate::ui::tests_layout::mount_scene;
 
@@ -104,8 +101,8 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
         &[("board-card-acme/core#142", "task.open:core/acme/core#142")],
     ),
     (
-        "board",
-        opens_a_card_menu,
+        "board-menu-runs",
+        as_is,
         &[
             ("card-menu-open-run", "run.open:run-142"),
             ("card-menu-history-run-run-older", "run.open:run-older"),
@@ -248,6 +245,62 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
             )
         },
         &[("md-link-0", "nav.loops:core")],
+    ),
+    (
+        "conversations-computer-offer",
+        as_is,
+        &[
+            ("computer-offer-use", "computer.toggle"),
+            ("computer-offer-decline", "computer.decline"),
+        ],
+    ),
+    (
+        "conversations-usage-limit",
+        as_is,
+        &[
+            ("turn-try-again-turn-2", "turn.try-again:turn-2"),
+            ("turn-run-on-instance-turn-2", "turn.run-on-instance:turn-2"),
+        ],
+    ),
+    (
+        "conversations-turn-waiting",
+        as_is,
+        &[("turn-cancel-turn-2", "turn.cancel:turn-2")],
+    ),
+    // The settings of this computer.
+    (
+        "computer-not-installed",
+        as_is,
+        &[
+            ("settings-computer.check", "computer.check"),
+            ("settings-computer.install_codex", "computer.install:codex"),
+            ("computer-copy-codex", "computer.copy-command:codex"),
+        ],
+    ),
+    (
+        "computer-not-signed-in",
+        as_is,
+        &[
+            (
+                "settings-computer.cancel-sign-in",
+                "computer.cancel-sign-in",
+            ),
+            (
+                "settings-computer.terminal-sign-in_claude",
+                "computer.terminal-sign-in:claude",
+            ),
+            ("settings-computer.remove_studio", "computer.remove:studio"),
+        ],
+    ),
+    (
+        "computer-not-signed-in",
+        |s| s.computers.removing = Some("studio".to_owned()),
+        &[("computer-keep-studio", "computer.keep")],
+    ),
+    (
+        "conversations-quit",
+        as_is,
+        &[("quit-cancel-btn", "app.keep-running")],
     ),
     (
         "inbox-hover",
@@ -595,24 +648,6 @@ fn hands_off_and_runs_without_a_card(state: &mut AppState) {
 }
 
 /// Opens **Run history** in the menu of a card, with two past runs.
-pub(super) fn opens_a_card_menu(state: &mut AppState) {
-    let task = task(projects(state).next().expect("project"));
-    let run = task.run.clone().expect("run");
-    let runs = ["run-older", "run-oldest"].map(|id| RunSummaryView {
-        id: id.to_owned(),
-        ..run.clone()
-    });
-    let of = (task.repository.clone(), task.number);
-    let menu = &mut state.board_ui;
-    menu.open_menu_item = Some("acme/core#142".to_owned());
-    menu.open_menu_sub = Some(BoardMenuSub::RunHistory);
-    let history = TaskRunHistoryCache {
-        runs: Some(runs.to_vec()),
-        ..Default::default()
-    };
-    menu.run_history.insert(of, history);
-}
-
 fn opened_by_a_run(state: &mut AppState) {
     let page = state.active_task.as_mut().expect("page");
     let task = page.task.as_mut().expect("task");
@@ -836,11 +871,13 @@ fn the_key_of_merge_shows_on_the_pull_request_that_it_merges() {
     for (merging, other) in [(188, 189), (189, 188)] {
         let page = rt.state.active_task.as_mut().expect("page");
         checked(page, 188).can.merge.allowed = true;
-        page.merging_pr = Some(merging);
+        page.ask(Pending::Merge(merging));
         rt.invalidate();
         frame(&mut rt);
         assert!(!shows(&rt, other), "#{merging} merges");
         assert_eq!(merges(&mut rt), None, "#{merging} merges");
+        let page = rt.state.active_task.as_mut().expect("page");
+        assert!(page.answered(&Pending::Merge(merging)));
     }
 }
 

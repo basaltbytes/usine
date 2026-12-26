@@ -3,7 +3,7 @@
 
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use rune::{Cursor, El, TextEdit, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl, State, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use usine_rune_core::api::types::{
     ConfigurationEntityKey, ConfigurationRevisionSummary, ConfigurationRevisionView,
     ConfigurationWrite,
@@ -13,8 +13,8 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, clock_label, full_time_label, relative_time};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    Callout, compact_empty_state, empty_state, loading_skeleton_panel, standard_card,
-    usine_mark_running_el,
+    Callout, SegmentedControl, compact_empty_state, empty_state, loading_skeleton_panel,
+    standard_card, usine_mark_running_el,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -502,33 +502,18 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
     };
     let selected_kind = ui.kind_filter.as_deref().unwrap_or("");
     let kind_proj = project_owned.clone();
-    let labels: Vec<_> = kind_defs.iter().map(|&(_, label)| label).collect();
-    let selected = kind_defs
-        .iter()
-        .position(|&(value, _)| value == selected_kind);
-    let kit = theme.segmented_kit();
-    // Fit each label at its natural width. Instance history has eleven kinds.
-    let width = labels
-        .iter()
-        .map(|label| {
-            rune::text::measure(label, &[], kit.ty.ui, None).0.ceil()
-                + 2.0 * crate::theme::SEGMENT_PADDING
-        })
-        .sum();
-    let mut kinds = SegmentedControl::new(&labels, selected)
-        .label("Revision kind")
-        .width(Some(width))
-        .on_pick(move |s: &mut AppState, index, _| {
-            let value = kind_defs[index].0;
-            s.history_ui.kind_filter = (!value.is_empty()).then(|| value.to_owned());
-            dispatch_load_revisions(s, kind_proj.clone(), None);
-        });
-    if ui.loading {
-        for index in 0..labels.len() {
-            kinds = kinds.segment_state(index, State::Disabled);
-        }
-    }
-    let kind_switch = kinds.build(&kit).key(format!("history-kind-{scope_slug}"));
+    let kind_switch = SegmentedControl::new(
+        format!("history-kind-{scope_slug}"),
+        "Revision kind",
+        kind_defs.iter().copied(),
+        selected_kind,
+    )
+    .disabled(ui.loading)
+    .on_pick(move |s, kind, _| {
+        s.history_ui.kind_filter = (!kind.is_empty()).then(|| kind.to_owned());
+        dispatch_load_revisions(s, kind_proj.clone(), None);
+    })
+    .build(theme);
 
     let apply_proj_submit = project_owned.clone();
     let apply_proj_btn = project_owned.clone();
@@ -575,7 +560,7 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
 
     let filter_bar = standard_card(theme)
         .key(format!("history-filters-{scope_slug}"))
-        .child(row().w_full().scroll_x().child(kind_switch.shrink_by(0.0)))
+        .child(kind_switch)
         .child(
             row()
                 .w_full()
@@ -701,7 +686,7 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         }
     }
 
-    settings_page(&format!("history-scroll-{scope_slug}"), body, theme)
+    settings_page(state, &format!("history-scroll-{scope_slug}"), body, theme)
 }
 
 /// Renders `Route::ProjectHistory`.

@@ -6,6 +6,7 @@ export const memoryComputerStoreLayer = Layer.effect(
   ComputerStore,
   Effect.gen(function* () {
     const state = yield* Ref.make<ReadonlyMap<string, Computer>>(new Map());
+    const removals = yield* Ref.make<ReadonlySet<string>>(new Set());
     return ComputerStore.of({
       list: Effect.fn("ComputerStore.list")(function* (member) {
         const all = [...(yield* Ref.get(state)).values()];
@@ -31,10 +32,16 @@ export const memoryComputerStoreLayer = Layer.effect(
         });
       }),
       remove: Effect.fn("ComputerStore.remove")(function* (member, id) {
-        return yield* Ref.modify(state, (all) => {
+        const key = computerKey(member, id);
+        const removed = yield* Ref.modify(state, (all) => {
           const rest = new Map(all);
-          return [rest.delete(computerKey(member, id)), rest];
+          return [rest.delete(key), rest];
         });
+        if (removed) yield* Ref.update(removals, (all) => new Set(all).add(key));
+        return removed;
+      }),
+      isRemoved: Effect.fn("ComputerStore.isRemoved")(function* (member, id) {
+        return (yield* Ref.get(removals)).has(computerKey(member, id));
       }),
     });
   }),

@@ -1,6 +1,7 @@
 //! Scenes of the dialog with the preferences of the app, and of the question before it quits.
 
 use rune::login_item::LoginItemStatus;
+use usine_rune_core::commands::ServerPhase;
 
 use super::desktop::SCENE_NOW_MS;
 use super::seed_ready_base;
@@ -57,4 +58,18 @@ pub(super) fn quit_confirm(state: &mut AppState) {
     }
     running.extend(second);
     state.ask_to_quit();
+}
+
+/// The wait for the local server after the answer to `quit_confirm`.
+pub(super) fn quit_waits(state: &mut AppState) {
+    quit_confirm(state);
+    state.on_quitting();
+    state.server.phase = ServerPhase::Stopping;
+    state.set_finishing_runs(Some(2));
+}
+
+/// The same wait while no run is in a short step, as when the supervisor finishes its turns.
+pub(super) fn quit_waits_no_step(state: &mut AppState) {
+    quit_waits(state);
+    state.set_finishing_runs(Some(0));
 }

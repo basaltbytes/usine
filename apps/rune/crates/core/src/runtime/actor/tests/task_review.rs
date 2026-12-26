@@ -179,6 +179,7 @@ async fn creating_a_task_review_leaves_the_selected_conversation_open() {
     let plan = ctx
         .execute_mutation(
             AppCommand::CreateConversation {
+                place: None,
                 project: Some("core".into()),
                 title: Some("Review".into()),
                 anchor: Some(ConversationAnchorPayload::task_review("acme/core", 142)),
@@ -216,6 +217,7 @@ fn review_messages() -> [AppCommand; 3] {
             body: "Why?".into(),
             uploads: Default::default(),
             review_request: Some(43),
+            place: None,
         },
         AppCommand::CreateConversation {
             project: Some("core".into()),
@@ -223,6 +225,7 @@ fn review_messages() -> [AppCommand; 3] {
             anchor: Some(ConversationAnchorPayload::task_review("acme/core", 142)),
             body: "Why?".into(),
             uploads: Default::default(),
+            place: None,
             origin: ConversationCreateOrigin::TaskReview(43),
         },
         AppCommand::Intervene {

@@ -4,7 +4,8 @@ mod outcome;
 mod session;
 
 use super::{
-    CostView, ItemRef, MachineView, RunCan, RunStateView, UpgradeWaitView, VerifiedIssueView,
+    CostView, ItemRef, MachineView, Message, RunCan, RunStateView, UpgradeWaitView,
+    VerifiedIssueView,
 };
 pub use outcome::{
     AttemptOutcomeView, FailureView, ResultCiWait, ResultParts, RunVerdict, loop_short_name,
@@ -150,6 +151,15 @@ pub enum RunAgainResult {
     },
 }
 
+/// How a running run looks while its server restarts.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct ReconnectionView {
+    /// The line to show beside the run's state while it reconnects.
+    pub line: String,
+    /// Whether the server still resumes the run's attempt after its own start.
+    pub active: bool,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunSummaryView {
@@ -168,9 +178,14 @@ pub struct RunSummaryView {
     #[serde(default)]
     pub upgrade_wait: Option<UpgradeWaitView>,
     #[serde(default)]
+    pub reconnection: Option<ReconnectionView>,
+    #[serde(default)]
     pub provider_retry: Option<ProviderRetryView>,
     #[serde(default)]
     pub machine_wait: Option<MachineQuotaWaitView>,
+    /// The server's sentence while the running attempt reconnects after a restart.
+    #[serde(default)]
+    pub reconnecting: Option<Message>,
     #[serde(default)]
     pub loop_paused: bool,
     pub opened_at: String,
@@ -236,6 +251,9 @@ pub struct AttemptSummaryView {
     pub start: Option<AttemptStartView>,
     #[serde(default)]
     pub reattached_at: Option<String>,
+    /// The server's sentence about the restart that the attempt resumed after.
+    #[serde(default)]
+    pub reattached_line: Option<String>,
     #[serde(default)]
     pub out_of_memory: Option<OutOfMemoryKillsView>,
 }
@@ -262,9 +280,14 @@ pub struct RunView {
     #[serde(default)]
     pub upgrade_wait: Option<UpgradeWaitView>,
     #[serde(default)]
+    pub reconnection: Option<ReconnectionView>,
+    #[serde(default)]
     pub provider_retry: Option<ProviderRetryView>,
     #[serde(default)]
     pub machine_wait: Option<MachineQuotaWaitView>,
+    /// The server's sentence while the running attempt reconnects after a restart.
+    #[serde(default)]
+    pub reconnecting: Option<Message>,
     #[serde(default)]
     pub loop_paused: bool,
     pub opened_at: String,
@@ -319,6 +342,9 @@ pub struct AttemptView {
     pub start: Option<AttemptStartView>,
     #[serde(default)]
     pub reattached_at: Option<String>,
+    /// The server's sentence about the restart that the attempt resumed after.
+    #[serde(default)]
+    pub reattached_line: Option<String>,
     #[serde(default)]
     pub out_of_memory: Option<OutOfMemoryKillsView>,
 }

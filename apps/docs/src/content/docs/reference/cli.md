@@ -128,31 +128,33 @@ Before the first check ends, the line reads `access not checked yet`. When the a
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--timeout` | integer seconds > 0 | `120` | Wait duration before timing out. |
-| `--force` | flag | off | Stop without draining attempts and send `SIGKILL` after timeout. |
+| `--wait` | flag | off | Wait until every running attempt finishes before stopping. |
+| `--timeout` | integer seconds > 0 | `360`, or no limit with `--wait` | Longest wait for the instance to exit. |
 
 ```sh
-usine stop --timeout 300
+usine stop
 ```
 
-Stops new admissions and drains active attempts; a timeout leaves the drain running, while `--force` escalates immediately.
+Starts no other attempt, stops after a [short handover](/guides/upgrade-an-instance/#what-happens-to-running-attempts), and prints how many attempts stay unfinished, once the instance has exited. The next start resumes them. An instance that had to be killed, or that runs an older release, leaves no count, and the command says so.
+
+If the instance still runs after the timeout, the command sends a second signal, which skips the rest of the handover, and then `SIGKILL`. With `--wait`, the timeout only ends the command, and the instance keeps waiting. To stop such an instance without waiting longer, run `usine stop`.
 
 ### Shutdown
 
-Ctrl+C or `SIGTERM` initiates a drain (bounded by `settings.max_attempt_minutes` when set); a second signal stops immediately so retained attempts can reattach on the next start.
+Ctrl+C or `SIGTERM` starts the same handover. A second signal skips it. `usine stop --wait` waits at most `settings.max_attempt_minutes` for the running attempts when that setting is set.
 
 ## usine restart
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--timeout` | integer seconds > 0 | `120` | Maximum wait for stop and restart operations. |
-| `--force` | flag | off | Interrupt active attempts for reattachment after restart. |
+| `--wait` | flag | off | Wait until every running attempt finishes before the restart. |
+| `--timeout` | integer seconds > 0 | as for `usine stop`, then `120` for the start | Longest wait for the instance to exit, and for the new process to listen or log a line. |
 
 ```sh
 usine restart
 ```
 
-Restarts a running instance while keeping its launch flags, reloading `.env`, and verifying gateway credential variables before stopping. Refuses active attempts unless `--force` is set, and returns once the new process meets the [background start](#background-start) readiness check.
+Restarts a running instance while keeping its launch flags, reloading `.env`, and verifying gateway credential variables before stopping. Stops the instance as `usine stop` does, and returns once the new process meets the [background start](#background-start) readiness check.
 
 ## usine upgrade
 
@@ -161,8 +163,8 @@ Restarts a running instance while keeping its launch flags, reloading `.env`, an
 | `<version>` | registry version, range, or tag | configured channel, or `latest` for unmanaged global installs | Release to install (mutually exclusive with `--channel`). |
 | `--channel` | `latest` or `next` | configured channel, or `latest` for unmanaged global installs | npm channel for this command (mutually exclusive with `<version>`). |
 | `--check` | flag | off | Print current and available versions without changing anything. |
-| `--timeout` | integer seconds > 0 | `120` | Lifecycle wait for local pin upgrades. |
-| `--force` | flag | off | Restart immediately and reattach active attempts. |
+| `--wait` | flag | off | Upgrade only after every running attempt finishes. |
+| `--timeout` | integer seconds > 0 | as for `usine restart` | Longest wait for each stop and start of a local pin upgrade. |
 
 ```sh
 usine upgrade --check
@@ -175,7 +177,7 @@ With a local pin, `--check` shows the channel and its newest release. If the pin
 
 For an unmanaged global installation, `usine upgrade --check` defaults to `latest`. You can check a release, but `usine upgrade` can't install it.
 
-For systemd- or launchd-managed global installations, `usine upgrade` triggers the upgrade helper (draining active attempts by default), which downloads the package, backs up databases, installs, restarts, checks `/api/version` and `/api/ready`, and rolls back on failure; monitor progress in **Instance > Settings** and the helper logs. For instance-local package pins (`create-usine`), `usine upgrade` backs up stores in `.usine/backups/`, updates and commits the pin and lockfile, and restarts if running. Before it installs, it refuses a release whose `@usine/plugin` version a declared plugin doesn't accept, and writes the `overrides` entries of the plugins of the previous major that the release serves through an adapter. See [Upgrade an instance](/guides/upgrade-an-instance/#upgrade-an-instance-that-declares-plugins).
+For systemd- or launchd-managed global installations, `usine upgrade` triggers the upgrade helper, which downloads the package, stops the instance after its handover, backs up databases, installs, restarts, checks `/api/version` and `/api/ready`, and rolls back on failure; monitor progress in **Instance > Settings** and the helper logs. For instance-local package pins (`create-usine`), `usine upgrade` stops the instance, backs up stores in `.usine/backups/`, updates and commits the pin and lockfile, and restarts if running. Before it installs, it refuses a release whose `@usine/plugin` version a declared plugin doesn't accept, and writes the `overrides` entries of the plugins of the previous major that the release serves through an adapter. See [Upgrade an instance](/guides/upgrade-an-instance/#upgrade-an-instance-that-declares-plugins).
 
 ## usine backup
 
@@ -294,16 +296,24 @@ Loads `/api/openapi.json` and the token's session at startup, exposing only the 
 | --- | --- | --- | --- |
 | `<instance-url>` | instance origin | required | Instance whose supervisor turns this computer runs for you. |
 | `--name` | text, up to 100 characters | host name | Name of the computer on the instance. After you rename the computer there, that name stays. |
-| `--claude` | path | `claude` on your login shell's `PATH` | Claude Code binary to run. |
-| `--codex` | path | `codex` on your login shell's `PATH` | Codex binary to run. |
-| `--data` | folder | `~/.usine/computer/<hash>`, with a hash of the instance's scheme, host, and port | Folder for the computer's ID, conversation folders, sources, and the home folder of usine's Codex. usine removes only files that it made there. |
-| `--id` | letters, digits, `-`, and `_`, up to 100 characters | created once in the data folder | ID of the computer on the instance. |
+| `--claude` | path | `claude` on your login shell's `PATH` | Claude Code binary to run. The command fails if the path has no program. |
+| `--codex` | path | `codex` on your login shell's `PATH` | Codex binary to run. The command fails if the path has no program. |
+| `--data` | folder | `~/.usine/computer/<hash>`, with a hash of the instance's scheme, host, and port | Folder for the computer's ID, conversation folders, sources, and the home folder of usine's Codex. usine removes only files that it made there. With `--claude` or `--codex`, the command fails if programs can't run from this folder, or if its path contains `:`, or `;` on Windows. |
+| `--id` | letters, digits, `-`, and `_`, up to 100 characters | created once in the data folder | ID of the computer on the instance. After you remove the computer, the instance refuses this ID. |
+| `--report` | flag | off | Writes each change of the connection to standard output, as one JSON object per line: `Connected`, `Disconnected`, `Turns` with the number of open turns, and `Ended` with a `reason` and a `message`. The command also ends when its standard input closes. The desktop app uses it. |
 
 ```sh
 printf '%s\n' "$USINE_TOKEN" | usine computer https://usine.example.com
 ```
 
-Reads your device token from the first line of standard input, connects to the instance, and runs your supervisor turns with the Claude Code or Codex sign-in on this computer. It logs to standard error and runs until you stop it. After a lost connection, it connects again with increasing delays of up to 30 seconds. It exits with an error when the instance refuses the token, when you remove the computer from the instance, when another process connects with the same ID, when you already have 20 computers on the instance, or when the two sides speak different protocol versions; the message then says which side to update. See [Run the supervisor on your computer](/guides/run-the-supervisor-on-your-computer/).
+Reads your device token from the first line of standard input, connects to the instance, and runs your supervisor turns with the Claude Code or Codex sign-in on this computer. It logs to standard error and runs until you stop it. After a lost connection, it connects again with increasing delays of up to 30 seconds. It exits with an error when the instance refuses the token, when you removed the computer from the instance, when another process connects with the same ID, when you already have 20 computers on the instance, or when the two sides speak different protocol versions; the message then says which side to update. See [Run the supervisor on your computer](/guides/run-the-supervisor-on-your-computer/).
+
+```sh
+usine computer check
+usine computer sign-in claude
+```
+
+`usine computer check` prints what usine finds about Claude Code and Codex on this computer, as one line of JSON: the path, the version, the minimum version, the kind of sign-in, the models, whether the agent can run (`available`), and what the apps show about it (`line`). It needs no instance and calls no model. `usine computer sign-in claude|codex` starts the sign-in of that agent in your terminal. Both take `--claude`, `--codex`, and `--data`.
 
 ## Configuration commands
 

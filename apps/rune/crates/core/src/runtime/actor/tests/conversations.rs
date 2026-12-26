@@ -58,6 +58,7 @@ async fn conversation_panel_creation_preserves_active_view_and_guards_stale_fetc
             anchor: None,
             created_by: "operator".to_owned(),
             created_at: "2026-12-10T10:00:00Z".to_owned(),
+            place: Default::default(),
         },
         messages: Vec::new(),
         turns: Vec::new(),
@@ -105,6 +106,7 @@ async fn conversation_panel_creation_preserves_active_view_and_guards_stale_fetc
     actor
         .handle_command(
             AppCommand::CreateConversation {
+                place: None,
                 uploads: Default::default(),
                 project: None,
                 title: None,
@@ -133,6 +135,7 @@ async fn conversation_panel_creation_preserves_active_view_and_guards_stale_fetc
     actor
         .handle_command(
             AppCommand::CreateConversation {
+                place: None,
                 uploads: Default::default(),
                 project: Some("core".to_owned()),
                 title: None,

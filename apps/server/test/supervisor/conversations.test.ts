@@ -136,6 +136,7 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
           ConversationSummary.make({
             conversation,
             lastTurn: Option.some(first.turn),
+            running: false,
             lastMessage: Option.some(first.message),
             unread: Option.map(reader, isUnread),
             archived: Option.map(reader, (member) => archives.has(member)),

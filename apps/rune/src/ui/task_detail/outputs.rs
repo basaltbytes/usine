@@ -1,17 +1,17 @@
 //! `TaskOutputs` list and lazy dispatch helpers for step outputs, walkthrough review marks,
 //! and project git blobs.
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::ui::components::read::DetailPrefetch;
 use rune::{El, FileDialogOptions, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Markdown};
 use usine_rune_core::api::types::{TaskOutputView, TaskView};
 use usine_rune_core::commands::AppCommand;
 
-use crate::state::{AppState, TaskState, full_time_label};
+use crate::state::{AppState, Pending, TaskState, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Pill, open_external_url, panel_card, section_heading, surface_card, tone_pill,
+    Pill, keep_scroll, open_external_url, panel_card, section_heading, surface_card, tone_pill,
 };
 use crate::ui::run::parts::{short_loop_name, short_prefix};
 
@@ -85,56 +85,23 @@ pub fn format_bytes(bytes: u64) -> String {
 /// Dispatches `AppCommand::LoadStepOutput` if not cached/loading (or when `force` is true).
 pub fn dispatch_step_output(state: &mut AppState, run_id: String, name: String, force: bool) {
     let key = (run_id.clone(), name.clone());
-    let should_fetch = if let Some(active) = state.active_task.as_mut() {
-        let entry = active.outputs_cache.entry(key).or_default();
-        if entry.loading || (!force && (entry.value.is_some() || entry.pruned)) {
-            false
-        } else {
-            entry.loading = true;
-            entry.error = None;
-            true
-        }
-    } else {
-        false
+    let Some(active) = state.active_task.as_mut() else {
+        return;
     };
-    if should_fetch {
-        state.send(AppCommand::LoadStepOutput { run_id, name });
+    let known = active.outputs_cache.get(&key);
+    let loaded = known.is_some_and(|known| known.value.is_some() || known.pruned);
+    if (loaded && !force) || !active.ask(Pending::Output(run_id.clone(), name.clone())) {
+        return;
     }
-}
-
-/// Dispatches `AppCommand::LoadWalkthroughReview` if not yet ready/loading (or when `force` is true).
-pub fn dispatch_walkthrough_review(
-    state: &mut AppState,
-    run_id: String,
-    name: String,
-    force: bool,
-) {
-    let key = (run_id.clone(), name.clone());
-    let should_fetch = if let Some(active) = state.active_task.as_mut() {
-        let entry = active.walkthrough.reviews.entry(key).or_default();
-        if entry.loading || (!force && entry.ready) {
-            false
-        } else {
-            entry.loading = true;
-            if force {
-                entry.ready = false;
-                entry.reconciled = false;
-                entry.persist_failed = false;
-            }
-            true
-        }
-    } else {
-        false
-    };
-    if should_fetch {
-        state.send(AppCommand::LoadWalkthroughReview { run_id, name });
-    }
+    active.outputs_cache.entry(key).or_default().error = None;
+    let task = active.key.clone();
+    state.send(AppCommand::LoadStepOutput { task, run_id, name });
 }
 
 /// Dispatches both step-output content and persisted review marks for a walkthrough output.
 pub fn dispatch_walkthrough_load(state: &mut AppState, run_id: String, name: String, force: bool) {
     dispatch_step_output(state, run_id.clone(), name.clone(), force);
-    dispatch_walkthrough_review(state, run_id, name, force);
+    state.load_walkthrough_marks(run_id, name);
 }
 
 /// Dispatches `AppCommand::LoadProjectBlob` for `sha` when not yet loaded or in flight.
@@ -146,29 +113,23 @@ pub fn dispatch_project_blob(
     sha: String,
     force: bool,
 ) {
-    let should_fetch = if let Some(active) = state.active_task.as_mut() {
-        let entry = active
-            .walkthrough
-            .file_blobs
-            .entry(sha.clone())
-            .or_default();
-        if entry.loading || entry.text.is_some() || (!force && entry.failed) {
-            false
-        } else {
-            entry.failed = false;
-            entry.loading = true;
-            true
-        }
-    } else {
-        false
+    let Some(active) = state.active_task.as_mut() else {
+        return;
     };
-    if should_fetch {
-        state.send(AppCommand::LoadProjectBlob {
-            project,
-            repository,
-            sha,
-        });
+    let known = active.walkthrough.file_blobs.get(&sha);
+    let ended = known.is_some_and(|known| known.text.is_some() || (!force && known.failed));
+    if ended || !active.ask(Pending::Blob(sha.clone())) {
+        return;
     }
+    let blobs = &mut active.walkthrough.file_blobs;
+    blobs.entry(sha.clone()).or_default().failed = false;
+    let task = active.key.clone();
+    state.send(AppCommand::LoadProjectBlob {
+        task,
+        project,
+        repository,
+        sha,
+    });
 }
 
 pub(crate) fn run_loop_for<'a>(task: &'a TaskView, run_id: &'a str) -> &'a str {
@@ -189,6 +150,7 @@ pub(crate) fn run_loop_for<'a>(task: &'a TaskView, run_id: &'a str) -> &'a str {
 pub fn other_outputs_section(
     task: &TaskView,
     task_state: &TaskState,
+    state: &AppState,
     theme: &UsineTheme,
 ) -> Option<El> {
     let outputs = other_outputs_of(task);
@@ -245,16 +207,20 @@ pub fn other_outputs_section(
             meta = meta.child(tone_pill("Stale", theme.colors.warning, theme));
         }
 
-        let rid = output.run_id.clone();
+        let open_run = ids::RUN_OPEN.on(output.run_id.as_str());
         let loop_name = run_loop_for(task, &output.run_id).to_owned();
         let mut right = row().gap(8.0).center_y().child(
             Button::new(format!("Run ({loop_name})"))
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
+                .on_press_tx({
+                    let open_run = open_run.clone();
+                    move |s: &mut AppState, tx: &mut Tx| {
+                        s.follow_link(open_run.clone(), tx);
+                    }
                 })
                 .build(&theme.kit)
+                .opens_page(open_run)
                 .key(format!("task-output-run-{idx}"))
                 .prefetch_run(&output.run_id),
         );
@@ -344,7 +310,7 @@ pub fn other_outputs_section(
             );
 
         if expanded && !is_pruned {
-            item_col = item_col.child(output_preview_body(output, cache, theme));
+            item_col = item_col.child(output_preview_body(output, task_state, state, theme));
         }
 
         if idx > 0 {
@@ -365,19 +331,18 @@ pub fn other_outputs_section(
 
 fn output_preview_body(
     output: &TaskOutputView,
-    cache: Option<&crate::state::StepOutputCache>,
+    task_state: &TaskState,
+    state: &AppState,
     theme: &UsineTheme,
 ) -> El {
-    let Some(c) = cache else {
+    let key = (output.run_id.clone(), output.name.clone());
+    let cache = task_state.outputs_cache.get(&key);
+    let waits = task_state.waits_for(&Pending::Output(key.0, key.1));
+    let Some(c) = cache.filter(|_| !waits) else {
         return text("Loading output…")
             .font(theme.kit.ty.small)
             .color(theme.colors.text_muted);
     };
-    if c.loading {
-        return text("Loading output…")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text_muted);
-    }
     if c.pruned {
         return text("Pruned — output content was removed by retention.")
             .font(theme.kit.ty.small)
@@ -427,7 +392,9 @@ fn output_preview_body(
     }
 
     let pretty = serde_json::to_string_pretty(val).unwrap_or_else(|_| val.to_string());
-    surface_card(col(), theme)
+    let area = format!("task-output-x-scroll-{}-{}", output.run_id, output.name);
+    let card = surface_card(col(), theme)
+        .key(area.clone())
         .w_full()
         .padding(12.0)
         .scroll_x()
@@ -435,5 +402,6 @@ fn output_preview_body(
             text(pretty)
                 .font(theme.kit.ty.mono)
                 .color(theme.colors.text_secondary),
-        )
+        );
+    keep_scroll(card, &area, state)
 }

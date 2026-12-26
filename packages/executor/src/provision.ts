@@ -264,11 +264,15 @@ const cleanupFor =
  * worktree with unpreserved work stays on disk. Completes `options.disposition` with whether the
  * worktree stays. `waitLimit` is the background wait limit, in minutes, that the Attempt's children
  * ran with. `checkedOut` contains the base commit once a worktree exists.
+ *
+ * A reattached worktree has a `reattachment`, whose `confirmStop` precedes its salvage. If the scope
+ * fails or is interrupted before the launch installs a salvage recorder, the worktree stays on disk,
+ * so that the next try or process can reattach it.
  */
 const registerRelease = Effect.fn("Executor.registerRelease")(function* <E extends Error>(
   options: ReleaseOptions<E>,
   waitLimit: Option.Option<number>,
-  confirmStop: Effect.Effect<void, E> = Effect.void,
+  reattachment: Option.Option<{ readonly confirmStop: Effect.Effect<void, E> }>,
 ) {
   const { layout, ops, request } = options;
   const checkedOut = yield* Ref.make(Option.none<CommitSha>());
@@ -337,7 +341,13 @@ const registerRelease = Effect.fn("Executor.registerRelease")(function* <E exten
         repository: request.repository,
         host: options.host,
       });
-      const keptFor = yield* Ref.get(kept);
+      const launchedWith = yield* Ref.get(recorder);
+      const requested = yield* Ref.get(kept);
+      const keptFor = Option.orElse(requested, () =>
+        Option.isSome(reattachment) && Exit.isFailure(exit) && Option.isNone(launchedWith)
+          ? Option.some<KeptFor>("reattach")
+          : Option.none(),
+      );
       if (Option.isSome(keptFor)) {
         yield* Deferred.succeed(salvaged, Option.none());
         yield* keeps(keptFor.value);
@@ -354,7 +364,10 @@ const registerRelease = Effect.fn("Executor.registerRelease")(function* <E exten
         );
         return;
       }
-      const stopped = yield* confirmStop.pipe(Effect.result);
+      const stopped = yield* Option.match(reattachment, {
+        onNone: () => Effect.void,
+        onSome: ({ confirmStop }) => confirmStop,
+      }).pipe(Effect.result);
       if (Result.isFailure(stopped)) {
         yield* Deferred.succeed(salvaged, Option.none());
         yield* keeps("unconfirmed-stop");
@@ -613,7 +626,7 @@ export const provisionWorktree = Effect.fn("Executor.provisionWorktree")(functio
   });
   // Registered first so a failed worktree creation, which can leave a directory and a
   // bare-cache registration, is also cleaned up.
-  const release = yield* registerRelease(options, request.maxBackgroundWaitMinutes);
+  const release = yield* registerRelease(options, request.maxBackgroundWaitMinutes, Option.none());
   const cleanup = cleanupFor(options);
   yield* ops.ensureRoots;
   yield* ops.removePath("prepare", layout.worktree);
@@ -704,6 +717,7 @@ export const provisionWorktree = Effect.fn("Executor.provisionWorktree")(functio
         agent: request.agent,
         maxChildren: request.maxChildren,
         maxBackgroundWaitMinutes: request.maxBackgroundWaitMinutes,
+        maxReattachMinutes: request.maxReattachMinutes,
         allowUsageCredits: request.allowUsageCredits,
         resume: checkout.resume,
         conflictingSalvage: checkout.conflicting,
@@ -749,7 +763,7 @@ export const reattachWorktree = Effect.fn("Executor.reattachWorktree")(function*
   const release = yield* registerRelease(
     options,
     spec.maxBackgroundWaitMinutes,
-    options.confirmStop,
+    Option.some({ confirmStop: options.confirmStop }),
   );
   yield* Ref.set(release.checkedOut, Option.some(spec.baseCommit));
   yield* options.ops.checkout.git("prepare", [

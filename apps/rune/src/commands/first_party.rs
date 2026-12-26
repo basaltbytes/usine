@@ -4,7 +4,9 @@ use rune::{Chord, ChordKey, ChordMod, Tx};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::version_gate::UpdateChannel;
 
-use super::{Command, CommandId, CommandScope, PageTarget, Section, Target, diff, ids, pages};
+use super::{
+    Command, CommandId, CommandScope, PageTarget, Section, Target, diff, ids, pages, tabs,
+};
 use crate::menu_bar::PLACE;
 use crate::state::{AppState, ConversationFilter, ScopeFilter};
 use crate::ui::components::open_external_url;
@@ -24,9 +26,12 @@ pub(super) fn commands() -> Vec<Command> {
     commands.extend(actions());
     commands.extend(super::desktop_plugins::commands());
     commands.extend(row_commands());
+    commands.extend(super::computers::commands());
     commands.extend(loop_commands());
     commands.extend(page_commands());
     commands.extend(diff::commands());
+    let tabs = tabs::commands(&commands);
+    commands.extend(tabs);
     commands
 }
 
@@ -46,6 +51,7 @@ fn actions() -> Vec<Command> {
         Command::new(ids::CONVERSATION_NEW, "New conversation", |s, tx| {
             s.open_page(CommandScope(()), s.new_conversation(), tx);
         })
+        .opens_page()
         .chord(primary('n'))
         .available(starts_conversations)
         .when(no_surface_over_page),
@@ -111,6 +117,9 @@ fn actions() -> Vec<Command> {
         Command::new(ids::APP_QUIT, "Quit usine", AppState::quit)
             .chord(primary('q'))
             .when(|_, _| true),
+        Command::new(ids::APP_KEEP_RUNNING, "Keep usine running", |s, _| s.stay())
+            .available(AppState::asks_to_quit)
+            .when(|_, _| true),
         Command::on_target(ids::THEME_SELECT, |s, id, tx| s.choose_theme(id, tx))
             .subtitle("Theme")
             .targets(|s| {
@@ -170,7 +179,7 @@ fn actions() -> Vec<Command> {
 }
 
 /// Whether the window shows the toolbar with its controls. Only then does it draw the palette.
-fn shows_toolbar(state: &AppState) -> bool {
+pub(super) fn shows_toolbar(state: &AppState) -> bool {
     shell::shows_shell(state) && state.can_read_overview()
 }
 

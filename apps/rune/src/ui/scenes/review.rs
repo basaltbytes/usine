@@ -3,7 +3,7 @@ use rune_kit::diff::{LineRange, LineRef, Side};
 use serde_json::json;
 use usine_rune_core::api::types::{
     AuthMember, ConversationMessageView, ConversationRecord, ConversationStatusView,
-    ConversationView, FilePatchView, TurnView,
+    ConversationView, FileChangesScope, FilePatchView, TurnView,
 };
 use usine_rune_core::config::Destination;
 
@@ -100,7 +100,9 @@ pub(crate) fn push(state: &mut AppState, edit: impl Fn(&str) -> String) {
             *text = edit(text);
         }
         let changes = changes.clone();
-        task.sync_pr_diff_state(188, &changes);
+        let whole = FileChangesScope::PullRequestFiles;
+        let key = (188, whole, changes.base.clone(), changes.head.clone());
+        task.sync_pr_diff_state(key, &changes);
     }
     state.place_comments();
 }
@@ -227,6 +229,7 @@ pub(crate) fn conversation(body: &str) -> ConversationView {
             anchor: Some(json!({"kind":"task-review","reference":"acme/core#142"})),
             created_by: "operator".into(),
             created_at: TIME.into(),
+            place: Default::default(),
         },
         turns: vec![TurnView {
             id: "turn-1".into(),
@@ -240,6 +243,8 @@ pub(crate) fn conversation(body: &str) -> ConversationView {
             queued_at: TIME.into(),
             state: json!({"_tag":"Succeeded","startedAt":TIME,"endedAt":TIME}),
             notice: None,
+            place: Default::default(),
+            ran_on: None,
         }],
         messages: vec![message(1, "member", body), message(2, "supervisor", ANSWER)],
         requests: Vec::new(),

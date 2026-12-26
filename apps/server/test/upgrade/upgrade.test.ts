@@ -25,7 +25,16 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
-import { Console, DateTime, Duration, Effect, Layer, Option } from "effect";
+import {
+  Console,
+  DateTime,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  PlatformError,
+} from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 import { LifecycleOptions, Port, UpgradeCommand } from "../../src/cli.ts";
@@ -118,7 +127,10 @@ const run = <A, E>(
   effect: Effect.Effect<A, E, NodeServices.NodeServices | HttpClient.HttpClient>,
 ) => effect.pipe(Effect.provide(services));
 
-const options = LifecycleOptions.make({ timeout: Duration.seconds(20), force: false });
+const options = LifecycleOptions.make({
+  timeout: Option.some(Duration.seconds(20)),
+  wait: false,
+});
 
 const git = (directory: string, ...args: ReadonlyArray<string>) =>
   spawnSync("git", args, { cwd: directory, encoding: "utf8" }).stdout.trim();
@@ -263,28 +275,44 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       }),
   );
 
-  it.live("leaves the pin and the instance alone while a run has a live attempt", () =>
+  it.live("backs up after the stop, and starts the instance again when the backup fails", () =>
     Effect.gen(function* () {
       const { directory, pid } = yield* pinnedInstance();
-      const json1 = jsonKey([{ id: "run-live", state: "Running" }]);
-      writeFileSync(join(directory, "fixture-runs.json"), json1);
+      // A read-only folder doesn't fail the backup when the tests run as root.
+      const fileSystem = yield* FileSystem.FileSystem;
+      const fullDisk = FileSystem.make({
+        ...fileSystem,
+        makeTempDirectoryScoped: (folder) =>
+          folder?.directory === join(directory, ".usine", "backups")
+            ? Effect.fail(
+                PlatformError.systemError({
+                  _tag: "Unknown",
+                  module: "FileSystem",
+                  method: "makeTempDirectoryScoped",
+                  pathOrDescriptor: folder.directory,
+                  description: "no space left on device",
+                }),
+              )
+            : fileSystem.makeTempDirectoryScoped(folder),
+      });
 
-      const refused = yield* upgrade(directory, implicit).pipe(
+      const error = yield* upgrade(directory, implicit).pipe(
+        Effect.provideService(FileSystem.FileSystem, fullDisk),
         Effect.flip,
-        Effect.provide(services),
       );
 
-      assert(refused._tag === "LiveAttemptsError");
-      assert.strictEqual(refused.command, "upgrade");
+      assert.strictEqual(error._tag, "RuntimeStoreBackupError");
+
       assert.include(
         readFileSync(join(directory, "package.json"), "utf8"),
         '"@usine/server": "1.0.0"',
       );
-      const state = yield* probeInstance(directory).pipe(Effect.provide(services));
+      const state = yield* probeInstance(directory);
       assert(state._tag === "Running");
-      assert.strictEqual(state.record.pid, pid);
-      yield* stop(directory, options).pipe(Effect.provide(services));
-    }),
+      pids.add(state.record.pid);
+      assert.notStrictEqual(state.record.pid, pid);
+      yield* stop(directory, options);
+    }).pipe(Effect.provide(services)),
   );
 
   it.live("names the checkout that a running engine comes from instead of moving a pin", () =>
@@ -356,12 +384,15 @@ it.live("authenticates system upgrade checks and requests with the local admin-t
     const token = "u".repeat(43);
     writeFileSync(join(directory, ".usine", "admin-token"), token, { mode: 0o600 });
     const requests: Array<string> = [];
+    const bodies: Array<string> = [];
     const client = HttpClient.make((request) => {
       if (request.headers.authorization !== `Bearer ${token}`)
         return Effect.succeed(
           HttpClientResponse.fromWeb(request, new Response(null, { status: 401 })),
         );
       requests.push(`${request.method} ${new URL(request.url).pathname}`);
+      if (request.body._tag === "Uint8Array")
+        bodies.push(new TextDecoder().decode(request.body.body));
       return Effect.succeed(
         HttpClientResponse.fromWeb(
           request,
@@ -402,10 +433,20 @@ it.live("authenticates system upgrade checks and requests with the local admin-t
       assert.deepEqual(requests, ["GET /api/upgrade"]);
       yield* requestSystemUpgrade(directory, record, implicit);
       assert.deepEqual(requests, ["GET /api/upgrade", "GET /api/upgrade", "POST /api/upgrade"]);
+      const waiting = LifecycleOptions.make({ timeout: Option.none(), wait: true });
+      yield* requestSystemUpgrade(
+        directory,
+        record,
+        UpgradeCommand.make({ ...implicit, options: waiting }),
+      );
+      assert.deepEqual(bodies, [
+        '{"timing":"now","version":"2.0.0"}',
+        '{"timing":"idle","version":"2.0.0"}',
+      ]);
       rmSync(join(directory, ".usine", "admin-token"));
       const refused = yield* requestSystemUpgrade(directory, record, implicit).pipe(Effect.flip);
       assert.include(refused.message, "admin token");
-      assert.lengthOf(requests, 3);
+      assert.lengthOf(requests, 5);
     }).pipe(Effect.provideService(HttpClient.HttpClient, client), Effect.provide(services));
   }),
 );

@@ -1,0 +1,362 @@
+//! The commands about where conversations run, and about the agents on this computer.
+
+use rune::Tx;
+use usine_rune_core::api::types::{Effort, HarnessReport, PlaceChoice};
+use usine_rune_core::commands::ComputerCommand;
+use usine_rune_core::conversations::computers::{
+    Sentence, TurnAction, agent_label, runnable_agents,
+};
+
+use super::{Command, CommandId, Section, Target, ids};
+use crate::state::{AGENTS, AgentHelp, AppState, Composer, PlaceId};
+use crate::ui::app_settings;
+use crate::ui::app_settings::computer::{agent_command, install_page};
+use crate::ui::components::open_external_url;
+
+pub(super) fn commands() -> Vec<Command> {
+    let mut commands = own_computer();
+    commands.extend(agents());
+    commands.extend(defaults());
+    commands.extend(composer());
+    commands.extend(turns());
+    commands
+}
+
+/// What the palette shows beside the commands of the section in Settings.
+const THIS_COMPUTER: &str = "This computer";
+
+fn shows_section(state: &AppState) -> bool {
+    app_settings::computer::is_available(state) && state.can_use_this_computer()
+}
+
+fn own_computer() -> Vec<Command> {
+    vec![
+        Command::new(ids::COMPUTER_TOGGLE, "", |s, _| {
+            let enabled = !s.computers.this.settings.enabled;
+            s.send_computer(ComputerCommand::SetEnabled(enabled));
+        })
+        .titled(|s| {
+            let title = if s.computers.this.settings.enabled {
+                "Stop running my conversations on this computer"
+            } else {
+                "Run my conversations on this computer"
+            };
+            title.into()
+        })
+        .available(shows_section),
+        Command::new(ids::COMPUTER_DECLINE, "Not now", |s, _| {
+            s.send_computer(ComputerCommand::DeclineOffer);
+        })
+        .subtitle("Run conversations on this computer")
+        .available(AppState::offers_this_computer),
+        Command::new(ids::COMPUTER_CHECK, "Check the agents again", |s, _| {
+            s.send_computer(ComputerCommand::Check { again: true });
+        })
+        .subtitle(THIS_COMPUTER)
+        .available(|s| shows_section(s) && !s.computers.this.check.running),
+        Command::new(ids::COMPUTER_SAVE_NAME, "Save the name", |s, _| {
+            s.save_computer_name()
+        })
+        .subtitle(THIS_COMPUTER)
+        .available(|s| shows_section(s) && s.computers.has_new_name()),
+        Command::on_target(ids::COMPUTER_REMOVE, |s, id, _| {
+            if s.computers.removing.as_deref() == Some(id) {
+                s.computers.removing = None;
+                let id = id.to_owned();
+                s.send_computer(ComputerCommand::Remove { id });
+            } else {
+                show_settings(s);
+                s.computers.removing = Some(id.to_owned());
+            }
+        })
+        .subtitle(Sentence::Computers.text())
+        .available(shows_section)
+        .targets(|s| {
+            let computers = s.computers.listed.iter();
+            let targets = computers.map(|computer| Target {
+                id: computer.id.clone(),
+                title: format!("{} {}", Sentence::Remove.text(), computer.name),
+            });
+            targets.collect()
+        }),
+        Command::new(ids::COMPUTER_KEEP, "Keep computer", |s, _| {
+            s.computers.removing = None;
+        })
+        .subtitle(Sentence::Computers.text())
+        .available(|s| s.computers.removing.is_some()),
+    ]
+}
+
+/// Opens Settings, where the state of what the command started shows.
+fn show_settings(state: &mut AppState) {
+    if !app_settings::is_open(state) {
+        app_settings::open(state);
+    }
+}
+
+/// A command on one agent of this computer, for the agents whose report `fits`.
+fn on_agent(
+    id: CommandId,
+    title: impl Fn(&str) -> String + 'static,
+    fits: impl Fn(&AppState, &HarnessReport) -> bool + 'static,
+    run: impl Fn(&mut AppState, &str, &mut Tx) + 'static,
+) -> Command {
+    Command::on_target(id, move |s, harness, tx| run(s, harness, tx))
+        .subtitle(THIS_COMPUTER)
+        .available(shows_section)
+        .target_form(|target| AGENTS.contains(&target))
+        .targets(move |s| {
+            let reports = s.computers.this.reports().iter();
+            let reports = reports.filter(|report| fits(s, report));
+            let targets = reports.map(|report| Target {
+                id: report.harness.clone(),
+                title: title(agent_label(&report.harness)),
+            });
+            targets.collect()
+        })
+}
+
+fn toggle_help(state: &mut AppState, harness: &str, help: AgentHelp) {
+    show_settings(state);
+    let shown = Some((harness.to_owned(), help));
+    state.computers.help = if state.computers.help == shown {
+        None
+    } else {
+        shown
+    };
+}
+
+fn needs_sign_in(report: &HarnessReport) -> bool {
+    report.found && report.meets_minimum && !report.signed_in
+}
+
+fn agents() -> Vec<Command> {
+    vec![
+        on_agent(
+            ids::COMPUTER_INSTALL,
+            |agent| format!("Install {agent}"),
+            |_, report| !report.found,
+            |s, harness, _| toggle_help(s, harness, AgentHelp::Install),
+        ),
+        on_agent(
+            ids::COMPUTER_OPEN_INSTALL_PAGE,
+            |agent| format!("Open the install page of {agent}"),
+            |_, report| !report.found,
+            |s, harness, tx| {
+                if let Some(page) = install_page(harness) {
+                    open_external_url(s, page, tx);
+                }
+            },
+        ),
+        on_agent(
+            ids::COMPUTER_COPY_COMMAND,
+            |agent| format!("Copy the command for {agent}"),
+            |_, report| agent_command(report).is_some(),
+            |s, harness, tx| {
+                if let Some(command) = s.computers.report(harness).and_then(agent_command) {
+                    tx.copy(command.to_owned());
+                    s.push_toast_tx("Command copied", false, tx);
+                }
+            },
+        ),
+        on_agent(
+            ids::COMPUTER_SIGN_IN,
+            |agent| format!("Sign in to {agent}"),
+            |s, report| needs_sign_in(report) && s.computers.this.signing_in.is_none(),
+            |s, harness, _| {
+                show_settings(s);
+                let harness = harness.to_owned();
+                s.send_computer(ComputerCommand::SignIn { harness });
+            },
+        ),
+        on_agent(
+            ids::COMPUTER_TERMINAL_SIGN_IN,
+            |agent| format!("Sign in to {agent} from a terminal"),
+            |_, report| needs_sign_in(report),
+            |s, harness, _| toggle_help(s, harness, AgentHelp::Terminal),
+        ),
+        Command::new(
+            ids::COMPUTER_CANCEL_SIGN_IN,
+            "Cancel the sign-in",
+            |s, _| {
+                s.send_computer(ComputerCommand::CancelSignIn);
+            },
+        )
+        .subtitle(THIS_COMPUTER)
+        .available(|s| shows_section(s) && s.computers.this.signing_in.is_some()),
+        Command::on_target(ids::COMPUTER_SAVE_PATH, |s, harness, _| {
+            s.save_agent_path(harness)
+        })
+        .subtitle(THIS_COMPUTER)
+        .available(shows_section)
+        .target_form(|target| AGENTS.contains(&target))
+        .targets(|s| {
+            let changed = AGENTS
+                .iter()
+                .filter(|agent| s.computers.has_new_path(agent));
+            let targets = changed.map(|agent| Target {
+                id: (*agent).to_owned(),
+                title: format!("Save the path of {}", agent_label(agent)),
+            });
+            targets.collect()
+        }),
+    ]
+}
+
+fn labeled(control: Sentence, value: &str) -> String {
+    format!("{}: {value}", control.text())
+}
+
+fn agent_targets(agents: &[HarnessReport]) -> Vec<Target> {
+    let targets = agents.iter().map(|report| Target {
+        id: report.harness.clone(),
+        title: labeled(Sentence::Agent, agent_label(&report.harness)),
+    });
+    targets.collect()
+}
+
+fn model_targets(agents: &[HarnessReport], harness: Option<&str>) -> Vec<Target> {
+    let agent = agents.iter().find(|r| Some(r.harness.as_str()) == harness);
+    let models = agent.into_iter().flat_map(|report| &report.models);
+    let targets = models.map(|model| Target {
+        id: model.id.clone(),
+        title: labeled(Sentence::Model, &model.label),
+    });
+    targets.collect()
+}
+
+/// The efforts that the instance suggests.
+fn effort_targets(s: &AppState) -> Vec<Target> {
+    let targets = s.capabilities.efforts.iter().map(|effort| Target {
+        id: effort.clone(),
+        title: labeled(Sentence::Effort, effort),
+    });
+    targets.collect()
+}
+
+const NEW_CONVERSATIONS: &str = "New conversations on this computer";
+
+fn defaults() -> Vec<Command> {
+    let runnable = |s: &AppState| {
+        let agents = runnable_agents(s.computers.own_agents());
+        agents.cloned().collect::<Vec<_>>()
+    };
+    let available = |s: &AppState| shows_section(s) && s.computers.defaults().is_some();
+    vec![
+        Command::on_target(ids::COMPUTER_SET_AGENT, |s, agent, _| {
+            s.change_defaults(|brain| brain.harness = agent.to_owned())
+        })
+        .subtitle(NEW_CONVERSATIONS)
+        .available(available)
+        .targets(move |s| agent_targets(&runnable(s))),
+        Command::on_target(ids::COMPUTER_SET_MODEL, |s, model, _| {
+            s.change_defaults(|brain| brain.model = model.to_owned())
+        })
+        .subtitle(NEW_CONVERSATIONS)
+        .available(available)
+        .targets(move |s| {
+            let agent = s.computers.defaults().map(|brain| brain.harness);
+            model_targets(&runnable(s), agent.as_deref())
+        }),
+        Command::on_target(ids::COMPUTER_SET_EFFORT, |s, effort, _| {
+            let effort = Effort::new(effort);
+            effort.is_some_and(|effort| s.change_defaults(|brain| brain.effort = effort))
+        })
+        .subtitle(NEW_CONVERSATIONS)
+        .available(available)
+        .targets(effort_targets),
+    ]
+}
+
+/// Returns the composer on screen, if the member can change where its message runs.
+fn open_composer(state: &AppState) -> Option<Composer> {
+    let composer = state.open_composer();
+    composer.filter(|composer| state.can_choose_place(composer))
+}
+
+/// Returns where the conversation on screen runs its next message, if the member can change that.
+fn chosen_place(state: &AppState) -> Option<PlaceChoice> {
+    state.place_for(&open_composer(state)?)
+}
+
+const THIS_CONVERSATION: &str = "This conversation";
+
+fn composer() -> Vec<Command> {
+    let on_computer = |s: &AppState| chosen_place(s).is_some_and(|place| place.brain().is_some());
+    vec![
+        Command::on_target(ids::CONVERSATION_RUN_ON, |s, place, _| {
+            PlaceId::parse(place).is_some_and(|place| s.run_on(&place))
+        })
+        .subtitle(THIS_CONVERSATION)
+        .section(Section::Page)
+        .available(|s| open_composer(s).is_some())
+        .targets(|s| {
+            let places = open_composer(s).map(|composer| s.places(&composer));
+            let places = places.into_iter().flatten();
+            let places = places.filter(|place| place.detail.available);
+            let targets = places.map(|place| Target {
+                title: labeled(Sentence::RunsOn, &place.label),
+                id: place.id.to_string(),
+            });
+            targets.collect()
+        }),
+        Command::on_target(ids::CONVERSATION_SET_AGENT, |s, agent, _| {
+            s.change_brain(|brain| brain.harness = agent.to_owned())
+        })
+        .subtitle(THIS_CONVERSATION)
+        .section(Section::Page)
+        .available(on_computer)
+        .targets(|s| {
+            let place = chosen_place(s).unwrap_or_default();
+            agent_targets(&s.agents_at(&place))
+        }),
+        Command::on_target(ids::CONVERSATION_SET_MODEL, |s, model, _| {
+            s.change_brain(|brain| brain.model = model.to_owned())
+        })
+        .subtitle(THIS_CONVERSATION)
+        .section(Section::Page)
+        .available(on_computer)
+        .targets(|s| {
+            let place = chosen_place(s).unwrap_or_default();
+            let agent = place.brain().map(|brain| brain.harness.as_str());
+            model_targets(&s.agents_at(&place), agent)
+        }),
+        Command::on_target(ids::CONVERSATION_SET_EFFORT, |s, effort, _| {
+            let effort = Effort::new(effort);
+            effort.is_some_and(|effort| s.change_brain(|brain| brain.effort = effort))
+        })
+        .subtitle(THIS_CONVERSATION)
+        .section(Section::Page)
+        .available(on_computer)
+        .targets(effort_targets),
+    ]
+}
+
+/// The commands on a turn that waits or failed. Without a target, they act on the latest one.
+fn turns() -> Vec<Command> {
+    let on_turn = |id: CommandId, action: TurnAction, subtitle: &'static str| {
+        Command::on_target(id, move |s, turn, _| s.act_on_turn(turn, action))
+            .default_target(move |s| s.turns_with(action).into_iter().next())
+            .titled(move |_| action.label().into())
+            .subtitle(subtitle)
+            .section(Section::Page)
+            .available(AppState::shows_conversations)
+    };
+    vec![
+        on_turn(
+            ids::TURN_RUN_ON_INSTANCE,
+            TurnAction::RunOnInstance,
+            "The last message",
+        ),
+        on_turn(
+            ids::TURN_TRY_AGAIN,
+            TurnAction::TryAgain,
+            "The last message",
+        ),
+        on_turn(
+            ids::TURN_CANCEL,
+            TurnAction::Cancel,
+            "The message that waits for a computer",
+        ),
+    ]
+}

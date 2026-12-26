@@ -15,13 +15,18 @@ use uuid::Uuid;
 
 use crate::version_gate::{CLIENT_VERSION, UpdateChannel, default_update_channel};
 
+mod computer;
 mod connections;
 mod file;
 mod reader;
 mod review_comments;
 mod server_discovery;
+mod workspace;
+pub use workspace::{SavedPane, SavedWorkspace, WorkspaceMemory};
 
 pub use crate::env::{REMOTE_TOKEN_ENV, SERVER_ENTRY_ENV};
+pub(crate) use computer::clean_computer_name;
+pub use computer::{ComputerSettings, HarnessSettings, Harnesses, default_computer_name};
 pub use connections::{ConnectionKind, SavedConnection, normalize_origin};
 pub(crate) use connections::{new_connection_id, same_origin};
 pub(crate) use file::{ConfigFile, MovedConnection, SaveError};
@@ -435,6 +440,8 @@ pub struct PersistedConfig {
     /// The scripts that the user turned on or off, by ID.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub plugins: BTreeMap<String, PluginSettings>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub harnesses: Harnesses,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub menu_bar: Option<bool>,
     /// The ID of the theme that the operator chose. Only the app knows which themes exist.

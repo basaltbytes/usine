@@ -9,11 +9,12 @@ use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use usine_rune_core::api::types::RunDetailView;
 use usine_rune_core::transcript::ReaderDocument;
 
-use crate::commands::task_target;
+use crate::commands::{OpensPage, task_target};
 use crate::state::{AppState, OutlineSelection, RunState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    item_mark_el, loading_skeleton_panel, open_external_url, page_frame, page_header, worker_pill,
+    item_mark_el, keep_scroll, loading_skeleton_panel, open_external_url, page_frame, page_header,
+    worker_pill,
 };
 use crate::ui::run::outline;
 use crate::ui::run::parts::{
@@ -26,6 +27,15 @@ use crate::ui::transcript::{
     ConversationParams, conversation_view, reader_document_for, session_composer_view,
     update_navigation_el,
 };
+
+/// The height that a short page keeps for the outline and the reader, in points: the message box, and
+/// about eight lines of the transcript above it.
+const READER_H: f32 = 340.0;
+
+/// The height that a short page keeps for the header, in points: the title and the actions.
+const HEADER_MIN_H: f32 = 64.0;
+
+const HEADER_SCROLL: &str = "run-header-scroll";
 
 /// Renders the full-page `RunWorkspace` for `run_id`.
 pub fn view(
@@ -69,7 +79,7 @@ pub fn view(
         .w_full()
         .grow(1.0)
         .shrink()
-        .min_h(0.0)
+        .min_h(READER_H)
         .child(outline_rail)
         .child(reader_pane);
 
@@ -140,7 +150,7 @@ fn workspace_header(
         .gap(12.0)
         .center_y()
         .flex_wrap()
-        .child(run_state_line_el(detail, theme));
+        .child(run_state_line_el(detail, state, theme));
 
     let has_task_heading = task_heading.is_some();
     if let Some(task) = task_heading {
@@ -163,6 +173,7 @@ fn workspace_header(
                 .radius(theme.kit.radius.sm)
                 .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
+                .opens_page(command.clone())
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(command.clone(), tx);
                 })
@@ -261,13 +272,15 @@ fn workspace_header(
         ));
     }
 
-    let (actions, details) =
-        contextual_actions_el(detail, RunTarget::Page, state, theme, Some(overlays))
-            .map(|actions| (Some(actions.bar), actions.details))
-            .unwrap_or_default();
-    let mut header = page_frame(col().key("run-workspace-header"), theme)
-        .fill(theme.colors.canvas)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+    let (actions, details) = contextual_actions_el(detail, RunTarget::Page, state, theme, overlays)
+        .map(|actions| (Some(actions.bar), actions.details))
+        .unwrap_or_default();
+    let mut header = page_frame(col().key(HEADER_SCROLL), theme)
+        .shrink()
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .child(page_header(
             state,
             text(short_loop_name(&run.loop_name).to_owned()).truncate(),
@@ -312,7 +325,15 @@ fn workspace_header(
         header = header.child(col().w_full().max_w(720.0).child(editor));
     }
 
-    header
+    // On a short page, the header gives way before the reader does, and scrolls.
+    col()
+        .key("run-workspace-header")
+        .w_full()
+        .min_h(HEADER_MIN_H)
+        .shrink()
+        .fill(theme.colors.canvas)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+        .child(keep_scroll(header, HEADER_SCROLL, state).scroll_bar_styled(theme.scroll_bar()))
 }
 
 fn workspace_reader_pane(
@@ -446,17 +467,21 @@ fn task_document_pane(
             .child(content),
     );
 
-    col()
-        .key("run-workspace-task-scroll")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(row().w_full().justify_center().child(inner))
-        .scroll_bar_styled(theme.scroll_bar())
+    keep_scroll(
+        col()
+            .key("run-workspace-task-scroll")
+            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(row().w_full().justify_center().child(inner)),
+        "run-workspace-task-scroll",
+        state,
+    )
+    .scroll_bar_styled(theme.scroll_bar())
 }
 
 fn event_document_pane(
@@ -490,17 +515,21 @@ fn event_document_pane(
             theme,
         ));
 
-    col()
-        .key("run-workspace-event-scroll")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(row().w_full().justify_center().child(inner))
-        .scroll_bar_styled(theme.scroll_bar())
+    keep_scroll(
+        col()
+            .key("run-workspace-event-scroll")
+            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(row().w_full().justify_center().child(inner)),
+        "run-workspace-event-scroll",
+        state,
+    )
+    .scroll_bar_styled(theme.scroll_bar())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -682,8 +711,10 @@ mod tests {
                 ci_wait: None,
                 handoff: None,
                 upgrade_wait: None,
+                reconnection: None,
                 provider_retry: None,
                 machine_wait: None,
+                reconnecting: None,
                 loop_paused: false,
                 opened_at: "2026-12-08T21:30:00Z".to_owned(),
                 closed_at: None,
@@ -714,6 +745,7 @@ mod tests {
                         salvage: None,
                         start: Some(AttemptStartView::Event),
                         reattached_at: None,
+                        reattached_line: None,
                         out_of_memory: None,
                     },
                     AttemptView {
@@ -737,6 +769,7 @@ mod tests {
                             operator: Some("alice".to_owned()),
                         }),
                         reattached_at: None,
+                        reattached_line: None,
                         out_of_memory: None,
                     },
                 ],

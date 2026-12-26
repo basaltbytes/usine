@@ -28,6 +28,7 @@ ids! {
     LOGIN_ITEM_TOGGLE = "login-item.toggle";
     WINDOW_SHOW = "window.show";
     APP_QUIT = "app.quit";
+    APP_KEEP_RUNNING = "app.keep-running";
     THEME_SELECT = "theme.select";
     CONVERSATION_NEW = "conversation.new";
     CONVERSATION_NEW_INSTANCE = "conversation.new-instance";
@@ -40,6 +41,29 @@ ids! {
     CONVERSATION_TOGGLE_FILTER = "conversation.toggle-filter";
     CONVERSATION_CLEAR_FILTERS = "conversation.clear-filters";
     CONVERSATION_FILTER_PROJECT = "conversation.filter-project";
+    CONVERSATION_RUN_ON = "conversation.run-on";
+    CONVERSATION_SET_AGENT = "conversation.set-agent";
+    CONVERSATION_SET_MODEL = "conversation.set-model";
+    CONVERSATION_SET_EFFORT = "conversation.set-effort";
+    TURN_RUN_ON_INSTANCE = "turn.run-on-instance";
+    TURN_TRY_AGAIN = "turn.try-again";
+    TURN_CANCEL = "turn.cancel";
+    COMPUTER_TOGGLE = "computer.toggle";
+    COMPUTER_DECLINE = "computer.decline";
+    COMPUTER_CHECK = "computer.check";
+    COMPUTER_SAVE_NAME = "computer.save-name";
+    COMPUTER_SAVE_PATH = "computer.save-path";
+    COMPUTER_REMOVE = "computer.remove";
+    COMPUTER_KEEP = "computer.keep";
+    COMPUTER_INSTALL = "computer.install";
+    COMPUTER_OPEN_INSTALL_PAGE = "computer.open-install-page";
+    COMPUTER_COPY_COMMAND = "computer.copy-command";
+    COMPUTER_SIGN_IN = "computer.sign-in";
+    COMPUTER_TERMINAL_SIGN_IN = "computer.terminal-sign-in";
+    COMPUTER_CANCEL_SIGN_IN = "computer.cancel-sign-in";
+    COMPUTER_SET_AGENT = "computer.set-agent";
+    COMPUTER_SET_MODEL = "computer.set-model";
+    COMPUTER_SET_EFFORT = "computer.set-effort";
     CONNECTIONS_OPEN = "connections.open";
     UPDATES_OPEN = "updates.open";
     DESKTOP_PLUGINS_OPEN = "desktop-plugins.open";
@@ -85,6 +109,19 @@ ids! {
     SUPERVISOR_OPEN = "supervisor.open";
     SUPERVISOR_OPEN_PAGE = "supervisor.open-page";
     PROJECT_NEW = "project.new";
+
+    TAB_NEW = "tab.new";
+    TAB_OPEN = "tab.open";
+    TAB_OPEN_BEHIND = "tab.open-behind";
+    TAB_CLOSE = "tab.close";
+    TAB_CLOSE_OTHERS = "tab.close-others";
+    TAB_CLOSE_RIGHT = "tab.close-right";
+    TAB_REOPEN = "tab.reopen";
+    TAB_SELECT = "tab.select";
+    TAB_NEXT = "tab.next";
+    TAB_PREVIOUS = "tab.previous";
+    TAB_MOVE_LEFT = "tab.move-left";
+    TAB_MOVE_RIGHT = "tab.move-right";
 
     FLOW_SAVE = "flow.save";
     FLOW_ZOOM_IN = "flow.zoom-in";

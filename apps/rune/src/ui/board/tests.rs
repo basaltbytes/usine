@@ -107,8 +107,10 @@ fn make_run(id: &str, item_key: &str, loop_name: &str, state: &str) -> RunSummar
         ci_wait: None,
         handoff: None,
         upgrade_wait: None,
+        reconnection: None,
         provider_retry: None,
         machine_wait: None,
+        reconnecting: None,
         loop_paused: false,
         opened_at: "2026-12-08T21:10:00Z".to_owned(),
         closed_at: (state != "Running" && state != "Waiting" && state != "Queued")
@@ -131,6 +133,7 @@ fn make_run(id: &str, item_key: &str, loop_name: &str, state: &str) -> RunSummar
             salvage: None,
             start: None,
             reattached_at: None,
+            reattached_line: None,
             out_of_memory: None,
         }],
         approval: None,
@@ -572,7 +575,7 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
 
     // 1. Open menu on #142 (Running, can_cancel, run_count = 2 -> past_count = 1).
     click_key(&mut rt, "card-menu-btn-acme/core#142");
-    assert!(rt.find("board-card-menu-body").is_some());
+    assert!(rt.find("card-menu-acme/core#142-menu").is_some());
     assert!(rt.find("card-menu-github-acme/core#142").is_some());
     assert!(rt.find("card-menu-open-run").is_some());
     assert!(rt.find("card-menu-run-history").is_some());
@@ -639,7 +642,12 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
     assert!(rt.find("board-cancel-confirm-btn").is_some());
     click_key(&mut rt, "board-cancel-keep-btn");
     assert!(rt.state.board_ui.confirm_cancel.is_none());
-    assert!(drain_commands(&mut rx).is_empty());
+    let sent = drain_commands(&mut rx);
+    assert!(
+        sent.iter()
+            .all(|cmd| matches!(cmd, AppCommand::HoverDetail { .. })),
+        "{sent:?}"
+    );
 
     click_key(&mut rt, "card-menu-btn-acme/core#142");
     click_key(&mut rt, "card-menu-cancel");

@@ -101,7 +101,7 @@ A plugin is a folder that you can copy to another computer. It declares its comm
 
 The app leaves out a new folder that lacks `plugin.json` or `init.js`, so you can create one after the other. If your plugin isn't in **Desktop plugins**, run **Reload plugins** in the command palette to see what's missing.
 
-A plugin can run its own commands and the commands of the app that open or arrange something, such as `nav.overview` or `sidebar.toggle`. It can't run a command that changes something on the instance, such as `run.retry`. `init.js` can run every command.
+A plugin can run its own commands and the commands of the app that open or arrange something, such as `nav.overview` or `sidebar.toggle`. It can't run a command that closes a tab or changes something on the instance, such as `tab.close` or `run.retry`. `init.js` can run every command.
 
 To try a plugin from another folder, start the app with `--plugin-dir <folder>`. In such a plugin, an unknown field of a status bar entry is an error.
 

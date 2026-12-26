@@ -117,6 +117,20 @@ export class ApprovalView extends Schema.Class<
   source: Schema.NullOr(ApprovalSource),
 }) {}
 
+/**
+ * How a running Run shows a restart of its server. A client shows `line` while `active`, and also
+ * over the last state it read while it can't reach the server.
+ */
+export class ReconnectionView extends Schema.Class<
+  ReconnectionView,
+  Brand.Brand<"@usine/api/run/ReconnectionView">
+>("@usine/orchestrator/ReconnectionView")({
+  /** The line to show, such as `Reconnecting`. */
+  line: Schema.NonEmptyString,
+  /** Whether the server itself hasn't reached the Run's open Attempt yet since it started. */
+  active: Schema.Boolean,
+}) {}
+
 /** A Run with its Attempts, result links, and available operator actions. */
 export class RunView extends Schema.Class<RunView, Brand.Brand<"@usine/api/run/RunView">>(
   "@usine/orchestrator/RunView",
@@ -152,6 +166,11 @@ export class RunView extends Schema.Class<RunView, Brand.Brand<"@usine/api/run/R
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
     Schema.withConstructorDefault(Effect.succeed(null)),
   ),
+  /** How to show a restart of the server, or null unless an Attempt of the Run is open. */
+  reconnection: Schema.NullOr(ReconnectionView).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
   /** The pending provider-capacity retry, or null when none is scheduled. */
   providerRetry: Schema.NullOr(ProviderRetry).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
@@ -159,6 +178,14 @@ export class RunView extends Schema.Class<RunView, Brand.Brand<"@usine/api/run/R
   ),
   /** The worker quota refusal while this run waits for its machine, or null. */
   machineWait: Schema.NullOr(MachineQuotaWait).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
+  /**
+   * The sentence that says that usine reconnects to the running attempt after a restart, with the
+   * last error, or null while no try has failed.
+   */
+  reconnecting: Schema.NullOr(Message).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
     Schema.withConstructorDefault(Effect.succeed(null)),
   ),

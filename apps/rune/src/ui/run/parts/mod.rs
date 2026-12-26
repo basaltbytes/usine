@@ -29,8 +29,8 @@ pub use heading::{
     run_issues_strip_el, run_item_ref_el, run_state_line_el, run_verdict_el, run_who_el,
 };
 pub use result::{out_of_memory_el, result_message_el, salvage_line_el};
-pub(crate) use state_line::upgrade_wait_line;
 pub use state_line::wait_line;
+pub(crate) use state_line::{reconnection_line, upgrade_wait_line};
 pub use summary::run_summary_el;
 pub(crate) use summary::{latest_run_message_el, provider_retry_banner_el};
 pub use trigger::{
@@ -204,11 +204,6 @@ impl RunTarget {
                 }
             }
         }
-    }
-
-    pub fn toggle_actions_more_open(self, state: &mut AppState) {
-        let next = !self.actions_more_open(state);
-        self.set_actions_more_open(state, next);
     }
 
     /// Sends an action on the run of this part, and tells whether it did. It sends none while the

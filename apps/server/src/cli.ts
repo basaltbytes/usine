@@ -11,7 +11,15 @@ import {
 import type { HttpServerError } from "effect/http";
 import { UiOrigin } from "@usine/config/factory";
 import { ReleaseVersion, UpgradeChannel } from "@usine/core/upgrade";
-import { ComputerCommand, parseComputerCommand } from "./computer/command.ts";
+import {
+  ComputerCheckCommand,
+  ComputerCommand,
+  type ComputerCommandError,
+  ComputerSignInCommand,
+  parseComputerCheck,
+  parseComputerCommand,
+  parseComputerSignIn,
+} from "./computer/command.ts";
 import { ConfigCommand, parseConfigCommand } from "./configuration/command.ts";
 import { tmpdir } from "node:os";
 // volatileRoots and volatileRoot synchronously normalize paths for CLI validation.
@@ -64,7 +72,8 @@ const LOG_LEVEL_NAMES = {
   error: "Error",
 } as const satisfies Record<typeof LogLevelName.Type, UpLogLevel>;
 
-export const DEFAULT_LIFECYCLE_TIMEOUT_SECONDS = 120;
+/** How long `restart` and `upgrade` wait for a silent new process without `--timeout`. */
+export const DEFAULT_START_TIMEOUT_SECONDS = 120;
 
 export const CLI_USAGE = `Usage:
   usine config export <folder>
@@ -76,12 +85,14 @@ export const CLI_USAGE = `Usage:
   usine sign-in [<instance-url>] [--browser | --code]
   usine sign-in-link
   usine mcp [--origin <url>]
-  usine computer <instance-url> [--name <name>] [--claude <path>] [--codex <path>] [--data <folder>] [--id <id>]
+  usine computer <instance-url> [--name <name>] [--claude <path>] [--codex <path>] [--data <folder>] [--id <id>] [--report]
+  usine computer check [--claude <path>] [--codex <path>] [--data <folder>]
+  usine computer sign-in claude|codex [--claude <path>] [--codex <path>] [--data <folder>]
   usine create-issue <project> <owner/repo> --title <title> --body <body> [--lane <lane>] [--origin <url>]
   usine rerun-workflow <owner/repo> <run-id> [--failed] [--origin <url>]
-  usine stop [--timeout <seconds>] [--force]
-  usine restart [--timeout <seconds>] [--force]
-  usine upgrade [<version> | --channel <latest|next>] [--check] [--timeout <seconds>] [--force]
+  usine stop [--wait] [--timeout <seconds>]
+  usine restart [--wait] [--timeout <seconds>]
+  usine upgrade [<version> | --channel <latest|next>] [--check] [--wait] [--timeout <seconds>]
   usine backup <path>
   usine export-run <runId> [--output <path>]
   usine replace-github-app
@@ -103,8 +114,11 @@ Options:
   --log-level <level>          Log at this level and above: trace, debug, info, warn, or error (default: info)
   --allow-volatile-instance    Start even when the instance folder is in a temporary directory
   --detach                     Start in the background, with the output in .usine/usine.log
-  --timeout <seconds>          Wait this long for the instance to stop, and for the new one to listen or log a line (default: ${DEFAULT_LIFECYCLE_TIMEOUT_SECONDS})
-  --force                      Stop without waiting for running attempts; the next start reattaches them
+  --wait                       Wait until every running attempt finishes before the instance stops
+                               Without it, the instance stops after a handover of at most 5 minutes, and
+                               the next start resumes the running attempts.
+  --timeout <seconds>          Wait this long for the instance to stop (default: 360, or no limit with --wait),
+                               and for the new one to listen or log a line (default: ${DEFAULT_START_TIMEOUT_SECONDS})
   --check                      Show the target @usine/server release without installing it
                                Local pins and managed installs default to the configured channel.
                                Unmanaged global installs default to latest.
@@ -113,6 +127,7 @@ Options:
   --codex <path>               Run this Codex binary instead of the one on PATH
   --data <folder>              Keep the computer's files here (default: ~/.usine/computer/<instance-host>)
   --id <id>                    ID of this computer (default: created once in the data folder)
+  --report                     Write each change of the connection to standard output as a line of JSON
   -o, --output <path>          Write the run evidence to this file (default: run-<encoded-runId>.json)
   -h, --help                   Print this help
   -v, --version                Print the installed @usine/server version
@@ -210,14 +225,15 @@ export class StatusCommand extends Schema.TaggedClass<
   Brand.Brand<"@usine/server/cli/StatusCommand">
 >("@usine/server/StatusCommand")("StatusCommand", {}) {}
 
-/** How long a lifecycle command waits for each stop and start, and whether it ends the drain. */
+/** How long a lifecycle command waits for each stop and start, and what the stop waits for. */
 export class LifecycleOptions extends Schema.Class<
   LifecycleOptions,
   Brand.Brand<"@usine/server/cli/LifecycleOptions">
 >("@usine/server/LifecycleOptions")({
-  timeout: Schema.Duration,
-  /** Sends a second `SIGTERM`, which stops the instance without waiting for running Attempts. */
-  force: Schema.Boolean,
+  /** The value of `--timeout`, or `None` for the defaults of the stop and the start. */
+  timeout: Schema.Option(Schema.Duration),
+  /** Waits until every running Attempt finishes, instead of handing it over to the next start. */
+  wait: Schema.Boolean,
 }) {}
 
 /** Stops the `usine up` of the current instance folder and waits for it to exit. */
@@ -330,6 +346,8 @@ export const CliCommand = Schema.Union([
   SignInCommand,
   McpCommand,
   ComputerCommand,
+  ComputerCheckCommand,
+  ComputerSignInCommand,
   CreateIssueCommand,
   RerunWorkflowCommand,
   ProviderCommand,
@@ -562,14 +580,14 @@ interface LifecycleArguments {
   readonly operands: ReadonlyArray<string>;
 }
 
-/** Parses `--timeout`, `--force`, and, if `allowCheck`, `--check`, and collects the operands. */
+/** Parses `--timeout`, `--wait`, and, if `allowCheck`, `--check`, and collects the operands. */
 const lifecycleArguments = (
   args: ReadonlyArray<string>,
   allowCheck: boolean,
 ): Effect.Effect<LifecycleArguments, CliUsageError> =>
   Effect.gen(function* () {
     let timeout: Option.Option<string> = Option.none();
-    let force = false;
+    let wait = false;
     let check = false;
     const operands: Array<string> = [];
     for (let index = 0; index < args.length; index += 1) {
@@ -586,8 +604,8 @@ const lifecycleArguments = (
         if (Option.isNone(channel)) return yield* usageError();
         operands.push(channel.value);
         index += 1;
-      } else if (arg === "--force") {
-        force = true;
+      } else if (arg === "--wait") {
+        wait = true;
       } else if (arg === "--check" && allowCheck) {
         check = true;
       } else if (arg !== "" && !arg.startsWith("-")) {
@@ -596,17 +614,17 @@ const lifecycleArguments = (
         return yield* usageError();
       }
     }
-    const seconds = yield* Option.match(timeout, {
-      onNone: () => Effect.succeed(DEFAULT_LIFECYCLE_TIMEOUT_SECONDS),
-      onSome: (value) =>
+    const seconds = yield* Effect.transposeOption(
+      Option.map(timeout, (value) =>
         Schema.decodeEffect(SecondsFromString)(value).pipe(
           Effect.mapError(() =>
             usageError(`--timeout must be a whole number of seconds above 0.\n\n${CLI_USAGE}`),
           ),
         ),
-    });
+      ),
+    );
     return {
-      options: LifecycleOptions.make({ timeout: Duration.seconds(seconds), force }),
+      options: LifecycleOptions.make({ timeout: Option.map(seconds, Duration.seconds), wait }),
       check,
       operands,
     };
@@ -679,14 +697,16 @@ const createIssueCommandOf = (args: ReadonlyArray<string>) =>
     ),
   );
 
-const computerCommandOf = ([url, ...flags]: ReadonlyArray<string>) =>
-  url === undefined || url.startsWith("-")
+const computerCommandOf = ([url, ...flags]: ReadonlyArray<string>) => {
+  const usage = Effect.mapError(({ message }: ComputerCommandError) => usageError(message));
+  if (url === "check") return usage(parseComputerCheck(flags));
+  if (url === "sign-in") return usage(parseComputerSignIn(flags));
+  return url === undefined || url.startsWith("-")
     ? Effect.fail(usageError("Pass the URL of the instance: usine computer <instance-url>"))
     : Effect.flatMap(decodeUiOrigin("<instance-url>", url), (origin) =>
-        parseComputerCommand(ServerOrigin.make(origin), flags).pipe(
-          Effect.mapError(({ message }) => usageError(message)),
-        ),
+        usage(parseComputerCommand(ServerOrigin.make(origin), flags)),
       );
+};
 
 const rerunCommandOf = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {

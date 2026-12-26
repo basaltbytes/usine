@@ -9,7 +9,7 @@ use crate::state::{
     AppState, OutlineSelection, RunState, day_time_label, duration_label_web, full_time_label,
 };
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::state_dot;
+use crate::ui::components::{keep_scroll, state_dot};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::transcript::{active_composer_session, chapter_state_key};
 use rune::{Align, Color, Cursor, El, ScrollSpec, col, icon, row, text};
@@ -168,17 +168,21 @@ pub fn view(
         ));
     }
 
-    let scroll = col()
-        .key("run-outline-scroll")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(content)
-        .scroll_bar_styled(theme.scroll_bar());
+    let scroll = keep_scroll(
+        col()
+            .key("run-outline-scroll")
+            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(content),
+        "run-outline-scroll",
+        state,
+    )
+    .scroll_bar_styled(theme.scroll_bar());
 
     let mut rail = col()
         .key("run-outline")
@@ -338,15 +342,17 @@ fn chapter_entry_el(
                     .w_full(),
             );
         }
-        if let Some(reattached) = attempt.reattached_at.as_deref() {
+        if let (Some(reattached), Some(line)) =
+            (attempt.reattached_at.as_deref(), &attempt.reattached_line)
+        {
             header = header.child(
-                text("Reattached after a restart")
+                text(line.clone())
                     .pl(16.0)
                     .font(theme.kit.ty.small)
                     .color(theme.ink(theme.colors.warning))
-                    .truncate()
+                    .wrap()
                     .w_full()
-                    .help(format!("Reattached {}", full_time_label(reattached))),
+                    .help(format!("Resumed {}", full_time_label(reattached))),
             );
         }
         let span_el = if chapter.live {
