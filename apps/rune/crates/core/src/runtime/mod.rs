@@ -119,18 +119,20 @@ impl RuntimeHandle {
 
     /// Signals graceful shutdown and waits for the background runtime and local server to exit.
     ///
-    /// Safe to call multiple times (for example from `App::on_quit_cleanup` and `Drop`).
+    /// Safe to call multiple times (for example from `App::on_quit_cleanup` and `Drop`), also at
+    /// once: each call returns after the exit.
     pub fn shutdown_and_wait(&self) {
         if self.cmd_tx.send(AppCommand::Shutdown).is_err() {
             debug!("Runtime actor channel already closed during shutdown");
         }
 
-        let handle = match self.join_handle.lock() {
-            Ok(mut guard) => guard.take(),
-            Err(poisoned) => poisoned.into_inner().take(),
+        // Held until the thread ended, so that another caller waits for it too.
+        let mut handle = match self.join_handle.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
         };
 
-        if let Some(join) = handle {
+        if let Some(join) = handle.take() {
             info!("Waiting for background runtime thread to stop");
             if join.join().is_err() {
                 warn!("Background runtime thread panicked during shutdown");

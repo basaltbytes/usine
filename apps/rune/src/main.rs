@@ -23,15 +23,23 @@ use usine_rune_core::runtime::{
 use usine_rune_core::updater::platform::predecessor::wait_for_predecessor;
 use usine_rune_core::updater::platform::run_apply_update_cli;
 
-/// Holds the active background Tokio runtime so `App::on_quit_cleanup` (a plain `fn` pointer)
-/// and post-`run()` teardown both shut down `@usine/server` cleanly without orphaning it.
-static ACTIVE_RUNTIME: OnceLock<Mutex<Option<RuntimeHandle>>> = OnceLock::new();
+/// Holds the active background Tokio runtime until `@usine/server` stopped, so that
+/// `App::on_quit_cleanup` (a plain `fn` pointer) and the end of the process both reach it, also
+/// one after the other.
+static ACTIVE_RUNTIME: OnceLock<Mutex<Option<Arc<RuntimeHandle>>>> = OnceLock::new();
 
-fn runtime_slot() -> &'static Mutex<Option<RuntimeHandle>> {
+fn runtime_slot() -> &'static Mutex<Option<Arc<RuntimeHandle>>> {
     ACTIVE_RUNTIME.get_or_init(|| Mutex::new(None))
 }
 
-fn take_active_runtime() -> Option<RuntimeHandle> {
+fn active_runtime() -> Option<Arc<RuntimeHandle>> {
+    match runtime_slot().lock() {
+        Ok(guard) => guard.clone(),
+        Err(poisoned) => poisoned.into_inner().clone(),
+    }
+}
+
+fn take_active_runtime() -> Option<Arc<RuntimeHandle>> {
     match runtime_slot().lock() {
         Ok(mut guard) => guard.take(),
         Err(poisoned) => poisoned.into_inner().take(),
@@ -40,8 +48,8 @@ fn take_active_runtime() -> Option<RuntimeHandle> {
 
 fn store_active_runtime(handle: RuntimeHandle) {
     let previous = match runtime_slot().lock() {
-        Ok(mut guard) => guard.replace(handle),
-        Err(poisoned) => poisoned.into_inner().replace(handle),
+        Ok(mut guard) => guard.replace(Arc::new(handle)),
+        Err(poisoned) => poisoned.into_inner().replace(Arc::new(handle)),
     };
     if let Some(prev) = previous {
         prev.shutdown_and_wait();
@@ -160,50 +168,45 @@ fn register_desktop_url_scheme(
 
 fn handle_quit_cleanup(state: &mut AppState, cleanup: QuitCleanup, _tx: &mut Tx) {
     state.on_quitting();
-    let Some(runtime) = take_active_runtime() else {
-        rune::release_instance();
-        cleanup.finish();
-        return;
-    };
-    let runtime_holder = Arc::new(Mutex::new(Some(runtime)));
-    let thread_holder = Arc::clone(&runtime_holder);
     let spawned = std::thread::Builder::new()
         .name("usine-rune-shutdown".to_owned())
         .spawn(move || {
-            info!("Shutting down managed local usine server before quit");
-            let active = match thread_holder.lock() {
-                Ok(mut guard) => guard.take(),
-                Err(poisoned) => poisoned.into_inner().take(),
-            };
-            if let Some(rt) = active {
-                rt.shutdown_and_wait();
-            }
-            rune::release_instance();
+            stop_for_quit();
             cleanup.finish();
         });
     if let Err(err) = spawned {
         warn!(error = %err, "Could not spawn shutdown thread; stopping inline");
-        let active = match runtime_holder.lock() {
-            Ok(mut guard) => guard.take(),
-            Err(poisoned) => poisoned.into_inner().take(),
-        };
-        if let Some(rt) = active {
-            rt.shutdown_and_wait();
-        }
-        rune::release_instance();
+        stop_for_quit();
     }
+}
+
+/// Stops the managed server with its whole handover. The runtime stays in its slot meanwhile, where
+/// the end of the session finds it.
+fn stop_for_quit() {
+    if let Some(runtime) = active_runtime() {
+        info!("Shutting down managed local usine server before quit");
+        runtime.shutdown_and_wait();
+        drop(take_active_runtime());
+    }
+    rune::release_instance();
+}
+
+/// Stops the managed server within seconds, also when a quit already waits for it. After a quit it
+/// finds nothing to stop.
+fn stop_for_session_end() {
+    if let Some(runtime) = take_active_runtime() {
+        info!("Stopping the managed local usine server as the process ends");
+        // No window can show a wait, and the system can end the process at any moment.
+        runtime.end_session();
+    }
+    rune::release_instance();
 }
 
 struct RuntimeShutdownGuard;
 
 impl Drop for RuntimeShutdownGuard {
     fn drop(&mut self) {
-        if let Some(runtime) = take_active_runtime() {
-            info!("Cleaning up managed local usine server via shutdown guard");
-            // No window can show a wait, and the system can end the process at any moment.
-            runtime.end_session();
-        }
-        rune::release_instance();
+        stop_for_session_end();
     }
 }
 
@@ -355,8 +358,9 @@ fn main() -> ExitCode {
         drag_regions: true,
     };
 
-    // Stack-local RAII guard ensures the managed server is stopped even on panic unwind or
-    // OS exits that bypass `on_quit_cleanup`.
+    // Rune ends the process without returning from `run`, also at the end of the session, which
+    // skips or cuts `on_quit_cleanup`. The guard covers a panic and a failed start.
+    rune::fast_exit(stop_for_session_end);
     let _shutdown_guard = RuntimeShutdownGuard;
 
     let initial_origin = options.origin.clone();
@@ -436,9 +440,12 @@ mod tests {
     use usine_rune_core::keychain::MemorySecretStore;
     use usine_rune_core::runtime::start_isolated_runtime;
 
+    use rune::{App, AppSpec, Env, QuitReason};
+
     use super::{
-        DEFAULT_WINDOW_SIZE, MAX_WINDOW_SIZE, MIN_WINDOW_SIZE, RuntimeShutdownGuard,
-        clamp_initial_window_size, is_headless_cli_arg, store_active_runtime,
+        DEFAULT_WINDOW_SIZE, MAX_WINDOW_SIZE, MIN_WINDOW_SIZE, QUIT_LIMIT, RuntimeShutdownGuard,
+        clamp_initial_window_size, handle_quit_cleanup, init_empty_state, is_headless_cli_arg,
+        store_active_runtime, ui,
     };
 
     /// Reports the port of the server once it is ready.
@@ -457,9 +464,16 @@ mod tests {
     }
 
     /// Catches a logout that waits a minute for a server that doesn't end, and one that leaves the
-    /// server behind.
+    /// server behind, also while a quit already waits for it. One test, because both share the
+    /// runtime of the app.
     #[test]
     fn the_end_of_the_session_stops_a_stuck_server_within_seconds() {
+        for quits_first in [false, true] {
+            end_session_over_a_stuck_server(quits_first);
+        }
+    }
+
+    fn end_session_over_a_stuck_server(quits_first: bool) {
         let folder = tempfile::tempdir().expect("folder");
         let path = |name: &str| folder.path().join(name);
         let entry = path("server.cjs");
@@ -482,13 +496,30 @@ mod tests {
         let port = ready
             .recv_timeout(Duration::from_secs(30))
             .expect("a ready server");
+        let requests = || fs::read_to_string(path("instance/signals")).unwrap_or_default();
 
+        let guard = RuntimeShutdownGuard;
+        let spec = AppSpec::new("usine", DEFAULT_WINDOW_SIZE, init_empty_state, ui::view);
+        let mut app = App::new(spec)
+            .on_quit_cleanup(QUIT_LIMIT, handle_quit_cleanup)
+            .headless_runtime(DEFAULT_WINDOW_SIZE, Env::default());
+        if quits_first {
+            app.request_quit(QuitReason::User);
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while requests() != "1" {
+                assert!(
+                    Instant::now() < deadline,
+                    "the quit asks the server to stop"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        app.request_quit(QuitReason::SessionEnd);
         let started = Instant::now();
-        drop(RuntimeShutdownGuard);
+        drop(guard);
         let took = started.elapsed();
         assert!(took < Duration::from_secs(20), "{took:?}");
-        let requests = fs::read_to_string(path("instance/signals")).expect("a stop request");
-        assert_eq!(requests, "2");
+        assert_eq!(requests(), "2");
         assert!(
             TcpStream::connect(("127.0.0.1", port)).is_err(),
             "the server still runs"
