@@ -1,3 +1,4 @@
+import type { OperatorMessageId } from "@usine/core/agent/session";
 import type { Cause, Effect, Option, Queue, Ref, Result, Schema, Scope } from "effect";
 import type { AgentResultError, SessionOperationError } from "../../runtime.ts";
 import type { LoginCheck } from "./codec.ts";
@@ -43,15 +44,20 @@ export interface ClaudeState {
   readonly reportsSessionState: boolean;
   /**
    * Whether Claude runs no turn: it reported that it is idle, or sent a result without reporting
-   * session states, and no turn started since. An answer then settles the session, unless `started`
-   * lists a message.
+   * session states, and no turn started since. A notification without a turn also ends a `reported`
+   * turn. An answer then settles the session, unless `started` lists a message.
    */
   readonly idle: boolean;
+  /**
+   * Whether Claude reported a turn after it was idle, and the model hasn't answered in one since. It
+   * stays true after a notification without a turn, because the next turn can follow without a report.
+   */
+  readonly reported: boolean;
   /**
    * The messages that Claude reported started and not over since it was last idle. Each belongs to
    * a turn, but Claude can also complete it without one.
    */
-  readonly started: ReadonlyArray<string>;
+  readonly started: ReadonlyArray<OperatorMessageId>;
   /**
    * What the last turn that the model answered in ended with: its answer, or the error of a turn
    * without a result or with an empty one. `None` once the conversation took it, and before any turn.

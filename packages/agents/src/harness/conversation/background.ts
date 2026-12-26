@@ -79,6 +79,9 @@ export const waitEnded = (limitPassed: boolean) =>
         kept: "the answer kept after its background work ended",
       };
 
+/** What ends a wait of the conversation: a turn, a turn that is only reported, or a lost process. */
+export type WaitEnd = "turn started" | "turn reported" | "process restarted";
+
 /** The part of a conversation's state that its wait for background work reads and changes. */
 export interface WaitState {
   readonly held: boolean;
@@ -281,9 +284,7 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
    * restart keeps it, so that the recovery reports it. A turn that is only reported leaves the
    * dropped answer for `restoreAnswer`. The caller holds the mutex.
    */
-  const cancelWait = Effect.fn("SessionConversation.cancelWait")(function* (
-    reason: "turn started" | "turn reported" | "process restarted",
-  ) {
+  const cancelWait = Effect.fn("SessionConversation.cancelWait")(function* (reason: WaitEnd) {
     yield* Effect.annotateCurrentSpan({ sessionId: session.id });
     const restorable = reason === "turn reported";
     const { answer, dropped } = yield* transition((current) => ({

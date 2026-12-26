@@ -705,9 +705,10 @@ describe("background work", () => {
 
   /**
    * Starts a conversation whose harness takes a steer only after `unlock`, or refuses it after
-   * `refuse`. `lock` sends a steer, which holds the conversation's lock until then.
+   * `refuse`. `lock` sends a steer, which holds the conversation's lock until then. With `lost`, the
+   * harness got that steer from an earlier process and has a two-minute wait limit for its turn.
    */
-  const lockedBySteer = (id: string, held = false) =>
+  const lockedBySteer = (id: string, held = false, lost: Option.Option<Steer> = Option.none()) =>
     Effect.gen(function* () {
       const session = child(id);
       const channel = yield* sessionChannel({ sessionId: session.id, label: "Conversation test" });
@@ -716,7 +717,8 @@ describe("background work", () => {
       const controls = yield* sessionConversation({
         session,
         channel,
-        policy: policyOf(RestartState.make({ held })),
+        policy: policyOf(RestartState.make({ held, unread: Option.toArray(lost) })),
+        submitted: Option.toArray(lost).map((steer) => steer.id),
         decode: testReceipts,
         send: () =>
           Deferred.succeed(sending, undefined).pipe(
@@ -725,7 +727,7 @@ describe("background work", () => {
           ),
         pause: Effect.void,
         beforeFinish: Effect.void,
-        maxBackgroundWaitMinutes: Option.none(),
+        maxBackgroundWaitMinutes: Option.as(lost, 2),
       });
       const lock = controls
         .intervene(Steer.make({ message: "Check the logs too." }), noDelivery)
@@ -795,6 +797,33 @@ describe("background work", () => {
       yield* TestClock.adjust("10 hours");
       const returned = yield* Deferred.isDone(channel.result);
       assert.strictEqual(returned, example.returns);
+    }),
+  );
+
+  it.effect.each([
+    { send: "is accepted", fails: false },
+    { send: "fails", fails: true },
+    { send: "is interrupted", fails: true },
+  ])("a steer that $send at the limit for a lost one fails the session: $fails", (example) =>
+    Effect.gen(function* () {
+      const { channel, controls, lock, refuse, unlock } = yield* lockedBySteer(
+        "steer-at-input-limit",
+        false,
+        Option.some(Steer.make({ message: "Also check lint." })),
+      );
+      yield* controls.idleWithInput;
+      yield* TestClock.adjust("119 seconds");
+      const steer = yield* lock;
+      yield* TestClock.adjust("2 seconds");
+      const during = yield* Deferred.isDone(channel.result);
+      assert.isFalse(during, "the steer that is being sent can start a turn");
+      if (example.send === "is accepted") yield* unlock;
+      else if (example.send === "fails") yield* refuse;
+      else yield* Fiber.interrupt(steer);
+      yield* Fiber.await(steer);
+      yield* TestClock.adjust("10 hours");
+      const failed = yield* Deferred.isDone(channel.result);
+      assert.strictEqual(failed, example.fails);
     }),
   );
 

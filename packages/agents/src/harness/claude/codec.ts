@@ -179,7 +179,7 @@ export interface ClaudeSignal {
    * The IDs of the restored messages that Claude may not have had when it wrote `message`. A result
    * says that it read none of them, but any of them can be a turn that it counts as queued.
    */
-  readonly unconfirmed: ReadonlyArray<string>;
+  readonly unconfirmed: ReadonlyArray<OperatorMessageId>;
   /** Whether no turn ran before the message: after a result, until the next assistant message. */
   readonly betweenTurns: boolean;
 }

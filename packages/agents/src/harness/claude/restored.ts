@@ -11,13 +11,13 @@ import {
 
 /** The restored messages that Claude had when it wrote a message, and those it may not have had. */
 interface RestoredSplit extends Pick<ClaudeSignal, "unconfirmed"> {
-  readonly confirmed: ReadonlyArray<string>;
+  readonly confirmed: ReadonlyArray<OperatorMessageId>;
 }
 
 /** What an adopted Claude process showed about the restored messages. */
 interface Evidence {
   /** The messages that Claude showed that it has, oldest first. */
-  readonly confirmed: ReadonlyArray<string>;
+  readonly confirmed: ReadonlyArray<OperatorMessageId>;
   /** Whether a result counted a queued turn, so that Claude has restored messages. */
   readonly countedTurn: boolean;
   /** Whether Claude reports its session state, so that it says when it is idle. */
@@ -31,10 +31,10 @@ interface Evidence {
  */
 const confirmedBy = (
   message: Schema.Json,
-  restored: ReadonlyArray<string>,
-): ReadonlyArray<string> => {
+  restored: ReadonlyArray<OperatorMessageId>,
+): ReadonlyArray<OperatorMessageId> => {
   if (Schema.is(ClaudeSessionState)(message) && message.state === "idle") return restored;
-  const ids: ReadonlyArray<string> = [
+  const ids: ReadonlyArray<OperatorMessageId> = [
     ...Option.toArray(decodeMessageReport(message)).map(({ command_uuid }) => command_uuid),
     ...Option.toArray(decodeMessageAcknowledgement(message)).flatMap(
       ({ user_message_uuids }) => user_message_uuids,

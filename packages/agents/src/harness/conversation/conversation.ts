@@ -44,7 +44,7 @@ import {
 } from "../receipts.ts";
 import type { SessionChannel } from "../session.ts";
 import { Answer, backgroundWait, waitEnded } from "./background.ts";
-import type { WaitState, WaitTimer } from "./background.ts";
+import type { WaitEnd, WaitState, WaitTimer } from "./background.ts";
 import { HarnessTurn, inputWait, pendingInput } from "./input.ts";
 import { operatorTurn, type UserTurnText } from "../user-turn.ts";
 
@@ -553,6 +553,9 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     maxWaitMinutes: options.maxBackgroundWaitMinutes,
   });
 
+  const endWaits = (reason: WaitEnd) =>
+    Effect.andThen(input.ended(reason), wait.cancelWait(reason));
+
   /** Ends a takeover: returns the idle report, or the kept answer, unless the session is paused. */
   const release = Effect.gen(function* () {
     const current = yield* Ref.updateAndGet(state, (latest) => ({ ...latest, held: false }));
@@ -675,7 +678,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     if (stopped || previous.idleReported) yield* channel.emit(SessionResumed.make({ session }));
     if (taken === "read")
       yield* channel.emit(OperatorMessageRead.make({ session, messageId: action.id }));
-    yield* input.ended;
+    yield* input.ended("new input");
     return taken;
   });
 
@@ -802,7 +805,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
      * Records that the session started a turn: ends the wait for its background work and drops the
      * answer that an ended wait kept for a Release.
      */
-    turnStarted: mutex.withPermits(1)(Effect.andThen(input.ended, wait.cancelWait("turn started"))),
+    turnStarted: mutex.withPermits(1)(endWaits("turn started")),
     /** Records that the harness is idle although `settle` waits for its input, which can be lost. */
     idleWithInput: mutex.withPermits(1)(input.idle),
     /**
@@ -810,9 +813,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
      * `turnStarted` does, but `settle` can restore the answer until `turnStarted`, a later answer,
      * or `processLost`.
      */
-    turnReported: mutex.withPermits(1)(
-      Effect.andThen(input.reported, wait.cancelWait("turn reported")),
-    ),
+    turnReported: mutex.withPermits(1)(endWaits("turn reported")),
     /**
      * Records that the session's turn ended: drops the session's own inputs that the harness didn't
      * record, activates any inputs held with `after-turn` for the next turn, and optionally runs
@@ -828,7 +829,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       Ref.update(state, (current) => ({
         ...current,
         recovery: Option.orElseSome(current.recovery, () => ({ guided: false })),
-      })).pipe(Effect.andThen(input.ended), Effect.andThen(wait.cancelWait("process restarted"))),
+      })).pipe(Effect.andThen(endWaits("process restarted"))),
     ),
     /**
      * Records that a new harness process replaced the lost one: clears the earlier process's own

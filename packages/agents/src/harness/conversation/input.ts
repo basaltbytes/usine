@@ -13,13 +13,13 @@ import {
 import { AgentResultError } from "../../runtime.ts";
 import { type Inbox, pendingTurns, type Unread } from "../receipts.ts";
 import type { SessionChannel } from "../session.ts";
-import type { WaitState } from "./background.ts";
+import type { WaitEnd, WaitState } from "./background.ts";
 
 /**
  * What the harness runs, as far as it reports that. `Idle` holds from its idle report with pending
  * input until a turn or new input, and `Reported` once it then reports a turn that no message
- * confirms yet. Otherwise it is `Unknown`, as for a harness that reports no idle state. `since` is when the wait for the turn of
- * pending input started, and `timer` ends that wait at its limit.
+ * confirms yet. Otherwise it is `Unknown`, as for a harness that reports no idle state. `since` is
+ * when the wait for the turn of pending input started, and `timer` ends that wait at its limit.
  */
 export type HarnessTurn = Data.TaggedEnum<{
   Unknown: {};
@@ -85,15 +85,24 @@ export const inputWait = <S extends InputWaitState>(options: InputWaitOptions<S>
   const { session, channel, state, mutex, scope } = options;
   const limit = Option.map(options.maxWaitMinutes, Duration.minutes);
 
-  /** Sets what the harness runs, and stops the timer of the previous state. */
-  const set = (f: (previous: HarnessTurn) => HarnessTurn) =>
-    Ref.modify(state, (current) => [
-      HarnessTurn.$is("Idle")(current.harness) ? current.harness.timer : Option.none(),
-      { ...current, harness: f(current.harness) },
-    ]).pipe(
-      Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: Fiber.interrupt })),
-      Effect.asVoid,
-    );
+  /** Sets what the harness runs, and stops the timer of the previous state because of `reason`. */
+  const set = (
+    reason: WaitEnd | "new input" | "released",
+    f: (previous: HarnessTurn) => HarnessTurn,
+  ) =>
+    Effect.gen(function* () {
+      const previous = yield* Ref.modify(state, (current) => [
+        current.harness,
+        { ...current, harness: f(current.harness) },
+      ]);
+      if (!HarnessTurn.$is("Idle")(previous) || Option.isNone(previous.timer)) return;
+      yield* Fiber.interrupt(previous.timer.value);
+      yield* Effect.logInfo("Stopping the wait limit for the turn of accepted input", {
+        sessionId: session.id,
+        reason,
+        since: Option.getOrUndefined(Option.map(previous.since, DateTime.formatIso)),
+      });
+    });
 
   /** Fails the session once the limit passed, unless its input is over or the operator supervises it. */
   const expire = Effect.fn("SessionConversation.expireInput")(function* (after: Duration.Duration) {
@@ -135,7 +144,7 @@ export const inputWait = <S extends InputWaitState>(options: InputWaitOptions<S>
   /**
    * Starts the limit, counted from `since` or from now, if the harness is idle with pending input
    * and nothing else ends the wait: a Hold or pause waits for the operator, and an answer that waits
-   * for background work has its own limit.
+   * for background work has its own limit. No other timer of this wait runs.
    */
   const start = Effect.fn("SessionConversation.startInputWait")(function* (
     since: Option.Option<DateTime.Utc>,
@@ -160,7 +169,10 @@ export const inputWait = <S extends InputWaitState>(options: InputWaitOptions<S>
       Effect.andThen(expire(after).pipe(mutex.withPermits(1))),
       Effect.forkIn(scope),
     );
-    yield* set(() => HarnessTurn.Idle({ since: Option.some(from), timer: Option.some(timer) }));
+    yield* Ref.update(state, (latest) => ({
+      ...latest,
+      harness: HarnessTurn.Idle({ since: Option.some(from), timer: Option.some(timer) }),
+    }));
     yield* Effect.logInfo("The harness is idle with input that starts a turn; limiting the wait", {
       sessionId: session.id,
       limit: Duration.format(after),
@@ -171,34 +183,38 @@ export const inputWait = <S extends InputWaitState>(options: InputWaitOptions<S>
 
   return {
     /**
-     * Records that the harness reported that it is idle with pending input, and continues the wait
-     * that a reported turn paused.
+     * Records that the harness is idle with pending input, and continues the wait that a reported
+     * turn paused. A limit that already runs goes on.
      */
     idle: Effect.gen(function* () {
       const { harness } = yield* Ref.get(state);
+      if (HarnessTurn.$is("Idle")(harness) && Option.isSome(harness.timer)) return;
       const since = HarnessTurn.$is("Unknown")(harness) ? Option.none() : harness.since;
-      yield* set(() => HarnessTurn.Idle({ since, timer: Option.none() }));
+      yield* Ref.update(state, (current) => ({
+        ...current,
+        harness: HarnessTurn.Idle({ since, timer: Option.none() }),
+      }));
       yield* start(since);
     }),
     /** Counts the limit from now, after the operator released the session. */
     restart: Effect.gen(function* () {
-      yield* set((previous) =>
+      yield* set("released", (previous) =>
         HarnessTurn.$is("Idle")(previous)
           ? HarnessTurn.Idle({ since: Option.none(), timer: Option.none() })
           : previous,
       );
       yield* start(Option.none());
     }),
-    /** Records that the harness reported a turn that no message confirms yet. */
-    reported: set((previous) =>
-      HarnessTurn.$is("Unknown")(previous)
-        ? previous
-        : HarnessTurn.Reported({ since: previous.since }),
-    ),
     /**
-     * Records that the harness runs a turn, that its process was lost, or that it got new input,
-     * after which its last idle report is out of date.
+     * Ends the wait: the harness runs a turn, its process was lost, or it got new input, after which
+     * its last idle report is out of date. A turn that is only reported suspends the wait until the
+     * next idle report.
      */
-    ended: set(() => HarnessTurn.Unknown()),
+    ended: (reason: WaitEnd | "new input") =>
+      set(reason, (previous) =>
+        reason === "turn reported" && !HarnessTurn.$is("Unknown")(previous)
+          ? HarnessTurn.Reported({ since: previous.since })
+          : HarnessTurn.Unknown(),
+      ),
   };
 };

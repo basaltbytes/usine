@@ -31,7 +31,6 @@ import {
   SessionTokensUpdated,
 } from "@usine/core/agent/session";
 import {
-  Array as Arr,
   type Cause,
   DateTime,
   Deferred,
@@ -489,6 +488,7 @@ const makeClaudeSessions = Effect.gen(function* () {
       betweenTurns: startsBetweenTurns,
       reportsSessionState: false,
       idle: startsBetweenTurns,
+      reported: false,
       started: [],
       turn: Option.none(),
       retries: 0,
@@ -674,12 +674,14 @@ const makeClaudeSessions = Effect.gen(function* () {
         if (Option.isSome(report)) {
           const { command_uuid: id, state: stage } = report.value;
           if (stage === "queued") return;
-          const { idle, started } = yield* Ref.updateAndGet(state, (current) => {
+          const next = yield* Ref.updateAndGet(state, (current) => {
             const others = current.started.filter((other) => other !== id);
             return { ...current, started: stage === "started" ? [...others, id] : others };
           });
           // Claude can report no other idle state after it finishes with its last message.
-          if (idle && started.length === 0) yield* settleTurn;
+          if (!next.idle || next.started.length > 0 || (yield* settleTurn)) return;
+          // The last state that Claude reported is idle, so it can have lost its other input.
+          if (next.reportsSessionState && !next.reported) yield* conversation.idleWithInput;
           return;
         }
         if (isTurnAnswer(message)) {
@@ -687,6 +689,7 @@ const makeClaudeSessions = Effect.gen(function* () {
             ...current,
             betweenTurns: false,
             idle: false,
+            reported: false,
             // Until its result arrives, the turn has no answer.
             turn: unanswered.pipe(Result.fail, Option.some),
           }));
@@ -711,6 +714,7 @@ const makeClaudeSessions = Effect.gen(function* () {
               ...current,
               reportsSessionState: true,
               idle,
+              reported: !idle && (current.idle || current.reported),
               // An idle Claude runs none of the messages that it reported started.
               started: idle ? [] : current.started,
             }));
@@ -735,9 +739,12 @@ const makeClaudeSessions = Effect.gen(function* () {
             "Claude reported ended background work without a turn; the session goes on",
             { sessionId: session.id },
           );
+          const { idle, started } = yield* Ref.updateAndGet(state, (current) => ({
+            ...current,
+            idle: current.idle || current.reported,
+          }));
           // A started message can still get its turn, or completes and settles the session then.
-          if (Arr.isReadonlyArrayEmpty((yield* Ref.get(state)).started))
-            yield* conversation.settle(Option.none());
+          if (idle && started.length === 0) yield* settleTurn;
           return;
         }
         yield* conversation.turnStarted;
@@ -746,6 +753,7 @@ const makeClaudeSessions = Effect.gen(function* () {
           betweenTurns: true,
           // Older Claude Code versions on Workers do not send session-state messages.
           idle: !current.reportsSessionState || (current.idle && current.started.length === 0),
+          reported: false,
           started: current.reportsSessionState ? current.started : [],
           turn: Option.none(),
           retries: 0,
@@ -836,6 +844,7 @@ const makeClaudeSessions = Effect.gen(function* () {
         taskSaved: current.taskSaved || prompted,
         turn: Option.none(),
         reportsSessionState: false,
+        reported: false,
         started: [],
         retries: 0,
         retrying: false,

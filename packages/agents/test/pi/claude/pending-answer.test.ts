@@ -18,6 +18,7 @@ import {
   snapshots,
   state,
   tasks,
+  turnlessNotification,
   waiting,
 } from "./fixture.ts";
 
@@ -34,12 +35,6 @@ const subagentCall = {
     model: "claude-sonnet-4-6",
     content: [{ type: "tool_use", id: "read-1", name: "Read", input: {} }],
   },
-};
-
-const turnlessNotification = {
-  ...answered(""),
-  num_turns: 0,
-  origin: { kind: "task-notification" },
 };
 
 it.effect.each([

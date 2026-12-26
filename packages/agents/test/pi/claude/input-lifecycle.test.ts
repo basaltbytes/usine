@@ -18,6 +18,7 @@ import {
   state,
   tasks,
   turnDriver,
+  turnlessNotification,
   waiting,
 } from "./fixture.ts";
 
@@ -372,6 +373,26 @@ it.effect("answers a counted turn after Claude completes the message of the turn
   }).pipe(Effect.scoped),
 );
 
+it.effect("answers a counted turn after Claude completes a message that it never queued", () =>
+  Effect.gen(function* () {
+    const session = yield* launched([
+      state("running"),
+      assistant("Built"),
+      { ...answered("Built"), queued_turn_count: 1 },
+      state("idle"),
+    ]);
+    yield* session.write(lifecycle(Steer.make({ message: "Build it" }).id, "completed"));
+    assert.isUndefined(session.result.pollUnsafe(), "the counted turn is still queued");
+    yield* Queue.offerAll(session.output, [
+      state("running"),
+      assistant("Logs checked"),
+      answered("Logs checked"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(session.result)).message, "Logs checked");
+  }).pipe(Effect.scoped),
+);
+
 it.effect("answers a steer that Claude queues after a result that names another steer", () =>
   Effect.gen(function* () {
     const session = yield* inTool;
@@ -406,16 +427,59 @@ it.effect("returns the last result when Claude starts and completes a steer with
   }).pipe(Effect.scoped),
 );
 
+it.effect.each(
+  (["cancelled", "completed"] as const).flatMap((end) => [
+    {
+      order: `a notification without a turn, then reports the steer ${end}`,
+      frames: (id: string) => [turnlessNotification, lifecycle(id, end)],
+    },
+    {
+      order: `a started report and a notification without a turn, then reports the steer ${end}`,
+      frames: (id: string) => [lifecycle(id, "started"), turnlessNotification, lifecycle(id, end)],
+    },
+    {
+      order: `the steer ${end}, then a notification without a turn`,
+      frames: (id: string) => [lifecycle(id, end), turnlessNotification],
+    },
+  ]),
+)("returns the last result when Claude sends $order, and no idle state", ({ frames }) =>
+  Effect.gen(function* () {
+    const session = yield* launched([state("running"), assistant("Built"), answered("Built")]);
+    const id = yield* session.steer("Also run the linter.");
+    yield* session.write(lifecycle(id, "queued"), state("idle"), state("running"));
+    assert.isUndefined(session.result.pollUnsafe(), "the queued steer starts a turn");
+    yield* Queue.offerAll(session.output, frames(id));
+    assert.strictEqual((yield* Fiber.join(session.result)).message, "Built");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("answers a turn that a notification without a turn interrupts", () =>
+  Effect.gen(function* () {
+    const session = yield* inTool;
+    const id = yield* session.steer("Also run the linter.");
+    yield* session.write(
+      lifecycle(id, "queued"),
+      lifecycle(id, "started"),
+      turnlessNotification,
+      lifecycle(id, "completed"),
+    );
+    assert.isUndefined(session.result.pollUnsafe(), "the tool still runs");
+    yield* Queue.offerAll(session.output, [
+      toolResult,
+      assistant("Lint passed"),
+      answered("Lint passed"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(session.result)).message, "Lint passed");
+  }).pipe(Effect.scoped),
+);
+
 it.effect("answers a started steer after a notification without a turn", () =>
   Effect.gen(function* () {
     const session = yield* idleAnswer("held");
     const id = yield* session.steer("Also run the linter.");
     yield* session.running.intervene(Release.make(), noDelivery);
-    yield* session.write(state("running"), lifecycle(id, "started"), {
-      ...answered(""),
-      num_turns: 0,
-      origin: { kind: "task-notification" },
-    });
+    yield* session.write(state("running"), lifecycle(id, "started"), turnlessNotification);
     assert.isUndefined(session.result.pollUnsafe(), "the steer's turn runs");
     yield* Queue.offerAll(session.output, [
       assistant("Lint passed"),
