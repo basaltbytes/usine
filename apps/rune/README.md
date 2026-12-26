@@ -167,7 +167,7 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | Switch between views, or one of a few options | `SegmentedControl`. The segments wrap to more rows where they don't fit in one. | `controls`, `loops`, `agent-detail` |
 | One of many options | `rune_kit::Select` | `controls`, `app-settings-themes` |
 | Tabs of a page | `page_tabs`, `page_tab` | `controls`, `instance-settings` |
-| Menu | `rune_kit::Menu` | `loops-menu` |
+| Menu | `rune_kit::Menu`. `build_trigger` wraps the button that opens it, and `ThemedOverlay::mount` shows it. `MenuItemExt::chord` shows the key of an item. | `board-menu-lanes`, `loops-menu`, `task-menu-run` |
 | Filter, choice, or suggestion to press | `Pill::choice` | `controls`, `agent-detail` |
 | Link to another site | `external_pill`, `item_mark_el` | `controls`, `task` |
 | Return to the end of a transcript | `jump_pill`, `floating_pill` | `controls`, `run-long-output` |
@@ -180,7 +180,7 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | GitHub label | `project_label_chip`, `described_label_chip`, `github_label_chip`, `label_pill` | `controls`, `board` |
 | State or capacity without a word | `state_dot`, `tone_dot`, `slot_bars` | `controls` |
 | Mark of usine, a repository, or a provider | `usine_mark_el`, `usine_mark_running_el`, `repository_mark_el`, `brand_mark_el` | `sidebar`, `agent-detail` |
-| Keyboard shortcut | `keycaps`, `key_legend`, `with_shortcut_help`, `with_menu_shortcut` | `controls`, `task-palette` |
+| Keyboard shortcut | `keycaps`, `key_legend`, `with_shortcut_help` | `controls`, `task-palette` |
 | Error, warning, or note | `Callout` | `controls` |
 | Notice that disappears | `AppState::push_toast` | `controls` |
 | Nothing to show | `empty_state` for a page, `compact_empty_state` in a card | `controls`, `board-empty`, `tasks-empty`, `conversations-empty` |
@@ -194,8 +194,8 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 
 Three checks keep one look for each control:
 
-- Clippy rejects `rune_kit::Checkbox`, `rune_kit::SegmentedControl`, and `rune_kit::Switch` in a view.
-- `scripts/ci/rune-controls.mjs` rejects a view that sets the role `checkbox`, `radio`, `radiogroup`, `switch`, `tab`, or `tablist` itself.
+- Clippy rejects `rune_kit::Checkbox`, `rune_kit::SegmentedControl`, and `rune_kit::Switch` in a view, and a menu that `ThemedOverlay::mount` doesn't show.
+- `scripts/ci/rune-controls.mjs` rejects a view that sets the role `checkbox`, `menu`, `menuitem`, `radio`, `radiogroup`, `switch`, `tab`, or `tablist` itself.
 - `src/ui/tests_design/controls.rs` compares the height and the corner radius of each button, checkbox, radio, tab, select, and text field in every scene with the sizes in `DECLARED`. To add a size, list it there, show it in `src/ui/scenes/controls.rs`, and add its key to `SAMPLES`, which lists the sizes and states that the scene must show.
 
 The last check has two lists of controls with another look:

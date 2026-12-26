@@ -11,10 +11,7 @@ use usine_rune_core::api::types::{
 
 use super::scripts::chord;
 use super::*;
-use crate::state::{
-    BoardMenuSub, ConversationPanelView, CreateEntityStep, MergeCheck, TaskRunHistoryCache,
-    TaskState,
-};
+use crate::state::{ConversationPanelView, CreateEntityStep, MergeCheck, TaskState};
 use crate::ui::statistics::scatter_point_px;
 use crate::ui::tests_layout::mount_scene;
 
@@ -104,8 +101,8 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
         &[("board-card-acme/core#142", "task.open:core/acme/core#142")],
     ),
     (
-        "board",
-        opens_a_card_menu,
+        "board-menu-runs",
+        as_is,
         &[
             ("card-menu-open-run", "run.open:run-142"),
             ("card-menu-history-run-run-older", "run.open:run-older"),
@@ -595,24 +592,6 @@ fn hands_off_and_runs_without_a_card(state: &mut AppState) {
 }
 
 /// Opens **Run history** in the menu of a card, with two past runs.
-pub(super) fn opens_a_card_menu(state: &mut AppState) {
-    let task = task(projects(state).next().expect("project"));
-    let run = task.run.clone().expect("run");
-    let runs = ["run-older", "run-oldest"].map(|id| RunSummaryView {
-        id: id.to_owned(),
-        ..run.clone()
-    });
-    let of = (task.repository.clone(), task.number);
-    let menu = &mut state.board_ui;
-    menu.open_menu_item = Some("acme/core#142".to_owned());
-    menu.open_menu_sub = Some(BoardMenuSub::RunHistory);
-    let history = TaskRunHistoryCache {
-        runs: Some(runs.to_vec()),
-        ..Default::default()
-    };
-    menu.run_history.insert(of, history);
-}
-
 fn opened_by_a_run(state: &mut AppState) {
     let page = state.active_task.as_mut().expect("page");
     let task = page.task.as_mut().expect("task");

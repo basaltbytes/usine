@@ -119,59 +119,52 @@ pub(crate) fn version_gate_update_action(
 pub(crate) struct UpdatesMenuEntry {
     pub label: &'static str,
     pub glyph: &'static Icon,
-    /// A badge shown while an update waits for the operator.
-    pub notice: Option<El>,
-    /// The installed version, shown while there is nothing to do.
-    pub version: Option<El>,
+    /// That an update waits for the operator, or the installed version while there is nothing to
+    /// do.
+    pub badge: Option<String>,
 }
 
-/// Describes the update status for the account menu, which opens the Updates modal.
-pub(crate) fn menu_entry(state: &AppState, theme: &UsineTheme) -> UpdatesMenuEntry {
-    let k = &theme.kit;
-    let (label, glyph, notice) = match &state.updater.status {
-        UpdaterStatus::ReadyToRestart { .. } => (
-            "Restart to update",
-            &icons::REFRESH,
-            Some(tone_pill("Ready", theme.colors.accent, theme)),
-        ),
-        UpdaterStatus::UpdateAvailable { .. } | UpdaterStatus::DownloadRequired { .. } => (
-            "Update available",
-            &icons::ARROW_DOWN,
-            Some(tone_pill("New", theme.colors.accent, theme)),
-        ),
-        UpdaterStatus::Downloading { .. } => ("Downloading update…", &icons::ARROW_DOWN, None),
-        UpdaterStatus::Verifying { .. } => ("Verifying update…", &icons::REFRESH, None),
-        UpdaterStatus::Applying { .. } => ("Applying update…", &icons::REFRESH, None),
+/// Says on the account row that an update waits for the operator.
+pub(crate) fn notice(state: &AppState, theme: &UsineTheme) -> Option<El> {
+    match &state.updater.status {
+        UpdaterStatus::ReadyToRestart { .. } => {
+            Some(tone_pill("Ready", theme.colors.accent, theme))
+        }
+        UpdaterStatus::UpdateAvailable { .. } | UpdaterStatus::DownloadRequired { .. } => {
+            Some(tone_pill("New", theme.colors.accent, theme))
+        }
         UpdaterStatus::PackageManaged {
             available_version: Some(_),
             ..
-        } => (
-            "Update available",
-            &icons::ARROW_DOWN,
-            Some(Pill::new("New").build(theme)),
-        ),
+        } => Some(Pill::new("New").build(theme)),
+        _ => None,
+    }
+}
+
+/// Describes the update status for the account menu, which opens the Updates modal.
+pub(crate) fn menu_entry(state: &AppState) -> UpdatesMenuEntry {
+    let (label, glyph, badge) = match &state.updater.status {
+        UpdaterStatus::ReadyToRestart { .. } => {
+            ("Restart to update", &icons::REFRESH, Some("Ready".into()))
+        }
+        UpdaterStatus::UpdateAvailable { .. }
+        | UpdaterStatus::DownloadRequired { .. }
+        | UpdaterStatus::PackageManaged {
+            available_version: Some(_),
+            ..
+        } => ("Update available", &icons::ARROW_DOWN, Some("New".into())),
+        UpdaterStatus::Downloading { .. } => ("Downloading update…", &icons::ARROW_DOWN, None),
+        UpdaterStatus::Verifying { .. } => ("Verifying update…", &icons::REFRESH, None),
+        UpdaterStatus::Applying { .. } => ("Applying update…", &icons::REFRESH, None),
         _ => {
-            return UpdatesMenuEntry {
-                label: "Updates…",
-                glyph: &icons::REFRESH,
-                notice: None,
-                version: Some(
-                    text(sidebar_version_tag(&state.updater.current_version))
-                        .font(k.ty.small)
-                        .color(theme.row_detail_ink(true))
-                        .truncate()
-                        .shrink()
-                        .min_w(0.0)
-                        .max_w(72.0),
-                ),
-            };
+            let version = sidebar_version_tag(&state.updater.current_version);
+            ("Updates…", &icons::REFRESH, Some(version))
         }
     };
     UpdatesMenuEntry {
         label,
         glyph,
-        notice,
-        version: None,
+        badge,
     }
 }
 

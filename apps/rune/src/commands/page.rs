@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use rune::{Cursor, Cx, El, Provided, Tx, provided};
-use rune_kit::{Button, IconButton};
+use rune_kit::{Button, IconButton, MenuItem};
 use tracing::warn;
 use usine_rune_core::api::types::Can;
 
@@ -386,6 +386,16 @@ impl PageControl for Button {
 impl PageControl for IconButton {
     fn on_command(self, run: impl Fn(&mut AppState, &mut Tx) + 'static) -> Self {
         self.on_press_tx(run)
+    }
+
+    fn refused(self) -> Self {
+        self.disabled(true)
+    }
+}
+
+impl PageControl for MenuItem {
+    fn on_command(self, run: impl Fn(&mut AppState, &mut Tx) + 'static) -> Self {
+        self.on_select_tx(run)
     }
 
     fn refused(self) -> Self {

@@ -21,7 +21,6 @@ pub(super) fn check_surfaces(
         "desktop-updates" | "desktop-updates-pre-release" => Some("updates-modal-dialog"),
         "need-details" => Some("need-details-dialog-dialog"),
         "notification-tray" => Some("notification-tray-content"),
-        "loops-menu" => Some("drawer-actions-popover-content"),
         "loops-label-edit" => Some("flow-label-editor-content"),
         "loops-drawer" => Some("flow-loop-drawer"),
         "run-drawer" | "run-drawer-loading" => Some("run-drawer"),
@@ -47,6 +46,11 @@ pub(super) fn check_surfaces(
             if key.ends_with("-dialog") {
                 assert_eq!(el.rect[2], 520.0, "{context} {}", el.path);
             }
+        } else if el.role == "menu" {
+            assert_eq!(el.fill, theme.colors.canvas, "{context} {}", el.path);
+            assert_eq!(el.radius, theme.kit.radius.md, "{context} {}", el.path);
+            let border = Some(theme.colors.border_overlay);
+            assert_eq!(el.border_color, border, "{context} {}", el.path);
         } else if card(key) {
             let nested =
                 ancestors(elements, el).any(|i| elements[i].key.as_deref().is_some_and(card));

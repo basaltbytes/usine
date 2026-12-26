@@ -1,5 +1,5 @@
 use super::StepParams;
-use super::menu::{step_edit_form, step_menu_trigger_and_popover};
+use super::menu::{step_edit_form, step_menu};
 use crate::commands::ids;
 use crate::state::{
     AppState, PrCompareChoice, TaskTab, day_time_label, duration_label_web, full_time_label,
@@ -109,8 +109,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
 
     header_left = header_left.child(run_who_el(&run.agent, latest_brain, state, theme));
 
-    let menu_btn =
-        step_menu_trigger_and_popover(state, task_state, run, project_id, theme, overlays);
+    let menu_btn = step_menu(state, task_state, run, project_id, theme, overlays);
 
     let header_right = row()
         .gap(8.0)

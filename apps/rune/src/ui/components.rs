@@ -12,6 +12,7 @@ mod header;
 mod keycap;
 mod labels;
 mod link_routing;
+mod menu;
 mod page;
 mod pill;
 pub(crate) mod read;
@@ -45,10 +46,11 @@ pub use forms::{dialog_footer, fact_row, field_block, field_divider, field_row, 
 pub use gate::{gate_card, gate_header, gate_screen, gate_target_row};
 pub use header::page_heading;
 pub use keycap::{
-    MENU_MAX_WIDTH, key_legend, keycaps, keycaps_on, keycaps_on_accent, keycaps_width,
-    tooltip_look, with_menu_shortcut, with_shortcut_help,
+    key_legend, keycaps, keycaps_on, keycaps_on_accent, keycaps_width, tooltip_look,
+    with_shortcut_help,
 };
 pub use labels::{described_label_chip, github_label_chip, label_pill, project_label_chip};
+pub use menu::MenuItemExt;
 pub use page::{page_frame, page_header, page_scroll, section_heading};
 pub use pill::{
     INSPECTOR_PILL_MAX_W, PILL_GAP, Pill, PillSize, dot_mark, external_pill, floating_pill,

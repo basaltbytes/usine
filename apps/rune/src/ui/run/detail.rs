@@ -261,10 +261,9 @@ fn workspace_header(
         ));
     }
 
-    let (actions, details) =
-        contextual_actions_el(detail, RunTarget::Page, state, theme, Some(overlays))
-            .map(|actions| (Some(actions.bar), actions.details))
-            .unwrap_or_default();
+    let (actions, details) = contextual_actions_el(detail, RunTarget::Page, state, theme, overlays)
+        .map(|actions| (Some(actions.bar), actions.details))
+        .unwrap_or_default();
     let mut header = page_frame(col().key("run-workspace-header"), theme)
         .fill(theme.colors.canvas)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)

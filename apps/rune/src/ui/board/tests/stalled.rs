@@ -299,7 +299,8 @@ fn a_stalled_card_and_its_menu_send_an_action_once() {
             } else {
                 click_key(&mut rt, &button);
                 click_key(&mut rt, &menu);
-                assert!(rt.find("board-card-menu-body").is_some());
+                let open = format!("card-menu-acme/core#{number}-menu");
+                assert!(rt.find(&open).is_some());
                 assert!(rt.find(menu_key).is_none(), "{label}: still in the menu");
             }
             let sent = sent_actions(&mut rx);

@@ -7,6 +7,7 @@ mod controls;
 mod desktop;
 pub(crate) mod detail;
 mod full;
+mod menus;
 mod permissions;
 mod reads;
 pub(crate) mod review;
@@ -59,6 +60,8 @@ static SCENES: &[SceneEntry] = &[
     ("no-project-access", permissions::no_project_access),
     ("board", reads::board),
     ("board-empty", reads::board_empty),
+    ("board-menu-runs", menus::board_runs),
+    ("board-menu-lanes", menus::board_lanes),
     ("board-menu-read-only", permissions::board_menu),
     ("board-not-found", reads::board_missing),
     ("board-error", reads::board_failed),
@@ -74,6 +77,8 @@ static SCENES: &[SceneEntry] = &[
     ("tasks", reads::tasks),
     ("tasks-empty", reads::tasks_empty),
     ("task", scene_task),
+    ("task-menu-lanes", menus::task_lanes),
+    ("task-menu-run", menus::task_run),
     ("task-from-card", reads::task_from_card),
     ("task-failed", reads::task_failed),
     ("task-loading", reads::task_loading),
@@ -98,12 +103,14 @@ static SCENES: &[SceneEntry] = &[
     ("task-files-no-attempts", reads::files_without_attempts),
     ("task-files-no-commits", reads::files_without_commits),
     ("task-walkthrough", scene_task_walkthrough),
+    ("task-walkthrough-picker", menus::task_walkthroughs),
     ("walkthrough-tables", scene_walkthrough_tables),
     ("run", scene_run),
     ("run-pending", |s| run::waiting(s, "Pending", |_| {})),
     ("run-approval", |s| {
         run::waiting(s, "Waiting", |d| d.run.can.approve = Can::allowed())
     }),
+    ("run-menu", menus::run_actions),
     ("run-queued", |s| run::waiting(s, "Queued", |_| {})),
     ("run-awaiting-ci", |s| run::ended(s, "AwaitingCi")),
     ("run-handed-off", |s| run::ended(s, "HandedOff")),

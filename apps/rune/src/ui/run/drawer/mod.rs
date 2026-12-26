@@ -209,13 +209,9 @@ fn loaded_drawer_card(
         );
     }
 
-    if let Some(actions) = contextual_actions_el(
-        detail,
-        RunTarget::Drawer,
-        state,
-        theme,
-        Some(drawer_overlays),
-    ) {
+    if let Some(actions) =
+        contextual_actions_el(detail, RunTarget::Drawer, state, theme, drawer_overlays)
+    {
         header = header.child(
             col()
                 .key("run-drawer-actions")

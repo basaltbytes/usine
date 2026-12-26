@@ -1,6 +1,7 @@
 //! Page geometry, borders, and semantics across the registered desktop scenes.
 
 mod controls;
+mod menus;
 mod settings_tabs;
 mod surfaces;
 mod switches;

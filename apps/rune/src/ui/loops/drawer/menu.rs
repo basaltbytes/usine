@@ -1,7 +1,7 @@
-use rune::{Chord, Cursor, El, Icon, col, icon, row, text};
-use rune_kit::headless::{Menu, MenuItem};
+use rune::{El, Tx, row, text};
 use rune_kit::{
-    Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Placement, Popover,
+    Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Menu, MenuItem,
+    Placement,
 };
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::AppCommand;
@@ -10,8 +10,10 @@ use usine_rune_core::flow::StoredEntity;
 use crate::commands::history_target;
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::{MENU_MAX_WIDTH, with_menu_shortcut};
+use crate::ui::components::MenuItemExt;
 use crate::ui::loops::{source, state::DrawerOverlay};
+
+const MENU: &str = "drawer-actions";
 
 pub(super) fn actions(
     state: &AppState,
@@ -22,18 +24,22 @@ pub(super) fn actions(
     overlays: &mut Vec<El>,
 ) -> El {
     let open = state.loops_ui.drawer_overlay == Some(DrawerOverlay::Menu);
-    let menu = Menu::new("drawer-actions").label("Loop actions").open(open);
-    let trigger = IconButton::new(&icons::DOTS_THREE)
+    let button = IconButton::new(&icons::DOTS_THREE)
         .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
         .label("Loop actions")
         .help("Loop actions")
+        .expanded(open)
         .disabled(state.loops_ui.saving)
         .on_press(|s: &mut AppState| s.loops_ui.drawer_overlay = Some(DrawerOverlay::Menu))
         .build(&theme.kit)
         .key("drawer-actions-btn");
+    let trigger = Menu::new(MENU)
+        .trigger(button)
+        .open(open)
+        .build_trigger(&theme.kit)
+        .shrink_by(0.0);
 
-    let trigger = menu.wire_trigger(trigger);
     let can_delete = state.can_edit_entity("loop", Some(project))
         && stored
             .can
@@ -53,99 +59,45 @@ pub(super) fn actions(
         state.shows_view(OperatorView::ProjectConfiguration) && state.can_access_route(&history);
     let id = name.to_owned();
     let open_history = history_target(Some(project), "loop", name);
-    let mut menu = menu
-        .container(col().w_full().gap(2.0))
-        .item(item(
-            "edit",
-            "Edit as text",
-            &icons::CODE,
-            true,
-            None,
-            theme,
-        ))
-        .item(item(
-            "history",
-            "View history",
-            &icons::HISTORY,
-            can_view_history,
-            state.chord(open_history.clone()),
-            theme,
-        ))
-        .on_choose_tx(move |s: &mut AppState, _, action, tx| {
-            dismiss(s);
-            match action {
-                "edit" => source::open(s, &id),
-                "history" => {
-                    s.follow_link(open_history.clone(), tx);
-                }
-                "delete" => s.loops_ui.drawer_overlay = Some(DrawerOverlay::ConfirmDelete),
-                _ => {}
-            }
-        });
-    if can_delete {
-        menu = menu.item(item(
-            "delete",
-            "Delete loop",
-            &icons::TRASH,
-            true,
-            None,
-            theme,
-        ));
-    }
-    Popover::new("drawer-actions-popover")
-        .anchor_key("drawer-actions-btn")
+    let mut menu = Menu::new(MENU)
+        .label("Loop actions")
         .placement(Placement::BottomEnd)
         .gutter(4.0)
-        .min_width(168.0)
-        .max_width(MENU_MAX_WIDTH)
-        .padding(4.0)
         .open(true)
         .on_close(dismiss)
-        .child(menu.build())
-        .mount(theme, overlays);
-    trigger
-}
-
-fn item(
-    key: &str,
-    label: &str,
-    glyph: &'static Icon,
-    enabled: bool,
-    shortcut: Option<Chord>,
-    theme: &UsineTheme,
-) -> MenuItem {
-    let ink = if !enabled {
-        theme.colors.text_faint
-    } else if key == "delete" {
-        theme.ink(theme.colors.run_failed)
-    } else {
-        theme.colors.text
-    };
-    let mut content = row()
-        .w_full()
-        .h(28.0)
-        .px(8.0)
-        .gap(8.0)
-        .center_y()
-        .radius(theme.kit.radius.sm)
-        .child(icon(glyph, 14.0).color(ink))
-        .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.ui)
-                .color(ink)
-                .nowrap()
-                .shrink_by(0.0),
+        .item(
+            MenuItem::new("Edit as text")
+                .key("drawer-actions-menu-item-edit")
+                .icon(&icons::CODE)
+                .on_select(move |s: &mut AppState| {
+                    dismiss(s);
+                    source::open(s, &id);
+                }),
+        )
+        .item(
+            MenuItem::new("View history")
+                .key("drawer-actions-menu-item-history")
+                .icon(&icons::HISTORY)
+                .chord(state.chord(open_history.clone()))
+                .disabled(!can_view_history)
+                .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    dismiss(s);
+                    s.follow_link(open_history.clone(), tx);
+                }),
         );
-    if enabled {
-        content = content.hover(theme.colors.surface).cursor(Cursor::Pointer);
+    if can_delete {
+        menu = menu.item(
+            MenuItem::new("Delete loop")
+                .key("drawer-actions-menu-item-delete")
+                .icon(&icons::TRASH)
+                .danger(true)
+                .on_select(|s: &mut AppState| {
+                    s.loops_ui.drawer_overlay = Some(DrawerOverlay::ConfirmDelete);
+                }),
+        );
     }
-    let item = MenuItem::new(key, label)
-        .disabled(!enabled)
-        .visual(with_menu_shortcut(content, shortcut, theme));
-    match shortcut {
-        Some(chord) => item.shortcut(chord.label()),
-        None => item,
-    }
+    menu.mount(theme, overlays);
+    trigger
 }
 
 fn dismiss(state: &mut AppState) {

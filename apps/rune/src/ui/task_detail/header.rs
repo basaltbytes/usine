@@ -5,7 +5,7 @@ use crate::ui::components::read::DetailPrefetch;
 use std::collections::{HashMap, HashSet};
 
 use rune::{Cursor, El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover};
+use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
 use usine_rune_core::api::types::{
     BoardLaneSource, FactoryOverview, LabelView, ProjectView, TaskItemView, TaskOpenedByView,
     TaskView,
@@ -17,9 +17,8 @@ use crate::commands::page::{self, PageControl};
 use crate::state::{AppState, BoardMovePhase, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
-    MENU_MAX_WIDTH, Pill, external_pill, item_mark_el, item_mark_width, open_external_url,
-    page_header, panel_card, project_label_chip, section_heading, status_badge, with_menu_shortcut,
-    with_shortcut_help,
+    MenuItemExt, Pill, external_pill, item_mark_el, item_mark_width, open_external_url,
+    page_header, panel_card, project_label_chip, section_heading, status_badge, with_shortcut_help,
 };
 use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::merge;
@@ -308,136 +307,123 @@ fn move_to_dropdown(
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) -> El {
-    let trigger_key = "task-move-to-btn";
+    const MENU: &str = "task-move-to";
 
     if open || page::collecting() {
         let current_num = current_item_number(task);
-        let mut list = col().key("task-move-to-menu").w_full().gap(2.0);
+        let mut menu = Menu::new(MENU)
+            .label("Move to")
+            .placement(Placement::BottomEnd)
+            .gutter(4.0)
+            .min_width(176.0)
+            .open(open)
+            .on_close(close_move_menu);
         for (lane_id, lane_name) in targets {
             let pid = project_id.to_owned();
             let repo = task.repository.clone();
             let item_key = task.current.clone();
             let to_lane = lane_id.clone();
             let call = ids::TASK_MOVE.on(lane_id);
-            let chord = state.chord(call.clone());
-            let item = row()
-                .key(format!("task-move-lane-{lane_id}"))
-                .w_full()
-                .h(28.0)
-                .px(8.0)
-                .center_y()
-                .radius(theme.kit.radius.sm)
-                .hover(theme.colors.surface_hover.alpha(0.75))
-                .cursor(Cursor::Pointer)
-                .page_press(
-                    call,
-                    format!("Move to {lane_name}"),
-                    move |s: &mut AppState, _: &mut Tx| {
-                        if let Some(active) = s.active_task.as_mut() {
-                            active.move_menu_open = false;
-                        }
-                        let already_busy = s.board_ui.moves.get(&pid).is_some_and(|list| {
-                            list.iter().any(|mv| {
-                                mv.item_key == item_key || mv.phase == BoardMovePhase::Saving
-                            })
-                        });
-                        if already_busy {
-                            return;
-                        }
-                        let (source_state, source_lane_labels, all_lane_labels) =
-                            if let Some(proj) = s.project_by_id(&pid) {
-                                let all: Vec<String> = proj
-                                    .board
-                                    .lanes
-                                    .iter()
-                                    .filter(|l| l.is_writable())
-                                    .flat_map(|l| l.labels().iter().cloned())
-                                    .collect();
-                                let cur = s
-                                    .active_task
-                                    .as_ref()
-                                    .and_then(|a| a.task.as_ref())
-                                    .and_then(|t| {
-                                        t.items
-                                            .iter()
-                                            .find(|i| i.item_key == item_key)
-                                            .or_else(|| t.items.first())
-                                    });
-                                let src_state = cur
-                                    .map(|c| c.state.clone())
-                                    .unwrap_or_else(|| "issue-open".to_owned());
-                                let src_labels = cur
-                                    .map(|c| {
-                                        c.labels
-                                            .iter()
-                                            .filter(|lbl| all.iter().any(|a| a == *lbl))
-                                            .cloned()
-                                            .collect()
-                                    })
-                                    .unwrap_or_default();
-                                (src_state, src_labels, all)
-                            } else {
-                                ("issue-open".to_owned(), Vec::new(), Vec::new())
-                            };
-                        s.board_ui.move_errors.remove(&pid);
-                        s.board_ui.moves.entry(pid.clone()).or_default().push(
-                            crate::state::TrackedBoardMove {
+            menu = menu.item(
+                MenuItem::new(lane_name)
+                    .key(format!("task-move-lane-{lane_id}"))
+                    .chord(state.chord(call.clone()))
+                    .page_press(
+                        call,
+                        format!("Move to {lane_name}"),
+                        move |s: &mut AppState, _: &mut Tx| {
+                            close_move_menu(s);
+                            let already_busy = s.board_ui.moves.get(&pid).is_some_and(|list| {
+                                list.iter().any(|mv| {
+                                    mv.item_key == item_key || mv.phase == BoardMovePhase::Saving
+                                })
+                            });
+                            if already_busy {
+                                return;
+                            }
+                            let (source_state, source_lane_labels, all_lane_labels) =
+                                if let Some(proj) = s.project_by_id(&pid) {
+                                    let all: Vec<String> = proj
+                                        .board
+                                        .lanes
+                                        .iter()
+                                        .filter(|l| l.is_writable())
+                                        .flat_map(|l| l.labels().iter().cloned())
+                                        .collect();
+                                    let cur = s
+                                        .active_task
+                                        .as_ref()
+                                        .and_then(|a| a.task.as_ref())
+                                        .and_then(|t| {
+                                            t.items
+                                                .iter()
+                                                .find(|i| i.item_key == item_key)
+                                                .or_else(|| t.items.first())
+                                        });
+                                    let src_state = cur
+                                        .map(|c| c.state.clone())
+                                        .unwrap_or_else(|| "issue-open".to_owned());
+                                    let src_labels = cur
+                                        .map(|c| {
+                                            c.labels
+                                                .iter()
+                                                .filter(|lbl| all.iter().any(|a| a == *lbl))
+                                                .cloned()
+                                                .collect()
+                                        })
+                                        .unwrap_or_default();
+                                    (src_state, src_labels, all)
+                                } else {
+                                    ("issue-open".to_owned(), Vec::new(), Vec::new())
+                                };
+                            s.board_ui.move_errors.remove(&pid);
+                            s.board_ui.moves.entry(pid.clone()).or_default().push(
+                                crate::state::TrackedBoardMove {
+                                    item_key: item_key.clone(),
+                                    to_lane: to_lane.clone(),
+                                    phase: BoardMovePhase::Saving,
+                                    source_state,
+                                    source_lane_labels,
+                                    all_lane_labels,
+                                },
+                            );
+                            s.send(AppCommand::MoveItemLane {
+                                project: pid.clone(),
+                                repository: repo.clone(),
+                                number: current_num,
                                 item_key: item_key.clone(),
                                 to_lane: to_lane.clone(),
-                                phase: BoardMovePhase::Saving,
-                                source_state,
-                                source_lane_labels,
-                                all_lane_labels,
-                            },
-                        );
-                        s.send(AppCommand::MoveItemLane {
-                            project: pid.clone(),
-                            repository: repo.clone(),
-                            number: current_num,
-                            item_key: item_key.clone(),
-                            to_lane: to_lane.clone(),
-                        });
-                    },
-                )
-                .child(
-                    text(lane_name.clone())
-                        .font(theme.kit.ty.ui)
-                        .color(theme.colors.text)
-                        .truncate(),
-                );
-            list = list.child(with_menu_shortcut(item, chord, theme));
+                            });
+                        },
+                    ),
+            );
         }
-
-        if open {
-            Popover::new("task-move-to-popover")
-                .anchor_key(trigger_key)
-                .placement(Placement::BottomEnd)
-                .gutter(4.0)
-                .padding(4.0)
-                .min_width(176.0)
-                .max_width(MENU_MAX_WIDTH)
-                .open(true)
-                .on_close(|s: &mut AppState| {
-                    if let Some(active) = s.active_task.as_mut() {
-                        active.move_menu_open = false;
-                    }
-                })
-                .child(list)
-                .mount(theme, overlays);
-        }
+        menu.mount(theme, overlays);
     }
 
-    Button::new("Move to")
+    let button = Button::new("Move to")
         .variant(ButtonVariant::Outline)
         .control_size(ControlSize::Regular)
         .trailing(icon(&icons::CHEVRON_DOWN, 12.0).color(theme.colors.text_muted))
+        .expanded(open)
         .on_press(|s: &mut AppState| {
             if let Some(active) = s.active_task.as_mut() {
-                active.move_menu_open = !active.move_menu_open;
+                active.move_menu_open = true;
             }
         })
         .build(&theme.kit)
-        .key(trigger_key)
+        .key("task-move-to-btn");
+    Menu::new(MENU)
+        .trigger(button)
+        .open(open)
+        .build_trigger(&theme.kit)
+        .shrink_by(0.0)
+}
+
+fn close_move_menu(state: &mut AppState) {
+    if let Some(active) = state.active_task.as_mut() {
+        active.move_menu_open = false;
+    }
 }
 
 fn opened_by_line(state: &AppState, opened_by: &TaskOpenedByView, theme: &UsineTheme) -> El {
