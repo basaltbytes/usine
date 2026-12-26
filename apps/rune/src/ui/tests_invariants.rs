@@ -330,18 +330,25 @@ const MOTION_ALLOW: &[AllowRow] = &[
         "route/switch",
         "top-level route navigation intentionally swaps screens immediately via tx.instant()",
     )
-    .max(3),
+    .max(5),
     AllowRow::new(
         "pop-out",
         "page-container/",
         "route/switch",
         "top-level route navigation intentionally unmounts the outgoing screen immediately via tx.instant()",
     )
-    .max(3),
+    .max(5),
+    AllowRow::new(
+        "jump",
+        "toolbar/leading",
+        "route/switch",
+        "rune-kit Toolbar leading slot resizes instantaneously to fit the new route's breadcrumb trail",
+    )
+    .max(2),
     AllowRow::new(
         "text-swap",
         "title/label",
-        "route/switch",
+        "route/switch-in-tab",
         "the selected tab names the new page as the page swaps via tx.instant()",
     )
     .max(2),
@@ -483,8 +490,11 @@ fn conversation_panel_open_close_recording() -> motion_gate::Recording {
     r.rec
 }
 
-fn route_switch_recording() -> motion_gate::Recording {
-    let (rt, _rx) = build_invariant_runtime("overview", false);
+fn route_switch_recording(tabs: bool) -> motion_gate::Recording {
+    let (mut rt, _rx) = build_invariant_runtime("overview", false);
+    if tabs {
+        rt.state.show_tabs();
+    }
     let mut r = Run::new(rt, 120.0);
     r.idle(1.0);
     r.step();
@@ -592,7 +602,14 @@ fn motion_gate_critical_transitions() {
             "conversation-panel/open-close".to_owned(),
             Box::new(conversation_panel_open_close_recording),
         ),
-        ("route/switch".to_owned(), Box::new(route_switch_recording)),
+        (
+            "route/switch".to_owned(),
+            Box::new(|| route_switch_recording(false)),
+        ),
+        (
+            "route/switch-in-tab".to_owned(),
+            Box::new(|| route_switch_recording(true)),
+        ),
         (
             "transcript/append".to_owned(),
             Box::new(transcript_append_recording),

@@ -249,6 +249,80 @@ fn a_page_with_unsaved_changes_asks_before_another_replaces_it() {
     assert_eq!(rt.state.page_conversation(), Some(id.as_str()));
 }
 
+/// Catches a new entity whose name is lost without a question, one that asks before anything is
+/// typed, and a **Discard** that keeps the name.
+#[test]
+fn a_new_project_with_a_name_asks_before_another_page_replaces_it() {
+    let (mut rt, _rx) = open_off("project-settings", 860.0, |_| {});
+    run(&mut rt, "project.new");
+    click(&mut rt, "nav-overview");
+    assert_eq!(rt.state.route, Route::Overview);
+
+    let name = |rt: &Runtime<AppState>| rt.state.entity_editor.create_name_input.text.clone();
+    let type_name = |rt: &mut Runtime<AppState>| {
+        run(rt, "project.new");
+        click(rt, "create-entity-name-project");
+        rt.paste("widget");
+        settle(rt);
+    };
+    type_name(&mut rt);
+    for open_page in [click, primary_click, middle_click] {
+        open_page(&mut rt, "nav-board-core");
+        assert!(on_screen(&rt, ASKS));
+        click(&mut rt, "leave-guard-stay-btn");
+        assert_eq!(rt.state.route, Route::NewProject);
+        assert_eq!(name(&rt), "widget");
+    }
+    click(&mut rt, "nav-board-core");
+    click(&mut rt, "leave-guard-discard-btn");
+    assert_eq!(pages(&rt.state), [board()]);
+    run(&mut rt, "project.new");
+    assert_eq!(name(&rt), "");
+
+    // **Cancel** is an answer already.
+    type_name(&mut rt);
+    click(&mut rt, "create-entity-cancel-project");
+    assert!(!on_screen(&rt, ASKS));
+    assert_eq!(rt.state.route, Route::Overview);
+}
+
+/// Catches a path that stays over the page, that covers the other controls of the top bar, or that
+/// isn't back over the page once tabs are on.
+#[test]
+fn the_breadcrumb_is_at_the_left_of_the_top_bar() {
+    for (scene, last) in [("tasks", "Tasks"), ("overview", "Overview")] {
+        let (mut rt, _rx) = open_off(scene, 860.0, |_| {});
+        let trail = |rt: &Runtime<AppState>| {
+            let elements = rt.elements().into_iter().filter(|e| !e.exiting);
+            elements
+                .filter(|e| e.path.contains("breadcrumbs-") && e.text.as_deref() == Some(last))
+                .map(|e| (e.path.contains("/toolbar/"), e.rect))
+                .collect::<Vec<_>>()
+        };
+        let [(in_bar, [x, y, width, height])] = trail(&rt)[..] else {
+            panic!("one trail in {scene}, not {:?}", trail(&rt));
+        };
+        assert!(in_bar, "{scene}");
+        assert!(rt.find("breadcrumbs").is_none(), "{scene}");
+        let search = rt.presented("toolbar-palette").expect("search").0;
+        assert!(x + width < search[0], "{scene}");
+        let middle = search[1] + search[3] / 2.0;
+        assert!(y < middle && middle < y + height, "{scene}");
+
+        apply(&mut rt, edited(true));
+        assert!(trail(&rt).iter().all(|(in_bar, _)| !in_bar), "{scene}");
+        assert_eq!(rt.find("breadcrumbs").is_some(), scene == "tasks");
+    }
+
+    let (mut rt, _rx) = open_off("tasks", 860.0, |_| {});
+    let elements = rt.elements().into_iter();
+    let mut links = elements.filter(|e| e.role == "button" && e.path.contains("breadcrumbs-"));
+    let project = links.next().expect("the project");
+    rt.click(&project.path);
+    settle(&mut rt);
+    assert_eq!(pages(&rt.state), [board()]);
+}
+
 /// Catches a switch that needs a restart, that isn't saved, or that drops the page on screen, and
 /// closed tabs that come back.
 #[test]

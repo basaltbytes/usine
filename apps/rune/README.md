@@ -152,7 +152,7 @@ Give a detail that the operator reads, such as a time, a count, or a line number
 
 ### Tabs
 
-Tabs are an experimental feature, and most scenes show the window without them. A scene or a test turns them on with `AppState::show_tabs`. Without tabs, `Workspace` holds one tab that no strip shows, and every page replaces the one on screen.
+Tabs are an experimental feature, and most scenes show the window without them. A scene or a test turns them on with `AppState::show_tabs`. Without tabs, `Workspace` holds one tab that no strip shows, every page replaces the one on screen, and the top bar has the breadcrumbs in the place of the strip.
 
 [Work in tabs](../docs/src/content/docs/guides/use-the-desktop-app.md#work-in-tabs) describes how pages open and close. `AppState::route` is the page on screen, and `Workspace` (`src/state/workspace/`) holds the route of every other tab. `Route::tab_key` says which routes share a tab. The app saves the tabs of the 20 connections used last in `workspace.json`.
 

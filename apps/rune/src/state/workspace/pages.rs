@@ -74,7 +74,7 @@ impl AppState {
     /// Whether the page of a tab has edits that closing it would lose.
     pub fn tab_unsaved(&self, id: TabId) -> bool {
         match self.tab_route(id).map(Route::tab_key) {
-            Some(TabKey::Settings) => self.editor(self.editor_slot(id)).dirty,
+            Some(TabKey::Settings) => self.editor(self.editor_slot(id)).is_unsaved(),
             Some(TabKey::Loops) => {
                 self.loops_ui.source.dirty || self.loops_ui.has_unsaved_changes()
             }

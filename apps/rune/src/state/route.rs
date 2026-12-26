@@ -199,18 +199,37 @@ impl AppState {
             return;
         }
 
-        match &mut self.run_drawer {
-            Some(drawer) if drawer.run_id == run_id => {
-                drawer.project = project.or(drawer.project.take());
-            }
-            drawer => *drawer = Some(RunDrawerState::new(run_id.clone(), project)),
+        if self.run_drawer.as_ref().is_none_or(|d| d.run_id != run_id) {
+            self.put_drawer_away();
+            let kept = self.run_for_update(&run_id);
+            let closed = kept.and_then(|run| run.closed_drawer.take());
+            self.run_drawer = Some(match closed {
+                Some(drawer) => drawer.reopened(),
+                None => RunDrawerState::new(run_id.clone(), None),
+            });
+        }
+        if let Some(drawer) = &mut self.run_drawer {
+            drawer.project = project.or(drawer.project.take());
         }
         self.select_run(&run_id);
     }
 
+    /// Takes the drawer off the screen, and leaves it with its run while it has text that wasn't
+    /// sent. Returns its run.
+    pub(in crate::state) fn put_drawer_away(&mut self) -> Option<String> {
+        let drawer = self.run_drawer.take()?;
+        let id = drawer.run_id.clone();
+        if drawer.has_unsent_text()
+            && let Some(run) = self.run_for_update(&id)
+        {
+            run.closed_drawer = Some(Box::new(drawer));
+        }
+        Some(id)
+    }
+
     /// Closes the floating `RunDrawer` and stops SSE transcript tailing unless on `Route::RunDetail`.
     pub fn close_run_drawer(&mut self) {
-        if self.run_drawer.take().is_some() {
+        if self.put_drawer_away().is_some() {
             if let Route::RunDetail { run_id, .. } = &self.route {
                 let matches = self
                     .active_run

@@ -26,6 +26,7 @@ mod scrolling;
 mod setup;
 mod strip;
 mod task_pages;
+mod unsent;
 
 type Window = (Runtime<AppState>, UnboundedReceiver<AppCommand>);
 

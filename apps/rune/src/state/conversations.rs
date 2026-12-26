@@ -597,9 +597,10 @@ impl AppState {
                 self.review_started(request, &conversation);
             }
             ConversationCreateOrigin::RunDrawer => {
-                if let Some(drawer) = self.run_drawer.as_mut() {
+                if let Some(drawer) = self.sending_drawer() {
                     drawer.steer_sending = false;
                     drawer.steer_input = TextEdit::default();
+                    drawer.steer_files = Default::default();
                     drawer.action_error = None;
                 }
                 self.close_run_drawer();
@@ -659,7 +660,7 @@ impl AppState {
     }
 
     pub(super) fn on_conversation_create_failed(&mut self, error: String) {
-        if let Some(drawer) = self.run_drawer.as_mut() {
+        if let Some(drawer) = self.sending_drawer() {
             drawer.steer_sending = false;
             drawer.action_error = Some(error);
         }

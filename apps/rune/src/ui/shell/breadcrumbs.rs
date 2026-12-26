@@ -1,4 +1,5 @@
-//! The breadcrumb trail over the page and task/run breadcrumb label resolution for `ui::shell`.
+//! The breadcrumb trail and task/run breadcrumb label resolution for `ui::shell`. The trail is over
+//! the page while the top bar has the tabs, and else in the top bar.
 
 mod history;
 
@@ -308,8 +309,8 @@ fn resolve_run_crumb_task(state: &AppState, run_id: &str) -> Option<RunCrumbTask
     None
 }
 
-/// Whether the page shows its path. The path of the others is one entry without a link, which the
-/// title below says too. The kind of page decides, so that the row doesn't come and go while a
+/// Whether the page shows its path under the tabs. The path of the others is one entry without a
+/// link, which the title below says too. The kind of page decides, so that the row doesn't come and go while a
 /// title loads.
 pub(super) fn shows_path(route: &Route) -> bool {
     !matches!(

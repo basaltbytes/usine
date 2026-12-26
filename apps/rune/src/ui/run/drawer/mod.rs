@@ -600,7 +600,7 @@ fn steer_footer(
         .control_size(ControlSize::Small)
         .label("Send to supervisor")
         .help("Message the supervisor about this run")
-        .disabled(sending || empty_draft || !sends)
+        .disabled(state.is_messaging_from_run() || empty_draft || !sends)
         .on_press(move |s: &mut AppState| {
             submit_drawer_steer(s, &proj_btn, &rid_btn, &loop_btn, &repo_btn, item_number);
         })
@@ -657,15 +657,15 @@ fn submit_drawer_steer(
     item_number: Option<u64>,
 ) {
     let composer = Composer::Steer(run_id.to_owned());
-    if !state.can_converse(Some(project)) || !state.can_send_from(&composer) {
+    if !state.can_converse(Some(project))
+        || !state.can_send_from(&composer)
+        || state.is_messaging_from_run()
+    {
         return;
     }
     let Some(drawer) = state.run_drawer.as_mut() else {
         return;
     };
-    if drawer.steer_sending {
-        return;
-    }
     let draft = drawer.steer_input.text.trim().to_owned();
     if !drawer.steer_files.can_send(&draft) {
         return;

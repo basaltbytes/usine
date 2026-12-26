@@ -780,6 +780,7 @@ mod tests {
 
         submit(&mut rt, "alpha");
         open_page(&mut rt.state, Route::Overview);
+        rt.state.discard_and_leave();
         open_page(&mut rt.state, Route::Agents);
         rt.invalidate();
         rt.frame(0.1);

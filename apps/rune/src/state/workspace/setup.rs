@@ -24,7 +24,7 @@ impl SetAside {
 }
 
 fn has_edits(editor: &EntityEditorState) -> bool {
-    editor.dirty || editor.is_writing()
+    editor.is_unsaved() || editor.is_writing()
 }
 
 impl Workspace {

@@ -35,7 +35,7 @@ fn typed_on_the_run_page(status: &str, edit: &str) -> Window {
 }
 
 /// Opens the form of a run page or of the drawer, and replaces its prompt.
-fn type_in_form(rt: &mut Runtime<AppState>, part: &str, edit: &str, prompt: &str) {
+pub(super) fn type_in_form(rt: &mut Runtime<AppState>, part: &str, edit: &str, prompt: &str) {
     let button = format!("{part}-action-{edit}");
     if rt.find(&button).is_some() {
         click(rt, &button);

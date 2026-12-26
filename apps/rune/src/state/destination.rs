@@ -332,7 +332,7 @@ impl AppState {
             loops::discard_flow_changes(self);
             self.loops_ui.source.reset();
         } else {
-            self.editor_mut(self.editor_slot(tab)).dirty = false;
+            self.editor_mut(self.editor_slot(tab)).discard();
         }
     }
 

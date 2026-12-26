@@ -1,7 +1,6 @@
 //! Backend event reducers for board moves, Tasks, pull-request file diffs, walkthrough outputs, and
 //! merges.
 
-use rune::TextEdit;
 use usine_rune_core::api::types::{
     FileChangesView, ItemView, PullRequestMergeCheckView, RunSummaryView, TaskRunsPageView,
     TaskView,
@@ -247,7 +246,7 @@ impl AppState {
             && *run == run_id
             && form.task_edit.text.is_empty()
         {
-            form.task_edit = TextEdit::new(text);
+            form.fill(text);
         }
     }
 

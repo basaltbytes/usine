@@ -35,7 +35,8 @@ impl AppState {
         let editor = &self.entity_editor;
         if !settings {
             self.load_page(&route);
-        } else if (editor.dirty || editor.is_writing()) && (returning || route == self.route) {
+        } else if (editor.is_unsaved() || editor.is_writing()) && (returning || route == self.route)
+        {
             tracing::info!(?route, "Kept the unsaved edits of the page");
             if route == Route::Setup {
                 self.send(AppCommand::OpenSetup);
@@ -58,8 +59,8 @@ impl AppState {
         self.project_error = None;
         self.close_floating();
         if let Route::RunDetail { run_id, .. } = route
-            && let Some(drawer) = self.run_drawer.take()
-            && drawer.run_id == *run_id
+            && let Some(in_drawer) = self.put_drawer_away()
+            && in_drawer == *run_id
             && let Some(run) = &mut self.active_run
             && let Some(anchor) = run.reader.anchor()
         {

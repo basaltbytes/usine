@@ -69,10 +69,36 @@ pub enum RunDrawerTab {
 pub struct RunEditFormState {
     pub intent: RunEditIntent,
     pub task_edit: TextEdit,
+    /// The stored prompt that the form started with.
+    pub stored_task: String,
     pub agent: String,
     pub agent_select: SelectState,
     pub submitting: bool,
     pub error: Option<String>,
+}
+
+impl RunEditFormState {
+    /// `task` is empty until the server sends it.
+    pub fn new(intent: RunEditIntent, task: &str, agent: &str) -> Self {
+        Self {
+            intent,
+            task_edit: TextEdit::new(task.to_owned()),
+            stored_task: task.to_owned(),
+            agent: agent.to_owned(),
+            agent_select: SelectState::default(),
+            submitting: false,
+            error: None,
+        }
+    }
+
+    pub fn fill(&mut self, task: String) {
+        self.stored_task.clone_from(&task);
+        self.task_edit = TextEdit::new(task);
+    }
+
+    pub(super) fn has_unsent_text(&self) -> bool {
+        self.task_edit.text != self.stored_task
+    }
 }
 
 /// State for the non-modal floating `RunDrawer` pinned over the right side of the workspace.
@@ -114,6 +140,25 @@ impl RunDrawerState {
             steer_sending: false,
             at_bottom: true,
             unread_count: 0,
+        }
+    }
+
+    pub(super) fn has_unsent_text(&self) -> bool {
+        let form = self.editing.as_ref();
+        self.steer_files.can_send(&self.steer_input.text)
+            || self.steer_files.reading.is_some()
+            || form.is_some_and(RunEditFormState::has_unsent_text)
+    }
+
+    /// The drawer that opens again with the text of this one.
+    pub(super) fn reopened(self) -> Self {
+        Self {
+            editing: self.editing,
+            action_error: self.action_error,
+            steer_input: self.steer_input,
+            steer_files: self.steer_files,
+            steer_sending: self.steer_sending,
+            ..Self::new(self.run_id, self.project)
         }
     }
 }
@@ -238,6 +283,8 @@ pub struct RunState {
     pub unread_count: usize,
     pub loading: bool,
     pub editing: Option<RunEditFormState>,
+    /// The drawer of the run, while it is closed and has text that wasn't sent.
+    pub closed_drawer: Option<Box<RunDrawerState>>,
     pub confirm_cancel: bool,
     pub usage_open: bool,
     pub actions_more_open: bool,
@@ -246,6 +293,15 @@ pub struct RunState {
 }
 
 impl RunState {
+    /// Whether the page or the drawer has text of the operator that wasn't sent.
+    pub(super) fn has_unsent_text(&self) -> bool {
+        let form = self.editing.as_ref();
+        let drawer = self.closed_drawer.as_ref();
+        !self.composer_input.text.trim().is_empty()
+            || form.is_some_and(RunEditFormState::has_unsent_text)
+            || drawer.is_some_and(|drawer| drawer.has_unsent_text())
+    }
+
     /// The run `id`, before its detail arrives.
     pub fn loading(id: impl Into<String>) -> Self {
         Self {
@@ -277,6 +333,7 @@ impl RunState {
             unread_count: 0,
             loading: true,
             editing: None,
+            closed_drawer: None,
             confirm_cancel: false,
             usage_open: false,
             actions_more_open: false,
