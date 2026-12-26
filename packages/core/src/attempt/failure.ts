@@ -28,23 +28,37 @@ export class GitHubPushFailure extends Schema.TaggedError<
 export class InfraFailure extends Schema.TaggedError<
   InfraFailure,
   Brand.Brand<"@usine/core/attempt/failure/InfraFailure">
->("AttemptFailure/InfraFailure")("InfraFailure", {
-  /** The infrastructure failure diagnostic shown to the operator. */
-  message: Schema.String,
-  /** The original infrastructure error, encoded for durable storage. */
-  cause: Schema.Defect(),
-  /** Issues that a new attempt could open twice, so only the operator can retry. */
-  reportedIssues: IssueNumber.pipe(
-    Schema.NonEmptyArray,
-    Schema.OptionFromOptionalKey,
-    Schema.withConstructorDefault(Effect.succeedNone),
+>("AttemptFailure/InfraFailure")(
+  "InfraFailure",
+  Schema.Struct({
+    /** The infrastructure failure diagnostic shown to the operator. */
+    message: Schema.String,
+    /** The original infrastructure error, encoded for durable storage. */
+    cause: Schema.Defect(),
+    /** Issues that a new attempt could open twice, so only the operator can retry. */
+    reportedIssues: IssueNumber.pipe(
+      Schema.NonEmptyArray,
+      Schema.OptionFromOptionalKey,
+      Schema.withConstructorDefault(Effect.succeedNone),
+    ),
+    /**
+     * Set if usine failed to verify the result of an agent that had finished, so a new attempt
+     * would repeat finished work and only the operator can retry. Absent for any other failure.
+     */
+    agentFinished: Schema.optionalKey(Schema.Literal(true)),
+    /**
+     * Set if the agent's session ended as a success without its branch on origin. The engine
+     * retries such a failure once in a run. Absent for any other failure, and never set together
+     * with `agentFinished`.
+     */
+    branchUnpushed: Schema.optionalKey(Schema.Literal(true)),
+  }).check(
+    Schema.makeFilter(
+      ({ agentFinished, branchUnpushed }) => agentFinished !== true || branchUnpushed !== true,
+      { message: "Expected agentFinished or branchUnpushed, not both" },
+    ),
   ),
-  /**
-   * Set if usine failed to verify the result of an agent that had finished, so a new attempt
-   * would repeat finished work and only the operator can retry. Absent for any other failure.
-   */
-  agentFinished: Schema.optionalKey(Schema.Literal(true)),
-}) {}
+) {}
 
 /** A programmer defect caught at the durable execution boundary; not retried automatically. */
 export class DefectFailure extends Schema.TaggedError<
@@ -181,6 +195,11 @@ export const isAutoRetryableFailure = (failure: AttemptFailure): boolean =>
     Option.isNone(failure.reportedIssues) &&
     failure.agentFinished !== true);
 
+/** Returns whether the agent's session ended as a success without its branch on origin. */
+export const isBranchUnpushed = (
+  failure: AttemptFailure,
+): failure is InfraFailure & { readonly branchUnpushed: true } => "branchUnpushed" in failure;
+
 /** A new attempt could open the reported issues a second time. */
 export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(function* (
   attemptId: AttemptId,
@@ -207,6 +226,7 @@ export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(functi
         cause: failure.cause,
         reportedIssues: Option.some(issues),
         ...(failure.agentFinished === true && { agentFinished: true }),
+        ...(isBranchUnpushed(failure) && { branchUnpushed: true }),
       })
     : AgentFailure.make({ message });
 });

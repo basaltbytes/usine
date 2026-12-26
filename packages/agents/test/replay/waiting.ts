@@ -63,9 +63,8 @@ export const endBackgroundWork = Effect.gen(function* () {
   const make = yield* ConversationFactory;
   const factory: typeof make = (options) =>
     make(options).pipe(
-      Effect.map((conversation) => ({
-        ...conversation,
-        finish: (message: string) =>
+      Effect.map((conversation) => {
+        const duringWork = <A, E>(finish: Effect.Effect<A, E>) =>
           Effect.gen(function* () {
             const task = BackgroundWork.make({
               id: "work",
@@ -73,15 +72,22 @@ export const endBackgroundWork = Effect.gen(function* () {
               description: "Waiting task",
             });
             yield* conversation.reportBackground(Option.some([task]));
-            yield* conversation.finish(message);
+            const finished = yield* finish;
             const early = yield* options.channel.isTerminal;
             assert.isFalse(early, "the answer waits for background work");
             yield* conversation.reportBackground(Option.some([]));
             const immediate = yield* options.channel.isTerminal;
             assert.isFalse(immediate, "the answer waits for a notification turn");
             yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
-          }).pipe(Effect.provide(TestClock.layer())),
-      })),
+            return finished;
+          }).pipe(Effect.provide(TestClock.layer()));
+        return {
+          ...conversation,
+          finish: (message: string) => duringWork(conversation.finish(message)),
+          finishUnlessUnread: (message: string, unread: Effect.Effect<number>) =>
+            duringWork(conversation.finishUnlessUnread(message, unread)),
+        };
+      }),
     );
   return factory;
 });
