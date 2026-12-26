@@ -81,6 +81,19 @@ ids! {
     SUPERVISOR_OPEN_PAGE = "supervisor.open-page";
     PROJECT_NEW = "project.new";
 
+    TAB_NEW = "tab.new";
+    TAB_OPEN = "tab.open";
+    TAB_OPEN_BEHIND = "tab.open-behind";
+    TAB_CLOSE = "tab.close";
+    TAB_CLOSE_OTHERS = "tab.close-others";
+    TAB_CLOSE_RIGHT = "tab.close-right";
+    TAB_REOPEN = "tab.reopen";
+    TAB_SELECT = "tab.select";
+    TAB_NEXT = "tab.next";
+    TAB_PREVIOUS = "tab.previous";
+    TAB_MOVE_LEFT = "tab.move-left";
+    TAB_MOVE_RIGHT = "tab.move-right";
+
     FLOW_SAVE = "flow.save";
     FLOW_ZOOM_IN = "flow.zoom-in";
     FLOW_ZOOM_OUT = "flow.zoom-out";

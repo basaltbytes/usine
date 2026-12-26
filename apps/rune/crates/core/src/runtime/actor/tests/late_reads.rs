@@ -6,19 +6,19 @@ use tokio::net::TcpStream;
 
 use super::*;
 use crate::api::client::tests::{RecordedRequest, read_http_request};
-use crate::commands::RunActionKind;
+use crate::commands::{InterveneKind, RunActionKind};
 
 const ATTENTION: &str = "/api/views/attention";
 const OVERVIEW: &str = "/api/views/overview";
 const DESK: &str = "/api/views/desk";
 
-struct Held {
-    request: RecordedRequest,
+pub(super) struct Held {
+    pub request: RecordedRequest,
     socket: TcpStream,
 }
 
 impl Held {
-    async fn reply(mut self, status: u16, body: Value) {
+    pub async fn reply(mut self, status: u16, body: Value) {
         let body = body.to_string();
         let response = format!(
             "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nETag: \"{status}\"\r\n\
@@ -30,7 +30,10 @@ impl Held {
 }
 
 /// Answers each write with `write`, and leaves the reads of `held` to the test.
-async fn serve(write: u16, held: [&'static str; 2]) -> (String, mpsc::UnboundedReceiver<Held>) {
+pub(super) async fn serve(
+    write: u16,
+    held: [&'static str; 2],
+) -> (String, mpsc::UnboundedReceiver<Held>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let (tx, rx) = mpsc::unbounded_channel();
@@ -78,7 +81,9 @@ fn finished(sink: &RecordingSink) -> bool {
     events.any(|event| {
         matches!(
             event,
-            BackendEvent::RunActionFinished { .. } | BackendEvent::AttentionActionFinished { .. }
+            BackendEvent::RunActionFinished { .. }
+                | BackendEvent::AttentionActionFinished { .. }
+                | BackendEvent::OperationResult { .. }
         )
     })
 }
@@ -102,10 +107,21 @@ async fn start_read(
 /// the next one unchanged.
 #[tokio::test]
 async fn a_read_from_before_a_successful_action_is_replaced_and_never_shown() {
-    let reset = AppCommand::ResetCycleBudget {
-        ask_id: "ask".into(),
+    let reset = AppCommand::CallOperation {
+        request_id: 1,
+        operation: "usine.reset_cycle_budget".into(),
+        parameters: serde_json::Map::from_iter([("askId".to_owned(), json!("ask"))]),
+        repository: None,
+        label: "Reset cycle budget".into(),
     };
-    for command in [approve(), reset] {
+    let answer = AppCommand::Intervene {
+        run_id: "run-12".into(),
+        attempt_id: "att".into(),
+        target: None,
+        action: InterveneKind::ReturnAnswer,
+        review_request: None,
+    };
+    for command in [approve(), reset, answer] {
         for (slot, old, next) in [
             (RefreshSlot::Attention, ATTENTION, ATTENTION),
             (RefreshSlot::Overview, OVERVIEW, ATTENTION),
@@ -151,15 +167,15 @@ async fn a_read_from_before_a_successful_action_is_replaced_and_never_shown() {
             finish_reads(&mut actor, &mut internal).await;
             assert_eq!(lists(&sink), 0, "{case}: {:?}", sink.snapshot());
             let events = sink.snapshot();
-            let shells = events.iter().filter_map(|event| match event {
-                BackendEvent::OverviewShellLoaded(shell) => {
-                    Some(shell.needs_you().len() + shell.dismissed_needs().len())
+            let without_attention = events.iter().filter_map(|event| match event {
+                BackendEvent::OverviewLoadedWithoutAttention(rest) => {
+                    Some(rest.needs_you().len() + rest.dismissed_needs().len())
                 }
                 _ => None,
             });
             let expected = (slot == RefreshSlot::Overview).then_some(0);
             assert_eq!(
-                shells.collect::<Vec<_>>(),
+                without_attention.collect::<Vec<_>>(),
                 Vec::from_iter(expected),
                 "{case}"
             );

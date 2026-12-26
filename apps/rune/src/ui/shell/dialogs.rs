@@ -1,4 +1,4 @@
-//! Shell-level confirmation dialogs: entity leave guard, plugin operations, sign-out, and quitting.
+//! Shell-level confirmation dialogs: unsaved edits, plugin operations, sign-out, and quitting.
 
 use rune::{El, Tx, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
@@ -11,37 +11,47 @@ use crate::theme::UsineTheme;
 use crate::ui::components::{dialog_footer, mono_chip};
 use crate::ui::connections;
 
-pub(super) fn mount_entity_leave_guard_dialog(
+/// The one dialog about unsaved edits, over every page.
+pub(crate) fn mount_leave_guard_dialog(
     state: &AppState,
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) {
-    let Some(slot) = state.held_editor() else {
+    if state.leave_guard.is_none() {
         return;
+    }
+    let keep = |s: &mut AppState, tx: &mut Tx| {
+        s.keep_editing();
+        s.sync_workspace(tx);
+        tx.instant();
     };
 
     let footer = dialog_footer(vec![
-        Button::new("Stay")
+        Button::new("Keep editing")
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Regular)
-            .on_press(move |s: &mut AppState| s.editor_mut(slot).leave_guard = None)
+            .on_press_tx(keep)
             .build(&theme.kit)
-            .key("entity-leave-guard-stay-btn"),
-        Button::new("Discard & leave")
+            .key("leave-guard-stay-btn"),
+        Button::new("Discard")
             .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Regular)
-            .on_press(AppState::discard_and_leave)
+            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                s.discard_and_leave();
+                s.sync_workspace(tx);
+                tx.instant();
+            })
             .build(&theme.kit)
-            .key("entity-leave-guard-discard-btn"),
+            .key("leave-guard-discard-btn"),
     ]);
 
-    Dialog::new("entity-leave-guard-dialog", "Unsaved changes")
+    Dialog::new("leave-guard-dialog", "Discard unsaved changes?")
         .open(true)
         .fit()
         .body_padded(true)
-        .on_close(move |s: &mut AppState| s.editor_mut(slot).leave_guard = None)
+        .on_close(|s: &mut AppState| s.keep_editing())
         .child(
-            text("You have unsaved configuration changes. Leaving this page will discard them.")
+            text("Unsaved changes will be lost.")
                 .font(theme.kit.ty.ui)
                 .color(theme.colors.text_muted)
                 .wrap(),
@@ -58,42 +68,32 @@ pub(super) fn mount_operation_confirm_dialog(
     let Some(pending) = state.pending_operation_confirm.clone() else {
         return;
     };
-    let title = if pending.label.trim().is_empty() {
-        "Confirm operation".to_owned()
+    let (title, confirm_label) = if pending.label.trim().is_empty() {
+        ("Confirm operation".to_owned(), "Confirm".to_owned())
     } else {
-        pending.label.clone()
-    };
-    let confirm_label = if pending.label.trim().is_empty() {
-        "Confirm".to_owned()
-    } else {
-        "Run operation".to_owned()
+        (format!("{}?", pending.label), pending.label.clone())
     };
 
+    let word = |word: &str| {
+        text(word.to_owned())
+            .font(theme.kit.ty.ui)
+            .color(theme.colors.text_muted)
+    };
     let mut prompt_line = row()
         .w_full()
         .gap(6.0)
         .center_y()
         .flex_wrap()
-        .child(
-            text("Run operation")
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.text_muted),
-        )
+        .child(word("Run operation"))
         .child(mono_chip(&pending.operation, theme));
-    if let Some(repo) = &pending.repository {
-        prompt_line = prompt_line
-            .child(
-                text("on")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.text_muted),
-            )
-            .child(mono_chip(repo, theme));
+    let parameters = pending.readable_parameters();
+    if !parameters.is_empty() {
+        let chips = parameters.iter().map(|value| mono_chip(value, theme));
+        prompt_line = prompt_line.child(word("with")).children(chips);
     }
-    prompt_line = prompt_line.child(
-        text("?")
-            .font(theme.kit.ty.ui)
-            .color(theme.colors.text_muted),
-    );
+    if let Some(repo) = &pending.repository {
+        prompt_line = prompt_line.child(word("on")).child(mono_chip(repo, theme));
+    }
 
     let footer = dialog_footer(vec![
         Button::new("Cancel")
@@ -103,7 +103,7 @@ pub(super) fn mount_operation_confirm_dialog(
             .build(&theme.kit)
             .key("operation-confirm-cancel-btn"),
         Button::new(confirm_label)
-            .variant(ButtonVariant::Contrast)
+            .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Regular)
             .on_press(move |s: &mut AppState| {
                 if let Some(call) = s.pending_operation_confirm.take() {

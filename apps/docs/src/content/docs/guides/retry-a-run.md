@@ -19,7 +19,7 @@ Inspect the failure message and worker preflight before retrying.
 1. Open the failed run from **Needs attention** or under **History** on the task page.
 2. Review the attempt outcome and fix any infrastructure, harness, or credential error first. (For an agent question or blocker, see [Answer an agent question or blocker](/guides/answer-an-agent/).)
 3. Choose how to retry:
-   - **Retry**: runs another attempt with the existing prompt and agent definition.
+   - **Retry**: runs another attempt with the existing prompt and agent definition. The run's entry in **Needs attention** also has this button.
    - **Retry with current agent** (shown when the agent definition changed after the run opened): keeps the prompt and uses the agent's current saved definition.
    - **Edit and retry**: lets you modify the prompt or select another agent before selecting **Save and retry**.
 4. If **Cycle budget exhausted** blocks new work on the item, inspect the completed rounds in **Needs attention** and select **Reset cycle budget**.

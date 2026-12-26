@@ -8,7 +8,7 @@ use super::recent::recent_runs_section;
 use super::running::running_section;
 use super::stalled::stalled_section;
 use super::workers::workers_line;
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::slots::Entry;
 use crate::state::AppState;
 use crate::theme::icons;
@@ -55,6 +55,7 @@ fn no_projects(state: &AppState) -> El {
             s.follow_link(ids::PROJECT_NEW, tx);
         })
         .build(&theme.kit)
+        .opens_page(ids::PROJECT_NEW)
         .key("overview-new-project-btn");
     col()
         .key("overview-no-projects")

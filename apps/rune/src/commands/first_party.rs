@@ -4,7 +4,9 @@ use rune::{Chord, ChordKey, ChordMod, Tx};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::version_gate::UpdateChannel;
 
-use super::{Command, CommandId, CommandScope, PageTarget, Section, Target, diff, ids, pages};
+use super::{
+    Command, CommandId, CommandScope, PageTarget, Section, Target, diff, ids, pages, tabs,
+};
 use crate::menu_bar::PLACE;
 use crate::state::{AppState, ConversationFilter, ScopeFilter};
 use crate::ui::components::open_external_url;
@@ -26,6 +28,8 @@ pub(super) fn commands() -> Vec<Command> {
     commands.extend(loop_commands());
     commands.extend(page_commands());
     commands.extend(diff::commands());
+    let tabs = tabs::commands(&commands);
+    commands.extend(tabs);
     commands
 }
 
@@ -44,6 +48,7 @@ fn actions() -> Vec<Command> {
         Command::new(ids::CONVERSATION_NEW, "New conversation", |s, tx| {
             s.open_page(CommandScope(()), s.new_conversation(), tx);
         })
+        .opens_page()
         .chord(primary('n'))
         .available(starts_conversations)
         .when(no_surface_over_page),
@@ -165,7 +170,7 @@ fn actions() -> Vec<Command> {
 }
 
 /// Whether the window shows the toolbar with its controls. Only then does it draw the palette.
-fn shows_toolbar(state: &AppState) -> bool {
+pub(super) fn shows_toolbar(state: &AppState) -> bool {
     shell::shows_shell(state) && state.can_read_overview()
 }
 
@@ -339,7 +344,7 @@ fn page_commands() -> Vec<Command> {
         (ids::NEED_RETRY, Optional),
         (ids::NEED_PICK_OUTCOME, Required),
         (ids::NEED_APPLY_CI_LABELS, Optional),
-        // It deletes work without asking, so a key has to name the entry.
+        // It deletes work, so a key has to name the entry.
         (ids::NEED_DISCARD_LEFTOVERS, Required),
         (ids::NEED_OPERATE, Required),
         (ids::LANE_FOLD, Required),

@@ -18,7 +18,7 @@ use super::{
     release_ref, serialize_settings_value, settings_view, supervisor_harness_options,
     upgrade_compare_url,
 };
-use crate::state::{AppState, Destination, Route};
+use crate::state::{AppState, Destination, PendingLeave, Route};
 use crate::ui::tests_layout::{accessibility_node, mount_scene};
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
@@ -749,14 +749,17 @@ fn rule_actions_cannot_replace_unsaved_instance_settings() {
         "rule-history-triage",
     ] {
         rt.click(key);
-        assert!(rt.state.entity_editor.leave_guard.is_none(), "{key}");
+        assert!(rt.state.leave_guard.is_none(), "{key}");
         assert_eq!(rt.state.route, Route::InstanceSettings);
     }
     rt.click("instance-tab-general");
     rt.click("entity-save-settings-instance");
-    let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
-        panic!("expected settings save");
-    };
+    let mut sent = std::iter::from_fn(|| rx.try_recv().ok());
+    let save = sent.find_map(|command| match command {
+        AppCommand::SaveConfigurationEntity { replacement, .. } => Some(replacement),
+        _ => None,
+    });
+    let replacement = save.expect("settings save");
     assert_eq!(
         replacement.value.unwrap()["settings"]["supervisor_persona"],
         "Check the failing tests first."
@@ -976,8 +979,10 @@ fn back_keeps_unsaved_rule_edits_and_stay_allows_saving_the_draft() {
     rt.click("rule-scope-");
     rt.click("rule-back");
     assert_eq!(
-        rt.state.entity_editor.leave_guard,
-        Some(Destination::Route(Route::InstanceSettings))
+        rt.state.leave_guard,
+        Some(PendingLeave::To(Destination::Route(
+            Route::InstanceSettings
+        )))
     );
     assert_eq!(
         rt.state.route,
@@ -985,7 +990,7 @@ fn back_keeps_unsaved_rule_edits_and_stay_allows_saving_the_draft() {
             rule: "triage".to_owned()
         }
     );
-    rt.click("entity-leave-guard-stay-btn");
+    rt.click("leave-guard-stay-btn");
     rt.click("entity-save-rule-triage");
     let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
         panic!("expected rule save");

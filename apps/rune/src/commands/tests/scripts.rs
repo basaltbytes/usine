@@ -155,6 +155,27 @@ fn an_unknown_id_is_reported_only_once_the_scripts_had_their_turn() {
     }
 }
 
+/// Catches a key of a script that opens its page in the place of the one on screen, and one that
+/// runs an action which has no page as if it had.
+#[test]
+fn a_script_opens_only_pages_in_a_tab() {
+    let (mut rt, mut sent) = open("overview", Value::Null);
+    let commands = &mut rt.state.commands;
+    commands.bind(acme(), chord("mod+j"), "tab.open:nav.board:core");
+    commands.bind(acme(), chord("mod+u"), "tab.open:view.refresh");
+    assert_eq!(commands.unresolved_in_code().len(), 1);
+    press(&mut rt, shortcut('u'));
+    assert!(!refreshed(&mut sent));
+    assert_eq!(rt.state.workspace.len(), 1);
+
+    press(&mut rt, shortcut('j'));
+    assert_eq!(rt.state.workspace.len(), 2);
+    let board = Route::Board {
+        project: "core".to_owned(),
+    };
+    assert_eq!(rt.state.route, board);
+}
+
 /// Catches an ID that registers but that no key can name, because its colon starts a target.
 #[test]
 fn an_id_with_a_colon_is_refused() {
@@ -192,10 +213,7 @@ fn a_script_that_replaces_a_page_command_runs_from_its_key_control_and_palette_r
         });
         approvals.collect::<Vec<_>>()
     };
-    let approved = |sent: &mut Sent| {
-        let mut sent = sent_commands(sent).into_iter();
-        sent.any(|cmd| matches!(cmd, AppCommand::RunAction { .. }))
-    };
+    let approved = |sent: &mut Sent| !super::presses::approved(sent).is_empty();
 
     // With the target of the control.
     let said = Said::default();
@@ -208,7 +226,7 @@ fn a_script_that_replaces_a_page_command_runs_from_its_key_control_and_palette_r
     rt.invalidate();
     frame(&mut rt);
     assert_eq!(hears(&mut rt, 'e', &said), ["review-1"], "key");
-    rt.click("need-approve-review-2");
+    rt.click("need-notice-action-review-2-0");
     assert_eq!(said.take(), ["review-2"], "control");
     let listed = rows(&rt);
     assert_eq!(listed.len(), 3);
@@ -226,7 +244,7 @@ fn a_script_that_replaces_a_page_command_runs_from_its_key_control_and_palette_r
     frame(&mut rt);
     assert_eq!(hears(&mut rt, 'e', &said), ["Approved elsewhere"], "key");
     assert_eq!(hears(&mut rt, 'j', &said), ["Approved elsewhere"], "target");
-    rt.click("need-approve-review-2");
+    rt.click("need-notice-action-review-2-0");
     assert_eq!(said.take(), ["Approved elsewhere"], "control");
     let listed = rows(&rt);
     assert_eq!(listed.len(), 1);
@@ -237,7 +255,7 @@ fn a_script_that_replaces_a_page_command_runs_from_its_key_control_and_palette_r
     rt.state.remove_owner(&acme());
     rt.invalidate();
     frame(&mut rt);
-    rt.click("need-approve-review-2");
+    rt.click("need-notice-action-review-2-0");
     assert!(approved(&mut sent), "the app's own again");
 }
 
@@ -259,7 +277,7 @@ fn a_control_is_disabled_while_the_command_that_replaced_its_own_cannot_run() {
         rt.invalidate();
         frame(rt);
     };
-    let key = "need-approve-review-2";
+    let key = "need-notice-action-review-2-0";
     assert!(can_press(&rt, key));
     replace(
         &mut rt,
@@ -274,7 +292,7 @@ fn a_control_is_disabled_while_the_command_that_replaced_its_own_cannot_run() {
     };
     let command = Command::on_target(approve.clone(), |_, _, _| ());
     replace(&mut rt, command.targets(only_first));
-    assert!(can_press(&rt, "need-approve-review-1"));
+    assert!(can_press(&rt, "need-notice-action-review-1-0"));
     assert!(!can_press(&rt, key), "not one of its targets");
 
     replace(&mut rt, Command::new(approve, "Approve", |_, _| false));

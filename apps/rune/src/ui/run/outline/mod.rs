@@ -9,7 +9,7 @@ use crate::state::{
     AppState, OutlineSelection, RunState, day_time_label, duration_label_web, full_time_label,
 };
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::state_dot;
+use crate::ui::components::{keep_scroll, state_dot};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::transcript::{active_composer_session, chapter_state_key};
 use rune::{Align, Color, Cursor, El, ScrollSpec, col, icon, row, text};
@@ -168,17 +168,21 @@ pub fn view(
         ));
     }
 
-    let scroll = col()
-        .key("run-outline-scroll")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(content)
-        .scroll_bar_styled(theme.scroll_bar());
+    let scroll = keep_scroll(
+        col()
+            .key("run-outline-scroll")
+            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(content),
+        "run-outline-scroll",
+        state,
+    )
+    .scroll_bar_styled(theme.scroll_bar());
 
     let mut rail = col()
         .key("run-outline")

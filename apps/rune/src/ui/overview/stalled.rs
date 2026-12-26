@@ -1,7 +1,7 @@
 use rune::{Cursor, El, Tx, col, row, text};
 
 use super::clickable_task_cell;
-use crate::commands::{ids, task_target};
+use crate::commands::{OpensPage, ids, task_target};
 use crate::state::{AppState, TaskPreview};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
@@ -50,7 +50,6 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
         let known_project = lookup.project_for_repository(&item.repository);
         let action = stall_action_button(
             state,
-            known_project.as_deref(),
             &item.item.item_key,
             item,
             StallActionAppearance::Row,
@@ -74,6 +73,10 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
                     number: origin_num,
                 })
             });
+        let command = match &run_id {
+            Some(run) => ids::RUN_OPEN.on(run.as_str()),
+            None => task_target(&project, &repo, origin_num),
+        };
         let r = table.row(
             row()
                 .prefetch_detail(hover_key)
@@ -82,11 +85,8 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
                 .items_start()
                 .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
+                .opens_page(command.clone())
                 .on_press_tx({
-                    let command = match &run_id {
-                        Some(run) => ids::RUN_OPEN.on(run.as_str()),
-                        None => task_target(&project, &repo, origin_num),
-                    };
                     let on_run = run_id.is_some();
                     let repo = repo.clone();
                     move |s: &mut AppState, tx: &mut Tx| {
@@ -120,5 +120,5 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
         );
         rows.push(r);
     }
-    section.child(table.build(rows, theme))
+    section.child(table.build(rows, state, theme))
 }

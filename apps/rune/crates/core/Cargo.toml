@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 base64 = "0.22"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 dirs = "6"
 form_urlencoded = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

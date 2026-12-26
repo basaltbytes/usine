@@ -1,5 +1,5 @@
 use crate::state::{
-    AppState, PrFilesCache, Route, StepOutputCache, TaskState, TaskTab, WalkthroughReviewCache,
+    AppState, PrFilesCache, Route, StepOutputCache, TaskState, TaskTab, WalkthroughMarks,
 };
 use crate::ui::scenes::{sample_run_summary, seed_ready_base};
 use serde_json::json;
@@ -245,16 +245,16 @@ pub(crate) fn scene_task_files(state: &mut AppState) {
             total: Some(3),
             next_offset: None,
         };
-        ts.sync_pr_diff_state(188, &changes);
+        let key = (
+            188,
+            FileChangesScope::PullRequestFiles,
+            "main".to_owned(),
+            PULL_HEAD.to_owned(),
+        );
+        ts.sync_pr_diff_state(key.clone(), &changes);
         ts.pr_files.insert(
-            (
-                188,
-                FileChangesScope::PullRequestFiles,
-                "main".to_owned(),
-                PULL_HEAD.to_owned(),
-            ),
+            key,
             PrFilesCache {
-                loading: false,
                 data: Some(changes),
                 error: None,
                 stale_head: false,
@@ -550,25 +550,16 @@ fn walkthrough(state: &mut AppState, blocks: Option<serde_json::Value>) {
             at: "2026-12-08T21:26:00Z".to_owned(),
         },
     );
-    ts.walkthrough.reviews.insert(
+    state.walkthrough_marks.insert(
         ("run-142".to_owned(), "walkthrough".to_owned()),
-        WalkthroughReviewCache {
-            loading: false,
-            ready: true,
-            reconciled: true,
-            state: Some(WalkthroughReviewState {
-                version: 1,
-                walkthrough: "walkthroughs/pr-188.md".to_owned(),
-                pr: Some(188),
-                stamp: "a91f4c82d1b20e31".to_owned(),
-                sections: reviewed_sections,
-                files: BTreeMap::new(),
-            }),
-            persist_failed: false,
-            reset_sections: Vec::new(),
-            reset_files: Vec::new(),
-            reset_dismissed: false,
-        },
+        WalkthroughMarks::loaded(WalkthroughReviewState {
+            version: 1,
+            walkthrough: "walkthroughs/pr-188.md".to_owned(),
+            pr: Some(188),
+            stamp: "a91f4c82d1b20e31".to_owned(),
+            sections: reviewed_sections,
+            files: BTreeMap::new(),
+        }),
     );
     // Expand the primary changed file in section 2, block 0 so the diff & ChangeBar shine immediately.
     ts.walkthrough

@@ -320,7 +320,7 @@ fn label_edit_form_body(state: &AppState, scene: &FlowSceneData, theme: &UsineTh
             save_flow_changes(s);
         }
     });
-    before_fields(content.child(footer), ids::EDITOR_SAVE)
+    before_fields(content.child(footer), [ids::EDITOR_SAVE])
 }
 
 fn label_fields(state: &AppState, form: &LabelFormState, theme: &UsineTheme) -> El {

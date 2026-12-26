@@ -96,5 +96,10 @@ pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<E
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(settings_page("instance-settings-scroll", page_body, theme))
+        .child(settings_page(
+            state,
+            "instance-settings-scroll",
+            page_body,
+            theme,
+        ))
 }

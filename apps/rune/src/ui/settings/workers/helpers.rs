@@ -6,7 +6,7 @@ use rune::{Cursor, El, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde_json::Value;
 use usine_rune_core::api::types::{
-    PreflightCheckView, ProvisioningPauseView, RemovedWorkerView, WorkerConfigurationView,
+    Action, PreflightCheckView, ProvisioningPauseView, RemovedWorkerView, WorkerConfigurationView,
 };
 use usine_rune_core::commands::AppCommand;
 
@@ -271,6 +271,54 @@ pub(super) fn workers_snapshot(
         return (cfg.workers.as_slice(), cfg.removed_workers.as_slice());
     }
     (&[], &[])
+}
+
+/// A row of **Removed workers**.
+pub(super) struct RemovedWorker {
+    pub(super) name: String,
+    pub(super) running: u64,
+    /// **Discard leftovers**, which the worker's entry in **Needs attention** supplies.
+    pub(super) discard: Option<Action>,
+}
+
+/// The workers that still run attempts, then those that only an active or a dismissed entry of
+/// **Needs attention** names. The Workers read leaves out a worker once its last attempt ends, and
+/// its leftovers can be discarded only after that.
+pub(super) fn removed_workers(state: &AppState) -> Vec<RemovedWorker> {
+    let (_, draining) = workers_snapshot(state);
+    let mut removed: Vec<_> = draining
+        .iter()
+        .map(|worker| RemovedWorker {
+            name: worker.name.clone(),
+            running: worker.running,
+            discard: None,
+        })
+        .collect();
+    for need in state.needs() {
+        if need.tag() != "UnconfiguredWorkerNeed" {
+            continue;
+        }
+        let Some(name) = need.worker_name() else {
+            continue;
+        };
+        let running = need.running_attempts();
+        let discard = need.actions().into_iter().find(|action| {
+            matches!(action, Action::Operation { operation, .. }
+                if operation == "usine.discard_leftovers")
+        });
+        if let Some(row) = removed.iter_mut().find(|row| row.name == name) {
+            // The two reads arrive separately, so either can still count an attempt.
+            row.running = row.running.max(running);
+            row.discard = discard;
+        } else {
+            removed.push(RemovedWorker {
+                name: name.to_owned(),
+                running,
+                discard,
+            });
+        }
+    }
+    removed
 }
 
 // ---------------------------------------------------------------------------

@@ -8,7 +8,7 @@ use usine_rune_core::api::types::ConfigurationCapabilitiesView;
 use usine_rune_core::version_gate::UpdateChannel;
 
 use super::serialize::{string_field_from_value, value_at};
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Switch, compact_empty_state};
@@ -412,6 +412,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                     s.follow_link_at_once(ids::NAV_PLUGINS, tx);
                 })
                 .build(&theme.kit)
+                .opens_page(ids::NAV_PLUGINS)
                 .key("instance-open-plugins-link"),
         );
     }

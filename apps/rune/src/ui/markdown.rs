@@ -7,7 +7,6 @@ mod chips;
 mod inline;
 mod structure;
 
-use crate::commands::CommandCall;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::code_lines::syntax_theme;
@@ -475,14 +474,6 @@ fn collect_inline_replacements(
     non_overlapping
 }
 
-/// Opens the page of a reference in place of the panel and the drawer that cover the page. Returns
-/// whether its command was available.
-fn follow_reference(state: &mut AppState, link: CommandCall, tx: &mut Tx) -> bool {
-    state.close_conversation_panel();
-    state.close_run_drawer();
-    state.follow_link(link, tx)
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -761,7 +752,7 @@ mod tests {
         });
 
         assert!(
-            rt.state.loops_ui.leave_guard.is_some(),
+            rt.state.leave_guard.is_some(),
             "clicking a cross-project loop link while dirty must trigger LeaveGuard"
         );
         assert_eq!(

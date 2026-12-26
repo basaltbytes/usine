@@ -94,12 +94,12 @@ fn an_unsaved_source_holds_back_a_loop_of_the_same_project() {
         assert!(text.contains("# Mine"));
 
         call(&mut rt, REVIEW);
-        click(&mut rt, "entity-leave-guard-stay-btn");
+        click(&mut rt, "leave-guard-stay-btn");
         assert_eq!(rt.state.loops_ui.source.source_input.text, text);
         assert!(rt.state.loops_ui.source.has_unsaved_changes());
 
         call(&mut rt, REVIEW);
-        click(&mut rt, "entity-leave-guard-discard-btn");
+        click(&mut rt, "leave-guard-discard-btn");
         assert_eq!(drawer(&rt), Some("core/review"));
     }
 }

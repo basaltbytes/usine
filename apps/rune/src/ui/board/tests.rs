@@ -7,14 +7,15 @@ mod issue;
 mod overview;
 mod paging;
 mod permissions;
+mod stalled;
 
 use std::path::PathBuf;
 
 use rune::{Env, Runtime, Tx};
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
-    AgentBrain, AttemptOutcomeView, AttemptSummaryView, BoardItemLink, BoardLaneSource,
-    BoardLaneView, BoardTaskView, CiHandoffView, ConfigurationCapabilitiesView, FailureView,
+    Action, AgentBrain, AttemptOutcomeView, AttemptSummaryView, BoardItemLink, BoardLaneSource,
+    BoardLaneView, BoardTaskView, Can, CiHandoffView, ConfigurationCapabilitiesView, FailureView,
     HandedOffView, HarnessPresentationView, LoopView, RunAgainResult, RunSummaryView,
     StallReasonView, StalledItemView, UsageSummary,
 };
@@ -691,202 +692,6 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
         AppCommand::MoveItemLane { item_key, to_lane, .. }
             if item_key == "acme/core#148" && to_lane == "working"
     )));
-}
-
-#[test]
-fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
-    let (mut rt, mut rx) = build_board_runtime();
-
-    // Register a dynamic harness label (zero hardcoded harness names).
-    rt.state.capabilities = ConfigurationCapabilitiesView {
-        harnesses: vec!["custom-harness".to_owned()],
-        harness_details: vec![HarnessPresentationView {
-            id: "custom-harness".to_owned(),
-            label: "Custom Runner".to_owned(),
-            mark: None,
-            handoff: None,
-            own_tools: None,
-        }],
-        supervisor_harnesses: Vec::new(),
-        efforts: Vec::new(),
-        pools: Vec::new(),
-        form_kinds: Vec::new(),
-        streams: Vec::new(),
-        worker_kinds: Vec::new(),
-        keyed_providers: Vec::new(),
-    };
-
-    // Configure card #135 with a QuestionFailure + SuppressedForOperator stall ->
-    // FailureNote carries "Mark answered" and suppresses duplicate StallNote.
-    let mut q_run = make_run("run-135", "acme/core#135", "core/implement", "Failed");
-    q_run.attempts[0].outcome = Some(AttemptOutcomeView::Failed {
-        failure: FailureView::QuestionFailure {
-            question: "Should we drop legacy columns?".to_owned(),
-            message: String::new(),
-        },
-        report: None,
-        outcome: None,
-    });
-    // Configure card #148 with AwaitingCi + CiHandoff from prior run.
-    let mut fix_run = make_run("run-fix-99", "acme/core#148", "core/fix-ci", "AwaitingCi");
-    fix_run.ci_wait = Some(CiHandoffView {
-        pull_request: 201,
-        head: "deadbeef12345678".to_owned(),
-        fix_loop: "core/fix-ci".to_owned(),
-        timeout_seconds: 600,
-        on_green: Vec::new(),
-        loop_labels: None,
-        missing_labels_of: None,
-    });
-    let mut handed_off_run = make_run("run-prev-1", "acme/core#148", "core/implement", "HandedOff");
-    handed_off_run.handoff = Some(HandedOffView {
-        reason: "Unit check failed".to_owned(),
-        head: "abcdef1234567890".to_owned(),
-        fix_loop: "core/fix-ci".to_owned(),
-        fix_run_id: "run-fix-99".to_owned(),
-    });
-
-    // Configure card #151 with ConfigurationFailure + RunFailed(agent_changed: true).
-    let mut cfg_run = make_run("run-151", "acme/core#151", "core/implement", "Failed");
-    cfg_run.attempts[0].outcome = Some(AttemptOutcomeView::Failed {
-        failure: FailureView::ConfigurationFailure {
-            agent: "coding-agent".to_owned(),
-            harness: "custom-harness".to_owned(),
-            model: "model-x".to_owned(),
-            message: "Unknown model".to_owned(),
-        },
-        report: None,
-        outcome: None,
-    });
-
-    if let Some(proj) = rt.state.projects.get_mut("core") {
-        for lane in &mut proj.board.lanes {
-            if let BoardLaneView::WritableBoardLane { id, items, .. } = lane {
-                if id == "changes-requested"
-                    && let Some(t) = items.iter_mut().find(|t| t.item_key == "acme/core#135")
-                {
-                    t.run = Some(q_run.clone());
-                }
-                if id == "ready" {
-                    if let Some(t) = items.iter_mut().find(|t| t.item_key == "acme/core#148") {
-                        t.run = Some(fix_run.clone());
-                        t.run_context = vec![handed_off_run.clone()];
-                    }
-                    if let Some(t) = items.iter_mut().find(|t| t.item_key == "acme/core#151") {
-                        t.run = Some(cfg_run.clone());
-                    }
-                }
-            }
-        }
-    }
-
-    rt.state.desk.not_moving.push(StalledItemView {
-        repository: "acme/core".to_owned(),
-        loop_name: "core/implement".to_owned(),
-        item: BoardItemLink {
-            item_key: "acme/core#135".to_owned(),
-            kind: "issue".to_owned(),
-            number: 135,
-            title: "Recover cleanly".to_owned(),
-            url: "https://github.com/acme/core/issues/135".to_owned(),
-            state: "issue-open".to_owned(),
-            labels: Vec::new(),
-            conflicting: false,
-        },
-        reason: StallReasonView::SuppressedForOperator { run: q_run },
-        action: None,
-    });
-    rt.state.desk.not_moving.push(StalledItemView {
-        repository: "acme/core".to_owned(),
-        loop_name: "core/implement".to_owned(),
-        item: BoardItemLink {
-            item_key: "acme/core#151".to_owned(),
-            kind: "issue".to_owned(),
-            number: 151,
-            title: "Preserve scroll".to_owned(),
-            url: "https://github.com/acme/core/issues/151".to_owned(),
-            state: "issue-open".to_owned(),
-            labels: Vec::new(),
-            conflicting: false,
-        },
-        reason: StallReasonView::RunFailed {
-            run: cfg_run,
-            agent_changed_since_configuration_failure: true,
-        },
-        action: None,
-    });
-
-    rt.invalidate();
-    rt.frame(1.0 / 60.0);
-
-    let texts = collect_visible_text(&rt);
-    assert!(
-        texts.iter().any(|t| t.contains("Custom Runner")),
-        "ConfigurationFailure must resolve harness label from capabilities"
-    );
-    assert!(
-        texts.iter().any(|t| t == "Mark answered"),
-        "QuestionFailure suppression must show Mark answered action"
-    );
-    assert!(
-        rt.find("card-stall-note-acme/core#135").is_none(),
-        "StallNote must be suppressed when already covered by FailureNote"
-    );
-    assert!(
-        texts.iter().any(|t| t == "Retry with current agent"),
-        "RunFailed with agent_changed must show Retry with current agent"
-    );
-    assert!(
-        rt.find("card-ci-wait-run-fix-99").is_some(),
-        "CiWaitLine must render on AwaitingCi run with ci_wait"
-    );
-    assert!(
-        rt.find("card-ci-handoff-run-fix-99").is_some(),
-        "CiHandoffLine must render when prior run handed off to current fix_run_id"
-    );
-
-    // Click Mark answered -> ResolveFailure.
-    click_key(&mut rt, "card-stall-resolve-run-135");
-    // Click Retry with current agent -> RetryWithCurrentAgent.
-    click_key(&mut rt, "card-stall-retry-run-151");
-    // Click Reset cycle budget on #139 (seeded in board scene).
-    click_key(
-        &mut rt,
-        "card-stall-reset-budget-acme/core#139-core/review-ask-budget-9",
-    );
-    // Click CiHandoffLine link -> opens RunDrawer for fix_run_id.
-    click_key(&mut rt, "card-ci-handoff-run-fix-99");
-    assert_eq!(
-        rt.state.run_drawer.as_ref().map(|d| d.run_id.as_str()),
-        Some("run-fix-99")
-    );
-
-    let cmds = drain_commands(&mut rx);
-    assert!(cmds.iter().any(|c| matches!(
-        c,
-        AppCommand::RunAction { run_id, action: RunActionKind::ResolveFailure { .. } }
-            if run_id == "run-135"
-    )));
-    assert!(cmds.iter().any(|c| matches!(
-        c,
-        AppCommand::RunAction { run_id, action: RunActionKind::RetryWithCurrentAgent }
-            if run_id == "run-151"
-    )));
-    assert!(cmds.iter().any(|c| matches!(
-        c,
-        AppCommand::ResetCycleBudget { ask_id } if ask_id == "ask-budget-9"
-    )));
-
-    // Verify retry_description resolves dynamically via capabilities.
-    let desc = card::retry_description(
-        &AgentBrain {
-            harness: "custom-harness".to_owned(),
-            model: "model-x".to_owned(),
-            effort: "medium".to_owned(),
-        },
-        &rt.state,
-    );
-    assert!(desc.contains("Custom Runner · model-x"));
 }
 
 #[test]

@@ -5,7 +5,7 @@ use rune_kit::headless::{Menu, MenuItem};
 use rune_kit::{Placement, Popover};
 use usine_rune_core::api::types::OperatorView;
 
-use crate::commands::{CommandId, ids};
+use crate::commands::{CommandId, OpensPage, ids};
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{MENU_MAX_WIDTH, keycaps};
@@ -119,7 +119,15 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     let update = updates::menu_entry(state, theme);
     let item = |key: &str, label: &str, glyph: &'static Icon, trailing, command: CommandId| {
         let chord = state.chord(command.clone());
-        (item(key, label, glyph, trailing, chord, theme), command)
+        let wire = |row: El| {
+            if state.commands.opens_page(&command.clone().into()) {
+                row.opens_page(command.clone())
+            } else {
+                row
+            }
+        };
+        let item = item(key, label, glyph, trailing, chord, theme, wire);
+        (item, command)
     };
     let mut entries = Vec::new();
     if lists_tokens(state) {
@@ -191,6 +199,7 @@ fn item(
     trailing: Option<El>,
     shortcut: Option<Chord>,
     theme: &UsineTheme,
+    wire: impl FnOnce(El) -> El,
 ) -> MenuItem {
     let content = row()
         .w_full()
@@ -222,7 +231,7 @@ fn item(
                 .children(trailing)
                 .children(shortcut.map(|chord| keycaps(chord, theme))),
         );
-    let item = MenuItem::new(key, label).visual(content);
+    let item = MenuItem::new(key, label).visual(wire(content));
     match shortcut {
         Some(chord) => item.shortcut(chord.label()),
         None => item,

@@ -370,7 +370,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         .child(ops_row);
 
     if !runs.machine_starts.is_empty() {
-        content = content.child(render_machine_starts_card(runs, theme));
+        content = content.child(render_machine_starts_card(state, runs, theme));
     }
 
     if runs.unmeasured_attempts > 0 {

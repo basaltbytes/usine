@@ -85,6 +85,11 @@ fn a_malformed_target_opens_nothing_and_no_key_can_name_it() {
         "history.open:loop/@core",
         "history.open:loop/core//implement",
         "history.open:loop/core/implement@core/",
+        "tab.open:",
+        "tab.open:view.refresh",
+        "tab.open:task.open:core//acme/app#1",
+        "tab.open:tab.open:nav.overview",
+        "tab.open-behind:palette.open",
     ] {
         rt.update(|state, tx| assert!(!state.run_command(call, tx), "{call}"));
         assert_eq!(rt.state.route, before, "{call}");

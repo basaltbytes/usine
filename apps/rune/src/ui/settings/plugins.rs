@@ -11,8 +11,8 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 
-use crate::commands::ids;
 use crate::commands::page::{self, PageButton};
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
@@ -307,15 +307,19 @@ fn plugin_list_card(state: &AppState, plugin: &PluginView, theme: &UsineTheme) -
         status_pill("External", theme.colors.accent, theme)
     };
     let meta = package_meta_line(plugin);
-    let cfg_name = plugin.name.clone();
+    let configure = ids::PLUGIN_OPEN.on(plugin.name.as_str());
     let configure_btn = Button::new("Configure")
         .icon(&icons::GEAR)
         .variant(ButtonVariant::Outline)
         .control_size(ControlSize::Regular)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            s.follow_link_at_once(ids::PLUGIN_OPEN.on(cfg_name.as_str()), tx);
+        .on_press_tx({
+            let configure = configure.clone();
+            move |s: &mut AppState, tx: &mut Tx| {
+                s.follow_link_at_once(configure.clone(), tx);
+            }
         })
         .build(&theme.kit)
+        .opens_page(configure)
         .key(format!("plugin-configure-{safe}"));
 
     let mut title_col = col().grow(1.0).shrink().min_w(0.0).gap(4.0).child(
@@ -436,9 +440,10 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             plugin_form_body(state, &id, None, theme),
             save_plugin_form,
             |s: &mut AppState, _| s.entity_editor.reset(),
+            None,
             theme,
         );
-        return settings_page("plugins-create-scroll", panel, theme);
+        return settings_page(state, "plugins-create-scroll", panel, theme);
     }
 
     let subtitle = state.plugins.as_ref().map(|v| match v.plugins.len() {
@@ -552,7 +557,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             content = content.child(list);
         }
     }
-    settings_page("plugins-list-scroll", content, theme)
+    settings_page(state, "plugins-list-scroll", content, theme)
 }
 
 /// Renders `Route::PluginDetail`.
@@ -594,6 +599,7 @@ pub fn detail_view(
                             s.follow_link_at_once(ids::NAV_HISTORY, tx);
                         })
                         .build(&theme.kit)
+                        .opens_page(ids::NAV_HISTORY)
                         .key(format!("plugin-missing-history-{safe}")),
                 )
                 .child(
@@ -629,7 +635,7 @@ pub fn detail_view(
             .child(plugin_summary_section(
                 state, name, plugin, &agent_ops, theme,
             ));
-        return settings_page(&format!("plugin-detail-scroll-{name}"), body, theme);
+        return settings_page(state, &format!("plugin-detail-scroll-{name}"), body, theme);
     }
 
     let entity_can = ed.entity.as_ref().and_then(|e| e.can.as_ref());
@@ -735,7 +741,12 @@ pub fn detail_view(
             state, name, plugin, &agent_ops, theme,
         ));
     }
-    settings_page(&format!("plugin-detail-scroll-{name}"), page_body, theme)
+    settings_page(
+        state,
+        &format!("plugin-detail-scroll-{name}"),
+        page_body,
+        theme,
+    )
 }
 
 #[cfg(test)]

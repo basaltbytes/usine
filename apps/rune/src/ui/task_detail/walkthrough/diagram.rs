@@ -581,7 +581,7 @@ pub fn render_diagram_block(
         .scroll_x()
         .child(stage);
 
-    outer = outer.child(frame);
+    outer = outer.child(ctx.keep_scroll(frame, &format!("{diagram_key}-scroll")));
 
     if let Some(hint_inlines) = hint
         && !hint_inlines.is_empty()

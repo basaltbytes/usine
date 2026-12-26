@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{
     UpgradeView, WorkerPreflightView, WorkersResponse,
 };
 
-use crate::state::{AppState, Route, SetupRead};
+use crate::state::{AppState, Route, SetupRead, TabKey};
 use usine_rune_core::api::types::{ProviderStatusView, SetupStateView};
 use usine_rune_core::commands::{AppCommand, SetupManifestState};
 
@@ -58,7 +58,7 @@ impl AppState {
         providers: Option<ProviderStatusView>,
         runtime_running: Option<bool>,
     ) {
-        if self.route == Route::Setup
+        if self.page_in_tab(&TabKey::Settings) == Some(&Route::Setup)
             && setup.can_activate()
             && self.entity_editor.kind != "settings"
         {
@@ -139,22 +139,6 @@ impl AppState {
                     .preflight_errors
                     .insert(worker.clone(), err.clone());
                 self.push_toast(format!("Preflight {worker}: {err}"), true);
-            }
-        }
-    }
-
-    pub(super) fn on_worker_leftovers_discarded(&mut self, worker: String, error: Option<String>) {
-        self.workers_ui.discarding.remove(&worker);
-        match error {
-            None => {
-                self.workers_ui.discard_errors.remove(&worker);
-                self.push_toast(format!("Discarded leftovers for {worker}"), false);
-            }
-            Some(err) => {
-                self.workers_ui
-                    .discard_errors
-                    .insert(worker.clone(), err.clone());
-                self.push_toast(format!("Discard leftovers for {worker}: {err}"), true);
             }
         }
     }
@@ -387,8 +371,8 @@ impl AppState {
         label: String,
         result: Result<Message, String>,
     ) {
-        self.operations
-            .finish(request_id, result.as_ref().err().map(String::as_str));
+        let error = result.as_ref().err().map(String::as_str);
+        self.finish_operation(request_id, error);
         match result {
             Ok(msg) => {
                 let plain = msg.plain();

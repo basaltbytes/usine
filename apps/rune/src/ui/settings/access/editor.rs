@@ -2,7 +2,7 @@ use super::{
     MEMBER_ID_INPUT_KEY, normalize_role_for_scope, project_display_name, resolve_binding_draft,
     resolve_member_login, role_label, role_tone, serialize_binding_value, write_binding_draft,
 };
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{Pill, compact_empty_state, surface_card};
@@ -68,6 +68,7 @@ pub(super) fn binding_create_panel(
             dispatch_entity_save(s, value);
         },
         |s: &mut AppState, _| s.entity_editor.reset(),
+        None,
         theme,
     ))
 }
@@ -264,7 +265,7 @@ fn binding_form_body(
                         .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
                             s.follow_link(ids::NAV_MEMBERS, tx);
                         })
-                        .build(&theme.kit)
+                        .build(&theme.kit).opens_page(ids::NAV_MEMBERS)
                         .key("binding-open-members"),
                 ),
         );

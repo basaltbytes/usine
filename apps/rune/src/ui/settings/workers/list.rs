@@ -2,17 +2,17 @@
 
 use rune::{Cursor, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
-use usine_rune_core::api::types::{RemovedWorkerView, WorkerConfigurationView};
-use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
+use usine_rune_core::api::types::WorkerConfigurationView;
+use usine_rune_core::commands::ConfigurationWriteError;
 
 use super::form::worker_form_body;
 use super::helpers::{
-    creation_failure_title, preflight_summary_pill, run_preflight_button, worker_kind_label,
-    worker_location_summary, workers_snapshot,
+    RemovedWorker, creation_failure_title, preflight_summary_pill, removed_workers,
+    run_preflight_button, worker_kind_label, worker_location_summary, workers_snapshot,
 };
 use super::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
 use super::status::WorkerStatus;
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, day_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Column, DataTable, data_table, empty_state, slot_bars};
@@ -21,6 +21,7 @@ use crate::ui::settings::editor::{
     EditorLayout, create_entity_panel, dispatch_entity_save, field_divider, settings_card,
     settings_page, settings_page_header, status_pill,
 };
+use crate::ui::stall::{NoticeContext, render_notice_action_button};
 
 const WORKERS: DataTable<5> = data_table(
     "workers-list",
@@ -111,6 +112,7 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hover_fill(theme.colors.hover_subtle)
+        .opens_page(ids::WORKER_OPEN.on(nav_name.as_str()))
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(ids::WORKER_OPEN.on(nav_name.as_str()), tx);
         });
@@ -139,23 +141,36 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
     wrapper
 }
 
-fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: &UsineTheme) -> El {
+/// Moves the error of a refused **Discard leftovers** below the worker instead of over it.
+const REMOVED_WORKER_MIN_W: f32 = 240.0;
+
+fn removed_workers_card(state: &AppState, removed: Vec<RemovedWorker>, theme: &UsineTheme) -> El {
+    let count = removed.len();
     let mut rows = col().w_full().gap(6.0);
-    for (idx, rem) in removed.iter().enumerate() {
+    for (idx, rem) in removed.into_iter().enumerate() {
         let safe_name = sanitize_key_segment(&rem.name);
-        let discarding = state.workers_ui.discarding.contains(&rem.name);
-        let disabled = rem.running > 0 || discarding;
-        let worker_name = rem.name.clone();
+        let button = rem.discard.and_then(|discard| {
+            render_notice_action_button(
+                state,
+                discard,
+                format!("removed-worker-discard-{safe_name}"),
+                NoticeContext::Standalone {
+                    held: rem.running > 0,
+                },
+                ButtonVariant::Danger,
+                theme,
+            )
+        });
         let status_label = if rem.running == 0 {
             "Ready to discard leftovers".to_owned()
         } else {
             "Wait for active attempts to finish before discarding leftovers.".to_owned()
         };
 
-        let mut left = col()
+        let left = col()
             .grow(1.0)
             .shrink()
-            .min_w(0.0)
+            .min_w(REMOVED_WORKER_MIN_W)
             .gap(2.0)
             .child(
                 row()
@@ -188,16 +203,6 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
                     .wrap(),
             );
 
-        if let Some(err) = state.workers_ui.discard_errors.get(&rem.name) {
-            left = left.child(
-                text(err.clone())
-                    .role("alert")
-                    .font(theme.kit.ty.small)
-                    .color(theme.ink(theme.colors.run_failed))
-                    .wrap_anywhere(),
-            );
-        }
-
         let r = row()
             .key(format!("removed-worker-{safe_name}"))
             .w_full()
@@ -205,29 +210,11 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
             .gap(12.0)
             .justify_between()
             .center_y()
+            .flex_wrap()
             .child(left)
-            .child(
-                Button::new(if discarding {
-                    "Discarding…"
-                } else {
-                    "Discard leftovers"
-                })
-                .icon(&icons::TRASH)
-                .variant(ButtonVariant::Danger)
-                .control_size(ControlSize::Small)
-                .disabled(disabled)
-                .on_press(move |s: &mut AppState| {
-                    s.workers_ui.discarding.insert(worker_name.clone());
-                    s.workers_ui.discard_errors.remove(&worker_name);
-                    s.send(AppCommand::DiscardWorkerLeftovers {
-                        worker: worker_name.clone(),
-                    });
-                })
-                .build(&theme.kit)
-                .key(format!("removed-worker-discard-{safe_name}")),
-            );
+            .children(button);
         rows = rows.child(r);
-        if idx + 1 < removed.len() {
+        if idx + 1 < count {
             rows = rows.child(field_divider(theme));
         }
     }
@@ -235,11 +222,7 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
     settings_card(
         "Removed workers",
         Some("Workers removed from configuration that still hold state or draining attempts."),
-        Some(status_pill(
-            &format!("{}", removed.len()),
-            theme.colors.warning,
-            theme,
-        )),
+        Some(status_pill(&count.to_string(), theme.colors.warning, theme)),
         rows,
         theme,
     )
@@ -275,12 +258,13 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                 dispatch_entity_save(s, payload);
             },
             |s: &mut AppState, _| s.entity_editor.reset(),
+            None,
             theme,
         );
-        return settings_page("workers-create-scroll", panel, theme);
+        return settings_page(state, "workers-create-scroll", panel, theme);
     }
 
-    let (workers, removed_workers) = workers_snapshot(state);
+    let (workers, _) = workers_snapshot(state);
     let subtitle = if workers.len() == 1 {
         "1 worker".to_owned()
     } else {
@@ -359,13 +343,14 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         let rows = workers
             .iter()
             .map(|worker| worker_list_row(state, worker, theme));
-        let table = WORKERS.build(rows, theme);
+        let table = WORKERS.build(rows, state, theme);
         content = content.child(table);
     }
 
-    if !removed_workers.is_empty() {
-        content = content.child(removed_workers_card(state, removed_workers, theme));
+    let removed = removed_workers(state);
+    if !removed.is_empty() {
+        content = content.child(removed_workers_card(state, removed, theme));
     }
 
-    settings_page("workers-list-scroll", content, theme)
+    settings_page(state, "workers-list-scroll", content, theme)
 }

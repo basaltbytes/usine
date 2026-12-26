@@ -152,9 +152,10 @@ const withActions = (notice: Notice, actions: ReadonlyArray<OperationAction>): N
 /**
  * Returns `need` with the buttons of the core's operations that its kind offers first in its
  * notice, each with the entry of `need`'s `can`, or `checkGitHubAccess` for a GitHub access
- * check. `route` is the reader's entry of the operations route. A need of another kind comes back
- * as it is, including an unavailable GitHub token: it exists only without a GitHub App, which a
- * GitHub access check refuses.
+ * check. A failed run offers Retry only to a member who may retry it. `route` is the reader's
+ * entry of the operations route. A need of another kind comes back as it is, including an
+ * unavailable GitHub token: it exists only without a GitHub App, which a GitHub access check
+ * refuses.
  */
 export const withNeedActions = (
   need: KnownNeedView,
@@ -219,9 +220,13 @@ export const withNeedActions = (
                 { outcome },
               ),
             );
+      // Last, since it starts the agent again and the others keep its work.
+      const retry = need.can.retry.allowed
+        ? [coreAction("usine.retry", { runId }, through(need.can.retry, route), {})]
+        : [];
       return RunFailureNeed.make({
         ...need,
-        notice: withActions(need.notice, [...reruns, ...labels, ...outcomes]),
+        notice: withActions(need.notice, [...reruns, ...labels, ...outcomes, ...retry]),
       });
     }
     case "CycleBudgetNeed":

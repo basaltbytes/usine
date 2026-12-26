@@ -61,7 +61,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         .child(github_identity_section(state, setup, theme))
         .children(can_activate.then(|| recovery::supervisor(state, theme)))
         .child(providers);
-    page_scroll("setup-scroll", content, theme)
+    page_scroll(state, "setup-scroll", content, theme)
 }
 
 fn spread_row() -> El {

@@ -6,7 +6,7 @@ use usine_rune_core::api::types::{OperatorView, ProjectView};
 
 use super::row::{TreeRow, fold_command, labelled_section, set_open};
 use super::running;
-use crate::commands::{CommandId, ids};
+use crate::commands::{CommandId, OpensPage, ids};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{repository_mark_with_pixels, with_shortcut_help};
@@ -31,6 +31,7 @@ pub(super) fn section(state: &AppState) -> El {
                 s.run_command(ids::PROJECT_NEW, tx);
             })
             .build(&theme.kit)
+            .opens_page(ids::PROJECT_NEW)
             .key("nav-new-project");
         with_shortcut_help(button, state.chord(ids::PROJECT_NEW))
     });

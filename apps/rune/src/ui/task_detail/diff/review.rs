@@ -192,7 +192,7 @@ pub(super) fn comment_box(state: &AppState, plan: &ReviewPlan, theme: &UsineThem
                     .key("review-add"),
                 ),
         );
-    before_fields(content, ids::DIFF_SEND)
+    before_fields(content, [ids::DIFF_SEND])
 }
 
 const DESTINATIONS: &str = "review-destination";

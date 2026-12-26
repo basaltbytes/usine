@@ -4,7 +4,7 @@ use rune::color::srgb_decode;
 use rune::render::{Instance, KIND_GLYPH};
 use rune::{Color, ElementInfo, Key, KeyEvent, Runtime, TextStyle};
 
-use super::{SIZES, ancestors, keyed, mount_scene, switches};
+use super::{SIZES, ancestors, controls, keyed, mount_scene, switches};
 use crate::state::{AppState, Route, scenes};
 use crate::theme::{TEXT_CONTRAST, UsineTheme, contrast, first_party, painted, raised_shadow};
 
@@ -162,6 +162,13 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
         theme.mono_table(),
         theme.heading_lg(),
         theme.heading_xl(),
+        // A tab of Rune Kit.
+        TextStyle {
+            size: 13.0,
+            line_height: 16.0,
+            tracking: 0.0,
+            ..ty.ui_medium
+        },
         // The key beside an entry of a Rune Kit menu.
         TextStyle {
             line_height: 11.0,
@@ -178,8 +185,10 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
                 // Rune Kit gives its menus and selects a scroll bar that the theme can't style.
                 let in_list = |key| el.path.contains(key) && el.path.contains("/scroll-bar/");
                 let kit_scroll_bar = ["-menu/", "app-theme-content/"].into_iter().any(in_list);
+                let kit_tab_line = el.path.contains("/tabs-list/") && el.path.ends_with("/line");
                 if (el.fill.a > 0.0 || el.border_color.is_some())
                     && !kit_scroll_bar
+                    && !kit_tab_line
                     // A pill or a circle has at least half of its shorter side.
                     && el.radius < el.rect[2].min(el.rect[3]) / 2.0
                     && ![0.0, 2.0, 4.0, 6.0, 8.0, 12.0].contains(&el.radius)
@@ -284,7 +293,8 @@ fn conversation_panel_uses_the_floating_surface() {
 /// on light or dark, or are in content that isn't built again when the operator chooses a theme.
 /// Also catches text that is hard to read on its page, pill, or row, also under the pointer: a state
 /// in the color of its dot, a time in the color of a separator, or a row whose light is too strong.
-/// Also catches a switch whose knob doesn't show on its track.
+/// Also catches a switch whose knob doesn't show on its track, and a disabled checkbox that keeps
+/// the fill of the kit.
 #[test]
 fn all_scenes_take_every_theme() {
     // The dark and the light theme with the least room between text and page.
@@ -302,6 +312,9 @@ fn all_scenes_take_every_theme() {
             assert!(!elements.is_empty(), "{context}");
             check_surfaces(&rt, &elements, &context, SIZES[0], &rt.state.theme);
             switches::check_knobs(&rt, &elements, &context);
+            if scene == "controls" {
+                controls::check_disabled_checkbox(&rt, &elements, &context);
+            }
             for el in &elements {
                 check_ink(&rt, &elements, el, &context);
             }

@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use usine_rune_core::api::types::{BoardItemLink, DeskView, PollStatusView};
 
-use crate::commands::task_target;
+use crate::commands::{OpensPage, task_target};
 use crate::state::{AppState, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{item_mark_el, page_header, page_scroll};
@@ -178,7 +178,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         .child(header)
         .children(sections.map(|(_, section)| section));
 
-    page_scroll("overview-scroll", content, theme)
+    page_scroll(state, "overview-scroll", content, theme)
 }
 
 /// The [`Origins`] of the current render, built for the first section that has rows.
@@ -318,6 +318,7 @@ fn clickable_task_cell(
         .shrink()
         .min_w(0.0)
         .prefetch_task(&repo, number)
+        .opens_page(command.clone())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             if s.follow_link(command.clone(), tx) {
                 s.supply_task_preview(&repo, number, preview.clone());
@@ -362,7 +363,7 @@ mod tests {
         DeskView, FactoryOverview, PollStatusView, PreflightCheckView, ProvisioningPauseView,
         WorkerDeskView, WorkerSlots,
     };
-    use usine_rune_core::commands::AppCommand;
+    use usine_rune_core::commands::{AppCommand, BackendEvent};
 
     use super::*;
     use crate::state::{Route, scenes};
@@ -497,13 +498,14 @@ mod tests {
 
         // Click shared StallAction (`Reset cycle budget`) in Stalled section -> dispatches command.
         reveal(&mut rt, "section-stalled");
-        rt.click("row-stall-reset-budget-acme/core#139-core/review-ask-budget-9");
+        rt.click("row-stall-action-acme/core#139-core/review");
         let cmd = std::iter::from_fn(|| rx.try_recv().ok())
             .find(|cmd| !matches!(cmd, AppCommand::HoverDetail { .. }))
             .expect("clicking Stalled Reset cycle budget must dispatch command");
         assert!(matches!(
             cmd,
-            AppCommand::ResetCycleBudget { ref ask_id } if ask_id == "ask-budget-9"
+            AppCommand::CallOperation { ref operation, ref parameters, .. }
+                if operation == "usine.reset_cycle_budget" && parameters["askId"] == "ask-budget-9"
         ));
     }
 
@@ -590,15 +592,6 @@ mod tests {
                     "attentionRevision": "rev-6"
                 }),
             },
-            usine_rune_core::api::types::NeedView {
-                raw: serde_json::json!({
-                    "_tag": "UnconfiguredWorkerNeed",
-                    "id": "n-unconf",
-                    "worker": "old-worker",
-                    "running": 0,
-                    "attentionRevision": "rev-7"
-                }),
-            },
         ];
 
         if let Some(FactoryOverview::Ready { needs_you, .. }) = rt.state.overview.as_mut() {
@@ -639,19 +632,6 @@ mod tests {
             rt.find("need-open-settings-n-upgrade").is_some(),
             "full mode must render Settings button on UpgradeDrainNeed"
         );
-        assert!(
-            rt.find("need-discard-leftovers-n-unconf").is_some(),
-            "admin must see Discard leftovers on UnconfiguredWorkerNeed"
-        );
-
-        // Clicking Discard leftovers dispatches AppCommand::DiscardWorkerLeftovers.
-        reveal(&mut rt, "need-discard-leftovers-n-unconf");
-        rt.click("need-discard-leftovers-n-unconf");
-        assert!(matches!(
-            rx.try_recv(),
-            Ok(AppCommand::DiscardWorkerLeftovers { ref worker }) if worker == "old-worker"
-        ));
-
         // Clicking Open worker navigates to WorkerDetail.
         reveal(&mut rt, "need-open-worker-n-quota");
         rt.click("need-open-worker-n-quota");
@@ -1470,17 +1450,31 @@ mod tests {
         rt.pointer_up(ax, ay);
         rt.frame(1.0 / 60.0);
         let op_cmd = rx.try_recv().expect("notice CallOperation command");
-        assert!(matches!(
-            op_cmd,
-            AppCommand::CallOperation {
-                ref operation,
-                ref label,
-                ref repository,
-                ..
-            } if operation == "github.recheck"
-                && label == "Retry source check"
-                && repository.as_deref() == Some("acme/core")
-        ));
+        let AppCommand::CallOperation {
+            request_id,
+            operation,
+            label,
+            repository,
+            ..
+        } = op_cmd
+        else {
+            panic!("expected CallOperation");
+        };
+        assert_eq!(operation, "github.recheck");
+        assert_eq!(label, "Retry source check");
+        assert_eq!(repository.as_deref(), Some("acme/core"));
+
+        // The entry's other actions wait for the result. A failed operation keeps the entry.
+        rt.update(|state, tx| {
+            let event = BackendEvent::OperationResult {
+                request_id,
+                operation,
+                label,
+                result: Err("GitHub is unreachable".to_owned()),
+            };
+            state.apply_backend_event(event, tx);
+        });
+        rt.frame(1.0 / 60.0);
 
         // Clicking Dismiss sends server-computed attention.id and attention.revision.
         let (dx, dy) = rt
