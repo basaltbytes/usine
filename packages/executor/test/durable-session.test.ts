@@ -3,13 +3,20 @@ import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
 import { LocalProcess } from "@usine/agents/child-host";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { InfraFailure, RunawayFailure, isAutoRetryableFailure } from "@usine/core/attempt/failure";
-import { PullRequest } from "@usine/core/step/result";
+import {
+  AgentFailure,
+  InfraFailure,
+  RunawayFailure,
+  isAutoRetryableFailure,
+  isBranchUnpushed,
+} from "@usine/core/attempt/failure";
+import { BranchNotAtHead } from "@usine/core/ci";
+import { Issue, PullRequest } from "@usine/core/step/result";
 import { CommitSha } from "@usine/core/repository";
 import { AttemptRuntime } from "@usine/durable/attempt-runtime";
 import { memoryAttemptJournalLayer } from "@usine/durable/coordinator/memory";
 import { layer, StubChildren } from "@usine/durable/testing";
-import { Deferred, Effect, Fiber, Layer, Logger, Option } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Layer, Logger, Option, Result } from "effect";
 import { durableSessionFor, type DurableCheckout } from "../src/durable-session.ts";
 import { AttemptWorkspace, WorktreePath } from "../src/executor.ts";
 import { recording, request } from "./exe-dev/support.ts";
@@ -114,6 +121,82 @@ describe("durable session settlement", () => {
       ]);
       assert.include(failure.message, "outputs unavailable");
       assert.include(failure.message, "#7");
+    }).pipe(Effect.scoped, Effect.provide(layer())),
+  );
+
+  const head = CommitSha.make("a".repeat(40));
+  const payloadAt = (headRefOid: string) => ({ number: 71, headRefOid });
+  /** A checkout whose harvest finds its branch missing on origin and verifies the reported issue. */
+  const unpushedCheckout = {
+    ...checkout,
+    harvest: () =>
+      Effect.succeed({
+        facts: [
+          Issue.make({
+            number: IssueNumber.make(7),
+            url: new URL(`https://github.com/${workspace.spec.repository}/issues/7`),
+            title: "Flaky test",
+            at: DateTime.makeUnsafe("2026-12-25T03:00:00Z"),
+          }),
+        ],
+        unverifiedIssues: [],
+        unverifiedHandoff: Option.some(
+          BranchNotAtHead.make({ branch: "issue-42", branchHead: Option.none(), head }),
+        ),
+      }),
+  };
+
+  it.live.each([
+    { started: "an issue started", payload: { number: 42 }, report: "Done.", retries: true },
+    {
+      started: "a pull request started, from a later commit",
+      payload: payloadAt("b".repeat(40)),
+      report: "Done.",
+      retries: true,
+    },
+    {
+      started: "an issue started, after a report that names an issue",
+      payload: { number: 42 },
+      report: "[usine:issue 7]",
+      retries: false,
+    },
+  ])("stores the failure of an unpushed branch in a run that $started", (example) =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(childReplies(example.report));
+      const session = yield* durableSessionFor({ interruptGrace: "1 second" });
+      const spec = AttemptChannel.RunSpec.make({ ...workspace.spec, payload: example.payload });
+      const failure = yield* session
+        .launch(AttemptWorkspace.make({ ...workspace, spec }), recording().sink, {
+          ...unpushedCheckout,
+          // A partial output file doesn't replace the failure.
+          readOutputs: AgentFailure.make({ message: ".usine/outputs/item.json: invalid JSON" }),
+        })
+        .pipe(Effect.flip);
+      assert.isTrue(isBranchUnpushed(failure));
+      assert.strictEqual(isAutoRetryableFailure(failure), example.retries);
+      const live = yield* session.isLive(request.attemptId);
+      assert.isFalse(live, "a restart doesn't reattach the attempt");
+      const stored = yield* session.outcome(request.attemptId);
+      assert(Option.isSome(stored) && Result.isFailure(stored.value));
+      assert.strictEqual(stored.value.failure.message, failure.message);
+      assert.isTrue(isBranchUnpushed(stored.value.failure));
+      assert.strictEqual(isAutoRetryableFailure(stored.value.failure), example.retries);
+    }).pipe(Effect.scoped, Effect.provide(layer())),
+  );
+
+  it.live("keeps the result of a run whose pull request is still at its starting head", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(childReplies("Nothing to fix."));
+      const session = yield* durableSessionFor({ interruptGrace: "1 second" });
+      const spec = AttemptChannel.RunSpec.make({ ...workspace.spec, payload: payloadAt(head) });
+      const completed = yield* session.launch(
+        AttemptWorkspace.make({ ...workspace, spec }),
+        recording().sink,
+        unpushedCheckout,
+      );
+      assert.strictEqual(completed.result.message, "Nothing to fix.");
+      const stored = yield* session.outcome(request.attemptId);
+      assert(Option.isSome(stored) && Result.isSuccess(stored.value));
     }).pipe(Effect.scoped, Effect.provide(layer())),
   );
 

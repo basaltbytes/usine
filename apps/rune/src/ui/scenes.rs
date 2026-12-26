@@ -15,12 +15,11 @@ mod sidebar;
 mod status_bar;
 mod tabs;
 
-use serde_json::json;
 use usine_rune_core::api::types::{
     AgentBrain, AttemptSummaryView, BoardItemLink, BoardLaneView, Can, CycleBudgetAskView,
-    DeskView, FactoryOverview, LastOutcomeView, LoopView, NeedView, PollStatusView,
-    PreflightCheckView, ResumeCommandView, RunningAttemptView, StallReasonView, StalledItemView,
-    WorkerDeskView, WorkerSlots,
+    DeskView, FactoryOverview, LastOutcomeView, LoopView, PollStatusView, PreflightCheckView,
+    ResumeCommandView, RunningAttemptView, StallReasonView, StalledItemView, WorkerDeskView,
+    WorkerSlots,
 };
 
 use self::detail::{
@@ -53,6 +52,9 @@ static SCENES: &[SceneEntry] = &[
     ("overview-dismissing", attention::dismissing),
     ("overview-undoing", attention::undoing),
     ("overview-resetting", attention::resetting),
+    ("need-kinds", attention::need_kinds),
+    ("need-approvals", attention::need_approvals),
+    ("discard-leftovers", attention::discard_leftovers),
     ("no-project-access", permissions::no_project_access),
     ("board", reads::board),
     ("board-empty", reads::board_empty),
@@ -254,6 +256,8 @@ pub(crate) fn demo_brain() -> AgentBrain {
     }
 }
 
+#[cfg(test)]
+pub(crate) use attention::removed_worker;
 pub(crate) use desktop::ready_server;
 pub(crate) use run::sample_run_summary;
 
@@ -305,36 +309,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
                 can: None,
             },
         ],
-        needs_you: vec![
-            NeedView::from_raw(json!({
-                "_tag": "ApprovalNeed",
-                "id": "need-approval-1",
-                "can": { "approve": { "allowed": true } },
-                "runId": "run-142",
-                "repository": "acme/core",
-                "loop": "core/implement",
-                "approvalReason": "Loop requires operator approval before opening a pull request.",
-                "item": { "number": 142, "title": "Stream SSE delta updates directly into active transcript" }
-            })),
-            NeedView::from_raw(json!({
-                "_tag": "RunFailureNeed",
-                "id": "need-failure-1",
-                "runId": "run-135",
-                "can": { "retry": { "allowed": true } },
-                "repository": "acme/core",
-                "loop": "core/implement",
-                "failure": { "_tag": "CommandFailed", "message": "Integration check exited with status 1 on port bind test." }
-            })),
-            NeedView::from_raw(json!({
-                "_tag": "CycleBudgetNeed",
-                "id": "need-budget-1",
-                "can": { "resetCycleBudget": { "allowed": true } },
-                "repository": "acme/core",
-                "loop": "core/review",
-                "itemLabel": "acme/core#139",
-                "ask": { "id": "ask-budget-9", "limit": 3, "repository": "acme/core", "loop": "core/review" }
-            })),
-        ],
+        needs_you: attention::sample_needs(),
         dismissed_needs: Vec::new(),
         web_pages: "essential".to_owned(),
     });
@@ -395,7 +370,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
                     blocks: Vec::new(),
                 },
             },
-            action: None,
+            action: Some(attention::reset_budget()),
         }],
         last_outcomes: vec![LastOutcomeView {
             run: sample_run_summary("run-129", "core/implement", "Succeeded"),

@@ -68,42 +68,32 @@ pub(super) fn mount_operation_confirm_dialog(
     let Some(pending) = state.pending_operation_confirm.clone() else {
         return;
     };
-    let title = if pending.label.trim().is_empty() {
-        "Confirm operation".to_owned()
+    let (title, confirm_label) = if pending.label.trim().is_empty() {
+        ("Confirm operation".to_owned(), "Confirm".to_owned())
     } else {
-        pending.label.clone()
-    };
-    let confirm_label = if pending.label.trim().is_empty() {
-        "Confirm".to_owned()
-    } else {
-        "Run operation".to_owned()
+        (format!("{}?", pending.label), pending.label.clone())
     };
 
+    let word = |word: &str| {
+        text(word.to_owned())
+            .font(theme.kit.ty.ui)
+            .color(theme.colors.text_muted)
+    };
     let mut prompt_line = row()
         .w_full()
         .gap(6.0)
         .center_y()
         .flex_wrap()
-        .child(
-            text("Run operation")
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.text_muted),
-        )
+        .child(word("Run operation"))
         .child(mono_chip(&pending.operation, theme));
-    if let Some(repo) = &pending.repository {
-        prompt_line = prompt_line
-            .child(
-                text("on")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.text_muted),
-            )
-            .child(mono_chip(repo, theme));
+    let parameters = pending.readable_parameters();
+    if !parameters.is_empty() {
+        let chips = parameters.iter().map(|value| mono_chip(value, theme));
+        prompt_line = prompt_line.child(word("with")).children(chips);
     }
-    prompt_line = prompt_line.child(
-        text("?")
-            .font(theme.kit.ty.ui)
-            .color(theme.colors.text_muted),
-    );
+    if let Some(repo) = &pending.repository {
+        prompt_line = prompt_line.child(word("on")).child(mono_chip(repo, theme));
+    }
 
     let footer = dialog_footer(vec![
         Button::new("Cancel")
@@ -113,7 +103,7 @@ pub(super) fn mount_operation_confirm_dialog(
             .build(&theme.kit)
             .key("operation-confirm-cancel-btn"),
         Button::new(confirm_label)
-            .variant(ButtonVariant::Contrast)
+            .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Regular)
             .on_press(move |s: &mut AppState| {
                 if let Some(call) = s.pending_operation_confirm.take() {

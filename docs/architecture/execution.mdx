@@ -173,7 +173,7 @@ A failed creation isn't an attempt failure: no attempt starts, so the run uses n
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `execute(request, io)` | Opens the attempt's journal, or finds it after a restart, forwards its activity to `io`, and waits for its report. |
 | `isLive`, `finished`   | Whether the attempt is open, and what a finished attempt left: `ReportRecorded`, `ResultRecorded`, or `FailureRecorded`. |
-| `recordResult`         | Stores the harvested `StepResult` in the journal.                                                                |
+| `recordResult`         | Stores the harvested `StepResult`, or the failure that harvesting gave, in the journal.                          |
 | `request`              | The attempt's stored request, read for a reattachment.                                                           |
 | `intervene`            | Applies an operator action to a child.                                                                           |
 | `cancel`               | Settles an open journal, stops the child, and relays `Interrupted`.                                              |

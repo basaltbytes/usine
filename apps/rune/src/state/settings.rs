@@ -365,8 +365,6 @@ pub struct WorkersUiState {
     pub data: Option<WorkersResponse>,
     pub preflighting: HashSet<String>,
     pub preflight_errors: HashMap<String, String>,
-    pub discarding: HashSet<String>,
-    pub discard_errors: HashMap<String, String>,
 }
 
 /// Interactive state for `Route::Members`.

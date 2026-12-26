@@ -6,7 +6,7 @@ use tokio::net::TcpStream;
 
 use super::*;
 use crate::api::client::tests::{RecordedRequest, read_http_request};
-use crate::commands::RunActionKind;
+use crate::commands::{InterveneKind, RunActionKind};
 
 const ATTENTION: &str = "/api/views/attention";
 const OVERVIEW: &str = "/api/views/overview";
@@ -81,7 +81,9 @@ fn finished(sink: &RecordingSink) -> bool {
     events.any(|event| {
         matches!(
             event,
-            BackendEvent::RunActionFinished { .. } | BackendEvent::AttentionActionFinished { .. }
+            BackendEvent::RunActionFinished { .. }
+                | BackendEvent::AttentionActionFinished { .. }
+                | BackendEvent::OperationResult { .. }
         )
     })
 }
@@ -105,10 +107,21 @@ async fn start_read(
 /// the next one unchanged.
 #[tokio::test]
 async fn a_read_from_before_a_successful_action_is_replaced_and_never_shown() {
-    let reset = AppCommand::ResetCycleBudget {
-        ask_id: "ask".into(),
+    let reset = AppCommand::CallOperation {
+        request_id: 1,
+        operation: "usine.reset_cycle_budget".into(),
+        parameters: serde_json::Map::from_iter([("askId".to_owned(), json!("ask"))]),
+        repository: None,
+        label: "Reset cycle budget".into(),
     };
-    for command in [approve(), reset] {
+    let answer = AppCommand::Intervene {
+        run_id: "run-12".into(),
+        attempt_id: "att".into(),
+        target: None,
+        action: InterveneKind::ReturnAnswer,
+        review_request: None,
+    };
+    for command in [approve(), reset, answer] {
         for (slot, old, next) in [
             (RefreshSlot::Attention, ATTENTION, ATTENTION),
             (RefreshSlot::Overview, OVERVIEW, ATTENTION),

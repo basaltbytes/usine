@@ -5,18 +5,7 @@ use usine_rune_core::api::types::{RunAgainResult, RunDetailView, RunGitHubChange
 use usine_rune_core::commands::AttentionTarget;
 
 use crate::state::run::RunRead;
-use crate::state::{AppState, OpenIn, Route, RunEditFormState, RunState, TabKey};
-
-/// Closes the form if it submitted the action that ended, or keeps it with the error of a refusal.
-fn finish_form(form: &mut Option<RunEditFormState>, result: Result<(), Option<&str>>) {
-    if let Some(mut submitted) = form.take_if(|form| form.submitting)
-        && let Err(error) = result
-    {
-        submitted.submitting = false;
-        submitted.error = error.map(str::to_owned);
-        *form = Some(submitted);
-    }
-}
+use crate::state::{AppState, OpenIn, Route, RunState, TabKey};
 
 impl AppState {
     pub(super) fn on_run_github_changes_loaded(
@@ -98,26 +87,20 @@ impl AppState {
         self.on_run_read(detail, read);
     }
 
-    /// Ends the wait of the form that submitted an action on `run_id`, on a task page, a run page, or
-    /// the drawer. After a refusal that form stays, with the error if there is one. The other forms
-    /// for the run stay as they are.
-    fn finish_forms(&mut self, run_id: &str, result: Result<(), Option<&str>>) {
-        let drawer = self.run_drawer.as_mut();
-        if let Some(drawer) = drawer.filter(|drawer| drawer.run_id == run_id) {
-            finish_form(&mut drawer.editing, result);
-        }
-        if let Some(run) = self.run_for_update(run_id) {
-            finish_form(&mut run.editing, result);
-        }
-        for task in self.all_tasks() {
-            if let Some((run, form)) = task.step_editing.take() {
-                let mut form = Some(form);
-                if run == run_id {
-                    finish_form(&mut form, result);
-                }
-                task.step_editing = form.map(|form| (run, form));
+    /// Ends the submission of the form that sent the edited task of `run_id`. The form closes when
+    /// the task was `saved`. Otherwise it keeps the draft and shows `error`. A form that sent
+    /// nothing doesn't change, because the result is that of another action on the run.
+    fn finish_run_edits(&mut self, run_id: &str, saved: bool, error: Option<&str>) {
+        self.retain_run_edits(|run, form| {
+            if run != run_id || !form.submitting {
+                return true;
             }
-        }
+            form.submitting = false;
+            if let Some(error) = error {
+                form.error = Some(error.to_owned());
+            }
+            !saved
+        });
     }
 
     pub(super) fn on_run_action_finished(
@@ -128,6 +111,7 @@ impl AppState {
     ) {
         self.finish_need_action(AttentionTarget::Run(run_id.clone()), error.clone());
         self.board_ui.pending_run_actions.remove(&run_id);
+        self.finish_run_edits(&run_id, error.is_none(), error.as_deref());
         if let Some(drawer) = self.run_drawer.as_mut()
             && drawer.run_id == run_id
         {
@@ -143,10 +127,6 @@ impl AppState {
                 active.step_confirm_cancel = None;
             }
         }
-        self.finish_forms(
-            &run_id,
-            error.as_deref().map_or(Ok(()), |error| Err(Some(error))),
-        );
         match error {
             Some(msg) => {
                 self.board_ui.card_errors.insert(run_id, msg.clone());
@@ -171,14 +151,8 @@ impl AppState {
         if let Some(ref ik) = item_key {
             self.board_ui.pending_run_actions.remove(ik);
         }
-        self.finish_forms(
-            &run_id,
-            match &result {
-                Ok(RunAgainResult::Claimed { .. }) => Ok(()),
-                Ok(RunAgainResult::CycleBlocked { .. }) => Err(None),
-                Err(error) => Err(Some(error)),
-            },
-        );
+        let claimed = matches!(result, Ok(RunAgainResult::Claimed { .. }));
+        self.finish_run_edits(&run_id, claimed, result.as_ref().err().map(String::as_str));
         match result {
             Ok(RunAgainResult::Claimed {
                 run_id: new_run_id, ..

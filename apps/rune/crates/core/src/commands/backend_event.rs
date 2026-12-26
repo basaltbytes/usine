@@ -428,10 +428,6 @@ pub enum BackendEvent {
         worker: String,
         result: Result<WorkerPreflightView, String>,
     },
-    WorkerLeftoversDiscarded {
-        worker: String,
-        error: Option<String>,
-    },
     MembersLoaded(Result<Vec<MemberView>, String>),
     MemberAdded {
         login: String,

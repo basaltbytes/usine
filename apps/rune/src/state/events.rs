@@ -570,9 +570,6 @@ impl AppState {
             BackendEvent::WorkerPreflightFinished { worker, result } => {
                 self.on_worker_preflight_finished(worker, result);
             }
-            BackendEvent::WorkerLeftoversDiscarded { worker, error } => {
-                self.on_worker_leftovers_discarded(worker, error);
-            }
             BackendEvent::MembersLoaded(result) => self.on_members_loaded(result),
             BackendEvent::MemberAdded { login, error } => self.on_member_added(login, error),
             BackendEvent::MemberRemoved { id, error } => self.on_member_removed(id, error),

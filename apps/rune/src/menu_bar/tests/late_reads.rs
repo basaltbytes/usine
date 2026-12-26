@@ -23,13 +23,9 @@ fn an_approved_entry_stays_gone_until_a_read_from_after_the_approval() {
     approvals(&mut sent);
     let (approve, ..) = approve_item(&rt.state, 12);
     pick(&mut rt, &approve);
-    assert_eq!(approvals(&mut sent), ["run-12"]);
+    let approval_sent = sent_approval(&mut sent, "run-12");
     for event in [
-        BackendEvent::RunActionFinished {
-            run_id: "run-12".to_owned(),
-            label: "Approve".to_owned(),
-            error: None,
-        },
+        answered(&approval_sent, None),
         BackendEvent::OverviewLoadedWithoutAttention(old),
         BackendEvent::AttentionLoadFailed("Unavailable".to_owned()),
     ] {
@@ -53,6 +49,72 @@ fn an_approved_entry_stays_gone_until_a_read_from_after_the_approval() {
     assert!(approve_item(&rt.state, 17).2);
 }
 
+/// Catches an approval that the button of the hidden window still sends after its entry was
+/// dismissed, removed, denied, or approved, because the window wasn't drawn since.
+#[test]
+fn a_menu_opened_before_a_read_approves_only_what_the_read_still_offers() {
+    type Change = fn(&mut AppState, &mut Sent, &mut rune::Tx);
+    fn read(s: &mut AppState, tx: &mut rune::Tx, active: &[Value], dismissed: &[Value]) {
+        let needs = |needs: &[Value]| needs.iter().cloned().map(NeedView::from_raw).collect();
+        let loaded = BackendEvent::AttentionLoaded {
+            needs_you: needs(active),
+            dismissed_needs: needs(dismissed),
+        };
+        s.apply_backend_event(loaded, tx);
+    }
+    let changes: [(&str, Change, &[&str]); 5] = [
+        (
+            "unchanged",
+            |s, _, tx| read(s, tx, &[approval(9, true), approval(12, true)], &[]),
+            &["run-9"],
+        ),
+        (
+            "dismissed",
+            |s, _, tx| read(s, tx, &[approval(12, true)], &[approval(9, true)]),
+            &[],
+        ),
+        (
+            "removed",
+            |s, _, tx| read(s, tx, &[approval(12, true)], &[]),
+            &[],
+        ),
+        (
+            "denied",
+            |s, _, tx| read(s, tx, &[approval(9, false), approval(12, true)], &[]),
+            &[],
+        ),
+        (
+            "approved",
+            |s, sent, tx| {
+                s.on_tray_event(TrayEvent::Menu("need.approve:need-9".to_owned()), tx);
+                let approval = sent_approval(sent, "run-9");
+                s.apply_backend_event(answered(&approval, None), tx);
+            },
+            &[],
+        ),
+    ];
+    for (case, change, expected) in changes {
+        let (mut rt, mut sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+            set_needs(state, [approval(9, true), approval(12, true)]);
+            state.assume_menu_bar(Some(true));
+        });
+        assert_eq!(close(&mut rt), CloseResponse::Defer);
+        approvals(&mut sent);
+        let (approve, _, enabled) = approve_item(&rt.state, 9);
+        assert!(enabled, "{case}");
+        // One update draws nothing in between, as in a window that no one sees.
+        rt.update(|s, tx| {
+            change(s, &mut sent, tx);
+            for _ in 0..2 {
+                s.on_tray_event(TrayEvent::Menu(approve.clone()), tx);
+            }
+        });
+        assert_eq!(approvals(&mut sent), expected, "{case}");
+        assert!(rt.state.menu_bar.window_hidden, "{case}");
+        assert!(approve_item(&rt.state, 12).2, "{case}");
+    }
+}
+
 /// Catches an entry approved from the stalled items before the first Overview that the menu offers
 /// again, one that a read from before the first Overview loses, and a menu that says nothing runs
 /// while the app has no list.
@@ -65,10 +127,12 @@ fn an_approval_before_the_first_overview_is_sent_once_and_keeps_the_other_entrie
             .collect(),
         dismissed_needs: Vec::new(),
     };
-    let finished = || BackendEvent::RunActionFinished {
-        run_id: "run-12".to_owned(),
+    // The first operation of the app has this number.
+    let finished = || BackendEvent::OperationResult {
+        request_id: 1,
+        operation: "usine.approve".to_owned(),
         label: "Approve".to_owned(),
-        error: None,
+        result: Ok(Message::default()),
     };
     let failed = || BackendEvent::AttentionLoadFailed("Unavailable".to_owned());
     // The runtime takes the entries out of the old Overview.
@@ -78,6 +142,8 @@ fn an_approval_before_the_first_overview_is_sent_once_and_keeps_the_other_entrie
             serde_json::from_value(ready).expect("overview"),
         )
     };
+    let need = NeedView::from_raw(approval(12, true));
+    let approve_run_12 = need.actions().remove(0);
     for events in [
         vec![finished(), attention(&[9]), overview()],
         vec![finished(), overview(), attention(&[9])],
@@ -96,7 +162,7 @@ fn an_approval_before_the_first_overview_is_sent_once_and_keeps_the_other_entrie
                     loop_name: run.loop_name.clone(),
                     item: state.desk.running[0].item.clone().expect("item"),
                     reason: StallReasonView::AwaitingApproval { run },
-                    action: None,
+                    action: Some(approve_run_12.clone()),
                 }],
                 ..DeskView::default()
             };
@@ -105,7 +171,7 @@ fn an_approval_before_the_first_overview_is_sent_once_and_keeps_the_other_entrie
             state.assume_menu_bar(Some(true));
         });
         approvals(&mut sent);
-        rt.click("row-stall-approve-run-12");
+        rt.click("row-stall-action-acme/core#142-core/implement");
         assert_eq!(approvals(&mut sent), ["run-12"]);
         assert_eq!(close(&mut rt), CloseResponse::Defer);
 

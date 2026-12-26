@@ -1,12 +1,12 @@
 use super::*;
 use crate::api::types::AttentionRef;
-use crate::commands::{AttentionTarget, ConversationCreateOrigin, ReviewOutcome, ReviewSend};
+use crate::commands::{
+    AttentionTarget, ConversationCreateOrigin, InterveneKind, ReviewOutcome, ReviewSend,
+};
 
 fn mutation_family(command: &AppCommand) -> &'static str {
     match command {
-        AppCommand::DismissNeed { .. }
-        | AppCommand::UndoDismissNeed { .. }
-        | AppCommand::ResetCycleBudget { .. } => "attention",
+        AppCommand::DismissNeed { .. } | AppCommand::UndoDismissNeed { .. } => "attention",
         AppCommand::CreateIssue { .. } | AppCommand::MoveItemLane { .. } => "board",
         AppCommand::MergePull { .. } => "merge",
         AppCommand::RunAction { .. }
@@ -36,9 +36,7 @@ fn mutation_family(command: &AppCommand) -> &'static str {
         | AppCommand::SubmitProviderCode { .. }
         | AppCommand::CancelProviderLogin { .. }
         | AppCommand::DisconnectProvider { .. } => "provider",
-        AppCommand::RunWorkerPreflight { .. } | AppCommand::DiscardWorkerLeftovers { .. } => {
-            "worker"
-        }
+        AppCommand::RunWorkerPreflight { .. } => "worker",
         AppCommand::AddMember { .. } | AppCommand::RemoveMember { .. } => "member",
         AppCommand::CheckUpgrade | AppCommand::StartUpgrade { .. } | AppCommand::CancelUpgrade => {
             "upgrade"
@@ -141,9 +139,6 @@ impl RuntimeActor {
                 | AppCommand::UndoDismissNeed { id, revision } => {
                     self.attention_offline(AttentionTarget::Entry(AttentionRef { id, revision }));
                 }
-                AppCommand::ResetCycleBudget { ask_id } => {
-                    self.attention_offline(AttentionTarget::CycleBudget(ask_id));
-                }
                 AppCommand::CheckUpgrade => {
                     self.sink.emit(BackendEvent::UpgradeLoaded(Err(
                         "Local server is not running".to_owned(),
@@ -214,12 +209,16 @@ impl RuntimeActor {
                 }
                 AppCommand::Intervene {
                     run_id,
+                    action: InterveneKind::ReturnAnswer,
+                    ..
+                } => self.attention_offline(AttentionTarget::Answer(run_id)),
+                AppCommand::Intervene {
+                    run_id,
                     attempt_id,
                     action,
                     ..
                 } => {
-                    let clear_draft =
-                        matches!(action, crate::commands::InterveneKind::OperatorMessage(_));
+                    let clear_draft = matches!(action, InterveneKind::OperatorMessage(_));
                     self.sink.emit(BackendEvent::InterveneFinished {
                         run_id,
                         attempt_id,
@@ -372,12 +371,6 @@ impl RuntimeActor {
                         result: Err("Local server is not running".to_owned()),
                     });
                 }
-                AppCommand::DiscardWorkerLeftovers { worker } => {
-                    self.sink.emit(BackendEvent::WorkerLeftoversDiscarded {
-                        worker,
-                        error: Some("Local server is not running".to_owned()),
-                    });
-                }
                 AppCommand::AddMember { login } => {
                     self.sink.emit(BackendEvent::MemberAdded {
                         login,
@@ -430,16 +423,11 @@ impl RuntimeActor {
                     label,
                     ..
                 } => {
-                    let message = "Local server is not running".to_owned();
                     self.sink.emit(BackendEvent::OperationResult {
                         request_id,
                         operation,
-                        label: label.clone(),
-                        result: Err(message.clone()),
-                    });
-                    self.sink.emit(BackendEvent::ActionFinished {
                         label,
-                        error: Some(message),
+                        result: Err("Local server is not running".to_owned()),
                     });
                 }
                 AppCommand::RunPluginPreflight { name } => {

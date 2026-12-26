@@ -3,15 +3,30 @@ import { NodeCrypto } from "@effect/platform-node";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
+import { jsonKey } from "@usine/core/json-key";
 import { WorkerName } from "@usine/core/worker";
-import { Effect, Layer, Option, Redacted, type Schema, Semaphore, Sink, Stream } from "effect";
+import {
+  type Cause,
+  Effect,
+  Layer,
+  Logger,
+  Option,
+  Queue,
+  Redacted,
+  type Schema,
+  Semaphore,
+  Sink,
+  Stream,
+} from "effect";
 import { ChildProcessSpawner, type CommandLine } from "effect/process";
 import { type ChildHost, LocalProcess } from "../../../src/child-host/child-host.ts";
 import {
   claudeChildLayer,
   type ClaudeModelInfo,
   type ClaudeQuery,
+  ClaudeSdk,
 } from "../../../src/harness/claude/claude.ts";
+import type { ClaudeUserMessage } from "../../../src/harness/claude/sdk.ts";
 import {
   ChildRequest,
   ChildSessionJournal,
@@ -123,3 +138,144 @@ export const scripted = (
     Stream.fromIterable([{ type: "system", subtype: "init", session_id: sessionId }, ...messages]),
   ),
 });
+
+/** Collects the messages logged at `levels`. */
+export const logLines = (levels: ReadonlyArray<string>) => {
+  const lines: Array<string> = [];
+  // The level of each entry in `lines`, at the same index.
+  const lineLevels: Array<string> = [];
+  const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+    if (!levels.includes(logLevel)) return;
+    lines.push(jsonKey(message));
+    lineLevels.push(logLevel);
+  });
+  return { lines, lineLevels, layer: Logger.layer([logger]) };
+};
+
+export const infoLines = () => logLines(["Info"]);
+
+/**
+ * A Claude SDK whose output stays open, after the login check, until the test offers more.
+ * `query.closed` is whether the session closed the query, and `query.reads` how many messages it
+ * asked for: it asks for the next message once it queued the previous one. `inputs` holds the user
+ * messages that the session sent.
+ */
+export const openOutput = (messages: ReadonlyArray<Schema.Json>) =>
+  Effect.gen(function* () {
+    const output = yield* Queue.make<Schema.Json, Cause.Done>();
+    yield* Queue.offerAll(output, [rateLimitEvent, ...messages]);
+    const query = { closed: false, reads: 0 };
+    const inputs = yield* Queue.make<ClaudeUserMessage>();
+    const context = yield* Effect.context<never>();
+    const sdk = Layer.succeed(ClaudeSdk)({
+      open: (input) => {
+        Stream.fromAsyncIterable(input, (cause) => cause).pipe(
+          Stream.runForEach((message) => Queue.offer(inputs, message)),
+          Effect.ignore,
+          Effect.runForkWith(context),
+        );
+        return {
+          ...scripted([]),
+          close: () => {
+            query.closed = true;
+            Queue.endUnsafe(output);
+          },
+          [Symbol.asyncIterator]: () => {
+            const messages = Stream.toAsyncIterable(Stream.fromQueue(output))[
+              Symbol.asyncIterator
+            ]();
+            const next = messages.next.bind(messages);
+            messages.next = () => {
+              query.reads += 1;
+              return next();
+            };
+            return messages;
+          },
+        };
+      },
+    });
+    return { inputs, output, query, sdk };
+  });
+
+/** Records `running`'s event tags, and writes tool rounds to `output` once the harness handled them. */
+export const turnDriver = (
+  running: { readonly events: Stream.Stream<{ readonly _tag: string }, unknown> },
+  output: () => Queue.Queue<Schema.Json, Cause.Done>,
+) =>
+  Effect.gen(function* () {
+    const events = yield* Queue.unbounded<string>();
+    // The tags of the events that `until` took, in order.
+    const taken: Array<string> = [];
+    yield* Effect.forkScoped(
+      running.events.pipe(
+        Stream.runForEach((event) => Queue.offer(events, event._tag)),
+        Effect.ignore,
+      ),
+    );
+    const until = (tag: string): Effect.Effect<void> =>
+      Queue.take(events).pipe(
+        Effect.tap((next) => Effect.sync(() => taken.push(next))),
+        Effect.flatMap((next) => (next === tag ? Effect.void : until(tag))),
+      );
+    const toolRound = (id: string) =>
+      Effect.gen(function* () {
+        yield* Queue.offer(output(), {
+          type: "assistant",
+          message: {
+            content: [{ type: "tool_use", id, name: "Bash", input: { command: "ls" } }],
+          },
+        });
+        yield* until("ToolStarted");
+        yield* Queue.offer(output(), {
+          type: "user",
+          message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] },
+        });
+        yield* until("ToolFinished");
+      });
+    return { until, toolRound, taken };
+  });
+
+/** Claude's report that the session runs a turn or is idle. */
+export const state = (state: "running" | "idle") => ({
+  type: "system",
+  subtype: "session_state_changed",
+  state,
+});
+/** Claude's snapshot of the background commands that run. */
+export const tasks = (...ids: ReadonlyArray<string>) => ({
+  type: "system",
+  subtype: "background_tasks_changed",
+  tasks: ids.map((id) => ({ task_id: id, task_type: "local_bash", description: id })),
+});
+/** Claude's report of the message `id`. */
+export const lifecycle = (id: string, state: "queued" | "started" | "completed" | "cancelled") => ({
+  type: "command_lifecycle",
+  command_uuid: id,
+  state,
+});
+/** The result of a turn that no queued user turn follows. */
+export const answered = (result: string) => ({
+  type: "result",
+  subtype: "success",
+  result,
+  queued_turn_count: 0,
+});
+export const assistant = (text: string) => ({
+  type: "assistant",
+  message: { model: "claude-sonnet-4-6", content: [{ type: "text", text }] },
+});
+/** A turn that answers while a background command runs. */
+export const answeredWithWork = [
+  state("running"),
+  tasks("ci-watch"),
+  assistant("Waiting for CI"),
+  answered("Waiting for CI"),
+  state("idle"),
+];
+
+/** Whether the child logged that its answer waits for background work. */
+export const waiting = (lines: ReadonlyArray<string>) =>
+  lines.some((line) => line.includes("Session is waiting for its background work"));
+/** The number of background task snapshots that the child logged. */
+export const snapshots = (lines: ReadonlyArray<string>) =>
+  lines.filter((line) => line.includes("Session reported its background work")).length;

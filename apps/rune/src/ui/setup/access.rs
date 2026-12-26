@@ -1,5 +1,5 @@
 use rune::{El, row};
-use rune_kit::{Button, ButtonVariant, ControlSize, Spinner};
+use rune_kit::{Button, ButtonVariant, Spinner};
 use usine_rune_core::api::types::{AccessProblemEntry, SetupStateView};
 
 use super::{action_row, callout_box, first_member_card, muted_small, recovery, title_text};
@@ -48,8 +48,8 @@ fn problem_row(
                 state,
                 action,
                 format!("setup-problem-{index}-action-{i}"),
-                ControlSize::Small,
-                NoticeContext::Standalone,
+                NoticeContext::Standalone { held: false },
+                ButtonVariant::Outline,
                 theme,
             )
         })

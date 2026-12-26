@@ -1,17 +1,15 @@
 //! Operator mutation execution and targeted post-mutation refresh helpers.
 
-use std::time::Duration;
-
 use tracing::{debug, info, warn};
 
 use crate::api::client::ApiError;
 use crate::api::types::{
     AddMemberRequest, AttentionRef, ConfigurationReplacement, ConfigurationWrite,
-    EditAndRetryRequest, RunAgainResult, SetupIdentityOutcome, UpgradeRequest,
+    EditAndRetryRequest, RunAgainResult, UpgradeRequest,
 };
 use crate::commands::{
-    AppCommand, AttentionTarget, BackendEvent, ConfigurationWriteError, ReviewOutcome,
-    RunActionKind,
+    AppCommand, AttentionTarget, BackendEvent, ConfigurationWriteError, InterveneKind,
+    ReviewOutcome, RunActionKind,
 };
 use crate::flow::{execute_flow_saves, new_save_id, summarize_save_results};
 use crate::runtime::fetch::{ActiveView, FetchCtx, InternalEvent};
@@ -21,6 +19,7 @@ use crate::walkthrough::WalkthroughReviewState;
 mod admin;
 mod attachments;
 mod board;
+mod setup;
 pub(super) use attachments::read_uploads;
 
 impl RefreshPlan {
@@ -87,23 +86,6 @@ impl FetchCtx {
                 plan = self.finish_attention(
                     AttentionTarget::Entry(AttentionRef { id, revision }),
                     "Restore attention item",
-                    res.map(|_| ()),
-                );
-            }
-            AppCommand::ResetCycleBudget { ask_id } => {
-                let res = self.client.reset_cycle_budget(&ask_id).await;
-                let count = res
-                    .as_ref()
-                    .map_or(0, |reset| reset.replayed_ci_fix_event_ids.len());
-                let label = if count == 0 {
-                    "Reset cycle budget".to_owned()
-                } else {
-                    let noun = if count == 1 { "fix" } else { "fixes" };
-                    format!("Reset cycle budget · Replayed {count} CI {noun}")
-                };
-                plan = self.finish_attention(
-                    AttentionTarget::CycleBudget(ask_id),
-                    &label,
                     res.map(|_| ()),
                 );
             }
@@ -206,7 +188,7 @@ impl FetchCtx {
                     && result.as_ref().is_err_and(is_operation_rejected)
                 {
                     info!(run_id = %run_id, "Someone else approved or ended the run");
-                    label = "The run no longer waits for approval";
+                    label = NO_LONGER_WAITS;
                     result = Ok(());
                 }
                 let error = match result {
@@ -244,11 +226,29 @@ impl FetchCtx {
                 run_id,
                 attempt_id,
                 target,
+                action: action @ InterveneKind::ReturnAnswer,
+                ..
+            } => {
+                let res = self
+                    .client
+                    .intervene(&run_id, &attempt_id, target, &action)
+                    .await;
+                let run_tail = res.is_ok() && view.run_id.as_deref() == Some(&run_id);
+                plan = self.finish_attention(
+                    AttentionTarget::Answer(run_id),
+                    "Return the answer",
+                    res.map(|_| ()),
+                );
+                plan.run_tail = run_tail;
+            }
+            AppCommand::Intervene {
+                run_id,
+                attempt_id,
+                target,
                 action,
                 review_request,
             } => {
-                let clear_draft =
-                    matches!(action, crate::commands::InterveneKind::OperatorMessage(_));
+                let clear_draft = matches!(action, InterveneKind::OperatorMessage(_));
                 let res = self
                     .client
                     .intervene(&run_id, &attempt_id, target, &action)
@@ -263,7 +263,6 @@ impl FetchCtx {
                     });
                 }
                 if res.is_ok() {
-                    plan.attention = matches!(action, crate::commands::InterveneKind::ReturnAnswer);
                     plan.run_tail = view.run_id.as_deref() == Some(&run_id);
                 }
                 let res = res.map(|_| ());
@@ -619,94 +618,6 @@ impl FetchCtx {
         }
     }
 
-    async fn execute_save_setup_identity(&self, identity: &str) -> RefreshPlan {
-        match self.client.save_setup_identity_outcome(identity).await {
-            Ok(outcome) => {
-                self.emit(BackendEvent::SetupIdentityOutcomeLoaded(outcome.clone()));
-                match outcome {
-                    SetupIdentityOutcome::Saved => {
-                        self.finish_action("Save GitHub identity", Ok(()));
-                        if identity == "personal" && self.client.is_local_admin_mode() {
-                            match self.client.upgrade_to_member_session().await {
-                                Ok(Some(login)) => {
-                                    self.send_internal(InternalEvent::MemberUpgraded {
-                                        generation: self.my_gen,
-                                        login,
-                                    });
-                                }
-                                Ok(None) => {
-                                    debug!(
-                                        "Personal identity saved without immediate member upgrade"
-                                    );
-                                }
-                                Err(err) => {
-                                    self.observe_api_error(&err);
-                                    warn!(
-                                        error = %err,
-                                        "Failed to upgrade local admin token after personal identity save"
-                                    );
-                                }
-                            }
-                        }
-                    }
-                    SetupIdentityOutcome::AccessRefused { repositories } => {
-                        let details = repositories
-                            .iter()
-                            .map(|r| format!("{}: {}", r.repository, r.message))
-                            .collect::<Vec<_>>()
-                            .join("; ");
-                        self.emit(BackendEvent::ActionFinished {
-                            label: "Save GitHub identity".to_owned(),
-                            error: Some(if details.is_empty() {
-                                "Repository access refused".to_owned()
-                            } else {
-                                details
-                            }),
-                        });
-                    }
-                }
-            }
-            Err(err) => self.finish_action("Save GitHub identity", Err(err)),
-        }
-        RefreshPlan {
-            session: true,
-            setup: true,
-            ..RefreshPlan::navigation()
-        }
-    }
-
-    async fn execute_activate_setup(&self) {
-        if let Err(err) = self.client.activate_setup().await {
-            self.finish_action("Activate setup", Err(err));
-            return;
-        }
-        self.finish_action("Activate setup", Ok(()));
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-        let mut ready = false;
-        while tokio::time::Instant::now() < deadline && self.is_current() {
-            match self.client.setup_runtime_ready().await {
-                Ok(true) => {
-                    ready = true;
-                    break;
-                }
-                Ok(false) | Err(_) => {
-                    tokio::time::sleep(Duration::from_millis(300)).await;
-                }
-            }
-        }
-        if ready {
-            info!("Setup activation completed and runtime reported ready");
-            self.send_internal(InternalEvent::SetupActivated {
-                generation: self.my_gen,
-            });
-        } else {
-            warn!("Timed out waiting for runtime activation");
-            self.emit(BackendEvent::ErrorBanner(Some(
-                "Timed out waiting for runtime activation".to_owned(),
-            )));
-        }
-    }
-
     /// Answers comments on diff lines. The rows of the comments show the outcome, so it has no
     /// `ActionFinished`, which would show a toast.
     fn finish_review(&self, request: u64, result: Result<(), ApiError>) {
@@ -777,8 +688,11 @@ pub(crate) fn is_supervisor_not_ready(err: &ApiError) -> bool {
     }
 }
 
+/// What the operator sees after an approval of a run that someone else approved or ended.
+pub(super) const NO_LONGER_WAITS: &str = "The run no longer waits for approval";
+
 /// Whether the server refused an action because of the state of the run.
-fn is_operation_rejected(err: &ApiError) -> bool {
+pub(super) fn is_operation_rejected(err: &ApiError) -> bool {
     matches!(err, ApiError::Http { code: Some(code), .. } if code == "run.operation_rejected")
 }
 

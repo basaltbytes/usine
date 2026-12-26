@@ -371,9 +371,10 @@ pub fn contextual_actions_el(
                     .control_size(target.action_size())
                     .help("After CI on the same head passes, apply the labels that the CI wait records and mark the failure resolved")
                     .page_action(ids::RUN_APPLY_CI_LABELS, "Apply CI labels", Takes::unless(busy, true), move |s: &mut AppState| {
-                        target.start_action(s, &rid, RunActionKind::ApplyCiLabels {
-                                attempt_id: aid.clone(),
-                            }, "Applying CI labels…");
+                        let action = RunActionKind::ApplyCiLabels {
+                            attempt_id: aid.clone(),
+                        };
+                        target.start_action(s, &rid, action, "Applying CI labels…");
                     })
                     .build(&theme.kit)
                     .key(format!("{prefix}-action-ci-labels")),
@@ -473,10 +474,11 @@ pub fn contextual_actions_el(
                         "Apply the label changes of outcome {outcome}, record it, and close the run as succeeded"
                     ))
                     .page_action(pick, format!("Pick {outcome}"), Takes::unless(busy, true), move |s: &mut AppState| {
-                        target.start_action(s, &rid, RunActionKind::PickOutcome {
-                                attempt_id: aid_c.clone(),
-                                outcome: out_c.clone(),
-                            }, "Applying the outcome…");
+                        let action = RunActionKind::PickOutcome {
+                            attempt_id: aid_c.clone(),
+                            outcome: out_c.clone(),
+                        };
+                        target.start_action(s, &rid, action, "Applying the outcome…");
                     })
                     .build(&theme.kit)
                     .key(format!("{prefix}-action-pick-{idx}")),
@@ -672,16 +674,12 @@ fn dispatch_planned_action(
             );
         }
         PlannedAction::RunAgain => {
-            target.start_action(
-                state,
-                run_id,
-                RunActionKind::RunAgain {
-                    task: task.to_owned(),
-                    agent: agent.to_owned(),
-                    project: target.project(state),
-                },
-                "Opening a run…",
-            );
+            let action = RunActionKind::RunAgain {
+                task: task.to_owned(),
+                agent: agent.to_owned(),
+                project: target.project(state),
+            };
+            target.start_action(state, run_id, action, "Opening a run…");
         }
         PlannedAction::EditRunAgain => {
             target.clear_cycle_blocked(state);
@@ -698,14 +696,10 @@ fn dispatch_planned_action(
             );
         }
         PlannedAction::Resolve { attempt_id, .. } => {
-            target.start_action(
-                state,
-                run_id,
-                RunActionKind::ResolveFailure {
-                    attempt_id: attempt_id.clone(),
-                },
-                "Marking resolved…",
-            );
+            let action = RunActionKind::ResolveFailure {
+                attempt_id: attempt_id.clone(),
+            };
+            target.start_action(state, run_id, action, "Marking resolved…");
         }
         PlannedAction::Cancel => {
             target.set_confirm_cancel(state, true);

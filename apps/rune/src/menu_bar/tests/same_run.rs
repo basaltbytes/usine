@@ -1,14 +1,15 @@
 //! Approvals of one run from the menu and from the places of the window that show the run.
 
 use usine_rune_core::api::types::{
-    BoardLaneView, Can, DeskView, RunAgainResult, StallReasonView, StalledItemView,
+    Action, BoardLaneView, Can, DeskView, RunAgainResult, StallReasonView, StalledItemView,
 };
 
 use super::*;
 use crate::state::RunDrawerState;
 
 /// The places that show run 142, and the controls that approve it there.
-const PLACES: [(&str, &[&str]); 3] = [
+const PLACES: [(&str, &[&str]); 4] = [
+    ("overview", &["need-notice-action-need-142-0"]),
     ("run-approval", &["run-page-action-approve"]),
     ("run-drawer", &["run-drawer-action-approve"]),
     (
@@ -66,14 +67,14 @@ fn the_menu_knows_of_an_approval_from_a_place_that_shows_the_run() {
         approvals(&mut sent);
         for error in [Some("The branch is gone"), None] {
             press(&mut rt, controls);
-            assert_eq!(approvals(&mut sent), ["run-142"], "{scene}");
+            let approval = sent_approval(&mut sent, "run-142");
             let (_, label, enabled) = approve_item(&rt.state, 142);
             assert_eq!((label.as_str(), enabled), ("Approving…", false), "{scene}");
             assert_eq!(rt.state.approval_refusal("need-142"), None, "{scene}");
             pick(&mut rt, "need.approve:need-142");
             assert!(approvals(&mut sent).is_empty(), "{scene}");
 
-            rt.update(|s, tx| s.apply_backend_event(finished(error), tx));
+            rt.update(|s, tx| s.apply_backend_event(answered(&approval, error), tx));
             rt.settle_all();
             rt.frame(1.0 / 60.0);
             assert_eq!(rt.state.approval_refusal("need-142"), error, "{scene}");
@@ -141,7 +142,7 @@ fn a_place_that_shows_the_run_waits_for_the_approval_from_the_menu() {
         let (mut rt, mut sent) = mount(scene);
         approvals(&mut sent);
         pick(&mut rt, "need.approve:need-142");
-        assert_eq!(approvals(&mut sent), ["run-142"], "{scene}");
+        let approval = sent_approval(&mut sent, "run-142");
         press(&mut rt, controls);
         assert!(approvals(&mut sent).is_empty(), "{scene}");
         // The menu of the card leaves it out.
@@ -152,7 +153,7 @@ fn a_place_that_shows_the_run_waits_for_the_approval_from_the_menu() {
             "{scene}"
         );
 
-        let refused = finished(Some("The branch is gone"));
+        let refused = answered(&approval, Some("The branch is gone"));
         rt.update(|s, tx| {
             s.board_ui.clear_transient();
             s.apply_backend_event(refused, tx);
@@ -173,17 +174,24 @@ fn run_commands(sent: &mut Sent) -> Vec<(&'static str, String)> {
             action: RunActionKind::RunAgain { .. },
         }
         | AppCommand::RunAgainUnchanged { run_id, .. } => Some(("run again", run_id)),
-        AppCommand::RunAction {
-            run_id,
-            action: RunActionKind::Approve,
-        } => Some(("approve", run_id)),
+        command if approved_run(&command).is_some() => {
+            approved_run(&command).map(|run| ("approve", run))
+        }
         AppCommand::RunAction { run_id, .. } => Some(("other", run_id)),
+        AppCommand::CallOperation {
+            operation,
+            parameters,
+            ..
+        } if operation == "usine.run_again" => {
+            let run = parameters["runId"].as_str().expect("run");
+            Some(("run again", run.to_owned()))
+        }
         _ => None,
     });
     runs.collect()
 }
 
-/// The answer to **Run again** of issue `number`. `item` tells whether a card or a row sent it.
+/// The answer to **Run again** of issue `number`. `item` tells whether a card sent it.
 fn ran_again(number: u64, item: bool, result: Result<RunAgainResult, String>) -> BackendEvent {
     BackendEvent::RunAgainFinished {
         item_key: item.then(|| format!("acme/core#{number}")),
@@ -254,7 +262,7 @@ fn a_card_and_the_drawer_beside_it_run_a_run_again_once() {
 /// another run.
 #[test]
 fn a_stalled_row_and_the_menu_send_one_action_on_a_run_at_a_time() {
-    const ROW: &str = "row-stall-run-again-run-142";
+    const ROW: &str = "row-stall-action-acme/core#142-core/implement";
     let mount = || {
         let (rt, mut sent) = mount_scene("overview", (1360.0, 2400.0), |state| {
             set_needs(state, [approval(9, true), approval(142, true)]);
@@ -267,7 +275,17 @@ fn a_stalled_row_and_the_menu_send_one_action_on_a_run_at_a_time() {
                     loop_name: run.loop_name.clone(),
                     item: state.desk.running[0].item.clone().expect("item"),
                     reason: StallReasonView::ClosedUnchanged { run },
-                    action: None,
+                    action: Some(Action::Operation {
+                        operation: "usine.run_again".to_owned(),
+                        label: "Run again".to_owned(),
+                        parameters: serde_json::Map::from_iter([(
+                            "runId".to_owned(),
+                            json!("run-142"),
+                        )]),
+                        repository: None,
+                        confirm: false,
+                        can: Can::allowed(),
+                    }),
                 }],
                 ..DeskView::default()
             };
@@ -277,35 +295,36 @@ fn a_stalled_row_and_the_menu_send_one_action_on_a_run_at_a_time() {
         (rt, sent)
     };
 
-    let claimed = RunAgainResult::Claimed {
-        run_id: "run-new".to_owned(),
-        event_id: "event-new".to_owned(),
+    let (mut rt, mut sent) = mount();
+    rt.click(ROW);
+    let mut commands = std::iter::from_fn(|| sent.try_recv().ok());
+    let request_id = commands.find_map(|command| match command {
+        AppCommand::CallOperation { request_id, .. } => Some(request_id),
+        _ => None,
+    });
+    let request_id = request_id.expect("Run again");
+    assert!(!approve_item(&rt.state, 142).2);
+    pick(&mut rt, "need.approve:need-142");
+    assert!(run_commands(&mut sent).is_empty());
+    assert!(approve_item(&rt.state, 9).2);
+    let refused = BackendEvent::OperationResult {
+        request_id,
+        operation: "usine.run_again".to_owned(),
+        label: "Run again".to_owned(),
+        result: Err("Unavailable".to_owned()),
     };
-    for answer in [Err("Unavailable".to_owned()), Ok(claimed)] {
-        let (mut rt, mut sent) = mount();
-        rt.click(ROW);
-        assert_eq!(
-            run_commands(&mut sent),
-            [("run again", "run-142".to_owned())]
-        );
-        assert!(!approve_item(&rt.state, 142).2);
-        pick(&mut rt, "need.approve:need-142");
-        assert!(run_commands(&mut sent).is_empty());
-        assert!(approve_item(&rt.state, 9).2);
-
-        apply(&mut rt, ran_again(142, true, answer));
-        assert!(approve_item(&rt.state, 142).2);
-        pick(&mut rt, "need.approve:need-142");
-        assert_eq!(run_commands(&mut sent), [("approve", "run-142".to_owned())]);
-    }
+    apply(&mut rt, refused);
+    assert!(approve_item(&rt.state, 142).2);
+    pick(&mut rt, "need.approve:need-142");
+    assert_eq!(run_commands(&mut sent), [("approve", "run-142".to_owned())]);
 
     let (mut rt, mut sent) = mount();
     pick(&mut rt, "need.approve:need-142");
-    assert_eq!(run_commands(&mut sent), [("approve", "run-142".to_owned())]);
+    let approval = sent_approval(&mut sent, "run-142");
     assert!(!enabled(&rt, ROW));
     rt.state.run_again_unchanged("run-142", None, None);
     assert!(run_commands(&mut sent).is_empty());
-    apply(&mut rt, finished(Some("The branch is gone")));
+    apply(&mut rt, answered(&approval, Some("The branch is gone")));
     assert!(enabled(&rt, ROW));
     rt.click(ROW);
     assert_eq!(
