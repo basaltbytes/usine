@@ -211,6 +211,26 @@ async fn a_typo_at_launch_costs_no_saved_connection() {
     }
 }
 
+/// Catches a channel that the switch of the updates window changes only until the next start.
+#[tokio::test]
+async fn a_switched_update_channel_survives_a_restart() {
+    let tmp = TempDir::new().expect("temp dir");
+    // Without a saved channel, the app starts on the channel of the build that runs the tests.
+    let mut app = App::launch(&tmp, &json!({ "update_channel": "stable" }).to_string());
+    for channel in [UpdateChannel::Next, UpdateChannel::Stable] {
+        app.handle.send(AppCommand::ToggleUpdateChannel);
+        let file = app.file.clone();
+        assert_eq!(app.quit()["update_channel"], channel.as_str());
+
+        app = App::start(temp_paths(&tmp), file, LaunchOptions::default());
+        let restored = app.sink.wait_for(0, |event| match event {
+            BackendEvent::UpdaterChanged(updater) => Some(updater.active_channel),
+            _ => None,
+        });
+        assert_eq!(restored.await, channel);
+    }
+}
+
 /// Catches a connection or an update channel that looks saved and is gone after a restart.
 #[tokio::test]
 async fn an_action_that_cannot_be_saved_reports_failure_and_changes_nothing() {
@@ -240,6 +260,7 @@ async fn an_action_that_cannot_be_saved_reports_failure_and_changes_nothing() {
             name: None,
         },
         AppCommand::ConfirmUpdateChannelSwitch,
+        AppCommand::ToggleUpdateChannel,
     ];
     for action in actions {
         let sent = format!("{action:?}");

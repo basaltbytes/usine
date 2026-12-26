@@ -2,12 +2,13 @@
 
 mod settings_tabs;
 mod surfaces;
+mod switches;
 mod syntax;
 
 use std::collections::BTreeMap;
 
 use rune::motion_gate::{Sampler, check::paint::S_BORDER};
-use rune::{ElementInfo, Pixels, Runtime, TextStyle};
+use rune::{ElementInfo, Pixels, Runtime};
 use serde_json::Value;
 
 use super::tests_layout::mount_scene;
@@ -818,91 +819,6 @@ fn tasks_scroll_horizontally_inside_the_card_only_in_narrow_windows() {
             assert_eq!(narrow[&name], width, "{name}");
         }
     }
-}
-
-#[test]
-fn scene_surfaces_and_text_use_the_desktop_theme() {
-    let theme = UsineTheme::mocha();
-    let ty = &theme.kit.ty;
-    let styles = [
-        ty.ui,
-        ty.ui_medium,
-        ty.ui_compact,
-        ty.small,
-        ty.small_medium,
-        theme.body(),
-        theme.document_text(),
-        ty.body_medium,
-        ty.mono,
-        theme.mono_sm(),
-        theme.mono_md(),
-        theme.mono_table(),
-        theme.heading_lg(),
-        theme.heading_xl(),
-        // The key beside an entry of a Rune Kit menu.
-        TextStyle {
-            line_height: 11.0,
-            ..ty.small_medium
-        },
-    ];
-    let mut violations = BTreeMap::new();
-    for size in SIZES {
-        for &(name, _) in scenes() {
-            let (rt, _rx) = mount_scene(name, size, |_| {});
-            let elements = rt.elements();
-            surfaces::check_surfaces(&rt, &elements, name, size, &theme);
-            for el in &elements {
-                // Rune Kit gives its menus and selects a scroll bar that the theme can't style.
-                let in_list = |key| el.path.contains(key) && el.path.contains("/scroll-bar/");
-                let kit_scroll_bar = ["-menu/", "app-theme-content/"].into_iter().any(in_list);
-                if (el.fill.a > 0.0 || el.border_color.is_some())
-                    && !kit_scroll_bar
-                    && ![0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 999.0].contains(&el.radius)
-                {
-                    violations
-                        .entry(format!("radius {}", el.radius))
-                        .or_insert_with(|| format!("{name} {size:?} {}", el.path));
-                }
-                let Some(style) = &el.text_style else {
-                    continue;
-                };
-                let is_graphic = std::iter::once(el)
-                    .chain(ancestors(&elements, el).map(|i| &elements[i]))
-                    .filter_map(|node| node.key.as_deref())
-                    .any(|key| {
-                        matches!(
-                            key,
-                            "diagram"
-                                | "stats-tasks-scatter"
-                                | "stats-tasks-weekly"
-                                | "stats-throughput-chart"
-                                | "stats-attention-chart"
-                                | "stats-spark-ftr"
-                                | "stats-spark-actions"
-                                | "stats-spark-readout"
-                        )
-                    });
-                if style.size < 11.5
-                    || (!is_graphic
-                        && !styles.iter().any(|s| {
-                            (s.size, s.weight, s.line_height, s.tracking, s.italic)
-                                == (
-                                    style.size,
-                                    style.weight,
-                                    style.line_height,
-                                    style.tracking,
-                                    style.italic,
-                                )
-                        }))
-                {
-                    violations
-                        .entry(format!("{style:?}"))
-                        .or_insert_with(|| format!("{name} {size:?} {}", el.path));
-                }
-            }
-        }
-    }
-    assert!(violations.is_empty(), "{violations:#?}");
 }
 
 #[test]

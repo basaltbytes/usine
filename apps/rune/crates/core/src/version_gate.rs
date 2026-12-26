@@ -46,11 +46,11 @@ impl UpdateChannel {
         }
     }
 
-    /// Returns the human-readable channel label (`"Stable"` or `"Next"`).
+    /// Returns the name that users see (`"Stable"` or `"Pre-release"`).
     pub const fn label(self) -> &'static str {
         match self {
             Self::Stable => "Stable",
-            Self::Next => "Next",
+            Self::Next => "Pre-release",
         }
     }
 
@@ -80,6 +80,13 @@ impl UpdateChannel {
             Self::Stable => "latest",
             Self::Next => "next",
         }
+    }
+
+    /// Returns the channel of an npm dist-tag (`"latest"` or `"next"`), or `None` for another tag.
+    pub fn from_npm_dist_tag(tag: &str) -> Option<Self> {
+        [Self::Stable, Self::Next]
+            .into_iter()
+            .find(|channel| channel.npm_dist_tag() == tag)
     }
 }
 
@@ -609,7 +616,7 @@ mod tests {
         assert_eq!(UpdateChannel::Stable.as_str(), "stable");
         assert_eq!(UpdateChannel::Next.as_str(), "next");
         assert_eq!(UpdateChannel::Stable.label(), "Stable");
-        assert_eq!(UpdateChannel::Next.label(), "Next");
+        assert_eq!(UpdateChannel::Next.label(), "Pre-release");
         assert_eq!(UpdateChannel::Stable.other(), UpdateChannel::Next);
         assert_eq!(UpdateChannel::Next.other(), UpdateChannel::Stable);
         assert_eq!(UpdateChannel::Stable.npm_dist_tag(), "latest");
@@ -683,8 +690,8 @@ mod tests {
         assert_eq!(
             hint.map(|h| h.message()).as_deref(),
             Some(
-                "This instance runs a Next build while this app is on Stable. \
-                 Switch to the Next update channel to check for a compatible app."
+                "This instance runs a Pre-release build while this app is on Stable. \
+                 Switch to the Pre-release update channel to check for a compatible app."
             )
         );
         assert_eq!(
