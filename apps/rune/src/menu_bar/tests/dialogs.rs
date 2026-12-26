@@ -134,6 +134,42 @@ fn a_quit_that_waits_for_the_server_shows_the_window_and_a_skip() {
     assert!(!rt.state.asks_to_quit());
 }
 
+/// The text of the dialog under its title, while the server finishes a step of `runs`.
+fn wait_text(rt: &mut Runtime<AppState>, runs: Option<usize>) -> Option<String> {
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::StopWaitsForRuns(runs), tx));
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    let shown = rt.elements().into_iter().filter(|e| !e.exiting);
+    let mut texts = shown.filter_map(|e| e.text);
+    texts.find(|text| text.starts_with("Finishing"))
+}
+
+/// Catches a dialog that names the wrong number of runs, or a step when no run is in one.
+#[test]
+fn the_wait_for_the_server_says_how_many_runs_finish_a_step() {
+    let (mut rt, _sent) = mount_scene("quit-waits", (1360.0, 860.0), |_| {});
+    let mut says = |runs| wait_text(&mut rt, runs);
+    let two = says(Some(2));
+    assert_eq!(
+        two.as_deref(),
+        Some("Finishing the current step of 2 runs.")
+    );
+    let one = says(Some(1));
+    assert_eq!(one.as_deref(), Some("Finishing the current step of 1 run."));
+    let unknown = says(None);
+    assert_eq!(
+        unknown.as_deref(),
+        Some("Finishing the current step of the runs in progress.")
+    );
+    assert_eq!(says(Some(0)), None);
+    assert!(offers(&rt, "Quit now"));
+
+    // The skip ends the steps.
+    assert!(wait_text(&mut rt, Some(2)).is_some());
+    rt.click("server-stop-skip-btn");
+    assert_eq!(wait_text(&mut rt, Some(2)), None);
+}
+
 /// A switch to another folder stops the server too, and the app stays open.
 #[test]
 fn a_switch_that_waits_for_the_server_ends_with_its_next_phase() {

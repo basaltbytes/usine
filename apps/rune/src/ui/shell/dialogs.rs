@@ -273,12 +273,12 @@ pub(super) fn mount_server_stop_dialog(
         ("Stopping the local server…", "Stop now")
     };
     let skipped = state.skips_handover();
-    let body = if skipped {
-        "The local server skips the wait and closes."
-    } else {
-        "The local server finishes the short steps of its runs first, for 5 minutes at most. If you \
-         don't wait, the steps in progress are interrupted. The runs continue when you open this \
-         folder in usine again."
+    let body = match state.finishing_runs() {
+        _ if skipped => None,
+        Some(0) => None,
+        Some(1) => Some("Finishing the current step of 1 run.".to_owned()),
+        Some(runs) => Some(format!("Finishing the current step of {runs} runs.")),
+        None => Some("Finishing the current step of the runs in progress.".to_owned()),
     };
     let mut skip_btn = Button::new(skip_label)
         .variant(ButtonVariant::Neutral)
@@ -287,16 +287,16 @@ pub(super) fn mount_server_stop_dialog(
     if !skipped {
         skip_btn = skip_btn.on_press(AppState::skip_handover);
     }
-    Dialog::new("server-stop", title)
-        .open(true)
-        .fit()
-        .body_padded(true)
-        .child(
+    let mut dialog = Dialog::new("server-stop", title).open(true).fit();
+    if let Some(body) = body {
+        dialog = dialog.body_padded(true).child(
             text(body)
                 .font(theme.kit.ty.ui)
                 .color(theme.colors.text_muted)
                 .wrap(),
-        )
+        );
+    }
+    dialog
         .footer(dialog_footer(vec![
             skip_btn.build(&theme.kit).key("server-stop-skip-btn"),
         ]))

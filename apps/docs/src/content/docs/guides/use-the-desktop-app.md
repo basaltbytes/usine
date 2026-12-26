@@ -239,7 +239,7 @@ While the icon shows, closing the window only hides it. The app, its live update
 
 To quit, select **Quit usine** in the menu, or press **Command+Q** on macOS or **Ctrl+Q** on Windows and Linux. If the app manages a local server with runs in progress, it asks first. The runs continue when you open usine again.
 
-Before the local server stops, it [finishes the short steps](/guides/upgrade-an-instance/#what-happens-to-running-attempts) of its runs, for five minutes at most. If that takes longer than a moment, a dialog says so, and the app quits once the server stopped. To interrupt the steps in progress instead, select **Quit now**. When you switch connections, the same dialog offers **Stop now**. When the system ends your session, the app interrupts the steps in progress, and quits within a few seconds.
+Before the local server stops, it [finishes the short steps](/guides/upgrade-an-instance/#what-happens-to-running-attempts) of its runs, for five minutes at most. If that takes longer than a moment, a dialog says how many runs are in a short step, and the app quits once the server stopped. To interrupt the steps in progress instead, select **Quit now**. When you switch connections, the same dialog offers **Stop now**. When the system ends your session, the app interrupts the steps in progress, and quits within a few seconds.
 
 Without the icon, closing the window quits the app. This is the case when you [turn the icon off](#change-app-settings), and on a Linux desktop without a system tray. GNOME has none unless you install an extension that adds one, such as AppIndicator.
 
