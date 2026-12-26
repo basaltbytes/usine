@@ -179,7 +179,13 @@ export const boxdDriverFor = (
     const exec = yield* BoxdExec;
     const created = new Map<MachineId, BoxdMachine>();
     const unavailable = (code: string, message: string) =>
-      MachineUnavailableError.make({ worker, provider: "boxd", reason: reasonOf(code), message });
+      MachineUnavailableError.make({
+        worker,
+        provider: "boxd",
+        reason: reasonOf(code),
+        finding: refusesKey(code) ? "refused" : "unknown",
+        message,
+      });
     const apiError = (operation: string) => (failure: BoxdCallError) =>
       ProviderApiError.make({
         provider: "boxd",
@@ -412,6 +418,7 @@ export const boxdDriverFor = (
               worker,
               provider: "boxd",
               reason: "capacity",
+              finding: "ended",
               message: `The new boxd machine ended in state ${machine.status}`,
             });
           yield* Effect.logDebug("Waiting for boxd machine", {
@@ -432,6 +439,7 @@ export const boxdDriverFor = (
                       worker,
                       provider: "boxd",
                       reason: "capacity",
+                      finding: "gone",
                       message: "boxd removed the new machine before it was ready",
                     })
                   : unavailable(

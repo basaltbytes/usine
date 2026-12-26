@@ -465,7 +465,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
               credentialsFor(worker.address, Option.some(token), issuedAt),
             ),
           ),
-          Effect.mapError(operationError(operation)),
+          Effect.mapError(operation === "prepare" ? prepareError : operationError(operation)),
         );
       const credential = yield* renewableCredential(
         codeHost.credential,

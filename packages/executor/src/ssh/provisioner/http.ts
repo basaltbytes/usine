@@ -1,6 +1,7 @@
 import type { MachineProvider } from "@usine/core/worker";
 import { Effect, Option, type Redacted, Schema } from "effect";
 import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
+import type { MachineUnavailableError } from "../../executor.ts";
 
 /** The timeout for one provider API request. */
 const REQUEST_TIMEOUT = "30 seconds";
@@ -26,6 +27,12 @@ export type ProviderFailure = ProviderUnanswered | ProviderRefused;
 /** Whether the provider answered that the token is invalid or lacks a permission. */
 export const refusesToken = (failure: ProviderFailure): boolean =>
   failure._tag === "ProviderRefused" && (failure.status === 401 || failure.status === 403);
+
+/** Returns what `failure`, of a request for one existing machine, says about the machine. */
+export const findingOf = (failure: ProviderFailure): MachineUnavailableError["finding"] => {
+  if (refusesToken(failure)) return "refused";
+  return failure._tag === "ProviderRefused" && failure.status === 404 ? "gone" : "unknown";
+};
 
 /** A decoded provider API response. */
 export interface ProviderResponse {

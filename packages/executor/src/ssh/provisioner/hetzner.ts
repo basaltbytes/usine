@@ -8,6 +8,7 @@ import {
 import type { HetznerProvisioner } from "../model.ts";
 import { generateHostKey, type HostKeyPair } from "./host-key.ts";
 import {
+  findingOf,
   failureText,
   type ProviderFailure,
   type ProviderResponse,
@@ -427,6 +428,7 @@ export const hetznerDriverFor = (
                   worker,
                   provider: "hetzner",
                   reason: failure.status === 404 ? "capacity" : creationReason(failure),
+                  finding: findingOf(failure),
                   message:
                     failure.status === 404
                       ? "Hetzner Cloud removed the new server before it ran"

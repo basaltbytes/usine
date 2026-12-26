@@ -85,6 +85,8 @@ interface HetznerState {
   startingReads: number;
   /** The error that deletions get, if set. */
   deleteFails: CannedError | undefined;
+  /** The error that reads of one server get, if set. */
+  readFails: CannedError | undefined;
 }
 
 interface BoatLimits {
@@ -191,6 +193,7 @@ export const fakeProviders = () => {
     unreachable: false,
     startingReads: 1,
     deleteFails: undefined,
+    readFails: undefined,
   };
   const boat: BoatState = {
     snapshots: new Map([["usine-attempt", "ready"]]),
@@ -323,6 +326,8 @@ export const fakeProviders = () => {
             hetznerError({ status: 404, code: "not_found", message: "server not found" }),
           ];
         if (call.method === "GET") {
+          if (hetzner.readFails !== undefined)
+            return [hetzner.readFails.status, hetznerError(hetzner.readFails)];
           if (server.startingReads > 0) server.startingReads -= 1;
           else server.status = "running";
           return [200, { server: serverJson(server) }];

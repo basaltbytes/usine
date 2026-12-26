@@ -2,8 +2,14 @@ import type { ItemKey } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
 import type { RunId } from "@usine/core/run";
 import type { StepExecution } from "@usine/engine/step-executor";
-import { type Executor, reattaching, type Reattachment } from "@usine/executor";
-import { DateTime, Effect, Option, Ref } from "effect";
+import {
+  type Executor,
+  type ExecutorError,
+  reattaching,
+  type Reattachment,
+  type ReattachmentError,
+} from "@usine/executor";
+import { DateTime, Effect, Option, Ref, type Scope } from "effect";
 import type { ReconnectingRun } from "../worker-status.ts";
 
 /** What the change notice of a Run needs. */
@@ -20,6 +26,15 @@ const fieldsOf = ({ run, attempt }: Execution) => ({
   attemptId: attempt.id,
   worker: attempt.worker,
 });
+
+/** Runs `step` of an Attempt within the limit of its `reattachment`, if it is one. */
+export const withinLimitOf =
+  (reattachment: Option.Option<Reattachment>) =>
+  <A, R>(step: Effect.Effect<A, ExecutorError, R>) =>
+    Option.match(reattachment, {
+      onNone: (): Effect.Effect<A, ReattachmentError, R | Scope.Scope> => step,
+      onSome: (retried) => step.pipe(reattaching(retried)),
+    });
 
 /**
  * Starts reattachments, and holds the last error of each one that is tried again, for the views of

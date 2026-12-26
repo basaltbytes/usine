@@ -12,6 +12,7 @@ import {
   ExecutorOperationError,
   fullPreflight,
   type ReattachmentRetry,
+  WorkerMachines,
 } from "@usine/executor";
 import { AppSlug, GitHubApiError } from "@usine/github/github-app";
 import { AppWriter, GitHubIdentity } from "@usine/github/identity";
@@ -50,13 +51,14 @@ interface Prepared {
  * Starts the scheduler with one slot, over a GitHub that answers the first `failures` reads of the
  * writer account with `status` after `seconds`, and an executor that reads `limit`, the reattachment
  * limit in minutes that its Attempts started with. Records when the account was read and what the
- * executor was given to prepare.
+ * executor was given to prepare. An Attempt's machine is adopted after `adoptSeconds`.
  */
 const start = (
   failures: number,
   status: number,
   limit: ReturnType<Executor["Service"]["maxReattachMinutes"]> = Effect.succeedNone,
   seconds = 0,
+  adoptSeconds = 0,
 ) =>
   Effect.gen(function* () {
     const reads: Array<number> = [];
@@ -91,6 +93,16 @@ const start = (
           });
         }),
     });
+    const machines = yield* WorkerMachines.pipe(
+      Effect.provide(
+        Layer.mock(WorkerMachines)({
+          provisions: () => Effect.succeed(true),
+          adopt: () => Effect.succeedNone.pipe(Effect.delay(Duration.seconds(adoptSeconds))),
+          machines: Effect.succeed([]),
+          starts: Effect.succeed([]),
+        }),
+      ),
+    );
     const config = yield* Schema.decodeEffect(UsineConfig)({
       version: 1,
       repos: [{ name: "acme/demo" }],
@@ -98,7 +110,7 @@ const start = (
       workers: [{ name: "local", kind: "local", max_concurrent_attempts: 1 }],
     });
     const context = yield* Layer.build(
-      stepExecutorLayer(config, []).pipe(
+      stepExecutorLayer(config, [], { machines }).pipe(
         Layer.provide([schedulerTestLayer, executor, fixedConfigLayer(config), identity]),
       ),
     );
@@ -156,6 +168,16 @@ it.effect.each([
     message: "The limit settings.max_reattach_minutes (1) passed",
   },
   {
+    case: "the machine is still adopted",
+    failures: 0,
+    limit: Effect.succeedSome(1),
+    readSeconds: 0,
+    adoptSeconds: 75,
+    reads: [0],
+    endsAt: 60,
+    message: "The limit settings.max_reattach_minutes (1) passed",
+  },
+  {
     case: "the limit itself is still read",
     failures: 0,
     limit: Effect.succeedSome(1).pipe(Effect.delay("75 seconds")),
@@ -166,9 +188,9 @@ it.effect.each([
   },
 ])(
   "ends the Attempt without a preparation when its limit passes while $case",
-  ({ failures, limit, readSeconds, reads, endsAt, message }) =>
+  ({ failures, limit, readSeconds, adoptSeconds = 0, reads, endsAt, message }) =>
     Effect.gen(function* () {
-      const started = yield* start(failures, 502, limit, readSeconds);
+      const started = yield* start(failures, 502, limit, readSeconds, adoptSeconds);
       const running = yield* started.steps
         .execute(testExecution({ runId, attemptId, worker, reattach: true }), sink)
         .pipe(Effect.flip, Effect.forkChild);

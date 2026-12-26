@@ -4,7 +4,7 @@ import { assert, it } from "@effect/vitest";
 import { AttemptId } from "@usine/core/attempt";
 import type { AttemptRecovery } from "@usine/core/attempt/salvage";
 import { WorkerRoot } from "@usine/core/worker";
-import { DateTime, Deferred, Effect, Fiber, Option, Predicate, Redacted } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Option, Predicate, Redacted, Schema } from "effect";
 import type { CommandLine } from "effect/process";
 import { TestClock } from "effect/testing";
 import {
@@ -20,11 +20,14 @@ import { boxdApiLayer } from "../../../src/ssh/provisioner/boxd/grpc-client.ts";
 import { attemptTag } from "../../../src/ssh/provisioner/model.ts";
 import type { SshWorkerAddress } from "../../../src/ssh/model.ts";
 import { SshWorkers } from "../../../src/ssh/ssh.ts";
+import { AccessRefused, CheckoutGone } from "../../../src/reattachment.ts";
+import { failureAtLimit } from "../../checkout/support.ts";
 import { ADDRESS, fakeMachine, INSTANCE, request, WORKER } from "../support.ts";
 import {
   boatAddress,
   boxdAddress,
   hetznerAddress,
+  MACHINE_RUN,
   RUN,
   runtimeOf,
   sink,
@@ -346,5 +349,137 @@ it.effect.each([
       assert(error._tag === "WorkerCapabilityError", error.message);
       assert.strictEqual(error.capability, "provider");
     }
+  }),
+);
+
+const addresses = { hetzner: hetznerAddress, boat: boatAddress, boxd: boxdAddress };
+
+/** Creates the Attempt's machine in a process that then stops, and returns what is left of it. */
+const createdEarlier = Effect.fnUntraced(function* (provider: keyof typeof addresses) {
+  const machine = fakeMachine();
+  machine.state.localFiles.set("/keys/usine_boat.pub", "ssh-ed25519 AAAA test\n");
+  const providers = fakeProviders();
+  yield* WorkerMachines.pipe(
+    Effect.flatMap((machines) => machines.create(WORKER, MACHINE_RUN, request.attemptId, [])),
+    Effect.scoped,
+    Effect.provide(runtimeOf(machine, providers, addresses[provider])),
+  );
+  return { machine, providers };
+});
+
+/** Reattaches the Attempt without a limit until it fails or `onRetry` dies, and returns which. */
+const reattachmentEnd = (onRetry: Effect.Effect<void> = Effect.die("tried again")) =>
+  Executor.pipe(
+    Effect.flatMap((executor) =>
+      executor.prepare(CheckoutRequest.make({ ...request, reattach: true }), {
+        limit: Option.none(),
+        onRetry: () => onRetry,
+      }),
+    ),
+    Effect.scoped,
+    Effect.flip,
+    Effect.map((error) => {
+      if (error._tag === "CredentialUnavailableError") return error.message;
+      if (Schema.is(AccessRefused)(error.cause)) return "refused";
+      return Schema.is(CheckoutGone)(error.cause) ? error.cause.missing : error.message;
+    }),
+    Effect.catchDefect((defect) => Effect.succeed(String(defect))),
+  );
+
+const machineGone = `machine of attempt ${request.attemptId}`;
+
+it.live.each(
+  (["hetzner", "boat", "boxd"] as const).flatMap((provider) => [
+    { provider, status: 401, code: "UNAUTHENTICATED", end: "refused" },
+    { provider, status: 403, code: "PERMISSION_DENIED", end: "refused" },
+    { provider, status: 404, code: "NOT_FOUND", end: machineGone },
+    { provider, status: 422, code: "INVALID_ARGUMENT", end: "tried again" },
+    { provider, status: 503, code: "UNAVAILABLE", end: "tried again" },
+  ]),
+)(
+  "when $provider lists the machine and answers its read with $status: $end",
+  ({ provider, status, code, end }) =>
+    Effect.gen(function* () {
+      const { machine, providers } = yield* createdEarlier(provider);
+      providers.hetzner.readFails = { status, code, message: "scripted" };
+      providers.boat.readFails = { status, code, message: "scripted" };
+      providers.boxd.readFails = Option.some(code);
+      const ended = yield* reattachmentEnd().pipe(
+        Effect.provide(runtimeOf(machine, providers, addresses[provider])),
+      );
+      assert.strictEqual(ended, end);
+    }),
+);
+
+it.live("ends a reattachment whose machine is deleted after a first try found it", () =>
+  Effect.gen(function* () {
+    const { machine, providers } = yield* createdEarlier("hetzner");
+    machine.state.reachable = false;
+    const ended = yield* reattachmentEnd(
+      Effect.suspend(() => {
+        if (providers.hetzner.servers.size === 0) return Effect.die("tried again without it");
+        providers.hetzner.servers.clear();
+        return Effect.void;
+      }),
+    ).pipe(Effect.provide(runtimeOf(machine, providers, hetznerAddress)));
+    assert.strictEqual(ended, machineGone);
+    assert.strictEqual(providers.hetzner.servers.size, 0);
+  }),
+);
+
+it.live("ends a reattachment whose sandbox ended, and keeps the sandbox from a sweep", () =>
+  Effect.gen(function* () {
+    const { machine, providers } = yield* createdEarlier("boat");
+    for (const sandbox of providers.boat.sandboxes.values()) sandbox.state = "archived";
+    yield* Effect.gen(function* () {
+      const ended = yield* reattachmentEnd();
+      assert.strictEqual(ended, `running machine of worker ${WORKER}`);
+      yield* (yield* WorkerMachines).sweep;
+      assert.strictEqual(providers.boat.sandboxes.size, 1);
+    }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, boatAddress)));
+  }),
+);
+
+it.live("adopts a machine without its provider, and waits for the machine within the limit", () =>
+  Effect.gen(function* () {
+    const { machine, providers } = yield* createdEarlier("hetzner");
+    const { servers } = providers.hetzner;
+    for (const server of servers.values())
+      Object.assign(server, { status: "starting", startingReads: Infinity });
+    yield* Effect.gen(function* () {
+      const machines = yield* WorkerMachines;
+      const before = providers.calls.length;
+      const hold = yield* machines.adopt(WORKER, request.attemptId);
+      assert(Option.isSome(hold));
+      assert.lengthOf(providers.calls, before);
+      yield* machines.sweep;
+      assert.strictEqual(servers.size, 1, "a sweep keeps the adopted machine");
+      providers.hetzner.unreachable = true;
+      const executor = yield* Executor;
+      const failure = yield* failureAtLimit((retry) =>
+        executor.prepare(CheckoutRequest.make({ ...request, reattach: true }), {
+          ...retry,
+          onRetry: (error) => {
+            providers.hetzner.unreachable = false;
+            return retry.onRetry(error);
+          },
+        }),
+      );
+      assert.include(failure.message, "couldn't list the servers");
+      const reads = providers.calls.slice(before).filter(({ path }) => path !== "/servers");
+      assert.isAbove(reads.length, 1, "the second try waits for the machine to start");
+      yield* machines.release(hold.value);
+      yield* machines.sweep;
+      assert.strictEqual(servers.size, 1, "the machine can have the checkout");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([
+        runtimeOf(machine, providers, hetznerAddress, {
+          machinePollInterval: "3 seconds",
+          machineReadyTimeout: "10 minutes",
+        }),
+        TestClock.layer(),
+      ]),
+    );
   }),
 );

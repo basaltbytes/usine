@@ -148,6 +148,29 @@ describe("cloudflare Worker recovery", { timeout: SANDBOX_TEST_TIMEOUT }, () => 
       };
     };
 
+    it.live("ends a reattachment at once when the Worker refuses the credential grant", () =>
+      Effect.gen(function* () {
+        const worker = yield* fakeWorker;
+        const storage = new StubStorage();
+        yield* crashMidAttempt(worker, storage);
+        worker.state.refuseGrant = true;
+        const refused = yield* Executor.pipe(
+          Effect.flatMap((cloudflare) =>
+            cloudflare.prepare(reattaching(request), {
+              limit: Option.none(),
+              onRetry: (error) => Effect.die(new Error(`tried again after: ${error.message}`)),
+            }),
+          ),
+          Effect.flip,
+          Effect.scoped,
+          Effect.provide(executor(worker, mintingProvider(), completes, storage)),
+        );
+        assert(refused._tag === "WorkerCapabilityError", refused.message);
+        assert.strictEqual(refused.capability, "credentials");
+        assert.include(refused.message, "the Worker refused the Access service token");
+      }).pipe(Effect.scoped),
+    );
+
     it.live("holds the sandbox whose salvage the remote rejects", () =>
       Effect.gen(function* () {
         const worker = yield* fakeWorker;

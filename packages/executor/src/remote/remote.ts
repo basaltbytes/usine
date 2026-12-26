@@ -125,7 +125,7 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
     const workerWatches = yield* workerWatchesFor(commands);
     const attemptMachine =
       worker.attemptMachine ??
-      ((name: WorkerName, _attemptId: AttemptId) => worker.machineFor(name));
+      ((name: WorkerName, _attemptId: AttemptId, _reattach: boolean) => worker.machineFor(name));
     const leftoversOf = (attempt: AttemptRecovery) =>
       worker.leftovers === undefined
         ? workerLeftovers(attempt.worker).pipe(Effect.asSome)
@@ -708,7 +708,7 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
         });
       }
       const grant = yield* worker.grantFor(request.repository);
-      const machine = yield* attemptMachine(request.worker, request.attemptId);
+      const machine = yield* attemptMachine(request.worker, request.attemptId, request.reattach);
       // Runs last, after the checkout's release and the access's.
       yield* Effect.addFinalizer(
         () => worker.released?.(request.attemptId, machine) ?? Effect.void,

@@ -173,6 +173,13 @@ export class MachineUnavailableError extends Schema.TaggedError<
   worker: WorkerName,
   provider: MachineProvider,
   reason: MachineUnavailableReason,
+  /**
+   * What the provider answered about an existing machine: it doesn't have it (`gone`), the machine
+   * ended (`ended`), or it refuses the token (`refused`). `unknown` if a later request can succeed.
+   */
+  finding: Schema.Literals(["gone", "ended", "refused", "unknown"]).pipe(
+    Schema.withConstructorDefault(Effect.succeed("unknown")),
+  ),
   /** An operator-facing summary with the provider's own message. Contains no token. */
   message: Schema.NonEmptyString,
 }) {}
@@ -635,9 +642,9 @@ export class WorkerMachines extends Context.Service<
     ) => Effect.Effect<MachineGrant, MachineUnavailableError | WorkerCapabilityError>;
     /**
      * Holds the machine of `attemptId`, an Attempt from before a restart on `worker`, until
-     * `release`. Returns `None` if `worker` isn't provisioned or the provider no longer lists the
-     * machine. If the provider can't be read, the hold keeps a `sweep` from deleting the machine,
-     * and a later use looks it up again.
+     * `release`, so that no `sweep` deletes it. Doesn't ask the provider: the Attempt's preparation
+     * or recovery looks the machine up. Returns `None` if `worker` isn't provisioned or the
+     * Attempt's connection can't be read.
      */
     readonly adopt: (
       worker: WorkerName,

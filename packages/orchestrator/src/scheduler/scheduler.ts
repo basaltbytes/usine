@@ -66,7 +66,7 @@ import { type ProvisioningPause, type QueuedRun, WorkerStatus } from "../worker-
 import { type PassedCheck, preflightFor } from "./preflight.ts";
 import { decisionsWithNewLists, type PreflightRoster, reloadChecks, rosterOf } from "./roster.ts";
 import { provisioningPausesFor, type WorkerPause } from "./provisioning.ts";
-import { reattachmentsFor } from "./reattachments.ts";
+import { reattachmentsFor, withinLimitOf } from "./reattachments.ts";
 import { StreamCatalog } from "@usine/config/stream";
 
 /** A worker kind for which the scheduler has no configured executor. */
@@ -905,10 +905,8 @@ export const stepExecutorLayer = (
         const machine = (yield* Ref.get(runMachines)).get(execution.run.id)?.machine;
         if (execution.reattach) {
           const adopted = yield* machines.adopt(worker, attemptId);
-          if (machine !== undefined) {
-            const heldMachine = yield* Ref.get(machine);
-            if (Option.isNone(heldMachine)) yield* Ref.set(machine, adopted);
-          }
+          if (machine !== undefined)
+            yield* Ref.update(machine, (hold) => Option.orElse(hold, () => adopted));
           return yield* Effect.logDebug("The reattached Attempt keeps its machine", {
             ...fields,
             found: Option.isSome(adopted),
@@ -1000,7 +998,8 @@ export const stepExecutorLayer = (
           );
           // Only exe.dev writes to GitHub through another bot than the author of the commits.
           const writerLogin = writerLoginFor(executor.kind, commitAuthor.login);
-          yield* machineForAttempt(execution);
+          const machine = machineForAttempt(execution).pipe(withinLimitOf(reattachment));
+          yield* machine.pipe(Effect.mapError(asAttemptFailure));
           const prepared = yield* executor
             .prepare(
               CheckoutRequest.make({

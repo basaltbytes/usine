@@ -17,8 +17,13 @@ import {
   stubAttemptRuntime,
 } from "@usine/durable/testing";
 
-import { Effect, Layer, Option, Redacted } from "effect";
-import { hostLoginLockLayer, type AttemptConnections } from "../../../src/executor.ts";
+import { type Duration, Effect, Layer, Option, Redacted } from "effect";
+import {
+  type AttemptConnections,
+  CheckoutRequest,
+  Executor,
+  hostLoginLockLayer,
+} from "../../../src/executor.ts";
 import type { SshWorkerAddress } from "../../../src/ssh/model.ts";
 import type { BoxdApiLayer } from "../../../src/ssh/provisioner/boxd/client.ts";
 
@@ -31,6 +36,7 @@ import {
   INSTANCE_ID,
   LOCAL_TEMPORARY_DIRECTORY,
   mintingProvider,
+  request,
 } from "../support.ts";
 import { boatSettings, boxdSettings, hetznerSettings } from "./support.ts";
 
@@ -100,17 +106,18 @@ export const runtimeOf = (
     parent = completes,
     storage = new StubStorage(),
     harnesses = harnessesLive,
-    ...connectionOptions
+    ...executorOptions
   }: {
     readonly parent?: StubParent;
     readonly storage?: StubStorage;
     readonly harnesses?: typeof harnessesLive;
     readonly attemptConnections?: AttemptConnections<SshWorkerAddress>;
+    readonly machinePollInterval?: Duration.Input;
+    readonly machineReadyTimeout?: Duration.Input;
   } = {},
 ) =>
   sshLayer({
     workers: [address],
-    ...connectionOptions,
     instance: INSTANCE,
     instanceId: INSTANCE_ID,
     interruptGrace: "2 seconds",
@@ -118,6 +125,7 @@ export const runtimeOf = (
     boxdExec: providers.boxdExecOn(machine),
     providerEndpoints: { hetzner: HETZNER_TEST_API, boat: BOAT_TEST_API },
     machinePollInterval: "1 millis",
+    ...executorOptions,
   }).pipe(
     Layer.provide(harnesses),
     Layer.provide(machine.layer),
@@ -126,6 +134,15 @@ export const runtimeOf = (
     Layer.provide(hostLoginLockLayer),
     Layer.provide(providers.layer),
   );
+
+/** Reattaches `request`, which finds its machine and then fails, as no saved request exists. */
+export const failedReattachment = Executor.pipe(
+  Effect.flatMap((executor) =>
+    executor.prepare(CheckoutRequest.make({ ...request, reattach: true })),
+  ),
+  Effect.scoped,
+  Effect.flip,
+);
 
 /** Records the host key that an earlier process pinned for a Hetzner machine. */
 export const pinnedEarlier = (machine: ReturnType<typeof fakeMachine>, id: number) =>

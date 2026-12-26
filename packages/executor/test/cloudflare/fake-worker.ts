@@ -94,6 +94,8 @@ export interface FakeWorkerState {
    * key, as when the response is lost.
    */
   failGrant: boolean;
+  /** Whether the Worker refuses the Access service token of a grant of a provider's key. */
+  refuseGrant: boolean;
   /** Whether the Worker fails to publish credentials without a key, as a revocation does. */
   failRevoke: boolean;
   /**
@@ -346,6 +348,7 @@ export const fakeWorker = Effect.gen(function* () {
     models: {},
     lists: [],
     failGrant: false,
+    refuseGrant: false,
     failRevoke: false,
     survivor: "none",
     failReads: 0,
@@ -423,6 +426,7 @@ export const fakeWorker = Effect.gen(function* () {
           const grants = credentials.providers.length > 0;
           if (state.failRevoke && !grants)
             return json(response, 503, { _tag: "ContainerUnavailable", name, message: "busy" });
+          if (state.refuseGrant && grants) return json(response, 401, {});
           const refused = publish(sandbox, credentials);
           if (Option.isSome(refused)) return json(response, 409, refused.value);
           sandbox.grant = body;

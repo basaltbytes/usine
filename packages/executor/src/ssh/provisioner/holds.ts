@@ -72,11 +72,12 @@ export const machineHolds = Effect.gen(function* () {
   };
   const held = yield* Ref.make<ReadonlyMap<MachineHold, Held>>(new Map());
   const nextHold = yield* Ref.make(0);
-  const register = (fields: Omit<Held, "hold">) =>
+  /** Adds a held machine, under a new hold unless `fields` has one. */
+  const register = (fields: Omit<Held, "hold"> & { readonly hold?: MachineHold | undefined }) =>
     Ref.getAndUpdate(nextHold, (count) => count + 1).pipe(
       Effect.map((count): Held => ({
         ...fields,
-        hold: MachineHold.make(`machine-${String(count)}`),
+        hold: fields.hold ?? MachineHold.make(`machine-${String(count)}`),
       })),
       Effect.tap((entry) => Ref.update(held, (current) => new Map(current).set(entry.hold, entry))),
       Effect.tap(changed),
