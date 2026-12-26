@@ -1,8 +1,8 @@
 import { jsonKey } from "@usine/core/json-key";
-import { type Brand, Duration, Effect, Layer, Option, Schema } from "effect";
+import { type Brand, Deferred, Duration, Effect, Layer, Option, Schema } from "effect";
 // The test fixture uses native subprocess handles and synchronous process operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import {
   chmodSync,
   mkdirSync,
@@ -126,6 +126,31 @@ export const runCli = (
         error === null ? resolve(stdout) : reject(CliCommandFailed.make({ message: stderr })),
     );
   });
+
+/** Starts `script` as the desktop app does on Windows: with a pipe that takes its stop requests. */
+export const startWithInput = Effect.fn("test.startWithInput")(function* (
+  directory: InstanceDirectory,
+  script: string,
+  args: ReadonlyArray<string>,
+) {
+  const exited = yield* Deferred.make<number | null>();
+  const child = spawn(
+    process.execPath,
+    ["--experimental-strip-types", "--no-warnings", script, "up", ...args],
+    {
+      cwd: directory,
+      env: { ...process.env, USINE_STOP_REQUESTS: "stdin" },
+      stdio: ["pipe", "ignore", "ignore"],
+    },
+  );
+  if (child.pid !== undefined) pids.add(child.pid);
+  child.on("exit", (code) => Deferred.doneUnsafe(exited, Effect.succeed(code)));
+  return {
+    write: (text: string) => Effect.sync(() => child.stdin.write(text)),
+    exited: Deferred.await(exited).pipe(Effect.timeout("20 seconds")),
+    isAlive: () => child.exitCode === null,
+  };
+});
 
 export const UNIT = "usine-test.service";
 

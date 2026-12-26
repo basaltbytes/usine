@@ -27,7 +27,7 @@ import { LaunchdService } from "../../src/instance/launchd.ts";
 import { leaveUnfinished } from "../../src/instance/unfinished.ts";
 import { SystemdUnit } from "../../src/instance/systemd.ts";
 import { withGracefulShutdown } from "../../src/shutdown.ts";
-import { takeStopRequests } from "../../src/stop-requests.ts";
+import { takeStopRequests } from "../../src/input-requests.ts";
 
 const directory = process.cwd();
 const fixtureFile = (name) => join(directory, name);

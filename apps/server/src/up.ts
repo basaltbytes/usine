@@ -105,7 +105,7 @@ import { currentSystemService } from "./instance/systemd.ts";
 import { reloadOnHangup } from "./reload-signal.ts";
 import { logUnhandledRejections } from "./unhandled-rejection.ts";
 import { withGracefulShutdown } from "./shutdown.ts";
-import { takeStopRequests } from "./stop-requests.ts";
+import { takeStopRequests } from "./input-requests.ts";
 import { instanceHandover } from "./handover.ts";
 import { leaveUnfinished } from "./instance/unfinished.ts";
 import { heldRuntime } from "./upgrade/hold.ts";

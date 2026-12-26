@@ -11,7 +11,7 @@ use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::watch;
 use tracing::{debug, info, warn};
 
-/// Has the server take stop requests from its standard input (`apps/server/src/stop-requests.ts`).
+/// Has the server take stop requests from its standard input (`apps/server/src/input-requests.ts`).
 const STOP_REQUESTS_VARIABLE: &str = "USINE_STOP_REQUESTS";
 
 /// How long the server has at most to record the first request on its standard input. It does so
