@@ -11,6 +11,7 @@ import {
   SignInLabel,
 } from "@usine/core/computer";
 import { DateTime, Effect, FileSystem, Layer, Option, type Scope } from "effect";
+import { SqlClient } from "effect/sql";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { memoryComputerStoreLayer } from "../../src/computers/memory.ts";
 import { sqliteComputerStoreLayer } from "../../src/computers/sqlite.ts";
@@ -106,19 +107,52 @@ contract(
     Effect.map((context) => Layer.succeedContext(context)),
   ),
 );
-contract(
-  "sqlite",
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const directory = yield* fs.makeTempDirectoryScoped({
-      directory: sqliteTempDirectory(),
-      prefix: "usine-computer-contract-",
-    });
-    return Layer.fresh(
-      sqliteComputerStoreLayer.pipe(
-        Layer.provide(SqliteClient.layer({ filename: `${directory}/runtime.sqlite` })),
-        Layer.orDie,
-      ),
-    );
-  }).pipe(Effect.provide(NodeServices.layer), Effect.orDie),
-);
+/** Opens a store on one temporary SQLite file, with the client that the store writes through. */
+const sqliteFixture = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const directory = yield* fs.makeTempDirectoryScoped({
+    directory: sqliteTempDirectory(),
+    prefix: "usine-computer-contract-",
+  });
+  return Layer.fresh(
+    sqliteComputerStoreLayer.pipe(
+      Layer.provideMerge(SqliteClient.layer({ filename: `${directory}/runtime.sqlite` })),
+      Layer.orDie,
+    ),
+  );
+}).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+
+contract("sqlite", sqliteFixture);
+
+describe("ComputerStore: sqlite failures", () => {
+  // Catches a removal that deletes the computer without remembering its ID, which lets it return.
+  it.effect("keeps a computer whose removal can't be recorded, so that a retry removes it", () =>
+    Effect.gen(function* () {
+      const open = yield* sqliteFixture;
+      yield* Effect.gen(function* () {
+        const store = yield* ComputerStore;
+        const sql = yield* SqlClient.SqlClient;
+        yield* store.see(sighting(ada, "ada-laptop", 1));
+        yield* sql`CREATE TRIGGER fail_removal BEFORE INSERT ON usine_removed_computers BEGIN SELECT RAISE(ABORT, 'no room'); END`;
+        const failed = yield* store.remove(ada, laptop).pipe(Effect.flip);
+        assert.strictEqual(failed._tag, "ComputerStoreError");
+      }).pipe(Effect.provide(open));
+      yield* Effect.gen(function* () {
+        const store = yield* ComputerStore;
+        const sql = yield* SqlClient.SqlClient;
+        const kept = yield* store.list(ada);
+        assert.deepStrictEqual(
+          kept.map((computer) => computer.name),
+          ["ada-laptop"],
+        );
+        const recorded = yield* store.isRemoved(ada, laptop);
+        assert.isFalse(recorded);
+        yield* sql`DROP TRIGGER fail_removal`;
+        const retried = yield* store.remove(ada, laptop);
+        assert.isTrue(retried, "the retry finds the computer");
+        const remembered = yield* store.isRemoved(ada, laptop);
+        assert.isTrue(remembered);
+      }).pipe(Effect.provide(open));
+    }).pipe(Effect.scoped),
+  );
+});
