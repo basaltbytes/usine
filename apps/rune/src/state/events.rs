@@ -687,7 +687,7 @@ impl AppState {
                 None => self.push_toast(label, false),
             },
             BackendEvent::UpdaterChanged(snapshot) => self.updater = snapshot,
-            BackendEvent::UpdaterRestartRequested => tx.quit(),
+            BackendEvent::UpdaterRestartRequested => self.quit_to_update(tx),
             BackendEvent::ErrorBanner(banner) => self.error_banner = banner,
         }
         crate::ui::loops::follow_access(self);

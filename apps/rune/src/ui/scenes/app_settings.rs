@@ -5,6 +5,7 @@ use usine_rune_core::commands::ServerPhase;
 
 use super::desktop::SCENE_NOW_MS;
 use super::seed_ready_base;
+use crate::menu_bar::QuitTo;
 use crate::state::{AppState, Route};
 use crate::ui::app_settings;
 
@@ -57,7 +58,7 @@ pub(super) fn quit_confirm(state: &mut AppState) {
         entry.run.id = "run-143".to_owned();
     }
     running.extend(second);
-    state.ask_to_quit();
+    state.ask_to_quit(QuitTo::End);
 }
 
 /// The wait for the local server after the answer to `quit_confirm`.

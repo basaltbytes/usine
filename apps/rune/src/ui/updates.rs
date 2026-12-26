@@ -299,7 +299,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
                 .icon(&icons::REFRESH)
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular)
-                .on_press(|s: &mut AppState| s.send(AppCommand::RestartToUpdate))
+                .on_press(AppState::restart_to_update)
                 .build(k)
                 .key("updates-restart-btn");
 
@@ -911,6 +911,8 @@ mod tests {
                 is_channel_switch: false,
             },
         );
+        // Nothing on this computer ends with the app, so it doesn't ask first.
+        rt.state.server.pid = None;
         rt.invalidate();
         rt.settle_all();
         rt.frame(1.0 / 60.0);

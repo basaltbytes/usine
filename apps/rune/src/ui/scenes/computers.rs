@@ -12,6 +12,7 @@ use usine_rune_core::conversations::computers::{Sentence, agent_label};
 use super::desktop::{SCENE_NOW_MS, scene_connections};
 use super::detail::scene_conversations;
 use crate::state::{AgentHelp, AppState, ControlHost, PlaceControl};
+use crate::menu_bar::QuitTo;
 use crate::ui::app_settings;
 
 const LAPTOP: &str = "laptop";
@@ -287,5 +288,5 @@ pub(super) fn usage_limit(state: &mut AppState) {
 pub(super) fn quit(state: &mut AppState) {
     new_conversation(state);
     state.computers.this.open_turns = 1;
-    state.ask_to_quit();
+    state.ask_to_quit(QuitTo::End);
 }

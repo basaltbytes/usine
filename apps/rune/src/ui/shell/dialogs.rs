@@ -3,10 +3,10 @@
 
 use rune::{El, Tx, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
-use tracing::info;
 use usine_rune_core::commands::AppCommand;
 
 use crate::commands::ids;
+use crate::menu_bar::QuitTo;
 use crate::state::AppState;
 use crate::theme::ThemedOverlay;
 use crate::theme::UsineTheme;
@@ -216,9 +216,13 @@ pub(super) fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overla
 /// Asks before the app quits and interrupts what runs on this computer: a conversation of a remote
 /// instance, which ends, or the conversations and runs of its server, which continue later.
 pub(super) fn mount_quit_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
-    if !state.asks_to_quit() {
+    let Some(to) = state.quit_question() else {
         return;
-    }
+    };
+    let (question, quit) = match to {
+        QuitTo::End => ("Quit usine?", "Quit"),
+        QuitTo::Update => ("Restart usine?", "Restart"),
+    };
     let runs = state.quitting_interrupts_runs().then(|| match state.desk.running.len() {
         1 => "1 run is in progress on this computer. It continues when you open usine again."
             .to_owned(),
@@ -231,7 +235,7 @@ pub(super) fn mount_quit_dialog(state: &AppState, theme: &UsineTheme, overlays: 
     let (title, stay) = if linked || local {
         ("A conversation is running on this computer", "Keep running")
     } else {
-        ("Quit usine?", "Cancel")
+        (question, "Cancel")
     };
     let conversations = match (linked, local) {
         (true, true) => Some(
@@ -255,13 +259,10 @@ pub(super) fn mount_quit_dialog(state: &AppState, theme: &UsineTheme, overlays: 
             // A key press that was meant for another window doesn't quit.
             .autofocus()
             .key("quit-cancel-btn"),
-        Button::new("Quit")
+        Button::new(quit)
             .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Regular)
-            .on_press_tx(|_: &mut AppState, tx: &mut Tx| {
-                info!("Quitting although it interrupts what runs here");
-                tx.quit();
-            })
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| s.quit_anyway(to, tx))
             .build(&theme.kit)
             .key("quit-confirm-btn"),
     ]);

@@ -190,3 +190,54 @@ fn quitting_asks_only_when_it_stops_a_server_with_runs() {
     rt.update(|s, tx| s.apply_backend_event(BackendEvent::DeskLoaded(desk), tx));
     assert!(!rt.state.asks_to_quit());
 }
+
+/// Catches an update that stops a running conversation without a word, one whose updater already
+/// waits for the app to end while the question is open, and one that asks twice.
+#[test]
+fn an_update_asks_before_it_stops_a_conversation() {
+    let app = |open_turns: u64| {
+        let (mut rt, mut sent) = mount_scene("desktop-updates", (1360.0, 860.0), |state| {
+            on_remote(state, true, Vec::new());
+            state.computers.this.open_turns = open_turns;
+        });
+        while sent.try_recv().is_ok() {}
+        rt.click("updates-restart-btn");
+        frame(&mut rt);
+        (rt, sent)
+    };
+    let updates = |sent: &mut Sent| {
+        let sent = std::iter::from_fn(|| sent.try_recv().ok());
+        sent.filter(|command| matches!(command, AppCommand::RestartToUpdate))
+            .count()
+    };
+    let updater_waits = |rt: &mut Runtime<AppState>| {
+        rt.update(|s, tx| s.apply_backend_event(BackendEvent::UpdaterRestartRequested, tx));
+        frame(rt);
+    };
+
+    let (mut rt, mut sent) = app(1);
+    assert!(rt.state.asks_to_quit());
+    assert_eq!(updates(&mut sent), 0);
+    rt.click("quit-cancel-btn");
+    frame(&mut rt);
+    assert!(!rt.state.asks_to_quit());
+    assert_eq!((updates(&mut sent), rt.shell_request), (0, None));
+
+    let (mut rt, mut sent) = app(1);
+    rt.click("quit-confirm-btn");
+    frame(&mut rt);
+    assert_eq!((updates(&mut sent), rt.shell_request), (1, None));
+    updater_waits(&mut rt);
+    assert!(!rt.state.asks_to_quit());
+    assert_eq!(rt.shell_request, Some(Shell::Quit));
+
+    // A conversation can start while the updater does.
+    for (open_turns, request) in [(0, Some(Shell::Quit)), (1, None)] {
+        let (mut rt, mut sent) = app(0);
+        assert_eq!(updates(&mut sent), 1);
+        rt.state.computers.this.open_turns = open_turns;
+        updater_waits(&mut rt);
+        assert_eq!(rt.state.asks_to_quit(), open_turns > 0);
+        assert_eq!(rt.shell_request, request);
+    }
+}

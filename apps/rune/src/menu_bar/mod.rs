@@ -22,6 +22,7 @@ use crate::state::{AppState, login_item, may_approve, toasts_notify};
 use crate::ui::overview_needs::asks_to_cancel_run_of;
 use crate::ui::shell;
 use icon::{Icon, Look};
+pub(crate) use window::QuitTo;
 use window::Window;
 
 /// What the operator calls the place of the icon.
@@ -49,8 +50,10 @@ pub(crate) struct MenuBar {
     window_hidden: bool,
     /// What the system told last. It tells of a hide only later.
     window_visible: bool,
-    /// The question whether to quit is open.
-    asks_to_quit: bool,
+    /// The question whether to quit is open, and what the app does after a yes.
+    asks_to_quit: Option<QuitTo>,
+    /// The member agreed that the restart for an update interrupts what runs here.
+    may_update: bool,
     /// The app quits once its server stopped.
     quitting: bool,
     /// Without it, in tests and scenes, there is no server to stop.
@@ -73,7 +76,8 @@ impl Default for MenuBar {
             window: None,
             window_hidden: false,
             window_visible: true,
-            asks_to_quit: false,
+            asks_to_quit: None,
+            may_update: false,
             quitting: false,
             handover_skip: None,
             skips_handover: false,
@@ -178,7 +182,9 @@ impl AppState {
             info!("Showing the window: its {PLACE} icon is gone");
             self.show_window(None);
         }
-        self.menu_bar.asks_to_quit &= self.quitting_interrupts();
+        if !self.quitting_interrupts() {
+            self.stay();
+        }
         self.sync_server_stop();
     }
 
