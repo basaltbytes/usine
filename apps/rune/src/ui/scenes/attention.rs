@@ -27,25 +27,25 @@ fn reset() -> OperationCall {
     operation("Reset cycle budget", "usine.reset_cycle_budget", &ask)
 }
 
-fn discard() -> OperationCall {
-    let worker = [("worker", "retired-1")];
+fn discard(worker: &str) -> OperationCall {
+    let worker = [("worker", worker)];
     operation("Discard leftovers", "usine.discard_leftovers", &worker)
 }
 
-fn button(call: OperationCall, confirm: bool) -> Action {
+fn button(call: OperationCall) -> Action {
     Action::Operation {
         label: call.label,
         operation: call.operation,
         parameters: call.parameters,
         repository: call.repository,
-        confirm,
+        confirm: false,
         can: Can::allowed(),
     }
 }
 
 /// The action of the item that stalled because its cycle budget is used up.
 pub(super) fn reset_budget() -> Action {
-    button(reset(), false)
+    button(reset())
 }
 
 /// A run of `core/implement` on the issue `number` that waits for approval.
@@ -69,7 +69,7 @@ fn approval(id: &str, number: u64, title: &str) -> NeedView {
             "code": "run.approval_needed", "data": {}, "severity": "warning",
             "title": "core/implement: approval needed",
             "message": "Loop requires operator approval before opening a pull request.",
-            "actions": [button(approve, false)]
+            "actions": [button(approve)]
         }
     }))
 }
@@ -107,7 +107,7 @@ pub(super) fn sample_needs() -> Vec<NeedView> {
                 "code": "run.failed", "data": {}, "severity": "error",
                 "title": "core/implement: failed",
                 "message": "Integration check exited with status 1 on port bind test.",
-                "actions": [button(retry(), false)]
+                "actions": [button(retry())]
             }
         })),
         NeedView::from_raw(json!({
@@ -128,26 +128,58 @@ pub(super) fn sample_needs() -> Vec<NeedView> {
     ]
 }
 
+/// The entry `id` of the removed worker `worker`, which has two recorded attempts. Its leftovers can be
+/// discarded once none of them is `running`.
+pub(crate) fn removed_worker(id: &str, worker: &str, running: u64) -> NeedView {
+    let (message, can) = if running == 0 {
+        (
+            format!(
+                "{worker} is not in Instance > Workers. Startup does not reconcile the 2 recorded attempts on it. Add the worker back and restart usine up, or discard the leftovers."
+            ),
+            json!({ "allowed": true }),
+        )
+    } else {
+        let attempts = if running == 1 { "attempt" } else { "attempts" };
+        (
+            format!(
+                "{worker} is not in Instance > Workers. {running} {attempts} still running on it. Discard the leftovers after they end."
+            ),
+            json!({ "allowed": false, "reason": {
+                "code": "usine.worker_attempts_running",
+                "message": format!("Attempts still run on worker {worker}. Discard its leftovers after they end."),
+            } }),
+        )
+    };
+    let discard = discard(worker);
+    NeedView::from_raw(json!({
+        "_tag": "UnconfiguredWorkerNeed",
+        "id": id,
+        "worker": worker,
+        "attempts": 2,
+        "running": running,
+        "can": { "discardLeftovers": can },
+        "notice": {
+            "code": "usine.worker_unconfigured", "data": {}, "severity": "warning",
+            "title": "Worker not configured",
+            "message": message,
+            "actions": [{
+                "_tag": "Operation", "label": discard.label, "operation": discard.operation,
+                "parameters": discard.parameters, "confirm": true, "can": can
+            }]
+        }
+    }))
+}
+
 /// One entry of each kind whose button changes something: a failed run, a used-up cycle budget,
 /// and the leftovers of a removed worker.
 pub(super) fn need_kinds(state: &mut AppState) {
     scene_overview(state);
     state.deterministic_now_ms = Some(1_796_766_360_000);
-    let removed = NeedView::from_raw(json!({
-        "_tag": "UnconfiguredWorkerNeed",
-        "id": "need-worker-1",
-        "worker": "retired-1",
-        "attempts": 2,
-        "running": 0,
-        "can": { "discardLeftovers": { "allowed": true } },
-        "notice": {
-            "code": "usine.worker_unconfigured", "data": {}, "severity": "warning",
-            "title": "Worker not configured",
-            "message": "retired-1 is not in Instance > Workers. Startup does not reconcile the 2 recorded attempts on it. Add the worker back and restart usine up, or discard the leftovers.",
-            "actions": [button(discard(), true)]
-        }
-    }));
-    let needs = sample_needs().into_iter().skip(1).chain([removed]);
+    let needs =
+        sample_needs()
+            .into_iter()
+            .skip(1)
+            .chain([removed_worker("need-worker-1", "retired-1", 0)]);
     if let Some(overview) = &mut state.overview {
         overview.set_attention(needs.collect(), vec![]);
     }
@@ -157,7 +189,7 @@ pub(super) fn need_kinds(state: &mut AppState) {
 /// The question that Discard leftovers asks before the server runs it.
 pub(super) fn discard_leftovers(state: &mut AppState) {
     need_kinds(state);
-    state.pending_operation_confirm = Some(discard());
+    state.pending_operation_confirm = Some(discard("retired-1"));
 }
 
 pub(super) fn needs_attention(state: &mut AppState) {
@@ -214,7 +246,7 @@ pub(super) fn need_details(state: &mut AppState) {
         "notice":{
             "title":"core/implement: failed", "severity":"error",
             "message":"The **integration** check failed.\n\n1. Read the [pull request](https://github.com/acme/core/pull/139).\n2. Free the port, then retry `core/implement`.",
-            "actions":[button(retry(), false)]
+            "actions":[button(retry())]
         }
     }));
     if let Some(overview) = &mut state.overview {

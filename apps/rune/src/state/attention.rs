@@ -343,7 +343,7 @@ impl AppState {
     }
 
     /// The active entries, then the dismissed ones.
-    pub(super) fn needs(&self) -> impl Iterator<Item = &NeedView> {
+    pub(crate) fn needs(&self) -> impl Iterator<Item = &NeedView> {
         let overview = self.overview.iter();
         overview.flat_map(|o| o.needs_you().iter().chain(o.dismissed_needs()))
     }

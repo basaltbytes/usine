@@ -498,7 +498,7 @@ fn a_confirmation_closes_once_a_read_has_no_entry_for_it() {
 }
 
 /// Catches a read of the entries that closes a confirmation from another place, such as a stalled
-/// item or the Workers page.
+/// item.
 #[test]
 fn a_confirmation_that_no_entry_opened_outlives_a_read() {
     let (mut rt, _rx) = screen(vec![failed_run(false)], false);

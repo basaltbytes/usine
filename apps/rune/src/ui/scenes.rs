@@ -243,6 +243,8 @@ pub(crate) fn demo_brain() -> AgentBrain {
     }
 }
 
+#[cfg(test)]
+pub(crate) use attention::removed_worker;
 pub(crate) use desktop::ready_server;
 
 pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunSummaryView {

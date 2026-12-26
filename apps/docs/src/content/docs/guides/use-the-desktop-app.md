@@ -558,7 +558,9 @@ Each entry shows the title, message, and buttons that the server supplies, the s
 
 Select **Details** to read the full notice with Markdown formatting. Select a linked heading to open the issue or pull request in your browser.
 
-Some actions, such as **Discard leftovers**, ask you to confirm before they run. If the entry disappears or stops offering the action while the confirmation is open, the confirmation closes. Under **Removed workers** in **Instance > Workers**, **Discard leftovers** asks the same way.
+Some actions, such as **Discard leftovers**, ask you to confirm before they run. If the entry disappears or stops offering the action while the confirmation is open, the confirmation closes.
+
+**Removed workers** in **Instance > Workers** lists each worker that has running or recorded attempts but isn't in the configuration, even if you dismissed its entry. **Discard leftovers** asks for confirmation there too. It is available after the last attempt on the worker ends.
 
 While an action runs, its button shows a spinner, or its progress for **Return the answer now**, **Cancel run**, and **Dismiss**. Until the server responds, you can’t repeat the action or select another action on the same entry or run. This applies everywhere that the run has buttons: its entry, its item under **Stalled**, its card, its drawer, and its page. When you act on a run or reset a cycle budget, the entry disappears on success. If the action fails, the error appears beside the button, and the buttons become available again. If the server restarts during an action, the buttons also become available again. Check the result before you retry. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
 

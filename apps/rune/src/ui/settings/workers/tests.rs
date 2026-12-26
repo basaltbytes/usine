@@ -8,15 +8,16 @@ use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
     ConfigurationCapabilitiesView, ConfigurationDraft, ConfigurationEntityKey,
     ConfigurationEntityView, ContainerLimitsView, ContainerView, HarnessPreflightView,
-    HarnessPresentationView, MachineView, PreflightCheckView, ProvisioningPauseView,
+    HarnessPresentationView, MachineView, NeedView, PreflightCheckView, ProvisioningPauseView,
     RemovedWorkerView, WorkerConfigurationView, WorkerSlots, WorkersResponse,
 };
-use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
+use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigurationWriteError};
 
 use super::{
     WorkerMode, build_worker_json, detail_view, list_view, validate_worker_numeric_fields,
 };
-use crate::state::{AppState, CreateEntityStep, Route};
+use crate::state::{AppState, CreateEntityStep, NeedAction, Route};
+use crate::ui::scenes::removed_worker;
 use crate::ui::tests_design::{ancestors, is_disabled, keyed};
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
@@ -339,7 +340,7 @@ fn workers_list_renders_slots_preflight_button_and_removed_workers() {
         }],
         removed_workers: vec![RemovedWorkerView {
             name: "retired-1".to_owned(),
-            running: 0,
+            running: 1,
         }],
     });
 
@@ -387,82 +388,150 @@ fn workers_list_renders_slots_preflight_button_and_removed_workers() {
     }
 }
 
-/// Catches Discard leftovers, which deletes work, running without the member's consent, for
-/// another worker than the one they were asked about, on a busy worker, or twice.
-#[test]
-fn discard_leftovers_asks_about_its_worker_and_runs_once() {
-    let (mut rt, mut rx) = crate::ui::tests::build_scene_runtime("workers");
-    let removed = |name: &str, running| RemovedWorkerView {
+/// Shows a read of the Workers page and a read of **Needs attention**.
+fn show_reads(
+    rt: &mut Runtime<AppState>,
+    draining: &[(&str, u64)],
+    needs_you: Vec<NeedView>,
+    dismissed_needs: Vec<NeedView>,
+) {
+    let workers = rt.state.workers_ui.data.as_ref().expect("workers");
+    let draining = draining.iter().map(|&(name, running)| RemovedWorkerView {
         name: name.to_owned(),
         running,
+    });
+    let workers = BackendEvent::WorkersLoaded(Ok(WorkersResponse {
+        workers: workers.workers.clone(),
+        removed_workers: draining.collect(),
+    }));
+    let attention = BackendEvent::AttentionLoaded {
+        needs_you,
+        dismissed_needs,
     };
-    let workers = rt.state.workers_ui.data.as_mut().expect("workers");
-    workers.removed_workers = vec![removed("retired-busy", 2), removed("retired-1", 0)];
-    // Tall enough for the last card of the page.
+    for event in [workers, attention] {
+        rt.update(|s, tx| s.apply_backend_event(event, tx));
+    }
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+}
+
+/// Clicks `key` and returns whether a confirmation that names `retired-1` is open, and the
+/// operations that were sent.
+fn click_and_collect(
+    rt: &mut Runtime<AppState>,
+    rx: &mut mpsc::UnboundedReceiver<AppCommand>,
+    key: &str,
+) -> (bool, Vec<(String, Value)>) {
+    rt.click(key);
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    let asked = rt.find("operation-confirm-submit-btn").is_some();
+    let elements = rt.elements();
+    let mut shown = elements.iter().filter(|el| !el.exiting);
+    let names_worker = shown.any(|el| el.text.as_deref() == Some("worker=retired-1"));
+    assert_eq!(asked, names_worker, "{key}");
+    let sent = std::iter::from_fn(|| rx.try_recv().ok());
+    let called = sent.filter_map(|cmd| match cmd {
+        AppCommand::CallOperation {
+            operation,
+            parameters,
+            ..
+        } => Some((operation, Value::Object(parameters))),
+        _ => None,
+    });
+    (asked, called.collect())
+}
+
+/// Catches a removed worker that has no usable Discard leftovers after its last attempt, when the
+/// Workers read no longer lists it, and a discard, which deletes work, that runs without the
+/// member's consent, for another worker than the one they were asked about, while an attempt still
+/// runs, or twice.
+#[test]
+fn a_removed_worker_can_be_discarded_once_after_its_last_attempt_ends() {
+    const DISCARD: &str = "removed-worker-discard-retired-1";
+    let entry = |running| removed_worker("need-retired", "retired-1", running);
+    for dismissed in [false, true] {
+        let (mut rt, mut rx) = crate::ui::tests::build_scene_runtime("workers");
+        // Tall enough for the last card of the page.
+        rt.set_viewport((1360.0, 2400.0), 1.0);
+        let lists = |need| {
+            if dismissed {
+                (vec![], vec![need])
+            } else {
+                (vec![need], vec![])
+            }
+        };
+        let rows = |rt: &Runtime<AppState>| {
+            let elements = rt.elements();
+            let named = |el: &&rune::ElementInfo| {
+                !el.exiting && el.key.as_deref() == Some("removed-worker-retired-1")
+            };
+            elements.iter().filter(named).count()
+        };
+        show_reads(&mut rt, &[], vec![], vec![]);
+        assert_eq!(rows(&rt), 0);
+
+        // The last two cases are the two orders in which the reads can see the last attempt end.
+        for (draining, running) in [(Some(2), 2), (None, 1), (Some(1), 0)] {
+            let draining: Vec<_> = draining
+                .map(|leased| ("retired-1", leased))
+                .into_iter()
+                .collect();
+            let (active, hidden) = lists(entry(running));
+            show_reads(&mut rt, &draining, active, hidden);
+            assert_eq!(rows(&rt), 1);
+            assert!(is_disabled(&rt, DISCARD), "{draining:?}, {running}");
+            let clicked = click_and_collect(&mut rt, &mut rx, DISCARD);
+            assert_eq!(clicked, (false, vec![]), "{draining:?}, {running}");
+        }
+
+        let (active, hidden) = lists(entry(0));
+        show_reads(&mut rt, &[], active, hidden);
+        assert_eq!(rows(&rt), 1);
+        let mut click = |key: &str| click_and_collect(&mut rt, &mut rx, key);
+        assert_eq!(click(DISCARD), (true, vec![]));
+        assert_eq!(click("operation-confirm-cancel-btn"), (false, vec![]));
+        assert_eq!(click(DISCARD), (true, vec![]));
+        let call = (
+            "usine.discard_leftovers".to_owned(),
+            json!({"worker": "retired-1"}),
+        );
+        assert_eq!(click("operation-confirm-submit-btn"), (false, vec![call]));
+        // It still runs.
+        assert_eq!(click(DISCARD), (false, vec![]));
+    }
+}
+
+/// Catches Discard leftovers offered to a member whom the server refuses it.
+#[test]
+fn a_refused_discard_of_a_removed_worker_shows_the_reason() {
+    let refusal = "Only an admin can discard leftovers.";
+    let (mut rt, mut rx) = crate::ui::tests::build_scene_runtime("workers");
     rt.set_viewport((1360.0, 2400.0), 1.0);
-    let mut click = |key: &str| {
-        rt.click(key);
-        rt.frame(1.0 / 60.0);
-        rt.settle_all();
-        let asked = rt.find("operation-confirm-submit-btn").is_some();
-        let names_worker = rt
-            .elements()
-            .iter()
-            .any(|el| !el.exiting && el.text.as_deref() == Some("worker=retired-1"));
-        let sent = std::iter::from_fn(|| rx.try_recv().ok());
-        let discarded: Vec<_> = sent
-            .filter_map(|cmd| match cmd {
-                AppCommand::CallOperation {
-                    operation,
-                    parameters,
-                    ..
-                } => Some((operation, Value::Object(parameters))),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(asked, names_worker, "{key}");
-        (asked, discarded)
-    };
-    assert_eq!(
-        click("removed-worker-discard-retired-busy"),
-        (false, vec![])
-    );
-    assert_eq!(click("removed-worker-discard-retired-1"), (true, vec![]));
-    assert_eq!(click("operation-confirm-cancel-btn"), (false, vec![]));
-    assert_eq!(click("removed-worker-discard-retired-1"), (true, vec![]));
-    let call = (
-        "usine.discard_leftovers".to_owned(),
-        json!({"worker": "retired-1"}),
-    );
-    assert_eq!(click("operation-confirm-submit-btn"), (false, vec![call]));
-    // It still runs.
-    assert_eq!(click("removed-worker-discard-retired-1"), (false, vec![]));
+    let mut entry = removed_worker("need-retired", "retired-1", 0);
+    entry.raw["notice"]["actions"][0]["can"] =
+        json!({"allowed": false, "reason": {"code": "access.denied", "message": refusal}});
+    show_reads(&mut rt, &[], vec![entry], vec![]);
+    let discard = "removed-worker-discard-retired-1";
+    assert!(is_disabled(&rt, discard));
+    let help = keyed(&rt.elements(), discard).help.clone();
+    assert_eq!(help.as_deref(), Some(refusal));
+    let clicked = click_and_collect(&mut rt, &mut rx, discard);
+    assert_eq!(clicked, (false, vec![]));
 }
 
 /// Catches a worker that seems to be discarded while its entry is only being dismissed, and a
 /// refused discard that doesn't say why or whose error covers the worker's name.
 #[test]
 fn a_removed_worker_shows_a_pending_discard_and_its_error_only_for_a_discard() {
-    use crate::state::NeedAction;
-    use usine_rune_core::commands::BackendEvent;
-
-    let (kinds, _) = crate::ui::tests::build_scene_runtime("need-kinds");
-    let needs = kinds.state.overview.as_ref().expect("overview").needs_you();
-    let entry = needs.iter().find(|need| need.id() == "need-worker-1");
-    let entry = entry.expect("the entry of the worker").clone();
+    let entry = removed_worker("need-retired", "retired-1", 0);
     let dismissal = NeedAction::Dismiss {
         id: entry.attention_id(),
         revision: entry.attention_revision(),
         run_id: None,
     };
     let (mut rt, mut rx) = crate::ui::tests::build_scene_runtime("workers");
-    let overview = rt.state.overview.as_mut().expect("overview");
-    overview.set_attention(vec![entry], vec![]);
-    let data = rt.state.workers_ui.data.as_mut().expect("workers");
-    data.removed_workers = vec![RemovedWorkerView {
-        name: "retired-1".to_owned(),
-        running: 0,
-    }];
+    show_reads(&mut rt, &[], vec![entry], vec![]);
     // Tall enough for the last card of the page.
     rt.set_viewport((1360.0, 2400.0), 1.0);
     assert!(rt.state.start_need_action(dismissal));

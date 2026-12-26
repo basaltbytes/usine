@@ -215,6 +215,11 @@ impl NeedView {
         self.str_field("worker")
     }
 
+    /// Returns how many attempts of an `UnconfiguredWorkerNeed` have no recorded outcome yet.
+    pub fn running_attempts(&self) -> u64 {
+        self.raw.get("running").and_then(Value::as_u64).unwrap_or(0)
+    }
+
     /// Returns the most recently blocked loop of a `CycleBudgetNeed`, falling back to `ask.loop`.
     pub fn blocked_loop(&self) -> Option<&str> {
         let ask = self.raw.get("ask")?;
