@@ -65,6 +65,29 @@ pub(crate) fn shows_source(state: &AppState) -> bool {
     state.loops_ui.source.kind == "loop"
 }
 
+/// Returns whether the member can create a loop in `project_id`.
+fn can_create_loop(state: &AppState, project_id: &str) -> bool {
+    state
+        .project_by_id(project_id)
+        .and_then(|project| project.can.as_ref())
+        .is_some_and(|can| can.create_entity.loop_entity.allowed)
+}
+
+/// Closes each open form whose change the member can no longer make, and shows a member who can only
+/// read the current YAML of the open loop.
+pub(crate) fn follow_access(state: &mut AppState) {
+    if !state.loops_ui.can_edit() {
+        state.loops_ui.close_editors();
+        state.loops_ui.show_current_yaml();
+    }
+    if state.loops_ui.new_loop.is_some() {
+        let project = state.loops_ui.project.as_deref();
+        if !project.is_some_and(|project| can_create_loop(state, project)) {
+            state.loops_ui.new_loop = None;
+        }
+    }
+}
+
 /// Main Loops screen entry point rendered inside the application shell.
 pub fn view(
     state: &AppState,
@@ -201,7 +224,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         .center_y()
         .flex_wrap()
         .motion(rune::Spring::NONE);
-    if dirty {
+    if dirty && state.loops_ui.can_edit() {
         right = right
             .child(
                 text(if dirty_total == 1 {
@@ -244,15 +267,17 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         );
     }
 
-    right = right.child(mode_switch).child(
-        Button::new("New loop")
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Regular)
-            .on_press(|s: &mut AppState| open_new_loop_modal(s))
-            .build(&theme.kit)
-            .key("loops-new-btn")
-            .motion(rune::Spring::NONE),
-    );
+    right = right
+        .child(mode_switch)
+        .children(can_create_loop(state, project_id).then(|| {
+            Button::new("New loop")
+                .variant(ButtonVariant::Contrast)
+                .control_size(ControlSize::Regular)
+                .on_press(|s: &mut AppState| open_new_loop_modal(s))
+                .build(&theme.kit)
+                .key("loops-new-btn")
+                .motion(rune::Spring::NONE)
+        }));
 
     page_frame(col(), theme)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
@@ -466,15 +491,15 @@ fn flow_workspace(
                 &icons::LOOPS,
                 "No loops in this project",
                 "New loops start paused.",
-                Some(
+                can_create_loop(state, project_id).then(|| {
                     Button::new("New loop")
                         .icon(&icons::PLUS)
                         .variant(ButtonVariant::Contrast)
                         .control_size(ControlSize::Regular)
                         .on_press(|s: &mut AppState| open_new_loop_modal(s))
                         .build(&theme.kit)
-                        .key("flow-empty-new-loop"),
-                ),
+                        .key("flow-empty-new-loop")
+                }),
                 theme,
             ))
     } else {

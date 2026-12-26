@@ -33,11 +33,11 @@ import { classifyDiskFull } from "../disk-full.ts";
 import { commitIdentity } from "../child-environment.ts";
 import { cacheDirectoryName, type CheckoutOps } from "../provision.ts";
 import {
+  type AttemptContainer,
   type AttemptIsolation,
   attemptContainerName,
   containerCheckoutMarker,
   type ContainerSettings,
-  containersFor,
 } from "./container.ts";
 import { workerLeftoversFor } from "./leftovers.ts";
 import { workerWatchesFor } from "./liveness.ts";
@@ -111,7 +111,7 @@ interface RemotePlaceOptions {
  */
 export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<M>) =>
   Effect.gen(function* () {
-    const { commands, label } = worker;
+    const { commands, containers, label } = worker;
     const span = (name: string) => `${worker.spanPrefix}.${name}`;
     const abandonedWorktrees = yield* abandonedWorktreeSweepFor(commands);
     const workerLeftovers = yield* workerLeftoversFor(commands, worker.machineFor, worker.reclaim);
@@ -122,7 +122,6 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
     });
     const runtime = yield* AttemptRuntime;
     const workerWatches = yield* workerWatchesFor(commands);
-    const containers = containersFor(commands);
     const attemptMachine =
       worker.attemptMachine ??
       ((name: WorkerName, _attemptId: AttemptId) => worker.machineFor(name));
@@ -227,12 +226,14 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
       worktree: string,
       access: RemoteAccess,
       logins: ReadonlyArray<Harness>,
-    ) => ({
+    ): AttemptContainer => ({
+      _tag: "Attempt",
       name: attemptContainerName(attempt.attemptId),
       settings,
       worker: attempt.worker,
-      attemptId: Option.some(attempt.attemptId),
-      checkout: Option.some({ path: worktree, parent: `${machine.workerDirectory}/attempts` }),
+      attemptId: attempt.attemptId,
+      workerDirectory: machine.workerDirectory,
+      worktree,
       readOnly: [cachePath(machine, attempt.repository), ...access.readOnlyPaths],
       writable: access.writableMounts,
       logins,
@@ -649,11 +650,18 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
           current._tag === "Container"
             ? removing(attemptId, removeStandalone("cleanup", machine, attemptId, worktree)).pipe(
                 Effect.andThen(
-                  containers.remove(
-                    machine.shell,
-                    attemptContainerName(attemptId),
-                    current.settings.runtime,
-                  ),
+                  containers
+                    .temporaryDirectoryOf(machine.workerDirectory, current.settings, attemptId)
+                    .pipe(
+                      Effect.flatMap((temporaryDirectory) =>
+                        containers.remove(
+                          machine.shell,
+                          attemptContainerName(attemptId),
+                          current.settings,
+                          temporaryDirectory,
+                        ),
+                      ),
+                    ),
                 ),
               )
             : removing(attemptId, linked.removeWithoutAccess),

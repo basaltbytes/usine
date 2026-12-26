@@ -3,13 +3,18 @@
 
 mod drawer;
 mod menu;
+mod read_only;
 mod source;
 
 use std::path::PathBuf;
 
 use rune::{Env, Key, KeyEvent, MagnifyEvent, Mods, Runtime, WheelEvent};
 use tokio::sync::mpsc;
+use usine_rune_core::api::types::{
+    Can, ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView,
+};
 use usine_rune_core::commands::AppCommand;
+use usine_rune_core::flow::StoredEntity;
 
 use crate::state::{AppState, PendingLeave, Route, scenes};
 use crate::ui::loops::LoopsViewMode;
@@ -41,6 +46,37 @@ fn click_key(rt: &mut Runtime<AppState>, key: &str) {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1.0 / 60.0);
+}
+
+fn can(replace: bool, delete: bool) -> ConfigurationEntityCan {
+    let can = |allowed| {
+        if allowed {
+            Can::allowed()
+        } else {
+            Can::denied()
+        }
+    };
+    ConfigurationEntityCan {
+        replace_configuration_entity: can(replace),
+        delete_configuration_entity: can(delete),
+    }
+}
+
+fn stored_entity(kind: &str, identifier: &str, stored: &StoredEntity) -> ConfigurationEntityView {
+    ConfigurationEntityView {
+        key: ConfigurationEntityKey::new(kind, identifier),
+        value: stored.value.clone(),
+        text: stored.text.clone(),
+        number: stored.number,
+        quarantine: None,
+        can: stored.can.clone(),
+    }
+}
+
+/// Returns the project of a scene as the server sends it, with the scene's permissions.
+fn project_entity(state: &AppState) -> ConfigurationEntityView {
+    let stored = state.loops_ui.stored_project.as_ref();
+    stored_entity("project", "core", stored.expect("the project's entity"))
 }
 
 #[test]

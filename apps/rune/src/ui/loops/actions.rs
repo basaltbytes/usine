@@ -11,9 +11,10 @@ use usine_rune_core::flow::{
 };
 
 use crate::state::{AppState, PendingLeave, Route};
+use crate::ui::loops::fields::priority_text;
 use crate::ui::loops::state::{
     ApprovalMode, DRAWER_WIDTH, DrawerEditorMode, LabelFormState, LoopsUiState, LoopsViewMode,
-    NewLoopModalState, PreviewModalState, REVEAL_MARGIN, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP,
+    NewLoopModalState, PreviewModalState, REVEAL_MARGIN, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, is_touched,
 };
 
 impl LoopsUiState {
@@ -25,13 +26,45 @@ impl LoopsUiState {
         Some((stored.number, &stored.text))
     }
 
+    /// Returns whether the **YAML** tab shows an edit that leaving the page would discard.
     pub fn is_yaml_dirty(&self) -> bool {
+        self.yaml_tab_differs() && !self.shows_viewed_yaml()
+    }
+
+    /// Returns whether the **YAML** tab is open and its editor's text isn't the loop's.
+    pub(super) fn yaml_tab_differs(&self) -> bool {
         self.drawer_mode == DrawerEditorMode::Yaml
             && self
-                .drawer_loop
-                .as_deref()
-                .and_then(|id| self.yaml_base(id))
-                .is_some_and(|(_, text)| self.yaml_edit.text != text)
+                .drawer_yaml()
+                .is_some_and(|text| self.yaml_edit.text != text)
+    }
+
+    /// Returns the current YAML of the drawer's loop.
+    pub(super) fn drawer_yaml(&self) -> Option<&str> {
+        let id = self.drawer_loop.as_deref()?;
+        let (_, text) = self.yaml_base(id)?;
+        let read = self.replaced_yaml(id).filter(|_| !self.can_edit());
+        Some(read.unwrap_or(text))
+    }
+
+    /// Starts editing `text`, without an edit.
+    fn load_yaml(&mut self, text: String) {
+        self.yaml_edit = TextEdit::new(text.clone());
+        self.loaded_yaml = text;
+    }
+
+    /// Replaces the drawer's YAML with the loop's, and leaves the form as it is. The same text still
+    /// counts as edited if the member typed in it: it can be an edit undone during its save.
+    pub(super) fn sync_yaml_buffer(&mut self, loop_id: &str) {
+        let Some((_, text)) = self.yaml_base(loop_id) else {
+            return;
+        };
+        let text = text.to_owned();
+        let undone = self.yaml_edit.text == text && is_touched(&self.yaml_edit);
+        self.load_yaml(text);
+        if undone {
+            self.yaml_edit.mark_edited();
+        }
     }
 
     pub fn handle_loop_text_saved(
@@ -73,7 +106,7 @@ impl LoopsUiState {
             && entity.number >= *revision
         {
             if self.drawer_loop.as_ref() == Some(id) && self.yaml_edit.text == *text {
-                self.yaml_edit = TextEdit::new(entity.text.clone());
+                self.load_yaml(entity.text.clone());
             }
             self.saved_yaml.remove(id);
             if !self.drafts.loops.contains_key(id) {
@@ -86,35 +119,19 @@ impl LoopsUiState {
         let Some((_, stored_loop)) = self.stored_loops.get(loop_id) else {
             return;
         };
-        let Some((_, text)) = self.yaml_base(loop_id) else {
-            return;
-        };
         let flow = self.drafts.effective_loop(loop_id, stored_loop);
-        self.yaml_edit = TextEdit::new(text.to_owned());
         self.trigger_inputs.clear();
         self.condition_edit = TextEdit::new(flow.condition.clone().unwrap_or_default());
         self.prompt_edit = TextEdit::new(flow.body.clone());
-        self.approval_mode = if flow.approval == "none" {
-            ApprovalMode::None
-        } else if flow.approval == "required" {
-            ApprovalMode::Required
-        } else {
-            ApprovalMode::Condition
-        };
-        let approval_cel = if flow.approval == "none" || flow.approval == "required" {
-            String::new()
-        } else {
+        self.approval_mode = ApprovalMode::of(&flow.approval);
+        let approval_cel = if self.approval_mode == ApprovalMode::Condition {
             flow.approval.clone()
+        } else {
+            String::new()
         };
         self.approval_cel_edit = TextEdit::new(approval_cel);
         self.check_edit = TextEdit::new(flow.check.clone().unwrap_or_default());
-        let priority_str = match &flow.priority {
-            None => String::new(),
-            Some(Value::Number(n)) => n.to_string(),
-            Some(Value::String(s)) => s.clone(),
-            Some(other) => other.to_string(),
-        };
-        self.priority_edit = TextEdit::new(priority_str);
+        self.priority_edit = TextEdit::new(priority_text(flow.priority.as_ref()));
         self.step_edit = TextEdit::new(flow.step.clone());
         self.max_cycles_num = NumberFieldState::new(Some(flow.max_cycles as f64));
         let ci_mins = flow
@@ -129,6 +146,8 @@ impl LoopsUiState {
         self.prompt_editing = false;
         self.drawer_overlay = None;
         self.trigger_add_picker = None;
+        self.sync_yaml_buffer(loop_id);
+        self.show_current_yaml();
     }
 
     // -----------------------------------------------------------------------
@@ -286,7 +305,10 @@ pub fn open_loop_drawer(state: &mut AppState, loop_id: &str) {
             state.loops_ui.reveal_node(x, y, w, h, true);
         }
     }
-    trigger_loop_check(state, loop_id, None);
+    // The server checks a loop only for members who can edit it.
+    if state.loops_ui.can_edit() {
+        trigger_loop_check(state, loop_id, None);
+    }
 }
 
 /// Shows the drawer of a loop on the Flow canvas, the only view that has it. Unlike
@@ -311,6 +333,13 @@ pub fn close_loop_drawer(state: &mut AppState) {
     state.loops_ui.payload_picker_open = None;
     state.loops_ui.drawer_overlay = None;
     state.loops_ui.trigger_add_picker = None;
+}
+
+/// Highlights the lines of the label `name` on the canvas, or stops highlighting them.
+pub fn toggle_label_selection(state: &mut AppState, name: &str) {
+    let label = Focus::Label(name.to_owned());
+    let selected = &mut state.loops_ui.selected;
+    *selected = (selected.as_ref() != Some(&label)).then_some(label);
 }
 
 pub fn open_label_popover(state: &mut AppState, label: Option<&FlowLabel>, anchor_key: String) {
@@ -454,7 +483,7 @@ pub fn trigger_loop_check(state: &mut AppState, loop_id: &str, text_override: Op
 }
 
 pub fn save_flow_changes(state: &mut AppState) {
-    if state.loops_ui.saving || !state.loops_ui.has_unsaved_changes() {
+    if !can_save(state) {
         return;
     }
     let Some(project) = state.loops_ui.project.clone() else {
@@ -602,9 +631,11 @@ pub(crate) fn covers_flow(state: &AppState) -> bool {
         || ui.writing_sheet_open
 }
 
+/// Whether the member can save the unsaved edits on screen.
 pub(crate) fn can_save(state: &AppState) -> bool {
     matches!(state.route, Route::Loops { .. })
         && state.can_read_overview()
+        && state.loops_ui.can_edit()
         && state.loops_ui.has_unsaved_changes()
         && !state.loops_ui.saving
 }

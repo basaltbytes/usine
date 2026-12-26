@@ -1,6 +1,7 @@
 //! `loop.open` on the **Loops** page, which can hold edits of its own.
 
 use super::*;
+use crate::commands::ids;
 use crate::ui::loops::LoopsViewMode;
 use crate::ui::tests::run;
 
@@ -115,4 +116,26 @@ fn a_loop_opens_in_flow_after_the_list() {
         call(&mut rt, loop_call);
         assert_eq!(drawer(&rt), Some(name));
     }
+}
+
+/// Catches a second save of the same drafts while the server still writes the first one.
+#[test]
+fn a_flow_saves_once_until_the_server_answers() {
+    let (mut rt, mut sent) = open("loops-drawer", Value::Null);
+    click(&mut rt, "drawer-trig-without-rm-blocked");
+    sent_commands(&mut sent);
+    call(&mut rt, "flow.save");
+    rt.update(|s, tx| assert!(!s.run_command(ids::FLOW_SAVE, tx)));
+    let saves = sent_commands(&mut sent).into_iter();
+    let saves = saves.filter(|cmd| matches!(cmd, AppCommand::SaveFlowBatch { .. }));
+    assert_eq!(saves.count(), 1);
+
+    let refused = BackendEvent::FlowSaveFinished {
+        project: "core".to_owned(),
+        results: Vec::new(),
+        summary: "Nothing was saved".to_owned(),
+    };
+    rt.update(|s, tx| s.apply_backend_event(refused, tx));
+    frame(&mut rt);
+    call(&mut rt, "flow.save");
 }

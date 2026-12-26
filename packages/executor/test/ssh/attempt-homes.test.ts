@@ -29,6 +29,7 @@ import { execPath } from "node:process";
 import { fileURLToPath } from "node:url";
 import { hostLoginLockLayer } from "../../src/executor.ts";
 import { containersFor, type ContainerSettings } from "../../src/remote/container.ts";
+import { ContainerStore } from "../../src/remote/store.ts";
 import { type RemoteCommands, remoteCommandsFor } from "../../src/remote/commands.ts";
 import { type AttemptHomes, attemptHomeIn, attemptHomesFor } from "../../src/ssh/attempt-homes.ts";
 import type { SshMachine } from "../../src/ssh/model.ts";
@@ -260,6 +261,7 @@ describe.skipIf(process.platform !== "linux")("Claude container sessions (Linux 
         const settings: ContainerSettings = {
           process: "test",
           runtime,
+          store: ContainerStore.make("daemon-1 /var/lib/containers overlay"),
           hosts: {},
           image: ContainerImage.make("test-image"),
           limits: ContainerLimits.make({
@@ -268,7 +270,6 @@ describe.skipIf(process.platform !== "linux")("Claude container sessions (Linux 
             pids: ContainerPids.make(128),
           }),
           shmSizeMib: ContainerScratchMib.make(256),
-          tmpfsSizeMib: ContainerScratchMib.make(256),
           instance: "test",
           instanceId: INSTANCE_ID,
         };
@@ -286,15 +287,15 @@ describe.skipIf(process.platform !== "linux")("Claude container sessions (Linux 
           const held = yield* fs.exists(projects);
           assert.isTrue(held, "a preparing attempt retains its projects before checkout creation");
           yield* fs.makeDirectory(checkout, { recursive: true });
-          return yield* containersFor(commands).start("prepare", shell, {
+          const containers = yield* containersFor(commands);
+          return yield* containers.start("prepare", shell, {
+            _tag: "Attempt",
             name,
             settings,
             worker: ADDRESS.name,
-            attemptId: Option.some(attemptId),
-            checkout: Option.some({
-              path: checkout,
-              parent: `${machine.workerDirectory}/attempts`,
-            }),
+            attemptId,
+            workerDirectory: machine.workerDirectory,
+            worktree: checkout,
             readOnly: [],
             writable,
             logins: [harness],

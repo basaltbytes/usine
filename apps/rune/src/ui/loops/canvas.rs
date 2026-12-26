@@ -305,7 +305,14 @@ fn build_world(state: &AppState, scene: &FlowSceneData, theme: &UsineTheme) -> E
                         .is_some_and(|orig| same_label(orig, &label.name))
                 });
             let opacity = ui.live_hover.label_opacity(&label.name);
-            world = world.child(label_node(label, rect, is_selected, &opacity, theme));
+            world = world.child(label_node(
+                label,
+                rect,
+                is_selected,
+                ui.access,
+                &opacity,
+                theme,
+            ));
         }
         for (home, loop_id, rect) in &loop_nodes {
             if *home == Some(idx)
@@ -325,7 +332,10 @@ fn build_world(state: &AppState, scene: &FlowSceneData, theme: &UsineTheme) -> E
     }
 
     let creating_label = ui.open_label.as_ref().is_some_and(|f| f.is_new);
-    world.child(new_label_node(scene.slot, creating_label, theme))
+    world.children(
+        ui.can_edit()
+            .then(|| new_label_node(scene.slot, creating_label, theme)),
+    )
 }
 
 fn build_loop_card(
@@ -365,6 +375,7 @@ fn build_loop_card(
             changed,
             failed,
             selected,
+            access: ui.access,
             opacity: &opacity,
             open_moment: ui.open_moment.as_ref(),
             problems: &problems,

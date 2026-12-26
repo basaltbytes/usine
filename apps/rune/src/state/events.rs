@@ -3,6 +3,7 @@
 mod admin;
 mod config;
 mod connections;
+mod flow;
 mod incoming;
 mod run;
 mod server;
@@ -295,6 +296,11 @@ impl AppState {
                 self.loops_ui
                     .handle_entity_reloaded(&project, entity, self.configuration.as_ref());
             }
+            BackendEvent::FlowEntityReloadFailed {
+                project,
+                key,
+                error,
+            } => self.on_flow_entity_reload_failed(&project, &key, &error),
             BackendEvent::LoopTextSaved {
                 project,
                 name,
@@ -320,26 +326,12 @@ impl AppState {
                 project,
                 results,
                 summary,
-            } => {
-                let had_error = self
-                    .loops_ui
-                    .handle_save_finished(&project, &results, &summary);
-                self.push_toast(summary, had_error);
-            }
+            } => self.on_flow_save_finished(&project, &results, summary),
             BackendEvent::LoopCreated {
                 project,
                 name,
                 entity,
-            } => {
-                let short = usine_rune_core::flow::short_name(&name).to_owned();
-                self.loops_ui.handle_loop_created(
-                    &project,
-                    &name,
-                    entity,
-                    self.configuration.as_ref(),
-                );
-                self.push_toast(format!("Created loop {short}"), false);
-            }
+            } => self.on_loop_created(&project, &name, entity),
             BackendEvent::LoopCreateFailed { project, message } => {
                 self.loops_ui.handle_loop_create_failed(&project, &message);
                 self.push_toast(format!("Create loop: {message}"), true);
@@ -705,6 +697,7 @@ impl AppState {
             BackendEvent::UpdaterRestartRequested => tx.quit(),
             BackendEvent::ErrorBanner(banner) => self.error_banner = banner,
         }
+        crate::ui::loops::follow_access(self);
         if self.toast_wake_dirty {
             self.anchor_unclocked_toasts(tx.clock());
             crate::ui::live_clock::sync_toast_wake(self, tx);
