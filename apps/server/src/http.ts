@@ -61,6 +61,7 @@ import { installedApiVersion } from "./api-package.ts";
 import { versionRoutes } from "./versions.ts";
 import { ProjectId } from "@usine/core/project";
 import { authenticatedRoutes, type AuthServices } from "./auth/http.ts";
+import { RequestFullAccess } from "./auth/full-access.ts";
 import { RequestCredentialKind, RequestOperations } from "./auth/request.ts";
 import { ceilingAdmits } from "./auth/model.ts";
 import { OperatorToolCatalog } from "./mcp/tools.ts";
@@ -171,6 +172,17 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
           onSome: (id) => ({ scope: "project" as const, project: id }),
         }),
       });
+    const credential = yield* RequestCredentialKind;
+    // On the members' computers, a token with less access than its member reads that, whether its
+    // scopes or its list of operations refuse it.
+    const tokenDenied = (reason: "permission" | "token_ceiling") =>
+      Effect.gen(function* () {
+        const lessAccess =
+          group.identifier === OperatorApi.groups.computer.identifier &&
+          Option.contains(credential, "member") &&
+          !(yield* Effect.flatten(RequestFullAccess));
+        return yield* denied(lessAccess ? "full_access_required" : reason);
+      });
     if (requirement !== "public") {
       const grants = yield* RequestPermissions;
       const allowed =
@@ -183,12 +195,11 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
           route: endpoint.identifier,
           permission: requirement,
         });
-        return yield* denied("permission");
+        return yield* tokenDenied("permission");
       }
     }
     // A supervisor turn is read-only, and must not start conversations, queue more turns, or
     // change a member's review marks.
-    const credential = yield* RequestCredentialKind;
     if (
       Option.contains(credential, "turn") &&
       (memberGroups.has(group.identifier) ||
@@ -203,7 +214,7 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
       yield* Effect.logWarning("Operator route refused by the token's operation ceiling", {
         route: endpoint.identifier,
       });
-      return yield* denied("token_ceiling");
+      return yield* tokenDenied("token_ceiling");
     }
     const request = yield* HttpServerRequest.HttpServerRequest;
     const decoded =

@@ -38,7 +38,7 @@ const linkMember = Effect.fn("ComputerLink.member")(function* (
   if (token.value.kind !== "device") return yield* denied("member_required");
   yield* Effect.annotateCurrentSpan({ member: member.value.id, tokenId: token.value.id });
   if (!(yield* hasFullAccess(authentication, member.value.id, access.value)))
-    return yield* denied("token_ceiling");
+    return yield* denied("full_access_required");
   return member.value;
 });
 

@@ -3,11 +3,23 @@ import { NodeServices, NodeWS } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { LINK_PATH } from "@usine/api/computer/link";
 import { ComputerName } from "@usine/core/computer";
-import { Effect, Queue, Redacted, Schema, Stream } from "effect";
+import { MessageCode } from "@usine/core/message";
+import { OperationName, PluginName } from "@usine/core/plugin";
+import { PluginOperations } from "@usine/orchestrator/plugins/operations";
+import { Effect, Layer, Queue, Redacted, Schema, Stream } from "effect";
 import { FetchHttpClient, HttpServerResponse } from "effect/http";
 import { CheckedAgents, ComputerReport } from "../../src/computer/report.ts";
 import { alice } from "../auth/fixture.ts";
-import { alpha, computer, connected, localServer, onLaptop, serve, text } from "./fixture.ts";
+import {
+  alpha,
+  computer,
+  connected,
+  localServer,
+  onLaptop,
+  serve,
+  serveWith,
+  text,
+} from "./fixture.ts";
 
 const TIMEOUT = 60_000;
 const platform = Effect.provide([
@@ -145,6 +157,41 @@ describe("usine computer for the app that starts it", () => {
         const ended = yield* next;
         assert(ended._tag === "Ended");
         assert.strictEqual(ended.reason, "refused");
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  it.live(
+    "reports that the token of a sign-in has less access when a plugin has an operation",
+    () =>
+      Effect.gen(function* () {
+        const plugins = Layer.mock(PluginOperations)({
+          loaded: [
+            {
+              plugin: PluginName.make("sentry"),
+              label: "Check again",
+              descriptor: {
+                name: OperationName.make("sentry.recheck"),
+                label: MessageCode.make("sentry.recheck_label"),
+                parameters: Schema.Struct({}),
+                permission: "admin",
+                scope: "instance",
+                confirm: false,
+              },
+            },
+          ],
+        });
+        const instance = yield* serveWith({ plugins });
+        const laptop = yield* computer;
+        const { token } = yield* instance.signIn(alice);
+        const started = yield* laptop.start(instance.origin, token, ["--report"]);
+        const { next } = yield* reportsOf(started.lines);
+        const disconnected = yield* next;
+        assert.strictEqual(disconnected._tag, "Disconnected");
+        const ended = yield* next;
+        assert(ended._tag === "Ended");
+        assert.strictEqual(ended.reason, "refused");
+        assert.include(ended.message, "This token has less access than you");
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );

@@ -15,7 +15,7 @@ import {
 } from "@usine/api/computer/link";
 import { StoreFailed } from "@usine/api/errors";
 import { apiError } from "@usine/api/messages";
-import { administratorPermissions, PermissionGrant } from "@usine/core/access";
+import { administratorPermissions, PermissionGrant, ProjectScope } from "@usine/core/access";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import {
   ComputerId,
@@ -28,6 +28,7 @@ import {
 } from "@usine/core/computer";
 import { MessageCode } from "@usine/core/message";
 import { OperationName, PluginName } from "@usine/core/plugin";
+import { ProjectId } from "@usine/core/project";
 import { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import {
   Deferred,
@@ -180,19 +181,26 @@ describe("the token of a computer's link", () => {
         const { origin, services, signIn } = yield* serveWith({ plugins });
         const { authentication } = services;
         const http = yield* HttpClient.HttpClient;
-        /** Asks for a link with the credential in `header`, and expects `status`. */
-        const expectStatus = Effect.fn(function* (
-          header: Readonly<Record<string, string>>,
-          status: number,
-          reason: string,
-        ) {
+        /** Asks for a link with the credential in `header`, and returns the status and the body. */
+        const ask = Effect.fn(function* (header: Readonly<Record<string, string>>) {
           const answer = yield* http.execute(
             HttpClientRequest.get(`${origin}${LINK_PATH}`).pipe(
               HttpClientRequest.setHeaders(header),
             ),
           );
-          assert.strictEqual(answer.status, status, reason);
+          return { status: answer.status, body: yield* answer.text };
         });
+        const expectRefusal = Effect.fn(function* (
+          header: Readonly<Record<string, string>>,
+          sentence: string,
+          why: string,
+        ) {
+          const { status, body } = yield* ask(header);
+          assert.strictEqual(status, 403, why);
+          assert.include(body, sentence, why);
+        });
+        const memberOnly = "Sign in as a member";
+        const lessAccess = "This token has less access than you";
         const bearer = (secret: Redacted.Redacted<string>) => ({
           authorization: `Bearer ${Redacted.value(secret)}`,
         });
@@ -201,8 +209,12 @@ describe("the token of a computer's link", () => {
         const browser = yield* authentication.consumeLink(linkToken(link), Option.none());
         const session = Redacted.value(browser.secret);
         const page = { cookie: `${SESSION_COOKIE}=${session}` };
-        yield* expectStatus(page, 403, "a page in the member's browser can't open a link");
-        yield* expectStatus(bearer(browser.secret), 403, "a session isn't a device's token");
+        yield* expectRefusal(page, memberOnly, "a page in the member's browser can't open a link");
+        yield* expectRefusal(
+          bearer(browser.secret),
+          memberOnly,
+          "a session isn't a device's token",
+        );
 
         const everything = {
           name: TokenName.make("Laptop"),
@@ -220,17 +232,26 @@ describe("the token of a computer's link", () => {
           { ...everything, operations: Option.some([OperationId.make("computer.computers")]) },
           declared,
         );
-        yield* expectStatus(bearer(limited.secret), 403, "a list of operations is a ceiling");
+        yield* expectRefusal(
+          bearer(limited.secret),
+          lessAccess,
+          "a list of operations is a ceiling",
+        );
         const { token } = yield* signIn(alice);
-        yield* expectStatus(bearer(token), 403, "the token lists none of the plugin's");
+        yield* expectRefusal(bearer(token), lessAccess, "the token lists none of the plugin's");
         const partial = yield* authentication.createToken(
           session,
           { ...everything, pluginOperations: [recheck] },
           declared,
         );
-        yield* expectStatus(bearer(partial.secret), 403, "the token lists only one of the two");
+        yield* expectRefusal(
+          bearer(partial.secret),
+          lessAccess,
+          "the token lists only one of the two",
+        );
         const complete = yield* authentication.createToken(session, everything, declared);
-        yield* expectStatus(bearer(complete.secret), 426, "the link is a WebSocket");
+        const admitted = yield* complete.secret.pipe(bearer, ask);
+        assert.strictEqual(admitted.status, 426, "the link is a WebSocket");
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );
@@ -366,7 +387,22 @@ it.live(
       const narrow = yield* clientWith(script.secret);
       // It has all of the grants, and doesn't list the plugin's operations.
       const { client: unlisted } = yield* signIn(alice);
-      for (const { computer, conversation: posting } of [narrow, unlisted]) {
+      const limited = yield* authentication.createToken(
+        Redacted.value(browser.secret),
+        {
+          ...everything,
+          operations: Option.some(
+            [
+              "computer.computers",
+              "conversation.startConversation",
+              "conversation.postMessage",
+            ].map((id) => OperationId.make(id)),
+          ),
+        },
+        declared,
+      );
+      const ceiling = yield* clientWith(limited.secret);
+      for (const { computer, conversation: posting } of [narrow, unlisted, ceiling]) {
         const refused = yield* Effect.all([
           Effect.flip(computer.renameComputer({ params, payload: { name } })),
           Effect.flip(computer.checkComputer({ params })),
@@ -403,6 +439,46 @@ it.live(
         payload: { scope: alpha, message: onComputer },
       });
       yield* page.computer.removeComputer({ params });
+    }).pipe(Effect.scoped, platform),
+  TIMEOUT,
+);
+
+it.live(
+  "says that a token has less access than its member when it can't even list the computers",
+  () =>
+    Effect.gen(function* () {
+      const beta = ProjectScope.make({ project: ProjectId.make("beta") });
+      let grants: ReadonlyArray<PermissionGrant> = operator;
+      const { clientWith, services, signIn } = yield* serveWith({ permissions: () => grants });
+      const { authentication } = services;
+      const { client: full } = yield* signIn(alice);
+      const linked = yield* authentication.link;
+      const browser = yield* authentication.consumeLink(linkToken(linked), Option.none());
+      const limited = yield* authentication.createToken(Redacted.value(browser.secret), {
+        name: TokenName.make("A list of operations"),
+        scopes: operator,
+        operations: Option.some([OperationId.make("operator.overview")]),
+        expiresAt: Option.none(),
+        pluginOperations: [],
+      });
+      const listed = yield* clientWith(limited.secret);
+      const outsideList = yield* Effect.flip(listed.computer.computers());
+      // The member moves to another project, which the scopes of the token leave out.
+      const script = yield* authentication.issueDevice(alice, {
+        name: TokenName.make("A script for alpha"),
+        scopes: operator,
+      });
+      const scoped = yield* clientWith(script.secret);
+      grants = [PermissionGrant.make({ permission: "read", scope: beta })];
+      const outsideScopes = yield* Effect.flip(scoped.computer.computers());
+      for (const error of [outsideList, outsideScopes]) {
+        assert("code" in error && error.code === "access.denied");
+        assert.include(error.message, "This token has less access than you");
+      }
+      grants = [];
+      const withoutAccess = yield* Effect.flip(full.computer.computers());
+      assert("code" in withoutAccess && withoutAccess.code === "access.denied");
+      assert.include(withoutAccess.message, "You need the read permission");
     }).pipe(Effect.scoped, platform),
   TIMEOUT,
 );
