@@ -175,6 +175,8 @@ pub enum BackendEvent {
     WalkthroughReviewLoaded {
         run_id: String,
         name: String,
+        /// The number in the command that asked.
+        read: u64,
         result: Result<Option<WalkthroughReviewState>, String>,
     },
     WalkthroughReviewSaved {

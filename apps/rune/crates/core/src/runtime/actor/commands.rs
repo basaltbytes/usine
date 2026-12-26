@@ -263,15 +263,16 @@ impl RuntimeActor {
                     });
                 }
             }
-            AppCommand::LoadWalkthroughReview { run_id, name } => {
+            AppCommand::LoadWalkthroughReview { run_id, name, read } => {
                 if let Some(ctx) = self.fetch_ctx() {
                     tokio::spawn(async move {
-                        ctx.fetch_walkthrough_review(run_id, name).await;
+                        ctx.fetch_walkthrough_review(run_id, name, read).await;
                     });
                 } else {
                     self.sink.emit(BackendEvent::WalkthroughReviewLoaded {
                         run_id,
                         name,
+                        read,
                         result: Err("Local server is not running".to_owned()),
                     });
                 }

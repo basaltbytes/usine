@@ -196,8 +196,9 @@ impl AppState {
             BackendEvent::WalkthroughReviewLoaded {
                 run_id,
                 name,
+                read,
                 result,
-            } => self.on_walkthrough_review_loaded(run_id, name, result),
+            } => self.on_walkthrough_review_loaded(run_id, name, read, result),
             BackendEvent::WalkthroughReviewSaved {
                 run_id,
                 name,

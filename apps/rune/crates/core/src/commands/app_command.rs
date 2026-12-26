@@ -121,6 +121,8 @@ pub enum AppCommand {
     LoadWalkthroughReview {
         run_id: String,
         name: String,
+        /// The number of this read, which its answer repeats.
+        read: u64,
     },
     SaveWalkthroughReview {
         run_id: String,

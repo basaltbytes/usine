@@ -302,7 +302,7 @@ impl FetchCtx {
         self.emit(BackendEvent::ProjectBlobLoaded { task, sha, result });
     }
 
-    pub async fn fetch_walkthrough_review(&self, run_id: String, name: String) {
+    pub async fn fetch_walkthrough_review(&self, run_id: String, name: String, read: u64) {
         let _ = self.ensure_member_session().await;
         let result = match self.client.walkthrough_review(&run_id, &name).await {
             Ok(review) => Ok(review),
@@ -319,6 +319,7 @@ impl FetchCtx {
         self.emit(BackendEvent::WalkthroughReviewLoaded {
             run_id,
             name,
+            read,
             result,
         });
     }
