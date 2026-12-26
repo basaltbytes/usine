@@ -18,6 +18,7 @@ import { Effect, Fiber, Logger, Option, References } from "effect";
 import { ReadMarker } from "../../../src/conversation/model.ts";
 import type { ConversationStore } from "../../../src/conversation/store.ts";
 import {
+  after,
   at,
   conversationOf,
   member,
@@ -71,11 +72,6 @@ export const conversationArchiveContract = (adapter: StoreAdapter) =>
       });
       return { skipped, logged: Effect.withLogger(logger) };
     };
-    /** Waits for `turns` scheduler turns, so that a test meets another fiber between its steps. */
-    const after = (turns: number) =>
-      Effect.gen(function* () {
-        for (let turn = 0; turn < turns; turn++) yield* Effect.yieldNow;
-      });
     const withConversation = <A, E>(
       use: (
         store: ConversationStore["Service"],

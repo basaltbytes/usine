@@ -210,6 +210,20 @@ impl Drop for RuntimeShutdownGuard {
     }
 }
 
+/// Stops the managed server however the app ends. `last_step` registers what runs last before the
+/// process ends, as [`rune::fast_exit`] does.
+///
+/// Rune ends the process without returning from `run`, also at the end of the session, which skips
+/// or cuts the cleanup of a quit. The guard covers a panic and a failed start.
+fn stop_server_at_exit(
+    app: App<AppState>,
+    last_step: impl FnOnce(fn()),
+) -> (App<AppState>, RuntimeShutdownGuard) {
+    last_step(stop_for_session_end);
+    let app = app.on_quit_cleanup(QUIT_LIMIT, handle_quit_cleanup);
+    (app, RuntimeShutdownGuard)
+}
+
 const DEFAULT_WINDOW_SIZE: (f32, f32) = (1360.0, 860.0);
 const MIN_WINDOW_SIZE: (f32, f32) = (960.0, 620.0);
 const MAX_WINDOW_SIZE: (f32, f32) = (4096.0, 4096.0);
@@ -347,7 +361,7 @@ fn main() -> ExitCode {
         ..AppSpec::new("usine", initial_size, init_empty_state, ui::view)
     };
 
-    let app = App::new(spec);
+    let (app, _shutdown_guard) = stop_server_at_exit(App::new(spec), rune::fast_exit);
     let app_handle = app.handle();
     let launch_options = options.clone();
     let started = std::cell::Cell::new(false);
@@ -357,11 +371,6 @@ fn main() -> ExitCode {
         traffic_lights: Some((16.0, 17.0)),
         drag_regions: true,
     };
-
-    // Rune ends the process without returning from `run`, also at the end of the session, which
-    // skips or cuts `on_quit_cleanup`. The guard covers a panic and a failed start.
-    rune::fast_exit(stop_for_session_end);
-    let _shutdown_guard = RuntimeShutdownGuard;
 
     let initial_origin = options.origin.clone();
     let explicit_cli_target = options.origin.is_some() || options.instance_dir.is_some();
@@ -421,7 +430,6 @@ fn main() -> ExitCode {
         state.remember_run();
         state.flush_comments();
     })
-    .on_quit_cleanup(QUIT_LIMIT, handle_quit_cleanup)
     .keep_visible_during_quit_cleanup(true)
     .run();
 
@@ -443,9 +451,8 @@ mod tests {
     use rune::{App, AppSpec, Env, QuitReason};
 
     use super::{
-        DEFAULT_WINDOW_SIZE, MAX_WINDOW_SIZE, MIN_WINDOW_SIZE, QUIT_LIMIT, RuntimeShutdownGuard,
-        clamp_initial_window_size, handle_quit_cleanup, init_empty_state, is_headless_cli_arg,
-        store_active_runtime, ui,
+        DEFAULT_WINDOW_SIZE, MAX_WINDOW_SIZE, MIN_WINDOW_SIZE, clamp_initial_window_size,
+        init_empty_state, is_headless_cli_arg, stop_server_at_exit, store_active_runtime, ui,
     };
 
     /// Reports the port of the server once it is ready.
@@ -463,17 +470,28 @@ mod tests {
         }
     }
 
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Ending {
+        Session,
+        SessionDuringQuit,
+        Unwinding,
+    }
+
     /// Catches a logout that waits a minute for a server that doesn't end, and one that leaves the
-    /// server behind, also while a quit already waits for it. One test, because both share the
-    /// runtime of the app.
+    /// server behind, also while a quit already waits for it. A panic must not leave it behind
+    /// either. One test, because all share the runtime of the app.
     #[test]
     fn the_end_of_the_session_stops_a_stuck_server_within_seconds() {
-        for quits_first in [false, true] {
-            end_session_over_a_stuck_server(quits_first);
+        for ending in [
+            Ending::Session,
+            Ending::SessionDuringQuit,
+            Ending::Unwinding,
+        ] {
+            end_over_a_stuck_server(ending);
         }
     }
 
-    fn end_session_over_a_stuck_server(quits_first: bool) {
+    fn end_over_a_stuck_server(ending: Ending) {
         let folder = tempfile::tempdir().expect("folder");
         let path = |name: &str| folder.path().join(name);
         let entry = path("server.cjs");
@@ -498,12 +516,11 @@ mod tests {
             .expect("a ready server");
         let requests = || fs::read_to_string(path("instance/signals")).unwrap_or_default();
 
-        let guard = RuntimeShutdownGuard;
         let spec = AppSpec::new("usine", DEFAULT_WINDOW_SIZE, init_empty_state, ui::view);
-        let mut app = App::new(spec)
-            .on_quit_cleanup(QUIT_LIMIT, handle_quit_cleanup)
-            .headless_runtime(DEFAULT_WINDOW_SIZE, Env::default());
-        if quits_first {
+        let mut last_step = None;
+        let (app, guard) = stop_server_at_exit(App::new(spec), |last| last_step = Some(last));
+        let mut app = app.headless_runtime(DEFAULT_WINDOW_SIZE, Env::default());
+        if ending == Ending::SessionDuringQuit {
             app.request_quit(QuitReason::User);
             let deadline = Instant::now() + Duration::from_secs(30);
             while requests() != "1" {
@@ -514,15 +531,22 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(20));
             }
         }
-        app.request_quit(QuitReason::SessionEnd);
         let started = Instant::now();
-        drop(guard);
+        // A session that ends drops nothing, so the guard lives until the server is checked.
+        let _undropped = if ending == Ending::Unwinding {
+            drop(guard);
+            None
+        } else {
+            app.request_quit(QuitReason::SessionEnd);
+            last_step.expect("a last step")();
+            Some(guard)
+        };
         let took = started.elapsed();
-        assert!(took < Duration::from_secs(20), "{took:?}");
-        assert_eq!(requests(), "2");
+        assert!(took < Duration::from_secs(20), "{ending:?}: {took:?}");
+        assert_eq!(requests(), "2", "{ending:?}");
         assert!(
             TcpStream::connect(("127.0.0.1", port)).is_err(),
-            "the server still runs"
+            "{ending:?}: the server still runs"
         );
     }
 

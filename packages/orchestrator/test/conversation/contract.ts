@@ -42,6 +42,7 @@ import {
   restartTurn,
   startTurn,
   succeedTurn,
+  type RunningTurn,
   type Turn,
   TurnError,
   PostedWithSession,
@@ -53,7 +54,7 @@ import { OperatorLogin } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
-import { DateTime, Effect, Layer, Option, type Scope } from "effect";
+import { DateTime, Effect, Exit, Layer, Option, References, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { ConversationStore } from "../../src/conversation/store.ts";
 import { ReadMarker } from "../../src/conversation/model.ts";
@@ -147,6 +148,33 @@ export const queuedOf = (turn: Turn | undefined) =>
   turn !== undefined && isQueued(turn)
     ? Effect.succeed(turn)
     : Effect.die(new Error("Expected a queued turn"));
+
+/** Waits for `turns` scheduler turns, so that a test meets another fiber between its steps. */
+export const after = (turns: number) =>
+  Effect.gen(function* () {
+    for (let turn = 0; turn < turns; turn++) yield* Effect.yieldNow;
+  });
+
+const ends = ["answer", "failure"] as const;
+/** Ends `running` in `store` at minute 3, after 120 tokens. An answer replies "late". */
+const endLate = (
+  store: ConversationStore["Service"],
+  running: RunningTurn,
+  end: (typeof ends)[number],
+) => {
+  const saved = HarnessSession.make({
+    id: HarnessSessionId.make("saved-conversation"),
+    cwd: "/conversation",
+  });
+  const failure = TurnError.make({ message: "The model is gone" });
+  return end === "answer"
+    ? store.answer(
+        running,
+        succeedTurn(running, at(3), saved, spent(120)),
+        Reply.make({ body: MessageBody.make("late"), at: at(3) }),
+      )
+    : store.transition(running, failTurn(running, at(3), failure, spent(120)));
+};
 
 /** Returns a function that runs a test on a new store of `adapter`. */
 export const storeRunner =
@@ -425,16 +453,12 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
       ),
     );
 
-    it.effect.each(["answer", "failure"] as const)(
+    it.effect.each(ends)(
       "ends a canceled turn as canceled when its %s arrives after the cancellation",
       (end) =>
         Effect.gen(function* () {
           const { open } = yield* adapter.fixture;
           const conversation = conversationOf("c1", 1);
-          const saved = HarnessSession.make({
-            id: HarnessSessionId.make("saved-conversation"),
-            cwd: "/conversation",
-          });
           const canceled = yield* Effect.gen(function* () {
             const store = yield* ConversationStore;
             const post = postTo(conversation, "t1", 1, "first");
@@ -442,15 +466,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             const running = startTurn(queued, at(2), onInstance);
             yield* store.transition(queued, running);
             yield* store.cancel(running, other.login);
-            const failure = TurnError.make({ message: "The model is gone" });
-            const late =
-              end === "answer"
-                ? store.answer(
-                    running,
-                    succeedTurn(running, at(3), saved, spent(120)),
-                    Reply.make({ body: MessageBody.make("late"), at: at(3) }),
-                  )
-                : store.transition(running, failTurn(running, at(3), failure, spent(120)));
+            const late = endLate(store, running, end);
             const stored = yield* late;
             assert.deepStrictEqual(
               stored,
@@ -472,6 +488,63 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             ["first"],
             "no late reply",
           );
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect.each(ends)(
+      "lets either the %s or the cancellation win when both are written at once",
+      (end) =>
+        Effect.gen(function* () {
+          const { open } = yield* adapter.fixture;
+          // The passes start the two writes apart by each small number of scheduler turns, so that
+          // the cancellation meets each step of the other write.
+          const passes = yield* Effect.gen(function* () {
+            const store = yield* ConversationStore;
+            return yield* Effect.forEach(
+              Array.from({ length: 61 }, (_, index) => index - 30),
+              Effect.fnUntraced(function* (offset) {
+                const conversation = conversationOf(`c${offset}`, 1);
+                const post = postTo(conversation, `t${offset}`, 1, "first");
+                const created = yield* store.create(conversation, post, []);
+                const queued = yield* queuedOf(created.turns[0]);
+                const running = startTurn(queued, at(2), onInstance);
+                yield* store.transition(queued, running);
+                const [ended, canceling] = yield* Effect.all(
+                  [
+                    Effect.andThen(after(offset), endLate(store, running, end)),
+                    Effect.andThen(after(-offset), Effect.exit(store.cancel(running, other.login))),
+                  ],
+                  { concurrency: "unbounded" },
+                );
+                const canceled = Exit.isSuccess(canceling);
+                const won = end === "answer" ? "Succeeded" : "Failed";
+                assert.strictEqual(
+                  ended.state._tag,
+                  canceled ? "Canceled" : won,
+                  `offset ${offset}`,
+                );
+                return { offset, conversation, ended, canceled };
+              }),
+            );
+          }).pipe(Effect.provideService(References.MaxOpsBeforeYield, 1), Effect.provide(open));
+          assert.strictEqual(
+            new Set(passes.map(({ canceled }) => canceled)).size,
+            2,
+            "each write wins in some pass",
+          );
+          yield* Effect.gen(function* () {
+            const store = yield* ConversationStore;
+            for (const { offset, conversation, ended } of passes) {
+              const record = yield* store.get(conversation.id);
+              assert(Option.isSome(record));
+              assert.deepStrictEqual(record.value.turns, [ended], `offset ${offset}`);
+              assert.deepStrictEqual<ReadonlyArray<unknown>>(
+                record.value.messages.map(({ body }) => body),
+                ended.state._tag === "Succeeded" ? ["first", "late"] : ["first"],
+                `offset ${offset}`,
+              );
+            }
+          }).pipe(Effect.provide(open));
         }).pipe(Effect.scoped),
     );
 
