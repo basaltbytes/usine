@@ -181,6 +181,7 @@ impl AppState {
             attention_seeded: false,
             frame_remembered: false,
             is_scene_fixture: false,
+            scene_page: None,
             desk_loaded: false,
             window: None,
             dock_badge: Default::default(),
