@@ -217,7 +217,8 @@ export class ChildRequest extends Schema.Class<
   /**
    * The minutes an idle child that answered waits for its background work to start a turn, or
    * `None` for no limit. When the limit passes, the child returns its answer, and closing it stops
-   * its background tasks.
+   * its background tasks. A child whose harness reports that it is idle fails with
+   * `AgentResultError` if it starts no turn for its pending input within the same time.
    */
   maxBackgroundWaitMinutes: Schema.OptionFromOptionalKey(
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
@@ -614,15 +615,19 @@ export interface RunningSession {
   readonly session: AgentSession;
   /** The session activity to record in the attempt transcript. */
   readonly events: Stream.Stream<AgentSessionEvent, AgentSessionError>;
-  /** Waits for the session's final message, or fails with the error that ended it. */
+  /**
+   * Waits for the session's final message, or fails with the error that ended it. The message is the
+   * answer of the last turn that the session's input started.
+   */
   readonly result: Effect.Effect<SessionResult, AgentSessionError>;
   /** Requests that the session stop its current work. */
   readonly interrupt: Effect.Effect<void, AgentSessionError>;
   /**
-   * Applies a nonterminal operator action; after a child message, the session does not complete
-   * until release. If the harness reads the message only at its next boundary, returns `queued` and
+   * Applies a nonterminal operator action. A `Steer` sends guidance, whose turn's answer the session
+   * returns; after an `OperatorMessage`, the session also does not complete until release. If the harness reads the message only at its next boundary, returns `queued` and
    * calls `onDelivery` once: with the session state when it is read, or `None` if the session stops
-   * or the harness cancels the message first.
+   * or the harness cancels the message first. After a cancellation, or if the harness finishes with
+   * the message without a turn, the session goes back to its last answer.
    */
   readonly intervene: (
     action: AttemptChannel.OperatorAction,

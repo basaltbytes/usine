@@ -16,7 +16,7 @@ Fields in this table belong to `settings`.
 | `max_factory_depth` | integer ≥ 1 | `5` | Maximum trigger depth on [factory streams](/reference/configuration/loops/#factory-streams). Lowering it quarantines stored loops above the limit. |
 | `max_attempt_minutes` | integer ≥ 1 | unlimited | Wall-clock limit per attempt in minutes (excluding operator holds and orchestrator downtime). |
 | `max_attempt_tokens` | integer ≥ 1 | unlimited | Token limit per attempt across all sessions. |
-| `max_background_wait_minutes` | integer ≥ 1 | unlimited | Maximum minutes an answered child waits for background work before returning its last answer. See [Background work](#background-work). |
+| `max_background_wait_minutes` | integer ≥ 1 | unlimited | Maximum minutes an answered child waits for background work before returning its last answer, and an idle Claude Code child waits for the turn of an unread message before it fails. See [Background work](#background-work). |
 | `max_reattach_minutes` | integer ≥ 1 | unlimited | Maximum minutes usine tries to reattach an attempt after a restart before the attempt fails. See [Reattachment after a restart](#reattachment-after-a-restart). |
 | `allow_usage_credits` | boolean | `false` | Whether Claude Code children continue on usage credits after the Claude subscription plan hits its limit. Ignored by other harnesses. See [Usage credits](#usage-credits). |
 | `supervisor` | object | unset | Brain spec (`harness`, `model`, `effort`) for the supervisor. See [Supervisor](#supervisor). |
@@ -49,6 +49,8 @@ When a harness that reports background work (such as Claude Code running tests o
 After 15 minutes, **Needs attention** lists each remaining task with its kind and description. Select **Return the answer now** to stop the background work and return the stored answer. This has the same effect as reaching the configured wait limit. If operator input has already requested a new turn, the session refuses to return the previous answer. By default the session can wait indefinitely.
 
 Set `max_background_wait_minutes` to cap that wait. When the limit expires while background work is still running, usine returns the child's last answer, stops the background tasks, logs a warning, and salvages uncommitted work on write-access checkouts. Changes apply to new attempts; operator holds and pauses keep the child open past the limit.
+
+The same limit applies when Claude Code is idle but hasn't read a message that it was sent, for example because the message was lost in a restart. When the limit expires, the child fails with an error that says that no turn started, and usine salvages uncommitted work on write-access checkouts. The time counts from when Claude Code becomes idle, or from the release of a held child. Without a limit, the child waits until Claude Code reports the message or you send another one.
 
 ### Reattachment after a restart
 
