@@ -46,6 +46,10 @@ export const usePoolLabel = () => {
 export const useStreams = (): ReadonlyArray<StreamView> =>
   useQuery(capabilitiesQuery()).data?.streams ?? [];
 
+/** Returns the efforts to suggest, or none until they load. An agent can have any other. */
+export const useSuggestedEfforts = (): ReadonlyArray<string> =>
+  useQuery(capabilitiesQuery()).data?.efforts ?? [];
+
 /** Returns the stream named `name` among `streams`, or `undefined` for one they don't list. */
 export const streamNamed = (
   streams: ReadonlyArray<StreamView>,

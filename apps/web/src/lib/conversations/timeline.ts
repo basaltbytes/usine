@@ -66,7 +66,8 @@ export interface TurnEntry {
 export const isUnstarted = (turn: Turn): boolean =>
   turn.state._tag === "Queued" || turn.state._tag === "Waiting";
 
-const open = (turn: Turn) => isUnstarted(turn) || turn.state._tag === "Running";
+/** Returns whether `turn` hasn't ended. */
+export const isOpen = (turn: Turn): boolean => isUnstarted(turn) || turn.state._tag === "Running";
 
 const isMember = (message: Conversation["messages"][number]): message is MemberMessage =>
   message.role === "member";
@@ -211,7 +212,7 @@ export const conversationTimeline = (
       activity: groupActivity(activity),
       latestReasoning: reasoning?.text.trim().split(/\r?\n/u).at(-1)?.trim(),
       reply,
-      behind: turns.slice(0, index).some(open),
+      behind: turns.slice(0, index).some(isOpen),
     };
   });
 };

@@ -147,6 +147,11 @@ impl TaskReview {
         matches!(self.lookup, Lookup::Idle)
     }
 
+    /// Whether the next message to the supervisor starts the conversation, as far as the app knows.
+    fn has_no_conversation(&self) -> bool {
+        self.conversation.is_none() && matches!(self.lookup, Lookup::Ready(_))
+    }
+
     fn is_loading(&self) -> bool {
         matches!(self.lookup, Lookup::Loading(_))
     }
@@ -221,11 +226,16 @@ impl TaskState {
 }
 
 impl AppState {
+    /// Whether the supervisor can receive a comment. Only a conversation that the comment starts
+    /// needs a default place, since a reply stays where its conversation is.
     pub fn can_ask_about_lines(&self) -> bool {
+        let task = self.active_task.as_ref();
+        let starts = task.is_some_and(|task| task.review.has_no_conversation());
         self.route
             .active_project()
             .is_some_and(|p| self.can_converse(Some(p)))
             && self.is_supervisor_ready()
+            && (!starts || self.default_place().is_some())
     }
 
     pub fn load_task_review(&mut self) {

@@ -6,6 +6,8 @@ use rune_kit::{
     Button, ButtonVariant, ControlSize, Dialog, Select, SelectAppearance, SelectOption,
 };
 
+pub(crate) mod computer;
+
 use crate::commands::{CommandId, ids};
 use crate::menu_bar::PLACE;
 use crate::slots::{Entry, SettingRow};
@@ -13,6 +15,9 @@ use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme};
 use crate::ui::components::{SwitchRow, field_row, reveal_current_option};
 use crate::ui::shell;
+
+/// The space above a section, which its subsections have too.
+const SECTION_GAP: f32 = 16.0;
 
 pub(crate) fn entries() -> Vec<Entry<SettingRow>> {
     vec![
@@ -31,6 +36,9 @@ pub(crate) fn entries() -> Vec<Entry<SettingRow>> {
         })
         .at(20)
         .visible(AppState::supports_app_badge),
+        Entry::new("supervisor", |s| SettingRow::new(computer::section(s)))
+            .at(30)
+            .visible(computer::is_available),
     ]
 }
 
@@ -110,6 +118,9 @@ pub(crate) fn open(state: &mut AppState) {
     shell::make_room_for_dialog(state);
     state.theme_select.close();
     state.app_settings_open = true;
+    state.computers.removing = None;
+    state.computers.help = None;
+    state.check_agents();
     state.read_login_item();
 }
 
@@ -131,7 +142,7 @@ pub(crate) fn mount(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>
         .body_padded(true)
         .body_scrollable(true)
         .on_close(|s: &mut AppState| s.app_settings_open = false)
-        .child(col().w_full().children(rows))
+        .child(col().w_full().gap(SECTION_GAP).children(rows))
         .mount(theme, overlays);
     overlays.extend(floating);
 }

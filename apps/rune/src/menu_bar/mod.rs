@@ -178,7 +178,7 @@ impl AppState {
             info!("Showing the window: its {PLACE} icon is gone");
             self.show_window(None);
         }
-        self.menu_bar.asks_to_quit &= self.quitting_interrupts_runs();
+        self.menu_bar.asks_to_quit &= self.quitting_interrupts();
         self.sync_server_stop();
     }
 

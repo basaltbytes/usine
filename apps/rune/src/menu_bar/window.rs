@@ -45,9 +45,13 @@ impl AppState {
     }
 
     /// Hides the window while its icon can bring it back. Without the icon, the app ends with its
-    /// window.
+    /// window, so it asks first while a conversation runs on this computer.
     pub fn on_close_request(&mut self, _tx: &mut Tx) -> CloseResponse {
         if self.icon_shown() != Some(true) {
+            if self.conversation_runs_here() {
+                self.ask_to_quit();
+                return CloseResponse::Defer;
+            }
             info!("Closing the window quits the app: the {PLACE} has no icon");
             return CloseResponse::Close;
         }
@@ -81,8 +85,31 @@ impl AppState {
 
     /// Whether runs are in progress on a server that would stop with the app. A quit that started
     /// needs no other answer.
-    pub(super) fn quitting_interrupts_runs(&self) -> bool {
-        !self.quitting() && self.server.pid.is_some() && self.running_total() > 0
+    pub(crate) fn quitting_interrupts_runs(&self) -> bool {
+        !self.quitting() && self.server.pid.is_some() && !self.desk.running.is_empty()
+    }
+
+    /// Whether a conversation runs on this computer that a quit would interrupt. A quit that started
+    /// needs no other answer.
+    fn conversation_runs_here(&self) -> bool {
+        self.linked_conversation_runs() || self.local_conversation_runs()
+    }
+
+    /// Whether a remote instance runs a conversation on this computer. A quit stops it, and the member
+    /// can run it again.
+    pub(crate) fn linked_conversation_runs(&self) -> bool {
+        !self.quitting() && self.computers.this.open_turns > 0
+    }
+
+    /// Whether a conversation runs on the server that the app manages. It continues when the app
+    /// opens again, as a run does.
+    pub(crate) fn local_conversation_runs(&self) -> bool {
+        !self.quitting() && self.server.pid.is_some() && self.running_conversations() > 0
+    }
+
+    /// Whether something runs on this computer that a quit interrupts.
+    pub(super) fn quitting_interrupts(&self) -> bool {
+        self.quitting_interrupts_runs() || self.conversation_runs_here()
     }
 
     pub(crate) fn asks_to_quit(&self) -> bool {
@@ -91,8 +118,10 @@ impl AppState {
 
     pub(crate) fn ask_to_quit(&mut self) {
         info!(
-            runs = self.running_total(),
-            "Asking before a quit that interrupts runs"
+            runs = self.desk.running.len(),
+            conversations = self.running_conversations(),
+            open_turns = self.computers.this.open_turns,
+            "Asking before a quit that interrupts what runs here"
         );
         shell::make_room_for_dialog(self);
         self.menu_bar.asks_to_quit = true;
@@ -155,9 +184,9 @@ impl AppState {
         }
     }
 
-    /// Quits, or asks first when that interrupts runs.
+    /// Quits, or asks first when that interrupts something.
     pub(crate) fn quit(&mut self, tx: &mut Tx) {
-        if self.quitting_interrupts_runs() {
+        if self.quitting_interrupts() {
             self.ask_to_quit();
         } else {
             info!("Quitting");
@@ -167,7 +196,7 @@ impl AppState {
 
     /// Answers a quit that macOS asks for: **Command+Q**, the Dock, or the end of the session.
     pub fn on_quit_request(&mut self, reason: QuitReason, _tx: &mut Tx) -> QuitResponse {
-        if reason == QuitReason::User && self.quitting_interrupts_runs() {
+        if reason == QuitReason::User && self.quitting_interrupts() {
             self.ask_to_quit();
             return QuitResponse::Defer;
         }

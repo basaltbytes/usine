@@ -67,9 +67,14 @@ const MAX_KEPT_TURNS = 2 * LINK_MAX_TURNS;
  * Runs the turns that the instance sends over one link, which stop when the scope closes. Turns of
  * different conversations run at once, up to `LINK_MAX_TURNS`, and the next ones wait; a turn also
  * waits until the previous one of its conversation released the conversation's directory. It
- * refuses a turn beyond `MAX_KEPT_TURNS`.
+ * refuses a turn beyond `MAX_KEPT_TURNS`. `changed` takes how many turns are open each time that
+ * one opens or ends.
  */
-export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnPlace, send: Send) {
+export const linkTurns = Effect.fn("ComputerTurns.make")(function* (
+  place: TurnPlace,
+  send: Send,
+  changed: (open: number) => Effect.Effect<void> = () => Effect.void,
+) {
   const { seats, downloads, instance } = place;
   const scope = yield* Effect.scope;
   const open = new Map<TurnId, OpenTurn>();
@@ -211,7 +216,12 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnP
     execute(request, opened).pipe(
       slots.withPermit,
       Effect.raceFirst(Deferred.await(opened.closed)),
-      Effect.ensuring(Effect.sync(() => open.delete(request.turn))),
+      Effect.ensuring(
+        Effect.suspend(() => {
+          open.delete(request.turn);
+          return changed(open.size);
+        }),
+      ),
     );
 
   const receive = Effect.fnUntraced(function* (request: TurnRequest) {
@@ -239,6 +249,7 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnP
         calls: new Map(),
       };
       open.set(request.turn, opened);
+      yield* changed(open.size);
       yield* start(request, opened).pipe(Effect.forkIn(scope));
       return;
     }

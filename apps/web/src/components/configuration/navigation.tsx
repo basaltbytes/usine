@@ -2,6 +2,7 @@ import { useInstanceCan } from "~/lib/permissions";
 import type { InstanceCan } from "@usine/api/auth";
 import type { Can } from "@usine/core/can";
 import {
+  ChatsCircleIcon,
   UsersIcon,
   ArrowsClockwiseIcon,
   GearSixIcon,
@@ -108,6 +109,14 @@ const INSTANCE_PAGES = [
     open: (can: InstanceCan) => can.createEntity.settings,
     menu: true,
     tab: navigationCopy.general,
+  },
+  {
+    to: "/configuration/supervisor",
+    label: navigationCopy.supervisor,
+    icon: ChatsCircleIcon,
+    open: "members",
+    menu: true,
+    tab: navigationCopy.supervisor,
   },
   {
     to: "/configuration/access",

@@ -41,6 +41,8 @@ impl ReadGeneration {
 /// Internal notifications sent from async fetch/SSE/timer tasks back to the runtime actor.
 #[derive(Debug)]
 pub(crate) enum InternalEvent {
+    /// Independent of the server, so it belongs to no generation.
+    Computer(crate::runtime::computer::ComputerEvent),
     SseNotice {
         generation: u64,
         notice: ChangeNotice,
@@ -457,7 +459,8 @@ impl ActiveView {
             RefreshSlot::FlowProject(project) => {
                 self.loops_open && self.project.as_deref() == Some(project.as_str())
             }
-            RefreshSlot::ConversationStatus
+            RefreshSlot::Computers
+            | RefreshSlot::ConversationStatus
             | RefreshSlot::Conversations
             | RefreshSlot::UnreadConversations => true,
             RefreshSlot::ActiveConversation => self.conversation_id.is_some(),

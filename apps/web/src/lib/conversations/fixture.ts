@@ -19,7 +19,16 @@ import {
   HarnessSession,
   HarnessSessionId,
 } from "@usine/core/agent/session";
-import { ComputerId, ComputerName, instancePlace } from "@usine/core/computer";
+import {
+  ComputerId,
+  ComputerName,
+  ComputerPlace,
+  HarnessReport,
+  instancePlace,
+  OfferedModel,
+  type RanOn,
+  SignInLabel,
+} from "@usine/core/computer";
 import {
   Canceled,
   Conversation,
@@ -53,8 +62,12 @@ import {
   ReadMarkerView,
   ConversationView,
   EVENTS_PAGE,
+  MessagePayload,
+  PostedView,
   TurnView,
 } from "@usine/api/conversation";
+import { ComputerView, ComputersView } from "@usine/api/computer";
+import { agentView, computerAvailability } from "@usine/api/computer/agents";
 import { coreMessage } from "@usine/api/messages";
 import { DateTime, Option, Schema } from "effect";
 
@@ -68,6 +81,67 @@ export const grace = TurnMember.make({
   login: OperatorLogin.make("grace"),
 });
 export const conversationId = ConversationId.make("c-1");
+
+const signedIn = (harness: string, signIn: string, models: Readonly<Record<string, string>>) =>
+  HarnessReport.make({
+    harness: Harness.make(harness),
+    found: true,
+    version: Option.some("2.1.354"),
+    minimumVersion: "2.1.300",
+    meetsMinimum: true,
+    signedIn: true,
+    signIn: Option.some(SignInLabel.make(signIn)),
+    problem: Option.none(),
+    models: Object.entries(models).map(([id, label]) =>
+      OfferedModel.make({ id: ModelId.make(id), label }),
+    ),
+  });
+
+export const claudeReport = signedIn("claude", "Claude Max", {
+  "claude-opus-5-6": "Opus 5.6",
+  "claude-sonnet-5-5": "Sonnet 5.5",
+});
+const bothAgents = [
+  claudeReport,
+  signedIn("codex", "ChatGPT Plus", { "gpt-6-astra": "GPT-6 Astra" }),
+];
+
+type ComputerFields = {
+  readonly id?: string;
+  readonly name?: string;
+  readonly connected?: boolean;
+  readonly reports?: ReadonlyArray<HarnessReport>;
+};
+
+/** Returns a computer of `ada` as the server shows it: connected with both agents by default. */
+export const computerWith = ({
+  id = "laptop",
+  name = "MacBook Pro",
+  connected = true,
+  reports = bothAgents,
+}: ComputerFields = {}): typeof ComputerView.Type => ({
+  id: ComputerId.make(id),
+  name: ComputerName.make(name),
+  connected,
+  lastSeen: DateTime.makeUnsafe("2026-11-17T09:00:00.000Z"),
+  harnesses: reports.map(agentView),
+  ...computerAvailability(connected, reports),
+});
+
+export const computerView = computerWith();
+
+/** The place of `member`'s turns on `computerView`. */
+export const onLaptop = (member: TurnMember) =>
+  ComputerPlace.make({
+    computer: computerView.id,
+    name: computerView.name,
+    member: member.id,
+    brain: BrainSpec.make({
+      harness: Harness.make("codex"),
+      model: ModelId.make("gpt-6-astra"),
+      effort: Effort.make("high"),
+    }),
+  });
 
 const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 10, 17, 9, minute));
 const session = RoleSession.make({
@@ -88,6 +162,10 @@ type Post = {
   readonly minute: number;
   readonly state: TurnState;
   readonly answer?: string;
+  /** Where the turn runs, the instance by default. */
+  readonly place?: ComputerPlace;
+  /** Where the turn ran, or nothing before it starts. */
+  readonly ranOn?: RanOn;
   /** Whether the turn started a new session and sent the earlier messages again. */
   readonly restarted?: boolean;
   /** The source that the answer read. */
@@ -98,6 +176,36 @@ type ConversationFields = {
   readonly id?: string;
   readonly title?: string;
   readonly scope?: Conversation["scope"];
+};
+
+/** Returns the message of `post`, at `sequence`, and its turn. */
+const postedOf = (conversation: ConversationId, post: Post, sequence: number) => {
+  const turn = TurnId.make(post.turn);
+  const message = MemberMessage.make({
+    conversation,
+    sequence: MessageSequence.make(sequence),
+    turn,
+    format: defaultFormat,
+    body: MessageBody.make(post.text),
+    createdAt: at(post.minute),
+    role: "member",
+    author: post.member.login,
+  });
+  return {
+    message,
+    turn: {
+      id: turn,
+      conversation,
+      member: post.member,
+      message: message.sequence,
+      reply: defaultFormat,
+      queuedAt: at(post.minute),
+      place: post.place ?? instancePlace,
+      ranOn: post.ranOn ?? null,
+      state: post.state,
+      notice: post.restarted === true ? coreMessage("conversation.session_restarted", {}) : null,
+    },
+  };
 };
 
 /** Returns a conversation view with one turn per post, answered when the post has an answer. */
@@ -114,31 +222,10 @@ export const conversationOf = (
   const messages: Array<MemberMessage | SupervisorMessage> = [];
   const turns = posts.map((post) => {
     sequence += 1;
-    const turn = TurnId.make(post.turn);
-    const message = MessageSequence.make(sequence);
-    messages.push(
-      MemberMessage.make({
-        conversation,
-        sequence: message,
-        turn,
-        format: defaultFormat,
-        body: MessageBody.make(post.text),
-        createdAt: at(post.minute),
-        role: "member",
-        author: post.member.login,
-      }),
-    );
+    const { message, turn } = postedOf(conversation, post, sequence);
+    messages.push(message);
     return {
-      id: turn,
-      conversation,
-      member: post.member,
-      message,
-      reply: defaultFormat,
-      queuedAt: at(post.minute),
-      place: instancePlace,
-      ranOn: null,
-      state: post.state,
-      notice: post.restarted === true ? coreMessage("conversation.session_restarted", {}) : null,
+      ...turn,
       answer: post.answer,
       sources: post.sources ?? [],
       minute: post.minute,
@@ -168,6 +255,7 @@ export const conversationOf = (
       anchor: Option.none(),
       createdBy: posts[0]?.member.login ?? ada.login,
       createdAt: at(posts[0]?.minute ?? 0),
+      place: posts.at(-1)?.place ?? instancePlace,
     }),
     messages,
     turns: turns.map(({ answer: _answer, sources: _sources, minute: _minute, ...turn }) => turn),
@@ -194,9 +282,10 @@ export const reportedUsage = (
   );
 
 export const running = (minute: number) => Running.make({ startedAt: at(minute) });
-/** A turn that waits for `computer` to connect. */
-export const waiting = (computer: string, minute: number) =>
+/** A turn that waits for `computer` to connect, or to have a place when it is `full`. */
+export const waiting = (computer: string, minute: number, full = false) =>
   Waiting.make({
+    full,
     computer: ComputerId.make("laptop"),
     name: ComputerName.make(computer),
     since: at(minute),
@@ -380,10 +469,61 @@ export interface ConversationServer {
   readonly reads: Map<string, number>;
   /** Lists for a credential without a member, whose rows have no unread or archived state. */
   memberless: boolean;
+  /** The computers of `ada`. */
+  computers: ReadonlyArray<typeof ComputerView.Type>;
   /** The conversations that `ada` archived. */
   readonly archives: Set<string>;
   readonly requests: Array<string>;
 }
+
+/**
+ * Makes `server` take the messages of `ada` as the instance does: each queues a turn, and the
+ * conversation keeps the place that a message names.
+ */
+export const takePosts = (server: ConversationServer) => {
+  server.post = async (id, body) => {
+    const record = server.conversations.get(id);
+    if (record === undefined)
+      return errorResponse(
+        "conversation.not_found",
+        { conversation: id },
+        `Conversation ${id} was not found.`,
+        404,
+      );
+    const payload = Schema.decodeUnknownSync(MessagePayload)(body);
+    const { place: chosen } = payload;
+    const place =
+      chosen?._tag === "Computer"
+        ? ComputerPlace.make({
+            ...chosen,
+            name:
+              server.computers.find((computer) => computer.id === chosen.computer)?.name ??
+              ComputerName.make(chosen.computer),
+            member: ada.id,
+          })
+        : (chosen ?? record.conversation.place);
+    const count = record.messages.length + 1;
+    const posted = postedOf(
+      record.conversation.id,
+      {
+        turn: `t-${count}`,
+        member: ada,
+        text: String(payload.body),
+        minute: count,
+        state: queued,
+        ...(place._tag === "Computer" && { place }),
+      },
+      count,
+    );
+    server.conversations.set(id, {
+      ...record,
+      conversation: Conversation.make({ ...record.conversation, place }),
+      messages: [...record.messages, posted.message],
+      turns: [...record.turns, posted.turn],
+    });
+    return encodedResponse(PostedView, posted);
+  };
+};
 
 /** The list row of `record` for `ada`, as the server computes it. */
 const summaryOf = (
@@ -400,6 +540,7 @@ const summaryOf = (
   return {
     conversation: record.conversation,
     lastTurn: record.turns.at(-1) ?? null,
+    running: record.turns.some(({ state }) => state._tag === "Running"),
     lastMessage: last?.sequence ?? MessageSequence.make(1),
     lastActivity: times.reduce((latest, time) => DateTime.max(latest, time)),
     preview: Schema.is(Schema.String)(body)
@@ -446,6 +587,7 @@ export const conversationServer = (
       ),
     reads: new Map(),
     memberless: false,
+    computers: [],
     archives: new Set(),
     requests: [],
   };
@@ -455,6 +597,21 @@ export const conversationServer = (
       globalThis.location.href,
     );
     const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (url.pathname.startsWith("/api/computers")) {
+      server.requests.push(`${method} ${url.pathname}`);
+      if (method === "GET") return encodedResponse(ComputersView, { computers: server.computers });
+      const [, , , id] = url.pathname.split("/");
+      if (method === "DELETE") {
+        server.computers = server.computers.filter((computer) => computer.id !== id);
+        return new Response(null, { status: 204 });
+      }
+      const { name } = await new Response(init?.body).json();
+      const renamed = { ...computerView, name: ComputerName.make(String(name)) };
+      server.computers = server.computers.map((computer) =>
+        computer.id === id ? renamed : computer,
+      );
+      return encodedResponse(ComputerView, renamed);
+    }
     if (!url.pathname.startsWith("/api/conversations")) return fallback(url, init);
     server.requests.push(`${method} ${url.pathname}${url.search}`);
     if (url.pathname === "/api/conversations/status")
@@ -530,15 +687,14 @@ export const conversationServer = (
           : await new Response(init.body).json(),
       );
     if (part === "turns" && method === "POST") {
-      const turn = url.pathname.split("/")[5];
-      const canceled = {
-        ...record,
-        turns: record.turns.map((entry) =>
-          entry.id === turn ? { ...entry, state: canceledBy(2, ada) } : entry,
-        ),
-      };
-      server.conversations.set(id, canceled);
-      const updated = canceled.turns.find((entry) => entry.id === turn);
+      const [, , , , , turn, action] = url.pathname.split("/");
+      const change =
+        action === "move" ? { state: queued, place: instancePlace } : { state: canceledBy(2, ada) };
+      const turns = record.turns.map((entry) =>
+        entry.id === turn ? { ...entry, ...change } : entry,
+      );
+      server.conversations.set(id, { ...record, turns });
+      const updated = turns.find((entry) => entry.id === turn);
       return encodedResponse(Schema.UndefinedOr(TurnView), updated);
     }
     return encodedResponse(ConversationView, record);

@@ -4,6 +4,7 @@
 //! [`Commands::register_for`] at any time, and [`AppState::remove_owner`] takes back all it
 //! registered. A page supplies the commands of its controls while it renders: see [`page`].
 
+mod computers;
 pub(crate) mod diff;
 mod dispatch;
 mod first_party;

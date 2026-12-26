@@ -337,6 +337,18 @@ impl std::fmt::Debug for AppCommand {
                 .field("anchor", anchor)
                 .field("origin", origin)
                 .finish(),
+            Self::MoveTurnToInstance { turn_id, .. } => {
+                f.debug_tuple("MoveTurnToInstance").field(turn_id).finish()
+            }
+            Self::RunTurnAgain { turn_id, place, .. } => f
+                .debug_struct("RunTurnAgain")
+                .field("turn_id", turn_id)
+                .field("place", place)
+                .finish(),
+            Self::Computer(command) => f.debug_tuple("Computer").field(command).finish(),
+            Self::RemoveComputer { id } => f.debug_tuple("RemoveComputer").field(id).finish(),
+            Self::RenameComputer { id, .. } => f.debug_tuple("RenameComputer").field(id).finish(),
+            Self::ReportComputer { id } => f.debug_tuple("ReportComputer").field(id).finish(),
             Self::SendConversationMessage {
                 conversation_id, ..
             } => f

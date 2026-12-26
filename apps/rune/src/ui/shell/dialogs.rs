@@ -6,6 +6,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
 use tracing::info;
 use usine_rune_core::commands::AppCommand;
 
+use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::ThemedOverlay;
 use crate::theme::UsineTheme;
@@ -212,22 +213,44 @@ pub(super) fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overla
     dialog.footer(footer).mount(theme, overlays);
 }
 
+/// Asks before the app quits and interrupts what runs on this computer: a conversation of a remote
+/// instance, which ends, or the conversations and runs of its server, which continue later.
 pub(super) fn mount_quit_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
     if !state.asks_to_quit() {
         return;
     }
-    let body = match state.running_total() {
+    let runs = state.quitting_interrupts_runs().then(|| match state.desk.running.len() {
         1 => "1 run is in progress on this computer. It continues when you open usine again."
             .to_owned(),
         runs => format!(
             "{runs} runs are in progress on this computer. They continue when you open usine again."
         ),
+    });
+    let linked = state.linked_conversation_runs();
+    let local = state.local_conversation_runs();
+    let (title, stay) = if linked || local {
+        ("A conversation is running on this computer", "Keep running")
+    } else {
+        ("Quit usine?", "Cancel")
     };
+    let conversations = match (linked, local) {
+        (true, true) => Some(
+            "Quitting stops the conversation of the remote instance. You can run it again later. The \
+             one of the local server continues when you open usine again.",
+        ),
+        (true, false) => Some("Quitting stops it. You can run it again later."),
+        (false, true) => Some("It continues when you open usine again."),
+        (false, false) => None,
+    };
+    let conversations = conversations.map(str::to_owned);
+    let body: Vec<String> = conversations.into_iter().chain(runs).collect();
     let footer = dialog_footer(vec![
-        Button::new("Cancel")
+        Button::new(stay)
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Regular)
-            .on_press(AppState::stay)
+            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                s.run_command(ids::APP_KEEP_RUNNING, tx);
+            })
             .build(&theme.kit)
             // A key press that was meant for another window doesn't quit.
             .autofocus()
@@ -236,19 +259,19 @@ pub(super) fn mount_quit_dialog(state: &AppState, theme: &UsineTheme, overlays: 
             .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Regular)
             .on_press_tx(|_: &mut AppState, tx: &mut Tx| {
-                info!("Quitting while runs are in progress");
+                info!("Quitting although it interrupts what runs here");
                 tx.quit();
             })
             .build(&theme.kit)
             .key("quit-confirm-btn"),
     ]);
-    Dialog::new("quit-confirm", "Quit usine?")
+    Dialog::new("quit-confirm", title)
         .open(true)
         .fit()
         .body_padded(true)
         .on_close(AppState::stay)
         .child(
-            text(body)
+            text(body.join("\n\n"))
                 .font(theme.kit.ty.ui)
                 .color(theme.colors.text_muted)
                 .wrap(),

@@ -663,8 +663,10 @@ fn conversation_panel_opens_steps_back_on_escape_and_pops_out_to_page() {
             anchor: None,
             created_by: "operator".to_owned(),
             created_at: "2026-12-08T21:20:00Z".to_owned(),
+            place: Default::default(),
         },
         last_turn: None,
+        running: false,
         last_message: 2,
         last_activity: "2026-12-08T21:44:00Z".to_owned(),
         preview: "Checking loop status.".to_owned(),
@@ -897,6 +899,8 @@ fn conversations_thread_renders_burst_result_panel_chips_and_two_step_queued_can
             queued_at: "2026-12-08T21:46:00Z".to_owned(),
             state: json!({ "_tag": "Queued" }),
             notice: None,
+            place: Default::default(),
+            ran_on: None,
         });
     }
     rt.invalidate();
@@ -1009,6 +1013,7 @@ pub(crate) fn sample_conversation_view(id: &str, title: &str, msg_body: &str) ->
             anchor: None,
             created_by: "operator".to_owned(),
             created_at: "2026-12-08T21:00:00Z".to_owned(),
+            place: Default::default(),
         },
         messages: vec![ConversationMessageView {
             automatic: None,
@@ -1075,6 +1080,8 @@ fn stale_conversation_load_and_events_do_not_clobber_active_thread_or_mark_read(
             queued_at: "2026-12-08T21:01:00Z".to_owned(),
             state: json!({ "_tag": "Completed", "endedAt": "2026-12-08T21:02:00Z" }),
             notice: None,
+            place: Default::default(),
+            ran_on: None,
         });
         state.apply_backend_event(BackendEvent::ConversationLoaded(stale), tx);
         state.apply_backend_event(

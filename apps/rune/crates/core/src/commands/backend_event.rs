@@ -3,18 +3,18 @@
 use serde_json::Value;
 
 use crate::api::types::{
-    ApiVersions, AuthInfoView, AuthSessionResponse, ConfigProblem, ConfigurationCapabilitiesView,
-    ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionPage,
-    ConfigurationRevisionView, ConfigurationView, ConfigurationWriteProgress,
-    ConversationEventEntry, ConversationListEntry, ConversationStatusView, ConversationView,
-    CreatedIssue, CreatedTokenResponse, DeskView, FactoryOverview, FileChangesView,
-    GitHubIdentityView, InstanceTokenView, ItemView, LoopPreviewResponse, MemberView, Message,
-    NeedView, PluginOperationView, PluginPreflightView, PluginsView, ProjectView,
-    ProviderStatusView, PullRequestMergeCheckView, RepositoryLabelView, RunAgainResult,
-    RunDetailView, RunGitHubChangesView, RunStatisticsView, RunSummaryView, SetupIdentityOutcome,
-    SetupStateView, StandingGrantView, StandingGrantsView, StatisticsView, StatisticsWindow,
-    SupervisorActionsView, TaskRunsPageView, TaskView, UpgradeView, WorkerPreflightView,
-    WorkersResponse,
+    ApiVersions, AuthInfoView, AuthSessionResponse, ComputerView, ConfigProblem,
+    ConfigurationCapabilitiesView, ConfigurationEntityKey, ConfigurationEntityView,
+    ConfigurationRevisionPage, ConfigurationRevisionView, ConfigurationView,
+    ConfigurationWriteProgress, ConversationEventEntry, ConversationListEntry,
+    ConversationStatusView, ConversationView, CreatedIssue, CreatedTokenResponse, DeskView,
+    FactoryOverview, FileChangesView, GitHubIdentityView, InstanceTokenView, ItemView,
+    LoopPreviewResponse, MemberView, Message, NeedView, PluginOperationView, PluginPreflightView,
+    PluginsView, ProjectView, ProviderStatusView, PullRequestMergeCheckView, RepositoryLabelView,
+    RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView, RunSummaryView,
+    SetupIdentityOutcome, SetupStateView, StandingGrantView, StandingGrantsView, StatisticsView,
+    StatisticsWindow, SupervisorActionsView, TaskRunsPageView, TaskView, UpgradeView,
+    WorkerPreflightView, WorkersResponse,
 };
 use crate::config::SavedConnection;
 use crate::flow::EntitySaveResult;
@@ -26,7 +26,7 @@ use crate::walkthrough::WalkthroughReviewState;
 use super::{
     BrowserAuthState, ConfigurationEntityProbe, ConfigurationWriteError, ConversationCreateOrigin,
     FileComparison, LogLine, ReadError, ReviewOutcome, ServerSnapshot, SetupManifestState, TaskKey,
-    TokenView,
+    ThisComputer, TokenView,
 };
 
 /// Asynchronous updates pushed from the Tokio actor into Rune UI state via `AppHandle::update`.
@@ -275,6 +275,9 @@ pub enum BackendEvent {
         result: Result<Vec<u8>, String>,
     },
     ConversationStatusLoaded(ConversationStatusView),
+    /// [`ReadError::NotFound`] is an instance that doesn't know computers yet.
+    ComputersLoaded(Result<Vec<ComputerView>, ReadError>),
+    ThisComputerChanged(ThisComputer),
     UnreadConversationsLoaded(usize),
     ConversationsLoaded(Vec<ConversationListEntry>),
     ConversationsLoadFailed(String),
@@ -305,6 +308,12 @@ pub enum BackendEvent {
     ConversationMessagePosted {
         sequence: u64,
         conversation_id: String,
+    },
+    /// The app moved a turn, or sent its message again.
+    TurnActionFinished {
+        conversation_id: String,
+        turn_id: String,
+        error: Option<String>,
     },
     ConversationPostFailed {
         conversation_id: String,

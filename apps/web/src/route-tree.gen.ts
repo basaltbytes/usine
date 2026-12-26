@@ -18,6 +18,7 @@ import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as TokensRouteImport } from './routes/tokens'
 import { Route as ConfigurationIndexRouteImport } from './routes/configuration/index'
 import { Route as ConfigurationHistoryRouteImport } from './routes/configuration/history'
+import { Route as ConfigurationSupervisorRouteImport } from './routes/configuration/supervisor'
 import { Route as ProjectsProjectRouteImport } from './routes/projects/$project'
 import { Route as ProjectsNewRouteImport } from './routes/projects/new'
 import { Route as ConfigurationAccessIndexRouteImport } from './routes/configuration/access/index'
@@ -90,6 +91,11 @@ const ConfigurationIndexRoute = ConfigurationIndexRouteImport.update({
 const ConfigurationHistoryRoute = ConfigurationHistoryRouteImport.update({
   id: '/history',
   path: '/history',
+  getParentRoute: () => ConfigurationRouteRoute,
+} as any)
+const ConfigurationSupervisorRoute = ConfigurationSupervisorRouteImport.update({
+  id: '/supervisor',
+  path: '/supervisor',
   getParentRoute: () => ConfigurationRouteRoute,
 } as any)
 const ProjectsProjectRoute = ProjectsProjectRouteImport.update({
@@ -264,6 +270,7 @@ export interface FileRoutesByFullPath {
   '/sign-in': typeof SignInRoute
   '/tokens': typeof TokensRoute
   '/configuration/history': typeof ConfigurationHistoryRoute
+  '/configuration/supervisor': typeof ConfigurationSupervisorRoute
   '/projects/$project': typeof ProjectsProjectRouteWithChildren
   '/projects/new': typeof ProjectsNewRoute
   '/configuration/': typeof ConfigurationIndexRoute
@@ -302,6 +309,7 @@ export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/tokens': typeof TokensRoute
   '/configuration/history': typeof ConfigurationHistoryRoute
+  '/configuration/supervisor': typeof ConfigurationSupervisorRoute
   '/projects/new': typeof ProjectsNewRoute
   '/configuration': typeof ConfigurationIndexRoute
   '/configuration/access/$binding': typeof ConfigurationAccessBindingRoute
@@ -340,6 +348,7 @@ export interface FileRoutesById {
   '/sign-in': typeof SignInRoute
   '/tokens': typeof TokensRoute
   '/configuration/history': typeof ConfigurationHistoryRoute
+  '/configuration/supervisor': typeof ConfigurationSupervisorRoute
   '/projects/$project': typeof ProjectsProjectRouteWithChildren
   '/projects/new': typeof ProjectsNewRoute
   '/configuration/': typeof ConfigurationIndexRoute
@@ -381,6 +390,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/tokens'
     | '/configuration/history'
+    | '/configuration/supervisor'
     | '/projects/$project'
     | '/projects/new'
     | '/configuration/'
@@ -419,6 +429,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/tokens'
     | '/configuration/history'
+    | '/configuration/supervisor'
     | '/projects/new'
     | '/configuration'
     | '/configuration/access/$binding'
@@ -456,6 +467,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/tokens'
     | '/configuration/history'
+    | '/configuration/supervisor'
     | '/projects/$project'
     | '/projects/new'
     | '/configuration/'
@@ -562,6 +574,13 @@ declare module '@tanstack/react-router' {
       path: '/history'
       fullPath: '/configuration/history'
       preLoaderRoute: typeof ConfigurationHistoryRouteImport
+      parentRoute: typeof ConfigurationRouteRoute
+    }
+    '/configuration/supervisor': {
+      id: '/configuration/supervisor'
+      path: '/supervisor'
+      fullPath: '/configuration/supervisor'
+      preLoaderRoute: typeof ConfigurationSupervisorRouteImport
       parentRoute: typeof ConfigurationRouteRoute
     }
     '/projects/$project': {
@@ -765,6 +784,7 @@ declare module '@tanstack/react-router' {
 
 interface ConfigurationRouteRouteChildren {
   ConfigurationHistoryRoute: typeof ConfigurationHistoryRoute
+  ConfigurationSupervisorRoute: typeof ConfigurationSupervisorRoute
   ConfigurationIndexRoute: typeof ConfigurationIndexRoute
   ConfigurationAccessBindingRoute: typeof ConfigurationAccessBindingRoute
   ConfigurationAgentsAgentRoute: typeof ConfigurationAgentsAgentRoute
@@ -780,6 +800,7 @@ interface ConfigurationRouteRouteChildren {
 
 const ConfigurationRouteRouteChildren: ConfigurationRouteRouteChildren = {
   ConfigurationHistoryRoute: ConfigurationHistoryRoute,
+  ConfigurationSupervisorRoute: ConfigurationSupervisorRoute,
   ConfigurationIndexRoute: ConfigurationIndexRoute,
   ConfigurationAccessBindingRoute: ConfigurationAccessBindingRoute,
   ConfigurationAgentsAgentRoute: ConfigurationAgentsAgentRoute,

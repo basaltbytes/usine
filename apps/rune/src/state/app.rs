@@ -156,6 +156,7 @@ impl AppState {
             conversation_events: HashMap::new(),
             conversation_panel: ConversationPanelState::default(),
             conversation_ui: ConversationUiState::default(),
+            computers: Default::default(),
             composer_input: TextEdit::default(),
             new_conversation_input: TextEdit::default(),
             creating_conversation: false,
@@ -294,6 +295,7 @@ impl AppState {
         self.conversation_events.clear();
         self.conversation_panel = ConversationPanelState::default();
         self.conversation_ui = ConversationUiState::default();
+        self.leave_computers();
         self.composer_input = TextEdit::default();
         self.new_conversation_input = TextEdit::default();
         self.creating_conversation = false;
@@ -545,8 +547,15 @@ impl AppState {
         tightest
     }
 
+    /// Returns how many attempts of runs and turns of conversations run now.
     pub fn running_total(&self) -> usize {
-        self.desk.running.len()
+        self.desk.running.len() + self.running_conversations()
+    }
+
+    /// Returns how many conversations of the instance run now.
+    pub(crate) fn running_conversations(&self) -> usize {
+        let conversations = self.conversations.iter();
+        conversations.filter(|entry| entry.is_running()).count()
     }
 
     /// Whether the instance answered that no run is in progress and nothing needs the operator.

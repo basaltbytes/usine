@@ -2,8 +2,8 @@ use serde_json::json;
 
 use super::*;
 use crate::api::client::tests::{MockResponse, spawn_mock_http};
-use crate::api::types::CreateIssuePayload;
-use crate::commands::RunActionKind;
+use crate::api::types::{BrainSpec, CreateIssuePayload, Effort, PlaceChoice};
+use crate::commands::{ConversationCreateOrigin, RunActionKind};
 
 pub(super) fn mutation_context(url: &str, sink: Arc<RecordingSink>) -> FetchCtx {
     FetchCtx {
@@ -700,6 +700,72 @@ async fn editor_reads_only_the_recent_revisions_of_the_open_entity() {
             if change.head == 17
                 && matches!(&change.revisions[..], [latest] if latest.number == 12 && latest.actor.as_deref() == Some("Alex"))
     )));
+}
+
+/// Catches a message that loses its place on the way to the instance, which then runs it itself.
+#[tokio::test]
+async fn a_message_carries_its_place_to_the_instance() {
+    let place = PlaceChoice::Computer {
+        computer: "laptop".into(),
+        brain: BrainSpec {
+            harness: "claude".into(),
+            model: "opus".into(),
+            effort: Effort::new("xhigh").expect("an effort"),
+        },
+    };
+    let create = |place| AppCommand::CreateConversation {
+        project: None,
+        title: None,
+        anchor: None,
+        body: "Why?".into(),
+        uploads: Default::default(),
+        place,
+        origin: ConversationCreateOrigin::Page,
+    };
+    let reply = |place| AppCommand::SendConversationMessage {
+        review_request: None,
+        conversation_id: "c".into(),
+        body: "Go on".into(),
+        uploads: Default::default(),
+        place,
+    };
+    let again = AppCommand::RunTurnAgain {
+        conversation_id: "c".into(),
+        turn_id: "t".into(),
+        body: json!("Go on"),
+        format: "markdown".into(),
+        place: place.clone(),
+    };
+    let on_laptop = json!({
+        "_tag": "Computer",
+        "computer": "laptop",
+        "brain": { "harness": "claude", "model": "opus", "effort": "xhigh" },
+    });
+    let sent = [
+        (create(Some(place.clone())), Some(on_laptop.clone())),
+        (reply(Some(place)), Some(on_laptop.clone())),
+        (
+            reply(Some(PlaceChoice::Instance)),
+            Some(json!({ "_tag": "Instance" })),
+        ),
+        (reply(None), None),
+        (again, Some(on_laptop)),
+    ];
+    for (command, place) in sent {
+        let (url, requests) =
+            spawn_mock_http(|_| MockResponse::json(500, &json!({ "message": "Not now" }))).await;
+        mutation_context(&url, Arc::new(RecordingSink::new()))
+            .execute_mutation(command, ActiveView::default())
+            .await;
+        let requests = requests.lock().expect("requests");
+        let mut posts = requests.iter().filter(|request| {
+            request.method == "POST" && request.target.starts_with("/api/conversations")
+        });
+        let post = posts.next().expect("a message");
+        let body: serde_json::Value = serde_json::from_str(&post.body).expect("JSON");
+        let message = body.get("message").unwrap_or(&body);
+        assert_eq!(message.get("place"), place.as_ref(), "{}", post.target);
+    }
 }
 
 /// Catches an error for a run that someone else approved, whose entry then stays, and another

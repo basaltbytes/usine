@@ -25,6 +25,7 @@ pub(super) fn commands() -> Vec<Command> {
     let mut commands = pages::commands();
     commands.extend(actions());
     commands.extend(row_commands());
+    commands.extend(super::computers::commands());
     commands.extend(loop_commands());
     commands.extend(page_commands());
     commands.extend(diff::commands());
@@ -111,6 +112,9 @@ fn actions() -> Vec<Command> {
         Command::on_target(ids::NEED_OPEN, AppState::open_need).when(no_surface_over_page),
         Command::new(ids::APP_QUIT, "Quit usine", AppState::quit)
             .chord(primary('q'))
+            .when(|_, _| true),
+        Command::new(ids::APP_KEEP_RUNNING, "Keep usine running", |s, _| s.stay())
+            .available(AppState::asks_to_quit)
             .when(|_, _| true),
         Command::on_target(ids::THEME_SELECT, |s, id, tx| s.choose_theme(id, tx))
             .subtitle("Theme")

@@ -104,11 +104,13 @@ export const InboxList = ({ selected, open, start }: InboxListProps) => {
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin">
-        {selected === undefined && status.data?.state === "setup-required" && (
-          <div className="px-4 pt-4">
-            <SetupRequired reason={status.data.reason ?? ""} />
-          </div>
-        )}
+        {selected === undefined &&
+          start === undefined &&
+          status.data?.state === "setup-required" && (
+            <div className="px-4 pt-4">
+              <SetupRequired reason={status.data.reason ?? ""} />
+            </div>
+          )}
         {archive.isError && (
           <div className="px-4 pt-4">
             <ErrorAlert message={rejectionMessage(archive.error)} />

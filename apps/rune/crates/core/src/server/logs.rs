@@ -34,6 +34,23 @@ pub fn sanitize_log_line(line: &str) -> String {
     })
 }
 
+/// Sanitizes a line of a command that signs an agent in: also removes web addresses, which carry the
+/// state of the sign-in, and its parameters outside an address.
+pub(crate) fn hide_sign_in(line: &str) -> String {
+    let ends = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '&' | ',' | ')' | '>');
+    let address = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ')' | '>');
+    let line = ["https://", "http://"]
+        .iter()
+        .fold(sanitize_log_line(line), |line, marker| {
+            redact_after_marker(&line, marker, true, address)
+        });
+    ["state=", "challenge=", "verifier=", "code=", "token="]
+        .iter()
+        .fold(line, |line, marker| {
+            redact_after_marker(&line, marker, true, ends)
+        })
+}
+
 fn find_ascii_marker(haystack: &str, needle: &str, ignore_ascii_case: bool) -> Option<usize> {
     if !ignore_ascii_case {
         return haystack.find(needle);
@@ -192,6 +209,7 @@ pub(crate) fn spawn_log_reader<R>(
     buffer: Arc<Mutex<VecDeque<LogLine>>>,
     log_file: Arc<Mutex<RotatingLogFile>>,
     sink: Option<Arc<dyn EventSink>>,
+    clean: fn(&str) -> String,
 ) -> JoinHandle<()>
 where
     R: AsyncRead + Unpin + Send + 'static,
@@ -199,7 +217,7 @@ where
     tokio::spawn(async move {
         let mut lines = BufReader::new(stream).lines();
         while let Ok(Some(raw_line)) = lines.next_line().await {
-            let clean = sanitize_log_line(&raw_line);
+            let clean = clean(&raw_line);
             let entry = LogLine {
                 stream: kind,
                 text: clean.clone(),

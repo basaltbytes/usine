@@ -1,5 +1,6 @@
 //! Managed local `@usine/server` child process lifecycle, log streaming, and crash supervision.
 
+mod computer;
 mod logs;
 mod stop;
 #[cfg(test)]
@@ -31,6 +32,8 @@ use crate::server::logs::{
 use crate::server::stop::{StopRequests, stop_child_gracefully};
 use crate::shell_env::{EnvError, resolve_node_binary};
 
+pub use computer::LinkEndReason;
+pub(crate) use computer::{CommandEnd, ComputerReport, LinkTarget, LinkToken, UsineCli};
 pub use logs::{LOG_RING_CAPACITY, MAX_LOG_FILE_BYTES, sanitize_log_line};
 pub use stop::{HandoverSkip, StopChannel, StopGrace, StopUrgency};
 pub use supervise::{
@@ -333,6 +336,7 @@ impl ManagedServer {
                 Arc::clone(&log_buffer),
                 Arc::clone(&log_writer),
                 sink.clone(),
+                sanitize_log_line,
             ));
         }
         if let Some(stderr) = child.stderr.take() {
@@ -342,6 +346,7 @@ impl ManagedServer {
                 Arc::clone(&log_buffer),
                 Arc::clone(&log_writer),
                 sink,
+                sanitize_log_line,
             ));
         }
 

@@ -176,6 +176,7 @@ fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {
     connections::mount_connections_modal(state, theme, overlays);
     updates::mount_updates_modal(state, theme, overlays);
     app_settings::mount(state, theme, overlays);
+    conversations::runs_on::mount_menu(state, theme, overlays);
     sidebar::mount_account_menu(state, theme, overlays);
     conversations::menu::mount_menu(state, theme, overlays);
     tabs::mount_menu(state, theme, overlays);

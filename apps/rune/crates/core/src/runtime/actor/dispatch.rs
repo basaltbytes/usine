@@ -26,7 +26,12 @@ fn mutation_family(command: &AppCommand) -> &'static str {
         | AppCommand::CancelConversationTurn { .. }
         | AppCommand::AnswerPermissionRequest { .. }
         | AppCommand::MarkConversationRead { .. }
+        | AppCommand::MoveTurnToInstance { .. }
+        | AppCommand::RunTurnAgain { .. }
         | AppCommand::SetConversationArchived { .. } => "conversation",
+        AppCommand::RemoveComputer { .. }
+        | AppCommand::RenameComputer { .. }
+        | AppCommand::ReportComputer { .. } => "computer",
         AppCommand::SaveSetupIdentity { .. }
         | AppCommand::RestoreSetup { .. }
         | AppCommand::ReplaceSetupApp
@@ -85,7 +90,7 @@ impl RuntimeActor {
         self.dispatch_mutation(message);
     }
 
-    pub(super) fn dispatch_mutation(&mut self, mutation: AppCommand) {
+    pub(in crate::runtime) fn dispatch_mutation(&mut self, mutation: AppCommand) {
         if matches!(
             mutation,
             AppCommand::SaveSetupIdentity { .. } | AppCommand::ActivateSetup
@@ -271,6 +276,26 @@ impl RuntimeActor {
                     });
                     self.sink.emit(BackendEvent::ActionFinished {
                         label: "Send message".to_owned(),
+                        error: Some(message),
+                    });
+                }
+                AppCommand::MoveTurnToInstance {
+                    conversation_id,
+                    turn_id,
+                }
+                | AppCommand::RunTurnAgain {
+                    conversation_id,
+                    turn_id,
+                    ..
+                } => {
+                    let message = "The server is not running".to_owned();
+                    self.sink.emit(BackendEvent::TurnActionFinished {
+                        conversation_id,
+                        turn_id,
+                        error: Some(message.clone()),
+                    });
+                    self.sink.emit(BackendEvent::ActionFinished {
+                        label: "Run the message again".to_owned(),
                         error: Some(message),
                     });
                 }

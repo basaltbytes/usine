@@ -251,6 +251,7 @@ export const memoryConversationStoreLayer = Layer.effect(
             ConversationSummary.make({
               conversation: stored.conversation,
               lastTurn: Option.fromUndefinedOr(stored.turns.at(-1)),
+              running: stored.turns.some(({ state }) => state._tag === "Running"),
               lastMessage: Option.fromUndefinedOr(stored.messages.at(-1)),
               unread: Option.map(reader, (member) => unreadFor(stored, member)),
               archived: Option.map(reader, (member) => archivedFor(stored, member)),

@@ -17,6 +17,8 @@ import {
   conversationOf,
   conversationProject,
   errorResponse,
+  queued,
+  running,
 } from "~/lib/conversations/fixture";
 import { taskOverview } from "~/lib/tasks/fixture";
 import { adminGrants, adminSession, sessionOf } from "~/lib/testing/access";
@@ -88,6 +90,18 @@ it("lists only the conversations that match the filters while another one is ope
   await expect.element(page.getByLabelText("Messages").getByText("Because.")).toBeVisible();
   await page.getByRole("menuitem", { name: "Clear filters" }).click();
   await expect.poll(inboxRows).toEqual(["unread", "open", "other-unread"]);
+});
+
+// Catches a row that says only that the last message waits while the supervisor answers another.
+it("says that a conversation runs while its last message waits behind the running one", async () => {
+  const posts = [
+    { turn: "t-1", member: ada, text: "Why?", minute: 1, state: running(1) },
+    { turn: "t-2", member: ada, text: "And?", minute: 2, state: queued },
+  ];
+  const record = conversationOf(posts, { id: "busy", title: "Busy", scope: conversationProject });
+  browser.server.conversations.set("busy", record);
+  await mount("inbox");
+  await expect.element(list().getByText("Running", { exact: true })).toBeVisible();
 });
 
 it("keeps a conversation that is read under Unread listed until the filter changes", async () => {

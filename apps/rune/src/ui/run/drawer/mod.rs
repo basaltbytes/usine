@@ -8,7 +8,7 @@ use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 
 use crate::commands::{OpensPage, asks_for_tab, ids, task_target};
 use crate::state::{
-    AppState, RunDrawerState, RunDrawerTab, RunState, day_time_label, full_time_label,
+    AppState, Composer, RunDrawerState, RunDrawerTab, RunState, day_time_label, full_time_label,
 };
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
@@ -238,10 +238,7 @@ fn loaded_drawer_card(
         .child(tabs_bar)
         .child(tab_body);
 
-    let supervisor_unblocked = state
-        .conversation_status
-        .as_ref()
-        .is_none_or(|st| st.refusal.is_none());
+    let steer = Composer::Steer(run.id.clone());
     if state.shows_conversations()
         && let Some(project) = state.project_for_repository(&run.repository)
     {
@@ -257,9 +254,16 @@ fn loaded_drawer_card(
                     .px(16.0)
                     .py(8.0),
             );
-        } else if supervisor_unblocked {
+        } else if state.shows_composer(&steer) {
             let item_number = task_heading.as_ref().map(|t| t.number);
-            card = card.child(steer_footer(drawer, detail, &project, item_number, theme));
+            card = card.child(steer_footer(
+                state,
+                drawer,
+                detail,
+                &project,
+                item_number,
+                theme,
+            ));
         }
     }
 
@@ -566,6 +570,7 @@ fn trigger_tab_body(detail: &RunDetailView, raw_open: bool, theme: &UsineTheme) 
 }
 
 fn steer_footer(
+    state: &AppState,
     drawer: &RunDrawerState,
     detail: &RunDetailView,
     project: &str,
@@ -582,10 +587,11 @@ fn steer_footer(
     let loop_btn = detail.run.loop_name.clone();
     let repo_btn = detail.run.repository.clone();
 
-    use crate::state::Composer;
-    use crate::ui::conversations::attachments::with_files;
+    use crate::ui::conversations::{attachments::with_files, composer::place_notice};
     let empty_draft = !drawer.steer_files.can_send(&drawer.steer_input.text);
     let target = Composer::Steer(drawer.run_id.clone());
+    let sends = state.can_send_from(&target);
+    let notice = place_notice(state, &target, theme);
     let paste = target.clone();
     let sending = drawer.steer_sending;
 
@@ -594,7 +600,7 @@ fn steer_footer(
         .control_size(ControlSize::Small)
         .label("Send to supervisor")
         .help("Message the supervisor about this run")
-        .disabled(sending || empty_draft)
+        .disabled(sending || empty_draft || !sends)
         .on_press(move |s: &mut AppState| {
             submit_drawer_steer(s, &proj_btn, &rid_btn, &loop_btn, &repo_btn, item_number);
         })
@@ -630,11 +636,13 @@ fn steer_footer(
         .fill(theme.colors.panel)
         .corners([0.0, 0.0, theme.kit.radius.lg, theme.kit.radius.lg])
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
+        .children(notice.map(|notice| notice.pb(8.0)))
         .child(with_files(
             composer,
             target,
             &drawer.steer_files,
             sending,
+            None,
             theme,
         ))
         .child(crate::ui::transcript::composer::message_keys(theme))
@@ -648,7 +656,8 @@ fn submit_drawer_steer(
     repository: &str,
     item_number: Option<u64>,
 ) {
-    if !state.can_converse(Some(project)) {
+    let composer = Composer::Steer(run_id.to_owned());
+    if !state.can_converse(Some(project)) || !state.can_send_from(&composer) {
         return;
     }
     let Some(drawer) = state.run_drawer.as_mut() else {
@@ -682,6 +691,7 @@ fn submit_drawer_steer(
         }),
         body,
         uploads,
+        place: state.default_place_to_start(),
         origin: ConversationCreateOrigin::RunDrawer,
     });
 }

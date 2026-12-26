@@ -14,6 +14,7 @@ import { Socket } from "effect/socket";
 import type { ServerOrigin } from "../deployment.ts";
 import type { Instance } from "./instance.ts";
 import { ComputerLinkEnded } from "./errors.ts";
+import type { WriteReport } from "./report.ts";
 import { isTurnRequest, linkTurns, type TurnPlace } from "./turns.ts";
 
 /** Which computer the process is, and how it reaches the instance. */
@@ -32,7 +33,7 @@ const LAST_RETRY_MILLIS = 30_000;
 const endedMessage = {
   replaced: "Another usine process connected as this computer, so this one stopped.",
   removed:
-    "A member removed this computer from the instance. Start usine computer again to add it back.",
+    "A member removed this computer from the instance. To add it back, start usine computer with a new --id.",
   limit: `You already have ${MAX_COMPUTERS} computers on this instance. Remove one, then start usine computer again.`,
 } as const;
 
@@ -40,9 +41,13 @@ const endedMessage = {
 const ending = (message: InstanceMessage) => {
   switch (message._tag) {
     case "ProtocolMismatch":
-      return Effect.fail(ComputerLinkEnded.make({ message: message.message }));
+      return Effect.fail(
+        ComputerLinkEnded.make({ reason: `update-${message.update}`, message: message.message }),
+      );
     case "LinkEnded":
-      return Effect.fail(ComputerLinkEnded.make({ message: endedMessage[message.reason] }));
+      return Effect.fail(
+        ComputerLinkEnded.make({ reason: message.reason, message: endedMessage[message.reason] }),
+      );
     default:
       return Effect.void;
   }
@@ -56,6 +61,7 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
   options: LinkOptions,
   place: TurnPlace,
   welcomed: Effect.Effect<void>,
+  report: WriteReport,
 ) {
   yield* Effect.annotateCurrentSpan({ origin: options.origin, computer: options.id });
   // The instance waits for `Hello` only for a while, and a slow harness can take longer.
@@ -86,7 +92,7 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
     name: options.name,
     harnesses,
   });
-  const turns = yield* linkTurns(place, send);
+  const turns = yield* linkTurns(place, send, (open) => report({ _tag: "Turns", open }));
   // Requests that arrive during a check share the next one, so checks never add up.
   const checks = yield* Queue.sliding<void>(1);
   yield* Queue.take(checks).pipe(
@@ -110,6 +116,7 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
           .map(({ harness }) => harness)
           .join(", "),
       });
+      yield* report({ _tag: "Connected", name: message.name });
       yield* welcomed;
     }
     if (message._tag === "CheckHarnesses") yield* Queue.offer(checks, undefined);
@@ -142,15 +149,17 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
 /**
  * Keeps the computer's link to its instance open, and opens it again with a growing delay when it
  * closes. Fails with `ComputerLinkEnded` when the instance refuses the token or ends the link.
+ * `report` takes what changes on the way.
  */
 export const keepLinked = Effect.fnUntraced(function* (
   options: LinkOptions,
   place: TurnPlace,
   instance: Pick<Instance, "refusal">,
+  report: WriteReport = () => Effect.void,
 ) {
   const attempts = yield* Ref.make(0);
   while (true) {
-    yield* converse(options, place, Ref.set(attempts, 0)).pipe(
+    yield* converse(options, place, Ref.set(attempts, 0), report).pipe(
       Effect.catchTags({
         SocketError: (error) =>
           Effect.logWarning("The link to the instance closed", {
@@ -164,9 +173,11 @@ export const keepLinked = Effect.fnUntraced(function* (
           }),
       }),
     );
+    yield* report({ _tag: "Disconnected" });
     const refusal = yield* instance.refusal;
     if (Option.isSome(refusal))
       return yield* ComputerLinkEnded.make({
+        reason: "refused",
         message: `The instance refused this computer: ${refusal.value}`,
       });
     const attempt = yield* Ref.getAndUpdate(attempts, (count) => count + 1);

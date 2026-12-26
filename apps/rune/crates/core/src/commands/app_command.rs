@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 use crate::api::types::{
     Attachment, ConfigurationReplacement, ConfigurationWrite, ConversationAnchorPayload,
-    CreateIssuePayload, CreateTokenRequest, InterventionTarget, SetTokenScopesRequest,
+    CreateIssuePayload, CreateTokenRequest, InterventionTarget, PlaceChoice, SetTokenScopesRequest,
     StatisticsWindow, Uploads,
 };
 use crate::config::ReviewComments;
@@ -15,8 +15,8 @@ use crate::version_gate::UpdateChannel;
 use crate::walkthrough::WalkthroughReviewState;
 
 use super::{
-    ConfigSection, ConversationCreateOrigin, FileComparison, InterveneKind, PermissionAnswer,
-    RunActionKind, TaskKey,
+    ComputerCommand, ConfigSection, ConversationCreateOrigin, FileComparison, InterveneKind,
+    PermissionAnswer, RunActionKind, TaskKey,
 };
 
 /// A message with comments on diff lines.
@@ -277,6 +277,8 @@ pub enum AppCommand {
         title: Option<String>,
         anchor: Option<ConversationAnchorPayload>,
         body: String,
+        /// Where the turns run. `None` is the instance.
+        place: Option<PlaceChoice>,
         origin: ConversationCreateOrigin,
     },
     SendConversationMessage {
@@ -284,6 +286,36 @@ pub enum AppCommand {
         uploads: Uploads,
         conversation_id: String,
         body: String,
+        /// Where this turn and the later ones run. `None` keeps the conversation's place.
+        place: Option<PlaceChoice>,
+    },
+    /// Runs a turn that waits for a computer on the instance.
+    MoveTurnToInstance {
+        conversation_id: String,
+        turn_id: String,
+    },
+    /// Sends the message of a failed turn again, to run at `place`.
+    RunTurnAgain {
+        conversation_id: String,
+        turn_id: String,
+        body: Value,
+        format: String,
+        place: PlaceChoice,
+    },
+    /// Changes this computer, without the instance.
+    Computer(ComputerCommand),
+    /// Removes one of the member's computers from the instance.
+    RemoveComputer {
+        id: String,
+    },
+    /// Renames one of the member's computers on the instance.
+    RenameComputer {
+        id: String,
+        name: String,
+    },
+    /// Has the instance ask one of the member's computers about its agents again.
+    ReportComputer {
+        id: String,
     },
     CancelConversationTurn {
         conversation_id: String,

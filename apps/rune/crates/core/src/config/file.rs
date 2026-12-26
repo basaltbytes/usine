@@ -14,12 +14,12 @@ use thiserror::Error;
 use tracing::{info, warn};
 
 use super::{
-    ConfigError, MAX_FOLDED_LANES, MAX_RECENT_INSTANCES, OperatorConfig, PersistedConfig,
-    SavedConnection, is_id_like, same_origin, write_atomically,
+    ComputerSettings, ConfigError, MAX_FOLDED_LANES, MAX_RECENT_INSTANCES, OperatorConfig,
+    PersistedConfig, SavedConnection, is_id_like, same_origin, write_atomically,
 };
 
 /// The top-level keys that the app writes.
-const APP_KEYS: [&str; 10] = [
+const APP_KEYS: [&str; 11] = [
     "instance_dir",
     "recent_instances",
     FOLDED_LANES,
@@ -28,6 +28,7 @@ const APP_KEYS: [&str; 10] = [
     ACTIVE_CONNECTION,
     "update_channel",
     "app_badge",
+    "harnesses",
     "menu_bar",
     "theme",
 ];
@@ -36,7 +37,8 @@ const FOLDED_LANES: &str = "folded_lanes";
 const ACTIVE_CONNECTION: &str = "active_connection_id";
 
 /// The keys of a connection that the app leaves out when they have no value.
-const OPTIONAL_CONNECTION_KEYS: [&str; 2] = ["device_token_name", "last_used_at"];
+const OPTIONAL_CONNECTION_KEYS: [&str; 3] = ["device_token_name", "last_used_at", COMPUTER];
+const COMPUTER: &str = "computer";
 
 /// How long an editor may leave the file empty while it saves.
 const EDITOR_WRITE: Duration = Duration::from_millis(50);
@@ -75,6 +77,7 @@ pub(crate) struct HandEdits {
     pub folds: bool,
     pub update_channel: bool,
     pub presence: bool,
+    pub harnesses: bool,
     pub theme: bool,
     pub operator: bool,
 }
@@ -303,6 +306,7 @@ impl ConfigFile {
                 || values.folded_sidebar != old.folded_sidebar;
             self.edits.update_channel |= values.update_channel != old.update_channel;
             self.edits.presence |= values.presence() != old.presence();
+            self.edits.harnesses |= values.harnesses != old.harnesses;
             self.edits.theme |= values.theme != old.theme;
             self.edits.operator |= values.operator != old.operator;
             let moved = moved_connections(&old.connections, &values.connections, &document);
@@ -517,6 +521,7 @@ fn parse(document: &Document) -> (PersistedConfig, Unread) {
         active_connection_id: reader.key(ACTIVE_CONNECTION, "a string"),
         update_channel: reader.key("update_channel", "`stable` or `next`"),
         app_badge: reader.key("app_badge", "`true` or `false`"),
+        harnesses: reader.key("harnesses", "an object with an agent's `path`"),
         menu_bar: reader.key("menu_bar", "`true` or `false`"),
         theme: reader.key("theme", "a string"),
         operator: OperatorConfig::default(),
@@ -667,6 +672,9 @@ fn connection_problem(entry: &Value) -> &'static str {
         target.1
     } else if !entry["last_used_at"].is_null() && !entry["last_used_at"].is_i64() {
         ".last_used_at (expected a whole number)"
+    } else if !entry[COMPUTER].is_null() && ComputerSettings::deserialize(&entry[COMPUTER]).is_err()
+    {
+        ".computer (expected an object with `enabled`)"
     } else {
         ".device_token_name (expected a string)"
     }

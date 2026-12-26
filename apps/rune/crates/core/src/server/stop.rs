@@ -333,7 +333,7 @@ async fn kill(child: &mut Child, reason: &'static str) -> Option<ExitStatus> {
 }
 
 #[cfg(unix)]
-async fn send_sigterm(pid: u32) {
+pub(super) async fn send_sigterm(pid: u32) {
     let pid_str = pid.to_string();
     let attempt = Command::new("/bin/kill")
         .args(["-TERM", &pid_str])

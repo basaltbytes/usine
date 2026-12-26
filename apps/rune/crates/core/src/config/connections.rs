@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use url::{Origin, Url};
 use uuid::Uuid;
 
-use super::{InstanceRef, PersistedConfig, display_origin_host, normalize_path};
+use super::{ComputerSettings, InstanceRef, PersistedConfig, display_origin_host, normalize_path};
 
 /// Connection target stored inside a [`SavedConnection`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +36,9 @@ pub struct SavedConnection {
     pub kind: ConnectionKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_used_at: Option<i64>,
+    /// What the member chose about running this connection's conversations on this computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computer: Option<ComputerSettings>,
 }
 
 /// Normalizes a remote server origin URL by trimming whitespace and trailing slashes.
@@ -69,6 +72,7 @@ impl SavedConnection {
                 instance_dir: normalized,
             },
             last_used_at: None,
+            computer: None,
         }
     }
 
@@ -85,6 +89,7 @@ impl SavedConnection {
                 device_token_name: None,
             },
             last_used_at: None,
+            computer: None,
         }
     }
 

@@ -2,6 +2,7 @@
 
 mod app_command;
 mod backend_event;
+mod computer;
 mod debug;
 
 use std::fmt;
@@ -16,6 +17,9 @@ use crate::api::types::{
 use crate::config::InstanceRef;
 
 pub use app_command::{AppCommand, ReviewSend};
+pub use computer::{
+    AgentCheck, CommandFailure, ComputerCommand, LinkState, SignInError, ThisComputer,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum DetailKey {
@@ -40,6 +44,13 @@ pub enum ReadError {
 }
 
 impl ReadError {
+    pub(crate) fn from_status(error: &ApiError, missing: u16) -> Self {
+        match error {
+            ApiError::Http { status, .. } if *status == missing => Self::NotFound,
+            _ => Self::Failed(error.to_string()),
+        }
+    }
+
     pub(crate) fn from_api(error: &ApiError, missing_code: &str) -> Self {
         match error {
             ApiError::Http {

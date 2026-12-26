@@ -1,5 +1,6 @@
 mod dialogs;
 mod late_reads;
+mod quit;
 mod same_run;
 
 use std::cell::RefCell;
@@ -898,59 +899,6 @@ fn a_press_on_the_icon_shows_the_window_with_the_token_of_the_desktop() {
     assert_eq!(window.take(), ["open", "activate wl-7"]);
 }
 
-/// Catches a quit that interrupts runs without a word, a question that a remote instance or a
-/// logout doesn't need, and one whose first key press quits.
-#[test]
-fn quitting_asks_only_when_it_stops_a_server_with_runs() {
-    let quits = |pid: Option<u32>, runs: bool| {
-        let mut window = None;
-        let (mut rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
-            state.server.pid = pid;
-            if !runs {
-                state.desk.running.clear();
-            }
-            window = Some(Requests::attach(state));
-        });
-        pick(&mut rt, "app.quit");
-        let asks = rt.state.asks_to_quit();
-        let asked = window.expect("window").take();
-        assert_eq!(asked.concat(), if asks { "open" } else { "" });
-        assert_eq!(rt.shell_request, (!asks).then_some(Shell::Quit));
-        let mut logout = None;
-        let mut again = None;
-        rt.update(|s, tx| {
-            logout = Some(s.on_quit_request(QuitReason::SessionEnd, tx));
-            again = Some(s.on_quit_request(QuitReason::User, tx));
-        });
-        assert_eq!(logout, Some(QuitResponse::Quit));
-        assert_eq!(asks, again == Some(QuitResponse::Defer));
-        (rt, asks)
-    };
-    assert!(!quits(None, true).1);
-    assert!(!quits(Some(4190), false).1);
-
-    let (mut rt, asks) = quits(Some(4190), true);
-    assert!(asks);
-    let focused = rt.elements().into_iter().find(|e| e.focused);
-    assert_eq!(focused.and_then(|e| e.label).as_deref(), Some("Cancel"));
-    rt.key(rune::Key::Escape.into());
-    rt.settle_all();
-    rt.frame(1.0 / 60.0);
-    assert!(!rt.state.asks_to_quit());
-    assert_eq!(rt.shell_request, None);
-
-    let (mut confirmed, _) = quits(Some(4190), true);
-    confirmed.click("quit-confirm-btn");
-    assert_eq!(confirmed.shell_request, Some(Shell::Quit));
-
-    // The last run ends while the question is open.
-    pick(&mut rt, "app.quit");
-    assert!(rt.state.asks_to_quit());
-    let desk = usine_rune_core::api::types::DeskView::default();
-    rt.update(|s, tx| s.apply_backend_event(BackendEvent::DeskLoaded(desk), tx));
-    assert!(!rt.state.asks_to_quit());
-}
-
 type Record<T> = Rc<RefCell<Vec<T>>>;
 
 /// Services that keep what the app asks of them: the questions about opening at login, and the
@@ -1006,7 +954,14 @@ fn a_scene_in_a_window_leaves_the_system_alone_and_closes() {
         }
         assert_eq!(posted.take(), [], "{name}");
         window.take();
-        assert_eq!(state.on_close_request(&mut tx), CloseResponse::Close);
+        // The app asks before it stops a conversation, also in a scene.
+        state.computers.this.open_turns = 0;
+        state.server.pid = None;
+        assert_eq!(
+            state.on_close_request(&mut tx),
+            CloseResponse::Close,
+            "{name}"
+        );
         assert!(window.take().is_empty(), "{name}");
     }
 }

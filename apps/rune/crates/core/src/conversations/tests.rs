@@ -24,6 +24,7 @@ fn base_conversation(
             anchor: None,
             created_by: "ada".to_owned(),
             created_at: "2026-12-10T09:00:00Z".to_owned(),
+            place: Default::default(),
         },
         messages,
         turns,
@@ -97,6 +98,8 @@ fn turn_view(id: &str, message: u64, member: &str, state: Value) -> TurnView {
         queued_at: format!("2026-12-10T09:{message:02}:00Z"),
         state,
         notice: None,
+        place: Default::default(),
+        ran_on: None,
     }
 }
 
@@ -580,28 +583,19 @@ fn formats_permission_request_arguments_allowances_outcomes_and_failures() {
         RequestTone::Denied
     );
 
+    let now = chrono::Utc::now();
     assert_eq!(
-        failure_reason(&TurnFailureView::Interrupted),
+        failure_reason(&TurnFailureView::Interrupted, &now),
         "Interrupted by a restart"
     );
     assert_eq!(
-        failure_reason(&TurnFailureView::TurnError {
-            message: "session timed out".to_owned(),
-        }),
+        failure_reason(
+            &TurnFailureView::TurnError {
+                message: "session timed out".to_owned(),
+            },
+            &now
+        ),
         "session timed out"
-    );
-    let limit = |resets_at: Option<&str>| {
-        failure_reason(&TurnFailureView::LimitReached {
-            message: "You've hit your limit.".to_owned(),
-            resets_at: resets_at.map(str::to_owned),
-        })
-    };
-    assert_eq!(limit(None), "You've hit your limit.");
-    // Noon in UTC is on this day in the time zones where tests run.
-    let resets = limit(Some("2026-12-10T12:00:00.000Z"));
-    assert!(
-        resets.starts_with("You've hit your limit. Resets 2026-12-10 "),
-        "{resets}"
     );
     assert!(is_valid_json_text("{\"ok\":true}"));
     assert!(!is_valid_json_text("plain text output"));

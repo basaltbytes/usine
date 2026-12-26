@@ -741,6 +741,7 @@ impl RuntimeActor {
         self.cancel_pending_browser_auth_silent();
         self.cancel_pending_setup_manifest_silent();
         self.bump_gen();
+        self.stop_computers().await;
         self.stop_active_server().await;
         info!("Background runtime actor shut down cleanly");
     }

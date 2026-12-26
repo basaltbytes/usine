@@ -30,6 +30,7 @@ pub(crate) struct RefreshPlan {
     pub members: bool,
     pub upgrade: bool,
     pub config_revisions: bool,
+    pub computers: bool,
     pub conversation_status: bool,
     pub conversations: bool,
     pub unread: bool,
@@ -68,6 +69,7 @@ impl RefreshPlan {
         self.members |= other.members;
         self.upgrade |= other.upgrade;
         self.config_revisions |= other.config_revisions;
+        self.computers |= other.computers;
         self.conversation_status |= other.conversation_status;
         self.conversations |= other.conversations;
         self.unread |= other.unread;
@@ -105,6 +107,7 @@ impl RefreshPlan {
             || self.members
             || self.upgrade
             || self.config_revisions
+            || self.computers
             || self.conversation_status
             || self.conversations
             || self.unread
@@ -150,6 +153,7 @@ impl RefreshPlan {
             members: view.is_members_active(),
             upgrade: view.is_upgrades_active(),
             config_revisions: view.is_history_active(),
+            computers: true,
             conversation_status: true,
             conversations: true,
             unread: true,
@@ -190,6 +194,7 @@ impl RefreshPlan {
             Workers => self.workers,
             Upgrade => self.upgrade,
             ConfigRevisions => self.config_revisions,
+            Computers => self.computers,
             ConversationStatus => self.conversation_status,
             Conversations => self.conversations,
             UnreadConversations => self.unread,
@@ -289,6 +294,7 @@ fn changed_reads(
                 read.conversation_id.is_none() || matches_id(read.conversation_id.as_deref())
             });
         }
+        "computer" => plan.computers = true,
         "permission" => {
             plan.conversations = true;
             plan.unread = true;

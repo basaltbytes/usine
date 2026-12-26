@@ -3,6 +3,7 @@
 mod app_settings;
 mod attention;
 mod board;
+pub(crate) mod computers;
 mod controls;
 mod desktop;
 pub(crate) mod detail;
@@ -232,6 +233,18 @@ static SCENES: &[SceneEntry] = &[
     ),
     ("app-settings", app_settings::dialog),
     ("app-settings-focus", app_settings::focused),
+    ("computer-signed-in", computers::settings_signed_in),
+    ("computer-not-installed", computers::settings_not_installed),
+    ("computer-not-signed-in", computers::settings_not_signed_in),
+    (
+        "computer-update-required",
+        computers::settings_update_required,
+    ),
+    ("conversations-runs-on", computers::composer_open),
+    ("conversations-computer-offer", computers::offer),
+    ("conversations-turn-waiting", computers::waiting),
+    ("conversations-usage-limit", computers::usage_limit),
+    ("conversations-quit", computers::quit),
     ("app-settings-all", app_settings::all),
     (
         "app-settings-login-off-in-system",

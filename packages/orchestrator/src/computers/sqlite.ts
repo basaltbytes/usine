@@ -22,6 +22,7 @@ export const sqliteComputerStoreLayer = Layer.effect(
       table: "usine_computer_migrations",
       loader: Migrator.fromRecord({
         "0001_computers": sql`CREATE TABLE usine_computers (member_id INTEGER NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (member_id, id))`,
+        "0002_removed_computers": sql`CREATE TABLE usine_removed_computers (member_id INTEGER NOT NULL, id TEXT NOT NULL, PRIMARY KEY (member_id, id))`,
       }),
     }).pipe(Effect.orDie);
 
@@ -81,12 +82,21 @@ export const sqliteComputerStoreLayer = Layer.effect(
       }),
       remove: Effect.fn("ComputerStore.remove")(function* (member, id) {
         yield* Effect.annotateCurrentSpan({ member, computer: id });
-        const removed =
-          yield* sql`DELETE FROM usine_computers WHERE member_id = ${member} AND id = ${id} RETURNING id`.pipe(
-            transaction,
-            failing("remove a computer"),
+        return yield* Effect.gen(function* () {
+          const removed =
+            yield* sql`DELETE FROM usine_computers WHERE member_id = ${member} AND id = ${id} RETURNING id`;
+          if (removed.length === 0) return false;
+          yield* sql`INSERT INTO usine_removed_computers ${sql.insert({ member_id: member, id })} ON CONFLICT DO NOTHING`;
+          return true;
+        }).pipe(transaction, failing("remove a computer"));
+      }),
+      isRemoved: Effect.fn("ComputerStore.isRemoved")(function* (member, id) {
+        yield* Effect.annotateCurrentSpan({ member, computer: id });
+        const rows =
+          yield* sql`SELECT id FROM usine_removed_computers WHERE member_id = ${member} AND id = ${id}`.pipe(
+            failing("read a removed computer"),
           );
-        return removed.length > 0;
+        return rows.length > 0;
       }),
     });
   }),

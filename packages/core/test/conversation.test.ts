@@ -345,7 +345,11 @@ it("runs a turn on a computer only for the member it belongs to, and never an ev
 it("holds the queue with a waiting turn until it moves to the instance or ends", () => {
   const first = Turn.make({ ...queued("t1", 1), place: laptop });
   assert(isQueued(first));
-  const waiting = awaitComputer(first, { computer: laptop.computer, name: laptop.name }, at(2));
+  const waiting = awaitComputer(
+    first,
+    { computer: laptop.computer, name: laptop.name, full: false },
+    at(2),
+  );
   const moved = moveToInstance(waiting);
   const canceled = cancelTurn(waiting, at(3), OperatorLogin.make("ada"), Option.none());
   const states = [first, waiting, moved, running("t2", 4), canceled].map((turn) => [
@@ -375,8 +379,9 @@ it("runs a turn that stops cut again however often they do, also after a wait fo
     const again = requeueTurn(turn);
     assert.strictEqual(again.state.cuts, cut);
     assert.isUndefined(again.restarted, "the cut session's record goes with it");
-    const moved = moveToInstance(awaitComputer(again, computer, at(2)));
-    turn = startTurn(moved, at(3), ranOn.value);
+    const full = awaitComputer(again, { ...computer, full: true }, at(2));
+    const moved = moveToInstance(awaitComputer(full, { ...computer, full: false }, at(3)));
+    turn = startTurn(moved, at(4), ranOn.value);
   }
 });
 
@@ -453,7 +458,7 @@ it.effect("stores what a turn waits for, where it ran, and the limit that ended 
     const encodeState = Schema.encodeEffect(Schema.toCodecJson(TurnState));
     const waiting = awaitComputer(
       queued("t1", 1),
-      { computer: laptop.computer, name: laptop.name },
+      { computer: laptop.computer, name: laptop.name, full: false },
       at(2),
     );
     const started = startTurn(
@@ -477,6 +482,20 @@ it.effect("stores what a turn waits for, where it ran, and the limit that ended 
       computer: "laptop",
       name: "ada-laptop",
       since: "2026-11-17T09:02:00.000Z",
+      full: false,
+    });
+    const full = awaitComputer(
+      waiting,
+      { computer: laptop.computer, name: laptop.name, full: true },
+      at(9),
+    );
+    const fullState = yield* encodeState(full.state);
+    assert.deepStrictEqual(fullState, {
+      _tag: "Waiting",
+      computer: "laptop",
+      name: "ada-laptop",
+      since: "2026-11-17T09:02:00.000Z",
+      full: true,
     });
     const ranOnCodec = RanOn.pipe(Schema.Option, Schema.toCodecJson);
     const ranOn = yield* Schema.encodeEffect(ranOnCodec)(limited.ranOn);
@@ -545,7 +564,7 @@ it.effect("refuses the record of a new harness session on a turn that never star
     const first = queued("t1", 1);
     assert(isQueued(first));
     const { computer, name } = laptop;
-    const waiting = awaitComputer(first, { computer, name }, at(2));
+    const waiting = awaitComputer(first, { computer, name, full: false }, at(2));
     const canceled = cancelTurn(first, at(2), OperatorLogin.make("ada"), Option.none());
     for (const turn of [first, waiting, canceled]) {
       assert.throws(() => Turn.make({ ...turn, restarted: "starting" }));

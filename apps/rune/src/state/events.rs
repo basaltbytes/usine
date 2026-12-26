@@ -362,6 +362,11 @@ impl AppState {
             }
             BackendEvent::TaskReviewSent { request, outcome } => self.review_sent(request, outcome),
             BackendEvent::ReviewCommentsSaved(result) => self.comments_saved(result),
+            BackendEvent::ComputersLoaded(result) => self.on_computers_loaded(result),
+            BackendEvent::ThisComputerChanged(this) => self.on_this_computer_changed(this),
+            BackendEvent::TurnActionFinished { turn_id, error, .. } => {
+                self.on_turn_action_finished(turn_id, error);
+            }
             BackendEvent::ConversationsLoaded(list) => self.on_conversations_loaded(list),
             BackendEvent::ConversationsLoadFailed(error) => {
                 self.on_conversations_load_failed(error);
@@ -452,22 +457,7 @@ impl AppState {
                 }
             },
             BackendEvent::SseConnectionChanged(live) => self.sse_live = live,
-            BackendEvent::SessionLoaded(session) => {
-                self.upgrade_ui.can_check = session
-                    .can
-                    .as_ref()
-                    .is_some_and(|can| can.check_upgrade.allowed);
-                self.session_can = session.can;
-                self.session_permissions = session.permissions;
-                self.session_operations = session.operations;
-                self.session_loaded = true;
-                self.signed_out = false;
-                self.identify_author(session.member.as_ref().map(|member| member.id));
-                self.server.member_login = session.member.map(|member| member.login);
-                if self.configuration.is_none() {
-                    self.load_sidebar_configuration();
-                }
-            }
+            BackendEvent::SessionLoaded(session) => self.on_session_loaded(session),
             BackendEvent::StatisticsLoaded { window, result } => {
                 let matches_overview = window == self.statistics.window;
                 let matches_agent = window == self.statistics.agent_window;

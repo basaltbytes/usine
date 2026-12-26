@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::api::types::{
     Attachment, ConversationMessageView, ConversationTurnEventView, ConversationView, Message,
-    PermissionRequestView, TurnEventPayload, TurnSourceView, TurnStateView, TurnView,
+    PermissionRequestView, Place, RanOn, TurnEventPayload, TurnSourceView, TurnStateView, TurnView,
 };
 use crate::transcript::tool::{
     ToolCallEntry, ToolPresentation, ToolStart, ToolState, burst_summary, call_activity_label,
@@ -115,6 +115,8 @@ pub struct ConversationTurn {
     pub latest_reasoning: Option<String>,
     pub reply: Option<SupervisorReply>,
     pub state: TurnStateView,
+    pub place: Place,
+    pub ran_on: Option<RanOn>,
     /// `true` when an earlier turn in the conversation is still queued or running.
     pub queued_after_earlier: bool,
     /// `true` for a synthetic optimistic turn representing a message still being sent.
@@ -185,6 +187,8 @@ pub fn build_conversation_timeline<'a>(
             activity,
             reply,
             state,
+            place: turn.place.clone(),
+            ran_on: turn.ran_on.clone(),
             queued_after_earlier,
             optimistic: false,
         });
@@ -220,6 +224,8 @@ pub fn build_conversation_timeline<'a>(
             latest_reasoning: None,
             reply: None,
             state: TurnStateView::Queued,
+            place: Place::Instance,
+            ran_on: None,
             queued_after_earlier: any_prior_active,
             optimistic: true,
         });

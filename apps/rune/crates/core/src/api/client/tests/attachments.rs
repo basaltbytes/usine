@@ -25,11 +25,18 @@ async fn conversation_attachment_round_trip_uses_inline_uploads_only_on_creation
     }).await;
     let client = UsineClient::new_remote(url, "device").unwrap();
     client
-        .create_conversation(None, None, None, "", Uploads::new(vec![upload()]).unwrap())
+        .create_conversation(
+            None,
+            None,
+            None,
+            "",
+            Uploads::new(vec![upload()]).unwrap(),
+            None,
+        )
         .await
         .unwrap();
     client
-        .send_conversation_message("c", "caption", &Uploads::new(vec![upload()]).unwrap())
+        .send_conversation_message("c", "caption", &Uploads::new(vec![upload()]).unwrap(), None)
         .await
         .unwrap();
     assert_eq!(
@@ -63,7 +70,7 @@ async fn invalid_attachment_reports_server_detail_without_posting_a_message() {
     }))).await;
     let client = UsineClient::new_remote(url, "device").unwrap();
     let error = client
-        .send_conversation_message("c", "", &Uploads::new(vec![upload()]).unwrap())
+        .send_conversation_message("c", "", &Uploads::new(vec![upload()]).unwrap(), None)
         .await
         .unwrap_err();
     assert!(error.to_string().contains("Conversation quota reached"));

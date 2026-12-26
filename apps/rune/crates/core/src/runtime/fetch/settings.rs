@@ -298,6 +298,20 @@ impl FetchCtx {
         self.emit(BackendEvent::WorkersLoaded(result));
     }
 
+    pub async fn fetch_computers(&self) -> bool {
+        let result = self.client.computers().await;
+        if let Err(err) = &result {
+            self.observe_api_error(err);
+            debug!(error = %err, "Failed to fetch /api/computers");
+        }
+        let loaded = result.is_ok();
+        self.emit(BackendEvent::ComputersLoaded(result.map_err(|err| {
+            // An instance from before computers has no such operation.
+            ReadError::from_status(&err, 404)
+        })));
+        loaded
+    }
+
     pub async fn fetch_members(&self) {
         let _ = self.ensure_member_session().await;
         let result = match self.client.members().await {

@@ -66,6 +66,33 @@ export class OfferedModel extends Schema.Class<
 
 const Version = Schema.NonEmptyString.check(Schema.isMaxLength(100));
 
+/** What the checks of a report read. */
+interface ReportFacts {
+  readonly found: boolean;
+  readonly version: Option.Option<string>;
+  readonly meetsMinimum: boolean;
+  readonly signedIn: boolean;
+  readonly signIn: Option.Option<string>;
+  readonly problem: Option.Option<string>;
+  readonly models: ReadonlyArray<unknown>;
+}
+
+/** The checks across the fields of a harness's report, which a schema that extends it keeps. */
+export const harnessReportChecks = [
+  Schema.makeFilter<ReportFacts>(
+    ({ found, version, meetsMinimum, signedIn, models }) =>
+      found || (Option.isNone(version) && !meetsMinimum && !signedIn && models.length === 0),
+    { message: "Expected no version, sign-in, or models for a harness that wasn't found" },
+  ),
+  Schema.makeFilter<ReportFacts>(({ signedIn, signIn }) => signedIn === Option.isSome(signIn), {
+    message: "Expected a sign-in label exactly when the harness is signed in",
+  }),
+  Schema.makeFilter<ReportFacts>(
+    ({ found, signedIn, problem }) => Option.isNone(problem) || (found && !signedIn),
+    { message: "Expected a problem only for a harness that was found and isn't signed in" },
+  ),
+] as const;
+
 /** What passive checks on a computer found about one harness, without a model call or a sign-in. */
 export class HarnessReport extends Schema.Class<
   HarnessReport,
@@ -88,22 +115,7 @@ export class HarnessReport extends Schema.Class<
     /** What the member does so that usine can use the harness, when signing in isn't enough. */
     problem: Schema.OptionFromNullOr(Schema.NonEmptyString.check(Schema.isMaxLength(500))),
     models: Schema.Array(OfferedModel).check(Schema.isMaxLength(MAX_REPORTED_MODELS)),
-  }).check(
-    Schema.makeFilter(
-      ({ found, version, meetsMinimum, signedIn, models }) =>
-        found || (Option.isNone(version) && !meetsMinimum && !signedIn && models.length === 0),
-      { message: "Expected no version, sign-in, or models for a harness that wasn't found" },
-    ),
-    Schema.makeFilter(({ signedIn, signIn }) => signedIn === Option.isSome(signIn), {
-      message: "Expected a sign-in label exactly when the harness is signed in",
-    }),
-    Schema.makeFilter(
-      ({ found, signedIn, problem }) => Option.isNone(problem) || (found && !signedIn),
-      {
-        message: "Expected a problem only for a harness that was found and isn't signed in",
-      },
-    ),
-  ),
+  }).check(...harnessReportChecks),
 ) {}
 
 /** What a computer reports about its harnesses. */

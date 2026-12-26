@@ -385,6 +385,7 @@ fn connection(id: &str) -> SavedConnection {
             instance_dir: "/Users/operator/usine-factory".into(),
         },
         last_used_at: None,
+        computer: None,
     }
 }
 

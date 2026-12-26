@@ -178,8 +178,34 @@ describe("usine CLI", () => {
       );
       assert.strictEqual(Option.getOrNull(full.data), "/tmp/usine");
 
+      assert.isFalse(full.report);
+      const reporting = yield* parseCli(
+        ["computer", "https://usine.example", "--report", "--name", "Laptop"],
+        noEnvironment,
+      );
+      assert(reporting._tag === "ComputerCommand" && reporting.report);
+      assert.deepStrictEqual(Option.getOrNull(reporting.name), ComputerName.make("Laptop"));
+
+      const named = yield* parseCli(
+        ["computer", "https://usine.example", "--name", "--report", "--report"],
+        noEnvironment,
+      );
+      assert(named._tag === "ComputerCommand" && named.report);
+      assert.deepStrictEqual(Option.getOrNull(named.name), ComputerName.make("--report"));
+
+      const signIn = yield* parseCli(
+        ["computer", "sign-in", "claude", "--claude", "/opt/claude"],
+        noEnvironment,
+      );
+      assert(signIn._tag === "ComputerSignInCommand");
+      assert.strictEqual(signIn.harness, "claude");
+      assert.deepStrictEqual([...signIn.binaries], [["claude", "/opt/claude"]]);
+
       for (const invalid of [
         [],
+        ["sign-in"],
+        ["sign-in", "gemini"],
+        ["check", "--name", "Laptop"],
         ["usine.example"],
         ["https://usine.example/path"],
         ["https://usine.example", "https://other.example"],
@@ -188,6 +214,8 @@ describe("usine CLI", () => {
         ["https://usine.example", "--token", "secret"],
         ["https://usine.example", "--name", "Laptop", "--name", "Studio"],
         ["https://usine.example", "--id=laptop", "--id", "studio"],
+        ["https://usine.example", "--report", "--report"],
+        ["check", "--report"],
       ])
         assert.strictEqual(
           (yield* parseCli(["computer", ...invalid], noEnvironment).pipe(Effect.flip))._tag,

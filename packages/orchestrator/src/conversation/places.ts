@@ -172,7 +172,11 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
             ).pipe(Effect.as(place.name)),
         }),
       );
-      return yield* AwaitsComputer.make({ computer: id, computerName });
+      return yield* AwaitsComputer.make({
+        computer: id,
+        computerName,
+        full: Option.isSome(link),
+      });
     }
     const label = Option.match(catalog.get(brain.harness), {
       onNone: () => brain.harness,

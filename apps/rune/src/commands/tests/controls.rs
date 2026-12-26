@@ -247,6 +247,62 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
         &[("md-link-0", "nav.loops:core")],
     ),
     (
+        "conversations-computer-offer",
+        as_is,
+        &[
+            ("computer-offer-use", "computer.toggle"),
+            ("computer-offer-decline", "computer.decline"),
+        ],
+    ),
+    (
+        "conversations-usage-limit",
+        as_is,
+        &[
+            ("turn-try-again-turn-2", "turn.try-again:turn-2"),
+            ("turn-run-on-instance-turn-2", "turn.run-on-instance:turn-2"),
+        ],
+    ),
+    (
+        "conversations-turn-waiting",
+        as_is,
+        &[("turn-cancel-turn-2", "turn.cancel:turn-2")],
+    ),
+    // The settings of this computer.
+    (
+        "computer-not-installed",
+        as_is,
+        &[
+            ("settings-computer.check", "computer.check"),
+            ("settings-computer.install_codex", "computer.install:codex"),
+            ("computer-copy-codex", "computer.copy-command:codex"),
+        ],
+    ),
+    (
+        "computer-not-signed-in",
+        as_is,
+        &[
+            (
+                "settings-computer.cancel-sign-in",
+                "computer.cancel-sign-in",
+            ),
+            (
+                "settings-computer.terminal-sign-in_claude",
+                "computer.terminal-sign-in:claude",
+            ),
+            ("settings-computer.remove_studio", "computer.remove:studio"),
+        ],
+    ),
+    (
+        "computer-not-signed-in",
+        |s| s.computers.removing = Some("studio".to_owned()),
+        &[("computer-keep-studio", "computer.keep")],
+    ),
+    (
+        "conversations-quit",
+        as_is,
+        &[("quit-cancel-btn", "app.keep-running")],
+    ),
+    (
         "inbox-hover",
         as_is,
         &[

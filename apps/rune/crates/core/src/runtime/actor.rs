@@ -21,6 +21,7 @@ use crate::config::{
 use crate::keychain::SecretStore;
 use crate::runtime::ActorStartConfig;
 use crate::runtime::browser_auth::PendingBrowserAuth;
+use crate::runtime::computer::Computers;
 use crate::runtime::connections::{ActiveTarget, VerifiedVersion, resolve_initial_target};
 use crate::runtime::fetch::{
     ActiveView, FetchCtx, InternalEvent, RevisionsFilter, build_avatar_http_client,
@@ -216,6 +217,7 @@ pub(super) struct RuntimeActor {
     pub(super) deferred_commands: VecDeque<AppCommand>,
     pub(super) headless: bool,
     pub(super) updater: Option<UpdaterHandle>,
+    pub(super) computers: Computers,
     #[cfg(test)]
     pub(super) preconnected_local: Option<(String, String)>,
     #[cfg(test)]
@@ -260,7 +262,15 @@ pub(crate) async fn run_actor(
     let (internal_tx, mut internal_rx) = mpsc::unbounded_channel();
 
     let setup_poll_interval = config.setup_poll_interval;
+    #[cfg_attr(not(test), allow(unused_mut))]
+    let mut computers = Computers::new(&paths);
+    #[cfg(test)]
+    if let Some((cli, restart)) = config.computer_cli {
+        computers.cli = Some(cli);
+        computers.restart = restart;
+    }
     let mut actor = RuntimeActor {
+        computers,
         review_comments: ReviewCommentsFile::new(&paths.data_dir),
         options: config.options,
         paths,
@@ -335,6 +345,7 @@ pub(crate) async fn run_actor(
     config_write_poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
+        actor.sync_computers();
         while let Some(cmd) = actor.deferred_commands.pop_front() {
             if !actor.handle_command(cmd, &mut cmd_rx).await {
                 actor.shutdown().await;
@@ -701,4 +712,4 @@ mod refresh;
 mod task;
 
 #[cfg(test)]
-mod tests;
+pub(in crate::runtime) mod tests;

@@ -323,6 +323,16 @@ pub(super) fn render_supervisor_section(
         section = section.child(state_footer);
     }
 
+    if let Some(ran_on) = turn.ran_on.as_ref().filter(|_| !turn.state.is_active()) {
+        section = section.child(
+            text(ran_on_label(ran_on))
+                .key(format!("{prefix}-ran-on-{safe_tid}"))
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_muted)
+                .wrap_anywhere(),
+        );
+    }
+
     section
 }
 
@@ -333,12 +343,44 @@ pub(super) fn render_turn_state_footer(
     safe_tid: &str,
     theme: &UsineTheme,
 ) -> Option<El> {
+    let notice = state
+        .conversation(conversation_id)
+        .and_then(|view| state.turn_notice(view, turn));
+    let error = state.computers.turn_errors.get(&turn.turn_id);
+    let error = error.map(|error| {
+        text(error.clone())
+            .key(format!("turn-action-error-{safe_tid}"))
+            .role("alert")
+            .font(theme.kit.ty.small)
+            .color(theme.colors.run_failed)
+            .wrap_anywhere()
+            .w_full()
+    });
     match &turn.state {
-        TurnStateView::Queued | TurnStateView::Waiting { .. } => {
-            let label = match &turn.state {
-                TurnStateView::Waiting { name, .. } => waiting_for_computer_label(name),
-                _ => "Queued".to_owned(),
-            };
+        TurnStateView::Waiting { name, full, .. } => {
+            let (line, actions) = notice.map_or_else(
+                || (waiting_line(name, *full), Vec::new()),
+                |(notice, actions)| (notice.line, actions),
+            );
+            let line = row()
+                .key(format!("turn-waiting-{safe_tid}"))
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .flex_wrap()
+                .child(state_dot("Queued", theme))
+                .child(
+                    text(line)
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.text_muted)
+                        .wrap_anywhere()
+                        .shrink(),
+                )
+                .children(action_buttons(state, turn, &actions, safe_tid, theme))
+                .children(error);
+            Some(line)
+        }
+        TurnStateView::Queued => {
             let confirming =
                 state.conversation_ui.confirm_cancel_turn.as_deref() == Some(turn.turn_id.as_str());
             let canceling = state
@@ -354,7 +396,7 @@ pub(super) fn render_turn_state_footer(
                 .flex_wrap()
                 .child(state_dot("Queued", theme))
                 .child(
-                    text(label)
+                    text("Queued")
                         .font(theme.kit.ty.small)
                         .color(theme.colors.text_muted),
                 );
@@ -438,10 +480,16 @@ pub(super) fn render_turn_state_footer(
                 })),
         ),
         TurnStateView::Failed { failure, .. } => {
-            let reason = failure_reason(failure);
+            let (reason, actions) = notice.map_or_else(
+                || (failure_reason(failure, &state.local_now()), Vec::new()),
+                |(notice, actions)| (notice.line, actions),
+            );
+            let buttons = action_buttons(state, turn, &actions, safe_tid, theme);
+            let callout = Callout::danger().title("Failed").children(error);
             Some(
-                Callout::danger()
-                    .title("Failed")
+                buttons
+                    .into_iter()
+                    .fold(callout, Callout::action)
                     .children((!reason.trim().is_empty()).then(|| {
                         text(reason)
                             .font(theme.kit.ty.small)
@@ -461,4 +509,45 @@ pub(super) fn render_turn_state_footer(
         ),
         TurnStateView::Succeeded { .. } | TurnStateView::Unknown(_) => None,
     }
+}
+
+/// The buttons of what the member can do about a turn that waits for a computer or failed.
+fn action_buttons(
+    state: &AppState,
+    turn: &ConversationTurn,
+    actions: &[TurnAction],
+    safe_tid: &str,
+    theme: &UsineTheme,
+) -> Vec<El> {
+    let canceling = state
+        .conversation_ui
+        .canceling_turns
+        .contains(&turn.turn_id);
+    let busy = canceling || state.computers.acting_turns.contains(&turn.turn_id);
+    let button = |action: &TurnAction| {
+        let (command, key) = match action {
+            TurnAction::RunOnInstance => (ids::TURN_RUN_ON_INSTANCE, "turn-run-on-instance"),
+            TurnAction::TryAgain => (ids::TURN_TRY_AGAIN, "turn-try-again"),
+            TurnAction::Cancel => (ids::TURN_CANCEL, "turn-cancel"),
+        };
+        let label = match action {
+            TurnAction::Cancel if canceling => "Canceling…",
+            action => action.label(),
+        };
+        let call = command.on(turn.turn_id.as_str());
+        Button::new(label)
+            .variant(if *action == TurnAction::Cancel {
+                ButtonVariant::GhostMuted
+            } else {
+                ButtonVariant::Neutral
+            })
+            .control_size(ControlSize::Small)
+            .disabled(busy)
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                s.run_command(call.clone(), tx);
+            })
+            .build(&theme.kit)
+            .key(format!("{key}-{safe_tid}"))
+    };
+    actions.iter().map(button).collect()
 }

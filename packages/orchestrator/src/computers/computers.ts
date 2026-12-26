@@ -69,13 +69,19 @@ export class TooManyComputers extends Schema.TaggedError<
   message: Schema.NonEmptyString,
 }) {}
 
+/** The member removed the computer with this ID, so the instance doesn't take it back. */
+export class ComputerRemoved extends Schema.TaggedError<
+  ComputerRemoved,
+  Brand.Brand<"@usine/orchestrator/computers/computers/ComputerRemoved">
+>("@usine/orchestrator/ComputerRemoved")("ComputerRemoved", { computer: ComputerId }) {}
+
 /** A stored computer, and whether its link is open. */
 export interface ComputerEntry {
   readonly computer: Computer;
   readonly connected: boolean;
 }
 
-/** Which computer can take a turn that waited for it. */
+/** The computer whose waiting turns look again whether it can take them. */
 export interface Vacancy {
   readonly member: GitHubUserId;
   readonly computer: ComputerId;
@@ -115,7 +121,7 @@ export class Computers extends Context.Service<
       id: ComputerId,
       name: ComputerName,
     ) => Effect.Effect<ComputerEntry, ComputerNotFound | ComputerStoreError>;
-    /** Forgets the computer and ends its link, which fails its running turns. */
+    /** Removes the computer for good, and ends its link, which fails its running turns. */
     readonly remove: (
       member: GitHubUserId,
       id: ComputerId,
@@ -127,14 +133,19 @@ export class Computers extends Context.Service<
     ) => Effect.Effect<ComputerEntry, ComputerNotFound | ComputerNotConnected | ComputerStoreError>;
     /**
      * Opens the link of the computer that said `hello`, which `channel` reaches, until the scope
-     * closes. It ends an older link of the same computer, and refuses a new computer of a member
-     * who has `MAX_COMPUTERS`. Closing the scope fails the turns that run there.
+     * closes. It ends an older link of the same computer, and refuses one that the member removed
+     * and a new computer of a member who has `MAX_COMPUTERS`. Closing the scope fails the turns that
+     * run there.
      */
     readonly connect: (
       member: GitHubUserId,
       hello: Hello,
       channel: LinkChannel,
-    ) => Effect.Effect<OpenedLink, ComputerStoreError | TooManyComputers, Scope.Scope>;
+    ) => Effect.Effect<
+      OpenedLink,
+      ComputerRemoved | ComputerStoreError | TooManyComputers,
+      Scope.Scope
+    >;
     /**
      * The open link of a computer, if it is connected and its token passes its check now. Ends a
      * link whose token doesn't.
@@ -151,7 +162,10 @@ export class Computers extends Context.Service<
       link: ComputerLink,
       turn: TurnId,
     ) => Effect.Effect<Option.Option<Effect.Effect<void>>>;
-    /** Each computer that, from now on, connects or has a place again after it was full. */
+    /**
+     * Each computer whose waiting turns look again from now on: one that connects, that has a place
+     * again after it was full, or that was full when its link closed.
+     */
     readonly vacancies: Effect.Effect<PubSub.Subscription<Vacancy>, never, Scope.Scope>;
     /** The source that an open turn of the computer reads, or `None` when no turn does. */
     readonly source: (
@@ -284,6 +298,9 @@ export const computersLayer = Layer.effect(
     /** Takes `link` off the open links, and ends its turns and the checks that wait for it. */
     const close = Effect.fnUntraced(function* (link: ComputerLink) {
       links.delete(computerKey(link.member, link.id));
+      // The turns that wait for a place now wait for the computer to connect, and say so.
+      if (link.places.size >= LINK_MAX_TURNS)
+        yield* PubSub.publish(vacant, { member: link.member, computer: link.id });
       for (const { messages } of link.turns.values()) yield* Queue.end(messages);
       yield* answerChecks(link, ComputerNotConnected.make({ computer: link.id }));
     });
@@ -342,15 +359,21 @@ export const computersLayer = Layer.effect(
         yield* notify(member);
         return result;
       }, changes.withPermit),
-      remove: Effect.fn("Computers.remove")(function* (member, id) {
-        yield* Effect.annotateCurrentSpan({ member, computer: id });
-        const link = linkOf(member, id);
-        if (Option.isSome(link)) yield* end(link.value, "removed");
-        if (!(yield* store.remove(member, id)))
-          return yield* ComputerNotFound.make({ computer: id });
-        yield* Effect.logInfo("Removed a member's computer", { member, computer: id });
-        yield* notify(member);
-      }, changes.withPermit),
+      remove: Effect.fn("Computers.remove")(
+        function* (member, id) {
+          yield* Effect.annotateCurrentSpan({ member, computer: id });
+          // The store first: a computer that hears of its removal must not come back after a restart.
+          if (!(yield* store.remove(member, id)))
+            return yield* ComputerNotFound.make({ computer: id });
+          const link = linkOf(member, id);
+          if (Option.isSome(link)) yield* end(link.value, "removed");
+          yield* Effect.logInfo("Removed a member's computer", { member, computer: id });
+          yield* notify(member);
+          // An interruption between the two would leave the link of a removed computer open.
+        },
+        Effect.uninterruptible,
+        changes.withPermit,
+      ),
       check: Effect.fn("Computers.check")(function* (member, id) {
         yield* Effect.annotateCurrentSpan({ member, computer: id });
         yield* get(member, id);
@@ -381,6 +404,13 @@ export const computersLayer = Layer.effect(
         yield* Effect.annotateCurrentSpan({ member, computer: id, version });
         const key = computerKey(member, id);
         const open = Effect.gen(function* () {
+          if (yield* store.isRemoved(member, id)) {
+            yield* Effect.logInfo("Refused a computer that its member removed", {
+              member,
+              computer: id,
+            });
+            return yield* ComputerRemoved.make({ computer: id });
+          }
           const at = yield* DateTime.now;
           const all = yield* store.list(member);
           if (all.length >= MAX_COMPUTERS && !all.some((computer) => computer.id === id)) {

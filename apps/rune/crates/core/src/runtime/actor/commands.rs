@@ -753,7 +753,7 @@ impl RuntimeActor {
                         });
                     });
                 } else {
-                    self.forget_active_token();
+                    self.disconnect_active();
                     self.snapshot.member_login = None;
                     self.emit_snapshot();
                     self.sink.emit(BackendEvent::CurrentDeviceTokenLoaded(None));
@@ -763,6 +763,7 @@ impl RuntimeActor {
                     });
                 }
             }
+            AppCommand::Computer(command) => self.handle_computer_command(command),
             AppCommand::SendReview(send) => self.send_review(*send),
             mutation => self.dispatch_mutation(mutation),
         }

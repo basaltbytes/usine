@@ -1,10 +1,12 @@
 import { SupervisorPlacementKind, SupervisorTools } from "@usine/core/agent";
 import { BrainSpec } from "@usine/core/agent/brain";
+import { HarnessSession } from "@usine/core/agent/session";
 import { ComputerId, InstancePlace, Place, RanOn } from "@usine/core/computer";
 import { AccessScope } from "@usine/core/access";
 import {
   AnchorKind,
   AttachmentUpload,
+  Canceled,
   isAttachedMessage,
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
@@ -15,14 +17,18 @@ import {
   defaultFormat,
   EventSequence,
   MemberMessage,
+  Failed,
   Message,
   MessageBody,
   MessageFormat,
   MessageSequence,
+  Queued,
+  Running,
+  Succeeded,
   TurnEvent,
   TurnId,
   TurnMember,
-  TurnState,
+  Waiting,
 } from "@usine/core/conversation";
 import {
   Answer,
@@ -111,6 +117,17 @@ export const StartConversationPayload = Schema.Struct({
     .pipe(Schema.optionalKey),
 }).annotate({ title: "New conversation" });
 
+/** The state of an ended turn, whose saved session has no folders when a member's computer has it. */
+const SucceededView = Schema.Struct({
+  ...Succeeded.fields,
+  session: Schema.Struct({
+    ...HarnessSession.fields,
+    cwd: Schema.optionalKey(HarnessSession.fields.cwd),
+  }),
+});
+
+const TurnStateView = Schema.Union([Queued, Waiting, Running, SucceededView, Failed, Canceled]);
+
 /** A turn as the API shows it: who posted the message, but nothing about their credential. */
 export const TurnView = Schema.Struct({
   id: TurnId,
@@ -123,7 +140,7 @@ export const TurnView = Schema.Struct({
   place: Place,
   /** Where the turn ran and with whose sign-in, or null before it starts. */
   ranOn: Schema.NullOr(RanOn),
-  state: TurnState,
+  state: TurnStateView,
   /**
    * What a client shows above the turn, such as that the supervisor started a new session and
    * whether it got the earlier messages again; null for most turns.
@@ -138,6 +155,8 @@ export const ConversationSummaryView = Schema.Struct({
   conversation: Conversation,
   /** The latest turn in message order, or null before the first. */
   lastTurn: Schema.NullOr(TurnView),
+  /** Whether a turn runs now. `lastTurn` can be a later one that waits behind it. */
+  running: Schema.Boolean,
   /** The sequence of the latest message. Marking the conversation read through it clears `unread`. */
   lastMessage: MessageSequence,
   /** When the latest message, turn start, or turn end happened. */

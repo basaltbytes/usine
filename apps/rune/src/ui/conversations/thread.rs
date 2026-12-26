@@ -14,9 +14,10 @@ use usine_rune_core::api::types::{
     ConversationView, OperatorView, RequestStateView, TurnStateView,
 };
 use usine_rune_core::commands::AppCommand;
+use usine_rune_core::conversations::computers::{TurnAction, ran_on_label, waiting_line};
 use usine_rune_core::conversations::{
     ActivityStep, ConversationTurn, ConversationUsage, TurnPrompt, build_conversation_timeline,
-    conversation_usage, failure_reason, waiting_for_computer_label,
+    conversation_usage, failure_reason,
 };
 use usine_rune_core::references::ReferenceScope;
 use usine_rune_core::transcript::ToolState;

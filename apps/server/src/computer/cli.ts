@@ -1,9 +1,12 @@
 import { NodeStdio, NodeWS } from "@effect/platform-node";
+import { agentView } from "@usine/api/computer/agents";
 import { LINK_MAX_DOWNLOADS, LINK_MAX_FRAME_BYTES } from "@usine/api/computer/link";
 import { harnessesLive } from "@usine/agents/harness/node";
+import { Harness } from "@usine/core/agent/brain";
 import { ComputerId, ComputerName } from "@usine/core/computer";
 import { hostLoginLockLayer } from "@usine/executor/host-login-lock";
 import {
+  computerEnvironment,
   directoryName,
   type DownloadLimits,
   makeComputerSeats,
@@ -24,14 +27,16 @@ import {
   Stream,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Socket } from "effect/socket";
 import { hostname } from "node:os";
 import { packageVersion } from "../cli.ts";
 import type { ServerOrigin } from "../deployment.ts";
-import type { ComputerCommand } from "./command.ts";
+import type { ComputerCheckCommand, ComputerCommand, ComputerSignInCommand } from "./command.ts";
 import { ComputerStartError } from "./errors.ts";
 import { instanceAt } from "./instance.ts";
 import { keepLinked } from "./link.ts";
+import { writeAgents, type WriteReport, writeReport } from "./report.ts";
 
 /** Reads the token from the first line of standard input, so it never shows in a process list. */
 const readToken = Effect.gen(function* () {
@@ -55,6 +60,21 @@ const readToken = Effect.gen(function* () {
       message: "Pass the instance token on standard input. Run usine sign-in to create one.",
     });
   return Redacted.make(token.value);
+});
+
+/** Ends when standard input closes, as it does when the app that started the command is gone. */
+const inputClosed = Effect.gen(function* () {
+  const stdio = yield* Stdio.Stdio;
+  yield* stdio.stdin.pipe(
+    Stream.runDrain,
+    Effect.catch((error) =>
+      Effect.logWarning("Standard input failed, which counts as closed", {
+        errorTag: error._tag,
+        reason: error.message,
+      }),
+    ),
+  );
+  yield* Effect.logInfo("Standard input closed. Stopping usine computer");
 });
 
 const ComputerIdFromText = Schema.Trim.pipe(Schema.decodeTo(ComputerId));
@@ -138,6 +158,7 @@ export const computerCommand = Effect.fnUntraced(
       onSome: Effect.succeed,
     });
     yield* Effect.logInfo("Starting usine computer", { origin, computer: id, name, data: root });
+    const report: WriteReport = command.report ? writeReport : () => Effect.void;
     const instance = yield* instanceAt(origin, token);
     const seats = yield* makeComputerSeats({ root, binaries: command.binaries }).pipe(
       Effect.mapError(({ message }) =>
@@ -149,11 +170,17 @@ export const computerCommand = Effect.fnUntraced(
       instance.sources(id),
       SOURCE_LIMITS,
     );
-    return yield* keepLinked(
+    const linked = keepLinked(
       { origin, token, id, name, version },
       { seats, downloads, instance },
       instance,
+      report,
+    ).pipe(
+      Effect.tapErrorTag("ComputerLinkEnded", ({ reason, message }) =>
+        report({ _tag: "Ended", reason, message }),
+      ),
     );
+    return yield* command.report ? Effect.raceFirst(linked, inputClosed) : linked;
   },
   Effect.scoped,
   Effect.provide([
@@ -162,3 +189,77 @@ export const computerCommand = Effect.fnUntraced(
     webSocketConstructorLayer,
   ]),
 );
+
+/** The folder of a command that serves no instance. */
+const localFolder = Effect.fnUntraced(function* (data: Option.Option<string>) {
+  const path = yield* Path.Path;
+  const home = yield* Config.String("HOME").pipe(Effect.orDie);
+  return Option.match(data, {
+    onNone: () => `${home}/.usine/computer/check`,
+    onSome: (directory) => path.resolve(directory),
+  });
+});
+
+/**
+ * Runs `usine computer check`: writes what the checks of a link find about each harness here to
+ * standard output, as one line of JSON. It calls no model and needs no instance.
+ */
+export const computerCheckCommand = Effect.fn("Computer.check")(
+  function* ({ data, binaries }: ComputerCheckCommand) {
+    yield* Effect.annotateCurrentSpan({ ownBinaries: [...binaries.keys()].join(", ") });
+    const root = yield* localFolder(data);
+    const seats = yield* makeComputerSeats({ root, binaries }).pipe(
+      Effect.mapError(({ message }) =>
+        ComputerStartError.make({ message: `Can't check the harnesses: ${message}` }),
+      ),
+    );
+    const reports = yield* seats.inspect;
+    const agents = yield* Effect.forEach(reports, (report) =>
+      Effect.map(seats.binaryOf(report.harness), (path) => ({
+        ...agentView(report),
+        path: Option.getOrNull(path),
+      })),
+    );
+    yield* Effect.logInfo("Checked the agents on this computer", {
+      agents: agents.map(({ harness, line }) => `${harness}: ${line}`).join(", "),
+    });
+    yield* writeAgents(agents);
+  },
+  Effect.scoped,
+  Effect.provide([harnessesLive.pipe(Layer.provideMerge(hostLoginLockLayer))]),
+);
+
+const SIGN_IN_ARGUMENTS = { claude: ["auth", "login"], codex: ["login"] } as const;
+
+/**
+ * Runs `usine computer sign-in`: starts the harness's own sign-in with the binary that a link uses,
+ * in this terminal. The harness opens the browser and stores the sign-in. Ending the command ends
+ * the sign-in.
+ */
+export const computerSignInCommand = Effect.fn("Computer.signIn")(function* ({
+  harness,
+  data,
+  binaries,
+}: ComputerSignInCommand) {
+  yield* Effect.annotateCurrentSpan({ harness, ownBinary: binaries.has(Harness.make(harness)) });
+  const failed = (reason: string) =>
+    ComputerStartError.make({ message: `Can't sign in to ${harness}: ${reason}` });
+  const root = yield* localFolder(data);
+  const environment = yield* computerEnvironment({ root, binaries }).pipe(
+    Effect.mapError(({ message }) => failed(message)),
+  );
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const code = yield* spawner
+    .exitCode(
+      ChildProcess.make(harness, SIGN_IN_ARGUMENTS[harness], {
+        // The harness finds the member's browser with variables that a turn doesn't get.
+        env: { PATH: environment.PATH },
+        extendEnv: true,
+        stdin: "inherit",
+        stdout: "inherit",
+        stderr: "inherit",
+      }),
+    )
+    .pipe(Effect.mapError(({ message }) => failed(message)));
+  if (code !== 0) return yield* failed(`${harness} exited with code ${code}`);
+}, Effect.scoped);

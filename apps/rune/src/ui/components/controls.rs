@@ -61,6 +61,7 @@ pub fn two_step_danger_button(
 /// A row whose switch runs a command. A press anywhere on the row moves the switch.
 pub(crate) struct SwitchRow<'a> {
     label: &'a str,
+    hint: Option<&'a str>,
     on: bool,
     command: CommandId,
     disabled: bool,
@@ -71,11 +72,18 @@ impl<'a> SwitchRow<'a> {
     pub(crate) fn new(label: &'a str, on: bool, command: CommandId) -> Self {
         Self {
             label,
+            hint: None,
             on,
             command,
             disabled: false,
             autofocus: false,
         }
+    }
+
+    /// Puts a line under the label.
+    pub(crate) fn hint(mut self, hint: &'a str) -> Self {
+        self.hint = Some(hint);
+        self
     }
 
     pub(crate) fn disabled(mut self, disabled: bool) -> Self {
@@ -101,7 +109,7 @@ impl<'a> SwitchRow<'a> {
         if self.autofocus {
             switch = switch.autofocus();
         }
-        let row = field_row(self.label, None, switch, theme);
+        let row = field_row(self.label, self.hint, switch, theme);
         if self.disabled {
             return row;
         }

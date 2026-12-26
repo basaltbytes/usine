@@ -4,12 +4,15 @@ import { AnchorKind, AnchorReference, ConversationTitle } from "@usine/core/conv
 import type { ProjectId } from "@usine/core/project";
 import type { RunView } from "@usine/api/run";
 import { useState } from "react";
+import { SupervisorUnavailable } from "~/components/conversations/footer";
 import { PromptInput } from "~/components/conversations/prompt-input";
 import { ErrorAlert } from "~/components/error-alert";
 import { useReadOnlyReason } from "~/hooks/use-conversation-access";
 import { useOpenConversation } from "~/hooks/use-open-conversation";
+import { usePlaces } from "~/hooks/use-places";
 import { type Draft, firstMessage } from "~/lib/conversations/attachments";
 import { conversationApi, rejectionMessage } from "~/lib/api";
+import { firstPlace, placePayload } from "~/lib/conversations/computers";
 import { conversationsQuery } from "~/lib/conversations/queries";
 import { steerPlaceholder, steerPreamble, steerTitle } from "~/lib/runs/strings";
 
@@ -22,17 +25,21 @@ type SteerProps = {
 
 /**
  * A message box that starts a supervisor conversation about the Run, anchored to it, and opens the
- * conversation. Renders nothing for a member who can't post in the Run's project.
+ * conversation. It runs where a new conversation does, and says why when no place can run it. Renders
+ * nothing for a member who can't post in the Run's project.
  */
 export const Steer = ({ run, project, item }: SteerProps) => {
   const queryClient = useQueryClient();
   const open = useOpenConversation();
   const scope = ProjectScope.make({ project });
   const readOnly = useReadOnlyReason(scope);
+  const places = usePlaces();
+  const place = firstPlace(places.instance, places.computers);
   const [draft, setDraft] = useState("");
+  const [files, setFiles] = useState<ReadonlyArray<File>>([]);
   const start = useMutation({
     mutationFn: async ({ text, files }: Draft) => {
-      const initial = await firstMessage({
+      const { message, ...initial } = await firstMessage({
         text: `${steerPreamble(run.loop, run.repository, run.id)}\n\n${text}`,
         files,
       });
@@ -40,6 +47,7 @@ export const Steer = ({ run, project, item }: SteerProps) => {
         client.startConversation({
           payload: {
             scope,
+            message: { ...message, place: placePayload(place) },
             ...initial,
             anchor: { kind: AnchorKind.make("run"), reference: AnchorReference.make(run.id) },
             title: ConversationTitle.make(steerTitle(run.loop, item)),
@@ -49,6 +57,7 @@ export const Steer = ({ run, project, item }: SteerProps) => {
     },
     onSuccess: async (record) => {
       setDraft("");
+      setFiles([]);
       await queryClient.invalidateQueries({ queryKey: conversationsQuery().queryKey });
       open(record.conversation.id);
     },
@@ -57,13 +66,20 @@ export const Steer = ({ run, project, item }: SteerProps) => {
   return (
     <div className="shrink-0 space-y-2 border-t px-5 py-3">
       {start.isError && <ErrorAlert message={rejectionMessage(start.error)} />}
-      <PromptInput
-        value={draft}
-        change={setDraft}
-        sending={start.isPending}
-        send={(draft, clear) => start.mutate(draft, { onSuccess: clear })}
-        placeholder={steerPlaceholder}
-      />
+      {places.loaded && !places.available ? (
+        <SupervisorUnavailable />
+      ) : (
+        <PromptInput
+          value={draft}
+          change={setDraft}
+          files={files}
+          changeFiles={setFiles}
+          sending={start.isPending}
+          blocked={!places.loaded}
+          send={start.mutate}
+          placeholder={steerPlaceholder}
+        />
+      )}
     </div>
   );
 };

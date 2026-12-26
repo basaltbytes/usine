@@ -58,6 +58,7 @@ pub(crate) enum RefreshSlot {
     Agents,
     Configuration,
     FlowProject(String),
+    Computers,
     ConversationStatus,
     Conversations,
     UnreadConversations,

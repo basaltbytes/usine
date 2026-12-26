@@ -12,6 +12,7 @@ use super::{Lookup, Quote};
 use crate::state::{AppState, TaskTab};
 
 const DISCONNECTED: &str = "The desktop app is disconnected.";
+const COMPUTER_NOT_READY: &str = "This computer can't take the message yet.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
@@ -174,7 +175,7 @@ impl AppState {
 
     /// Hands the actor the message with the comments as they are now, which it saves first.
     fn try_send_batch(&self, request: u64) -> Result<(), String> {
-        let message = self.message_command(request).ok_or(DISCONNECTED)?;
+        let message = self.message_command(request)?;
         let comments = self
             .diff_comments
             .saved()
@@ -188,13 +189,14 @@ impl AppState {
         tx.send(send).map_err(|_| DISCONNECTED.to_owned())
     }
 
-    fn message_command(&self, request: u64) -> Option<AppCommand> {
+    fn message_command(&self, request: u64) -> Result<AppCommand, &'static str> {
         let batch = self
             .diff_comments
             .batches
             .iter()
-            .find(|b| b.request == request)?;
-        let review = self.diff_comments.get(&batch.key)?;
+            .find(|b| b.request == request)
+            .ok_or(DISCONNECTED)?;
+        let review = self.diff_comments.get(&batch.key).ok_or(DISCONNECTED)?;
         let blocks: Vec<_> = batch
             .comments
             .iter()
@@ -202,11 +204,11 @@ impl AppState {
             .map(|comment| comment.quote.message(&comment.text))
             .collect();
         let body = blocks.join("\n\n");
-        let task = self.active_task.as_ref()?;
-        Some(match &batch.destination {
+        let task = self.active_task.as_ref().ok_or(DISCONNECTED)?;
+        Ok(match &batch.destination {
             Destination::Run { id, .. } => AppCommand::Intervene {
                 run_id: id.clone(),
-                attempt_id: self.attempt_to_steer(id)?.to_owned(),
+                attempt_id: self.attempt_to_steer(id).ok_or(DISCONNECTED)?.to_owned(),
                 target: Some(InterventionTarget::Parent),
                 action: InterveneKind::Steer(body),
                 review_request: Some(request),
@@ -217,20 +219,25 @@ impl AppState {
                     body,
                     uploads: Default::default(),
                     review_request: Some(request),
+                    place: None,
                 },
-                None => AppCommand::CreateConversation {
-                    project: Some(batch.key.task.project.clone()),
-                    title: Some(
-                        format!("Review: {}", task.task.as_ref()?.title)
-                            .chars()
-                            .take(200)
-                            .collect(),
-                    ),
-                    anchor: Some(task.anchor()),
-                    body,
-                    uploads: Default::default(),
-                    origin: ConversationCreateOrigin::TaskReview(request),
-                },
+                None => {
+                    // The computer can have changed since the send, during the lookup.
+                    if self.default_place().is_none() {
+                        return Err(COMPUTER_NOT_READY);
+                    }
+                    let view = task.task.as_ref().ok_or(DISCONNECTED)?;
+                    let title = format!("Review: {}", view.title);
+                    AppCommand::CreateConversation {
+                        project: Some(batch.key.task.project.clone()),
+                        title: Some(title.chars().take(200).collect()),
+                        anchor: Some(task.anchor()),
+                        body,
+                        uploads: Default::default(),
+                        place: self.default_place_to_start(),
+                        origin: ConversationCreateOrigin::TaskReview(request),
+                    }
+                }
             },
         })
     }

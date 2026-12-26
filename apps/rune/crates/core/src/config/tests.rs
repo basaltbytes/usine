@@ -221,6 +221,11 @@ fn a_skipped_value_is_named_and_never_quoted() {
             remote("last_used_at", secret()),
             "connections[0].last_used_at (",
         ),
+        (remote("computer", secret()), "connections[0].computer ("),
+        (
+            serde_json::json!({ "harnesses": { "claude": secret() } }),
+            "harnesses (",
+        ),
         (
             serde_json::json!({ "folded_lanes": { "core/x": secret() } }),
             "folded_lanes[\"core/x\"] (",
@@ -424,6 +429,34 @@ fn a_save_changes_only_its_own_keys_of_a_connection() {
     entries[1]["name"] = Value::from("Renamed");
     let saved = saved_config(&path);
     assert_eq!(saved["connections"], serde_json::json!(entries[..2]));
+}
+
+/// Catches a save that erases what the operator wrote next to the app's own settings of a computer,
+/// or that keeps an empty entry for an agent without a path.
+#[test]
+fn a_save_changes_only_its_own_settings_of_a_computer() {
+    let tmp = TempDir::new().expect("temp dir");
+    let path = tmp.path().join("config.json");
+    let mut entry = remote_entry("a");
+    entry["computer"] = serde_json::json!({ "enabled": true, "name": "Studio", "note": "mine" });
+    let config = serde_json::json!({
+        "connections": [entry],
+        "active_connection_id": "a",
+        "harnesses": { "codex": { "path": "/opt/codex" }, "claude": { "path": "/opt/claude" } },
+    });
+    fs::write(&path, config.to_string()).expect("write config");
+
+    let mut file = ConfigFile::open(path.clone());
+    file.save(|config| {
+        config.change_computer("a", |settings| settings.enabled = false);
+        config.set_harness_path("codex", None);
+    })
+    .expect("save");
+    let saved = saved_config(&path);
+    let expected = serde_json::json!({ "enabled": false, "name": "Studio", "note": "mine" });
+    assert_eq!(saved["connections"][0]["computer"], expected);
+    let expected = serde_json::json!({ "claude": { "path": "/opt/claude" } });
+    assert_eq!(saved["harnesses"], expected);
 }
 
 /// Catches a choice that is lost at the next launch, because the app already had that connection

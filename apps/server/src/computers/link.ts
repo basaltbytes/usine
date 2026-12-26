@@ -74,16 +74,20 @@ const converse = Effect.fn("ComputerLink.converse")(
     );
     if (hello._tag !== "Hello") return yield* close(CLOSE.unreadable, "Expected Hello");
     yield* Effect.annotateCurrentSpan({ computer: hello.computer });
-    const link = yield* computers
-      .connect(member.id, hello, { send: sendFrame, admitted })
-      .pipe(
-        Effect.tapErrorTag("TooManyComputers", () =>
-          Effect.andThen(
-            send({ _tag: "LinkEnded", reason: "limit" }),
-            close(CLOSE.ended, "Too many computers"),
-          ),
+    const link = yield* computers.connect(member.id, hello, { send: sendFrame, admitted }).pipe(
+      Effect.tapErrorTag("ComputerRemoved", () =>
+        Effect.andThen(
+          send({ _tag: "LinkEnded", reason: "removed" }),
+          close(CLOSE.ended, "Removed computer"),
         ),
-      );
+      ),
+      Effect.tapErrorTag("TooManyComputers", () =>
+        Effect.andThen(
+          send({ _tag: "LinkEnded", reason: "limit" }),
+          close(CLOSE.ended, "Too many computers"),
+        ),
+      ),
+    );
     yield* send({ _tag: "Welcome", name: link.name });
 
     const welcomedAt = yield* Clock.currentTimeMillis;
