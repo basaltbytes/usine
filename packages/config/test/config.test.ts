@@ -109,6 +109,7 @@ describe("ConfigParser", () => {
       expect(config.settings.maxChildren).toBe(4);
       expect(config.settings.webPages).toBe("all");
       expect(config.settings.outputRetentionDays).toEqual(Option.none());
+      expect(config.settings.maxReattachMinutes).toEqual(Option.none());
       expect(config.workers).toHaveLength(1);
       expect(config.workers[0]?.name).toBe("local");
       expect(config.repos).toEqual([]);
@@ -170,6 +171,13 @@ describe("ConfigParser", () => {
         )
         .pipe(Effect.flip);
       expect(badRetention.stage).toBe("schema");
+      const reattachLimit = yield* parser.parseUsineYaml(
+        InstancePath.make("usine.yaml"),
+        "version: 1\nrepos: []\nsettings:\n  max_reattach_minutes: 45\n",
+      );
+      expect(reattachLimit.settings.maxReattachMinutes).toEqual(Option.some(45));
+      const exportedReattachLimit = yield* Schema.encodeEffect(UsineConfig)(reattachLimit);
+      expect(exportedReattachLimit.settings?.max_reattach_minutes).toBe(45);
       expect(configuredWorker.settings.ciPollInterval).toBe(30);
       expect(configuredWorker.settings.maxChildren).toBe(2);
       expect(configuredWorker.workers[0]?.maxConcurrentAttempts).toBe(1);
