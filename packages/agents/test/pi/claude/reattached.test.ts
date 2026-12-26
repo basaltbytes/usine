@@ -207,6 +207,66 @@ it.effect("answers a restored steer that Claude reports long after a turn withou
   }).pipe(Effect.scoped),
 );
 
+// Claude can write the result of the turn that ran before the restart after the restore, so that
+// result says nothing about the restored steer.
+it.effect.each([
+  { old: "counts no queued turn", names: false, sessionStates: true, queued: false },
+  { old: "names only an earlier message", names: true, sessionStates: true, queued: false },
+  {
+    old: "arrives before the steer's queued report",
+    names: false,
+    sessionStates: true,
+    queued: true,
+  },
+  {
+    old: "names an earlier message without session states",
+    names: true,
+    sessionStates: false,
+    queued: false,
+  },
+])(
+  "answers a restored steer when the earlier turn's result $old",
+  ({ names, sessionStates, queued }) =>
+    Effect.gen(function* () {
+      const { output, layer } = yield* retainedSdk;
+      const steer = Steer.make({ message: "Also check lint" });
+      const earlier = Steer.make({ message: "Build it" });
+      const logs = infoLines();
+      yield* Effect.gen(function* () {
+        const running = yield* (yield* ChildBackend).launch(
+          reattach({ unread: [{ id: steer.id, message: steer.message }] }),
+        );
+        const events = yield* running.events.pipe(Stream.runCollect, Effect.forkScoped);
+        const result = yield* Effect.forkScoped(running.result);
+        const states = (next: "running" | "idle") => (sessionStates ? [state(next)] : []);
+        const named = (id: string) => (names ? { user_message_uuids: [id] } : {});
+        yield* Queue.offerAll(output, [
+          ...states("running"),
+          assistant("Built"),
+          { ...answered("Built"), ...named(earlier.id) },
+          ...(queued ? [lifecycle(steer.id, "queued")] : []),
+          ...states("idle"),
+          tasks(),
+        ]);
+        while (snapshots(logs.lines) < 1) yield* Effect.yieldNow;
+        assert.isUndefined(result.pollUnsafe(), "the restored steer starts a turn");
+        yield* Queue.offerAll(output, [
+          ...states("running"),
+          assistant("Lint passed"),
+          { ...answered("Lint passed"), ...named(steer.id) },
+          ...states("idle"),
+        ]);
+        assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+        const tags = (yield* Fiber.join(events)).map(({ _tag }) => _tag);
+        assert.deepStrictEqual(
+          tags.filter((tag) => ["BackgroundWorkUpdated", "OperatorMessageRead"].includes(tag)),
+          ["BackgroundWorkUpdated", "OperatorMessageRead"],
+          "only the steer's own turn, after the snapshot, reads it",
+        );
+      }).pipe(Effect.scoped, Effect.provide(layer.pipe(Layer.provideMerge(logs.layer))));
+    }).pipe(Effect.scoped),
+);
+
 it.live(
   "returns an answer whose restored steer Claude reports completed after its idle state",
   () =>

@@ -38,6 +38,7 @@ const unread = (index: number, message: string, options: Partial<Unread> = {}): 
   delivery: "sent",
   queuedAfter: 0,
   turnStart: Option.none(),
+  spent: false,
   ...options,
 });
 
@@ -45,6 +46,7 @@ const inbox = (...messages: ReadonlyArray<Unread>): Inbox<Unread> => ({
   unread: messages,
   own: [],
   nextOwn: [],
+  otherTurns: 0,
   counted: [],
   turn: Option.none(),
   saved: [],
@@ -413,6 +415,7 @@ describe("receipt matching on Codex's decoder", () => {
       ],
       own: ["Task"],
       nextOwn: ["Continue"],
+      otherTurns: 0,
       counted: ["item-1"],
       turn: Option.some("turn-1"),
       saved: ["item-1"],
@@ -444,6 +447,7 @@ describe("receipt matching on Codex's decoder", () => {
       ],
       own: ["Old"],
       nextOwn: ["Continue"],
+      otherTurns: 0,
       counted: [],
       turn: Option.none(),
       saved: [],

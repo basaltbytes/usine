@@ -1,0 +1,348 @@
+import { assert, it } from "@effect/vitest";
+import { Interrupt, Release, Steer } from "@usine/core/attempt/channel";
+import { Effect, Fiber, Layer, Option, Queue, Result } from "effect";
+import { TestClock } from "effect/testing";
+import { BACKGROUND_TURN_GRACE } from "../../../src/harness/conversation/background.ts";
+import { ChildBackend, ChildRequest, type OnDelivery } from "../../../src/runtime.ts";
+import { noDelivery } from "../conversation/fixture.ts";
+import {
+  answered,
+  answeredWithWork,
+  assistant,
+  claudeChild,
+  infoLines,
+  lifecycle,
+  openOutput,
+  request,
+  snapshots,
+  state,
+  tasks,
+  turnDriver,
+  waiting,
+} from "./fixture.ts";
+
+const toolCall = {
+  type: "assistant",
+  message: {
+    model: "claude-sonnet-4-6",
+    content: [{ type: "tool_use", id: "bash-1", name: "Bash", input: { command: "ls" } }],
+  },
+};
+const toolResult = {
+  type: "user",
+  message: { content: [{ type: "tool_result", tool_use_id: "bash-1", content: "ok" }] },
+};
+
+/** Launches a child on `frames`, and returns its controls and result. */
+const launched = (frames: Parameters<typeof openOutput>[0], held = false) =>
+  Effect.gen(function* () {
+    const { output, sdk } = yield* openOutput(frames);
+    const logs = infoLines();
+    const context = yield* Layer.build(
+      claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer)),
+    );
+    const running = yield* Effect.flatMap(ChildBackend, (backend) =>
+      backend.launch(ChildRequest.make({ ...request(), held })),
+    ).pipe(Effect.provide(context));
+    const result = yield* Effect.forkScoped(running.result);
+    /** Sends an operator steer and returns the ID that Claude reports it by. */
+    const steer = (message: string, onDelivery: OnDelivery = noDelivery) =>
+      Effect.gen(function* () {
+        const action = Steer.make({ message });
+        yield* running.intervene(action, onDelivery);
+        return action.id;
+      });
+    const until = (condition: (lines: ReadonlyArray<string>) => boolean) =>
+      Effect.gen(function* () {
+        while (!condition(logs.lines)) yield* Effect.yieldNow;
+      });
+    /** Writes `frames`, and waits until the child handled them. */
+    const write = (...frames: Parameters<typeof openOutput>[0]) =>
+      Effect.gen(function* () {
+        const before = snapshots(logs.lines);
+        yield* Queue.offerAll(output, [...frames, tasks()]);
+        yield* until((lines) => snapshots(lines) > before);
+      });
+    return { running, output, result, steer, until, write };
+  });
+
+/** Launches a child that runs a tool. */
+const inTool = Effect.gen(function* () {
+  const session = yield* launched([state("running"), toolCall, tasks()]);
+  yield* session.until((lines) => snapshots(lines) === 1);
+  return session;
+});
+
+it.effect.each([
+  {
+    report: "before the turn's last answer",
+    frames: (queued: ReturnType<typeof lifecycle>) => [queued, assistant("Done"), state("idle")],
+  },
+  {
+    report: "after the turn's last answer",
+    frames: (queued: ReturnType<typeof lifecycle>) => [assistant("Done"), queued, state("idle")],
+  },
+  {
+    report: "after the idle state",
+    frames: (queued: ReturnType<typeof lifecycle>) => [assistant("Done"), state("idle"), queued],
+  },
+])("answers a steer that Claude reports queued $report, without a result", ({ frames }) =>
+  Effect.gen(function* () {
+    const session = yield* inTool;
+    yield* session.write(toolResult);
+    const id = yield* session.steer("Also run the linter.");
+    yield* session.write(...frames(lifecycle(id, "queued")));
+    assert.isUndefined(session.result.pollUnsafe(), "the queued steer starts a turn");
+    yield* Queue.offerAll(session.output, [
+      state("running"),
+      lifecycle(id, "started"),
+      assistant("Lint passed"),
+      { ...answered("Lint passed"), user_message_uuids: [id] },
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(session.result)).message, "Lint passed");
+  }).pipe(Effect.scoped),
+);
+
+// The frames of `fixtures/replay/cancelled-input/claude.json`, without the turn's result.
+it.effect.each([
+  {
+    end: "completes before the idle state",
+    frames: (id: string) => [
+      lifecycle(id, "started"),
+      assistant("Done"),
+      lifecycle(id, "completed"),
+      state("idle"),
+    ],
+  },
+  {
+    end: "completes after the idle state",
+    frames: (id: string) => [
+      lifecycle(id, "started"),
+      assistant("Done"),
+      state("idle"),
+      lifecycle(id, "completed"),
+    ],
+  },
+  {
+    end: "never completes",
+    frames: (id: string) => [lifecycle(id, "started"), assistant("Done"), state("idle")],
+  },
+  {
+    end: "is cancelled",
+    frames: (id: string) => [assistant("Done"), lifecycle(id, "cancelled"), state("idle")],
+  },
+])("fails a turn without a result whose steer, sent during a tool, $end", ({ frames }) =>
+  Effect.gen(function* () {
+    const session = yield* inTool;
+    const id = yield* session.steer("Also run the linter.");
+    yield* Queue.offerAll(session.output, [lifecycle(id, "queued"), toolResult, ...frames(id)]);
+    const failure = yield* session.result.pipe(Fiber.join, Effect.flip);
+    assert.strictEqual(failure.message, "The agent session ended without an answer");
+  }).pipe(Effect.scoped),
+);
+
+it.effect.each(["cancelled", "completed"] as const)(
+  "fails an idle turn without a result once Claude reports its last queued steer %s",
+  (end) =>
+    Effect.gen(function* () {
+      const session = yield* inTool;
+      const first = yield* session.steer("Also run the linter.");
+      const second = yield* session.steer("Check the logs.");
+      yield* session.write(
+        lifecycle(first, "queued"),
+        toolResult,
+        assistant("Done"),
+        lifecycle(second, "queued"),
+        state("idle"),
+        lifecycle(first, end),
+      );
+      assert.isUndefined(session.result.pollUnsafe(), "the second steer starts a turn");
+      yield* Queue.offer(session.output, lifecycle(second, end));
+      const failure = yield* session.result.pipe(Fiber.join, Effect.flip);
+      assert.strictEqual(failure.message, "The agent session ended without an answer");
+    }).pipe(Effect.scoped),
+);
+
+it.effect.each([
+  {
+    turn: "of ended background work when Claude cancels the queued steers",
+    frames: (first: string, second: string) => [
+      state("running"),
+      lifecycle(first, "cancelled"),
+      lifecycle(second, "cancelled"),
+    ],
+  },
+  {
+    turn: "of a steer when Claude cancels another",
+    frames: (first: string, second: string) => [
+      lifecycle(first, "started"),
+      lifecycle(second, "cancelled"),
+    ],
+  },
+])("answers the turn $turn after a turn without a result", ({ frames }) =>
+  Effect.gen(function* () {
+    const session = yield* inTool;
+    const first = yield* session.steer("Also run the linter.");
+    const second = yield* session.steer("Check the logs.");
+    yield* session.write(
+      lifecycle(first, "queued"),
+      lifecycle(second, "queued"),
+      toolResult,
+      assistant("Done"),
+      state("idle"),
+    );
+    yield* session.write(...frames(first, second));
+    assert.isUndefined(session.result.pollUnsafe(), "the next turn runs");
+    yield* Queue.offerAll(session.output, [
+      assistant("Lint passed"),
+      answered("Lint passed"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(session.result)).message, "Lint passed");
+  }).pipe(Effect.scoped),
+);
+
+it.effect.each(
+  (["cancelled", "completed"] as const).flatMap((end) =>
+    (["before", "after"] as const).map((released) => ({ end, released })),
+  ),
+)(
+  "returns the kept answer on a Release $released Claude reports the steer $end",
+  ({ end, released }) =>
+    Effect.gen(function* () {
+      const session = yield* launched(answeredWithWork, true);
+      yield* session.until(waiting);
+      yield* session.write();
+      yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
+      yield* session.until((lines) =>
+        lines.some((line) => line.includes("Hold or pause keeps its answer until a Release")),
+      );
+      const id = yield* session.steer("Also run the linter.");
+      yield* session.write(lifecycle(id, "queued"));
+      const release = session.running.intervene(Release.make(), noDelivery);
+      if (released === "before") {
+        yield* release;
+        yield* session.write(state("idle"));
+        assert.isUndefined(session.result.pollUnsafe(), "the queued steer starts a turn");
+        yield* Queue.offer(session.output, lifecycle(id, end));
+      } else {
+        yield* session.write(lifecycle(id, end), state("idle"));
+        assert.isUndefined(session.result.pollUnsafe(), "the Hold keeps the answer");
+        yield* release;
+      }
+      assert.strictEqual((yield* Fiber.join(session.result)).message, "Waiting for CI");
+    }).pipe(Effect.scoped),
+);
+
+/** Launches a child that answered "Built" and waits idle for the operator. */
+const idleAnswer = (supervision: "held" | "paused") =>
+  Effect.gen(function* () {
+    const session = yield* launched([state("running"), tasks()], supervision === "held");
+    const driver = yield* turnDriver(session.running, () => session.output);
+    yield* session.until((lines) => snapshots(lines) === 1);
+    if (supervision === "paused") yield* session.running.intervene(Interrupt.make(), noDelivery);
+    yield* Queue.offerAll(session.output, [assistant("Built"), answered("Built"), state("idle")]);
+    yield* driver.until("SessionIdle");
+    return { ...session, driver };
+  });
+
+it.effect.each(
+  (["cancelled", "completed"] as const).flatMap((end) => [
+    { end, idle: false },
+    { end, idle: true },
+  ]),
+)("reports the held answer again when its steer is $end without a turn", ({ end, idle }) =>
+  Effect.gen(function* () {
+    const session = yield* idleAnswer("held");
+    const deliveries: Array<boolean> = [];
+    const id = yield* session.steer("Also run the linter.", (delivered) =>
+      Effect.sync(() => deliveries.push(Option.isSome(delivered))),
+    );
+    yield* session.driver.until("SessionResumed");
+    yield* session.write(lifecycle(id, "queued"));
+    // Claude can also report a turn that it ends before the model answers.
+    if (idle) yield* session.write(state("running"), lifecycle(id, end), state("idle"));
+    else yield* session.write(lifecycle(id, end));
+    yield* session.driver.until("SessionIdle");
+    assert.isUndefined(session.result.pollUnsafe(), "the Hold keeps the session open");
+    // Only a cancellation says that no turn read the message.
+    assert.deepStrictEqual(deliveries, end === "cancelled" ? [false] : []);
+    yield* session.running.intervene(Release.make(), noDelivery);
+    assert.strictEqual((yield* Fiber.join(session.result)).message, "Built");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("returns the held answer when Claude cancels the steer after a Release", () =>
+  Effect.gen(function* () {
+    const session = yield* idleAnswer("held");
+    const id = yield* session.steer("Also run the linter.");
+    yield* session.write(lifecycle(id, "queued"));
+    yield* session.running.intervene(Release.make(), noDelivery);
+    yield* session.write();
+    assert.isUndefined(session.result.pollUnsafe(), "the queued steer starts a turn");
+    yield* Queue.offer(session.output, lifecycle(id, "cancelled"));
+    assert.strictEqual((yield* Fiber.join(session.result)).message, "Built");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("pauses the session again when Claude cancels the steer that resumed it", () =>
+  Effect.gen(function* () {
+    const session = yield* idleAnswer("paused");
+    const id = yield* session.steer("Also run the linter.");
+    yield* session.driver.until("SessionResumed");
+    yield* session.write(lifecycle(id, "queued"), lifecycle(id, "cancelled"));
+    yield* session.driver.until("SessionIdle");
+    assert.isUndefined(session.result.pollUnsafe(), "the pause keeps the session open");
+    const next = yield* session.steer("Run the linter now.");
+    yield* Queue.offerAll(session.output, [
+      lifecycle(next, "queued"),
+      state("running"),
+      lifecycle(next, "started"),
+      assistant("Lint passed"),
+      answered("Lint passed"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(session.result)).message, "Lint passed");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("returns the answer of a steer's turn when a Release arrives during that turn", () =>
+  Effect.gen(function* () {
+    const session = yield* idleAnswer("held");
+    const id = yield* session.steer("Also run the linter.");
+    yield* session.write(state("running"), lifecycle(id, "started"), assistant("Linting"));
+    yield* session.running.intervene(Release.make(), noDelivery);
+    yield* session.write();
+    assert.isUndefined(session.result.pollUnsafe(), "the steer's turn runs");
+    yield* Queue.offerAll(session.output, [answered("Lint passed"), state("idle")]);
+    assert.strictEqual((yield* Fiber.join(session.result)).message, "Lint passed");
+  }).pipe(Effect.scoped),
+);
+
+it.effect.each([
+  { answer: "Built", settles: "returns the last result" },
+  { answer: "", settles: "fails an empty result" },
+])("$settles once Claude cancels the turn that it queued", ({ answer }) =>
+  Effect.gen(function* () {
+    const session = yield* inTool;
+    const id = yield* session.steer("Also run the linter.");
+    yield* session.write(
+      lifecycle(id, "queued"),
+      toolResult,
+      assistant("Built"),
+      { ...answered(answer), queued_turn_count: 1 },
+      state("idle"),
+    );
+    assert.isUndefined(session.result.pollUnsafe(), "the queued steer starts a turn");
+    yield* Queue.offer(session.output, lifecycle(id, "cancelled"));
+    const result = yield* session.result.pipe(Fiber.join, Effect.result);
+    assert.deepStrictEqual(
+      Result.match(result, {
+        onSuccess: ({ message }) => message,
+        onFailure: ({ message }) => message,
+      }),
+      answer === "" ? "The agent session ended without an answer" : answer,
+    );
+  }).pipe(Effect.scoped),
+);

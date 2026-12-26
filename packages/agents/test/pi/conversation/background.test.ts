@@ -461,7 +461,7 @@ describe("background work", () => {
         yield* session.turnReported;
         yield* TestClock.adjust("7 minutes");
         assert.isUndefined(session.result.pollUnsafe(), "the reported turn keeps the session open");
-        yield* session.turnSkipped;
+        yield* session.settle(Option.none());
         yield* TestClock.adjust(Duration.subtract(after, Duration.seconds(1)));
         assert.isUndefined(session.result.pollUnsafe(), "the answer waits again");
         yield* TestClock.adjust("1 second");
@@ -484,12 +484,12 @@ describe("background work", () => {
         yield* session.finish("Watching CI");
         yield* TestClock.adjust("10 minutes");
         yield* session.turnReported;
-        yield* session.turnSkipped;
+        yield* session.settle(Option.none());
         assert.isUndefined(session.result.pollUnsafe(), "the Hold keeps the restored answer");
         yield* session.turnReported;
         yield* session.intervene(Release.make(), noDelivery);
         assert.isUndefined(session.result.pollUnsafe(), "the reported turn keeps the session open");
-        yield* session.turnSkipped;
+        yield* session.settle(Option.none());
         assert.strictEqual((yield* Fiber.join(session.result)).message, "Watching CI");
         const events = yield* session.events;
         assert.deepStrictEqual(limitsPassed(events), [true]);
@@ -504,7 +504,7 @@ describe("background work", () => {
       yield* session.intervene(Interrupt.make(), noDelivery);
       yield* session.intervene(ReturnAnswer.make(), noDelivery);
       yield* session.turnReported;
-      yield* session.turnSkipped;
+      yield* session.settle(Option.none());
       const emitted = yield* session.emitted;
       assert.deepStrictEqual(emitted, [
         "BackgroundWorkUpdated",
@@ -541,7 +541,7 @@ describe("background work", () => {
           [
             "Info",
             [
-              "Session can no longer restore the answer that a reported turn dropped",
+              "Session can no longer restore the answer that a requested or reported turn dropped",
               { ...fields, reason: "turn started", answer: "Waiting" },
             ],
           ],
@@ -564,7 +564,7 @@ describe("background work", () => {
         if (successor === "a model turn") yield* session.turnStarted;
         else if (successor === "a steer") yield* steer;
         else if (successor === "a process restart") yield* session.processLost;
-        yield* session.turnSkipped;
+        yield* session.settle(Option.none());
         yield* TestClock.adjust("1 day");
         assert.isUndefined(session.result.pollUnsafe(), "the old answer doesn't return");
         yield* session.turnStarted;
@@ -758,7 +758,7 @@ describe("background work", () => {
         yield* session.reportBackground(nothingRuns);
         if (restored) {
           yield* session.turnReported;
-          yield* session.turnSkipped;
+          yield* session.settle(Option.none());
         }
         yield* TestClock.adjust(almostGrace);
         yield* session.intervene(Steer.make({ message: "Check the logs." }), noDelivery);
@@ -829,9 +829,9 @@ describe("background work", () => {
       yield* controls.turnReported;
       yield* controls.intervene(Release.make(), noDelivery);
       const steer = yield* lock;
-      const skipped = yield* controls.turnSkipped.pipe(
-        Effect.forkChild({ startImmediately: true }),
-      );
+      const skipped = yield* controls
+        .settle(Option.none())
+        .pipe(Effect.forkChild({ startImmediately: true }));
       yield* unlock;
       yield* Fiber.join(steer);
       yield* Fiber.join(skipped);

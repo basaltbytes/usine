@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { BackgroundWork } from "@usine/core/agent/session";
 import { Interrupt, Steer } from "@usine/core/attempt/channel";
-import { Deferred, Effect, Exit, Fiber, Option } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { ConversationFactory } from "../../src/harness/conversation/conversation.ts";
 import { BACKGROUND_TURN_GRACE } from "../../src/harness/conversation/background.ts";
@@ -86,6 +86,10 @@ export const endBackgroundWork = Effect.gen(function* () {
           finish: (message: string) => duringWork(conversation.finish(message)),
           finishUnlessUnread: (message: string, unread: Effect.Effect<number>) =>
             duringWork(conversation.finishUnlessUnread(message, unread)),
+          settle: (turn: Parameters<typeof conversation.settle>[0]) =>
+            Option.exists(turn, Result.isSuccess)
+              ? duringWork(conversation.settle(turn))
+              : conversation.settle(turn),
         };
       }),
     );

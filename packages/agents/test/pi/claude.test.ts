@@ -2521,9 +2521,7 @@ describe("Claude child backend", () => {
           yield* running.intervene(OperatorMessage.make({ message: "Is CI done?" }), noDelivery);
           assert.isTrue(
             logs.lines.some((line) =>
-              line.includes(
-                "The operator's input starts a turn; dropping the answer whose wait limit passed",
-              ),
+              line.includes("The operator's input asks for a turn that replaces the last answer"),
             ),
           );
           // The Release lands before Claude's first frame of the message's turn.

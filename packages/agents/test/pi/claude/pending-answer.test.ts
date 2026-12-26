@@ -221,10 +221,8 @@ it.effect("answers a steer that is being sent when Claude reports its idle state
                     : Effect.void,
                 ),
               ),
-          finishUnlessUnread: (message: string, unread: Effect.Effect<number>) =>
-            Deferred.succeed(finishing, undefined).pipe(
-              Effect.andThen(conversation.finishUnlessUnread(message, unread)),
-            ),
+          settle: (turn: Parameters<typeof conversation.settle>[0]) =>
+            Deferred.succeed(finishing, undefined).pipe(Effect.andThen(conversation.settle(turn))),
         })),
       );
     yield* Effect.gen(function* () {

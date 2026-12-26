@@ -1,5 +1,5 @@
-import type { Cause, Effect, Option, Queue, Ref, Schema, Scope } from "effect";
-import type { SessionOperationError } from "../../runtime.ts";
+import type { Cause, Effect, Option, Queue, Ref, Result, Schema, Scope } from "effect";
+import type { AgentResultError, SessionOperationError } from "../../runtime.ts";
 import type { LoginCheck } from "./codec.ts";
 import type { AsyncInput, ClaudeOutput, ClaudeQuery } from "./sdk.ts";
 
@@ -12,8 +12,6 @@ export interface ClaudeLaunch {
   readonly output: Queue.Dequeue<ClaudeOutput, SessionOperationError | Cause.Done>;
   /** The IDs of the messages that the session sent to this process after the launch's own. */
   readonly sent: Ref.Ref<ReadonlyArray<string>>;
-  /** The IDs of the messages that this process cancelled or completed, which start no later turn. */
-  readonly ended: Ref.Ref<ReadonlyArray<string>>;
   /**
    * The login state shown by `read`; `undecided` if the launch sent no message, the output ended or
    * failed, or nothing decided it in time.
@@ -30,17 +28,6 @@ export interface ClaudeLaunch {
   readonly scope: Scope.Closeable;
 }
 
-/** The answer of a turn, and the launch's `sent` messages when its result arrived. */
-export interface CompletedTurn {
-  readonly answer: string;
-  readonly sent: ReadonlyArray<string>;
-  /**
-   * `ended` until Claude reports that the session is idle, `superseded` while a message sent since
-   * the result starts another turn, and `answered` once the conversation took the answer.
-   */
-  readonly phase: "ended" | "superseded" | "answered";
-}
-
 /** What a Claude child session tracks about its Claude Code process and turns. */
 export interface ClaudeState {
   /** The launch whose process the session uses; a process resume replaces it. */
@@ -54,15 +41,18 @@ export interface ClaudeState {
   readonly betweenTurns: boolean;
   /** Whether Claude reports its session state, so that its idle state ends a turn. */
   readonly reportsSessionState: boolean;
-  /** Whether Claude is idle: it reported so, and no turn started since. */
-  readonly idle: boolean;
-  /** The last turn, from its result until the next model answer. */
-  readonly completedTurn: Option.Option<CompletedTurn>;
+  /** Whether Claude reported that it is idle since usine started or adopted its process. */
+  readonly reportedIdle: boolean;
   /**
-   * The launch's `sent` messages at the last model answer of a turn whose result hasn't arrived,
-   * or `None` if no such turn answered.
+   * Whether Claude runs no turn: it reported that it is idle, or sent a result without reporting
+   * session states, and no turn started since. An answer then settles the session.
    */
-  readonly unfinishedTurn: Option.Option<ReadonlyArray<string>>;
+  readonly idle: boolean;
+  /**
+   * What the last turn that the model answered in ended with: its answer, or the error of a turn
+   * without a result or with an empty one. `None` once the conversation took it, and before any turn.
+   */
+  readonly turn: Option.Option<Result.Result<string, AgentResultError>>;
   /** The API retries reported in the current turn. */
   readonly retries: number;
   /** Whether the last API retry is unresolved. */
