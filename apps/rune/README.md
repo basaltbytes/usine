@@ -154,7 +154,7 @@ Rune paints borders inside the element. Use `.border_layout()` when a child has 
 Before you add a control to a view, look for it in this table. A component without a crate is in `ui::components`. The last column has scenes that show the control. `controls` shows the states and sizes of the controls in one image:
 
 ```sh
-cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --scene controls --size 1360x860 --scale 2 --settle
+cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --scene controls --size 1360x1000 --scale 2 --settle
 ```
 
 | Control | Component | Scene |
@@ -166,6 +166,7 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | Checkbox | `Checkbox`, which shows its name beside the box | `controls`, `tokens`, `loops-drawer` |
 | Switch between views, or one of a few options | `SegmentedControl`. The segments wrap to more rows where they don't fit in one. | `controls`, `loops`, `agent-detail` |
 | One of many options | `rune_kit::Select` | `controls`, `app-settings-themes` |
+| One of many options, all in view | `OptionList` | `controls` |
 | Tabs of a page | `page_tabs`, `page_tab` | `controls`, `instance-settings` |
 | Menu | `rune_kit::Menu`. `build_trigger` wraps the button that opens it, and `ThemedOverlay::mount` shows it. `MenuItemExt::chord` shows the key of an item. | `board-menu-lanes`, `loops-menu`, `task-menu-run` |
 | Filter, choice, or suggestion to press | `Pill::choice` | `controls`, `agent-detail` |
@@ -179,7 +180,8 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | State, count, tag, or name | `status_badge`, `count_pill`, `tone_pill`, `mono_chip`, `worker_pill`, `Pill` | `controls` |
 | GitHub label | `project_label_chip`, `described_label_chip`, `github_label_chip`, `label_pill` | `controls`, `board` |
 | State or capacity without a word | `state_dot`, `tone_dot`, `slot_bars` | `controls` |
-| Wait for something that has no measure | `usine_mark_running_el` beside the words that say what the app waits for | `controls`, `sidebar` |
+| How much of a whole is done or used | `ProgressBar` | `controls`, `overview-stats`, `task-walkthrough` |
+| Wait for something that has no measure | `usine_mark_running_el`, beside the words that say what the app waits for | `controls`, `sidebar` |
 | Mark of usine, a repository, or a provider | `usine_mark_el`, `repository_mark_el`, `brand_mark_el` | `sidebar`, `agent-detail` |
 | Keyboard shortcut | `keycaps`, `key_legend`, `with_shortcut_help` | `controls`, `task-palette` |
 | Error, warning, or note | `Callout` | `controls` |
@@ -195,8 +197,8 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 
 Three checks keep one look for each control:
 
-- Clippy rejects `rune_kit::Checkbox`, `rune_kit::Loader`, `rune_kit::SegmentedControl`, `rune_kit::Spinner`, and `rune_kit::Switch` in a view, and a menu that `ThemedOverlay::mount` doesn't show.
-- `scripts/ci/rune-controls.mjs` rejects a view that sets the role `checkbox`, `menu`, `menuitem`, `radio`, `radiogroup`, `switch`, `tab`, or `tablist` itself.
+- Clippy rejects the kit's own version of these components in a view, such as `rune_kit::Checkbox` or `rune_kit::Progress`, and a menu that `ThemedOverlay::mount` doesn't show. `clippy.toml` lists them.
+- `scripts/ci/rune-controls.mjs` rejects a view that sets the role `checkbox`, `menu`, `menuitem`, `option`, `progressbar`, `radio`, `radiogroup`, `switch`, `tab`, or `tablist` itself.
 - `src/ui/tests_design/controls.rs` compares the height and the corner radius of each button, checkbox, radio, tab, select, and text field in every scene with the sizes in `DECLARED`. To add a size, list it there, show it in `src/ui/scenes/controls.rs`, and add its key to `SAMPLES`, which lists the sizes and states that the scene must show.
 
 The last check has two lists of controls with another look:

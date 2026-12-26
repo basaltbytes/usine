@@ -1,6 +1,6 @@
 use super::*;
 use crate::theme::tone_border;
-use crate::ui::components::panel_card;
+use crate::ui::components::{ProgressBar, panel_card};
 
 /// Renders the live activity footer bar for an active chapter: running `ToolActivity` label or
 /// `"Working…"` / `"Attempt starting"`, connectivity warnings, and `PoolMeter` rate-limit bars.
@@ -344,19 +344,17 @@ pub(super) fn rate_limit_window_el(window: &RateLimitWindowView, theme: &UsineTh
         desc.push_str(&format!(", resets {}", day_time_label(resets)));
     }
 
-    let fill_w = (120.0 * (pct as f32 / 100.0)).clamp(0.0, 120.0);
-
     row()
         .w_full()
         .gap(12.0)
         .center_y()
         .child(
-            row()
+            ProgressBar::new("Rate limit", Some((pct / 100.0) as f32))
+                .value(desc.clone())
+                .tone(bar_color)
+                .build(theme)
                 .w(120.0)
-                .h(5.0)
-                .radius(999.0)
-                .fill(theme.colors.surface)
-                .child(el().w(fill_w).h(5.0).radius(999.0).fill(bar_color)),
+                .shrink_by(0.0),
         )
         .child(
             text(desc)

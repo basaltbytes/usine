@@ -11,6 +11,8 @@ const owners = {
   menuitem: menu,
   menuitemcheckbox: menu,
   menuitemradio: menu,
+  option: "OptionList from ui::components",
+  progressbar: "ProgressBar or usine_mark_running_el from ui::components",
   radio: segmented,
   radiogroup: segmented,
   switch: "Switch from ui::components",
@@ -24,9 +26,7 @@ for (const file of workingFiles(":(glob)apps/rune/src/ui/**/*.rs")) {
   for (const call of code.matchAll(/\.\s*role\s*\(\s*(?:r#*)?"(\w+)"/gu)) {
     const line = code.slice(0, call.index).split("\n").length;
     const role = call[1];
-    console.error(
-      `${file}:${line} builds its own ${role}. Use ${owners[role]}.`,
-    );
+    console.error(`${file}:${line} builds its own ${role}. Use ${owners[role]}.`);
     process.exitCode = 1;
   }
 }

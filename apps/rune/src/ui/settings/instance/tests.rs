@@ -488,7 +488,7 @@ fn instance_settings_renders_own_tools_unassigned_repos_providers_and_upgrades()
     rt.invalidate();
     rt.frame(1.0 / 60.0);
 
-    rt.click("instance-repo-candidate-acme_new-service");
+    rt.click("instance-repo-candidates-item-acme_new-service");
     rt.frame(1.0 / 60.0);
     rt.click("instance-repo-register-btn");
     rt.frame(1.0 / 60.0);

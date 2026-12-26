@@ -13,8 +13,10 @@ mod keycap;
 mod labels;
 mod link_routing;
 mod menu;
+mod option_list;
 mod page;
 mod pill;
+mod progress;
 pub(crate) mod read;
 mod segmented;
 mod switch;
@@ -51,11 +53,13 @@ pub use keycap::{
 };
 pub use labels::{described_label_chip, github_label_chip, label_pill, project_label_chip};
 pub use menu::MenuItemExt;
+pub use option_list::OptionList;
 pub use page::{page_frame, page_header, page_scroll, section_heading};
 pub use pill::{
     INSPECTOR_PILL_MAX_W, PILL_GAP, Pill, PillSize, dot_mark, external_pill, floating_pill,
     jump_pill, state_mark,
 };
+pub use progress::ProgressBar;
 pub use segmented::SegmentedControl;
 pub use switch::Switch;
 pub(crate) use table::{Column, DataTable, data_table};

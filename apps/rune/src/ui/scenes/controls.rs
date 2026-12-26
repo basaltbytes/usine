@@ -10,13 +10,14 @@ use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Callout, Checkbox, Column, Pill, SegmentedControl, Switch, SwitchRow, compact_empty_state,
-    count_pill, data_table, described_label_chip, dialog_footer, external_pill, fact_row,
-    field_block, field_divider, field_row, filter_field, floating_pill, gate_target_row,
-    item_mark_el, jump_pill, key_legend, keycaps, loading_skeleton_row, mono_chip,
+    Callout, Checkbox, Column, OptionList, Pill, ProgressBar, SegmentedControl, Switch, SwitchRow,
+    compact_empty_state, count_pill, data_table, described_label_chip, dialog_footer,
+    external_pill, fact_row, field_block, field_divider, field_row, filter_field, floating_pill,
+    gate_target_row, item_mark_el, jump_pill, key_legend, keycaps, loading_skeleton_row, mono_chip,
     nested_standard_card, page_tab, page_tabs, panel_card, section_heading, slot_bars, state_dot,
     status_badge, tone_pill, two_step_danger_button, usine_mark_running_el, worker_pill,
 };
+use crate::ui::markdown::sanitize_key_segment;
 
 const COLUMN: f32 = 426.0;
 const NAME: f32 = 74.0;
@@ -62,7 +63,12 @@ fn view(state: &AppState) -> El {
                 .gap(16.0)
                 .items_start()
                 .flex_wrap()
-                .child(column(vec![buttons(theme), pills(theme), labels(theme)]))
+                .child(column(vec![
+                    buttons(theme),
+                    pills(theme),
+                    labels(theme),
+                    progress(theme),
+                ]))
                 .child(column(vec![switches(theme), choices(theme), tabs(theme)]))
                 .child(column(vec![fields(state, theme), messages(theme)])),
         )
@@ -374,7 +380,7 @@ fn choices(theme: &UsineTheme) -> El {
             // The list of a closed select is empty.
             .build(&theme.kit, &mut Vec::new())
     };
-    let lines = vec![
+    let mut lines = vec![
         line(
             "Segments",
             [
@@ -404,6 +410,15 @@ fn choices(theme: &UsineTheme) -> El {
             theme,
         ),
     ];
+    let options = ["Option", "Option, picked"].into_iter();
+    let options = options.fold(
+        OptionList::new("controls-options", "Options"),
+        |list, label| {
+            let picked = label != "Option";
+            list.option(sanitize_key_segment(label), label, mark(), picked)
+        },
+    );
+    lines.push(options.on_pick(|_, _| {}).build(theme));
     card("One of several", lines, theme)
 }
 
@@ -541,8 +556,18 @@ fn messages(theme: &UsineTheme) -> El {
         Callout::danger().title("Callout, danger"),
         Callout::neutral().title("Callout, neutral"),
     ];
-    let mut lines: Vec<El> = callouts.map(|callout| callout.build(&theme.kit)).into();
-    let busy = [12.0, 14.0, 16.0].map(|size| usine_mark_running_el(size, theme));
-    lines.push(line("Busy", busy, theme));
+    let lines = callouts.map(|callout| callout.build(&theme.kit)).into();
     card("Messages", lines, theme)
+}
+
+fn progress(theme: &UsineTheme) -> El {
+    let busy = [12.0, 14.0, 16.0].map(|size| usine_mark_running_el(size, theme));
+    let bar = ProgressBar::new("Bar", Some(0.6)).build(theme);
+    let named = ProgressBar::new("Bar with its name", Some(0.25))
+        .value("1 of 4 parts")
+        .tone(theme.colors.run_active)
+        .captioned()
+        .build(theme);
+    let lines = vec![line("Busy", busy, theme), line("Bar", [bar], theme), named];
+    card("Progress", lines, theme)
 }

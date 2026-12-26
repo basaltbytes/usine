@@ -36,7 +36,9 @@ el().role("checkbox");
 el().role("menu");
 el().role("menuitem");
 el().role("menuitemcheckbox");
-el().role("menuitemradio");`,
+el().role("menuitemradio");
+el().role("option");
+el().role("progressbar");`,
   );
   const result = run();
   assert.equal(result.status, 1);
@@ -49,6 +51,8 @@ ${view}:4 builds its own menu. Use Menu from rune_kit.
 ${view}:5 builds its own menuitem. Use Menu from rune_kit.
 ${view}:6 builds its own menuitemcheckbox. Use Menu from rune_kit.
 ${view}:7 builds its own menuitemradio. Use Menu from rune_kit.
+${view}:8 builds its own option. Use OptionList from ui::components.
+${view}:9 builds its own progressbar. Use ProgressBar or usine_mark_running_el from ui::components.
 `,
   );
 });

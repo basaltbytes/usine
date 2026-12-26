@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Local};
 use rune::{El, Icon, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Progress};
+use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::updater::{InstallSource, UpdaterStatus};
 use usine_rune_core::version_gate::{ChannelMismatchHint, UpdateChannel};
@@ -11,8 +11,8 @@ use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
-    Callout, Pill, SwitchRow, open_external_url, panel_card, standard_card, surface_card,
-    tone_pill, usine_mark_el,
+    Callout, Pill, ProgressBar, SwitchRow, open_external_url, panel_card, standard_card,
+    surface_card, tone_pill, usine_mark_el,
 };
 use crate::ui::shell;
 
@@ -336,11 +336,11 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
             let fraction = (*total_bytes > 0)
                 .then(|| (*downloaded_bytes as f32 / *total_bytes as f32).clamp(0.0, 1.0));
             let readout = format_download_progress(*downloaded_bytes, *total_bytes);
-            let bar = Progress::new(fraction)
-                .label(format!("Downloading {}…", compact_version_tag(version)))
-                .show_value()
-                .value_text(readout)
-                .build(k)
+            let name = format!("Downloading {}…", compact_version_tag(version));
+            let bar = ProgressBar::new(name, fraction)
+                .value(readout)
+                .captioned()
+                .build(theme)
                 .key("updates-download-progress");
             panel_card(col(), theme)
                 .key("updates-status-downloading")

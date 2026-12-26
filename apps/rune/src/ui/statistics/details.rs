@@ -8,13 +8,14 @@ mod machines;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Callout, compact_empty_state, loading_skeleton_panel, panel_card, standard_card, surface_card,
+    Callout, ProgressBar, compact_empty_state, loading_skeleton_panel, panel_card, standard_card,
+    surface_card,
 };
 use crate::ui::statistics::charts::{needs_attention_chart, throughput_chart};
 use crate::ui::statistics::{count_label, format_int, percent_label, span_label, window_phrase};
 use breakdown::render_breakdown_card;
 use machines::{render_machine_starts_card, render_utilization_meters};
-use rune::{Color, Cursor, El, col, el, icon, row, text};
+use rune::{Color, Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
     AttemptCountView, DurationSummaryView, OutcomeCountsView, RunStatisticsView,
@@ -398,10 +399,10 @@ fn render_attempts_distribution(counts: &[AttemptCountView], theme: &UsineTheme)
     let mut list = col().key("stats-attempts-dist").w_full().gap(4.0);
     for item in counts {
         let ratio = (item.runs as f32 / max_runs as f32).clamp(0.0, 1.0);
+        let attempts = count_label(item.attempts, "attempt", "attempts");
+        let runs = count_label(item.runs, "run", "runs");
         let tip = format!(
-            "{}: {} ({} of runs)",
-            count_label(item.attempts, "attempt", "attempts"),
-            count_label(item.runs, "run", "runs"),
+            "{attempts}: {runs} ({} of runs)",
             percent_label(item.runs, total_runs),
         );
         list = list.child(
@@ -417,27 +418,19 @@ fn render_attempts_distribution(counts: &[AttemptCountView], theme: &UsineTheme)
                 .hover(theme.colors.hover_subtle)
                 .help(tip)
                 .child(
-                    text(count_label(item.attempts, "attempt", "attempts"))
+                    text(attempts.clone())
                         .w(78.0)
                         .font(theme.kit.ty.small)
                         .color(theme.colors.text_muted)
                         .nowrap(),
                 )
                 .child(
-                    row()
+                    ProgressBar::new(attempts, Some(ratio))
+                        .value(runs)
+                        .tone(theme.colors.run_active)
+                        .build(theme)
                         .grow(1.0)
-                        .min_w(40.0)
-                        .h(8.0)
-                        .radius(999.0)
-                        .fill(theme.colors.surface)
-                        .clip_soft(0.0)
-                        .child(
-                            el().grow(ratio.max(0.02))
-                                .h_full()
-                                .radius(theme.kit.radius.xs)
-                                .fill(theme.colors.run_active),
-                        )
-                        .child(el().grow((1.0 - ratio).max(0.0)).h_full()),
+                        .min_w(40.0),
                 )
                 .child(
                     row().w(36.0).justify_end().child(

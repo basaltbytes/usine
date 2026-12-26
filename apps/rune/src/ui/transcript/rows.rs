@@ -2,7 +2,7 @@
 //! `BoardMove`, `LoopLabels`, `EffectApplied`, `ToolAction`, `Ending`), live `CurrentActivity`
 //! footer with `PoolMeter` bars, and `UpdateNavigation` pill.
 
-use rune::{Align, Color, Cursor, El, Span, Tx, col, el, icon, rich, row, text};
+use rune::{Align, Color, Cursor, El, Span, Tx, col, icon, rich, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Markdown};
 use serde_json::Value;
 use usine_rune_core::api::types::{

@@ -1,9 +1,9 @@
 use super::detail_card;
 use crate::theme::UsineTheme;
-use crate::ui::components::{Column, data_table};
+use crate::ui::components::{Column, ProgressBar, data_table};
 use crate::ui::statistics::right_cell;
 use crate::ui::statistics::{count_label, format_int, span_label};
-use rune::{El, col, el, row, text};
+use rune::{El, col, row, text};
 use usine_rune_core::api::types::{RunStatisticsView, WorkerUtilizationView};
 
 pub(super) fn render_utilization_meters(
@@ -36,21 +36,7 @@ pub(super) fn render_utilization_meters(
                                 .color(theme.colors.text),
                         ),
                 )
-                .child(
-                    row()
-                        .w_full()
-                        .h(6.0)
-                        .radius(999.0)
-                        .fill(theme.colors.surface)
-                        .clip_soft(0.0)
-                        .child(
-                            el().grow(share.max(if share > 0.0 { 0.02 } else { 0.0 }))
-                                .h_full()
-                                .radius(999.0)
-                                .fill(theme.colors.accent),
-                        )
-                        .child(el().grow((1.0 - share).max(0.0)).h_full()),
-                )
+                .child(ProgressBar::new(w.worker.clone(), Some(share)).build(theme))
                 .child(
                     text(format!(
                         "{}, {} held",

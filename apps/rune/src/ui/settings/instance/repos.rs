@@ -2,18 +2,18 @@
 
 use std::collections::HashSet;
 
-use rune::{Cursor, El, ScrollSpec, TextEdit, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar, TextInput};
+use rune::{Cursor, El, TextEdit, Tx, col, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use usine_rune_core::api::types::RepositoryConfigView;
 use usine_rune_core::commands::AppCommand;
 
 use crate::commands::page::{self, PageControl};
 use crate::commands::{ids, repository_target};
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Callout, compact_empty_state, nested_standard_card, repository_mark_with_pixels, surface_card,
-    usine_mark_running_el,
+    Callout, OptionList, compact_empty_state, nested_standard_card, repository_mark_with_pixels,
+    surface_card, usine_mark_running_el,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{field_block, settings_card, status_pill};
@@ -169,82 +169,24 @@ pub(crate) fn repository_picker(state: &AppState, theme: &UsineTheme) -> (Option
         }
 
         if !candidates.is_empty() {
-            let mut list = col().w_full().gap(4.0);
-            for repo_name in candidates {
+            let mut list = OptionList::new("instance-repo-candidates", "Repositories");
+            for name in candidates {
                 let selected = catalog
                     .selected_new_repo
                     .as_deref()
-                    .is_some_and(|sel| sel.eq_ignore_ascii_case(repo_name));
-                let repo_pick = repo_name.clone();
-                let safe_repo = sanitize_key_segment(repo_name);
-                let mut item = row()
-                    .key(format!("instance-repo-candidate-{safe_repo}"))
-                    .role("option")
-                    .w_full()
-                    .px(8.0)
-                    .py(6.0)
-                    .gap(8.0)
-                    .center_y()
-                    .justify_between()
-                    .radius(theme.kit.radius.sm)
-                    .cursor(Cursor::Pointer)
-                    .focusable(true)
-                    .fill(if selected {
-                        theme.colors.accent.alpha(0.14)
-                    } else {
-                        theme.colors.panel
-                    })
-                    .border(
-                        1.0,
-                        if selected {
-                            tone_border(theme.colors.accent)
-                        } else {
-                            theme.colors.border_subtle
-                        },
-                    )
-                    .hover_fill(theme.colors.surface)
-                    .on_press(move |s: &mut AppState| {
-                        s.config_catalog.selected_new_repo = Some(repo_pick.clone());
-                        s.entity_editor.form_inputs.insert(
-                            MANUAL_REPO_INPUT_KEY.to_owned(),
-                            TextEdit::new(repo_pick.clone()),
-                        );
-                        s.config_catalog.add_repo_error = None;
-                    })
-                    .child(
-                        row()
-                            .gap(8.0)
-                            .center_y()
-                            .shrink()
-                            .min_w(0.0)
-                            .child(repository_mark_with_pixels(
-                                repo_name,
-                                18.0,
-                                state.owner_avatar_pixels(repo_name),
-                                theme,
-                            ))
-                            .child(
-                                text(repo_name.clone())
-                                    .font(theme.mono_sm())
-                                    .color(theme.colors.text)
-                                    .truncate(),
-                            ),
-                    );
-                if selected {
-                    item = item.child(icon(&icons::CHECK, 14.0).color(theme.colors.accent));
-                }
-                list = list.child(item);
+                    .is_some_and(|sel| sel.eq_ignore_ascii_case(name));
+                let mark =
+                    repository_mark_with_pixels(name, 18.0, state.owner_avatar_pixels(name), theme);
+                list = list.option(sanitize_key_segment(name), name, mark, selected);
             }
-            picker = picker.child(
-                col()
-                    .w_full()
-                    .max_h(190.0)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .child(list)
-                    .scroll_bar_styled(theme.scroll_bar()),
-            );
+            let list = list.on_pick(|s, name| {
+                s.config_catalog.selected_new_repo = Some(name.to_owned());
+                s.entity_editor
+                    .form_inputs
+                    .insert(MANUAL_REPO_INPUT_KEY.to_owned(), TextEdit::new(name));
+                s.config_catalog.add_repo_error = None;
+            });
+            picker = picker.child(list.build(theme));
         } else if !catalog.available_repos_loading && catalog.available_repos_error.is_none() {
             picker = picker.child(
                 text("All discovered installation repositories are already registered. You can still enter one manually below.")
