@@ -3,6 +3,7 @@ mod badges;
 mod brand;
 mod callout;
 mod cards;
+mod checkbox;
 pub(crate) mod code_lines;
 mod controls;
 mod forms;
@@ -37,6 +38,7 @@ pub use cards::{
     loading_skeleton_row, nested_standard_card, overlay_surface, panel_card, standard_card,
     surface_card, titled_card, with_raised_shadow,
 };
+pub use checkbox::Checkbox;
 pub(crate) use controls::SwitchRow;
 pub use controls::{reveal_current_option, two_step_danger_button};
 pub use forms::{dialog_footer, fact_row, field_block, field_divider, field_row, filter_field};

@@ -86,43 +86,8 @@ const WITHOUT_BOX: &[&str] = &[
     "palette-search",
 ];
 
-struct Difference {
-    role: &'static str,
-    /// The [names](is_named) of the controls, or of the groups that their radios are in.
-    names: &'static [&'static str],
-    look: Look,
-    /// The issue that removes the difference.
-    issue: u32,
-}
-
-const fn difference(
-    role: &'static str,
-    names: &'static [&'static str],
-    look: Look,
-    issue: u32,
-) -> Difference {
-    Difference {
-        role,
-        names,
-        look,
-        issue,
-    }
-}
-
-/// Controls that a view draws differently from the shared control of the role.
-const KNOWN_DIFFERENCES: &[Difference] = &[
-    difference(
-        "checkbox",
-        &["create-scope-core-*", "project-lane-state-core-*"],
-        [26.0, 13.0],
-        1986,
-    ),
-    difference("checkbox", &["create-plugin-op-*"], [50.0, 6.0], 1986),
-];
-
 const STATES: &[&str] = &["off", "on", "disabled", "focused"];
 const SWITCHES: &str = "`every_switch_is_the_same_control` checks the size";
-const DIFFERS: &str = "a known difference";
 
 /// What the scene `controls` must show: the path of keys to a control, its kind and its size in
 /// [`DECLARED`], and its states. A `*` in the path stands for each state.
@@ -271,7 +236,6 @@ enum Listed {
     Size(usize),
     OfOneView(usize),
     WithoutBox(usize),
-    Difference(usize, &'static str),
 }
 
 /// Whether `pattern` is `name`. A `*` stands for the part of a name that comes from the data.
@@ -427,17 +391,7 @@ fn listed(control: &Control<'_>) -> Option<Listed> {
     }
     let square = kind != "icon button" || el.rect[2] == el.rect[3];
     let size = |size: &(&str, &str, Look)| square && size.0 == kind && size.2 == look;
-    if let Some(size) = DECLARED.iter().position(size) {
-        return Some(Listed::Size(size));
-    }
-    KNOWN_DIFFERENCES.iter().enumerate().find_map(|(index, d)| {
-        let mut names = d
-            .names
-            .iter()
-            .filter(|_| d.role == el.role && d.look == look);
-        let name = names.find(|pattern| is_named(pattern, name))?;
-        Some(Listed::Difference(index, name))
-    })
+    DECLARED.iter().position(size).map(Listed::Size)
 }
 
 /// Adds the entries that the controls of `rt` use to `seen`, and returns the controls that no entry
@@ -485,17 +439,6 @@ fn every_control_has_one_look_for_each_size() {
             seen.contains(&Listed::WithoutBox(index)),
             "remove {field}: no scene has it without a box"
         );
-    }
-    for (index, d) in KNOWN_DIFFERENCES.iter().enumerate() {
-        for name in d.names {
-            assert!(
-                seen.contains(&Listed::Difference(index, name)),
-                "remove the {} {name} {:?} of #{}: no scene has it",
-                d.role,
-                d.look,
-                d.issue
-            );
-        }
     }
 }
 
@@ -672,7 +615,6 @@ fn the_scene_controls_shows_each_size_and_state() {
                     shown.insert(index);
                     (of, name) == (kind, size)
                 }
-                Some(Listed::Difference(..)) => size == DIFFERS && el.role == kind,
                 Some(Listed::OfOneView(_) | Listed::WithoutBox(_)) => false,
                 None => size == SWITCHES && el.role == kind,
             };

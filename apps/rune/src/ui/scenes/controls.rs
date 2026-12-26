@@ -2,7 +2,7 @@
 
 use rune::{Align, Chord, ChordKey, ChordMod, El, TextEdit, col, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Checkbox, ControlSize, IconButton, IconButtonVariant, NumberField,
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, NumberField,
     NumberFieldState, Select, SelectAppearance, State, TextArea, TextInput,
 };
 
@@ -10,12 +10,12 @@ use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Callout, Column, Pill, SegmentedControl, Switch, SwitchRow, compact_empty_state, count_pill,
-    data_table, described_label_chip, dialog_footer, external_pill, fact_row, field_block,
-    field_divider, field_row, filter_field, floating_pill, gate_target_row, item_mark_el,
-    jump_pill, key_legend, keycaps, loading_skeleton_row, mono_chip, nested_standard_card,
-    page_tab, page_tabs, panel_card, section_heading, slot_bars, state_dot, status_badge,
-    tone_pill, two_step_danger_button, worker_pill,
+    Callout, Checkbox, Column, Pill, SegmentedControl, Switch, SwitchRow, compact_empty_state,
+    count_pill, data_table, described_label_chip, dialog_footer, external_pill, fact_row,
+    field_block, field_divider, field_row, filter_field, floating_pill, gate_target_row,
+    item_mark_el, jump_pill, key_legend, keycaps, loading_skeleton_row, mono_chip,
+    nested_standard_card, page_tab, page_tabs, panel_card, section_heading, slot_bars, state_dot,
+    status_badge, tone_pill, two_step_danger_button, worker_pill,
 };
 
 const COLUMN: f32 = 426.0;
@@ -305,11 +305,9 @@ fn switches(theme: &UsineTheme) -> El {
         let switch = switch(name, on).disabled(true);
         sample(switch.build(theme), "switch", name)
     };
-    let checkbox = |name: &str, on: bool| Checkbox::new(on).label(name).hide_label();
-    let checkbox = |name: &str, on, state| {
-        let checkbox = checkbox(&format!("Checkbox, {name}"), on).state(state);
-        sample(checkbox.build(&theme.kit), "checkbox", name)
-    };
+    let checkbox = |name: &str, on: bool| Checkbox::new(name, on).on_toggle(|_| {});
+    let checked = |name, on| sample(checkbox(name, on).build(theme), "checkbox", name);
+    let locked = checkbox("disabled", true).disabled(true).build(theme);
     let lines = vec![
         line(
             "Switch",
@@ -333,10 +331,14 @@ fn switches(theme: &UsineTheme) -> El {
         line(
             "Checkbox",
             [
-                checkbox("off", false, State::Rest),
-                checkbox("on", true, State::Rest),
-                checkbox("disabled", true, State::Disabled),
-                checkbox("focused", true, State::Focus),
+                checked("off", false),
+                checked("on", true),
+                sample(locked, "checkbox", "disabled"),
+                focused(checked("focused", true), 6.0, theme),
+                checkbox("With its details", true)
+                    .code("tracker.create")
+                    .detail("The plugin, and what it needs")
+                    .build(theme),
             ],
             theme,
         ),

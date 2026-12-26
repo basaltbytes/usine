@@ -17,8 +17,8 @@ pub(crate) use palettes::{default_preset, first_party};
 use rune::color::{over, srgb_decode};
 use rune::{Color, Shadow, TextStyle};
 use rune_kit::{
-    DialogMetrics, Kit, PaletteFocus, PaletteSeed, ScrollBarStyle, StateColors, SwitchLook,
-    SwitchMetrics, TextAreaMetrics, legible, legible_on_all,
+    CheckboxColors, DialogMetrics, Kit, PaletteFocus, PaletteSeed, ScrollBarStyle, StateColors,
+    SwitchLook, SwitchMetrics, TextAreaMetrics, legible, legible_on_all,
 };
 use usine_rune_core::flow::label_text_color_rgb;
 
@@ -348,6 +348,11 @@ impl UsineTheme {
         };
         kit.metrics.switch = Some(switches);
         kit.metrics.switch_look = Some(SwitchLook::flat(&kit));
+        kit.metrics.checkbox = Some(CheckboxColors {
+            fill: colors.accent,
+            border: tone_border(colors.accent),
+            mark: colors.ink_on_accent,
+        });
         kit.metrics.dialog = Some(DialogMetrics {
             radius: kit.radius.lg,
             title: Some(kit.ty.ui_medium),

@@ -31,7 +31,8 @@ test("names the shared component of each role", (t) => {
   write(
     view,
     `el().role("radiogroup");
-el().role("radio");`,
+el().role("radio");
+el().role("checkbox");`,
   );
   const result = run();
   assert.equal(result.status, 1);
@@ -39,6 +40,7 @@ el().role("radio");`,
     result.stderr,
     `${view}:1 builds its own radiogroup. Use SegmentedControl from ui::components.
 ${view}:2 builds its own radio. Use SegmentedControl from ui::components.
+${view}:3 builds its own checkbox. Use Checkbox from ui::components.
 `,
   );
 });

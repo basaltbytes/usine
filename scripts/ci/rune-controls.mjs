@@ -4,6 +4,7 @@ import { workingFiles } from "./working-files.mjs";
 
 const components = "apps/rune/src/ui/components/";
 const owners = {
+  checkbox: "Checkbox",
   radio: "SegmentedControl",
   radiogroup: "SegmentedControl",
   switch: "Switch",

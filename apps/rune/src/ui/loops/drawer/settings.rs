@@ -2,9 +2,7 @@
 //! `Permissions`, `Check run`, `Priority`, `Step`, and `Selector`).
 
 use rune::{El, TextEdit, col, row, text};
-use rune_kit::{
-    Checkbox, NumberField, NumberFieldState, Select, SelectAppearance, SelectOption, TextInput,
-};
+use rune_kit::{NumberField, NumberFieldState, Select, SelectAppearance, SelectOption, TextInput};
 use serde_json::Value;
 use usine_rune_core::api::types::ConfigProblem;
 use usine_rune_core::flow::model::encode_option;
@@ -14,7 +12,7 @@ use usine_rune_core::flow::{
 
 use crate::state::AppState;
 use crate::theme::UsineTheme;
-use crate::ui::components::{SegmentedControl, Switch, reveal_current_option};
+use crate::ui::components::{Checkbox, SegmentedControl, Switch, reveal_current_option};
 use crate::ui::loops::drawer::triggers::{field_problems, problems_list_el, streams};
 use crate::ui::loops::fields::{
     field_button, payload_field_picker, picker_shortcut, priority_value,
@@ -565,10 +563,8 @@ pub fn settings_section(
             let loop_id_repo = flow.id.clone();
             let repo_c = repo.clone();
             sel_col = sel_col.child(
-                Checkbox::new(checked)
-                    .label(repo.clone())
-                    .hide_label()
-                    .on_toggle(move |s: &mut AppState| {
+                Checkbox::new(repo.clone(), checked)
+                    .on_toggle(move |s| {
                         if let Some((mut lp, _, _)) = s.loops_ui.effective_loop_pair(&loop_id_repo)
                         {
                             let sel = lp.selector.get_or_insert_with(FlowSelector::default);
@@ -589,17 +585,8 @@ pub fn settings_section(
                             edit_loop_full_and_check(s, &loop_id_repo, lp);
                         }
                     })
-                    .build(&theme.kit)
-                    .key(format!("drawer-repo-{repo}"))
-                    .gap(6.0)
-                    .child(
-                        text(repo.clone())
-                            .font(theme.kit.ty.ui)
-                            .color(theme.colors.text)
-                            .truncate()
-                            .shrink()
-                            .a11y_hidden(),
-                    ),
+                    .build(theme)
+                    .key(format!("drawer-repo-{repo}")),
             );
         }
         if let Some(tags) = flow

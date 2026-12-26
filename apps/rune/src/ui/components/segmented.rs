@@ -225,7 +225,7 @@ mod tests {
             rt.frame(0.1);
             assert_eq!(rt.state.tasks_filter.text, picked);
         }
-        let _ = rt.try_click("locked/segment1");
+        rt.try_click("locked/segment1").ok();
         assert_eq!(rt.state.tasks_filter.text, "a");
     }
 }
