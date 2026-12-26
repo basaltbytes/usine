@@ -195,12 +195,13 @@ Three checks keep one look for each control:
 - `scripts/ci/rune-controls.mjs` rejects a view that sets the role `switch`, `tab`, or `tablist` itself.
 - `src/ui/tests_design/controls.rs` compares the height and the corner radius of each button, checkbox, radio, tab, select, and text field in every scene with the sizes in `DECLARED`. To add a size, list it there, show it in `src/ui/scenes/controls.rs`, and add its key to `SAMPLES`, which lists the sizes and states that the scene must show.
 
-The last check has two lists of controls with another look:
+The last check has three lists of controls with another look:
 
 - `KNOWN_DIFFERENCES` names controls that a shared control replaces, each with the issue that does so. Don't add one.
 - `OF_ONE_VIEW` names buttons that one view draws for a place of its own, such as the status bar, the breadcrumbs, and the zoom of the flow. Each keeps the look in the list.
+- `WITHOUT_BOX` names text fields that draw no box: the documents and the search of the command palette. The check doesn't compare their height.
 
-It doesn't compare a place to press that isn't drawn as a button, such as a row, a card, a link, or a heading that unfolds, nor a text field without a box, such as a document or the search of the command palette. It also doesn't notice a control that changes from one listed size to another.
+It doesn't compare a place to press that isn't drawn as a button, such as a row, a card, a link, or a heading that unfolds. It also doesn't notice a control that changes from one listed size to another.
 
 ## Prerequisites
 

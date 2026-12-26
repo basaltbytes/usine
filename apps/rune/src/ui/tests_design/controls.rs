@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use rune::motion_gate::{Sampler, check::paint::C_OUTLINE};
-use rune::{El, ElementInfo, Runtime, TextEdit, col, row, text};
+use rune::{Color, El, ElementInfo, Runtime, TextEdit, col, row, text};
 use rune_kit::TextInput;
 use serde_json::Value;
 
@@ -73,6 +73,17 @@ const OF_ONE_VIEW: &[(&str, Look)] = &[
     ("walkthrough-nav-toggle-*", [20.0, 4.0]),
     ("wt-block-*-jump", [22.0, 4.0]),
     ("wt-block-*-viewed", [22.0, 4.0]),
+];
+
+/// The kind of a text field in [`WITHOUT_BOX`].
+const NO_BOX: &str = "text field without a box";
+
+/// Text fields that draw no box, by [name](is_named): the search of the command palette, and the
+/// documents, whose page is the field. Each is as tall as its place or its text.
+const WITHOUT_BOX: &[&str] = &[
+    "agent-persona-textarea-*",
+    "entity-source-textarea-*",
+    "palette-search",
 ];
 
 struct Difference {
@@ -195,7 +206,19 @@ const SAMPLES: &[(&str, &str, &str, &[&str])] = &[
     ("controls-choices-On", "radio", DIFFERS, &["on"]),
     ("controls-choices-Other", "radio", DIFFERS, &["off"]),
     (
+        "controls-choices-disabled-Off",
+        "radio",
+        DIFFERS,
+        &["disabled"],
+    ),
+    (
         "controls-choices-disabled-On",
+        "radio",
+        DIFFERS,
+        &["disabled"],
+    ),
+    (
+        "controls-choices-disabled-Other",
         "radio",
         DIFFERS,
         &["disabled"],
@@ -241,6 +264,29 @@ const SAMPLES: &[(&str, &str, &str, &[&str])] = &[
     ),
 ];
 
+/// The fields for one line in the scene `controls`, which all have one size: the key, the role and
+/// the value for a screen reader, and which of [`FIELD_PARTS`] the field has.
+const FIELDS: &[(&str, &str, &str, &[&str])] = &[
+    ("controls-input-off", "text-input", "Off", &[]),
+    ("controls-input-disabled", "text-input", "Disabled", &[]),
+    ("controls-input-focused", "text-input", "Focused", &[]),
+    ("controls-input-invalid", "text-input", "On", &[]),
+    ("controls-number-off", "spin-button", "5", &["stepper"]),
+    ("controls-number-disabled", "spin-button", "5", &["stepper"]),
+    ("controls-number-focused", "spin-button", "5", &["stepper"]),
+    ("controls-filter", "text-input", "", &["leading"]),
+    (
+        "controls-filter-filled",
+        "text-input",
+        "review",
+        &["leading", "action"],
+    ),
+];
+
+/// The icon before the text of a field, the button that clears it, and the buttons that change a
+/// number.
+const FIELD_PARTS: [&str; 3] = ["leading", "action", "stepper"];
+
 struct Control<'a> {
     kind: &'static str,
     el: &'a ElementInfo,
@@ -255,6 +301,7 @@ struct Control<'a> {
 enum Listed {
     Size(usize),
     OfOneView(usize),
+    WithoutBox(usize),
     Difference(usize, &'static str),
 }
 
@@ -300,12 +347,15 @@ fn control(elements: &[ElementInfo], index: usize) -> Option<Control<'_>> {
         }
         "textbox" => {
             let in_field = ancestors(elements, el).any(|i| elements[i].role == "textbox");
-            // A document has no box, because its page is the field. Neither has the search of the
-            // command palette.
-            if in_field || el.fill.a == 0.0 {
+            if in_field {
                 return None;
             }
-            let (kind, least) = field_kind(elements, index);
+            let has_box = el.fill.a > 0.0 || el.border_color.is_some();
+            let (kind, least) = if has_box {
+                field_kind(elements, index)
+            } else {
+                (NO_BOX, None)
+            };
             // Past its least height, an area is as tall as its text and the padding.
             if let Some([least, _]) = least
                 && drawn[0] > least
@@ -394,6 +444,10 @@ fn listed(control: &Control<'_>) -> Option<Listed> {
         let view = |(view, of): &(&str, Look)| is_named(view, name) && *of == look;
         return OF_ONE_VIEW.iter().position(view).map(Listed::OfOneView);
     }
+    if kind == NO_BOX {
+        let field = |field: &&str| is_named(field, name) && look[1] == 0.0;
+        return WITHOUT_BOX.iter().position(field).map(Listed::WithoutBox);
+    }
     let square = kind != "icon button" || el.rect[2] == el.rect[3];
     let size = |size: &(&str, &str, Look)| square && size.0 == kind && size.2 == look;
     if let Some(size) = DECLARED.iter().position(size) {
@@ -449,6 +503,12 @@ fn every_control_has_one_look_for_each_size() {
             "remove {view} {look:?}: no scene has it"
         );
     }
+    for (index, field) in WITHOUT_BOX.iter().enumerate() {
+        assert!(
+            seen.contains(&Listed::WithoutBox(index)),
+            "remove {field}: no scene has it without a box"
+        );
+    }
     for (index, d) in KNOWN_DIFFERENCES.iter().enumerate() {
         for name in d.names {
             assert!(
@@ -474,6 +534,7 @@ fn changed_controls(state: &AppState) -> El {
             .radius(radius)
             .border(1.0, theme.colors.border_input)
     };
+    let field = |text| TextInput::new(&TextEdit::new(text)).width(Some(200.0));
     let choice = row()
         .key("new-other")
         .role("radio")
@@ -481,12 +542,21 @@ fn changed_controls(state: &AppState) -> El {
         .radius(theme.kit.radius.xs)
         .child(text("Other"));
     col()
+        .child(field("30").height(56.0).build(&theme.kit).key("tall-input"))
         .child(
-            TextInput::new(&TextEdit::new("30"))
-                .width(Some(200.0))
-                .height(56.0)
+            field("Only a border")
                 .build(&theme.kit)
-                .key("tall-input"),
+                .fill(Color::TRANSPARENT)
+                .border(1.0, theme.colors.border_input)
+                .h(34.0)
+                .key("outlined-input"),
+        )
+        .child(
+            field("No box")
+                .build(&theme.kit)
+                .fill(Color::TRANSPARENT)
+                .border(0.0, Color::TRANSPARENT)
+                .key("bare-input"),
         )
         .child(
             row()
@@ -496,13 +566,22 @@ fn changed_controls(state: &AppState) -> El {
                 .radius(theme.kit.radius.sm)
                 .child(choice),
         )
+        .child(
+            // The name and the look of a group of `choice_pills`, with another role.
+            row()
+                .key("instance-web-pages")
+                .role("checkbox")
+                .h(28.0)
+                .radius(theme.kit.radius.sm),
+        )
         .child(zoom("flow-zoom-in", 0.0))
         .child(zoom("flow-zoom-out", theme.kit.radius.sm))
 }
 
 /// Catches a check that finds the kind of a control in its size, or that lets a new control use the
-/// entry of another: a field for one line that is as tall as a text area, a group that looks like
-/// `choice_pills`, and one of several like buttons that loses its round corners.
+/// entry of another: a field for one line that is as tall as a text area, a field that loses its
+/// fill or its box, a group that looks like `choice_pills`, a checkbox with the name and the look of
+/// such a group, and one of several like buttons that loses its round corners.
 #[test]
 fn a_changed_control_matches_no_other_entry() {
     let (rt, _rx) = mount_scene("controls", SIZES[0], |state| {
@@ -515,7 +594,15 @@ fn a_changed_control_matches_no_other_entry() {
     });
     assert_eq!(
         keys.collect::<Vec<_>>(),
-        ["tall-input", "new-options", "new-other", "flow-zoom-in"],
+        [
+            "tall-input",
+            "outlined-input",
+            "bare-input",
+            "new-options",
+            "new-other",
+            "instance-web-pages",
+            "flow-zoom-in"
+        ],
         "{unlisted:#?}"
     );
 }
@@ -544,8 +631,46 @@ fn state(node: &Value, ring: bool) -> &'static str {
     }
 }
 
+/// What the field `key` tells a screen reader and which of [`FIELD_PARTS`] it has, when that isn't
+/// what [`FIELDS`] says.
+fn changed_field(
+    tree: &Value,
+    elements: &[ElementInfo],
+    &(key, role, value, parts): &(&str, &str, &str, &[&str]),
+) -> Option<String> {
+    let el = elements.iter().find(|e| e.key.as_deref() == Some(key));
+    let (Some(field), Some(el)) = (find_node(tree, key), el) else {
+        return Some(format!("{key} is missing"));
+    };
+    let input = find_node(field, "input").unwrap_or(field);
+    let mut shown = FIELD_PARTS.to_vec();
+    shown.retain(|key| part(elements, el, key).is_some());
+    let clears = find_node(field, "action")
+        .is_none_or(|clear| clear["name"] == "Clear filter" && state(clear, false) == "off");
+    let is_same = input["role"] == role && input["value"] == value && shown == parts && clears;
+    (!is_same).then(|| {
+        format!(
+            "{key} is a {} of {} with {shown:?}, not a {role} of {value:?} with {parts:?}",
+            input["role"], input["value"]
+        )
+    })
+}
+
+/// The colors that show whether a control of `kind` is on: those of the text of a page tab, and the
+/// fills of any other control and its parts.
+fn colors(elements: &[ElementInfo], el: &ElementInfo, kind: &str) -> Vec<Color> {
+    let inside = format!("{}/", el.path);
+    let parts = elements.iter();
+    let parts = parts.filter(|e| e.path == el.path || e.path.starts_with(&inside));
+    let color = |e: &ElementInfo| match kind {
+        "tab" => e.text_color,
+        _ => Some(e.fill).filter(|fill| fill.a > 0.0),
+    };
+    parts.filter_map(color).collect()
+}
+
 /// Catches a control, a size, or a state that the scene `controls` no longer shows, also when
-/// another control in the scene has the same size.
+/// another control in the scene has the same size, and a control that is on but looks off.
 #[test]
 fn the_scene_controls_shows_each_size_and_state() {
     let (mut rt, _rx) = mount_scene("controls", SIZES[0], |_| {});
@@ -585,7 +710,7 @@ fn the_scene_controls_shows_each_size_and_state() {
                     (of, name) == (kind, size)
                 }
                 Some(Listed::Difference(..)) => size == DIFFERS && el.role == kind,
-                Some(Listed::OfOneView(_)) => false,
+                Some(Listed::OfOneView(_) | Listed::WithoutBox(_)) => false,
                 None => size == SWITCHES && el.role == kind,
             };
             if !is_shown {
@@ -602,6 +727,24 @@ fn the_scene_controls_shows_each_size_and_state() {
             }
         }
     }
+    for &(path, kind, _, states) in SAMPLES {
+        if !(states.contains(&"off") && states.contains(&"on")) {
+            continue;
+        }
+        let [off, on] = ["off", "on"].map(|state| {
+            let key = path.replace('*', state);
+            let el = elements.iter().find(|e| e.key.as_deref() == Some(&key));
+            el.map(|el| colors(&elements, el, kind))
+        });
+        if off == on {
+            violations.push(format!("{path} has the same colors off and on: {on:?}"));
+        }
+    }
+    violations.extend(
+        FIELDS
+            .iter()
+            .filter_map(|field| changed_field(&tree, &elements, field)),
+    );
     assert!(violations.is_empty(), "{violations:#?}");
     for (index, size) in DECLARED.iter().enumerate() {
         assert!(shown.contains(&index), "`SAMPLES` has no {size:?}");

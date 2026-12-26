@@ -194,7 +194,10 @@ fn buttons(theme: &UsineTheme) -> El {
 fn pills(theme: &UsineTheme) -> El {
     let c = &theme.colors;
     let choice = |label, on| {
-        let pill = Pill::choice(label, on, theme).build(theme).role("button");
+        let pill = Pill::choice(label, on, theme)
+            .build(theme)
+            .role("button")
+            .checked(on);
         sample(pill, "pill-choice", label)
     };
     let enabled = |label, on| {
@@ -213,7 +216,7 @@ fn pills(theme: &UsineTheme) -> El {
             "Choice",
             [
                 enabled("Off", false),
-                enabled("On", true).checked(true),
+                enabled("On", true),
                 choice("Disabled", false).opacity(0.5).disabled(true),
                 focused(enabled("Focused", false), 999.0, theme),
             ],
