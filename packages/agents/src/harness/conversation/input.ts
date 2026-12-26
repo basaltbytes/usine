@@ -17,9 +17,10 @@ import type { WaitEnd, WaitState } from "./background.ts";
 
 /**
  * What the harness runs, as far as it reports that. `Idle` holds from its idle report with pending
- * input until a turn or new input, and `Reported` once it then reports a turn that no message
- * confirms yet. Otherwise it is `Unknown`, as for a harness that reports no idle state. `since` is
- * when the wait for the turn of pending input started, and `timer` ends that wait at its limit.
+ * input until a turn, new input, or a started message, and `Reported` once it then reports a turn
+ * that no message confirms yet. Otherwise it is `Unknown`, as for a harness that reports no idle
+ * state. `since` is when the wait for the turn of pending input started, and `timer` ends that wait
+ * at its limit.
  */
 export type HarnessTurn = Data.TaggedEnum<{
   Unknown: {};
@@ -30,6 +31,9 @@ export type HarnessTurn = Data.TaggedEnum<{
   Reported: { readonly since: Option.Option<DateTime.Utc> };
 }>;
 export const HarnessTurn = Data.taggedEnum<HarnessTurn>();
+
+/** What ends the wait for the turn of accepted input, besides a Release that restarts it. */
+type InputWaitEnd = WaitEnd | "new input" | "message started";
 
 /** The part of a conversation's state that its wait for the turn of accepted input reads. */
 interface InputWaitState extends Pick<WaitState, "held" | "paused" | "answer" | "requested"> {
@@ -86,10 +90,7 @@ export const inputWait = <S extends InputWaitState>(options: InputWaitOptions<S>
   const limit = Option.map(options.maxWaitMinutes, Duration.minutes);
 
   /** Sets what the harness runs, and stops the timer of the previous state because of `reason`. */
-  const set = (
-    reason: WaitEnd | "new input" | "released",
-    f: (previous: HarnessTurn) => HarnessTurn,
-  ) =>
+  const set = (reason: InputWaitEnd | "released", f: (previous: HarnessTurn) => HarnessTurn) =>
     Effect.gen(function* () {
       const previous = yield* Ref.modify(state, (current) => [
         current.harness,
@@ -206,11 +207,11 @@ export const inputWait = <S extends InputWaitState>(options: InputWaitOptions<S>
       yield* start(Option.none());
     }),
     /**
-     * Ends the wait: the harness runs a turn, its process was lost, or it got new input, after which
-     * its last idle report is out of date. A turn that is only reported suspends the wait until the
-     * next idle report.
+     * Ends the wait: the harness runs a turn, its process was lost, or it got new input or started a
+     * message, after which its last idle report is out of date. A turn that is only reported suspends
+     * the wait until the next idle report.
      */
-    ended: (reason: WaitEnd | "new input") =>
+    ended: (reason: InputWaitEnd) =>
       set(reason, (previous) =>
         reason === "turn reported" && !HarnessTurn.$is("Unknown")(previous)
           ? HarnessTurn.Reported({ since: previous.since })

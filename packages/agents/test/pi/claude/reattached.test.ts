@@ -519,6 +519,66 @@ it.effect("answers a later steer whose turn outlasts the wait limit of a lost on
   }).pipe(Effect.scoped),
 );
 
+/** Restores two unread steers, and has an idle Claude start only the first after one minute. */
+const firstStarted = (restarted = false) =>
+  Effect.gen(function* () {
+    const first = Steer.make({ message: "Check the logs" });
+    const second = Steer.make({ message: "Also check lint" });
+    const session = yield* restoredSteer({ ...limited, unread: [first, second] });
+    yield* session.write(...oldTurn);
+    if (restarted) {
+      const later = Steer.make({ message: "Check the docs" });
+      yield* session.running.intervene(later, noDelivery);
+      yield* session.write(lifecycle(later.id, "queued"), lifecycle(later.id, "cancelled"));
+    }
+    yield* TestClock.adjust("1 minute");
+    yield* session.write(lifecycle(first.id, "started"));
+    yield* TestClock.adjust("10 minutes");
+    assert.isUndefined(session.result.pollUnsafe(), "the first steer can run a turn");
+    return { ...session, first, second };
+  });
+
+// Claude reads its input in order, so the second steer waits for the first without being lost.
+it.effect.each([
+  { limit: "the wait limit", restarted: false },
+  { limit: "a wait limit that a cancelled steer restarted", restarted: true },
+])("answers a started steer whose turn outlasts $limit for the steer behind it", ({ restarted }) =>
+  Effect.gen(function* () {
+    const { output, result } = yield* firstStarted(restarted);
+    yield* Queue.offerAll(output, [
+      assistant("Both checked"),
+      answered("Both checked"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(result)).message, "Both checked");
+  }).pipe(Effect.scoped),
+);
+
+it.effect.each([
+  { end: "Claude completes", frames: (id: string) => [lifecycle(id, "completed")] },
+  { end: "an idle state ends", frames: () => [state("idle")] },
+])("fails at the wait limit for a lost steer after $end the one before it", ({ frames }) =>
+  Effect.gen(function* () {
+    const { first, result, write } = yield* firstStarted();
+    yield* write(...frames(first.id));
+    yield* TestClock.adjust("119 seconds");
+    assert.isUndefined(result.pollUnsafe(), "the limit counts from the end of the first steer");
+    yield* TestClock.adjust("1 second");
+    const failure = yield* result.pipe(Fiber.join, Effect.flip);
+    assert.strictEqual(failure.message, lostInput);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("returns the earlier answer when a started steer and the one behind it get no turn", () =>
+  Effect.gen(function* () {
+    const { output, first, second, result, write } = yield* firstStarted();
+    yield* write(lifecycle(first.id, "completed"));
+    assert.isUndefined(result.pollUnsafe(), "the second steer can start a turn");
+    yield* Queue.offer(output, lifecycle(second.id, "cancelled"));
+    assert.strictEqual((yield* Fiber.join(result)).message, "Built");
+  }).pipe(Effect.scoped),
+);
+
 // Without an idle state after it, the restored steer's turn can run without a sign.
 it.effect.each([
   {
@@ -553,6 +613,21 @@ it.effect.each([
     ]);
     assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "doesn't fail an answer that waits for background work at the limit of a cancelled steer",
+  () =>
+    Effect.gen(function* () {
+      const { steer, result, write } = yield* restoredSteer(limited);
+      yield* write(...oldTurn);
+      yield* TestClock.adjust("1 minute");
+      yield* write(tasks("CI"), lifecycle(steer.id, "cancelled"));
+      yield* TestClock.adjust("90 seconds");
+      assert.isUndefined(result.pollUnsafe(), "the answer waits for its own limit");
+      yield* TestClock.adjust("30 seconds");
+      assert.strictEqual((yield* Fiber.join(result)).message, "Built");
+    }).pipe(Effect.scoped),
 );
 
 it.effect("keeps a paused session open past the wait limit for a lost steer", () =>

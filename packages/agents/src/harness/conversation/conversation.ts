@@ -44,8 +44,9 @@ import {
 } from "../receipts.ts";
 import type { SessionChannel } from "../session.ts";
 import { Answer, backgroundWait, waitEnded } from "./background.ts";
-import type { WaitEnd, WaitState, WaitTimer } from "./background.ts";
+import type { WaitEnd, WaitTimer } from "./background.ts";
 import { HarnessTurn, inputWait, pendingInput } from "./input.ts";
+import type { ConversationState, QueuedMessage } from "./state.ts";
 import { operatorTurn, type UserTurnText } from "../user-turn.ts";
 
 /**
@@ -91,37 +92,6 @@ interface ConversationOptions<S> {
   readonly maxBackgroundWaitMinutes: Option.Option<number>;
 }
 
-/** The recovery of a session from a lost harness process, from `processLost` until `recover` succeeds. */
-interface Recovery {
-  /** Whether an operator message or steer was queued during the recovery. */
-  readonly guided: boolean;
-}
-
-/** An operator message that the harness hasn't read, and what to run when it is read or not. */
-interface QueuedMessage extends Unread {
-  readonly message: UserTurnText;
-  readonly onDelivery: OnDelivery;
-}
-
-/** The supervision of one conversation and the operator input that its session read. */
-interface ConversationState extends WaitState {
-  /** Whether the session's last report was `SessionIdle`, which a `SessionResumed` ends. */
-  readonly idleReported: boolean;
-  /**
-   * The session's tool-call count when it last read an operator message or steer, or `None` after
-   * its own input, such as a continuation turn.
-   */
-  readonly operatorInput: Option.Option<number>;
-  readonly closing: boolean;
-  /** Completes when operator input ends the current pause. */
-  readonly resume: Deferred.Deferred<void>;
-  readonly inbox: Inbox<QueuedMessage>;
-  /** The session's recovery from a lost harness process, or `None` outside a recovery. */
-  readonly recovery: Option.Option<Recovery>;
-  /** What the harness runs; see `inputWait`. */
-  readonly harness: HarnessTurn;
-}
-
 /**
  * Keeps an idle child addressable while on Hold, and keeps an interrupted session waiting until
  * guidance arrives. The adapter's `decode` turns each harness signal that it `observe`s into
@@ -137,8 +107,8 @@ interface ConversationState extends WaitState {
  * replaces the answer, and an answer whose work ended returns once `BACKGROUND_TURN_GRACE` passes
  * without a turn. Operator input that the harness accepts during the wait requests a turn, so only
  * `maxBackgroundWaitMinutes` then returns the earlier answer. The adapter calls `turnStarted`,
- * `turnReported`, `settle`, `turnEnded`, `processLost`, and `processRestarted` from one fiber
- * or several: each takes the conversation's lock.
+ * `turnReported`, `messageStarted`, `settle`, `turnEnded`, `processLost`, and `processRestarted`
+ * from one fiber or several: each takes the conversation's lock.
  *
  * From `processLost` until `recover` succeeds, an operator message or steer is queued unsent
  * without a send, and `recover` sends it to the new process. A recovery that fails never sends it.
@@ -808,6 +778,12 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     turnStarted: mutex.withPermits(1)(endWaits("turn started")),
     /** Records that the harness is idle although `settle` waits for its input, which can be lost. */
     idleWithInput: mutex.withPermits(1)(input.idle),
+    /**
+     * Records that the harness started a message, which can run without another sign while later
+     * input waits behind it: ends the wait limit for that input until `idleWithInput`. The answer
+     * stays, because the message can end without a turn.
+     */
+    messageStarted: mutex.withPermits(1)(input.ended("message started")),
     /**
      * Records that the harness reported a turn that no message confirms yet: does what
      * `turnStarted` does, but `settle` can restore the answer until `turnStarted`, a later answer,

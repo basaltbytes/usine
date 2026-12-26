@@ -678,6 +678,7 @@ const makeClaudeSessions = Effect.gen(function* () {
             const others = current.started.filter((other) => other !== id);
             return { ...current, started: stage === "started" ? [...others, id] : others };
           });
+          if (stage === "started") return yield* conversation.messageStarted;
           // Claude can report no other idle state after it finishes with its last message.
           if (!next.idle || next.started.length > 0 || (yield* settleTurn)) return;
           // The last state that Claude reported is idle, so it can have lost its other input.
