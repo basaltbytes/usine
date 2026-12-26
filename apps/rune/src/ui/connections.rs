@@ -576,6 +576,7 @@ mod tests {
     use usine_rune_core::version_gate::VersionGateState;
 
     use crate::state::{AppState, PendingConnectionSwitch, Route, scenes};
+    use crate::ui::tests_layout::assert_label_above;
     use crate::ui::{on_key, view};
 
     const INTERACTIVE_ROLES: &[&str] = &[
@@ -952,7 +953,12 @@ mod tests {
         assert!(rt.find("connections-active-token").is_some());
         assert!(rt.find("connections-list").is_some());
         assert!(rt.find("connections-add-local-btn").is_some());
-        assert!(rt.find("connections-add-remote-form").is_some());
+        assert_label_above(&rt, "connections-remote-origin-input", "Origin URL");
+        assert_label_above(
+            &rt,
+            "connections-remote-name-input",
+            "Display name (optional)",
+        );
         assert!(rt.find(&format!("connection-remove-{local_id}")).is_some());
         assert_a11y_clean(&rt, "connections-modal-open");
 

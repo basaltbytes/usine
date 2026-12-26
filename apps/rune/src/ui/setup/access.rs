@@ -15,7 +15,7 @@ pub(super) fn check_button(state: &AppState, label: &str, theme: &UsineTheme) ->
         .disabled(checking)
         .on_press(AppState::check_setup);
     if checking {
-        button = button.leading(usine_mark_running_el(14.0, theme).key("setup-busy"));
+        button = button.leading(usine_mark_running_el(14.0, theme));
     }
     row().child(button.build(&theme.kit).key("setup-check"))
 }

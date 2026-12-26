@@ -611,6 +611,7 @@ mod tests {
 
     use super::view;
     use crate::state::AppState;
+    use crate::ui::tests_layout::assert_label_above;
 
     const INTERACTIVE_ROLES: &[&str] = &[
         "button",
@@ -951,8 +952,8 @@ mod tests {
         });
 
         assert!(rt.find("setup-create-app-card").is_some());
-        assert!(rt.find("setup-app-name-input").is_some());
-        assert!(rt.find("setup-app-org-input").is_some());
+        assert_label_above(&rt, "setup-app-name-input", "GitHub App name");
+        assert_label_above(&rt, "setup-app-org-input", "GitHub organization");
         assert_setup_invariants(&rt, "NoApp form");
 
         click(&mut rt, "setup-create-app-btn");
@@ -1151,6 +1152,13 @@ mod tests {
             s.setup = Some(setup.clone());
             s.server.phase = ServerPhase::Ready;
         });
+        let shows_the_busy_mark = |rt: &Runtime<AppState>| {
+            let elements = rt.elements();
+            let mut button = elements.iter().filter(|e| e.path.contains("setup-check"));
+            button.any(|e| {
+                e.key.as_deref() == Some("usine-tile-0") && e.visible[2] > 0.0 && !e.exiting
+            })
+        };
         let mut stopped = rt.state.server.clone();
         stopped.phase = ServerPhase::Idle;
         for result in [
@@ -1165,12 +1173,12 @@ mod tests {
             assert!(visible_texts(&rt).iter().any(|t| t == "Check installation"));
             click(&mut rt, "setup-check");
             assert!(matches!(rx.try_recv().unwrap(), AppCommand::CheckSetup));
-            assert!(rt.find("setup-busy").is_some());
+            assert!(shows_the_busy_mark(&rt));
             click(&mut rt, "setup-check");
             assert!(rx.try_recv().is_err());
             rt.update(|s, tx| s.apply_backend_event(result, tx));
             rt.frame(1.0 / 60.0);
-            assert!(rt.find("setup-busy").is_none());
+            assert!(!shows_the_busy_mark(&rt));
         }
         click(&mut rt, "setup-check");
         assert!(matches!(rx.try_recv().unwrap(), AppCommand::CheckSetup));
