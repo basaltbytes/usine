@@ -142,39 +142,37 @@ fn every_menu_works_with_the_keyboard() {
     }
 }
 
-/// Catches **Run history** on a card that the arrow keys don't open or close, that loads the runs
-/// again while they load or once they are there, or whose run Enter doesn't open.
-#[test]
-fn the_keyboard_opens_an_earlier_run_and_loads_the_history_once() {
-    const HISTORY: &str = "card-menu-run-history";
-    const OLDER: &str = "card-menu-history-run-run-older";
-    const OLDEST: &str = "card-menu-history-run-run-oldest";
-    let (mut rt, mut sent) = mount_scene("board", (1360.0, 860.0), |_| {});
-    let mut loads = || {
-        let sent = sent_commands(&mut sent).into_iter();
-        sent.filter(|cmd| {
-            matches!(cmd, AppCommand::LoadTaskRunHistory { repository, number: 142 }
-                if repository == "acme/core")
-        })
-        .count()
-    };
-    let open_history = |rt: &mut Runtime<AppState>| {
-        open(rt, "card-menu-btn-acme/core#142");
-        press(rt, Key::Down);
-        press(rt, Key::Down);
-        assert_eq!(focused(rt), HISTORY);
-        press(rt, Key::Right);
-        let elements = rt.elements();
-        let mut texts = elements.iter().filter_map(|e| e.text.as_deref());
-        assert!(texts.any(|text| text == "Loading runs…"));
-    };
-    open_history(&mut rt);
-    assert_eq!(loads(), 1, "opened");
-    press(&mut rt, Key::Escape);
-    assert!(rt.find(HISTORY).is_none());
-    open_history(&mut rt);
-    assert_eq!(loads(), 0, "opened again while the runs load");
+const HISTORY: &str = "card-menu-run-history";
+const OLDER: &str = "card-menu-history-run-run-older";
+const OLDEST: &str = "card-menu-history-run-run-oldest";
 
+fn says_loading(rt: &Runtime<AppState>) -> bool {
+    let elements = rt.elements();
+    let mut texts = elements.iter().filter(|e| !e.exiting);
+    texts.any(|e| e.text.as_deref() == Some("Loading runs…"))
+}
+
+/// Opens **Run history** of a card, whose runs aren't there yet, with the keyboard.
+fn open_history(rt: &mut Runtime<AppState>) {
+    open(rt, "card-menu-btn-acme/core#142");
+    press(rt, Key::Down);
+    press(rt, Key::Down);
+    assert_eq!(focused(rt), HISTORY);
+    press(rt, Key::Right);
+    assert!(says_loading(rt));
+}
+
+fn history_loads(sent: &mut UnboundedReceiver<AppCommand>) -> usize {
+    let sent = sent_commands(sent).into_iter();
+    sent.filter(|cmd| {
+        matches!(cmd, AppCommand::LoadTaskRunHistory { repository, number: 142 }
+            if repository == "acme/core")
+    })
+    .count()
+}
+
+/// Delivers the runs that **Run history** waits for.
+fn deliver_history(rt: &mut Runtime<AppState>) {
     let runs = [
         ("run-142", "core/implement", "Running"),
         ("run-older", "core/implement", "Succeeded"),
@@ -190,6 +188,25 @@ fn the_keyboard_opens_an_earlier_run_and_loads_the_history_once() {
     rt.update(|state, tx| state.apply_backend_event(loaded, tx));
     rt.settle_all();
     rt.frame(1.0 / 60.0);
+}
+
+/// Catches **Run history** on a card that the arrow keys don't open or close, that loads the runs
+/// again while they load or once they are there, or whose run Enter doesn't open.
+#[test]
+fn the_keyboard_opens_an_earlier_run_and_loads_the_history_once() {
+    let (mut rt, mut sent) = mount_scene("board", (1360.0, 860.0), |_| {});
+    open_history(&mut rt);
+    assert_eq!(history_loads(&mut sent), 1, "opened");
+    press(&mut rt, Key::Escape);
+    assert!(rt.find(HISTORY).is_none());
+    open_history(&mut rt);
+    assert_eq!(
+        history_loads(&mut sent),
+        0,
+        "opened again while the runs load"
+    );
+
+    deliver_history(&mut rt);
     assert_eq!(focused(&rt), OLDER);
 
     for close in [Key::Left, Key::Escape] {
@@ -199,13 +216,32 @@ fn the_keyboard_opens_an_earlier_run_and_loads_the_history_once() {
         press(&mut rt, Key::Right);
         assert_eq!(focused(&rt), OLDER, "{close:?}");
     }
-    assert_eq!(loads(), 0, "opened again with the runs");
+    assert_eq!(history_loads(&mut sent), 0, "opened again with the runs");
 
     press(&mut rt, Key::Down);
     assert_eq!(focused(&rt), OLDEST);
     press(&mut rt, Key::Enter);
     assert!(rt.find(HISTORY).is_none());
     assert_eq!(drawer_run(&rt), Some("run-oldest"));
+}
+
+/// Catches **Run history** that Left doesn't close while the runs load, so that they show up beside
+/// a menu that still has the keyboard.
+#[test]
+fn left_closes_a_run_history_that_loads_until_right_opens_it_again() {
+    let (mut rt, mut sent) = mount_scene("board", (1360.0, 860.0), |_| {});
+    open_history(&mut rt);
+    press(&mut rt, Key::Left);
+    assert!(!says_loading(&rt));
+    assert_eq!(focused(&rt), HISTORY);
+
+    deliver_history(&mut rt);
+    assert!(rt.find(OLDER).is_none());
+    assert_eq!(focused(&rt), HISTORY);
+
+    press(&mut rt, Key::Right);
+    assert_eq!(focused(&rt), OLDER);
+    assert_eq!(history_loads(&mut sent), 1);
 }
 
 /// Catches **Move to** on a card that the arrow keys don't open, that Escape closes together with

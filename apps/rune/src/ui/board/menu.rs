@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use crate::commands::ids;
 use crate::ui::components::read::DetailPrefetch;
-use rune::{El, Tx, el, icon, row, text};
+use rune::{El, Key, KeyEvent, Mods, Tx, el, icon, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Menu, MenuEntry,
     MenuItem, Placement,
@@ -135,7 +135,24 @@ pub fn mount_card_menu(
         }
         menu = group.into_iter().fold(menu, Menu::item);
     }
-    mount_with_pages(menu, pages, close_menu, theme, overlays);
+    let mut layers = Vec::new();
+    mount_with_pages(menu, pages, close_menu, theme, &mut layers);
+    let surface = format!("{}-menu", menu_key(item));
+    overlays.extend(layers.into_iter().map(|layer| {
+        if layer.key_ref() == Some(surface.as_str()) {
+            layer.chain_on_key(close_submenu)
+        } else {
+            layer
+        }
+    }));
+}
+
+/// Closes the open submenu with Left while the focus is still on the menu. The kit's own Left needs
+/// the focus inside the submenu, and a submenu that loads has no entry to take it.
+fn close_submenu(state: &mut AppState, event: &KeyEvent, _: &mut Tx) -> bool {
+    event.key == Key::Left
+        && event.mods == Mods::default()
+        && state.board_ui.open_menu_sub.take().is_some()
 }
 
 fn close_menu(state: &mut AppState) {
