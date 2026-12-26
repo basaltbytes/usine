@@ -10,10 +10,12 @@ disallowed-methods = [
   { path = "rune_kit::headless::Menu::new", reason = "use rune_kit::Menu, the app's one menu" },
   { path = "rune_kit::headless::RadioGroup::new", reason = "use crate::ui::components::SegmentedControl, the app's one choice between a few values" },
   { path = "rune_kit::headless::Segmented::new", reason = "use crate::ui::components::SegmentedControl, the app's one choice between a few values" },
+  { path = "rune_kit::Loader::new", reason = "use crate::ui::components::usine_mark_running_el, the app's one busy mark" },
   { path = "rune_kit::Menu::build", reason = "use build_trigger and ThemedOverlay::mount, which give the menu the app's look" },
   { path = "rune_kit::Menu::build_overlay", reason = "use ThemedOverlay::mount, which gives the menu the app's look" },
   { path = "rune_kit::RadioGroup::new", reason = "use crate::ui::components::SegmentedControl, the app's one choice between a few values" },
   { path = "rune_kit::SegmentedControl::icons_only", reason = "use crate::ui::components::SegmentedControl, the app's one choice between a few values" },
   { path = "rune_kit::SegmentedControl::new", reason = "use crate::ui::components::SegmentedControl, the app's one choice between a few values" },
+  { path = "rune_kit::Spinner::new", reason = "use crate::ui::components::usine_mark_running_el, the app's one busy mark" },
   { path = "rune_kit::Switch::new", reason = "use crate::ui::components::Switch, the app's one switch" },
 ]

@@ -542,7 +542,7 @@ fn a_removed_worker_shows_a_pending_discard_and_its_error_only_for_a_discard() {
     let spins = |rt: &Runtime<AppState>| {
         let elements = rt.elements();
         let mut inside = elements.iter().filter(|el| el.path.contains(button));
-        inside.any(|el| el.role == "progressbar")
+        inside.any(|el| el.key.as_deref() == Some("usine-tile-0"))
     };
     let label = |rt: &Runtime<AppState>| keyed(&rt.elements(), button).label.clone();
     assert!(is_disabled(&rt, button));

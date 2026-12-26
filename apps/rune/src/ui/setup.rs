@@ -1198,12 +1198,12 @@ mod tests {
             assert!(visible_texts(&rt).iter().any(|t| t == "Check installation"));
             click(&mut rt, "setup-check");
             assert!(matches!(rx.try_recv().unwrap(), AppCommand::CheckSetup));
-            assert!(rt.find("setup-spinner").is_some());
+            assert!(rt.find("setup-busy").is_some());
             click(&mut rt, "setup-check");
             assert!(rx.try_recv().is_err());
             rt.update(|s, tx| s.apply_backend_event(result, tx));
             rt.frame(1.0 / 60.0);
-            assert!(rt.find("setup-spinner").is_none());
+            assert!(rt.find("setup-busy").is_none());
         }
         click(&mut rt, "setup-check");
         assert!(matches!(rx.try_recv().unwrap(), AppCommand::CheckSetup));

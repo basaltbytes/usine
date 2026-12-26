@@ -179,7 +179,8 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | State, count, tag, or name | `status_badge`, `count_pill`, `tone_pill`, `mono_chip`, `worker_pill`, `Pill` | `controls` |
 | GitHub label | `project_label_chip`, `described_label_chip`, `github_label_chip`, `label_pill` | `controls`, `board` |
 | State or capacity without a word | `state_dot`, `tone_dot`, `slot_bars` | `controls` |
-| Mark of usine, a repository, or a provider | `usine_mark_el`, `usine_mark_running_el`, `repository_mark_el`, `brand_mark_el` | `sidebar`, `agent-detail` |
+| Wait for something that has no measure | `usine_mark_running_el` beside the words that say what the app waits for | `controls`, `sidebar` |
+| Mark of usine, a repository, or a provider | `usine_mark_el`, `repository_mark_el`, `brand_mark_el` | `sidebar`, `agent-detail` |
 | Keyboard shortcut | `keycaps`, `key_legend`, `with_shortcut_help` | `controls`, `task-palette` |
 | Error, warning, or note | `Callout` | `controls` |
 | Notice that disappears | `AppState::push_toast` | `controls` |
@@ -194,7 +195,7 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 
 Three checks keep one look for each control:
 
-- Clippy rejects `rune_kit::Checkbox`, `rune_kit::SegmentedControl`, and `rune_kit::Switch` in a view, and a menu that `ThemedOverlay::mount` doesn't show.
+- Clippy rejects `rune_kit::Checkbox`, `rune_kit::Loader`, `rune_kit::SegmentedControl`, `rune_kit::Spinner`, and `rune_kit::Switch` in a view, and a menu that `ThemedOverlay::mount` doesn't show.
 - `scripts/ci/rune-controls.mjs` rejects a view that sets the role `checkbox`, `menu`, `menuitem`, `radio`, `radiogroup`, `switch`, `tab`, or `tablist` itself.
 - `src/ui/tests_design/controls.rs` compares the height and the corner radius of each button, checkbox, radio, tab, select, and text field in every scene with the sizes in `DECLARED`. To add a size, list it there, show it in `src/ui/scenes/controls.rs`, and add its key to `SAMPLES`, which lists the sizes and states that the scene must show.
 

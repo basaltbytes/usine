@@ -15,7 +15,7 @@ use crate::ui::components::{
     field_block, field_divider, field_row, filter_field, floating_pill, gate_target_row,
     item_mark_el, jump_pill, key_legend, keycaps, loading_skeleton_row, mono_chip,
     nested_standard_card, page_tab, page_tabs, panel_card, section_heading, slot_bars, state_dot,
-    status_badge, tone_pill, two_step_danger_button, worker_pill,
+    status_badge, tone_pill, two_step_danger_button, usine_mark_running_el, worker_pill,
 };
 
 const COLUMN: f32 = 426.0;
@@ -541,6 +541,8 @@ fn messages(theme: &UsineTheme) -> El {
         Callout::danger().title("Callout, danger"),
         Callout::neutral().title("Callout, neutral"),
     ];
-    let lines = callouts.map(|callout| callout.build(&theme.kit)).into();
+    let mut lines: Vec<El> = callouts.map(|callout| callout.build(&theme.kit)).into();
+    let busy = [12.0, 14.0, 16.0].map(|size| usine_mark_running_el(size, theme));
+    lines.push(line("Busy", busy, theme));
     card("Messages", lines, theme)
 }
