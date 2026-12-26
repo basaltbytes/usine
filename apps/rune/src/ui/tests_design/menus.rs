@@ -13,6 +13,12 @@ fn press(rt: &mut Runtime<AppState>, key: Key) {
     rt.frame(1.0 / 60.0);
 }
 
+fn click(rt: &mut Runtime<AppState>, key: &str) {
+    rt.click(key);
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+}
+
 fn focused(rt: &Runtime<AppState>) -> String {
     let focused = rt.elements().into_iter().find(|e| e.focused);
     focused.and_then(|e| e.key).unwrap_or_default()
@@ -154,6 +160,10 @@ fn says_loading(rt: &Runtime<AppState>) -> bool {
     texts.any(|e| e.text.as_deref() == Some("Loading runs…"))
 }
 
+fn submenu_open(rt: &Runtime<AppState>) -> bool {
+    rt.state.board_ui.open_menu_sub.is_some()
+}
+
 /// Opens **Run history** of a card, whose runs aren't there yet, with the keyboard.
 fn open_history(rt: &mut Runtime<AppState>) {
     open(rt, "card-menu-btn-acme/core#142");
@@ -282,24 +292,49 @@ fn a_retry_keeps_the_keyboard_in_the_run_history() {
 }
 
 /// Catches Left during a retry of **Run history** that leaves the keyboard where Right doesn't open
-/// the submenu again, or a late reply that opens it.
+/// the submenu again, or a late reply that opens it. A click on the retry doesn't move the focus.
 #[test]
 fn left_closes_a_run_history_that_retries_until_right_opens_it_again() {
-    let (mut rt, mut sent) = mount_scene("board", (1360.0, 860.0), |_| {});
-    open_history(&mut rt);
-    fail_history(&mut rt);
-    press(&mut rt, Key::Enter);
-    press(&mut rt, Key::Left);
-    assert!(!says_loading(&rt));
-    assert_eq!(focused(&rt), HISTORY);
+    let retries: [fn(&mut Runtime<AppState>); 2] =
+        [|rt| press(rt, Key::Enter), |rt| click(rt, RETRY)];
+    for retry in retries {
+        let (mut rt, mut sent) = mount_scene("board", (1360.0, 860.0), |_| {});
+        open_history(&mut rt);
+        fail_history(&mut rt);
+        retry(&mut rt);
+        assert!(says_loading(&rt));
+        press(&mut rt, Key::Left);
+        assert!(!says_loading(&rt));
+        assert_eq!(focused(&rt), HISTORY);
 
-    deliver_history(&mut rt);
-    assert!(rt.find(OLDER).is_none());
-    assert_eq!(focused(&rt), HISTORY);
+        deliver_history(&mut rt);
+        assert!(rt.find(OLDER).is_none());
+        assert_eq!(focused(&rt), HISTORY);
 
-    press(&mut rt, Key::Right);
-    assert_eq!(focused(&rt), OLDER);
-    assert_eq!(history_loads(&mut sent), 2);
+        press(&mut rt, Key::Right);
+        assert_eq!(focused(&rt), OLDER);
+        assert_eq!(history_loads(&mut sent), 2);
+        press(&mut rt, Key::Down);
+        press(&mut rt, Key::Enter);
+        assert_eq!(drawer_run(&rt), Some("run-oldest"));
+    }
+}
+
+/// Catches Left that closes a submenu opened with a click and leaves the keyboard on another item
+/// of the menu, so that Right doesn't open the submenu again.
+#[test]
+fn left_after_a_click_goes_back_to_the_item_of_the_submenu() {
+    for item in [HISTORY, "card-menu-move-to"] {
+        let (mut rt, _sent) = mount_scene("board", (1360.0, 860.0), |_| {});
+        click(&mut rt, "card-menu-btn-acme/core#142");
+        click(&mut rt, item);
+        assert!(submenu_open(&rt), "{item} click");
+        press(&mut rt, Key::Left);
+        assert!(!submenu_open(&rt), "{item} Left");
+        assert_eq!(focused(&rt), item);
+        press(&mut rt, Key::Right);
+        assert!(submenu_open(&rt), "{item} Right");
+    }
 }
 
 /// Catches **Move to** on a card that the arrow keys don't open, that Escape closes together with

@@ -37,6 +37,7 @@ pub(crate) fn item_subject(kind: &str, number: u64) -> String {
 
 const OPEN_RUN: &str = "card-menu-open-run";
 const RUN_HISTORY: &str = "card-menu-run-history";
+const MOVE_TO: &str = "card-menu-move-to";
 
 fn menu_key(item: &BoardTaskView) -> String {
     format!("card-menu-{}", item.item_key)
@@ -150,10 +151,20 @@ pub fn mount_card_menu(
 
 /// Closes the open submenu with Left while the focus is still on the menu. The kit's own Left needs
 /// the focus inside the submenu, and a submenu that loads has no entry to take it.
-fn close_submenu(state: &mut AppState, event: &KeyEvent, _: &mut Tx) -> bool {
-    event.key == Key::Left
-        && event.mods == Mods::default()
-        && state.board_ui.open_menu_sub.take().is_some()
+fn close_submenu(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if event.key != Key::Left || event.mods != Mods::default() {
+        return false;
+    }
+    let Some(sub) = state.board_ui.open_menu_sub.take() else {
+        return false;
+    };
+    // A click opens a submenu, or tries again in it, without moving the focus to its item.
+    let item = match sub {
+        BoardMenuSub::MoveTo => MOVE_TO,
+        BoardMenuSub::RunHistory => RUN_HISTORY,
+    };
+    tx.focus(item, true);
+    true
 }
 
 fn close_menu(state: &mut AppState) {
@@ -406,7 +417,7 @@ fn move_to(
     item: &BoardTaskView,
     writable_targets: &[&BoardLaneView],
 ) -> MenuItem {
-    let menu = MenuItem::new("Move to").key("card-menu-move-to");
+    let menu = MenuItem::new("Move to").key(MOVE_TO);
     if let Some(can) = item.can.as_ref().filter(|can| !can.move_lane.allowed) {
         let menu = menu.submenu(Vec::new(), false).disabled(true);
         return match can.move_lane.reason_plain() {
