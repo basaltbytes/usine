@@ -36,7 +36,7 @@ const toolResult = {
 /** Launches a child on `frames`, and returns its controls and result. */
 const launched = (frames: Parameters<typeof openOutput>[0], held = false) =>
   Effect.gen(function* () {
-    const { output, sdk } = yield* openOutput(frames);
+    const { inputs, output, sdk } = yield* openOutput(frames);
     const logs = infoLines();
     const context = yield* Layer.build(
       claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer)),
@@ -45,12 +45,14 @@ const launched = (frames: Parameters<typeof openOutput>[0], held = false) =>
       backend.launch(ChildRequest.make({ ...request(), held })),
     ).pipe(Effect.provide(context));
     const result = yield* Effect.forkScoped(running.result);
-    /** Sends an operator steer and returns the ID that Claude reports it by. */
+    /** Sends an operator steer and returns the UUID that Claude got it with, and reports it by. */
     const steer = (message: string, onDelivery: OnDelivery = noDelivery) =>
       Effect.gen(function* () {
-        const action = Steer.make({ message });
-        yield* running.intervene(action, onDelivery);
-        return action.id;
+        yield* running.intervene(Steer.make({ message }), onDelivery);
+        let sent = yield* Queue.take(inputs);
+        while (sent.message.content !== message) sent = yield* Queue.take(inputs);
+        assert(sent.uuid !== undefined);
+        return sent.uuid;
       });
     const until = (condition: (lines: ReadonlyArray<string>) => boolean) =>
       Effect.gen(function* () {
@@ -344,5 +346,82 @@ it.effect.each([
       }),
       answer === "" ? "The agent session ended without an answer" : answer,
     );
+  }).pipe(Effect.scoped),
+);
+
+it.effect("answers a counted turn after Claude completes the message of the turn before it", () =>
+  Effect.gen(function* () {
+    const session = yield* inTool;
+    const id = yield* session.steer("Also run the linter.");
+    // The count covers a message that this session didn't send.
+    yield* session.write(
+      toolResult,
+      assistant("Built"),
+      { ...answered("Built"), user_message_uuids: [id], queued_turn_count: 1 },
+      lifecycle(id, "completed"),
+      state("idle"),
+    );
+    assert.isUndefined(session.result.pollUnsafe(), "the other message's turn is still queued");
+    yield* Queue.offerAll(session.output, [
+      state("running"),
+      assistant("Logs checked"),
+      answered("Logs checked"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(session.result)).message, "Logs checked");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("answers a steer that Claude queues after a result that names another steer", () =>
+  Effect.gen(function* () {
+    const session = yield* inTool;
+    const first = yield* session.steer("Check the logs.");
+    const second = yield* session.steer("Also run the linter.");
+    yield* session.write(
+      toolResult,
+      assistant("Logs checked"),
+      { ...answered("Logs checked"), user_message_uuids: [first] },
+      lifecycle(second, "queued"),
+      state("idle"),
+    );
+    assert.isUndefined(session.result.pollUnsafe(), "the queued steer starts a turn");
+    yield* Queue.offerAll(session.output, [
+      state("running"),
+      assistant("Lint passed"),
+      { ...answered("Lint passed"), user_message_uuids: [second] },
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(session.result)).message, "Lint passed");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("returns the last result when Claude starts and completes a steer without a turn", () =>
+  Effect.gen(function* () {
+    const session = yield* launched([state("running"), assistant("Built"), answered("Built")]);
+    const id = yield* session.steer("Also run the linter.");
+    yield* session.write(lifecycle(id, "queued"), state("idle"), lifecycle(id, "started"));
+    assert.isUndefined(session.result.pollUnsafe(), "the started steer can still get a turn");
+    yield* Queue.offer(session.output, lifecycle(id, "completed"));
+    assert.strictEqual((yield* Fiber.join(session.result)).message, "Built");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("answers a started steer after a notification without a turn", () =>
+  Effect.gen(function* () {
+    const session = yield* idleAnswer("held");
+    const id = yield* session.steer("Also run the linter.");
+    yield* session.running.intervene(Release.make(), noDelivery);
+    yield* session.write(state("running"), lifecycle(id, "started"), {
+      ...answered(""),
+      num_turns: 0,
+      origin: { kind: "task-notification" },
+    });
+    assert.isUndefined(session.result.pollUnsafe(), "the steer's turn runs");
+    yield* Queue.offerAll(session.output, [
+      assistant("Lint passed"),
+      answered("Lint passed"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(session.result)).message, "Lint passed");
   }).pipe(Effect.scoped),
 );

@@ -267,6 +267,154 @@ it.effect.each([
     }).pipe(Effect.scoped),
 );
 
+/** Reattaches a process that has an unread steer, and returns its controls. */
+const restoredSteer = (fields: Parameters<typeof reattach>[0] = {}) =>
+  Effect.gen(function* () {
+    const { output, layer } = yield* retainedSdk;
+    const steer = Steer.make({ message: "Also check lint" });
+    const logs = infoLines();
+    const context = yield* Layer.build(layer.pipe(Layer.provideMerge(logs.layer)));
+    const running = yield* Effect.flatMap(ChildBackend, (backend) =>
+      backend.launch(reattach({ unread: [{ id: steer.id, message: steer.message }], ...fields })),
+    ).pipe(Effect.provide(context));
+    const events = yield* running.events.pipe(
+      Stream.runCollect,
+      Effect.map((all) => all.map(({ _tag }) => _tag)),
+      Effect.forkScoped,
+    );
+    const result = yield* Effect.forkScoped(running.result);
+    /** Writes `frames` and waits until the child read them. */
+    const write = (...frames: ReadonlyArray<Schema.Json>) =>
+      Effect.gen(function* () {
+        const before = snapshots(logs.lines);
+        yield* Queue.offerAll(output, [...frames, tasks()]);
+        while (snapshots(logs.lines) === before) yield* Effect.yieldNow;
+      });
+    return { running, output, steer, events, result, write };
+  });
+
+it.effect.each([
+  {
+    evidence: "an earlier result counted it",
+    before: () => [
+      assistant("Built"),
+      { ...answered("Built"), queued_turn_count: 1 },
+      state("running"),
+    ],
+  },
+  {
+    evidence: "Claude reported it queued and started",
+    before: (id: string) => [lifecycle(id, "queued"), lifecycle(id, "started")],
+  },
+])("reads a restored steer at a result's count, before any idle state, once $evidence", (row) =>
+  Effect.gen(function* () {
+    const { output, steer, events, result, write } = yield* restoredSteer();
+    yield* write(state("running"), ...row.before(steer.id));
+    assert.isUndefined(result.pollUnsafe(), "the steer's turn follows");
+    yield* Queue.offerAll(output, [
+      assistant("Lint passed"),
+      answered("Lint passed"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+    const read = (yield* Fiber.join(events)).filter((tag) => tag === "OperatorMessageRead");
+    assert.lengthOf(read, 1);
+  }).pipe(Effect.scoped),
+);
+
+it.effect.each(["cancelled", "completed"] as const)(
+  "returns the result that counted a restored steer once Claude reports the steer %s",
+  (end) =>
+    Effect.gen(function* () {
+      const { output, steer, result, write } = yield* restoredSteer();
+      yield* write(
+        state("running"),
+        assistant("Built"),
+        { ...answered("Built"), queued_turn_count: 1 },
+        state("idle"),
+      );
+      assert.isUndefined(result.pollUnsafe(), "the restored steer starts a turn");
+      yield* Queue.offer(output, lifecycle(steer.id, end));
+      assert.strictEqual((yield* Fiber.join(result)).message, "Built");
+    }).pipe(Effect.scoped),
+);
+
+const oldTurn = [state("running"), assistant("Built"), answered("Built"), state("idle")];
+const limited = { maxBackgroundWaitMinutes: Option.some(2) };
+const lostInput =
+  "The agent started no turn for a message within the wait limit of 2m. The message can be lost.";
+
+it.effect("fails at the wait limit when Claude never reports a restored steer", () =>
+  Effect.gen(function* () {
+    const { result, write } = yield* restoredSteer(limited);
+    yield* write(...oldTurn);
+    yield* TestClock.adjust("119 seconds");
+    // A turn that Claude reports and ends without a model turn doesn't extend the limit.
+    yield* write(state("running"), state("idle"));
+    assert.isUndefined(result.pollUnsafe(), "the steer can still start a turn");
+    yield* TestClock.adjust("1 second");
+    const failure = yield* result.pipe(Fiber.join, Effect.flip);
+    assert.strictEqual(failure._tag, "AgentResultError");
+    assert.strictEqual(failure.message, lostInput);
+  }).pipe(Effect.scoped),
+);
+
+it.effect.each([
+  {
+    shown: "Claude's reports show",
+    frames: (id: string) => [state("running"), lifecycle(id, "started")],
+  },
+  { shown: "only an assistant message shows", frames: () => [assistant("Linting")] },
+])("answers a restored steer whose turn, which $shown, outlasts the wait limit", ({ frames }) =>
+  Effect.gen(function* () {
+    const { output, steer, result, write } = yield* restoredSteer(limited);
+    yield* write(...oldTurn);
+    yield* TestClock.adjust("1 minute");
+    yield* write(...frames(steer.id));
+    yield* TestClock.adjust("1 day");
+    assert.isUndefined(result.pollUnsafe(), "the steer's turn runs");
+    yield* Queue.offerAll(output, [
+      assistant("Lint passed"),
+      answered("Lint passed"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("answers a steer sent while Claude doesn't report an earlier one", () =>
+  Effect.gen(function* () {
+    const { running, output, result, write } = yield* restoredSteer(limited);
+    yield* write(...oldTurn);
+    yield* TestClock.adjust("1 minute");
+    yield* running.intervene(Steer.make({ message: "Check lint now" }), noDelivery);
+    yield* TestClock.adjust("90 seconds");
+    assert.isUndefined(result.pollUnsafe(), "the new steer ends the wait for the earlier one");
+    yield* Queue.offerAll(output, [
+      state("running"),
+      assistant("Lint passed"),
+      answered("Lint passed"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("counts the wait limit for a restored steer from the Release of a held session", () =>
+  Effect.gen(function* () {
+    const { running, result, write } = yield* restoredSteer({ ...limited, held: true });
+    yield* write(...oldTurn);
+    yield* TestClock.adjust("1 day");
+    assert.isUndefined(result.pollUnsafe(), "the Hold keeps the session open");
+    yield* running.intervene(Release.make(), noDelivery);
+    yield* TestClock.adjust("119 seconds");
+    assert.isUndefined(result.pollUnsafe(), "the limit counts from the Release");
+    yield* TestClock.adjust("1 second");
+    const failure = yield* result.pipe(Fiber.join, Effect.flip);
+    assert.strictEqual(failure.message, lostInput);
+  }).pipe(Effect.scoped),
+);
+
 it.live(
   "returns an answer whose restored steer Claude reports completed after its idle state",
   () =>

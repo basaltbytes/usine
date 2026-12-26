@@ -41,13 +41,17 @@ export interface ClaudeState {
   readonly betweenTurns: boolean;
   /** Whether Claude reports its session state, so that its idle state ends a turn. */
   readonly reportsSessionState: boolean;
-  /** Whether Claude reported that it is idle since usine started or adopted its process. */
-  readonly reportedIdle: boolean;
   /**
    * Whether Claude runs no turn: it reported that it is idle, or sent a result without reporting
-   * session states, and no turn started since. An answer then settles the session.
+   * session states, and no turn started since. An answer then settles the session, unless `started`
+   * lists a message.
    */
   readonly idle: boolean;
+  /**
+   * The messages that Claude reported started and not over since it was last idle. Each belongs to
+   * a turn, but Claude can also complete it without one.
+   */
+  readonly started: ReadonlyArray<string>;
   /**
    * What the last turn that the model answered in ended with: its answer, or the error of a turn
    * without a result or with an empty one. `None` once the conversation took it, and before any turn.

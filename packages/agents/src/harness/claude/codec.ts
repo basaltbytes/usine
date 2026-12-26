@@ -140,7 +140,7 @@ export const backgroundWork = (
         description: task.description ?? "",
       }),
     );
-const ClaudeSessionState = Schema.Struct({
+export const ClaudeSessionState = Schema.Struct({
   type: Schema.Literal("system"),
   subtype: Schema.Literal("session_state_changed"),
   state: Schema.Literals(["idle", "running", "requires_action"]),
@@ -175,6 +175,11 @@ export interface ClaudeSignal {
    * those that it had sent to the process when `message` arrived.
    */
   readonly sent: ReadonlyArray<string>;
+  /**
+   * The IDs of the restored messages that Claude may not have had when it wrote `message`. A result
+   * says that it read none of them, but any of them can be a turn that it counts as queued.
+   */
+  readonly unconfirmed: ReadonlyArray<string>;
   /** Whether no turn ran before the message: after a result, until the next assistant message. */
   readonly betweenTurns: boolean;
 }
@@ -193,6 +198,7 @@ export interface ClaudeSignal {
 export const claudeReceipts = ({
   message,
   sent,
+  unconfirmed,
   betweenTurns,
 }: ClaudeSignal): ReadonlyArray<Receipt> => {
   const report = decodeMessageReport(message);
@@ -200,6 +206,7 @@ export const claudeReceipts = ({
     const { command_uuid: id, state } = report.value;
     if (state === "queued") return [Receipt.Queued({ ids: [id] })];
     if (state === "cancelled") return [Receipt.Cancelled({ ids: [id] })];
+    if (state === "completed") return [Receipt.Completed({ ids: [id] })];
     return [Receipt.Spent({ ids: [id] })];
   }
   const named = Option.map(
@@ -228,7 +235,9 @@ export const claudeReceipts = ({
     queued === undefined || Option.isSome(named)
       ? Receipt.Spent({ ids: sent })
       : Receipt.ByCount({ unread: queued, sent }),
-    ...(queued === undefined ? [] : [Receipt.TurnsQueued({ turns: queued, sent })]),
+    ...(queued === undefined
+      ? []
+      : [Receipt.TurnsQueued({ turns: queued, sent: [...unconfirmed, ...sent] })]),
   ];
 };
 

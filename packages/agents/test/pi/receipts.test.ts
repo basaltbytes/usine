@@ -9,7 +9,7 @@ import {
   ToolStarted,
 } from "@usine/core/agent/session";
 import { Steer } from "@usine/core/attempt/channel";
-import { Deferred, Effect, Option, Queue, type Schema } from "effect";
+import { Deferred, Effect, Option, Queue } from "effect";
 import { claudeReceipts } from "../../src/harness/claude/codec.ts";
 import { codexReceipts } from "../../src/harness/codex/codec.ts";
 import type { ContinuationPolicy } from "../../src/harness/continuation.ts";
@@ -47,6 +47,7 @@ const inbox = (...messages: ReadonlyArray<Unread>): Inbox<Unread> => ({
   own: [],
   nextOwn: [],
   otherTurns: 0,
+  reported: new Map(),
   counted: [],
   turn: Option.none(),
   saved: [],
@@ -73,6 +74,7 @@ describe("receipt matching on Claude Code's decoder", () => {
       claudeReceipts({
         message: { type: "user", user_message_uuids: [id(2)] },
         sent: [id(1), id(2), id(3), id(4)],
+        unconfirmed: [],
         betweenTurns: false,
       }),
     );
@@ -92,6 +94,7 @@ describe("receipt matching on Claude Code's decoder", () => {
       claudeReceipts({
         message: { type: "assistant", user_message_uuids: [id(1)] },
         sent: [id(1), id(2), id(3), id(4)],
+        unconfirmed: [],
         betweenTurns: true,
       }),
     );
@@ -114,6 +117,7 @@ describe("receipt matching on Claude Code's decoder", () => {
           user_message_uuids: [id(1), id(2)],
         },
         sent: [id(1), id(2), id(3), id(4)],
+        unconfirmed: [],
         betweenTurns: false,
       }),
     );
@@ -133,6 +137,7 @@ describe("receipt matching on Claude Code's decoder", () => {
       claudeReceipts({
         message: { type: "result", subtype: "success", result: "Done", queued_turn_count: 1 },
         sent: [id(1), id(2), id(3), id(4)],
+        unconfirmed: [],
         betweenTurns: false,
       }),
       5,
@@ -157,6 +162,7 @@ describe("receipt matching on Claude Code's decoder", () => {
       claudeReceipts({
         message: { type: "result", subtype: "success", result: "Done", queued_turn_count: 1 },
         sent: [id(1), id(2)],
+        unconfirmed: [],
         betweenTurns: false,
       }),
       5,
@@ -182,6 +188,7 @@ describe("receipt matching on Claude Code's decoder", () => {
       claudeReceipts({
         message: { type: "result", subtype: "success", result: "Done", queued_turn_count: 1 },
         sent: [id(1), id(2), id(3), id(4)],
+        unconfirmed: [],
         betweenTurns: false,
       }),
       5,
@@ -218,29 +225,6 @@ describe("receipt matching on Claude Code's decoder", () => {
     );
   });
 
-  it("counts a queued turn of an unlisted message until Claude cancels it or a turn opens", () => {
-    const signal = (message: Schema.Json) =>
-      claudeReceipts({ message, sent: [id(1)], betweenTurns: true });
-    const queued = signal({
-      type: "result",
-      subtype: "success",
-      result: "Done",
-      queued_turn_count: 2,
-    });
-    const after = (message: Schema.Json) =>
-      applied(inbox(unread(1, "Sent")), [...queued, ...signal(message)]).inbox.otherTurns;
-    const cancelled = (item: string) => ({
-      type: "command_lifecycle",
-      command_uuid: item,
-      state: "cancelled",
-    });
-    // Message 1 is one of the two queued turns; an earlier process sent the other.
-    assert.strictEqual(after(cancelled(id(1))), 1);
-    assert.strictEqual(after(cancelled(id(2))), 0);
-    const opened = { type: "assistant", message: { model: "claude-sonnet-4-6", content: [] } };
-    assert.strictEqual(after(opened), 0);
-  });
-
   it("reads no sent message on a notification's result without a turn", () => {
     assert.deepStrictEqual(
       claudeReceipts({
@@ -253,6 +237,7 @@ describe("receipt matching on Claude Code's decoder", () => {
           queued_turn_count: 0,
         },
         sent: [id(1), id(2), id(3), id(4)],
+        unconfirmed: [],
         betweenTurns: true,
       }),
       [],
@@ -264,6 +249,7 @@ describe("receipt matching on Claude Code's decoder", () => {
       claudeReceipts({
         message: { type: "result", subtype: "error_during_execution", queued_turn_count: 0 },
         sent: [id(1), id(2), id(3), id(4)],
+        unconfirmed: [],
         betweenTurns: false,
       }),
       [],
@@ -439,6 +425,7 @@ describe("receipt matching on Codex's decoder", () => {
       own: ["Task"],
       nextOwn: ["Continue"],
       otherTurns: 0,
+      reported: new Map(),
       counted: ["item-1"],
       turn: Option.some("turn-1"),
       saved: ["item-1"],
@@ -471,6 +458,7 @@ describe("receipt matching on Codex's decoder", () => {
       own: ["Old"],
       nextOwn: ["Continue"],
       otherTurns: 0,
+      reported: new Map(),
       counted: [],
       turn: Option.none(),
       saved: [],
