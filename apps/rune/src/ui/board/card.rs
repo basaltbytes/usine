@@ -6,7 +6,7 @@ use crate::commands::{OpensPage, task_target};
 use crate::ui::components::read::DetailPrefetch;
 mod status;
 
-use rune::{Cursor, Drag, El, Live, Phase, Tx, col, el, row, text};
+use rune::{Cursor, Drag, El, Live, Phase, PointerButton, Tx, col, el, row, text};
 use std::collections::{HashMap, HashSet};
 use usine_rune_core::api::types::{
     AgentBrain, AttemptOutcomeView, BoardLaneSource, BoardLaneView, BoardTaskView, FailureView,
@@ -353,6 +353,10 @@ fn handle_card_drag(
                 card_width,
                 live_pos: Live::new([wx - grab_offset[0], wy - grab_offset[1]]),
             });
+            tx.live_only();
+        }
+        // Without tabs a middle press opens the card, as a press does. It never moves it.
+        Phase::Move if tx.button() == PointerButton::Middle => {
             tx.live_only();
         }
         Phase::Move => {

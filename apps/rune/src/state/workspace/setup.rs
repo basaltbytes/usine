@@ -47,7 +47,7 @@ impl Workspace {
 impl AppState {
     /// Whether a page can open in a tab of its own.
     pub(crate) fn can_add_tabs(&self) -> bool {
-        !self.workspace.has_set_aside()
+        self.tabs_on() && !self.workspace.has_set_aside()
     }
 
     /// Shows the setup in the only tab of the strip.
@@ -76,19 +76,25 @@ impl AppState {
     /// Why the tabs can't return yet although the setup is complete.
     fn tabs_wait_for(&self) -> Option<&'static str> {
         if self.route == Route::Setup {
-            has_edits(&self.entity_editor).then_some("the edits of the setup page")
-        } else {
-            let settings = self.route.tab_key() == TabKey::Settings;
-            (settings && has_edits(&self.workspace.editor_aside))
-                .then_some("the settings page in the place of their edits")
+            return has_edits(&self.entity_editor).then_some("the edits of the setup page");
         }
+        let key = self.route.tab_key();
+        if key == TabKey::Settings && has_edits(&self.workspace.editor_aside) {
+            return Some("the settings page in the place of their edits");
+        }
+        let mut aside = self.workspace.set_aside.iter().flat_map(|a| &a.tabs);
+        let one_loses = !self.tabs_on()
+            && self.tab_unsaved(self.workspace.selected())
+            && aside.any(|tab| self.page_of(tab).tab_key() != key && self.tab_unsaved(tab.id));
+        one_loses.then_some("the edits of the page on screen, which has no room beside theirs")
     }
 
     /// Puts the tabs back once the setup is complete, and closes its page. Another page that the
     /// operator opened since then stays on screen. Returns whether the page on screen changed.
     ///
     /// The tabs wait while the setup page has unsaved edits, or while a settings page has the
-    /// place of theirs.
+    /// place of theirs. Without tabs, one page stays: the one on screen, unless only the page from
+    /// before the setup has unsaved edits. That one waits while both have some.
     pub(super) fn return_tabs(&mut self) -> bool {
         let waits_for = self.tabs_wait_for();
         let ready = !self.in_setup();
@@ -145,8 +151,26 @@ impl AppState {
             tabs.splice(at..at, shown);
             self.workspace.tabs = tabs;
         }
-        self.trim_recent();
-        closes_setup
+        if self.tabs_on() {
+            self.trim_recent();
+            return closes_setup;
+        }
+        let before = self.workspace.selected();
+        let mut tabs = self.workspace.tabs.iter().map(|tab| tab.id);
+        if !closes_setup
+            && let Some(unsaved) = tabs.find(|id| *id != before && self.tab_unsaved(*id))
+        {
+            self.select_tab(unsaved);
+        }
+        self.keep_one_tab();
+        closes_setup || self.workspace.selected() != before
+    }
+
+    /// Whether the page of a tab stays when tabs are off: the one on screen, or during the setup
+    /// also the one that was selected before it.
+    pub(in crate::state) fn stays_without_tabs(&self, id: TabId) -> bool {
+        let aside = self.workspace.set_aside.as_ref();
+        id == self.workspace.selected() || aside.and_then(SetAside::used_last) == Some(id)
     }
 
     /// Whether a tab that is set aside shows the loops of `route` too, with the same drafts.

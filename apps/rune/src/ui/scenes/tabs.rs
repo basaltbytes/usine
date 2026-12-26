@@ -1,4 +1,4 @@
-//! The tabs in the toolbar row and the breadcrumbs under them.
+//! The tabs in the toolbar row and the breadcrumbs under them. The other scenes have no tabs.
 
 use rune::{PointerPress, TextEdit, scene_hover};
 
@@ -17,12 +17,13 @@ fn task(number: u64) -> Route {
     }
 }
 
-/// Puts the page on screen between tabs with the pages `before` and `after` it.
+/// Turns tabs on, and puts the page on screen between tabs with the pages `before` and `after` it.
 fn between(
     state: &mut AppState,
     before: impl IntoIterator<Item = Route>,
     after: impl IntoIterator<Item = Route>,
 ) {
+    state.show_tabs();
     let mut after: Vec<Route> = after.into_iter().collect();
     // Each page opens right after the one on screen.
     after.reverse();
@@ -50,6 +51,7 @@ pub(super) fn tabs(state: &mut AppState) {
 }
 
 pub(super) fn one(state: &mut AppState) {
+    state.show_tabs();
     scene_task(state);
 }
 
@@ -83,6 +85,7 @@ pub(super) fn menu(state: &mut AppState) {
 
 /// An agent with edits that aren't saved, in a tab behind Overview.
 pub(super) fn unsaved(state: &mut AppState) {
+    state.show_tabs();
     full::scene_agent_unsaved(state);
     state.open_destination(Route::Overview.into(), OpenIn::NewTab);
 }

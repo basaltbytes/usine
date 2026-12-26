@@ -76,6 +76,7 @@ fn open(rt: &mut Runtime<AppState>, slot: EditorSlot, kind: &str, identifier: &s
 /// Opens the source of a loop with unsaved edits, while an agent has unsaved edits too.
 fn both_edited() -> (Runtime<AppState>, UnboundedReceiver<AppCommand>) {
     let (mut rt, rx) = build_loops_runtime("loops-source");
+    rt.state.show_tabs();
     let loops = rt.state.route.clone();
     open(&mut rt, EditorSlot::Settings, "agent", AGENT);
     rt.update(|s, _| {
@@ -247,6 +248,7 @@ fn a_refused_save_keeps_the_text_and_shows_the_error_in_the_source() {
 fn a_save_ends_in_its_tab_while_another_page_shows() {
     let leave_during_save = || {
         let (mut rt, mut rx) = build_loops_runtime("loops-source");
+        rt.state.show_tabs();
         paste(&mut rt, TEXTAREA, LOOP_EDIT);
         let (.., sent) = save(&mut rt, &mut rx, SAVE);
         paste(&mut rt, TEXTAREA, NEXT_EDIT);
@@ -308,6 +310,7 @@ fn leaving_a_settings_page_doesnt_wait_for_its_save() {
 /// the loop again.
 fn leave_and_reopen(rt: &mut Runtime<AppState>) {
     let loops = rt.state.route.clone();
+    rt.state.show_tabs();
     rt.update(|s, _| open_page(s, Route::Overview));
     if rt.state.workspace.len() > 1 {
         rt.update(|s, _| run(s, "tab.close:1"));
@@ -504,6 +507,7 @@ fn a_source_closes_with_its_page() {
     assert!(is_closed(&rt.state.loops_ui.source));
 
     let (mut rt, _rx) = build_loops_runtime("loops-source");
+    rt.state.show_tabs();
     rt.update(|s, _| {
         edit(&mut s.loops_ui.source, LOOP_EDIT);
         open_page(s, Route::Overview);

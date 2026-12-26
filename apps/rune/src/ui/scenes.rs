@@ -234,6 +234,7 @@ static SCENES: &[SceneEntry] = &[
     ),
     ("app-settings", app_settings::dialog),
     ("app-settings-focus", app_settings::focused),
+    ("app-settings-experimental", app_settings::experimental),
     ("computer-signed-in", computers::settings_signed_in),
     ("computer-not-installed", computers::settings_not_installed),
     ("computer-not-signed-in", computers::settings_not_signed_in),

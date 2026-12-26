@@ -1,5 +1,5 @@
 use super::sanitize_key_segment;
-use crate::commands::{OpensPage, asks_for_tab, ids, task_target};
+use crate::commands::{OpensPage, ids, task_target};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
@@ -254,7 +254,7 @@ pub(super) fn build_run_chip(
         .prefetch_run(&run_id)
         .opens_page(ids::RUN_OPEN.on(run_id.as_str()))
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            if !asks_for_tab(tx) {
+            if !s.asks_for_tab(tx) {
                 s.close_conversation_panel();
             }
             s.follow_link(ids::RUN_OPEN.on(run_id.as_str()), tx);

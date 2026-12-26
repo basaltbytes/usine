@@ -41,7 +41,9 @@ pub(crate) const PAGE: &str = "page-container";
 
 /// Main Rune view entry point for `usine-rune`.
 pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
-    cx.provide(&state.theme, |cx| window(state, cx))
+    cx.provide(&state.theme, |cx| {
+        cx.provide(&state.experimental, |cx| window(state, cx))
+    })
 }
 
 fn window(state: &AppState, cx: &mut Cx<AppState>) -> El {
@@ -672,8 +674,6 @@ fn page_container(state: &AppState) -> El {
 }
 
 fn build_toolbar(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> Toolbar {
-    let lead = tabs::strip(state, cx, theme);
-
     let mut palette_btn = Button::new("Search")
         .icon(&icons::SEARCH)
         .variant(ButtonVariant::GhostMuted)
@@ -690,7 +690,10 @@ fn build_toolbar(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> Too
         palette_btn = palette_btn.shortcut_hint(chord.label());
     }
 
-    let mut tb = Toolbar::new().leading(lead).trailing(palette_btn);
+    let mut tb = Toolbar::new().trailing(palette_btn);
+    if state.tabs_on() {
+        tb = tb.leading(tabs::strip(state, cx, theme));
+    }
 
     if state.shows_conversations() {
         let unread_count = state.unread_conversations_count();

@@ -6,7 +6,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar, TextArea};
 use usine_rune_core::api::types::{ConversationAnchorPayload, RunDetailView};
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 
-use crate::commands::{OpensPage, asks_for_tab, ids, task_target};
+use crate::commands::{OpensPage, ids, task_target};
 use crate::state::{
     AppState, Composer, RunDrawerState, RunDrawerTab, RunState, day_time_label, full_time_label,
 };
@@ -318,7 +318,7 @@ fn clickable_task_heading(task: &ResolvedTaskHeading, state: &AppState, theme: &
         .cursor(Cursor::Pointer)
         .opens_page(command.clone())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            if !asks_for_tab(tx) {
+            if !s.asks_for_tab(tx) {
                 s.close_run_drawer();
             }
             s.follow_link(command.clone(), tx);

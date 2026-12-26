@@ -1,5 +1,5 @@
 use super::{Switch, field_row};
-use crate::commands::CommandId;
+use crate::commands::CommandCall;
 use crate::state::AppState;
 use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
@@ -63,18 +63,18 @@ pub(crate) struct SwitchRow<'a> {
     label: &'a str,
     hint: Option<&'a str>,
     on: bool,
-    command: CommandId,
+    command: CommandCall,
     disabled: bool,
     autofocus: bool,
 }
 
 impl<'a> SwitchRow<'a> {
-    pub(crate) fn new(label: &'a str, on: bool, command: CommandId) -> Self {
+    pub(crate) fn new(label: &'a str, on: bool, command: impl Into<CommandCall>) -> Self {
         Self {
             label,
             hint: None,
             on,
-            command,
+            command: command.into(),
             disabled: false,
             autofocus: false,
         }

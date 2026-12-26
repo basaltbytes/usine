@@ -7,8 +7,8 @@ use crate::commands::{CommandCall, ids};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme};
 
-/// Mounts an open menu, and lets a middle press on an entry in `pages` open the entry's page in a
-/// tab behind the current one, as `OpensPage` does for other controls. `pages` has the key of each
+/// Mounts an open menu, and lets a middle press on an entry in `pages` open the entry's page, in a
+/// tab behind the current one while tabs are on, as `OpensPage` does for other controls. `pages` has the key of each
 /// entry and the command that opens its page. `close` closes the menu.
 ///
 /// The entries of a menu of Rune Kit take no middle press, so the surfaces of the menu and of its
@@ -20,9 +20,7 @@ pub fn mount_with_pages(
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) {
-    let behind =
-        |(key, page): (String, CommandCall)| (key, ids::TAB_OPEN_BEHIND.on(page.to_string()));
-    let pages: Rc<[_]> = pages.into_iter().map(behind).collect();
+    let pages: Rc<[_]> = pages.into_iter().collect();
     let mut layers = Vec::new();
     menu.mount(theme, &mut layers);
     overlays.extend(layers.into_iter().map(|layer| {
@@ -32,9 +30,15 @@ pub fn mount_with_pages(
         let pages = pages.clone();
         layer.on_middle_press(move |s: &mut AppState, tx: &mut Tx| {
             let pressed = pages.iter().find(|(key, _)| tx.is_hovered(key));
-            if let Some((_, open)) = pressed
-                && s.run_command(open.clone(), tx)
-            {
+            let Some((_, page)) = pressed else {
+                return;
+            };
+            let open = if s.tabs_on() {
+                ids::TAB_OPEN_BEHIND.on(page.to_string())
+            } else {
+                page.clone()
+            };
+            if s.run_command(open, tx) {
                 close(s);
             }
         })

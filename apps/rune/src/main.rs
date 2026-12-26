@@ -84,14 +84,14 @@ fn init_tracing() {
     );
 }
 
-/// The state of the first frame, in the theme that the operator chose. A headless run shows the
-/// default theme, whatever `config.json` names.
+/// The state of the first frame, with the theme and the experimental features that the operator
+/// chose. A headless run has the defaults, whatever `config.json` says.
 fn themed_state(options: &LaunchOptions, gui_launch: bool) -> Result<AppState, UnknownTheme> {
-    let (instance_dir, saved_theme) = match DesktopPaths::discover() {
+    let (instance_dir, saved) = match DesktopPaths::discover() {
         Ok(paths) => {
             let persisted = PersistedConfig::load_or_default(&paths.config_file);
             let dir = resolve_instance_dir(options, &persisted, &paths);
-            (dir, persisted.theme.filter(|_| gui_launch))
+            (dir, gui_launch.then_some(persisted))
         }
         Err(_) => {
             let dir = options.instance_dir.clone();
@@ -99,7 +99,11 @@ fn themed_state(options: &LaunchOptions, gui_launch: bool) -> Result<AppState, U
         }
     };
     let mut state = AppState::new(instance_dir, None);
-    state.load_theme(saved_theme);
+    if let Some(saved) = saved {
+        state.load_theme(saved.theme);
+        // Before the saved tabs come back, which needs to know whether tabs are on.
+        state.load_experimental(saved.experimental);
+    }
     if let Some(id) = &options.theme {
         state.launch_with_theme(id)?;
     }

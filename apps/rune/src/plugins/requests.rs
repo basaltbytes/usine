@@ -203,16 +203,20 @@ impl AppState {
     }
 
     /// Writes why the app didn't do what the script `id` asked for to its log, and to the app's.
-    pub(super) fn note_refusal(&self, id: &str, reason: &str) {
+    pub(crate) fn note_refusal(&self, id: &str, reason: &str) {
         if let Some(script) = self.desktop_plugins.get(id) {
             script.note(LogLevel::Warn, reason);
         }
         warn!(plugin = %id, reason, "Refused what a script asked for");
     }
 
-    /// Why the script `id` can never run `call`, or `None` when it can. `init.js` runs every
-    /// command, and a plugin its own and those that only open or arrange something.
+    /// Why the script `id` can't run `call` whatever the app shows, or `None` when it can.
+    /// `init.js` runs every command, and a plugin its own and those that only open or arrange
+    /// something. Neither runs one of an experimental feature that is off.
     pub(super) fn refuses_script(&self, id: &str, call: &CommandCall) -> Option<String> {
+        if let Some(reason) = self.commands.refusal(call) {
+            return Some(reason.to_owned());
+        }
         if [ids::TAB_OPEN, ids::TAB_OPEN_BEHIND].contains(&call.id)
             && let Some(page) = call.target.as_deref()
         {

@@ -114,7 +114,7 @@ fn send(rt: &mut Runtime<AppState>, rx: &mut Commands, text: &str) -> (u64, Stri
 #[test]
 fn each_page_of_a_task_has_its_own_conversation() {
     for (left, shown) in [(188, 142), (142, 188)] {
-        let (mut rt, mut rx) = page(|_| ());
+        let (mut rt, mut rx) = page(AppState::show_tabs);
         both_pages(&mut rt);
         visit(&mut rt, &mut rx, left, None);
         let (request, review, body) = send(&mut rt, &mut rx, "Why sort?");

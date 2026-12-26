@@ -8,7 +8,7 @@ use rune::{Chord, ChordKey, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, tex
 use rune_kit::{ScrollBar, TextInput, scrim};
 use usine_rune_core::api::types::{FactoryOverview, repository_project_slug};
 
-use crate::commands::{CommandCall, Entry, Section, ids, task_route, task_target};
+use crate::commands::{CommandCall, Entry, OpensPage, Section, ids, task_route, task_target};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
@@ -246,12 +246,16 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                     row_el = prefetch(row_el, call);
                 }
                 if let Some(call) = page_call(state, item) {
-                    let call = ids::TAB_OPEN_BEHIND.on(call.to_string());
-                    row_el = row_el.on_middle_press(move |s: &mut AppState, tx: &mut Tx| {
-                        if s.run_command(call.clone(), tx) {
-                            s.palette_open = false;
-                        }
-                    });
+                    let behind = ids::TAB_OPEN_BEHIND.on(call.to_string());
+                    row_el = if state.tabs_on() {
+                        row_el.on_middle_press(move |s: &mut AppState, tx: &mut Tx| {
+                            if s.run_command(behind.clone(), tx) {
+                                s.palette_open = false;
+                            }
+                        })
+                    } else {
+                        row_el.opens_page(call.clone())
+                    };
                 }
                 let items = entries.clone();
                 if !is_sel {

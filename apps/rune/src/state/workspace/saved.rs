@@ -161,7 +161,7 @@ impl AppState {
         self.refresh.schedule(tx);
         self.sync_positions(tx);
         self.keep_titles();
-        self.workspace.reveal_selected(tx);
+        self.reveal_selected_tab(tx);
         if self.pages_changed() {
             self.with_positions(tx, |state, _| {
                 // Another handler can have saved them by now.
@@ -169,6 +169,12 @@ impl AppState {
                     state.save_workspace();
                 }
             });
+        }
+    }
+
+    fn reveal_selected_tab(&mut self, tx: &mut Tx) {
+        if self.tabs_on() {
+            self.workspace.reveal_selected(tx);
         }
     }
 
@@ -228,7 +234,7 @@ impl AppState {
         if self.positions_wait() {
             self.sync_positions(tx);
         }
-        self.workspace.reveal_selected(tx);
+        self.reveal_selected_tab(tx);
         let mut tabs = self.workspace.tabs().iter();
         if !tabs.any(|tab| tab.offsets.changed()) || !self.saves_tabs() {
             return;
@@ -275,7 +281,8 @@ impl AppState {
     }
 
     /// Brings the saved tabs back once, as soon as the app knows the connection and what it can
-    /// show. Returns whether another page is on screen.
+    /// show. Without tabs, only the page that was selected comes back. Returns whether another page
+    /// is on screen.
     fn restore_tabs(&mut self) -> bool {
         let workspace = &self.workspace;
         let ready = !workspace.restored
@@ -290,7 +297,9 @@ impl AppState {
         let Some(saved) = saved else {
             return false;
         };
-        let mut closed: Vec<_> = saved.closed.iter().filter_map(SavedTab::read).collect();
+        let tabs_on = self.tabs_on();
+        let closed = saved.closed.iter().filter(|_| tabs_on);
+        let mut closed: Vec<_> = closed.filter_map(SavedTab::read).collect();
         // Tabs that were closed since the app started are newer.
         let room = CLOSED.saturating_sub(self.workspace.closed.len());
         let trimmed = closed.len().saturating_sub(room);
@@ -330,10 +339,14 @@ impl AppState {
             }
             tabs.push(tab);
         }
+        if !tabs_on {
+            tabs.retain(|tab| untouched && Some(tab.id) == selected);
+        }
         tracing::info!(
             tabs = tabs.len(),
             duplicates,
             untouched,
+            tabs_on,
             "Restored the saved tabs, without those of a page that has a tab"
         );
         self.workspace.tabs.splice(0..0, tabs);

@@ -61,6 +61,9 @@ impl AppState {
         for binding in self.commands.unresolved_in_code() {
             warn!(%binding, "Key binding from code has no effect");
         }
+        for (script, binding) in self.commands.refused_in_scripts() {
+            self.note_refusal(&script, &binding.to_string());
+        }
         // The IDs of a script that is off, or that failed, come back with it.
         let host = &self.desktop_plugins;
         let explained = |id: Option<&str>| id.is_some_and(|id| host.explains(id));

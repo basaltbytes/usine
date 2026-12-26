@@ -18,6 +18,7 @@ use crate::ui::tests_layout::mount_scene;
 
 mod clicks;
 mod details;
+mod off;
 mod reads;
 mod run_forms;
 mod saving;
@@ -31,7 +32,10 @@ type Window = (Runtime<AppState>, UnboundedReceiver<AppCommand>);
 const FRAME: f64 = 1.0 / 60.0;
 
 fn open(scene: &str, height: f32, mutate: impl FnOnce(&mut AppState)) -> Window {
-    mount_scene(scene, (1360.0, height), mutate)
+    mount_scene(scene, (1360.0, height), |state| {
+        state.show_tabs();
+        mutate(state);
+    })
 }
 
 fn settle(rt: &mut Runtime<AppState>) {

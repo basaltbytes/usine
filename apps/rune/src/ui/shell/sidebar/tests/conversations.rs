@@ -7,7 +7,9 @@ use crate::state::{BoardCancelConfirm, IssueDraft, MergeConfirmation, OperationC
 use crate::ui::scenes::detail::sample_run_detail;
 use crate::ui::tests::{open_page, run};
 
+/// Leaves edits of an agent on screen, with tabs on.
 fn edit_agent(rt: &mut Runtime<AppState>) {
+    rt.state.show_tabs();
     click(rt, "nav-agent-coding-agent");
     rt.state.entity_editor.changed();
     refresh(rt);
@@ -66,6 +68,7 @@ fn the_conversation_that_a_run_drawer_starts_opens_beside_unsaved_edits() {
 #[test]
 fn the_conversation_of_an_allowed_call_opens_beside_unsaved_edits() {
     let (mut rt, _rx) = mount("access");
+    rt.state.show_tabs();
     rt.state.entity_editor.start_create("binding", None, None);
     rt.state.entity_editor.changed();
     refresh(&mut rt);

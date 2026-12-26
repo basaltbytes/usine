@@ -685,6 +685,8 @@ fn a_plugin_opens_only_its_pages_in_a_tab() {
       }
     }"#;
     let (mut rt, _sent) = mount(vec![two_commands(open, "() => {}")], &[]);
+    rt.update(|state, _| state.show_tabs());
+    frame(&mut rt);
     let tabs = rt.state.workspace.len();
     press(&mut rt, 'U');
     frame(&mut rt);
@@ -694,4 +696,43 @@ fn a_plugin_opens_only_its_pages_in_a_tab() {
     assert_eq!(count(&lines, "conversation.new: false"), 1, "{lines:?}");
     assert_eq!(count(&lines, "nav.loops:core: true"), 1, "{lines:?}");
     assert_eq!(rt.state.workspace.len(), tabs + 1);
+}
+
+/// Catches a script that reaches tabs while they are off, and a refusal that it isn't told about.
+#[test]
+fn a_command_on_tabs_is_refused_while_tabs_are_off() {
+    let open = r#"async () => {
+      for (const command of ["tab.new", "tab.open:nav.loops:core"]) {
+        const answer = await commands.run(command);
+        console.log(`${command}: ${answer.ran}, ${answer.reason}`);
+      }
+    }"#;
+    let (mut rt, _sent) = mount(vec![two_commands(open, "() => {}")], &[]);
+    let before = page(&rt);
+    press(&mut rt, 'U');
+    frame(&mut rt);
+    let lines = log(&rt, "builds");
+    assert_eq!(count(&lines, "Tabs are off"), 2, "{lines:?}");
+    for command in ["tab.new", "tab.open:nav.loops:core"] {
+        let answer = format!("{command}: false, Tabs are off");
+        assert_eq!(count(&lines, &answer), 1, "{lines:?}");
+    }
+    assert!(!rt.state.palette_open);
+    assert_eq!(page(&rt), before);
+}
+
+/// Catches a key of `init.js` that does nothing without a word in its log.
+#[test]
+fn a_key_of_init_js_for_a_tab_is_refused_while_tabs_are_off() {
+    let init = r#"import { bindKey } from "@usine/desktop/init";
+bindKey("mod+u", "tab.new");"#;
+    let (mut rt, _sent) = mount(vec![user_script(init)], &[]);
+    configure(&mut rt, Value::Null, Value::Null);
+    let lines = log(&rt, "user");
+    assert!(
+        lines.iter().any(|line| line.ends_with("(Tabs are off)")),
+        "{lines:?}"
+    );
+    press(&mut rt, 'u');
+    assert!(!rt.state.palette_open);
 }

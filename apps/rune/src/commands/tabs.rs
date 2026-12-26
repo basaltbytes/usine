@@ -1,6 +1,7 @@
 //! The commands on tabs. A tab goes by its place in the strip, from 1.
 
 use rune::{Chord, ChordKey, ChordMod, Tx};
+use usine_rune_core::config::TABS;
 
 use super::first_party::{no_surface_over_page, primary, shows_toolbar};
 use super::{Command, CommandCall, CommandId, Outcome, Section, Target, TargetForm, ids};
@@ -10,6 +11,9 @@ use crate::ui::{palette, shell};
 /// The target of the last tab.
 const LAST: &str = "last";
 
+/// Why the commands are refused while tabs are off.
+const OFF: &str = "Tabs are off";
+
 pub(super) fn commands(others: &[Command]) -> Vec<Command> {
     let shifted = |key| {
         Chord::new(key)
@@ -17,7 +21,7 @@ pub(super) fn commands(others: &[Command]) -> Vec<Command> {
             .with(ChordMod::Shift)
     };
     let arrow = |key| Chord::new(key).with(ChordMod::Primary).with(ChordMod::Alt);
-    vec![
+    let commands = vec![
         selects(),
         tab_command(ids::TAB_NEW, "New tab", |s, _| {
             palette::toggle_for_new_tab(s);
@@ -80,7 +84,9 @@ pub(super) fn commands(others: &[Command]) -> Vec<Command> {
         }),
         opens_in(ids::TAB_OPEN, OpenIn::NewTab, page_commands(others)),
         opens_in(ids::TAB_OPEN_BEHIND, OpenIn::Behind, page_commands(others)),
-    ]
+    ];
+    let commands = commands.into_iter();
+    commands.map(|c| c.experimental(TABS, OFF)).collect()
 }
 
 fn opens_tabs(state: &AppState) -> bool {

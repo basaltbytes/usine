@@ -1488,6 +1488,8 @@ fn set_web_pages(state: &mut AppState, mode: &str) {
 #[test]
 fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
     let (mut rt, mut rx) = build_scene_runtime("overview");
+    // A page without a path has its name only on its tab.
+    rt.state.show_tabs();
 
     // Essential mode: full-mode nav rows hidden and navigating to hidden routes shows PageNotShown.
     assert!(rt.find("nav-new-project").is_none());
@@ -1860,6 +1862,7 @@ fn full_mode_permission_card_unlocks_allow_always_and_dispatches_always_answer()
 #[test]
 fn full_mode_loops_drawer_unlocks_edit_agent_button_and_keeps_its_edits() {
     let (mut rt, _rx) = build_scene_runtime("loops-drawer");
+    rt.state.show_tabs();
 
     // Essential mode hides "Edit agent".
     assert!(

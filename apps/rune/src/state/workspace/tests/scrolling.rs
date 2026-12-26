@@ -200,6 +200,7 @@ fn every_scrolling_area_of_a_page_comes_back_in_place() {
     ];
     for (scene, area, by, size, change) in cases {
         let (mut rt, _rx) = mount_scene(scene, size, |state| {
+            state.show_tabs();
             change(state);
             let other = match state.route {
                 Route::Overview => board(),
@@ -276,6 +277,7 @@ fn on_wide_walkthrough(state: &mut AppState) {
 fn the_wide_blocks_of_a_walkthrough_come_back_in_place() {
     const SECTIONS: &str = "walkthrough-sections-scroll";
     let (mut rt, _rx) = mount_scene("task-walkthrough", (760.0, 3200.0), |state| {
+        state.show_tabs();
         on_wide_walkthrough(state);
         state.open_behind(Route::Overview.into());
     });

@@ -1,6 +1,6 @@
 use super::*;
 use crate::commands::page::{self, PageButton};
-use crate::commands::{CommandCall, OpensPage, asks_for_tab, ids};
+use crate::commands::{CommandCall, OpensPage, ids};
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::with_shortcut_help;
 use crate::ui::stall::{NoticeContext, render_notice_action_button};
@@ -62,7 +62,7 @@ fn open_page_button(
         .on_press_tx({
             let page = page.clone();
             move |s: &mut AppState, tx: &mut Tx| {
-                if compact && !asks_for_tab(tx) {
+                if compact && !s.asks_for_tab(tx) {
                     s.notification_tray_open = false;
                 }
                 s.follow_link(page.clone(), tx);

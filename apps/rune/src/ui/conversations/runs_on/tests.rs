@@ -365,6 +365,7 @@ fn escape_closes_the_menu_of_the_panel_and_leaves_the_panel() {
 #[test]
 fn selecting_another_tab_closes_the_menu() {
     let (mut rt, _rx) = mounted("conversations-runs-on");
+    rt.state.show_tabs();
     rt.state.open_behind(Destination::Route(Route::Overview));
     frame(&mut rt);
     assert!(rt.find("computer_studio").is_some());

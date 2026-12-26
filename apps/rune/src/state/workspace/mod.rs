@@ -343,6 +343,14 @@ impl Workspace {
         }
     }
 
+    /// Forgets what only the strip offers.
+    fn forget_strip(&mut self) {
+        self.closed.clear();
+        self.menu = None;
+        self.drag = TabDragState::default();
+        self.palette_opens_tab = false;
+    }
+
     /// The tab that was selected last, leaving out `closing`. Among tabs that never were, the one
     /// closest to the selected tab.
     fn used_before(&self, closing: &[TabId]) -> Option<TabId> {

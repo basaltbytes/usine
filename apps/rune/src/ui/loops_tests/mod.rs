@@ -353,6 +353,7 @@ fn clicking_label_node_opens_label_form_and_applying_color_marks_dirty() {
 #[test]
 fn a_dirty_flow_stays_in_its_tab_and_asks_before_the_list_replaces_it() {
     let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+    rt.state.show_tabs();
 
     // Make drafts dirty by removing a skip-label chip in Triggers
     click_key(&mut rt, "drawer-trig-without-rm-blocked");

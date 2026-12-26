@@ -603,6 +603,10 @@ impl AppState {
                     drawer.action_error = None;
                 }
                 self.close_run_drawer();
+                if self.guard_leave(&Destination::conversation(&cid)) {
+                    // The conversation opens once the operator discards the edits of the page.
+                    return;
+                }
                 if self.route != Route::Conversations {
                     self.show_page(Route::Conversations, OpenIn::Current);
                 }

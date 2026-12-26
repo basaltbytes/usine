@@ -402,6 +402,7 @@ fn empty_run_actions_show_the_first_access_refusal_and_ignore_state_refusals() {
 fn losing_overview_access_keeps_unsaved_edits_until_tokens_replace_them() {
     for scene in ["agent-detail", "loops-drawer"] {
         let (mut rt, _rx) = build_scene_runtime(scene);
+        rt.state.show_tabs();
         if scene == "loops-drawer" {
             click(&mut rt, "drawer-trig-without-rm-blocked");
         } else {

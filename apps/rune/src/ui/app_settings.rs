@@ -5,6 +5,7 @@ use rune::{El, col, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, Dialog, Select, SelectAppearance, SelectOption,
 };
+use usine_rune_core::config::FLAGS;
 
 pub(crate) mod computer;
 
@@ -13,7 +14,7 @@ use crate::menu_bar::PLACE;
 use crate::slots::{Entry, SettingRow};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme};
-use crate::ui::components::{SwitchRow, field_row, reveal_current_option};
+use crate::ui::components::{SwitchRow, field_row, reveal_current_option, section_heading};
 use crate::ui::shell;
 
 /// The space above a section, which its subsections have too.
@@ -39,6 +40,7 @@ pub(crate) fn entries() -> Vec<Entry<SettingRow>> {
         Entry::new("supervisor", |s| SettingRow::new(computer::section(s)))
             .at(30)
             .visible(computer::is_available),
+        Entry::new("experimental", experimental_section).at(40),
     ]
 }
 
@@ -87,6 +89,23 @@ fn note(line: &'static str, theme: &UsineTheme) -> El {
     text(line)
         .font(theme.kit.ty.small)
         .color(theme.colors.text_muted)
+}
+
+/// A switch for each experimental feature.
+fn experimental_section(state: &AppState) -> SettingRow {
+    let theme = &state.theme;
+    let switches = FLAGS.iter().map(|flag| {
+        let command = ids::EXPERIMENTAL_TOGGLE.on(flag.name);
+        SwitchRow::new(flag.label, state.is_on(*flag), command)
+            .autofocus()
+            .build(theme)
+            .key(format!("experimental-{}", flag.name))
+    });
+    let section = col()
+        .w_full()
+        .child(section_heading("Experimental", None, None, theme))
+        .children(switches);
+    SettingRow::new(section)
 }
 
 /// Puts `line` under a switch, closer to it than to the next one.

@@ -42,6 +42,11 @@ pub enum Destination {
     Conversation(ConversationTarget),
     ConnectionSwitch(PendingConnectionSwitch),
     CloseTabs(Vec<TabId>),
+    /// The window without tabs, on the page of one of them.
+    TabsOff {
+        /// Whether `config.json` has the change already.
+        in_file: bool,
+    },
 }
 
 impl Destination {
@@ -65,7 +70,7 @@ impl Destination {
                 None => Route::InstanceHistory,
             },
             Self::Conversation(_) => Route::Conversations,
-            Self::ConnectionSwitch(_) | Self::CloseTabs(_) => return None,
+            Self::ConnectionSwitch(_) | Self::CloseTabs(_) | Self::TabsOff { .. } => return None,
         })
     }
 }
@@ -215,6 +220,7 @@ impl AppState {
             }
             Destination::ConnectionSwitch(switch) => self.execute_connection_switch(switch),
             Destination::CloseTabs(tabs) => self.close_tabs(&tabs),
+            Destination::TabsOff { in_file } => self.turn_tabs_off(in_file),
         }
     }
 
@@ -229,6 +235,7 @@ impl AppState {
         let editor_kept = aside && key == TabKey::Settings;
         match destination {
             Destination::CloseTabs(closing) => closing.contains(&id),
+            Destination::TabsOff { .. } => !self.stays_without_tabs(id),
             Destination::ConnectionSwitch(_) => true,
             Destination::NewBinding { .. } if key == TabKey::Settings => !editor_kept,
             // The editor of a loop's source covers the drawer, and the drawer of another loop
@@ -242,7 +249,8 @@ impl AppState {
                 let replaces = if next.tab_key() == key {
                     !editor_kept
                 } else {
-                    // The only tab of the setup shows every page that opens.
+                    // A window without tabs, and the only tab of the setup, show every page that
+                    // opens.
                     !aside && !self.can_add_tabs() && !self.stays_set_aside(route)
                 };
                 replaces && next != *route
@@ -262,7 +270,7 @@ impl AppState {
 
     /// Returns whether unsaved edits hold `destination` back. The dialog then opens it once the
     /// operator discards the edits.
-    fn guard_leave(&mut self, destination: &Destination) -> bool {
+    pub(in crate::state) fn guard_leave(&mut self, destination: &Destination) -> bool {
         let Some(tab) = self.tab_at_risk(destination) else {
             return false;
         };
@@ -282,9 +290,17 @@ impl AppState {
 
     /// Closes the dialog and shows the edits that it asked about.
     pub fn keep_editing(&mut self) {
-        if let Some(PendingLeave::To(destination)) = self.leave_guard.take()
-            && let Some(tab) = self.tab_at_risk(&destination)
-        {
+        let Some(PendingLeave::To(destination)) = self.leave_guard.take() else {
+            return;
+        };
+        if let Destination::TabsOff { in_file } = destination {
+            // The switch covers the page.
+            self.app_settings_open = false;
+            if in_file {
+                self.keep_tabs_on();
+            }
+        }
+        if let Some(tab) = self.tab_at_risk(&destination) {
             self.select_tab(tab);
         }
     }
