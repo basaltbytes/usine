@@ -104,28 +104,33 @@ impl std::fmt::Debug for AppCommand {
                 .field("attempt_id", attempt_id)
                 .field("before", before)
                 .finish(),
-            Self::LoadRunText { run_id, part } => f
+            Self::LoadRunText { task, run_id, part } => f
                 .debug_struct("LoadRunText")
+                .field("task", task)
                 .field("run_id", run_id)
                 .field("part", part)
                 .finish(),
-            Self::LoadStepOutput { run_id, name } => f
+            Self::LoadStepOutput { task, run_id, name } => f
                 .debug_struct("LoadStepOutput")
+                .field("task", task)
                 .field("run_id", run_id)
                 .field("name", name)
                 .finish(),
             Self::LoadProjectBlob {
+                task,
                 project,
                 repository,
                 sha,
             } => f
                 .debug_struct("LoadProjectBlob")
+                .field("task", task)
                 .field("project", project)
                 .field("repository", repository)
                 .field("sha", sha)
                 .finish(),
-            Self::LoadWalkthroughReview { run_id, name } => f
+            Self::LoadWalkthroughReview { task, run_id, name } => f
                 .debug_struct("LoadWalkthroughReview")
+                .field("task", task)
                 .field("run_id", run_id)
                 .field("name", name)
                 .finish(),
@@ -260,22 +265,24 @@ impl std::fmt::Debug for AppCommand {
                 .field("to_lane", to_lane)
                 .finish(),
             Self::CheckMerge {
-                repository,
+                task,
                 pull_number,
                 head,
             } => f
                 .debug_struct("CheckMerge")
-                .field("repository", repository)
+                .field("task", task)
                 .field("pull_number", pull_number)
                 .field("head", head)
                 .finish(),
             Self::MergePull {
+                task,
                 repository,
                 pull_number,
                 head,
                 method,
             } => f
                 .debug_struct("MergePull")
+                .field("task", task)
                 .field("repository", repository)
                 .field("pull_number", pull_number)
                 .field("head", head)

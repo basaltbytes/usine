@@ -170,7 +170,7 @@ The path at the top of a page, such as **Core › Tasks**, stays in place while 
 
 ### Work in tabs
 
-The app opens pages in tabs at the top of the window. A page you open replaces the page in the current tab. If a tab already shows that page, the app selects the tab instead. A task and its pull requests are one page, so a pull request of a task that is open in a tab selects that tab. **Loops**, **Conversations**, and the settings and administration pages use one tab each, whichever project, conversation, or entity you open in them.
+The app opens pages in tabs at the top of the window. A page you open replaces the page in the current tab. If a tab already shows that page, the app selects the tab instead. If a tab shows the task of a pull request, opening that pull request selects the tab. A pull request that you open before its task keeps its own tab, and the two tabs can then show the same task. **Loops**, **Conversations**, and the settings and administration pages use one tab each, whichever project, conversation, or entity you open in them.
 
 - To open a page in a new tab and stay on the current page, hold **Command** on macOS or **Ctrl** on Windows and Linux while you select a link, or select it with the middle mouse button. A run you open this way opens on its own page, not in the drawer. If a tab already shows the page, that tab flashes.
 - To open a conversation in a new tab, you can also right-click it and select **Open in new tab**.
@@ -352,7 +352,7 @@ If a message fails, its comments stay in the diff with the error. Select **Retry
 
 To list the comments that you haven't sent, select the comment count above the diff. Select a comment to scroll to its lines. When new commits move the lines, their comments move with them. When new commits change or remove the lines, the comment is **Outdated** and shows only in the list, with all the lines that you selected. You can still edit, send, or delete it. While the box holds a change of a comment, **Delete** is unavailable for that comment. An open box whose lines are gone moves to the list too, with its text.
 
-Comments that you haven't sent and the text of the open box stay on this computer. You find them again after you restart the app. If the pull request becomes part of an issue's task, its comments move to that task. They belong to the instance and to the member who wrote them, so the app shows them only while that member is signed in to that instance. When you remove the connection to an instance, the app deletes its comments. If the app can't read the saved comments, it keeps the file as `review-comments.json.bad` and starts a new one.
+Comments that you haven't sent and the text of the open box stay on this computer. You find them again after you restart the app. If two tabs show the same task, one opened from its issue and one from its pull request, each tab has its own comments. Comments belong to the instance and to the member who wrote them, so the app shows them only while that member is signed in to that instance. When you remove the connection to an instance, the app deletes its comments. If the app can't read the saved comments, it keeps the file as `review-comments.json.bad` and starts a new one.
 
 ## Check when a page last updated
 

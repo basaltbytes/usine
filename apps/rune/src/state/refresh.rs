@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Local};
 use rune::{Tx, WakeKey};
-use usine_rune_core::api::types::{OperatorView, TaskView};
+use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::{AppCommand, BackendEvent, ReadError, ServerPhase, TaskKey};
 
 use super::{AppState, EditorSlot, Route};
@@ -257,18 +257,8 @@ impl AppState {
     ) -> Option<(Source, Option<&'a str>)> {
         use BackendEvent as Event;
         let config = shows_configuration(route);
-        let is_task = |of: &str, task: u64| {
-            matches!(route, Route::TaskDetail { repository, number, .. }
-                if repository == of && *number == task)
-        };
-        let task = |key: &TaskKey| {
-            let page = self.address_of(key);
-            is_task(&key.repository, key.number) || is_task(&page.repository, page.number)
-        };
-        let shows = |read: &TaskView| {
-            matches!(route, Route::TaskDetail { repository, number, .. }
-                if *repository == read.repository && read.goes_by(*number))
-        };
+        let page = route.task_key();
+        let task = |key: &TaskKey| page.as_ref().is_some_and(|page| page.same_as(key));
         let run = |id: &str| matches!(route, Route::RunDetail { run_id, .. } if run_id == id);
         let overview = *route == Route::Overview;
         let desk = overview || matches!(route, Route::Board { .. } | Route::Tasks { .. });
@@ -326,9 +316,7 @@ impl AppState {
             } if route.shows_project_read(project, false) => {
                 (Source::Lane(lane.clone()), Some(error.as_str()))
             }
-            Event::TaskLoaded {
-                key, task: read, ..
-            } if task(key) || shows(read) => (Source::Task, None),
+            Event::TaskLoaded { key, .. } if task(key) => (Source::Task, None),
             Event::TaskLoadFailed { key, error } if task(key) => {
                 (Source::Task, Some(read_message(error, "Task not found")))
             }

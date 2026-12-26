@@ -1,6 +1,6 @@
 use super::*;
 use crate::api::types::ItemView;
-use crate::runtime::refresh::{MergeOrigin, PullKey};
+use crate::runtime::refresh::MergeOrigin;
 
 /// Returns the highest sequence present in `detail.transcript` only.
 ///
@@ -191,8 +191,8 @@ impl FetchCtx {
         success
     }
 
-    pub async fn fetch_task_item(&self, key: TaskKey) {
-        if let Some(item) = self.task_description(&key, key.number).await {
+    pub async fn fetch_task_item(&self, key: TaskKey, number: u64) {
+        if let Some(item) = self.task_description(&key, number).await {
             self.emit(BackendEvent::TaskItemLoaded { key, item });
         }
     }
@@ -225,29 +225,29 @@ impl FetchCtx {
 
     pub async fn fetch_merge_check(
         &self,
-        task: Option<&TaskKey>,
-        pull: &PullKey,
+        task: &TaskKey,
+        pull_number: u64,
         head: Option<&str>,
         origin: MergeOrigin,
     ) {
         let result = match self
             .client
-            .check_merge(&pull.repository, pull.number, head)
+            .check_merge(&task.repository, pull_number, head)
             .await
         {
             Ok(merge) => {
                 self.emit(BackendEvent::MergeCheckLoaded {
-                    repository: pull.repository.clone(),
-                    pull_number: pull.number,
+                    task: task.clone(),
+                    pull_number,
                     merge,
                 });
                 Ok(())
             }
             Err(err) => {
-                info!(?task, pull_request = pull.number, error = %err, "Could not check the pull request");
+                info!(?task, pull_request = pull_number, error = %err, "Could not check the pull request");
                 self.emit(BackendEvent::MergeCheckFailed {
-                    repository: pull.repository.clone(),
-                    pull_number: pull.number,
+                    task: task.clone(),
+                    pull_number,
                     error: err.to_string(),
                 });
                 Err(err)

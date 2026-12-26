@@ -12,7 +12,7 @@ use rune_kit::syntax::lang_for_path;
 use usine_rune_core::api::types::{
     FileChangesScope, FileChangesView, ItemView, PullRequestMergeCheckView, TaskItemView, TaskView,
 };
-use usine_rune_core::commands::{FileComparison, ReadError, TaskKey};
+use usine_rune_core::commands::{AppCommand, FileComparison, ReadError, TaskKey};
 use usine_rune_core::walkthrough::{
     Block, CodeView, FileContentResolution, GapExpansion, SplitDiffRow, UnifiedDiffRow,
     WalkthroughDecodeError, WalkthroughFile, WalkthroughFileDiff, WalkthroughPayload,
@@ -206,12 +206,6 @@ pub struct WalkthroughUiState {
 }
 
 impl WalkthroughUiState {
-    pub fn next_review_save_seq(&mut self, key: &(String, String)) -> u64 {
-        let entry = self.review_save_seqs.entry(key.clone()).or_insert(0);
-        *entry = entry.saturating_add(1);
-        *entry
-    }
-
     /// Clears transient per-walkthrough expansion, diff, code-view, and focus state when switching
     /// to a different walkthrough output while preserving `hide_reviewed`, cached reviews, and
     /// `review_save_seqs`.
@@ -234,9 +228,9 @@ pub struct TaskState {
     pub etag: Option<String>,
     pub updated: Option<String>,
     pub preview: Option<super::TaskPreview>,
+    /// The address of the page: the number that it was opened under. [`Self::task`] can have another
+    /// number, when this one is a pull request of it.
     pub key: TaskKey,
-    /// The numbers of the pages that this one goes on for. Their answers come here.
-    pub(super) addresses: HashSet<TaskKey>,
     /// Every request beside the task that has no answer yet.
     pending: HashSet<Pending>,
     pub task: Option<TaskView>,
@@ -281,7 +275,6 @@ impl TaskState {
             updated: None,
             preview: None,
             key,
-            addresses: HashSet::new(),
             pending: HashSet::new(),
             task: None,
             item: None,
@@ -330,7 +323,6 @@ impl TaskState {
     pub(super) fn forget_read(&mut self) {
         let old = std::mem::replace(self, Self::loading(self.key.clone()));
         *self = Self {
-            addresses: old.addresses,
             active_tab: old.active_tab,
             selected_walkthrough: old.selected_walkthrough,
             walkthrough: WalkthroughUiState {
@@ -383,13 +375,11 @@ impl TaskState {
     /// Takes a new read of the task, and keeps how the operator left the page.
     pub(super) fn reloaded(
         self,
-        key: TaskKey,
         task: TaskView,
         item: Option<ItemView>,
         merge: Option<PullRequestMergeCheckView>,
     ) -> Self {
         let mut next = Self {
-            key,
             item: item.or(self.item),
             loading: false,
             load_error: None,
@@ -424,6 +414,10 @@ impl TaskState {
         for files in next.pr_files.values_mut() {
             files.stale_head = false;
         }
+        // A pull request that got an issue is now the second description of the page.
+        if let Some(old) = next.item.take_if(|item| item.number != task.number) {
+            next.pr_item.get_or_insert(old);
+        }
         next.task = Some(task);
         next.sync_moved_diffs();
         next
@@ -442,16 +436,6 @@ impl TaskState {
         let waits = self.waits_for(&Pending::Files(comparison.clone()));
         let ready = !files.stale_head && !waits && files.error.is_none();
         files.data.as_ref().filter(|_| ready)
-    }
-
-    pub(super) fn has_output(&self, run_id: &str, name: &str) -> bool {
-        let mut outputs = self.task.iter().flat_map(|task| &task.outputs);
-        outputs.any(|output| output.run_id == run_id && output.name == name)
-    }
-
-    /// Whether the task has loaded, and `number` is the task or one of its items.
-    pub(super) fn goes_by(&self, number: u64) -> bool {
-        self.task.as_ref().is_some_and(|task| task.goes_by(number))
     }
 
     /// Fills the diff of each pull request whose comparison changed from the files that are already
@@ -589,6 +573,36 @@ impl TaskState {
 }
 
 impl AppState {
+    /// Saves the review marks of a walkthrough. The server keeps one set of them for each member, so
+    /// every page that shows the walkthrough gets the marks, and the next save has them all.
+    pub fn save_review_marks(
+        &mut self,
+        run_id: String,
+        name: String,
+        state: WalkthroughReviewState,
+    ) {
+        let key = (run_id, name);
+        let saves = self.all_tasks();
+        let saves = saves.filter_map(|page| page.walkthrough.review_save_seqs.get(&key).copied());
+        let seq = saves.max().unwrap_or_default().saturating_add(1);
+        for page in self.all_tasks() {
+            let walkthrough = &mut page.walkthrough;
+            if let Some(review) = walkthrough.reviews.get_mut(&key)
+                && review.ready
+            {
+                review.state = Some(state.clone());
+                walkthrough.review_save_seqs.insert(key.clone(), seq);
+            }
+        }
+        let (run_id, name) = key;
+        self.send(AppCommand::SaveWalkthroughReview {
+            run_id,
+            name,
+            seq,
+            state,
+        });
+    }
+
     /// Auto-dispatches lazy payloads for the currently active `TaskDetail` tab (`Walkthrough` or
     /// `Files`) once `TaskLoaded` delivers a task snapshot or fresh PR heads.
     pub(super) fn ensure_active_task_tab_loaded(&mut self) {

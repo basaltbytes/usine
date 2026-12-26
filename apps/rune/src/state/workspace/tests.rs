@@ -6,7 +6,8 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::FactoryOverview;
 use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigurationWriteError};
 use usine_rune_core::config::{
-    ConnectionKind, OperatorConfig, SavedConnection, SavedPane, SavedWorkspace, WorkspaceMemory,
+    ConnectionKind, OperatorConfig, ReviewComments, SavedConnection, SavedPane, SavedWorkspace,
+    WorkspaceMemory,
 };
 
 use crate::state::{AppState, Route, scenes};
@@ -401,6 +402,16 @@ fn read_overview(rt: &mut Runtime<AppState>) {
 
 /// What the app reads before the server answers.
 fn connect(rt: &mut Runtime<AppState>, id: &str, memory: WorkspaceMemory) {
+    connect_with(rt, id, memory, None);
+}
+
+/// [`connect`] with the comments on diff lines from the disk.
+fn connect_with(
+    rt: &mut Runtime<AppState>,
+    id: &str,
+    memory: WorkspaceMemory,
+    review_comments: Option<ReviewComments>,
+) {
     for event in [
         BackendEvent::ConnectionsUpdated {
             connections: vec![connection("one"), connection("two")],
@@ -413,7 +424,7 @@ fn connect(rt: &mut Runtime<AppState>, id: &str, memory: WorkspaceMemory) {
             folded_lanes: Default::default(),
             folded_sidebar: Default::default(),
             reader: Default::default(),
-            review_comments: None,
+            review_comments,
         },
     ] {
         rt.update(|state, tx| state.apply_backend_event(event, tx));

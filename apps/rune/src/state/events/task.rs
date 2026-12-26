@@ -8,8 +8,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, FileComparison, ReadError, TaskKey};
 use usine_rune_core::walkthrough::{
-    WalkthroughFileDiff, WalkthroughReviewState, decode_walkthrough, empty_review_state,
-    reconcile_review_state,
+    WalkthroughReviewState, decode_walkthrough, empty_review_state, reconcile_review_state,
 };
 
 use crate::state::task::files_key;
@@ -47,8 +46,8 @@ impl AppState {
         }
     }
 
-    /// Shows a read of a task on its page, whichever number the read or the page went by. Returns
-    /// whether another tab is selected.
+    /// Shows the task that the server answered with on the page `key`, which asked for it. A prefetch
+    /// has no page yet.
     pub(super) fn on_task_loaded(
         &mut self,
         key: TaskKey,
@@ -56,55 +55,30 @@ impl AppState {
         item: Option<ItemView>,
         merge: Option<PullRequestMergeCheckView>,
         etag: Option<String>,
-    ) -> bool {
-        let canonical = TaskKey {
-            repository: task.repository.clone(),
-            number: task.number,
-        };
-        let names = self.other_names(&key, &task);
-        for name in &names {
-            self.join_pages(name, &canonical);
-        }
-        let shown = self.active_task.take_if(|page| page.key == canonical);
-        let on_screen = shown.is_some();
-        let mut next = match shown.or_else(|| self.take_kept_task(&canonical)) {
-            Some(kept) => kept.reloaded(canonical.clone(), task, item, merge),
-            None => TaskState::loaded(canonical.clone(), task, item, merge),
+    ) {
+        let page = self.route.task_key().filter(|page| page.same_as(&key));
+        let on_screen = page.is_some();
+        let shown = self.active_task.take_if(|page| page.key.same_as(&key));
+        let mut next = match shown.or_else(|| self.take_kept_task(&key)) {
+            Some(kept) => kept.reloaded(task, item, merge),
+            None => TaskState::loaded(page.unwrap_or(key), task, item, merge),
         };
         next.etag = etag;
         if on_screen {
             next.updated.clone_from(&self.refresh.last_updated);
             self.active_task = Some(next);
+            self.ensure_active_task_tab_loaded();
         } else {
             next.updated = Some(super::super::refresh::local_time());
-            self.recent.put_task(next);
+            self.keep_task(next);
         }
-        let selected = self.join_tabs(&names, &canonical);
-        self.go_on_loading(&canonical);
-        selected
-    }
-
-    /// Reads what the tab of `task` still needs, if that task is on screen.
-    fn go_on_loading(&mut self, task: &TaskKey) {
-        let shown = self.active_task.as_ref();
-        if shown.is_some_and(|page| page.key == *task) {
-            self.ensure_active_task_tab_loaded();
-        }
-    }
-
-    /// Joins the page of `key` with the task `canonical`, which keeps what a later read showed. A
-    /// page that has no read of it yet goes on loading. Returns whether another tab is selected.
-    pub(in crate::state) fn on_task_renamed(&mut self, key: &TaskKey, canonical: &TaskKey) -> bool {
-        self.join_pages(key, canonical);
-        let selected = self.join_tabs(std::slice::from_ref(key), canonical);
-        self.go_on_loading(canonical);
-        selected
     }
 
     pub(super) fn on_task_item_loaded(&mut self, key: TaskKey, item: ItemView) {
         if let Some(active) = self.task_for_update(&key) {
             active.description_errors.remove(&item.number);
-            if item.number == active.key.number {
+            let task = active.task.as_ref();
+            if task.is_none_or(|task| task.number == item.number) {
                 active.item = Some(item);
             } else {
                 active.pr_item.get_or_insert(item);
@@ -161,8 +135,8 @@ impl AppState {
                 "Read the runs again from the end of a shorter list"
             );
             let command = AppCommand::LoadMoreTaskRuns {
-                repository: task.repository.clone(),
-                number: task.number,
+                repository: key.repository,
+                number: key.number,
                 offset: listed,
             };
             if active.ask(Pending::Runs(listed)) {
@@ -187,11 +161,8 @@ impl AppState {
         let cache_key = files_key(comparison);
         let pull_number = comparison.pull_number;
         let mut refetch_key: Option<TaskKey> = None;
-        let asked = Pending::Files(cache_key.clone());
-        let waited = self.task_that_asked(&comparison.task, &asked);
-        let page = waited.map(|page| page.key.clone());
-        let page = page.unwrap_or_else(|| self.address_of(&comparison.task));
-        if let Some(active) = self.task_for_update(&page) {
+        if let Some(active) = self.task_for_update(&comparison.task) {
+            active.answered(&Pending::Files(cache_key.clone()));
             let matches_active_compare = active
                 .task
                 .as_ref()
@@ -245,50 +216,58 @@ impl AppState {
 
     pub(super) fn on_run_text_loaded(
         &mut self,
+        page: &TaskKey,
         run_id: String,
         part: String,
         result: Result<String, String>,
     ) {
+        let Some(task) = self.task_for_update(page) else {
+            tracing::info!(
+                ?page,
+                run_id,
+                part,
+                "Dropped the text of a page that is gone"
+            );
+            return;
+        };
         if part == "result" {
-            // Several tasks can show the same run. Only a task that asked for its text waits.
             let asked = Pending::RunText(run_id.clone());
-            for task in self.all_tasks() {
-                if !task.answered(&asked) && !task.run_texts.contains_key(&run_id) {
-                    continue;
+            if !task.answered(&asked) && !task.run_texts.contains_key(&run_id) {
+                return;
+            }
+            let cache = task.run_texts.entry(run_id).or_default();
+            match result {
+                Ok(text) => {
+                    cache.text = Some(text);
+                    cache.error = None;
                 }
-                let cache = task.run_texts.entry(run_id.clone()).or_default();
-                match &result {
-                    Ok(text) => {
-                        cache.text = Some(text.clone());
-                        cache.error = None;
-                    }
-                    Err(err) => cache.error = Some(err.clone()),
-                }
+                Err(err) => cache.error = Some(err),
             }
         } else if part == "task"
             && let Ok(text) = result
+            && let Some((run, form)) = &mut task.step_editing
+            && *run == run_id
+            && form.task_edit.text.is_empty()
         {
-            let forms = self
-                .all_tasks()
-                .filter_map(|task| task.step_editing.as_mut())
-                .filter(|(run, form)| *run == run_id && form.task_edit.text.is_empty());
-            for (_, form) in forms {
-                form.task_edit = TextEdit::new(text.clone());
-            }
+            form.task_edit = TextEdit::new(text);
         }
     }
 
     pub(super) fn on_step_output_loaded(
         &mut self,
+        page: &TaskKey,
         run_id: String,
         name: String,
         result: Result<serde_json::Value, String>,
         pruned: bool,
     ) {
-        let mut save_cmd: Option<AppCommand> = None;
+        let mut changed_marks: Option<WalkthroughReviewState> = None;
         let theme = self.theme.clone();
-        let asked = Pending::Output(run_id.clone(), name.clone());
-        if let Some(active) = self.task_for_output(&run_id, &name, &asked)
+        let mut page = self.task_for_update(page);
+        if let Some(page) = &mut page {
+            page.answered(&Pending::Output(run_id.clone(), name.clone()));
+        }
+        if let Some(active) = page
             && let Some(output) = active.task.as_ref().and_then(|t| {
                 t.outputs
                     .iter()
@@ -332,82 +311,51 @@ impl AppState {
                     review.reset_dismissed = false;
                     review.reconciled = true;
                     if rec.changed {
-                        let seq_entry = active
-                            .walkthrough
-                            .review_save_seqs
-                            .entry(key.clone())
-                            .or_insert(0);
-                        *seq_entry = seq_entry.saturating_add(1);
-                        save_cmd = Some(AppCommand::SaveWalkthroughReview {
-                            run_id,
-                            name,
-                            seq: *seq_entry,
-                            state: rec.state.clone(),
-                        });
+                        changed_marks = Some(rec.state.clone());
                     }
                     review.state = Some(rec.state);
                 }
             }
             active.recompute_open_file_diffs(&theme);
         }
-        if let Some(cmd) = save_cmd {
-            self.send(cmd);
+        if let Some(marks) = changed_marks {
+            self.save_review_marks(run_id, name, marks);
         }
     }
 
-    pub(super) fn on_project_blob_loaded(&mut self, sha: String, result: Result<String, String>) {
+    pub(super) fn on_project_blob_loaded(
+        &mut self,
+        page: &TaskKey,
+        sha: String,
+        result: Result<String, String>,
+    ) {
         let theme = self.theme.clone();
-        let asked = Pending::Blob(sha.clone());
-        for active in self.all_tasks() {
-            let belongs = active.answered(&asked)
-                || active.walkthrough.file_blobs.contains_key(&sha)
-                || active.outputs_cache.values().any(|c| {
-                    c.decoded_walkthrough
-                        .as_ref()
-                        .and_then(|r| r.as_ref().ok())
-                        .is_some_and(|p| {
-                            p.files.iter().any(|f| {
-                                matches!(
-                                    &f.diff,
-                                    Some(WalkthroughFileDiff::Omitted {
-                                        new_blob,
-                                        old_blob,
-                                        ..
-                                    }) if new_blob.as_deref() == Some(sha.as_str())
-                                        || old_blob.as_deref() == Some(sha.as_str())
-                                )
-                            })
-                        })
-                });
-            if belongs {
-                let blob = active
-                    .walkthrough
-                    .file_blobs
-                    .entry(sha.clone())
-                    .or_default();
-                match &result {
-                    Ok(text) => {
-                        blob.text = Some(text.clone());
-                        blob.failed = false;
-                    }
-                    Err(_) => {
-                        blob.failed = true;
-                    }
-                }
-                active.recompute_open_file_diffs(&theme);
+        let Some(active) = self.task_for_update(page) else {
+            tracing::info!(?page, sha, "Dropped the file of a page that is gone");
+            return;
+        };
+        active.answered(&Pending::Blob(sha.clone()));
+        let blob = active.walkthrough.file_blobs.entry(sha).or_default();
+        match result {
+            Ok(text) => {
+                blob.text = Some(text);
+                blob.failed = false;
             }
+            Err(_) => blob.failed = true,
         }
+        active.recompute_open_file_diffs(&theme);
     }
 
     pub(super) fn on_walkthrough_review_loaded(
         &mut self,
+        page: &TaskKey,
         run_id: String,
         name: String,
         result: Result<Option<WalkthroughReviewState>, String>,
     ) {
-        let mut save_cmd: Option<AppCommand> = None;
-        let asked = Pending::ReviewMarks(run_id.clone(), name.clone());
-        if let Some(active) = self.task_for_output(&run_id, &name, &asked) {
+        let mut changed_marks: Option<WalkthroughReviewState> = None;
+        if let Some(active) = self.task_for_update(page) {
+            active.answered(&Pending::ReviewMarks(run_id.clone(), name.clone()));
             let key = (run_id.clone(), name.clone());
             let payload_opt = active
                 .outputs_cache
@@ -426,18 +374,7 @@ impl AppState {
                         review.reset_dismissed = false;
                         review.reconciled = true;
                         if rec.changed {
-                            let seq_entry = active
-                                .walkthrough
-                                .review_save_seqs
-                                .entry((run_id.clone(), name.clone()))
-                                .or_insert(0);
-                            *seq_entry = seq_entry.saturating_add(1);
-                            save_cmd = Some(AppCommand::SaveWalkthroughReview {
-                                run_id,
-                                name,
-                                seq: *seq_entry,
-                                state: rec.state.clone(),
-                            });
+                            changed_marks = Some(rec.state.clone());
                         }
                         review.state = Some(rec.state);
                     } else {
@@ -458,8 +395,8 @@ impl AppState {
                 }
             }
         }
-        if let Some(cmd) = save_cmd {
-            self.send(cmd);
+        if let Some(marks) = changed_marks {
+            self.save_review_marks(run_id, name, marks);
         }
     }
 
@@ -470,16 +407,12 @@ impl AppState {
         seq: u64,
         error: Option<String>,
     ) {
-        if let Some(active) = self.task_with_output(&run_id, &name) {
-            let key = (run_id, name);
-            let latest_seq = active
-                .walkthrough
-                .review_save_seqs
-                .get(&key)
-                .copied()
-                .unwrap_or(0);
-            if seq >= latest_seq {
-                let review = active.walkthrough.reviews.entry(key).or_default();
+        let key = (run_id, name);
+        for page in self.all_tasks() {
+            let latest = page.walkthrough.review_save_seqs.get(&key);
+            if seq >= latest.copied().unwrap_or_default()
+                && let Some(review) = page.walkthrough.reviews.get_mut(&key)
+            {
                 review.persist_failed = error.is_some();
             }
         }
@@ -511,38 +444,33 @@ impl AppState {
 
     pub(super) fn on_merge_check_loaded(
         &mut self,
-        repository: String,
+        page: &TaskKey,
         pull_number: u64,
         merge: PullRequestMergeCheckView,
     ) {
-        if let Some(active) = self.task_for_pull(&repository, pull_number) {
+        if let Some(active) = self.task_for_update(page) {
             active.record_merge_check(pull_number, MergeCheck::Checked(merge));
         }
     }
 
     pub(super) fn on_merge_check_failed(
         &mut self,
-        repository: &str,
+        page: &TaskKey,
         pull_number: u64,
         error: String,
     ) {
-        if let Some(active) = self.task_for_pull(repository, pull_number) {
+        if let Some(active) = self.task_for_update(page) {
             active.record_merge_check(pull_number, MergeCheck::Failed(error));
         }
     }
 
     pub(super) fn on_merge_pull_finished(
         &mut self,
-        repository: String,
+        page: &TaskKey,
         pull_number: u64,
         error: Option<String>,
     ) {
-        let asked = Pending::Merge(pull_number);
-        let merging = self
-            .all_tasks()
-            .find(|page| page.key.repository == repository && page.waits_for(&asked));
-        if let Some(active) = merging {
-            active.answered(&asked);
+        if let Some(active) = self.task_that_asked(page, &Pending::Merge(pull_number)) {
             match &error {
                 Some(msg) => {
                     active.merge_error = Some(msg.clone());

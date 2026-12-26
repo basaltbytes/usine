@@ -574,7 +574,7 @@ async fn operator_check_joining_a_queued_automatic_check_reports_its_error_once(
     actor
         .handle_command(
             AppCommand::CheckMerge {
-                repository: key.repository,
+                task: key.clone(),
                 pull_number: 188,
                 head: Some("second".into()),
             },
@@ -609,8 +609,8 @@ async fn operator_check_joining_a_queued_automatic_check_reports_its_error_once(
     assert!(
         matches!(answers.as_slice(), [
             BackendEvent::MergeCheckLoaded { pull_number: 188, .. },
-            BackendEvent::MergeCheckFailed { repository, pull_number: 188, error },
-        ] if repository == "acme/core" && error.contains("Merge check unavailable")),
+            BackendEvent::MergeCheckFailed { task, pull_number: 188, error },
+        ] if *task == key && error.contains("Merge check unavailable")),
         "{answers:?}"
     );
     let actions: Vec<_> = events
@@ -653,8 +653,8 @@ async fn a_failed_automatic_check_reaches_the_task_page() {
 
     let events = sink.snapshot();
     let failed = events.iter().filter(|event| {
-        matches!(event, BackendEvent::MergeCheckFailed { repository, pull_number: 188, error }
-            if repository == "acme/core" && error.contains("Merge check unavailable"))
+        matches!(event, BackendEvent::MergeCheckFailed { task, pull_number: 188, error }
+            if task.number == 142 && error.contains("Merge check unavailable"))
     });
     assert_eq!(failed.count(), 1);
     assert!(
@@ -700,8 +700,8 @@ async fn task_notices_only_recheck_changed_open_pulls_and_manual_checks_skip_the
     assert!(
         matches!(initial.first(), Some(BackendEvent::TaskLoaded {key, task, ..}) if key.number == 188 && task.number == 142)
     );
-    assert!(initial.iter().any(|e| matches!(e, BackendEvent::TaskItemLoaded {key, item} if key.number == 142 && item.number == 142)));
-    assert!(initial.iter().any(|e| matches!(e, BackendEvent::TaskPrItemLoaded {key, item, ..} if key.number == 142 && item.number == 188)));
+    assert!(initial.iter().any(|e| matches!(e, BackendEvent::TaskItemLoaded {key, item} if key.number == 188 && item.number == 142)));
+    assert!(initial.iter().any(|e| matches!(e, BackendEvent::TaskPrItemLoaded {key, item, ..} if key.number == 188 && item.number == 188)));
     let checks = || {
         requests
             .lock()
@@ -729,15 +729,13 @@ async fn task_notices_only_recheck_changed_open_pulls_and_manual_checks_skip_the
         finish_reads(&mut actor, &mut rx).await;
         assert_eq!(checks().len(), expected);
     }
-    assert_eq!(
-        requests
-            .lock()
-            .expect("requests")
-            .iter()
-            .filter(|r| r.target == "/api/views/tasks/acme/core/142")
-            .count(),
-        5
-    );
+    // The page of the pull request keeps its number.
+    let reads = |number: u64| {
+        let target = format!("/api/views/tasks/acme/core/{number}");
+        let requests = requests.lock().expect("requests");
+        requests.iter().filter(|r| r.target == target).count()
+    };
+    assert_eq!((reads(188), reads(142)), (6, 0));
     assert!(
         !sink
             .snapshot()
@@ -748,7 +746,10 @@ async fn task_notices_only_recheck_changed_open_pulls_and_manual_checks_skip_the
         actor
             .handle_command(
                 AppCommand::CheckMerge {
-                    repository: "acme/core".into(),
+                    task: TaskKey {
+                        repository: "acme/core".into(),
+                        number: 188,
+                    },
                     pull_number: 188,
                     head: Some(head.into()),
                 },

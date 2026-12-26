@@ -1,29 +1,15 @@
-//! Orders the answers for one task. A task goes by the number of each of its items, so several reads
-//! of the same task can run at once and end in another order than they started.
+//! Orders the answers to the reads of one task page. Two reads of a page can run at once when they
+//! write the repository in another case, and then end in another order than they started.
 
 use std::collections::HashMap;
-use std::iter::once;
 
 use crate::commands::TaskKey;
-
-/// A repository in lower case, and the number of an issue or a pull request.
-type Number = (String, u64);
-
-fn number(key: &TaskKey) -> Number {
-    (key.repository.to_ascii_lowercase(), key.number)
-}
-
-#[derive(Debug)]
-struct Answer {
-    read: u64,
-    task: TaskKey,
-}
 
 #[derive(Default, Debug)]
 pub(super) struct TaskOrder {
     started: u64,
-    /// The last answer that was taken for each number.
-    answers: HashMap<Number, Answer>,
+    /// The last read of each page that was answered, by the repository in lower case and the number.
+    answered: HashMap<(String, u64), u64>,
 }
 
 impl TaskOrder {
@@ -33,25 +19,15 @@ impl TaskOrder {
         self.started
     }
 
-    /// The task that `key` belongs to, as far as an answer told.
-    pub fn task_of(&self, key: &TaskKey) -> TaskKey {
-        let answer = self.answers.get(&number(key));
-        answer.map_or(key, |answer| &answer.task).clone()
-    }
-
-    /// Takes the answer to `read` for `task`, which also goes by the numbers `items`. Returns
-    /// `false` when a read of that task that started later has been answered already.
-    pub fn accept(&mut self, task: &TaskKey, items: &[TaskKey], read: u64) -> bool {
-        let numbers: Vec<_> = once(task).chain(items).map(number).collect();
-        let overtaken = self.answers.iter().any(|(known, answer)| {
-            answer.read > read && (numbers.contains(known) || number(&answer.task) == numbers[0])
-        });
-        if !overtaken {
-            for number in numbers {
-                let task = task.clone();
-                self.answers.insert(number, Answer { read, task });
-            }
+    /// Takes the answer to `read` for `page`. Returns `false` when a read of that page that started
+    /// later has been answered already.
+    pub fn accept(&mut self, page: &TaskKey, read: u64) -> bool {
+        let page = (page.repository.to_ascii_lowercase(), page.number);
+        let last = self.answered.entry(page).or_default();
+        let newest = read > *last;
+        if newest {
+            *last = read;
         }
-        !overtaken
+        newest
     }
 }

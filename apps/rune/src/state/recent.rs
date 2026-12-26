@@ -18,7 +18,7 @@ pub(super) struct Recent {
 impl Recent {
     /// Keeps a task, also one without a tab that hasn't loaded, until the next trim.
     pub(super) fn put_task(&mut self, entry: TaskState) {
-        if let Some(old) = self.tasks.iter_mut().find(|t| t.key == entry.key) {
+        if let Some(old) = self.tasks.iter_mut().find(|t| t.key.same_as(&entry.key)) {
             *old = entry;
         } else {
             self.tasks.push_back(entry);
@@ -77,7 +77,7 @@ impl AppState {
     }
 
     pub(super) fn take_kept_task(&mut self, key: &TaskKey) -> Option<TaskState> {
-        let at = self.recent.tasks.iter().position(|t| t.key == *key)?;
+        let at = self.recent.tasks.iter().position(|t| t.key.same_as(key))?;
         self.recent.tasks.remove(at)
     }
 
@@ -100,71 +100,20 @@ impl AppState {
         self.interrupt_comments();
     }
 
-    /// The page that an answer to a request of the page `key` is for: the one with that number, or
-    /// the one that goes on for it.
+    /// The page `key`, which an answer to one of its requests is for.
     pub(super) fn task_for_update(&mut self, key: &TaskKey) -> Option<&mut TaskState> {
-        let pages = self.all_tasks();
-        pages
-            .filter_map(|page| Some((page.answers_to(key)?, page)))
-            .min_by_key(|(distance, _)| *distance)
-            .map(|(_, page)| page)
+        self.all_tasks().find(|page| page.key.same_as(key))
     }
 
-    /// The number of the page that [`Self::task_for_update`] finds, or `key` when the app has none.
-    pub(super) fn address_of(&self, key: &TaskKey) -> TaskKey {
-        let pages = self.active_task.iter().chain(&self.recent.tasks);
-        pages
-            .filter_map(|page| Some((page.answers_to(key)?, &page.key)))
-            .min_by_key(|(distance, _)| *distance)
-            .map_or(key, |(_, address)| address)
-            .clone()
-    }
-
-    /// Ends what the page `key` asked for, and returns the page that goes on with the answer.
+    /// Ends what the page `key` asked for, and returns that page. Returns `None` when it no longer
+    /// waits for the answer.
     pub(super) fn task_that_asked(
         &mut self,
         key: &TaskKey,
         asked: &Pending,
     ) -> Option<&mut TaskState> {
-        let pages = self.all_tasks();
-        let waiting = pages.filter(|page| page.waits_for(asked));
-        let (_, page) = waiting
-            .filter_map(|page| Some((page.answers_to(key)?, page)))
-            .min_by_key(|(distance, _)| *distance)?;
-        page.answered(asked);
-        Some(page)
-    }
-
-    /// A task that has an output.
-    pub(super) fn task_with_output(&mut self, run_id: &str, name: &str) -> Option<&mut TaskState> {
-        self.all_tasks().find(|page| page.has_output(run_id, name))
-    }
-
-    /// Ends what a page asked for about an output, and returns that page. Without one, returns the
-    /// task that has the output.
-    pub(super) fn task_for_output(
-        &mut self,
-        run_id: &str,
-        name: &str,
-        asked: &Pending,
-    ) -> Option<&mut TaskState> {
-        let page = self
-            .all_tasks()
-            .filter(|page| page.waits_for(asked) || page.has_output(run_id, name))
-            .min_by_key(|page| !page.waits_for(asked))?;
-        page.answered(asked);
-        Some(page)
-    }
-
-    /// The task that has loaded with the pull request `number`. A page that still loads under that
-    /// number asked for nothing beside its task.
-    pub(super) fn task_for_pull(
-        &mut self,
-        repository: &str,
-        number: u64,
-    ) -> Option<&mut TaskState> {
-        self.all_tasks()
-            .find(|entry| entry.key.repository == repository && entry.goes_by(number))
+        let page = self.task_for_update(key)?;
+        page.answered(asked).then_some(page)
     }
 
     pub(super) fn keep_task(&mut self, entry: TaskState) {
@@ -183,21 +132,19 @@ impl AppState {
     }
 
     pub(super) fn select_task(&mut self, key: &TaskKey) {
-        let opening = self.active_task.as_ref().is_none_or(|t| t.key != *key);
+        let opening = self
+            .active_task
+            .as_ref()
+            .is_none_or(|t| !t.key.same_as(key));
         if opening {
             let kept = self.take_kept_task(key);
             self.leave_task();
             self.refresh.last_updated = kept.as_ref().and_then(|t| t.updated.clone());
-            self.active_task = Some(kept.unwrap_or_else(|| {
-                // The answers for this number are for this page again.
-                for page in &mut self.recent.tasks {
-                    page.addresses.remove(key);
-                }
-                TaskState::loading(key.clone())
-            }));
+            self.active_task = Some(kept.unwrap_or_else(|| TaskState::loading(key.clone())));
             self.trim_recent();
         }
         if let Some(active) = self.active_task.as_mut() {
+            active.key = key.clone();
             if active.load_error.is_some() {
                 active.etag = None;
             }

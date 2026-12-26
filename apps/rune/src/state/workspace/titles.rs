@@ -1,6 +1,6 @@
 //! What a tab says about its page, from the data that the app has.
 
-use usine_rune_core::api::types::is_pr_kind;
+use usine_rune_core::api::types::{TaskItemView, TaskView, is_pr_kind};
 use usine_rune_core::commands::TaskKey;
 use usine_rune_core::flow::short_name;
 
@@ -74,9 +74,18 @@ impl AppState {
                 project,
                 repository,
                 number,
-            } => self
-                .task_title(project, repository, *number)
-                .map(|title| format!("#{number} {title}")),
+            } => {
+                let key = task_key(repository, *number);
+                if let Some(task) = self.loaded_task(&key) {
+                    return Some(format!(
+                        "#{} {}",
+                        task.number,
+                        task_item(task).map_or(&task.title, |item| &item.title)
+                    ));
+                }
+                let title = self.task_preview(project, &key)?.title;
+                (!title.is_empty()).then(|| format!("#{number} {title}"))
+            }
             Route::RunDetail { run_id, .. } => self.short_run_title(run_id),
             Route::Conversations => match self.page_destination(id)? {
                 Destination::Conversation(ConversationTarget::Existing(id)) => {
@@ -130,21 +139,10 @@ impl AppState {
             .map(|conversation| conversation.title.as_str())
     }
 
-    fn task_title(&self, project: &str, repository: &str, number: u64) -> Option<String> {
-        let key = task_key(repository, number);
-        if let Some(task) = self.loaded_task(&key) {
-            let item = task.items.iter().find(|item| item.number == number);
-            return Some(item.map_or(&task.title, |item| &item.title).clone());
-        }
-        let preview = self.task_preview(project, &key)?;
-        (!preview.title.is_empty()).then_some(preview.title)
-    }
-
     fn task_kind(&self, project: &str, repository: &str, number: u64) -> Option<String> {
         let key = task_key(repository, number);
         if let Some(task) = self.loaded_task(&key) {
-            let item = task.items.iter().find(|item| item.number == number);
-            return item.map(|item| item.kind.clone());
+            return task_item(task).map(|item| item.kind.clone());
         }
         self.task_preview(project, &key).map(|task| task.kind)
     }
@@ -162,6 +160,11 @@ impl AppState {
         };
         Some(format!("{} · #{number}", short_name(&loop_name)))
     }
+}
+
+/// The item that names a task, which can be another one than the page was opened for.
+fn task_item(task: &TaskView) -> Option<&TaskItemView> {
+    task.items.iter().find(|item| item.number == task.number)
 }
 
 fn task_key(repository: &str, number: u64) -> TaskKey {

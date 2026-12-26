@@ -96,10 +96,11 @@ fn resolve_task_crumb_label(state: &AppState, repository: &str, number: u64) -> 
         && let Some(item) = task
             .items
             .iter()
-            .find(|i| i.number == number)
+            .find(|i| i.number == task.number)
             .or_else(|| task_detail::header::origin_item(task))
     {
-        return format_item_crumb_label(&item.kind, number);
+        // The page of a pull request names the task that it shows.
+        return format_item_crumb_label(&item.kind, task.number);
     }
 
     if let Some(preview) = state

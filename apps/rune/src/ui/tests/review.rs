@@ -2,8 +2,8 @@ mod destinations;
 mod editor;
 mod following;
 mod identity;
-mod joining;
 mod sending;
+mod two_pages;
 
 use super::*;
 use crate::state::PrFilesKey;

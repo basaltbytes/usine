@@ -1,7 +1,6 @@
 //! The open tabs. [`AppState::route`] stays the page on screen: the selected tab points at it, and
 //! every other tab holds the route of its own page.
 
-mod join;
 mod pages;
 mod saved;
 mod scroll;

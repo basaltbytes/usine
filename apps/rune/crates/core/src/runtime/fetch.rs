@@ -435,14 +435,16 @@ impl ActiveView {
                 .task_review
                 .as_ref()
                 .is_some_and(|read| read.request == *request),
-            RefreshSlot::Task(key) | RefreshSlot::TaskItem(key) => self.task.as_ref() == Some(key),
+            RefreshSlot::Task(key) => self.task.as_ref() == Some(key),
+            RefreshSlot::TaskItem { task, number } => {
+                self.task.as_ref() == Some(task) && self.task_links.number == Some(*number)
+            }
             RefreshSlot::TaskPrItem { task, pull } => {
                 self.task.as_ref() == Some(task) && self.task_links.newest_pr_number == Some(*pull)
             }
-            RefreshSlot::MergeCheck(pull) => self.task.as_ref().is_some_and(|task| {
-                task.repository == pull.repository
-                    && self.task_links.open_prs.contains_key(&pull.number)
-            }),
+            RefreshSlot::MergeCheck { task, pull } => {
+                self.task.as_ref() == Some(task) && self.task_links.open_prs.contains_key(pull)
+            }
             RefreshSlot::Run(run_id) | RefreshSlot::RunGitHubChanges(run_id) => {
                 self.run_id.as_deref() == Some(run_id.as_str())
             }

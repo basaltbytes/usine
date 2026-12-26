@@ -85,23 +85,17 @@ pub fn format_bytes(bytes: u64) -> String {
 /// Dispatches `AppCommand::LoadStepOutput` if not cached/loading (or when `force` is true).
 pub fn dispatch_step_output(state: &mut AppState, run_id: String, name: String, force: bool) {
     let key = (run_id.clone(), name.clone());
-    let should_fetch = if let Some(active) = state.active_task.as_mut() {
-        let known = active.outputs_cache.get(&key);
-        if !force && known.is_some_and(|known| known.value.is_some() || known.pruned) {
-            false
-        } else {
-            let asks = active.ask(Pending::Output(run_id.clone(), name.clone()));
-            if asks {
-                active.outputs_cache.entry(key).or_default().error = None;
-            }
-            asks
-        }
-    } else {
-        false
+    let Some(active) = state.active_task.as_mut() else {
+        return;
     };
-    if should_fetch {
-        state.send(AppCommand::LoadStepOutput { run_id, name });
+    let known = active.outputs_cache.get(&key);
+    let loaded = known.is_some_and(|known| known.value.is_some() || known.pruned);
+    if (loaded && !force) || !active.ask(Pending::Output(run_id.clone(), name.clone())) {
+        return;
     }
+    active.outputs_cache.entry(key).or_default().error = None;
+    let task = active.key.clone();
+    state.send(AppCommand::LoadStepOutput { task, run_id, name });
 }
 
 /// Dispatches `AppCommand::LoadWalkthroughReview` if not yet ready/loading (or when `force` is true).
@@ -112,26 +106,22 @@ pub fn dispatch_walkthrough_review(
     force: bool,
 ) {
     let key = (run_id.clone(), name.clone());
-    let should_fetch = if let Some(active) = state.active_task.as_mut() {
-        let known = active.walkthrough.reviews.get(&key);
-        let ready = !force && known.is_some_and(|known| known.ready);
-        if ready || !active.ask(Pending::ReviewMarks(run_id.clone(), name.clone())) {
-            false
-        } else {
-            let entry = active.walkthrough.reviews.entry(key).or_default();
-            if force {
-                entry.ready = false;
-                entry.reconciled = false;
-                entry.persist_failed = false;
-            }
-            true
-        }
-    } else {
-        false
+    let Some(active) = state.active_task.as_mut() else {
+        return;
     };
-    if should_fetch {
-        state.send(AppCommand::LoadWalkthroughReview { run_id, name });
+    let known = active.walkthrough.reviews.get(&key);
+    let ready = !force && known.is_some_and(|known| known.ready);
+    if ready || !active.ask(Pending::ReviewMarks(run_id.clone(), name.clone())) {
+        return;
     }
+    let entry = active.walkthrough.reviews.entry(key).or_default();
+    if force {
+        entry.ready = false;
+        entry.reconciled = false;
+        entry.persist_failed = false;
+    }
+    let task = active.key.clone();
+    state.send(AppCommand::LoadWalkthroughReview { task, run_id, name });
 }
 
 /// Dispatches both step-output content and persisted review marks for a walkthrough output.
@@ -149,28 +139,23 @@ pub fn dispatch_project_blob(
     sha: String,
     force: bool,
 ) {
-    let should_fetch = if let Some(active) = state.active_task.as_mut() {
-        let known = active.walkthrough.file_blobs.get(&sha);
-        if known.is_some_and(|known| known.text.is_some() || (!force && known.failed)) {
-            false
-        } else {
-            let asks = active.ask(Pending::Blob(sha.clone()));
-            if asks {
-                let blobs = &mut active.walkthrough.file_blobs;
-                blobs.entry(sha.clone()).or_default().failed = false;
-            }
-            asks
-        }
-    } else {
-        false
+    let Some(active) = state.active_task.as_mut() else {
+        return;
     };
-    if should_fetch {
-        state.send(AppCommand::LoadProjectBlob {
-            project,
-            repository,
-            sha,
-        });
+    let known = active.walkthrough.file_blobs.get(&sha);
+    let ended = known.is_some_and(|known| known.text.is_some() || (!force && known.failed));
+    if ended || !active.ask(Pending::Blob(sha.clone())) {
+        return;
     }
+    let blobs = &mut active.walkthrough.file_blobs;
+    blobs.entry(sha.clone()).or_default().failed = false;
+    let task = active.key.clone();
+    state.send(AppCommand::LoadProjectBlob {
+        task,
+        project,
+        repository,
+        sha,
+    });
 }
 
 pub(crate) fn run_loop_for<'a>(task: &'a TaskView, run_id: &'a str) -> &'a str {

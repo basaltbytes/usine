@@ -198,8 +198,7 @@ pub fn view(
     {
         let remaining = total.saturating_sub(task.runs.len() as u64);
         let offset = task.runs.len() as u64;
-        let repo = task.repository.clone();
-        let num = task.number;
+        let page = task_state.key.clone();
         let loading = task_state.waits_for_runs();
         let label = if loading {
             "Loading runs…".to_owned()
@@ -218,8 +217,8 @@ pub fn view(
                         active.runs_error = None;
                     }
                     s.send(AppCommand::LoadMoreTaskRuns {
-                        repository: repo.clone(),
-                        number: num,
+                        repository: page.repository.clone(),
+                        number: page.number,
                         offset,
                     });
                 })

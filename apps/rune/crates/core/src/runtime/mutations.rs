@@ -160,6 +160,7 @@ impl FetchCtx {
                 }
             },
             AppCommand::MergePull {
+                task,
                 repository,
                 pull_number,
                 head,
@@ -174,7 +175,7 @@ impl FetchCtx {
                 }
                 let error = res.as_ref().err().map(ToString::to_string);
                 self.emit(BackendEvent::MergePullFinished {
-                    repository,
+                    task,
                     pull_number,
                     error,
                 });

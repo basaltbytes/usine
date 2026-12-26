@@ -1,7 +1,6 @@
 //! Comments on the lines of a task's pull request diffs, and the answers to them.
 
 pub mod comments;
-mod join;
 mod plan;
 mod quote;
 mod saved;

@@ -150,16 +150,7 @@ impl AppState {
                 item,
                 merge,
                 etag,
-            } => {
-                if self.on_task_loaded(key, task, item, merge, etag) {
-                    tx.instant();
-                }
-            }
-            BackendEvent::TaskRenamed { key, canonical } => {
-                if self.on_task_renamed(&key, &canonical) {
-                    tx.instant();
-                }
-            }
+            } => self.on_task_loaded(key, task, item, merge, etag),
             BackendEvent::TaskItemLoaded { key, item } => self.on_task_item_loaded(key, item),
             BackendEvent::TaskDescriptionFailed { key, number, error } => {
                 if let Some(active) = self.task_for_update(&key) {
@@ -186,24 +177,27 @@ impl AppState {
                 self.on_run_github_changes_loaded(run_id, result);
             }
             BackendEvent::RunTextLoaded {
+                task,
                 run_id,
                 part,
                 result,
-            } => self.on_run_text_loaded(run_id, part, result),
+            } => self.on_run_text_loaded(&task, run_id, part, result),
             BackendEvent::StepOutputLoaded {
+                task,
                 run_id,
                 name,
                 result,
                 pruned,
-            } => self.on_step_output_loaded(run_id, name, result, pruned),
-            BackendEvent::ProjectBlobLoaded { sha, result } => {
-                self.on_project_blob_loaded(sha, result);
+            } => self.on_step_output_loaded(&task, run_id, name, result, pruned),
+            BackendEvent::ProjectBlobLoaded { task, sha, result } => {
+                self.on_project_blob_loaded(&task, sha, result);
             }
             BackendEvent::WalkthroughReviewLoaded {
+                task,
                 run_id,
                 name,
                 result,
-            } => self.on_walkthrough_review_loaded(run_id, name, result),
+            } => self.on_walkthrough_review_loaded(&task, run_id, name, result),
             BackendEvent::WalkthroughReviewSaved {
                 run_id,
                 name,
@@ -222,20 +216,20 @@ impl AppState {
                 result,
             } => self.on_task_run_history_loaded(repository, number, result),
             BackendEvent::MergeCheckLoaded {
-                repository,
+                task,
                 pull_number,
                 merge,
-            } => self.on_merge_check_loaded(repository, pull_number, merge),
+            } => self.on_merge_check_loaded(&task, pull_number, merge),
             BackendEvent::MergeCheckFailed {
-                repository,
+                task,
                 pull_number,
                 error,
-            } => self.on_merge_check_failed(&repository, pull_number, error),
+            } => self.on_merge_check_failed(&task, pull_number, error),
             BackendEvent::MergePullFinished {
-                repository,
+                task,
                 pull_number,
                 error,
-            } => self.on_merge_pull_finished(repository, pull_number, error),
+            } => self.on_merge_pull_finished(&task, pull_number, error),
             BackendEvent::EarlierTranscriptFailed {
                 run_id,
                 attempt_id,

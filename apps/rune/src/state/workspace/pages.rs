@@ -38,22 +38,19 @@ impl AppState {
         self.tab_with(key).and_then(|id| self.tab_route(id))
     }
 
-    /// The page that a tab has for the task of `key`, whose number can be the one of an item of that
-    /// task. A tab that loaded a task of that number comes first.
+    /// The page to select for the issue or pull request `key`: the one that was opened under that
+    /// number, or else one whose task has the number or lists it as an item.
     pub(in crate::state) fn task_page(&self, key: &TaskKey) -> Option<&Route> {
-        let tabs = self.workspace.with_set_aside();
-        let pages = tabs.filter_map(|tab| {
-            let page = self.page_of(tab);
-            Some((page, page.task_key()?))
-        });
-        let holding = pages.filter(|(_, task)| {
-            let shown = self.shown_task(&task.repository, task.number);
-            task.repository.eq_ignore_ascii_case(&key.repository)
-                && shown.is_some_and(|shown| shown.goes_by(key.number))
-        });
-        holding
-            .min_by_key(|(_, task)| task.number != key.number)
-            .map(|(page, _)| page)
+        let holds = |page: &TaskKey| {
+            let shown = self.shown_task(&page.repository, page.number);
+            page.repository.eq_ignore_ascii_case(&key.repository)
+                && shown.is_some_and(|task| task.goes_by(key.number))
+        };
+        self.page_in_tab(&TabKey::of_task(key)).or_else(|| {
+            let tabs = self.workspace.with_set_aside();
+            let mut pages = tabs.map(|tab| self.page_of(tab));
+            pages.find(|page| page.task_key().is_some_and(|page| holds(&page)))
+        })
     }
 
     /// The page to open for `route`: the one of its task when a tab has it.
@@ -350,18 +347,6 @@ impl AppState {
             }
         }
         self.trim_recent();
-    }
-
-    /// Gives the page in tab `id` the route that the server uses for it. When another tab shows
-    /// that route, `id` closes.
-    pub(in crate::state) fn rename_page(&mut self, id: TabId, route: Route) {
-        if self.duplicate_of(id, &route.tab_key()).is_some() {
-            self.replace_page_in(id, route);
-        } else if id == self.workspace.selected() {
-            self.route = route;
-        } else if let Some(tab) = self.workspace.tab_mut(id) {
-            tab.page = TabPage::Parked(route);
-        }
     }
 
     /// Closes the other tab of the page on screen, after the page changed without a navigation.

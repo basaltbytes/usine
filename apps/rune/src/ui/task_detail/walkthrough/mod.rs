@@ -26,7 +26,6 @@ use controls::{reset_banner_view, stale_banner_view};
 use rune::{El, Icon, ScrollSpec, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{TaskOutputView, TaskView};
-use usine_rune_core::commands::AppCommand;
 use usine_rune_core::walkthrough::{
     WalkthroughLang, WalkthroughPayload, WalkthroughReviewState, empty_review_state,
     live_head_distance, toggle_file_mark, toggle_section_mark,
@@ -113,7 +112,7 @@ pub fn jump_to_section(state: &mut AppState, section_id: String, tx: &mut Tx) {
     tx.scroll_into_view_in("walkthrough-sections-scroll", section_dom_key(&section_id));
 }
 
-/// Toggles the review mark for `section_id` and dispatches `AppCommand::SaveWalkthroughReview`.
+/// Toggles the review mark for `section_id` and saves the marks.
 pub fn toggle_section_reviewed(
     state: &mut AppState,
     run_id: String,
@@ -121,7 +120,7 @@ pub fn toggle_section_reviewed(
     section_id: String,
 ) {
     let key = (run_id.clone(), output_name.clone());
-    let (seq, next_state) = {
+    let next_state = {
         let Some(active) = state.active_task.as_mut() else {
             return;
         };
@@ -141,20 +140,12 @@ pub fn toggle_section_reviewed(
             .clone()
             .unwrap_or_else(|| empty_review_state(payload));
         let now = chrono::Utc::now().to_rfc3339();
-        let updated = toggle_section_mark(payload, &current, &section_id, &now);
-        review.state = Some(updated.clone());
-        let seq = active.walkthrough.next_review_save_seq(&key);
-        (seq, updated)
+        toggle_section_mark(payload, &current, &section_id, &now)
     };
-    state.send(AppCommand::SaveWalkthroughReview {
-        run_id,
-        name: output_name,
-        seq,
-        state: next_state,
-    });
+    state.save_review_marks(run_id, output_name, next_state);
 }
 
-/// Toggles the viewed mark for `(section_id, path)` and dispatches `AppCommand::SaveWalkthroughReview`.
+/// Toggles the viewed mark for `(section_id, path)` and saves the marks.
 pub fn toggle_file_reviewed(
     state: &mut AppState,
     run_id: String,
@@ -163,7 +154,7 @@ pub fn toggle_file_reviewed(
     path: String,
 ) {
     let key = (run_id.clone(), output_name.clone());
-    let (seq, next_state) = {
+    let next_state = {
         let Some(active) = state.active_task.as_mut() else {
             return;
         };
@@ -183,17 +174,9 @@ pub fn toggle_file_reviewed(
             .clone()
             .unwrap_or_else(|| empty_review_state(payload));
         let now = chrono::Utc::now().to_rfc3339();
-        let updated = toggle_file_mark(payload, &current, &section_id, &path, &now);
-        review.state = Some(updated.clone());
-        let seq = active.walkthrough.next_review_save_seq(&key);
-        (seq, updated)
+        toggle_file_mark(payload, &current, &section_id, &path, &now)
     };
-    state.send(AppCommand::SaveWalkthroughReview {
-        run_id,
-        name: output_name,
-        seq,
-        state: next_state,
-    });
+    state.save_review_marks(run_id, output_name, next_state);
 }
 
 fn single_column_walkthrough(state: &AppState, content: El, theme: &UsineTheme) -> El {

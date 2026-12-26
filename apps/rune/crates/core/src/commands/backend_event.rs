@@ -85,12 +85,6 @@ pub enum BackendEvent {
         item: Option<ItemView>,
         merge: Option<PullRequestMergeCheckView>,
     },
-    /// The server names the task `key` `canonical`, and a later read of that task has replied
-    /// already. Carries no snapshot, because the one of this reply is older.
-    TaskRenamed {
-        key: TaskKey,
-        canonical: TaskKey,
-    },
     TaskItemLoaded {
         key: TaskKey,
         item: ItemView,
@@ -125,17 +119,17 @@ pub enum BackendEvent {
         stale_head: bool,
     },
     MergeCheckLoaded {
-        repository: String,
+        task: TaskKey,
         pull_number: u64,
         merge: PullRequestMergeCheckView,
     },
     MergeCheckFailed {
-        repository: String,
+        task: TaskKey,
         pull_number: u64,
         error: String,
     },
     MergePullFinished {
-        repository: String,
+        task: TaskKey,
         pull_number: u64,
         error: Option<String>,
     },
@@ -160,21 +154,25 @@ pub enum BackendEvent {
         result: Result<RunGitHubChangesView, String>,
     },
     RunTextLoaded {
+        task: TaskKey,
         run_id: String,
         part: String,
         result: Result<String, String>,
     },
     StepOutputLoaded {
+        task: TaskKey,
         run_id: String,
         name: String,
         result: Result<Value, String>,
         pruned: bool,
     },
     ProjectBlobLoaded {
+        task: TaskKey,
         sha: String,
         result: Result<String, String>,
     },
     WalkthroughReviewLoaded {
+        task: TaskKey,
         run_id: String,
         name: String,
         result: Result<Option<WalkthroughReviewState>, String>,

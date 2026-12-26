@@ -163,10 +163,10 @@ impl RuntimeActor {
                 self.open_task(TaskKey { repository, number }, validator);
             }
             AppCommand::CheckMerge {
-                repository,
+                task,
                 pull_number,
                 head,
-            } => self.check_merge(repository, pull_number, head),
+            } => self.check_merge(task, pull_number, head),
             cmd @ (AppCommand::CloseTask
             | AppCommand::CloseTaskReview
             | AppCommand::SetTaskReviewConversation(_)) => self.record_view_intent(&cmd),
@@ -216,26 +216,28 @@ impl RuntimeActor {
                     self.earlier_transcript_unavailable(run_id, attempt_id, before);
                 }
             }
-            AppCommand::LoadRunText { run_id, part } => {
+            AppCommand::LoadRunText { task, run_id, part } => {
                 if let Some(ctx) = self.fetch_ctx() {
                     tokio::spawn(async move {
-                        ctx.fetch_run_text(run_id, part).await;
+                        ctx.fetch_run_text(task, run_id, part).await;
                     });
                 } else {
                     self.sink.emit(BackendEvent::RunTextLoaded {
+                        task,
                         run_id,
                         part,
                         result: Err("Local server is not running".to_owned()),
                     });
                 }
             }
-            AppCommand::LoadStepOutput { run_id, name } => {
+            AppCommand::LoadStepOutput { task, run_id, name } => {
                 if let Some(ctx) = self.fetch_ctx() {
                     tokio::spawn(async move {
-                        ctx.fetch_step_output(run_id, name).await;
+                        ctx.fetch_step_output(task, run_id, name).await;
                     });
                 } else {
                     self.sink.emit(BackendEvent::StepOutputLoaded {
+                        task,
                         run_id,
                         name,
                         result: Err("Local server is not running".to_owned()),
@@ -244,28 +246,31 @@ impl RuntimeActor {
                 }
             }
             AppCommand::LoadProjectBlob {
+                task,
                 project,
                 repository,
                 sha,
             } => {
                 if let Some(ctx) = self.fetch_ctx() {
                     tokio::spawn(async move {
-                        ctx.fetch_project_blob(project, repository, sha).await;
+                        ctx.fetch_project_blob(task, project, repository, sha).await;
                     });
                 } else {
                     self.sink.emit(BackendEvent::ProjectBlobLoaded {
+                        task,
                         sha,
                         result: Err("Local server is not running".to_owned()),
                     });
                 }
             }
-            AppCommand::LoadWalkthroughReview { run_id, name } => {
+            AppCommand::LoadWalkthroughReview { task, run_id, name } => {
                 if let Some(ctx) = self.fetch_ctx() {
                     tokio::spawn(async move {
-                        ctx.fetch_walkthrough_review(run_id, name).await;
+                        ctx.fetch_walkthrough_review(task, run_id, name).await;
                     });
                 } else {
                     self.sink.emit(BackendEvent::WalkthroughReviewLoaded {
+                        task,
                         run_id,
                         name,
                         result: Err("Local server is not running".to_owned()),

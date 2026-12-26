@@ -287,6 +287,10 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
             ask_id: "ask".into(),
         },
         AppCommand::MergePull {
+            task: TaskKey {
+                repository: "acme/web".into(),
+                number: 42,
+            },
             repository: "acme/web".into(),
             pull_number: 42,
             head: "a".into(),

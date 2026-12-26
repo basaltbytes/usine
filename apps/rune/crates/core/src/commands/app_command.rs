@@ -16,7 +16,7 @@ use crate::walkthrough::WalkthroughReviewState;
 
 use super::{
     ConfigSection, ConversationCreateOrigin, FileComparison, InterveneKind, PermissionAnswer,
-    RunActionKind,
+    RunActionKind, TaskKey,
 };
 
 /// A message with comments on diff lines.
@@ -95,10 +95,14 @@ pub enum AppCommand {
         before: u64,
     },
     LoadRunText {
+        /// The page that asks.
+        task: TaskKey,
         run_id: String,
         part: String,
     },
     LoadStepOutput {
+        /// The page that asks.
+        task: TaskKey,
         run_id: String,
         name: String,
     },
@@ -108,11 +112,15 @@ pub enum AppCommand {
         destination: PathBuf,
     },
     LoadProjectBlob {
+        /// The page that asks.
+        task: TaskKey,
         project: String,
         repository: String,
         sha: String,
     },
     LoadWalkthroughReview {
+        /// The page that asks.
+        task: TaskKey,
         run_id: String,
         name: String,
     },
@@ -220,11 +228,14 @@ pub enum AppCommand {
         to_lane: String,
     },
     CheckMerge {
-        repository: String,
+        /// The page that asks.
+        task: TaskKey,
         pull_number: u64,
         head: Option<String>,
     },
     MergePull {
+        /// The page that asks.
+        task: TaskKey,
         repository: String,
         pull_number: u64,
         head: String,

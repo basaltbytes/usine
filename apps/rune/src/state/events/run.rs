@@ -87,12 +87,21 @@ impl AppState {
         self.on_run_read(detail, read);
     }
 
-    /// The forms that repeat the step `run_id`, on the pages of its tasks.
-    fn step_forms(&mut self, run_id: &str) -> impl Iterator<Item = &mut RunEditFormState> {
-        self.all_tasks()
-            .filter_map(|task| task.step_editing.as_mut())
-            .filter(move |(run, _)| run == run_id)
-            .map(|(_, form)| form)
+    /// Ends the wait of the form that repeats the step `run_id`, on the page that submitted it. After
+    /// a refusal the form stays, with the error if there is one. Another page can have a prompt for
+    /// the same step, which stays too.
+    fn finish_step_form(&mut self, run_id: &str, result: Result<(), Option<&str>>) {
+        for task in self.all_tasks() {
+            let submitted = |(run, form): &mut (String, RunEditFormState)| {
+                *run == run_id && std::mem::take(&mut form.submitting)
+            };
+            if let Some((run, mut form)) = task.step_editing.take_if(submitted)
+                && let Err(error) = result
+            {
+                form.error = error.map(str::to_owned);
+                task.step_editing = Some((run, form));
+            }
+        }
     }
 
     pub(super) fn on_run_action_finished(
@@ -133,17 +142,11 @@ impl AppState {
             if active.step_confirm_cancel.as_deref() == Some(run_id.as_str()) {
                 active.step_confirm_cancel = None;
             }
-            if let Some((edit_rid, form)) = active.step_editing.as_mut()
-                && *edit_rid == run_id
-            {
-                form.submitting = false;
-                if let Some(msg) = &error {
-                    form.error = Some(msg.clone());
-                } else {
-                    active.step_editing = None;
-                }
-            }
         }
+        self.finish_step_form(
+            &run_id,
+            error.as_deref().map_or(Ok(()), |error| Err(Some(error))),
+        );
         match error {
             Some(msg) => {
                 self.board_ui.card_errors.insert(run_id, msg.clone());
@@ -179,9 +182,14 @@ impl AppState {
         {
             form.submitting = false;
         }
-        for form in self.step_forms(&run_id) {
-            form.submitting = false;
-        }
+        self.finish_step_form(
+            &run_id,
+            match &result {
+                Ok(RunAgainResult::Claimed { .. }) => Ok(()),
+                Ok(RunAgainResult::CycleBlocked { .. }) => Err(None),
+                Err(error) => Err(Some(error)),
+            },
+        );
         match result {
             Ok(RunAgainResult::Claimed {
                 run_id: new_run_id, ..
@@ -202,9 +210,6 @@ impl AppState {
                     rs.editing = None;
                     rs.cycle_blocked = false;
                     rs.action_error = None;
-                }
-                for task in self.all_tasks() {
-                    task.step_editing.take_if(|(run, _)| *run == run_id);
                 }
                 self.push_toast("Opened a new run".to_owned(), false);
                 if open_on_claim {
@@ -261,9 +266,6 @@ impl AppState {
                     if let Some(form) = rs.editing.as_mut() {
                         form.error = Some(msg.clone());
                     }
-                }
-                for form in self.step_forms(&run_id) {
-                    form.error = Some(msg.clone());
                 }
                 self.push_toast(format!("Run again: {msg}"), true);
             }

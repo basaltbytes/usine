@@ -1,7 +1,7 @@
 use super::*;
 use crate::commands::{FileComparison, ReadError, TaskLinks};
 use crate::runtime::fetch::TaskRead;
-use crate::runtime::refresh::{MergeOrigin, PullKey};
+use crate::runtime::refresh::MergeOrigin;
 
 impl RuntimeActor {
     pub(super) fn load_task_runs(&self, repository: String, number: u64, offset: u64) {
@@ -70,7 +70,7 @@ impl RuntimeActor {
         }
     }
 
-    pub(super) fn check_merge(&mut self, repository: String, number: u64, head: Option<String>) {
+    pub(super) fn check_merge(&mut self, task: TaskKey, pull: u64, head: Option<String>) {
         if self.client.is_none() {
             self.sink.emit(BackendEvent::ActionFinished {
                 label: "Check merge".into(),
@@ -79,7 +79,7 @@ impl RuntimeActor {
             return;
         }
         self.dispatch_refresh_slot(
-            RefreshSlot::MergeCheck(PullKey { repository, number }),
+            RefreshSlot::MergeCheck { task, pull },
             SlotOptions {
                 merge_head: head,
                 merge_origin: MergeOrigin::Operator,
@@ -88,9 +88,9 @@ impl RuntimeActor {
         );
     }
 
-    /// Takes the answer to a read of `requested`: a page, an unchanged page, or an error. What the
-    /// app shows of a task and the validator of its next read stay together: both come from the
-    /// answered read that started last.
+    /// Takes the answer to a read of the page `requested`: a task, an unchanged task, or an error.
+    /// What the app shows on a page and the validator of its next read stay together: both come from
+    /// the answered read of that page that started last.
     pub(super) fn on_task_fetched(
         &mut self,
         requested: TaskKey,
@@ -98,66 +98,31 @@ impl RuntimeActor {
         task: Result<TaskRead, ReadError>,
         source: RefreshSource,
     ) {
-        let mut numbers = vec![requested.clone()];
-        let canonical = match &task {
-            Ok(TaskRead::Modified(body)) => {
-                let key = |number| TaskKey {
-                    repository: body.value.repository.clone(),
-                    number,
-                };
-                numbers.extend(body.value.items.iter().map(|item| key(item.number)));
-                key(body.value.number)
-            }
-            Ok(TaskRead::Unchanged(_)) => requested.clone(),
-            Err(_) => self.refreshes.task_order.task_of(&requested),
-        };
-        let open = self.active_view.task.as_ref();
-        let requested_open = open == Some(&requested);
-        // The open page can have the number of an item of this task, also when another page or a
-        // prefetch asked for it.
-        let names_open = |open: &TaskKey| {
-            let mut names = numbers.iter().chain([&canonical]);
-            names.any(|name| {
-                name.number == open.number && name.repository.eq_ignore_ascii_case(&open.repository)
-            })
-        };
-        let active = open.is_some_and(names_open);
-        if !active {
+        if !self.refreshes.task_order.accept(&requested, read) {
+            info!(
+                ?requested,
+                read,
+                failed = task.is_err(),
+                "Dropped the answer to a read that a later read of the page overtook"
+            );
+            return;
+        }
+        let open = self.active_view.task.clone();
+        let open = open.filter(|open| open.same_as(&requested));
+        if open.is_none() {
             info!(
                 ?requested,
                 ?source,
                 "Skipped the linked reads of a task that is not open"
             );
-        }
-        if !active || canonical != requested {
             // Its page needs them when it opens, also if this read hasn't ended by then.
             self.refreshes
                 .freshness
                 .forget(&RefreshSlot::Task(requested.clone()));
         }
-        let failed = task.is_err();
-        if !self.refreshes.task_order.accept(&canonical, &numbers, read) {
-            info!(
-                ?requested,
-                ?canonical,
-                read,
-                failed,
-                "Dropped the answer for a task that a later read overtook"
-            );
-            if canonical != requested {
-                self.sink.emit(BackendEvent::TaskRenamed {
-                    key: requested,
-                    canonical: canonical.clone(),
-                });
-            }
-            if requested_open {
-                self.read_open_task_again(canonical);
-            }
-            return;
-        }
         let (links, etag) = match task {
             Err(error) => {
-                if active {
+                if open.is_some() {
                     self.active_view.task_validator = None;
                 }
                 let key = requested;
@@ -167,7 +132,7 @@ impl RuntimeActor {
             Ok(TaskRead::Modified(body)) => {
                 let links = TaskLinks::from(&body.value);
                 self.sink.emit(BackendEvent::TaskLoaded {
-                    key: requested,
+                    key: requested.clone(),
                     task: body.value,
                     etag: body.etag.clone(),
                     item: None,
@@ -177,48 +142,41 @@ impl RuntimeActor {
             }
             Ok(TaskRead::Unchanged(validator)) => {
                 let held = self.active_view.task_validator.as_ref();
-                if active && held.map(|held| &held.etag) != Some(&validator.etag) {
+                if let Some(page) = &open
+                    && held.map(|held| &held.etag) != Some(&validator.etag)
+                {
                     info!(
                         ?requested,
                         read, "The open task changed during a read that found it unchanged"
                     );
-                    self.read_open_task_again(canonical);
+                    let slot = RefreshSlot::Task(page.clone());
+                    self.dispatch_refresh_slot(slot, SlotOptions::default());
                     return;
                 }
                 (validator.links, Some(validator.etag))
             }
         };
-        if !active {
+        let Some(page) = open else {
             return;
-        }
-        self.name_open_task(&canonical);
+        };
         self.active_view.task_validator = etag.map(|etag| TaskValidator {
             etag,
             links: links.clone(),
         });
         let previous = std::mem::replace(&mut self.active_view.task_links, links);
-        let newest = self.active_view.task_links.newest_pr_number;
-        let changed: Vec<_> = self
-            .active_view
-            .task_links
+        let links = &self.active_view.task_links;
+        let (number, newest) = (links.number, links.newest_pr_number);
+        let changed: Vec<_> = links
             .open_prs
             .iter()
             .filter(|(number, revision)| previous.open_prs.get(number) != Some(*revision))
             .map(|(number, revision)| (*number, revision.head.clone()))
             .collect();
-
-        self.dispatch_refresh_slot(
-            RefreshSlot::TaskItem(canonical.clone()),
-            SlotOptions {
-                source,
-                ..SlotOptions::default()
-            },
-        );
-        if let Some(number) = newest.filter(|n| *n != canonical.number) {
+        if let Some(number) = number {
             self.dispatch_refresh_slot(
-                RefreshSlot::TaskPrItem {
-                    task: canonical.clone(),
-                    pull: number,
+                RefreshSlot::TaskItem {
+                    task: page.clone(),
+                    number,
                 },
                 SlotOptions {
                     source,
@@ -226,33 +184,30 @@ impl RuntimeActor {
                 },
             );
         }
-        for (number, head) in changed {
+        if let Some(pull) = newest.filter(|pull| Some(*pull) != number) {
             self.dispatch_refresh_slot(
-                RefreshSlot::MergeCheck(PullKey {
-                    repository: canonical.repository.clone(),
-                    number,
-                }),
+                RefreshSlot::TaskPrItem {
+                    task: page.clone(),
+                    pull,
+                },
+                SlotOptions {
+                    source,
+                    ..SlotOptions::default()
+                },
+            );
+        }
+        for (pull, head) in changed {
+            self.dispatch_refresh_slot(
+                RefreshSlot::MergeCheck {
+                    task: page.clone(),
+                    pull,
+                },
                 SlotOptions {
                     source,
                     merge_head: head,
                     ..SlotOptions::default()
                 },
             );
-        }
-    }
-
-    /// Reads the open task under the name that the server uses, after a reply that can't tell what
-    /// its page shows.
-    fn read_open_task_again(&mut self, canonical: TaskKey) {
-        self.name_open_task(&canonical);
-        self.dispatch_refresh_slot(RefreshSlot::Task(canonical), SlotOptions::default());
-    }
-
-    fn name_open_task(&mut self, canonical: &TaskKey) {
-        if self.active_view.task.as_ref() != Some(canonical) {
-            self.active_view.clear_task_pulls();
-            self.active_view.task = Some(canonical.clone());
-            self.active_view.task_validator = None;
         }
     }
 }

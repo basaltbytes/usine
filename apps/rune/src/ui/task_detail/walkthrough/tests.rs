@@ -7,12 +7,20 @@ use rune::{Env, Key, KeyEvent, Runtime, Tx};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::TaskOutputView;
-use usine_rune_core::commands::{AppCommand, BackendEvent};
+use usine_rune_core::commands::{AppCommand, BackendEvent, TaskKey};
 use usine_rune_core::walkthrough::{CodeView, ReviewMark, WalkthroughReviewState};
 
 use crate::state::{AppState, Pending, StepOutputCache, TaskTab, WalkthroughReviewCache, scenes};
 use crate::ui::tests_design::keyed;
 use crate::ui::{on_key, view as app_view};
+
+/// The address of the page on screen.
+fn page_key() -> TaskKey {
+    TaskKey {
+        repository: "acme/core".to_owned(),
+        number: 142,
+    }
+}
 
 fn build_scene(scene_name: &str) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
     let (tx, rx) = mpsc::unbounded_channel();
@@ -525,8 +533,9 @@ fn file_browser_groups_blob_load_unified_split_gap_expand_and_viewed() {
     assert!(
         cmds.iter().any(|c| matches!(
             c,
-            AppCommand::LoadProjectBlob { project, repository, sha }
-                if project == "core"
+            AppCommand::LoadProjectBlob { task, project, repository, sha }
+                if *task == page_key()
+                    && project == "core"
                     && repository == "acme/core"
                     && sha == "9999999999999999999999999999999999999999"
         )),
@@ -537,6 +546,7 @@ fn file_browser_groups_blob_load_unified_split_gap_expand_and_viewed() {
     apply_event(
         &mut rt,
         BackendEvent::ProjectBlobLoaded {
+            task: page_key(),
             sha: "9999999999999999999999999999999999999999".to_owned(),
             result: Ok(full_text),
         },
@@ -743,6 +753,7 @@ fn review_reconciliation_before_output_load_picker_escape_and_fr_decode_error() 
     apply_event(
         &mut rt,
         BackendEvent::WalkthroughReviewLoaded {
+            task: page_key(),
             run_id: "run-142".to_owned(),
             name: "walkthrough".to_owned(),
             result: Ok(Some(WalkthroughReviewState {
@@ -760,6 +771,7 @@ fn review_reconciliation_before_output_load_picker_escape_and_fr_decode_error() 
     apply_event(
         &mut rt,
         BackendEvent::StepOutputLoaded {
+            task: page_key(),
             run_id: "run-142".to_owned(),
             name: "walkthrough".to_owned(),
             pruned: false,
@@ -802,17 +814,19 @@ fn review_reconciliation_before_output_load_picker_escape_and_fr_decode_error() 
     let pick_cmds = drain_commands(&mut rx);
     assert!(pick_cmds.iter().any(|c| matches!(
         c,
-        AppCommand::LoadStepOutput { run_id, name } if run_id == "run-141" && name == "walkthrough"
+        AppCommand::LoadStepOutput { task, run_id, name }
+            if *task == page_key() && run_id == "run-141" && name == "walkthrough"
     )));
     assert!(pick_cmds.iter().any(|c| matches!(
         c,
-        AppCommand::LoadWalkthroughReview { run_id, name }
-            if run_id == "run-141" && name == "walkthrough"
+        AppCommand::LoadWalkthroughReview { task, run_id, name }
+            if *task == page_key() && run_id == "run-141" && name == "walkthrough"
     )));
 
     apply_event(
         &mut rt,
         BackendEvent::StepOutputLoaded {
+            task: page_key(),
             run_id: "run-141".to_owned(),
             name: "walkthrough".to_owned(),
             pruned: false,
@@ -969,6 +983,7 @@ fn blob_failure_retry_via_button_and_reopen_redispatches_load_project_blob() {
     apply_event(
         &mut rt,
         BackendEvent::ProjectBlobLoaded {
+            task: page_key(),
             sha: sha.to_owned(),
             result: Err("503 temporary error".to_owned()),
         },
@@ -991,6 +1006,7 @@ fn blob_failure_retry_via_button_and_reopen_redispatches_load_project_blob() {
     apply_event(
         &mut rt,
         BackendEvent::ProjectBlobLoaded {
+            task: page_key(),
             sha: sha.to_owned(),
             result: Err("503 again".to_owned()),
         },
@@ -1239,10 +1255,15 @@ fn cross_task_stale_async_events_are_ignored_and_forced_review_retry_locks_marks
 
     let (mut rt, mut rx) = build_with_payload(payload, true);
 
-    // Stale events for a different run/task must be ignored completely.
+    // Answers for the page of another task must be ignored completely.
+    let other_page = TaskKey {
+        number: 148,
+        ..page_key()
+    };
     apply_event(
         &mut rt,
         BackendEvent::StepOutputLoaded {
+            task: other_page.clone(),
             run_id: "other-task-run".to_owned(),
             name: "walkthrough".to_owned(),
             result: Ok(json!({ "unexpected": true })),
@@ -1252,6 +1273,7 @@ fn cross_task_stale_async_events_are_ignored_and_forced_review_retry_locks_marks
     apply_event(
         &mut rt,
         BackendEvent::WalkthroughReviewLoaded {
+            task: other_page.clone(),
             run_id: "other-task-run".to_owned(),
             name: "walkthrough".to_owned(),
             result: Ok(None),
@@ -1269,6 +1291,7 @@ fn cross_task_stale_async_events_are_ignored_and_forced_review_retry_locks_marks
     apply_event(
         &mut rt,
         BackendEvent::ProjectBlobLoaded {
+            task: other_page.clone(),
             sha: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef".to_owned(),
             result: Ok("foreign blob".to_owned()),
         },

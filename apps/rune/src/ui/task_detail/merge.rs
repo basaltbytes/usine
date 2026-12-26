@@ -54,7 +54,7 @@ pub fn merge_controls(
 
     open_prs
         .into_iter()
-        .map(|pr| pr_merge_control(state, task, task_state, pr, theme))
+        .map(|pr| pr_merge_control(state, task_state, pr, theme))
         .collect()
 }
 
@@ -99,7 +99,6 @@ fn unavailable_merge(
 
 fn pr_merge_control(
     state: &AppState,
-    task: &TaskView,
     task_state: &TaskState,
     pr: &TaskItemView,
     theme: &UsineTheme,
@@ -121,7 +120,6 @@ fn pr_merge_control(
             );
     }
 
-    let repo = task.repository.clone();
     let recorded_head = pr.pull_request.as_ref().map(|m| m.head.clone());
     let recheck_btn = IconButton::new(&icons::REFRESH)
         .variant(IconButtonVariant::GhostMuted)
@@ -129,14 +127,15 @@ fn pr_merge_control(
         .label(format!("Re-check merge for #{pr_num}"))
         .help("Re-check merge eligibility")
         .on_press({
-            let repo = repo.clone();
             let head = recorded_head.clone();
             move |s: &mut AppState| {
-                if let Some(active) = s.active_task.as_mut() {
-                    active.merge_error = None;
-                }
+                let Some(active) = s.active_task.as_mut() else {
+                    return;
+                };
+                active.merge_error = None;
+                let task = active.key.clone();
                 s.send(AppCommand::CheckMerge {
-                    repository: repo.clone(),
+                    task,
                     pull_number: pr_num,
                     head: head.clone(),
                 });
@@ -304,12 +303,15 @@ fn mount_merge_confirm_dialog(
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular)
                 .on_press(move |s: &mut AppState| {
-                    if let Some(active) = s.active_task.as_mut() {
-                        active.confirm_merge_pr = None;
-                        active.ask(Pending::Merge(pr_num));
-                        active.merge_error = None;
-                    }
+                    let Some(active) = s.active_task.as_mut() else {
+                        return;
+                    };
+                    active.confirm_merge_pr = None;
+                    active.ask(Pending::Merge(pr_num));
+                    active.merge_error = None;
+                    let task = active.key.clone();
                     s.send(AppCommand::MergePull {
+                        task,
                         repository: repo.clone(),
                         pull_number: pr_num,
                         head: head.clone(),

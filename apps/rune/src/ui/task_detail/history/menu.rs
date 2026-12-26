@@ -165,24 +165,7 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme,
                 move |s: &mut AppState, _: &mut Tx| {
                     close_step_menu(s);
-                    if let Some(active) = s.active_task.as_mut() {
-                        active.step_confirm_cancel = None;
-                        active.step_editing = Some((
-                            rid_edit.clone(),
-                            RunEditFormState {
-                                intent: RunEditIntent::Retry,
-                                task_edit: TextEdit::default(),
-                                agent: agent.clone(),
-                                agent_select: SelectState::default(),
-                                submitting: false,
-                                error: None,
-                            },
-                        ));
-                    }
-                    s.send(AppCommand::LoadRunText {
-                        run_id: rid_edit.clone(),
-                        part: "task".to_owned(),
-                    });
+                    edit_step(s, RunEditIntent::Retry, &rid_edit, agent.clone());
                 },
             ));
         }
@@ -214,24 +197,7 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme,
                 move |s: &mut AppState, _: &mut Tx| {
                     close_step_menu(s);
-                    if let Some(active) = s.active_task.as_mut() {
-                        active.step_confirm_cancel = None;
-                        active.step_editing = Some((
-                            rid_edit.clone(),
-                            RunEditFormState {
-                                intent: RunEditIntent::RunAgain,
-                                task_edit: TextEdit::default(),
-                                agent: agent.clone(),
-                                agent_select: SelectState::default(),
-                                submitting: false,
-                                error: None,
-                            },
-                        ));
-                    }
-                    s.send(AppCommand::LoadRunText {
-                        run_id: rid_edit.clone(),
-                        part: "task".to_owned(),
-                    });
+                    edit_step(s, RunEditIntent::RunAgain, &rid_edit, agent.clone());
                 },
             ));
         }
@@ -324,6 +290,29 @@ fn close_step_menu(state: &mut AppState) {
     if let Some(active) = state.active_task.as_mut() {
         active.step_menu_run = None;
     }
+}
+
+/// Opens the form that edits the prompt of a run on the page, and reads that prompt.
+fn edit_step(state: &mut AppState, intent: RunEditIntent, run_id: &str, agent: String) {
+    let Some(active) = state.active_task.as_mut() else {
+        return;
+    };
+    active.step_confirm_cancel = None;
+    let form = RunEditFormState {
+        intent,
+        task_edit: TextEdit::default(),
+        agent,
+        agent_select: SelectState::default(),
+        submitting: false,
+        error: None,
+    };
+    active.step_editing = Some((run_id.to_owned(), form));
+    let task = active.key.clone();
+    state.send(AppCommand::LoadRunText {
+        task,
+        run_id: run_id.to_owned(),
+        part: "task".to_owned(),
+    });
 }
 
 /// An item of the menu, which also supplies `command` and shows the key that runs it.

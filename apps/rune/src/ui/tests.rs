@@ -23,7 +23,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, ConfigSection, ConfigurationWriteError, ConversationCreateOrigin,
-    PermissionAnswer,
+    PermissionAnswer, TaskKey,
 };
 use usine_rune_core::conversations::PendingMessage;
 use usine_rune_core::version_gate::VersionGateState;
@@ -560,7 +560,10 @@ fn switch_instance_clears_stale_overview_so_boot_error_renders() {
 fn deliver_merge_check_for_linked_pr(state: &mut AppState, _dt: f64, tx: &mut Tx) -> bool {
     state.apply_backend_event(
         BackendEvent::MergeCheckLoaded {
-            repository: "acme/core".to_owned(),
+            task: TaskKey {
+                repository: "acme/core".to_owned(),
+                number: 142,
+            },
             pull_number: 188,
             merge: usine_rune_core::api::types::PullRequestMergeCheckView {
                 pull_request: 188,

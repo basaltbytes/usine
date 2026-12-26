@@ -420,26 +420,22 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
 }
 
 fn dispatch_run_result_text(state: &mut AppState, run_id: String, force: bool) {
-    let should_fetch = if let Some(active) = state.active_task.as_mut() {
-        let known = active.run_texts.get(&run_id);
-        if !force && known.is_some_and(|known| known.text.is_some()) {
-            false
-        } else {
-            let asks = active.ask(Pending::RunText(run_id.clone()));
-            if asks {
-                active.run_texts.entry(run_id.clone()).or_default().error = None;
-            }
-            asks
-        }
-    } else {
-        false
+    let Some(active) = state.active_task.as_mut() else {
+        return;
     };
-    if should_fetch {
-        state.send(AppCommand::LoadRunText {
-            run_id,
-            part: "result".to_owned(),
-        });
+    let known = active.run_texts.get(&run_id);
+    let loaded = known.is_some_and(|known| known.text.is_some());
+    if (loaded && !force) || !active.ask(Pending::RunText(run_id.clone())) {
+        return;
     }
+    let texts = &mut active.run_texts;
+    texts.entry(run_id.clone()).or_default().error = None;
+    let task = active.key.clone();
+    state.send(AppCommand::LoadRunText {
+        task,
+        run_id,
+        part: "result".to_owned(),
+    });
 }
 
 fn run_effects_row(
