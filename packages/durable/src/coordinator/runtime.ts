@@ -2,8 +2,19 @@ import { ChildBackend } from "@usine/agents/runtime";
 import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { AgentFailure, type AttemptFailure, InfraFailure } from "@usine/core/attempt/failure";
-import { type StepCompletion, StepResult } from "@usine/core/step/result";
-import { Cause, type Duration, Effect, Exit, Layer, Match, Option, Scope, Semaphore } from "effect";
+import { StepCompletion, StepResult } from "@usine/core/step/result";
+import {
+  Cause,
+  type Duration,
+  Effect,
+  Exit,
+  Layer,
+  Match,
+  Option,
+  Schema,
+  Scope,
+  Semaphore,
+} from "effect";
 
 import {
   AttemptReport,
@@ -11,8 +22,9 @@ import {
   AttemptRuntime,
   type FinishedAttempt,
   FailureRecorded,
+  finishedWith,
+  type HarvestedOutcome,
   ReportRecorded,
-  ResultRecorded,
   StoredRequest,
 } from "../attempt-runtime.ts";
 import {
@@ -574,7 +586,7 @@ const make = Effect.gen(function* () {
                 ? FailureRecorded.make({ failure: outcome.failure })
                 : Option.match(found.result, {
                     onNone: () => ReportRecorded.make({ report: outcome.report }),
-                    onSome: (result) => ResultRecorded.make({ result }),
+                    onSome: finishedWith,
                   }),
             ),
       );
@@ -583,14 +595,19 @@ const make = Effect.gen(function* () {
   );
 
   const recordResult = Effect.fn("CoordinatorRuntime.recordResult")(
-    function* (attemptId: AttemptId, result: StepCompletion) {
+    function* (attemptId: AttemptId, result: HarvestedOutcome) {
       yield* Effect.annotateCurrentSpan({ attemptId });
       yield* journal.recordResult(attemptId, result);
-      yield* Effect.logInfo("Recorded the Attempt's harvested result", {
-        attemptId,
-        facts: result.result.facts.length,
-        outputs: result.outputs.length,
-      });
+      yield* Schema.is(StepCompletion)(result)
+        ? Effect.logInfo("Recorded the Attempt's harvested result", {
+            attemptId,
+            facts: result.result.facts.length,
+            outputs: result.outputs.length,
+          })
+        : Effect.logInfo("Recorded the failure that harvesting the Attempt's checkout gave", {
+            attemptId,
+            errorTag: result._tag,
+          });
     },
     Effect.catchTag("JournalError", (error) => error.pipe(infra, Effect.fail)),
   );

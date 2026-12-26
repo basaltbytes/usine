@@ -219,9 +219,6 @@ pub enum AppCommand {
         id: String,
         revision: String,
     },
-    ResetCycleBudget {
-        ask_id: String,
-    },
     CreateIssue {
         project: String,
         draft: CreateIssuePayload,
@@ -399,9 +396,6 @@ pub enum AppCommand {
     },
     LoadWorkers,
     RunWorkerPreflight {
-        worker: String,
-    },
-    DiscardWorkerLeftovers {
         worker: String,
     },
     LoadMembers,

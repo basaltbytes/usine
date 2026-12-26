@@ -346,7 +346,7 @@ fn page_commands() -> Vec<Command> {
         (ids::NEED_RETRY, Optional),
         (ids::NEED_PICK_OUTCOME, Required),
         (ids::NEED_APPLY_CI_LABELS, Optional),
-        // It deletes work without asking, so a key has to name the entry.
+        // It deletes work, so a key has to name the entry.
         (ids::NEED_DISCARD_LEFTOVERS, Required),
         (ids::NEED_OPERATE, Required),
         (ids::LANE_FOLD, Required),

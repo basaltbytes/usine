@@ -26,7 +26,12 @@ import {
   WorkerKind,
   WorkerName,
 } from "../worker.ts";
-import { AttemptFailure, isAutoRetryableFailure, ProviderCapacityFailure } from "./failure.ts";
+import {
+  AttemptFailure,
+  isAutoRetryableFailure,
+  isBranchUnpushed,
+  ProviderCapacityFailure,
+} from "./failure.ts";
 import { AttemptOutcome } from "./outcome.ts";
 import { AttemptSalvage } from "./salvage.ts";
 import { AttemptStart } from "./start.ts";
@@ -166,6 +171,18 @@ export const totalOutOfMemoryKills = (
     memoryMib: EffectArray.lastNonEmpty(containers).memoryMib,
     processes: containers.flatMap(({ processes }) => processes).slice(0, MAX_KILLED_PROCESSES),
   });
+
+/** Returns an operator-facing sentence that names the killed processes and the memory limit. */
+export const describeOutOfMemoryKills = ({
+  kills,
+  memoryMib,
+  processes,
+}: OutOfMemoryKills): string => {
+  const killed = kills === 1 ? "A process was" : `${kills} processes were`;
+  const commands = new Set(processes.map(({ command }) => command));
+  const details = [...commands, `limit ${memoryMib.toLocaleString("en-US")} MiB`];
+  return `${killed} killed for memory (${details.join(", ")}).`;
+};
 
 /**
  * One try of a Step on a Worker.
@@ -431,10 +448,15 @@ export const capacityRefusals = <A extends Pick<Attempt, "outcome" | "worker" | 
   };
 };
 
+/** Returns whether `attempt` failed because its session ended without pushing its branch. */
+const leftBranchUnpushed = ({ outcome }: Pick<Attempt, "outcome">): boolean =>
+  Option.exists(outcome, (ended) => ended._tag === "Failed" && isBranchUnpushed(ended.failure));
+
 /**
  * Returns whether `failure` permits an automatic retry. A capacity refusal always
  * does. Another retryable failure does while the failed Attempt and the `earlier` ones, without
- * those that a provider refused for capacity, are fewer than `maxAutoAttempts`.
+ * those that a provider refused for capacity, are fewer than `maxAutoAttempts`. A failure with
+ * `branchUnpushed` doesn't if an `earlier` Attempt also ended with one.
  */
 export const shouldAutoRetry = (options: {
   readonly failure: AttemptFailure;
@@ -443,6 +465,7 @@ export const shouldAutoRetry = (options: {
 }): boolean => {
   if (options.failure._tag === "ProviderCapacityFailure") return true;
   if (!isAutoRetryableFailure(options.failure)) return false;
+  if (isBranchUnpushed(options.failure) && options.earlier.some(leftBranchUnpushed)) return false;
   const counted = options.earlier.filter((attempt) => Option.isNone(capacityRefusal(attempt)));
   return counted.length + 1 < options.maxAutoAttempts;
 };

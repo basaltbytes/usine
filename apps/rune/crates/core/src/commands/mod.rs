@@ -27,7 +27,8 @@ pub use backend_event::{BackendEvent, EventSink};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttentionTarget {
     Run(String),
-    CycleBudget(String),
+    /// The answer of a session of this run, which [`InterveneKind::ReturnAnswer`] returns.
+    Answer(String),
     Entry(crate::api::types::AttentionRef),
 }
 

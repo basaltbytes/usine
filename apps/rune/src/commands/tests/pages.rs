@@ -1,14 +1,13 @@
 //! The commands that open pages, and the targets that they read.
 
 use usine_rune_core::api::types::{
-    BoardItemLink, Can, ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView,
-    PermissionScope, RunAgainResult, RunStateView, StallReasonView, StalledItemView,
+    Can, ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView, PermissionScope,
+    RunAgainResult, RunStateView,
 };
 use usine_rune_core::commands::RunActionKind;
 
 use super::*;
 use crate::commands::{history_target, ids, page_call};
-use crate::ui::scenes::sample_run_summary;
 use crate::ui::tests::run;
 
 fn pages() -> Vec<Route> {
@@ -447,69 +446,23 @@ fn run_again_keeps_its_project_when_another_drawer_opens() {
     assert_eq!(rt.state.route, run_page("core", "run-new"));
 }
 
-/// Lists `run-139` of Core as stalled, which puts **Run again** on its row and its card.
-fn stall_run_139(state: &mut AppState) {
-    let mut run = sample_run_summary("run-139", "core/implement", "Succeeded");
-    run.can.run_again = Can::allowed();
-    state.desk.not_moving = vec![StalledItemView {
-        repository: "acme/core".to_owned(),
-        loop_name: "core/implement".to_owned(),
-        item: BoardItemLink {
-            item_key: "acme/core#139".to_owned(),
-            kind: "issue".to_owned(),
-            number: 139,
-            title: "Stalled".to_owned(),
-            url: "https://github.com/acme/core/issues/139".to_owned(),
-            state: "issue-open".to_owned(),
-            labels: Vec::new(),
-            conflicting: false,
-        },
-        reason: StallReasonView::ClosedUnchanged { run },
-        action: None,
-    }];
-}
-
-/// Clicks `keys` on `page`, where `run-139` is stalled, and returns the page of the new run.
-/// `drawer` is a target of `run.open`, whose drawer still loads.
-fn run_139_again(page: &str, drawer: Option<&str>, keys: &[&str]) -> Route {
-    let (mut rt, mut sent) = open("sidebar", Value::Null);
-    // Wide enough for a card beside the drawer, and tall enough for the last table of Overview.
-    rt.set_viewport((2240.0, 4200.0), 1.0);
-    stall_run_139(&mut rt.state);
-    run(&mut rt.state, page);
-    if let Some(target) = drawer {
-        run(&mut rt.state, ids::RUN_OPEN.on(target));
-    }
-    rt.invalidate();
-    frame(&mut rt);
-    sent_commands(&mut sent);
-    for key in keys {
-        click(&mut rt, key);
-    }
-    claim(&mut rt, &mut sent, "run-139");
-    pick_in_palette(&mut rt, "Open run page");
-    rt.state.route.clone()
-}
-
 /// Catches a new run that takes the project of the drawer, when a card runs the same run again
 /// before the drawer has its details.
 #[test]
 fn run_again_on_a_card_ignores_the_project_of_the_drawer() {
-    let controls: [&[&str]; 2] = [
-        &["card-menu-btn-acme/core#139", "card-menu-run-again"],
-        &["card-stall-run-again-run-139"],
-    ];
-    for keys in controls {
-        let opened = run_139_again("nav.board:core", Some("billing/run-139"), keys);
-        assert_eq!(opened, run_page("core", "run-new"), "{keys:?}");
-    }
-}
-
-/// Catches a new run that opens in no project, because Overview belongs to none.
-#[test]
-fn run_again_on_overview_opens_in_the_project_of_the_stalled_item() {
-    let opened = run_139_again("nav.overview", None, &["row-stall-run-again-run-139"]);
-    assert_eq!(opened, run_page("core", "run-new"));
+    let (mut rt, mut sent) = open("sidebar", Value::Null);
+    // Wide enough for a card beside the drawer.
+    rt.set_viewport((2240.0, 1400.0), 1.0);
+    run(&mut rt.state, "nav.board:core");
+    run(&mut rt.state, ids::RUN_OPEN.on("billing/run-139"));
+    rt.invalidate();
+    frame(&mut rt);
+    sent_commands(&mut sent);
+    click(&mut rt, "card-menu-btn-acme/core#139");
+    click(&mut rt, "card-menu-run-again");
+    claim(&mut rt, &mut sent, "run-139");
+    pick_in_palette(&mut rt, "Open run page");
+    assert_eq!(rt.state.route, run_page("core", "run-new"));
 }
 
 /// Catches a palette that loses the panel's conversation, because it closes the panel.

@@ -7,22 +7,20 @@ mod details;
 
 pub(crate) use actions::{asks_to_cancel_run_of, asks_to_confirm};
 pub(super) use details::mount_details;
-use details::{need_heading, reading_actions};
+use details::{details_button, need_heading};
 
 use actions::{build_active_need_actions, open_run_button};
-use rune::{El, col, el, row, text};
+use rune::{El, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
-use usine_rune_core::api::types::{FailureView, NeedView, OperatorView};
-use usine_rune_core::commands::{AppCommand, RunActionKind};
+use usine_rune_core::api::types::{NeedView, OperatorView};
 
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton};
-use crate::state::{AppState, NeedAction, NeedStatus, need_key};
+use crate::state::{AppState, NeedAction, need_key};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, panel_card, section_heading};
 use crate::ui::live_clock::LiveClockKind;
-use crate::ui::run::parts::{harness_label_for, short_loop_name, short_prefix};
-use crate::ui::stall::render_notice_action_button;
+use crate::ui::run::parts::short_loop_name;
 
 /// Returns the operator-facing group heading for a [`NeedView`] tag, matching
 /// `apps/web/src/lib/needs-you/strings.ts::needKindLabel`.
@@ -81,7 +79,13 @@ pub fn attention_section(
         ));
 
     if needs.is_empty() {
-        section = section.child(empty_state(&icons::CHECK, "All clear", "", None, theme));
+        section = section.child(empty_state(
+            &icons::CHECK,
+            "Nothing needs attention",
+            "",
+            None,
+            theme,
+        ));
     } else {
         section = section.child(need_groups(state, needs, false, theme));
     }
@@ -163,22 +167,29 @@ pub(super) fn need_groups(
     groups
 }
 
-/// What the keys and commands of an entry name it by.
+/// Names an entry in the title of its commands. The item comes first, because two entries of one
+/// loop can have the same notice title.
+fn command_subject(need: &NeedView) -> String {
+    let title = need.title();
+    match need.item_link() {
+        Some(item) => format!("#{} {} · {title}", item.number, item.title),
+        None => title,
+    }
+}
+
 /// Renders one active attention item, either as a full Overview card (`compact == false`) or a
 /// dense `NotificationTray` list row (`compact == true`).
 pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: &UsineTheme) -> El {
     let prefix = if compact { "tray-need" } else { "need" };
     let need_id = need_key(need);
-    let (title, detail_line) = resolve_need_copy(need, state);
+    let detail_line = need.summary();
     let meta = need_meta_row(need, state, theme);
-    let actions = build_active_need_actions(need, state, prefix, &title, compact, theme);
+    let actions = build_active_need_actions(need, state, prefix, compact, theme);
 
     let mut body = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
+        .w_full()
         .gap(if compact { 3.0 } else { 4.0 })
-        .child(need_heading(need, title, prefix, &need_id, compact, theme));
+        .child(need_heading(need, prefix, &need_id, compact, theme));
 
     if !detail_line.is_empty() {
         body = body.child(
@@ -208,29 +219,13 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
             .child(body)
             .child(actions)
     } else {
-        let accent = need_accent_color(need, theme);
-        panel_card(row(), theme)
+        panel_card(col(), theme)
             .key(format!("need-card-a-{need_id}"))
             .w_full()
             .padding(16.0)
             .gap(12.0)
-            .items_start()
-            .child(
-                el().w(3.0)
-                    .h(36.0)
-                    .radius(crate::theme::RADIUS_XXS)
-                    .fill(accent)
-                    .a11y_hidden(),
-            )
-            .child(
-                col()
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(0.0)
-                    .gap(12.0)
-                    .child(body)
-                    .child(actions),
-            )
+            .child(body)
+            .child(actions)
     }
 }
 
@@ -283,7 +278,7 @@ pub(super) fn render_dismissed_card(
     let revision = need.attention_revision();
     let can_undo = need.can_undo_dismiss();
     let status = state.need_status(need);
-    let (title, detail_line) = resolve_need_copy(need, state);
+    let detail_line = need.summary();
     let meta = need_meta_row(need, state, theme);
 
     let mut actions = row().gap(6.0).center_y().flex_wrap();
@@ -294,7 +289,7 @@ pub(super) fn render_dismissed_card(
         );
     }
     let undo = ids::NEED_UNDO_DISMISS.on(&key_id);
-    let undo_title = format!("Undo · {title}");
+    let undo_title = format!("Undo · {}", command_subject(need));
     let takes = page::takes(undo.clone(), &undo_title, status.busy(), Some(&can_undo));
     let undo_run = need.run_id().map(str::to_owned);
     let mut undo_btn = Button::new(status.pending().map_or("Undo", NeedAction::label))
@@ -317,26 +312,18 @@ pub(super) fn render_dismissed_card(
     );
 
     let dismissed_prefix = format!("{prefix}-dismissed");
-    actions = actions.children(reading_actions(
+    actions = actions.child(details_button(
         need,
         &dismissed_prefix,
         &key_id,
         status,
         theme,
     ));
-    let mut body = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .gap(4.0)
-        .child(need_heading(
-            need,
-            title,
-            &dismissed_prefix,
-            &key_id,
-            false,
-            theme,
-        ));
+    let mut body =
+        col()
+            .w_full()
+            .gap(4.0)
+            .child(need_heading(need, &dismissed_prefix, &key_id, false, theme));
     if !detail_line.is_empty() {
         body = body.child(
             text(detail_line)
@@ -350,28 +337,13 @@ pub(super) fn render_dismissed_card(
         body = body.child(meta_el);
     }
 
-    panel_card(row(), theme)
+    panel_card(col(), theme)
         .key(format!("{prefix}-card-d-{key_id}"))
         .w_full()
         .padding(16.0)
         .gap(12.0)
-        .items_start()
-        .child(
-            el().w(3.0)
-                .h(36.0)
-                .radius(crate::theme::RADIUS_XXS)
-                .fill(theme.colors.text_faint)
-                .a11y_hidden(),
-        )
-        .child(
-            col()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .gap(12.0)
-                .child(body)
-                .child(actions),
-        )
+        .child(body)
+        .child(actions)
 }
 
 fn need_accent_color(need: &NeedView, theme: &UsineTheme) -> rune::Color {
@@ -394,102 +366,6 @@ fn need_accent_color(need: &NeedView, theme: &UsineTheme) -> rune::Color {
         "ApprovalNeed" | "CycleBudgetNeed" | "PermissionRequestNeed" => theme.colors.needs_you,
         "BackgroundWaitNeed" => theme.colors.info,
         _ => theme.colors.warning,
-    }
-}
-
-fn resolve_need_copy(need: &NeedView, state: &AppState) -> (String, String) {
-    match need.tag() {
-        "ApprovalNeed" => {
-            let title = if let Some(item) = need.item_link() {
-                format!("#{} {}", item.number, item.title)
-            } else {
-                need.title()
-            };
-            (title, need.summary())
-        }
-        "CycleBudgetNeed" => {
-            let title = need
-                .item_label()
-                .map(|lbl| format!("Cycle budget reached on {lbl}"))
-                .unwrap_or_else(|| need.title());
-            let detail = need.cycle_budget_counts().unwrap_or_else(|| need.summary());
-            (title, detail)
-        }
-        "RunFailureNeed" => {
-            let mut parts: Vec<String> = Vec::new();
-            if let Some(failure) = need.failure_view() {
-                let harness_label = match &failure {
-                    FailureView::ConfigurationFailure { harness, .. } => {
-                        Some(harness_label_for(state, harness))
-                    }
-                    _ => None,
-                };
-                let msg = failure.display_message(harness_label);
-                if !msg.trim().is_empty() {
-                    parts.push(msg);
-                }
-            } else {
-                let summary = need.summary();
-                if !summary.is_empty() {
-                    parts.push(summary);
-                }
-            }
-            if let Some((fix_id, fix_state)) = need.fix_run() {
-                let progress = match fix_state {
-                    "Succeeded" => "finished the work",
-                    "HandedOff" => "handed the work to another fix run",
-                    "Failed" => "failed too",
-                    _ => "continues the work",
-                };
-                parts.push(format!("fix run {} {progress}", short_prefix(fix_id, 8)));
-            }
-            if let Some(lbl_err) = need.label_change_failure() {
-                parts.push(lbl_err.to_owned());
-            }
-            let effect_failures = need.run_effect_failures();
-            if !effect_failures.is_empty() {
-                let existing = parts.join(" ");
-                for ef in &effect_failures {
-                    let effect = ef.effect.trim();
-                    let msg = ef.message.trim();
-                    let formatted = if !effect.is_empty() && !msg.is_empty() {
-                        format!("{effect}: {msg}")
-                    } else if !msg.is_empty() {
-                        msg.to_owned()
-                    } else if !effect.is_empty() {
-                        format!("{effect} failed")
-                    } else {
-                        continue;
-                    };
-                    let already_included = !msg.is_empty()
-                        && existing.contains(msg)
-                        && (effect.is_empty() || existing.contains(effect));
-                    if !already_included {
-                        parts.push(formatted);
-                    }
-                }
-            }
-            (need.title(), parts.join(" · "))
-        }
-        "UnresponsiveWorkerNeed" => {
-            let mut parts = Vec::new();
-            let count = need.affected_attempts().len();
-            if count > 0 {
-                let verb = if count == 1 {
-                    "attempt is"
-                } else {
-                    "attempts are"
-                };
-                parts.push(format!("{count} {verb} still running"));
-            }
-            let detail = if parts.is_empty() {
-                need.summary()
-            } else {
-                parts.join(" · ")
-            };
-            (need.title(), detail)
-        }
-        _ => (need.title(), need.summary()),
     }
 }
 
