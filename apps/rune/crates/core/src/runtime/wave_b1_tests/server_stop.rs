@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::start_isolated_runtime;
 use crate::server::stop_tests::{signals, write_server};
 
 fn phase_of(event: &BackendEvent, phase: ServerPhase) -> Option<()> {
@@ -12,7 +13,7 @@ async fn a_quit_tells_of_a_long_handover_and_the_operator_skips_it() {
     let tmp = TempDir::new().expect("temp dir");
     let (entry, instance_dir) = write_server(tmp.path(), "until the second signal");
     let sink = Arc::new(EventRecorder::new());
-    let mut cfg = ActorStartConfig::new(
+    let handle = start_isolated_runtime(
         LaunchOptions {
             instance_dir: Some(instance_dir.clone()),
             server_entry: Some(entry),
@@ -21,10 +22,8 @@ async fn a_quit_tells_of_a_long_handover_and_the_operator_skips_it() {
         },
         sink.clone(),
         Arc::new(MemorySecretStore::persistent()),
+        temp_paths(&tmp),
     );
-    cfg.paths_override = Some(temp_paths(&tmp));
-    cfg.headless = true;
-    let handle = start_runtime_with_config(cfg);
     sink.wait_for(0, |ev| phase_of(ev, ServerPhase::Ready))
         .await;
 

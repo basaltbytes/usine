@@ -31,7 +31,7 @@ import { InstanceLaunch } from "../../src/instance/record.ts";
 
 export const SCENARIO_TIMEOUT_MS = 60_000;
 export const FIXTURE = fileURLToPath(new URL("../fixtures/instance.mjs", import.meta.url));
-const CLI = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
+export const CLI = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
 
 const folders: Array<string> = [];
 export const pids = new Set<number>();

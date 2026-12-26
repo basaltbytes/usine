@@ -8,6 +8,8 @@ pub const SERVER_ENTRY_ENV: &str = "USINE_SERVER_ENTRY";
 pub const REMOTE_TOKEN_ENV: &str = "USINE_TOKEN";
 pub const DISABLE_UPDATES_ENV: &str = "USINE_DISABLE_UPDATES";
 pub const UPDATE_BASE_URL_ENV: &str = "USINE_UPDATE_BASE_URL";
+/// Has an app that an update starts wait until its standard input closes.
+pub(crate) const SUCCESSOR_ENV: &str = "USINE_DESKTOP_SUCCESSOR";
 
 pub fn server_entry() -> Option<PathBuf> {
     std::env::var_os(SERVER_ENTRY_ENV)
@@ -28,6 +30,10 @@ pub fn disable_updates() -> Option<String> {
 
 pub fn update_base_url() -> Option<String> {
     std::env::var(UPDATE_BASE_URL_ENV).ok()
+}
+
+pub(crate) fn is_successor() -> bool {
+    std::env::var_os(SUCCESSOR_ENV).is_some()
 }
 
 pub fn rooted_scratch() -> bool {

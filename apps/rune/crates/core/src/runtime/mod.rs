@@ -36,9 +36,12 @@ pub use smoke::{SmokePluginSummary, SmokeTestSummary, run_smoke_test};
 
 /// The longest that [`RuntimeHandle::shutdown_and_wait`] takes: a stop of the managed server, and
 /// time to read its last output and to end the runtime.
-pub const SHUTDOWN_LIMIT: Duration = StopGrace::HANDOVER
+const SHUTDOWN_LIMIT: Duration = StopGrace::HANDOVER
     .total()
     .saturating_add(Duration::from_secs(10));
+
+/// The longest that the app takes to quit.
+pub const QUIT_LIMIT: Duration = SHUTDOWN_LIMIT.saturating_add(Duration::from_secs(5));
 
 const DEFAULT_SETUP_POLL_INTERVAL: Duration = Duration::from_secs(2);
 
@@ -161,13 +164,18 @@ pub fn start_runtime_with_headless(
     start_runtime_with_config(cfg)
 }
 
-/// Starts the background Tokio runtime on a dedicated OS thread with an injected [`SecretStore`].
-pub fn start_runtime_with_store(
+/// Starts the runtime of a headless launch that keeps its files in `paths` and its secrets in
+/// `secret_store`, apart from those of the operator.
+pub fn start_isolated_runtime(
     options: LaunchOptions,
     sink: Arc<dyn EventSink>,
     secret_store: Arc<dyn SecretStore>,
+    paths: DesktopPaths,
 ) -> RuntimeHandle {
-    start_runtime_with_config(ActorStartConfig::new(options, sink, secret_store))
+    let mut cfg = ActorStartConfig::new(options, sink, secret_store);
+    cfg.paths_override = Some(paths);
+    cfg.headless = true;
+    start_runtime_with_config(cfg)
 }
 
 pub(crate) fn start_runtime_with_config(config: ActorStartConfig) -> RuntimeHandle {

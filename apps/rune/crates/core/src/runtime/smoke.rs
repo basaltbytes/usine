@@ -161,7 +161,7 @@ async fn run_smoke_test_async(options: LaunchOptions) -> Result<SmokeTestSummary
         port,
         "Starting live smoke test against @usine/server"
     );
-    let server = ManagedServer::start(spec, None, None)
+    let server = ManagedServer::start(spec, None)
         .await
         .map_err(|err| format!("server startup failed: {err}"))?;
 

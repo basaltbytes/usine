@@ -1,0 +1,49 @@
+// A server that counts its stop requests in `signals`: each `SIGTERM`, and each line `stop` when it
+// takes them from its input. Files in the instance folder say how it behaves:
+// - `handover`: a number is how many milliseconds it hands over before it exits. With `ignore`
+//   nothing ends it, with `deaf` it reads no input, and with anything else only the second request
+//   ends it.
+// - `startup` keeps it from being ready: `recovers` after its version answers, and `migrates`
+//   before that.
+// - `no-token` keeps it from writing the admin token.
+const fs = require("node:fs");
+const http = require("node:http");
+const read = (name) => (fs.existsSync(name) ? fs.readFileSync(name, "utf8") : "");
+fs.mkdirSync(".usine", { recursive: true });
+if (!fs.existsSync("no-token")) fs.writeFileSync(".usine/admin-token", "mock-admin-token");
+fs.writeFileSync(".usine/instance.json", "{}");
+let signals = 0;
+const stop = () => {
+  signals += 1;
+  fs.writeFileSync(".usine/instance.json", JSON.stringify({ stoppingSince: "now" }));
+  fs.writeFileSync("signals", String(signals));
+  const handover = read("handover");
+  if (handover === "ignore") return;
+  if (signals === 2) process.exit(0);
+  if (!Number.isNaN(Number(handover))) setTimeout(() => process.exit(0), Number(handover));
+};
+process.on("SIGTERM", stop);
+if (process.env.USINE_STOP_REQUESTS === "stdin" && read("handover") !== "deaf")
+  require("node:readline")
+    .createInterface({ input: process.stdin })
+    .on("line", (line) => line === "stop" && stop());
+const versions = {
+  release: "0.14.0",
+  api: "0.14.0",
+  major: null,
+  revision: null,
+  minimumClientRevision: null,
+};
+http
+  .createServer((req, res) => {
+    const startup = read("startup");
+    const body = {
+      "/api/ready": { ok: true },
+      "/api/version": "0.14.0",
+      "/api/versions": versions,
+    }[req.url];
+    const starts = startup === "migrates" || (startup === "recovers" && req.url === "/api/ready");
+    res.writeHead(starts ? 503 : body ? 200 : 404, { "content-type": "application/json" });
+    res.end(JSON.stringify(body ?? {}));
+  })
+  .listen(Number(process.argv[process.argv.indexOf("--port") + 1]), "127.0.0.1");

@@ -5,7 +5,6 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
 
 use rune::{App, AppHandle, AppSpec, Chrome, FontSmoothing, ImageCache, QuitCleanup, Tx, Waker};
 use tracing::{error, info, warn};
@@ -19,8 +18,9 @@ use usine_rune_core::config::{
     DesktopPaths, LaunchOptions, PersistedConfig, display_origin_host, resolve_instance_dir,
 };
 use usine_rune_core::runtime::{
-    RuntimeHandle, SHUTDOWN_LIMIT, run_smoke_test, start_runtime_with_headless,
+    QUIT_LIMIT, RuntimeHandle, run_smoke_test, start_runtime_with_headless,
 };
+use usine_rune_core::updater::platform::predecessor::wait_for_predecessor;
 use usine_rune_core::updater::platform::run_apply_update_cli;
 
 /// Holds the active background Tokio runtime so `App::on_quit_cleanup` (a plain `fn` pointer)
@@ -248,6 +248,10 @@ fn setup_app_state(state: &mut AppState, waker: Waker) {
 fn main() -> ExitCode {
     init_tracing();
 
+    if let Err(err) = wait_for_predecessor() {
+        warn!(error = %err, "Failed to wait for the app that this one replaces");
+    }
+
     // Check `--smoke-test` directly from raw args so headless live E2E smoke runs never touch
     // Rune's windowing/GPU layer or consume Rune tooling flags.
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
@@ -414,10 +418,7 @@ fn main() -> ExitCode {
         state.remember_run();
         state.flush_comments();
     })
-    .on_quit_cleanup(
-        SHUTDOWN_LIMIT.saturating_add(Duration::from_secs(5)),
-        handle_quit_cleanup,
-    )
+    .on_quit_cleanup(QUIT_LIMIT, handle_quit_cleanup)
     .keep_visible_during_quit_cleanup(true)
     .run();
 

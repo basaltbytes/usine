@@ -5,14 +5,12 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
-use crate::runtime::SHUTDOWN_LIMIT;
+use crate::updater::platform::predecessor::wait_for_app_exit;
 use crate::updater::platform::{
     PlatformError, StageRequest, StagedUpdate, clear_staged_receipt, is_dir_writable,
     load_staged_receipt,
@@ -30,10 +28,6 @@ pub const MACOS_BACKUP_PREFIX: &str = ".usine-update-prev-";
 
 /// CLI flag invoking the detached same-volume bundle swap helper.
 pub const APPLY_UPDATE_FLAG: &str = "--apply-update";
-
-/// Longer than the app takes to hand its managed server over and quit.
-const DEFAULT_PID_WAIT_TIMEOUT: Duration = SHUTDOWN_LIMIT.saturating_add(Duration::from_secs(30));
-const PID_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 #[cfg(target_os = "macos")]
 const LSREGISTER_PATH: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
@@ -491,52 +485,6 @@ fn parse_non_empty_path(flag: &str, raw: &str) -> Result<PathBuf, String> {
     Ok(PathBuf::from(raw))
 }
 
-/// Polls until `pid` exits or `timeout` elapses using `/bin/kill -0` (zero `unsafe`).
-pub fn wait_for_pid_exit(pid: u32, timeout: Duration) -> Result<(), String> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if !is_process_alive(pid) {
-            return Ok(());
-        }
-        if Instant::now() >= deadline {
-            return Err(format!(
-                "timed out after {}s waiting for parent pid {pid} to exit",
-                timeout.as_secs()
-            ));
-        }
-        thread::sleep(PID_POLL_INTERVAL);
-    }
-}
-
-fn is_process_alive(pid: u32) -> bool {
-    #[cfg(unix)]
-    {
-        let pid_str = pid.to_string();
-        match Command::new("/bin/kill")
-            .args(["-0", &pid_str])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-        {
-            Ok(status) => status.success(),
-            Err(err) if err.kind() == io::ErrorKind::NotFound => Command::new("kill")
-                .args(["-0", &pid_str])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .is_ok_and(|status| status.success()),
-            Err(_) => false,
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-        false
-    }
-}
-
 /// Performs a safe two-step same-parent atomic swap (`installed -> backup`, `staged -> installed`)
 /// with immediate rollback (`backup -> installed`) if step 2 fails.
 pub fn swap_bundles_atomically(installed: &Path, staged: &Path) -> Result<PathBuf, String> {
@@ -600,7 +548,7 @@ where
 /// verifies the staged bundle exists, performs a two-step swap with rollback, refreshes
 /// LaunchServices, and relaunches via `/usr/bin/open -a` when requested.
 pub fn run_apply_update(args: &ApplyUpdateArgs) -> Result<(), String> {
-    wait_for_pid_exit(args.parent_pid, DEFAULT_PID_WAIT_TIMEOUT)?;
+    wait_for_app_exit(args.parent_pid)?;
 
     let staging_parent = args.staged_path.parent().map(Path::to_path_buf);
     let backup = swap_bundles_atomically(&args.installed_path, &args.staged_path)?;

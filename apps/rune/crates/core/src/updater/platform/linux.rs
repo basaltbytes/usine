@@ -7,7 +7,6 @@ use std::io::{self, Read};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -15,8 +14,7 @@ use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use crate::config::atomic_write;
-use crate::runtime::SHUTDOWN_LIMIT;
-use crate::updater::platform::macos::wait_for_pid_exit;
+use crate::updater::platform::predecessor::wait_for_app_exit;
 use crate::updater::platform::{
     PlatformError, StageRequest, StagedUpdate, clear_staged_receipt, is_cargo_target_exe,
     is_dir_writable, load_staged_receipt,
@@ -27,10 +25,6 @@ use crate::updater::verify::verify_linux_ed25519;
 
 /// CLI flag invoking the detached Linux update-apply helper mode.
 pub const APPLY_LINUX_UPDATE_FLAG: &str = "--apply-linux-update";
-
-/// Longer than the app takes to hand its managed server over and quit.
-const DEFAULT_LINUX_PID_WAIT_TIMEOUT: Duration =
-    SHUTDOWN_LIMIT.saturating_add(Duration::from_secs(30));
 
 /// Binary filename installed inside `<data_dir>/versions/<version>/`.
 pub const LINUX_BINARY_NAME: &str = "usine-rune";
@@ -613,7 +607,7 @@ impl LinuxApplyUpdateArgs {
 /// Waits for the old desktop process to release its single-instance lock, activates the staged
 /// Linux version atomically, and relaunches the activated binary when requested.
 pub fn run_apply_linux_update(args: &LinuxApplyUpdateArgs) -> Result<(), String> {
-    wait_for_pid_exit(args.parent_pid, DEFAULT_LINUX_PID_WAIT_TIMEOUT)?;
+    wait_for_app_exit(args.parent_pid)?;
     let active_bin =
         activate_linux_version(&args.data_dir, &args.version, &args.channel, &args.sha256)
             .map_err(|err| err.to_string())?;

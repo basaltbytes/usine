@@ -1,7 +1,7 @@
 //! Managed local `@usine/server` child process lifecycle, log streaming, and crash supervision.
 
 mod logs;
-#[cfg(unix)]
+mod stop;
 #[cfg(test)]
 pub(crate) mod stop_tests;
 mod supervise;
@@ -24,15 +24,17 @@ use tracing::{debug, info, warn};
 
 use crate::commands::{EventSink, LogLine, LogStream};
 use crate::config::ServerEntry;
+use crate::env::SUCCESSOR_ENV;
 use crate::server::logs::{
     drain_readers, open_rotated_log_file, spawn_log_reader, summarize_error_logs,
 };
+use crate::server::stop::{StopRequests, stop_child_gracefully};
 use crate::shell_env::{EnvError, resolve_node_binary};
 
 pub use logs::{LOG_RING_CAPACITY, MAX_LOG_FILE_BYTES, sanitize_log_line};
+pub use stop::{HandoverSkip, StopChannel, StopGrace};
 pub use supervise::{
-    CrashDecision, CrashWindow, DEFAULT_CRASH_WINDOW, DEFAULT_MAX_CRASHES, HandoverSkip, StopGrace,
-    stop_child_gracefully, terminate_pid_sync,
+    CrashDecision, CrashWindow, DEFAULT_CRASH_WINDOW, DEFAULT_MAX_CRASHES, terminate_pid_sync,
 };
 
 #[derive(Debug, Error)]
@@ -57,8 +59,6 @@ pub enum ServerError {
     AdminTokenUnavailable { path: PathBuf, reason: String },
     #[error("failed to build loopback probe HTTP client: {0}")]
     ProbeClient(#[source] reqwest::Error),
-    #[error("server startup cancelled")]
-    Cancelled,
 }
 
 /// Timing knobs for readiness polling, log draining, and graceful shutdown.
@@ -67,7 +67,7 @@ pub struct ServerTiming {
     pub poll_interval: Duration,
     pub ready_timeout: Duration,
     pub stderr_drain_timeout: Duration,
-    /// For a server that didn't start.
+    /// For a server that ends its startup without reaching work.
     pub failed_start: StopGrace,
     /// For a server that may run attempts.
     pub stop: StopGrace,
@@ -99,6 +99,7 @@ pub struct ServerLaunchSpec {
     pub timing: ServerTiming,
     /// Lets the operator skip the handover when this server stops.
     pub handover_skip: Option<watch::Receiver<()>>,
+    pub stop_channel: StopChannel,
 }
 
 impl fmt::Debug for ServerLaunchSpec {
@@ -139,6 +140,7 @@ impl ServerLaunchSpec {
             log_file,
             timing: ServerTiming::default(),
             handover_skip: None,
+            stop_channel: StopChannel::PLATFORM,
         }
     }
 
@@ -160,6 +162,7 @@ impl ServerLaunchSpec {
             log_file,
             timing: ServerTiming::default(),
             handover_skip: None,
+            stop_channel: StopChannel::PLATFORM,
         }
     }
 
@@ -228,17 +231,22 @@ fn append_node_dir_to_path(env: &mut HashMap<String, String>, node_bin: &Path) {
     }
 }
 
-/// Running local `@usine/server` child process with captured logs and verified loopback readiness.
+/// Local `@usine/server` child process with captured logs, which runs from [`ManagedServer::spawn`]
+/// until [`ManagedServer::stop`].
 pub struct ManagedServer {
     child: Child,
     pid: Option<u32>,
     port: u16,
     base_url: String,
+    /// Empty until the server is ready.
     admin_token: String,
     version: Option<String>,
+    instance_dir: PathBuf,
     log_file: PathBuf,
     log_buffer: Arc<Mutex<VecDeque<LogLine>>>,
     reader_tasks: Vec<JoinHandle<()>>,
+    timing: ServerTiming,
+    stop_requests: StopRequests,
     stop_grace: StopGrace,
     handover_skip: Option<watch::Receiver<()>>,
 }
@@ -268,11 +276,25 @@ impl Drop for ManagedServer {
 }
 
 impl ManagedServer {
-    /// Spawns the server process, streams logs, waits for `/api/ready`, and reads the admin token.
+    /// Spawns the server, waits until it is ready, and stops it if that fails.
     pub async fn start(
-        mut spec: ServerLaunchSpec,
+        spec: ServerLaunchSpec,
         sink: Option<Arc<dyn EventSink>>,
-        mut cancel: Option<watch::Receiver<bool>>,
+    ) -> Result<Self, ServerError> {
+        let mut server = Self::spawn(spec, sink)?;
+        match server.become_ready().await {
+            Ok(()) => Ok(server),
+            Err(err) => {
+                server.stop().await;
+                Err(err)
+            }
+        }
+    }
+
+    /// Spawns the server process and streams its logs.
+    pub fn spawn(
+        spec: ServerLaunchSpec,
+        sink: Option<Arc<dyn EventSink>>,
     ) -> Result<Self, ServerError> {
         let log_writer = open_rotated_log_file(&spec.log_file)?;
         let log_buffer = Arc::new(Mutex::new(VecDeque::with_capacity(LOG_RING_CAPACITY)));
@@ -282,10 +304,12 @@ impl ManagedServer {
             .current_dir(&spec.instance_dir)
             .env_clear()
             .envs(&spec.env)
-            .stdin(Stdio::null())
+            // An app that starts in an attempt replaces none.
+            .env_remove(SUCCESSOR_ENV)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        spec.stop_channel.prepare(&mut cmd);
 
         info!(
             program = %spec.program.display(),
@@ -299,6 +323,7 @@ impl ManagedServer {
             source,
         })?;
         let pid = child.id();
+        let stop_requests = spec.stop_channel.open(&mut child, &spec.instance_dir);
 
         let mut reader_tasks = Vec::new();
         if let Some(stdout) = child.stdout.take() {
@@ -316,10 +341,31 @@ impl ManagedServer {
                 LogStream::Stderr,
                 Arc::clone(&log_buffer),
                 Arc::clone(&log_writer),
-                sink.clone(),
+                sink,
             ));
         }
 
+        Ok(Self {
+            child,
+            pid,
+            port: spec.port,
+            base_url: format!("http://127.0.0.1:{}", spec.port),
+            admin_token: String::new(),
+            version: None,
+            instance_dir: spec.instance_dir,
+            log_file: spec.log_file,
+            log_buffer,
+            reader_tasks,
+            stop_requests,
+            stop_grace: spec.timing.stop,
+            timing: spec.timing,
+            handover_skip: spec.handover_skip,
+        })
+    }
+
+    /// Waits for `/api/ready` and reads the admin token. After a failure, or when it is dropped
+    /// before it ends, the server can still run: stop it.
+    pub async fn become_ready(&mut self) -> Result<(), ServerError> {
         let probe_client = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -327,91 +373,48 @@ impl ManagedServer {
             .timeout(Duration::from_secs(2))
             .build()
             .map_err(ServerError::ProbeClient)?;
-
-        let base_url = format!("http://127.0.0.1:{}", spec.port);
-        let ready_url = format!("{base_url}/api/ready");
-        let deadline = tokio::time::Instant::now() + spec.timing.ready_timeout;
+        let ready_url = format!("{}/api/ready", self.base_url);
+        let deadline = tokio::time::Instant::now() + self.timing.ready_timeout;
 
         loop {
-            if cancel.as_ref().is_some_and(|rx| *rx.borrow()) {
-                stop_child_gracefully(&mut child, spec.timing.stop, spec.handover_skip.as_mut())
-                    .await;
-                drain_readers(&mut reader_tasks, spec.timing.stderr_drain_timeout).await;
-                return Err(ServerError::Cancelled);
-            }
-
             let probe_ok = match probe_client.get(&ready_url).send().await {
                 Ok(resp) => resp.status().is_success(),
                 Err(_) => false,
             };
             if probe_ok {
-                info!(pid = ?pid, port = spec.port, "Local @usine/server reported ready");
+                info!(pid = ?self.pid, port = self.port, "Local @usine/server reported ready");
                 break;
             }
 
             if tokio::time::Instant::now() >= deadline {
-                stop_child_gracefully(&mut child, spec.timing.failed_start, None).await;
-                drain_readers(&mut reader_tasks, spec.timing.stderr_drain_timeout).await;
+                if !may_have_work(&probe_client, &self.base_url).await {
+                    self.stop_grace = self.timing.failed_start;
+                }
                 return Err(ServerError::ReadyTimeout {
-                    port: spec.port,
-                    detail: summarize_error_logs(&log_buffer),
+                    port: self.port,
+                    detail: self.last_error_summary(),
                 });
             }
 
-            let sleep = tokio::time::sleep(spec.timing.poll_interval);
             tokio::select! {
-                exit = child.wait() => {
-                    drain_readers(&mut reader_tasks, spec.timing.stderr_drain_timeout).await;
+                exit = self.child.wait() => {
+                    self.drain_logs(self.timing.stderr_drain_timeout).await;
                     let status = match exit {
                         Ok(s) => s.to_string(),
                         Err(e) => format!("wait error: {e}"),
                     };
-                    let detail = summarize_error_logs(&log_buffer);
-                    warn!(pid = ?pid, status = %status, detail = %detail, "Local server exited during startup");
+                    let detail = self.last_error_summary();
+                    warn!(pid = ?self.pid, status = %status, detail = %detail, "Local server exited during startup");
                     return Err(ServerError::ExitedEarly { status, detail });
                 }
-                () = async {
-                    if let Some(rx) = cancel.as_mut() {
-                        if rx.changed().await.is_err() {
-                            debug!("Server startup cancel channel closed");
-                        }
-                    } else {
-                        std::future::pending::<()>().await;
-                    }
-                } => {
-                    stop_child_gracefully(&mut child, spec.timing.stop, spec.handover_skip.as_mut()).await;
-                    drain_readers(&mut reader_tasks, spec.timing.stderr_drain_timeout).await;
-                    return Err(ServerError::Cancelled);
-                }
-                () = sleep => {}
+                () = tokio::time::sleep(self.timing.poll_interval) => {}
             }
         }
 
-        let version = fetch_version_best_effort(&probe_client, &base_url).await;
-        let token_path = spec.instance_dir.join(".usine").join("admin-token");
-        let admin_token = match read_admin_token(&token_path, spec.timing.token_read_timeout).await
-        {
-            Ok(token) => token,
-            Err(err) => {
-                stop_child_gracefully(&mut child, spec.timing.failed_start, None).await;
-                drain_readers(&mut reader_tasks, spec.timing.stderr_drain_timeout).await;
-                return Err(err);
-            }
-        };
-
-        Ok(Self {
-            child,
-            pid,
-            port: spec.port,
-            base_url,
-            admin_token,
-            version,
-            log_file: spec.log_file,
-            log_buffer,
-            reader_tasks,
-            stop_grace: spec.timing.stop,
-            handover_skip: spec.handover_skip,
-        })
+        self.version = fetch_version_best_effort(&probe_client, &self.base_url).await;
+        let token_path = self.instance_dir.join(".usine").join("admin-token");
+        self.admin_token = read_admin_token(&token_path, self.timing.token_read_timeout).await?;
+        Ok(())
     }
 
     pub fn pid(&self) -> Option<u32> {
@@ -455,22 +458,32 @@ impl ManagedServer {
         summarize_error_logs(&self.log_buffer)
     }
 
-    /// Gracefully stops the server via `SIGTERM`, waiting up to the configured [`StopGrace`].
+    /// Stops the server, waiting up to the configured [`StopGrace`] for its handover.
     pub async fn stop(self) {
         let _ = self.stop_with_status().await;
     }
 
-    /// Gracefully stops the server via `SIGTERM` and returns the observed process exit status.
+    /// Stops the server as [`ManagedServer::stop`] does, and returns its exit status.
     pub async fn stop_with_status(mut self) -> Option<ExitStatus> {
         let status = stop_child_gracefully(
             &mut self.child,
+            &mut self.stop_requests,
             self.stop_grace,
             self.handover_skip.as_mut(),
         )
         .await;
         self.pid = None;
-        drain_readers(&mut self.reader_tasks, Duration::from_millis(150)).await;
+        drain_readers(&mut self.reader_tasks, self.timing.stderr_drain_timeout).await;
         status
+    }
+}
+
+/// Whether a server that isn't ready can already recover attempts: it answers `/api/version` just
+/// before it does. One that doesn't answer in time can be busy with them.
+async fn may_have_work(client: &reqwest::Client, base_url: &str) -> bool {
+    match client.get(format!("{base_url}/api/version")).send().await {
+        Ok(resp) => resp.status().is_success(),
+        Err(err) => !err.is_connect(),
     }
 }
 

@@ -10,28 +10,15 @@ use tokio::time::Instant;
 use super::*;
 use crate::config::pick_loopback_port;
 
-/// Counts its `SIGTERM`s in `signals`. A number in `handover` is how many milliseconds it hands
-/// over before it exits. With anything else, only the second signal ends it.
-const SERVER: &str = r#"
-const fs = require('node:fs');
-const http = require('node:http');
-fs.mkdirSync('.usine', { recursive: true });
-fs.writeFileSync('.usine/admin-token', 'mock-admin-token');
-let signals = 0;
-process.on('SIGTERM', () => {
-  signals += 1;
-  fs.writeFileSync('signals', String(signals));
-  if (signals === 2) process.exit(0);
-  const handover = Number(fs.readFileSync('handover', 'utf8'));
-  if (!Number.isNaN(handover)) setTimeout(() => process.exit(0), handover);
-});
-const versions = { release: '0.14.0', api: '0.14.0', major: null, revision: null, minimumClientRevision: null };
-http.createServer((req, res) => {
-  const body = { '/api/ready': { ok: true }, '/api/versions': versions }[req.url];
-  res.writeHead(body ? 200 : 404, { 'content-type': 'application/json' });
-  res.end(JSON.stringify(body ?? {}));
-}).listen(Number(process.argv[process.argv.indexOf('--port') + 1]), '127.0.0.1');
-"#;
+/// Every way that this platform can ask a server to stop.
+const CHANNELS: &[StopChannel] = &[
+    #[cfg(unix)]
+    StopChannel::Signal,
+    StopChannel::Input,
+];
+
+/// `handover` and `startup` in the instance folder say how it behaves.
+const SERVER: &str = include_str!("../../../../tests/fixtures/stopping-server.cjs");
 
 /// Writes the server above beside an instance folder, whose servers hand over as `handover` says.
 pub(crate) fn write_server(root: &Path, handover: &str) -> (PathBuf, PathBuf) {
@@ -47,54 +34,88 @@ pub(crate) fn signals(instance_dir: &Path) -> String {
     fs::read_to_string(instance_dir.join("signals")).expect("a signal")
 }
 
-/// Stops such a server, and returns the signals that it got and how long it took.
-async fn stop_after(handover: &str, grace: StopGrace, skip: bool) -> (String, Duration) {
-    let tmp = TempDir::new().expect("temp dir");
-    let (entry, instance_dir) = write_server(tmp.path(), handover);
-    let mut spec = ServerLaunchSpec::for_server_entry(
+/// Waits until the server got its first request, and fails before the test's own limit does.
+async fn first_signal(instance_dir: &Path) {
+    let arrived = async {
+        while !instance_dir.join("signals").exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), arrived)
+        .await
+        .expect("the server gets a stop request");
+}
+
+fn launch(root: &Path, entry: PathBuf, instance_dir: PathBuf) -> ServerLaunchSpec {
+    ServerLaunchSpec::for_server_entry(
         ServerEntry::NodeScript(entry),
-        instance_dir.clone(),
+        instance_dir,
         pick_loopback_port(0).expect("free port"),
         std::env::vars().collect(),
-        tmp.path().join("server.log"),
+        root.join("server.log"),
     )
-    .expect("node for the test");
+    .expect("node for the test")
+}
+
+struct Stopped {
+    status: Option<ExitStatus>,
+    signals: Option<String>,
+    took: Duration,
+}
+
+/// Stops such a server over `channel`, and returns how it ended.
+async fn stop_after(channel: StopChannel, handover: &str, grace: StopGrace, skip: bool) -> Stopped {
+    let tmp = TempDir::new().expect("temp dir");
+    let (entry, instance_dir) = write_server(tmp.path(), handover);
+    let mut spec = launch(tmp.path(), entry, instance_dir.clone());
+    spec.stop_channel = channel;
     spec.timing.stop = grace;
     let handover_skip = HandoverSkip::default();
     spec.handover_skip = Some(handover_skip.subscribe());
-    let server = ManagedServer::start(spec, None, None)
+    let server = ManagedServer::start(spec, None)
         .await
         .expect("server starts");
 
     let started = Instant::now();
     let press = async {
-        while skip && !instance_dir.join("signals").exists() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
         if skip {
+            first_signal(&instance_dir).await;
             handover_skip.skip();
         }
     };
     let (status, ()) = tokio::join!(server.stop_with_status(), press);
-    assert!(status.is_some_and(|status| status.success()), "{status:?}");
-    (signals(&instance_dir), started.elapsed())
+    Stopped {
+        status,
+        signals: fs::read_to_string(instance_dir.join("signals")).ok(),
+        took: started.elapsed(),
+    }
 }
 
-/// Catches a second signal, or a kill, that cuts a handover the server still has time for. The app
-/// once sent it after 4 seconds.
+/// Catches a second request, or a kill, that cuts a handover the server still has time for. The
+/// app once sent it after 4 seconds, and on Windows it never asked.
 #[tokio::test]
 async fn a_server_that_hands_over_gets_one_signal() {
-    let (signals, took) = stop_after("5000", StopGrace::HANDOVER, false).await;
-    assert_eq!(signals, "1");
-    assert!(took >= Duration::from_secs(5), "{took:?}");
+    for &channel in CHANNELS {
+        let stopped = stop_after(channel, "5000", StopGrace::HANDOVER, false).await;
+        assert!(
+            stopped.status.is_some_and(|s| s.success()),
+            "{channel:?}: {:?}",
+            stopped.status
+        );
+        assert_eq!(stopped.signals.as_deref(), Some("1"), "{channel:?}");
+        assert!(stopped.took >= Duration::from_secs(5), "{:?}", stopped.took);
+    }
 }
 
 /// Catches a skip that the operator has to wait for.
 #[tokio::test]
 async fn a_skip_sends_the_second_signal_at_once() {
-    let (signals, took) = stop_after("until the second signal", StopGrace::HANDOVER, true).await;
-    assert_eq!(signals, "2");
-    assert!(took < Duration::from_secs(20), "{took:?}");
+    for &channel in CHANNELS {
+        let stopped = stop_after(channel, "until the second", StopGrace::HANDOVER, true).await;
+        assert!(stopped.status.is_some_and(|s| s.success()), "{channel:?}");
+        assert_eq!(stopped.signals.as_deref(), Some("2"), "{channel:?}");
+        assert!(stopped.took < Duration::from_secs(20), "{:?}", stopped.took);
+    }
 }
 
 #[tokio::test]
@@ -103,14 +124,101 @@ async fn a_handover_over_its_limit_ends_with_the_second_signal() {
         handover: Duration::from_millis(300),
         ..StopGrace::HANDOVER
     };
-    let (signals, _) = stop_after("until the second signal", grace, false).await;
-    assert_eq!(signals, "2");
+    for &channel in CHANNELS {
+        let stopped = stop_after(channel, "until the second", grace, false).await;
+        assert!(stopped.status.is_some_and(|s| s.success()), "{channel:?}");
+        assert_eq!(stopped.signals.as_deref(), Some("2"), "{channel:?}");
+    }
 }
 
-/// The server hands over for 5 minutes at most, and then closes.
+/// Catches a server that outlives the app, or that stays behind as a zombie, because it answers no
+/// request.
+#[tokio::test]
+async fn a_server_that_ignores_both_signals_is_killed_and_reaped() {
+    let grace = StopGrace {
+        handover: Duration::from_millis(300),
+        close: Duration::from_millis(500),
+    };
+    for &channel in CHANNELS {
+        let limit = Duration::from_secs(20);
+        let stopped = tokio::time::timeout(limit, stop_after(channel, "ignore", grace, false))
+            .await
+            .expect("the kill ends the stop");
+        let status = stopped.status.expect("a reaped process");
+        assert!(!status.success(), "{channel:?}: {status}");
+        assert_eq!(stopped.signals.as_deref(), Some("2"), "{channel:?}");
+    }
+}
+
+/// Catches a quit that waits 7 minutes for a release that reads no stop requests.
+#[tokio::test]
+async fn a_server_that_takes_no_requests_from_its_input_is_killed_soon() {
+    let stop = stop_after(StopChannel::Input, "deaf", StopGrace::HANDOVER, false);
+    let stopped = tokio::time::timeout(Duration::from_secs(40), stop)
+        .await
+        .expect("the stop doesn't wait for a handover");
+    assert!(stopped.status.is_some_and(|status| !status.success()));
+    assert_eq!(stopped.signals, None);
+}
+
+/// Starts a server that `prepare` keeps from starting, and returns the error and its signals.
+async fn failed_start(
+    prepare: impl FnOnce(&Path),
+    timing: ServerTiming,
+) -> (ServerError, String, Duration) {
+    let tmp = TempDir::new().expect("temp dir");
+    let (entry, instance_dir) = write_server(tmp.path(), "5000");
+    prepare(&instance_dir);
+    let mut spec = launch(tmp.path(), entry, instance_dir.clone());
+    spec.timing = timing;
+    let mut server = ManagedServer::spawn(spec, None).expect("spawn");
+    let error = server.become_ready().await.expect_err("no start");
+    let started = Instant::now();
+    server.stop().await;
+    (error, signals(&instance_dir), started.elapsed())
+}
+
+/// Catches a stop that cuts the work of a server that was ready, because the app couldn't read its
+/// token.
+#[tokio::test]
+async fn a_ready_server_without_a_token_hands_over() {
+    let timing = ServerTiming {
+        token_read_timeout: Duration::from_millis(100),
+        ..ServerTiming::default()
+    };
+    let no_token = |dir: &Path| fs::write(dir.join("no-token"), "").expect("no token");
+    let (error, signals, took) = failed_start(no_token, timing).await;
+    assert!(matches!(error, ServerError::AdminTokenUnavailable { .. }));
+    assert_eq!(signals, "1");
+    assert!(took >= Duration::from_secs(5), "{took:?}");
+}
+
+/// Catches a stop that cuts the attempts which a slow start already recovers, and one that waits
+/// minutes for a start that never reached them.
+#[tokio::test]
+async fn a_start_that_takes_too_long_hands_over_once_it_can_have_work() {
+    let timing = ServerTiming {
+        ready_timeout: Duration::from_secs(5),
+        failed_start: StopGrace {
+            handover: Duration::from_millis(300),
+            ..StopGrace::FAILED_START
+        },
+        ..ServerTiming::default()
+    };
+    for (startup, expected) in [("recovers", "1"), ("migrates", "2")] {
+        let starts = |dir: &Path| fs::write(dir.join("startup"), startup).expect("startup");
+        let (error, signals, _) = failed_start(starts, timing).await;
+        assert!(matches!(error, ServerError::ReadyTimeout { .. }), "{error}");
+        assert_eq!(signals, expected, "{startup}");
+    }
+}
+
+/// The server hands over for 5 minutes at most, and then closes, for which `usine stop` gives it a
+/// minute.
 #[test]
 fn a_stop_leaves_the_server_its_whole_handover() {
     let timing = ServerTiming::default();
     assert!(timing.stop.handover > Duration::from_secs(5 * 60));
+    assert!(timing.stop.close >= Duration::from_secs(60));
     assert!(timing.failed_start.total() < Duration::from_secs(10));
 }

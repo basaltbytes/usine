@@ -27,6 +27,7 @@ import { LaunchdService } from "../../src/instance/launchd.ts";
 import { leaveUnfinished } from "../../src/instance/unfinished.ts";
 import { SystemdUnit } from "../../src/instance/systemd.ts";
 import { withGracefulShutdown } from "../../src/shutdown.ts";
+import { takeStopRequests } from "../../src/stop-requests.ts";
 
 const directory = process.cwd();
 const fixtureFile = (name) => join(directory, name);
@@ -150,6 +151,7 @@ Effect.gen(function* () {
       : Option.none(),
   });
   yield* holdInstance(directory, record);
+  yield* takeStopRequests;
   if (!existsSync(fixtureFile("fixture-older")))
     yield* leaveUnfinished(directory, record.pid).pipe(Effect.provideService(RunReader, reader));
   const started = { value: false };

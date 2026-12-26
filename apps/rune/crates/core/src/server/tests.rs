@@ -81,9 +81,10 @@ async fn early_exit_captures_stderr_detail() {
             token_read_timeout: Duration::from_secs(1),
         },
         handover_skip: None,
+        stop_channel: StopChannel::PLATFORM,
     };
 
-    let err = ManagedServer::start(spec, None, None)
+    let err = ManagedServer::start(spec, None)
         .await
         .expect_err("must fail on early exit");
     match err {
@@ -158,9 +159,10 @@ server.listen(port, '127.0.0.1', () => {
             token_read_timeout: Duration::from_secs(2),
         },
         handover_skip: None,
+        stop_channel: StopChannel::PLATFORM,
     };
 
-    let server = ManagedServer::start(spec, None, None)
+    let server = ManagedServer::start(spec, None)
         .await
         .expect("mock server starts");
     assert_eq!(server.port(), port);

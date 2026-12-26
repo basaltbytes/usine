@@ -104,7 +104,7 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
 - **`usine-rune-core` (`crates/core/`)** — Pure-Rust backend crate with no GUI dependencies:
   - Login-shell `PATH` discovery with marker-delimited parsing and a non-secret allowlist cache (`shell_env.rs`)
   - Idempotent essential-mode workspace bootstrap (`bootstrap.rs`)
-  - Managed local `@usine/server` child process lifecycle with bounded log rotation, secret redaction, rolling crash-window backoff, and two-stage `SIGTERM` shutdown (`server/`)
+  - Managed local `@usine/server` child process lifecycle with bounded log rotation, secret redaction, rolling crash-window backoff, and a two-stage shutdown that leaves the server time to hand its runs over, over `SIGTERM` or, on Windows, its standard input (`server/`)
   - Async HTTP client with local member-session upgrades and a shared connection pool for remote API requests and events (`api/client/`)
   - Chunk-safe SSE change stream (`GET /api/changes`) with `Last-Event-ID` reconnection (`api/sse.rs`)
   - Background Tokio runtime actor and headless live smoke test (`runtime/`)

@@ -105,6 +105,7 @@ import { currentSystemService } from "./instance/systemd.ts";
 import { reloadOnHangup } from "./reload-signal.ts";
 import { logUnhandledRejections } from "./unhandled-rejection.ts";
 import { withGracefulShutdown } from "./shutdown.ts";
+import { takeStopRequests } from "./stop-requests.ts";
 import { instanceHandover } from "./handover.ts";
 import { leaveUnfinished } from "./instance/unfinished.ts";
 import { heldRuntime } from "./upgrade/hold.ts";
@@ -537,6 +538,8 @@ export const up = (command: UpCommand) =>
         const webRoot = yield* resolveWeb(command, record.version);
         // Acquired before any store opens and released after every store closes.
         yield* holdInstance(directory, record);
+        // After the listener that records the first signal, which tells the parent that it arrived.
+        yield* takeStopRequests;
         const instanceId = yield* instanceIdOf(instanceFiles(directory));
         const listener = yield* listenForStartup(port, record.version, host);
         if (process.platform === "darwin") yield* warnIfSystemSleeps();

@@ -13,6 +13,8 @@ use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use crate::config::atomic_write;
+#[cfg(target_os = "windows")]
+use crate::updater::platform::predecessor::spawn_successor;
 use crate::updater::platform::{
     PlatformError, StageRequest, StagedUpdate, clear_staged_receipt, is_cargo_target_exe,
     is_dir_writable, load_staged_receipt,
@@ -356,7 +358,7 @@ fn refresh_windows_registration(data_dir: &Path, version: &str) -> bool {
 }
 
 /// Updates `install.json` to the staged Windows version and launches the staged executable when
-/// running on Windows.
+/// running on Windows. It starts once this process ends.
 pub fn handoff_apply_windows(
     data_dir: &Path,
     staged: &StagedUpdate,
@@ -381,15 +383,15 @@ pub fn handoff_apply_windows(
     #[cfg(target_os = "windows")]
     {
         if relaunch {
-            let child = Command::new(&staged.staged_path)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(|source| PlatformError::Io {
-                    path: staged.staged_path.clone(),
-                    source,
+            let (child, input) =
+                spawn_successor(&mut Command::new(&staged.staged_path)).map_err(|source| {
+                    PlatformError::Io {
+                        path: staged.staged_path.clone(),
+                        source,
+                    }
                 })?;
+            // Open until this process ends.
+            std::mem::forget(input);
             info!(
                 child_pid = child.id(),
                 version = %staged.version,
