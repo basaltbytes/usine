@@ -20,6 +20,7 @@ import { ComputerStore } from "../../src/computers/store.ts";
 const ada = GitHubUserId.make(7);
 const grace = GitHubUserId.make(8);
 const laptop = ComputerId.make("laptop");
+const desk = ComputerId.make("desk");
 const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 11, 24, 9, minute));
 const report = (signIn: string) =>
   HarnessReport.make({
@@ -89,14 +90,41 @@ const contract = (
             ["grace-laptop"],
           );
         }).pipe(Effect.provide(open));
+      }).pipe(Effect.scoped),
+    );
+
+    // Catches a removal that is remembered by member or by ID alone, which lets another removed
+    // computer return or refuses one that is still registered.
+    it.effect("remembers each removed computer by its member and its ID", () =>
+      Effect.gen(function* () {
+        const open = yield* fixture;
         yield* Effect.gen(function* () {
           const store = yield* ComputerStore;
-          const removed = yield* Effect.all([
-            store.isRemoved(ada, laptop),
-            store.isRemoved(grace, laptop),
-          ]);
-          assert.deepStrictEqual(removed, [true, false], "the store remembers the removal");
+          yield* store.see(sighting(ada, "ada-laptop", 1));
+          yield* store.see({ ...sighting(ada, "ada-desk", 1), id: desk });
+          yield* store.see(sighting(grace, "grace-laptop", 1));
         }).pipe(Effect.provide(open));
+        const removals = [
+          { member: ada, id: laptop, remembered: [true, false, false] },
+          { member: ada, id: desk, remembered: [true, true, false] },
+          { member: grace, id: laptop, remembered: [true, true, true] },
+        ];
+        for (const { member, id, remembered } of removals) {
+          yield* Effect.gen(function* () {
+            const store = yield* ComputerStore;
+            const removed = yield* store.remove(member, id);
+            assert.isTrue(removed, `member ${member} had ${id}`);
+          }).pipe(Effect.provide(open));
+          yield* Effect.gen(function* () {
+            const store = yield* ComputerStore;
+            const states = yield* Effect.all([
+              store.isRemoved(ada, laptop),
+              store.isRemoved(ada, desk),
+              store.isRemoved(grace, laptop),
+            ]);
+            assert.deepStrictEqual(states, remembered, `after member ${member} removed ${id}`);
+          }).pipe(Effect.provide(open));
+        }
       }).pipe(Effect.scoped),
     );
   });
