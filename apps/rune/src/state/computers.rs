@@ -18,6 +18,8 @@ use usine_rune_core::conversations::computers::{
 
 use super::{AppState, Composer, ConversationPanelView, Route};
 
+mod name;
+
 /// The agents that this computer can run conversations with, in the order the app shows them.
 pub(crate) const AGENTS: [&str; 2] = ["claude", "codex"];
 
@@ -136,22 +138,13 @@ impl ComputersState {
             .unwrap_or_default()
     }
 
-    /// Whether the name in Settings isn't the one that this computer has.
-    pub(crate) fn has_new_name(&self) -> bool {
-        let typed = self.name_input.text.trim();
-        !typed.is_empty() && typed != self.this.name()
-    }
-
     pub(crate) fn has_new_path(&self, harness: &str) -> bool {
         let typed = self.path_inputs.get(harness);
         typed.is_some_and(|typed| typed.text.trim() != self.saved_path(harness))
     }
 
-    /// Shows the saved name and paths, except in a field that the member writes in.
-    fn sync_inputs(&mut self) {
-        if !self.name_input.focused && self.name_input.text != self.this.name() {
-            self.name_input = TextEdit::new(self.this.name().to_owned());
-        }
+    /// Shows the saved paths, except in a field that the member writes in.
+    fn sync_paths(&mut self) {
         for harness in AGENTS {
             let saved = self.saved_path(harness);
             let input = self.path_inputs.entry(harness.to_owned()).or_default();
@@ -236,8 +229,9 @@ impl AppState {
     }
 
     pub(crate) fn on_this_computer_changed(&mut self, this: ThisComputer) {
-        self.computers.this = this;
-        self.computers.sync_inputs();
+        self.computers
+            .follow_name(|computers| computers.this = this);
+        self.computers.sync_paths();
         let signed_in = |report: Option<&HarnessReport>| report.is_some_and(|r| r.signed_in);
         let computers = &self.computers;
         // A panel that explains how to install or sign in has nothing left to say then.
@@ -258,7 +252,7 @@ impl AppState {
         computers.unsupported = matches!(result, Err(ReadError::NotFound));
         computers.error = None;
         match result {
-            Ok(listed) => computers.listed = listed,
+            Ok(listed) => computers.follow_name(|computers| computers.listed = listed),
             Err(ReadError::NotFound) => computers.listed.clear(),
             // The list from the last read stays.
             Err(ReadError::Failed(error)) => computers.error = Some(error),
@@ -293,7 +287,7 @@ impl AppState {
                 },
                 (None, registered, reports) => ComputerView {
                     id: this.id.clone(),
-                    name: this.name().to_owned(),
+                    name: computers.name().to_owned(),
                     connected: false,
                     last_seen: String::new(),
                     available: false,
@@ -651,20 +645,6 @@ impl AppState {
             return false;
         };
         self.send_computer(ComputerCommand::SetDefaults(brain));
-        true
-    }
-
-    pub(crate) fn save_computer_name(&mut self) -> bool {
-        if !self.computers.has_new_name() {
-            // An emptied field shows the name again.
-            let name = self.computers.this.name().to_owned();
-            if self.computers.name_input.text != name {
-                self.computers.name_input = TextEdit::new(name);
-            }
-            return false;
-        }
-        let name = self.computers.name_input.text.trim().to_owned();
-        self.send_computer(ComputerCommand::SetName(name));
         true
     }
 
