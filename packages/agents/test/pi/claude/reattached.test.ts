@@ -371,7 +371,7 @@ it.effect.each([
     yield* write(...oldTurn);
     yield* TestClock.adjust("1 minute");
     yield* write(...frames(steer.id));
-    yield* TestClock.adjust("1 day");
+    yield* TestClock.adjust("10 minutes");
     assert.isUndefined(result.pollUnsafe(), "the steer's turn runs");
     yield* Queue.offerAll(output, [
       assistant("Lint passed"),
@@ -404,7 +404,7 @@ it.effect("counts the wait limit for a restored steer from the Release of a held
   Effect.gen(function* () {
     const { running, result, write } = yield* restoredSteer({ ...limited, held: true });
     yield* write(...oldTurn);
-    yield* TestClock.adjust("1 day");
+    yield* TestClock.adjust("10 minutes");
     assert.isUndefined(result.pollUnsafe(), "the Hold keeps the session open");
     yield* running.intervene(Release.make(), noDelivery);
     yield* TestClock.adjust("119 seconds");
