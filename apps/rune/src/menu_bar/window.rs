@@ -127,6 +127,16 @@ impl AppState {
         self.menu_bar.skips_handover
     }
 
+    /// How many runs the server that stops finishes a short step of, or `None` when it doesn't
+    /// tell.
+    pub(crate) fn finishing_runs(&self) -> Option<usize> {
+        self.menu_bar.finishing_runs
+    }
+
+    pub(crate) fn set_finishing_runs(&mut self, runs: Option<usize>) {
+        self.menu_bar.finishing_runs = runs;
+    }
+
     pub(crate) fn skip_handover(&mut self) {
         if let Some(skip) = &self.menu_bar.handover_skip {
             skip.skip();

@@ -24,9 +24,6 @@ use crate::runtime::setup_flow::PreflightError;
 use crate::server::{CrashDecision, ManagedServer, ServerLaunchSpec};
 use crate::shell_env::load_runtime_env;
 
-/// Most stops take less, and a notice that shows for a moment only flickers.
-const STOPPING_NOTICE_DELAY: Duration = Duration::from_secs(1);
-
 impl RuntimeActor {
     /// Runs server boot, handling immediate connection switches and returning `false` on shutdown.
     pub(super) async fn boot_loop(
@@ -645,27 +642,14 @@ impl RuntimeActor {
 
     pub(super) async fn stop_active_server(&mut self) {
         self.stop_sse_nowait();
-        self.client = None;
         self.clear_in_flight_review_saves();
         self.clear_refresh_state();
         self.sink.emit(BackendEvent::SseConnectionChanged(false));
         if let Some(server) = self.server.take() {
             self.stopping(server.stop()).await;
         }
+        self.client = None;
         self.active_pid.store(0, Ordering::SeqCst);
-    }
-
-    /// Awaits the stop of a server, and tells the operator about one that takes long. The callers
-    /// publish what follows it.
-    async fn stopping(&mut self, stop: impl Future<Output = ()>) {
-        let mut stop = std::pin::pin!(stop);
-        tokio::select! {
-            () = &mut stop => return,
-            () = tokio::time::sleep(STOPPING_NOTICE_DELAY) => {}
-        }
-        self.snapshot.phase = ServerPhase::Stopping;
-        self.emit_snapshot();
-        stop.await;
     }
 
     pub(super) async fn prepare_switch_instance(&mut self, raw_dir: PathBuf) {

@@ -57,6 +57,8 @@ pub(crate) struct MenuBar {
     handover_skip: Option<HandoverSkip>,
     /// The operator skipped the handover, and the server closes.
     skips_handover: bool,
+    /// How many runs the server that stops finishes a short step of, when it tells.
+    finishing_runs: Option<usize>,
 }
 
 impl Default for MenuBar {
@@ -75,6 +77,7 @@ impl Default for MenuBar {
             quitting: false,
             handover_skip: None,
             skips_handover: false,
+            finishing_runs: None,
         }
     }
 }

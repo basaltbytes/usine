@@ -606,6 +606,7 @@ tracing:
             now: "7 attempts stop their current command and resume.".to_owned(),
             idle: "The upgrade waits until 7 attempts finish, which can take hours, and no other attempt starts until then.".to_owned(),
         }),
+        attempts: None,
     });
 }
 

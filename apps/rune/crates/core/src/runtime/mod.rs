@@ -12,6 +12,7 @@ mod reads;
 mod refresh;
 mod setup_flow;
 mod smoke;
+mod stopping;
 mod task_order;
 mod tokens;
 mod updates;
