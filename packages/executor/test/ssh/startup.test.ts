@@ -1,10 +1,14 @@
 // @module-tag timing
 import { assert, it } from "@effect/vitest";
 import { AttemptId } from "@usine/core/attempt";
+import { RepositoryName } from "@usine/core/repository";
 import { WorkerRoot } from "@usine/core/worker";
-import { Effect, Layer, Option } from "effect";
-import { Executor } from "../../src/executor.ts";
+import { completes, type StubParent, StubStorage } from "@usine/durable/testing";
+import { Deferred, Effect, Fiber, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
+import { CheckoutRequest, Executor } from "../../src/executor.ts";
 import { keptCheckoutRecovery } from "../../src/provision.ts";
+import { reattaching } from "../checkout/support.ts";
 import {
   ADDRESS,
   COMMIT_AUTHOR,
@@ -14,6 +18,7 @@ import {
   mintingProvider,
   noGateway,
   request,
+  runtime,
 } from "./support.ts";
 
 it.effect(
@@ -242,5 +247,112 @@ it.effect(
         executorLayer(machine, mintingProvider(), ADDRESS).pipe(Layer.provide(noGateway)),
       ),
     );
+  },
+);
+
+const sink = {
+  append: () => Effect.void,
+  salvage: () => Effect.void,
+  comments: () => Effect.void,
+  outOfMemory: () => Effect.void,
+  transcript: Effect.succeed([]),
+  windows: aloneOnItem(),
+};
+
+/**
+ * Stops a process while the Attempt of `request` runs, which keeps its checkout, and leaves its
+ * container on `machine`.
+ */
+const leaveContainer = (machine: ReturnType<typeof fakeMachine>, storage: StubStorage) => {
+  const started = Deferred.makeUnsafe<void>();
+  const working: StubParent = () =>
+    Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never));
+  return Effect.gen(function* () {
+    const executor = yield* Executor;
+    const launch = yield* (yield* executor.prepare(request)).launch(sink).pipe(Effect.forkChild);
+    yield* Deferred.await(started);
+    machine.state.containerRemovalFails = true;
+    yield* Fiber.interrupt(launch);
+  }).pipe(Effect.scoped, Effect.provide(runtime(machine, mintingProvider(), working, storage)));
+};
+
+it.effect(
+  "reattaches once the containers an earlier process left can be removed, after a first removal failed",
+  () => {
+    const machine = fakeMachine();
+    machine.state.docker = "running";
+    const storage = new StubStorage();
+    return Effect.gen(function* () {
+      yield* leaveContainer(machine, storage);
+      const left = [...machine.state.containers.values()].map(({ id }) => id);
+      assert.lengthOf(left, 1);
+      let failures = 0;
+      yield* Effect.gen(function* () {
+        const executor = yield* Executor;
+        const prepared = yield* executor
+          .prepare(reattaching(request), {
+            limit: Option.none(),
+            onRetry: () =>
+              Effect.sync(() => {
+                failures += 1;
+                machine.state.containerRemovalFails = false;
+              }),
+          })
+          .pipe(Effect.forkScoped);
+        yield* TestClock.adjust("1 hour");
+        assert.isDefined(prepared.pollUnsafe(), "the Attempt still reconnects");
+        yield* Fiber.join(prepared);
+        assert.strictEqual(failures, 1);
+        const running = [...machine.state.containers.values()].map(({ id }) => id);
+        assert.lengthOf(running, 1);
+        assert.notDeepEqual(running, left, "a new container replaces the one left");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(runtime(machine, mintingProvider(), completes, storage)),
+      );
+    });
+  },
+);
+
+it.effect(
+  "starts new Attempts and reattaches on a worker that another Attempt's recovery found unreachable",
+  () => {
+    const machine = fakeMachine();
+    machine.state.docker = "running";
+    const storage = new StubStorage();
+    return Effect.gen(function* () {
+      yield* leaveContainer(machine, storage);
+      machine.state.containerRemovalFails = false;
+      yield* Effect.gen(function* () {
+        const executor = yield* Executor;
+        machine.state.reachable = false;
+        const recovery = yield* executor
+          .recover(
+            {
+              ...keptCheckoutRecovery(request),
+              attemptId: AttemptId.make("closed-run/execute/1"),
+              open: false,
+            },
+            sink,
+            Effect.succeed(COMMIT_AUTHOR),
+          )
+          .pipe(Effect.result);
+        assert.strictEqual(recovery._tag, "Failure");
+        machine.state.reachable = true;
+        yield* Effect.scoped(
+          executor.prepare(
+            CheckoutRequest.make({
+              ...request,
+              attemptId: AttemptId.make("new-run/execute/1"),
+              repository: RepositoryName.make("acme/third"),
+            }),
+          ),
+        );
+        yield* Effect.scoped(executor.prepare(reattaching(request)));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(runtime(machine, mintingProvider(), completes, storage)),
+      );
+    });
   },
 );
