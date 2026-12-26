@@ -24,9 +24,11 @@ class ProviderRefused extends Schema.TaggedError<
 
 export type ProviderFailure = ProviderUnanswered | ProviderRefused;
 
+const isDenial = (status: number): boolean => status === 401 || status === 403;
+
 /** Whether the provider answered that the token is invalid or lacks a permission. */
 export const refusesToken = (failure: ProviderFailure): boolean =>
-  failure._tag === "ProviderRefused" && (failure.status === 401 || failure.status === 403);
+  failure._tag === "ProviderRefused" && isDenial(failure.status);
 
 /** Returns what `failure`, of a request for one existing machine, says about the machine. */
 export const findingOf = (failure: ProviderFailure): MachineUnavailableError["finding"] => {
@@ -115,21 +117,37 @@ export const providerApiFor = (
             : ProviderUnanswered.make({ detail: `no response within ${REQUEST_TIMEOUT}` }),
         ),
       );
-      const text = yield* response.text.pipe(
+      const decoded = response.text.pipe(
         Effect.mapError(() =>
           ProviderUnanswered.make({ detail: "the response body can't be read" }),
         ),
-      );
-      const body =
-        text === ""
-          ? null
-          : yield* decodeJson(text).pipe(
-              Effect.mapError(() =>
-                ProviderUnanswered.make({
-                  detail: `the response with status ${String(response.status)} isn't JSON`,
-                }),
+        Effect.flatMap((text) =>
+          text === ""
+            ? Effect.succeed(null)
+            : decodeJson(text).pipe(
+                Effect.mapError(() =>
+                  ProviderUnanswered.make({
+                    detail: `the response with status ${String(response.status)} isn't JSON`,
+                  }),
+                ),
               ),
-            );
+        ),
+      );
+      // An access gateway before the API can deny the request with plain text or an HTML page.
+      const body = yield* isDenial(response.status)
+        ? decoded.pipe(
+            Effect.tapError(({ detail }) =>
+              Effect.logWarning("A provider denied a request without a readable explanation", {
+                provider,
+                method,
+                path,
+                status: response.status,
+                detail,
+              }),
+            ),
+            Effect.orElseSucceed(() => null),
+          )
+        : decoded;
       const answer: ProviderResponse = { status: response.status, body };
       if (response.status >= 400) {
         const { code, message } = errorOf(answer);

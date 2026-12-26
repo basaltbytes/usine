@@ -63,6 +63,8 @@ interface HetznerState {
   token: string;
   /** The status that refuses another token. */
   refusal: 401 | 403;
+  /** The text of every error response instead of the API's JSON, if set. */
+  errorPage: string | undefined;
   readonly images: ReadonlyArray<{
     readonly id: number;
     readonly type: string;
@@ -85,6 +87,8 @@ interface HetznerState {
   startingReads: number;
   /** The error that deletions get, if set. */
   deleteFails: CannedError | undefined;
+  /** Runs before a deletion takes effect. */
+  beforeDelete: Effect.Effect<void>;
   /** The error that reads of one server get, if set. */
   readFails: CannedError | undefined;
 }
@@ -108,6 +112,8 @@ interface BoatState {
   token: string;
   /** The status that refuses another token. */
   refusal: 401 | 403;
+  /** The text of every error response instead of the API's JSON, if set. */
+  errorPage: string | undefined;
   /** The host key the API reports, or `undefined` if it reports none. */
   hostKey: string | undefined;
   /** Boat's SSH forward, or `undefined` for a machine address of its own. */
@@ -168,6 +174,7 @@ export const fakeProviders = () => {
     /** The bearer token the API accepts. */
     token: "hcloud-token-for-tests",
     refusal: 401,
+    errorPage: undefined,
     images: [
       {
         id: 301,
@@ -193,6 +200,7 @@ export const fakeProviders = () => {
     unreachable: false,
     startingReads: 1,
     deleteFails: undefined,
+    beforeDelete: Effect.void,
     readFails: undefined,
   };
   const boat: BoatState = {
@@ -201,6 +209,7 @@ export const fakeProviders = () => {
     nextId: 0,
     token: "boat_key_for_tests",
     refusal: 401,
+    errorPage: undefined,
     hostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBoatHostKeyForTests",
     sshEndpoint: undefined,
     createFails: undefined,
@@ -341,6 +350,7 @@ export const fakeProviders = () => {
         if (call.method === "DELETE") {
           if (hetzner.deleteFails !== undefined)
             return [hetzner.deleteFails.status, hetznerError(hetzner.deleteFails)];
+          yield* hetzner.beforeDelete;
           hetzner.servers.delete(server.id);
           return [200, { action: { id: 9, command: "delete_server", status: "running" } }];
         }
@@ -524,7 +534,10 @@ export const fakeProviders = () => {
           calls.push({ ...call, provider });
           const [status, body] =
             provider === "hetzner" ? yield* handleHetzner(call) : yield* handleBoat(call);
-          return yield* Effect.succeed(json(request, status, body));
+          const { errorPage } = provider === "hetzner" ? hetzner : boat;
+          return status >= 400 && errorPage !== undefined
+            ? HttpClientResponse.fromWeb(request, new Response(errorPage, { status }))
+            : json(request, status, body);
         }).pipe(
           Effect.mapError((cause) =>
             Schema.isSchemaError(cause)

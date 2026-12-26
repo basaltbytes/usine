@@ -917,7 +917,7 @@ describe("Provisioned SSH Worker", () => {
           "the orphans of this instance are deleted, the held ones and another instance's stay",
         );
         if (Option.isSome(adopted)) yield* machines.release(adopted.value);
-        assert.isFalse(providers.hetzner.servers.has(11));
+        assert.isTrue(providers.hetzner.servers.has(11), "it can have the Attempt's checkout");
       }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, hetznerAddress)));
     },
   );

@@ -7,6 +7,7 @@ import {
 } from "./checks.ts";
 import { machineReuseFor } from "./reuse.ts";
 import { machineStartsFor } from "./starts.ts";
+import { machineSweepFor } from "./sweep.ts";
 import { machineHolds, machineStatusOf, type Held } from "./holds.ts";
 import { provisionerTailnetsFor } from "./tailnet/bootstrap.ts";
 import type { BrainSpec } from "@usine/core/agent/brain";
@@ -59,7 +60,6 @@ import { machineDriversFor } from "./drivers.ts";
 import { machineConnections } from "./connection.ts";
 import {
   attemptTag,
-  type ListedMachine,
   type MachineDriver,
   type MachineEndpoint,
   machineName,
@@ -571,7 +571,8 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
         attemptId: Option.some(attemptId),
         machine: Option.none(),
         holder: adopted.has(attemptId) ? "lease" : holder,
-        checkout: false,
+        // Its earlier process can have left the checkout there. A recovery's inspection corrects this.
+        checkout: true,
       });
       adopted.delete(attemptId);
       protectedAttempts.delete(attemptId);
@@ -673,90 +674,13 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
       yield* discard(entry.value.hold, "its kept checkout was removed");
   });
 
-  /** Lists `entry`'s machines and deletes those no Attempt or creation in this process holds. */
-  const sweepWorker = Effect.fn("SshExecutor.sweepMachines")(function* (entry: SshWorkerEntry) {
-    const worker = entry.address.name;
-    yield* Effect.annotateCurrentSpan({ worker });
-    const driver = yield* drivers.forEntry(entry);
-    const listed = yield* driver.list(instance, Option.some(worker));
-    const current = [...(yield* Ref.get(held)).values()].filter(
-      (machine) => machine.worker === worker && machine.provider === driver.provider,
-    );
-    const listedIds = new Set(listed.map(({ id }) => id));
-    const holding = (machine: ListedMachine) =>
-      current.find(
-        (entry) =>
-          Option.contains(entry.id, machine.id) ||
-          (Option.isNone(entry.id) &&
-            Option.exists(entry.attemptId, (attemptId) =>
-              Option.contains(machine.tags.attempt, attemptTag(attemptId)),
-            )),
-      );
-    let deleted = 0;
-    let failed = 0;
-    for (const machine of listed) {
-      const holder = holding(machine);
-      if (holder !== undefined) {
-        if (holder.state === "deleting") {
-          if (Option.isNone(holder.id))
-            yield* update(holder.hold, (found) => ({ ...found, id: Option.some(machine.id) }));
-          yield* discard(holder.hold, "an earlier deletion failed");
-          const machineEntry = yield* entryOf(holder.hold);
-          if (Option.isSome(machineEntry)) failed += 1;
-        }
-        continue;
-      }
-      if (
-        Option.exists(machine.tags.attempt, (tag) =>
-          [...protectedAttempts].some(
-            (id) =>
-              attemptTag(id) === tag &&
-              !current.some((held) => Option.contains(held.attemptId, id)),
-          ),
-        )
-      )
-        continue;
-      const removed = yield* destroy(driver, worker, machine.id).pipe(
-        Effect.as(true),
-        Effect.tapError((error) =>
-          Effect.logWarning("Could not delete a machine no Attempt holds", {
-            worker,
-            machine: machine.id,
-            message: error.message,
-          }),
-        ),
-        Effect.orElseSucceed(() => false),
-      );
-      if (!removed) {
-        failed += 1;
-        continue;
-      }
-      deleted += 1;
-      yield* Effect.logInfo("Deleted a machine that no Attempt holds", {
-        worker,
-        provider: driver.provider,
-        machine: machine.id,
-        attemptTag: Option.getOrElse(machine.tags.attempt, () => "none"),
-        runTag: machine.tags.run,
-        createdAt: DateTime.formatIso(machine.createdAt),
-      });
-    }
-    // Drops the machines whose deletion failed but which the provider no longer lists.
-    for (const machine of current)
-      if (
-        machine.driver === driver &&
-        machine.state === "deleting" &&
-        Option.exists(machine.id, (id) => !listedIds.has(id))
-      )
-        yield* unregister(machine.hold);
-    yield* Effect.logDebug("Swept the machines of a provisioned Worker", {
-      worker,
-      listed: listed.length,
-      deleted,
-      held: current.length,
-      failed,
-    });
-    return failed;
+  const sweepWorker = machineSweepFor({
+    instance,
+    drivers,
+    holds,
+    protectedAttempts,
+    discard,
+    destroy,
   });
 
   const sweep = Effect.fn("SshExecutor.sweepProvisionedMachines")(function* () {

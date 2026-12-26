@@ -26,6 +26,7 @@ import { ADDRESS, fakeMachine, INSTANCE, request, WORKER } from "../support.ts";
 import {
   boatAddress,
   boxdAddress,
+  failedReattachment,
   hetznerAddress,
   MACHINE_RUN,
   RUN,
@@ -208,19 +209,25 @@ it.live(
 );
 
 // The checkout's existence check decides whether the machine is deleted: without an answer, the
-// recovery fails, and the machine keeps the checkout for the next process.
-it.live("keeps the machine of an Attempt whose checkout the recovery can't inspect", () => {
-  const machine = fakeMachine();
-  machine.state.cacheExists = true;
-  machine.state.testDisconnects = true;
-  const providers = fakeProviders();
-  return Effect.gen(function* () {
-    const executor = yield* Executor;
-    pinnedEarlier(machine, 21);
-    retainEarlierServer(providers);
-    let salvages = 0;
-    const error = yield* executor
-      .recover(
+// recovery fails, and the machine keeps the checkout for a later one.
+it.live.each([{ holder: "the recovery" }, { holder: "the slot of its reattachment" }])(
+  "keeps the machine of an Attempt whose checkout the recovery can't inspect (held by $holder)",
+  ({ holder }) => {
+    const machine = fakeMachine();
+    machine.state.cacheExists = true;
+    machine.state.testDisconnects = true;
+    const providers = fakeProviders();
+    return Effect.gen(function* () {
+      const executor = yield* Executor;
+      const machines = yield* WorkerMachines;
+      pinnedEarlier(machine, 21);
+      retainEarlierServer(providers);
+      const hold =
+        holder === "the recovery"
+          ? Option.none()
+          : yield* machines.adopt(WORKER, request.attemptId);
+      let salvages = 0;
+      const recovery = executor.recover(
         attempt,
         {
           ...sink,
@@ -230,47 +237,65 @@ it.live("keeps the machine of an Attempt whose checkout the recovery can't inspe
             }),
         },
         Effect.succeed(request.commitAuthor),
-      )
-      .pipe(Effect.flip);
-    assert.include(error.message, "Can't reach");
-    assert.strictEqual(salvages, 0);
-    assert.isFalse(
-      machine.state.calls.some(
-        ({ command }) =>
-          plainArgs(command).some((arg) => arg.includes("'rm'")) ||
-          plainArgs(command).some((arg) => arg.includes("'worktree' 'remove'")),
-      ),
-      "nothing removes the checkout",
-    );
-    assert.isTrue(providers.hetzner.servers.has(21), "the machine stays for the next process");
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(
-      runtimeOf(machine, providers, hetznerAddress, { attemptConnections: earlierConnection }),
-    ),
-  );
-});
+      );
+      const error = yield* recovery.pipe(Effect.flip);
+      assert.include(error.message, "Can't reach");
+      assert.strictEqual(salvages, 0);
+      assert.isFalse(
+        machine.state.calls.some(
+          ({ command }) =>
+            plainArgs(command).some((arg) => arg.includes("'rm'")) ||
+            plainArgs(command).some((arg) => arg.includes("'worktree' 'remove'")),
+        ),
+        "nothing removes the checkout",
+      );
+      if (Option.isSome(hold)) yield* machines.release(hold.value);
+      yield* machines.sweep;
+      assert.isTrue(providers.hetzner.servers.has(21), "the machine stays for a later recovery");
 
-for (const provider of ["hetzner", "boat"] as const)
-  for (const status of [401, 403] as const)
-    it.live(`ends a reattachment at once when ${provider} refuses the token with ${status}`, () => {
-      const machine = fakeMachine();
-      machine.state.localFiles.set("/keys/usine_boat.pub", "ssh-ed25519 AAAA test\n");
-      const providers = fakeProviders();
-      providers[provider].token = "replaced";
-      providers[provider].refusal = status;
-      const address = provider === "hetzner" ? hetznerAddress : boatAddress;
-      return Effect.gen(function* () {
-        const executor = yield* Executor;
-        const before = providers.calls.length;
-        const refused = yield* executor
-          .prepare(CheckoutRequest.make({ ...request, reattach: true }))
-          .pipe(Effect.scoped, Effect.flip);
-        assert(refused._tag === "WorkerCapabilityError", refused.message);
-        assert.strictEqual(refused.capability, "provider");
-        assert.strictEqual(providers.calls.length - before, 1);
-      }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, address)));
-    });
+      machine.state.testDisconnects = false;
+      machine.state.salvage = "dirty";
+      yield* recovery;
+      assert.strictEqual(salvages, 1);
+      assert.isFalse(providers.hetzner.servers.has(21), "the machine is deleted after the salvage");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        runtimeOf(machine, providers, hetznerAddress, { attemptConnections: earlierConnection }),
+      ),
+    );
+  },
+);
+
+it.live.each(
+  (["hetzner", "boat"] as const).flatMap((provider) => [
+    { provider, status: 401, body: "JSON", errorPage: undefined } as const,
+    { provider, status: 403, body: "JSON", errorPage: undefined } as const,
+    // An access gateway before the API answers without the API's JSON.
+    { provider, status: 401, body: "plain text", errorPage: "Unauthorized" } as const,
+    { provider, status: 403, body: "HTML", errorPage: "<html>Forbidden</html>" } as const,
+  ]),
+)(
+  "ends a reattachment at once when $provider refuses the token with $status and $body",
+  ({ provider, status, errorPage }) => {
+    const machine = fakeMachine();
+    machine.state.localFiles.set("/keys/usine_boat.pub", "ssh-ed25519 AAAA test\n");
+    const providers = fakeProviders();
+    Object.assign(providers[provider], { token: "replaced", refusal: status, errorPage });
+    const address = provider === "hetzner" ? hetznerAddress : boatAddress;
+    return Effect.gen(function* () {
+      const executor = yield* Executor;
+      const before = providers.calls.length;
+      const refused = yield* executor
+        .prepare(CheckoutRequest.make({ ...request, reattach: true }))
+        .pipe(Effect.scoped, Effect.flip);
+      assert(refused._tag === "WorkerCapabilityError", refused.message);
+      assert.strictEqual(refused.capability, "provider");
+      assert.include(refused.message, `status ${String(status)}`);
+      assert.strictEqual(providers.calls.length - before, 1);
+    }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, address)));
+  },
+);
 
 /** What boxd answers to one `ListRegions`: its regions with their API endpoints, or an error. */
 type Discovery = Readonly<Record<string, string>> | Code;
@@ -411,6 +436,22 @@ it.live.each(
     }),
 );
 
+// Only the API itself knows that a machine is gone. Counting a gateway's page as that answer would
+// end the Attempt while its machine still has the checkout.
+it.live.each(["hetzner", "boat"] as const)(
+  "tries a reattachment again when %s's machine read answers 404 without JSON",
+  (provider) =>
+    Effect.gen(function* () {
+      const { machine, providers } = yield* createdEarlier(provider);
+      providers[provider].readFails = { status: 404, code: "NOT_FOUND", message: "scripted" };
+      providers[provider].errorPage = "<html>Not Found</html>";
+      const ended = yield* reattachmentEnd().pipe(
+        Effect.provide(runtimeOf(machine, providers, addresses[provider])),
+      );
+      assert.strictEqual(ended, "tried again");
+    }),
+);
+
 it.live("ends a reattachment whose machine is deleted after a first try found it", () =>
   Effect.gen(function* () {
     const { machine, providers } = yield* createdEarlier("hetzner");
@@ -481,5 +522,35 @@ it.live("adopts a machine without its provider, and waits for the machine within
         TestClock.layer(),
       ]),
     );
+  }),
+);
+
+it.live("keeps the machine that a preparation finds while a sweep deletes another one", () =>
+  Effect.gen(function* () {
+    const { machine, providers } = yield* createdEarlier("hetzner");
+    const { servers } = providers.hetzner;
+    const [created] = servers.values();
+    assert(created !== undefined);
+    // The provider lists the orphan first.
+    servers.clear();
+    servers.set(20, { ...created, id: 20, labels: { ...created.labels, "usine-attempt": "gone" } });
+    servers.set(created.id, created);
+    const deleting = yield* Deferred.make<void>();
+    const prepared = yield* Deferred.make<void>();
+    providers.hetzner.beforeDelete = Deferred.succeed(deleting, undefined).pipe(
+      Effect.andThen(Deferred.await(prepared)),
+    );
+    yield* Effect.gen(function* () {
+      const machines = yield* WorkerMachines;
+      yield* machines.adopt(WORKER, request.attemptId);
+      const sweeping = yield* machines.sweep.pipe(Effect.forkChild);
+      yield* Deferred.await(deleting);
+      yield* failedReattachment;
+      const [located] = yield* machines.machines;
+      assert.deepStrictEqual(located?.id, Option.some(String(created.id)));
+      yield* Deferred.succeed(prepared, undefined);
+      yield* Fiber.join(sweeping);
+      assert.deepStrictEqual([...servers.keys()], [created.id]);
+    }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, hetznerAddress)));
   }),
 );

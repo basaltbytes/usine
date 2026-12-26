@@ -36,7 +36,8 @@ export interface Held {
   readonly holder: "lease" | "recovery" | "retained";
   /**
    * Whether the machine has its Attempt's checkout, which keeps it from deletion: a checkout kept
-   * for a reattachment, until its parent task's stop is confirmed, or with unpreserved work.
+   * for a reattachment, until its parent task's stop is confirmed, or with unpreserved work. Also
+   * `true` for a machine from an earlier process until a recovery finds no checkout on it.
    */
   readonly checkout: boolean;
 }
