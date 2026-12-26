@@ -152,7 +152,7 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     let update = updates::menu_entry(state);
     let updates = item("updates", update.label, update.glyph, ids::UPDATES_OPEN);
     menu = menu.item(match update.badge {
-        Some(badge) => updates.badge(badge),
+        Some(badge) => updates.badge(badge.text()),
         None => updates,
     });
     if lists_sign_out(state) {

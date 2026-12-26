@@ -115,50 +115,75 @@ pub(crate) fn version_gate_update_action(
     None
 }
 
+/// What the account row and its menu say about the version of the app.
+pub(crate) enum UpdateBadge {
+    Ready,
+    New,
+    /// A new version that the package manager of the machine installs.
+    NewFromPackageManager,
+    /// The installed version, while no update waits for the operator.
+    Installed(String),
+}
+
+impl UpdateBadge {
+    pub fn text(&self) -> &str {
+        match self {
+            Self::Ready => "Ready",
+            Self::New | Self::NewFromPackageManager => "New",
+            Self::Installed(version) => version,
+        }
+    }
+}
+
 /// The account menu's entry for desktop updates.
 pub(crate) struct UpdatesMenuEntry {
     pub label: &'static str,
     pub glyph: &'static Icon,
-    /// That an update waits for the operator, or the installed version while there is nothing to
-    /// do.
-    pub badge: Option<String>,
+    pub badge: Option<UpdateBadge>,
 }
 
 /// Says on the account row that an update waits for the operator.
 pub(crate) fn notice(state: &AppState, theme: &UsineTheme) -> Option<El> {
-    match &state.updater.status {
-        UpdaterStatus::ReadyToRestart { .. } => {
-            Some(tone_pill("Ready", theme.colors.accent, theme))
-        }
-        UpdaterStatus::UpdateAvailable { .. } | UpdaterStatus::DownloadRequired { .. } => {
-            Some(tone_pill("New", theme.colors.accent, theme))
-        }
-        UpdaterStatus::PackageManaged {
-            available_version: Some(_),
-            ..
-        } => Some(Pill::new("New").build(theme)),
-        _ => None,
+    let badge = menu_entry(state).badge?;
+    let pill = Pill::new(badge.text());
+    match badge {
+        UpdateBadge::Ready | UpdateBadge::New => Some(pill.tone(theme.colors.accent).build(theme)),
+        UpdateBadge::NewFromPackageManager => Some(pill.build(theme)),
+        UpdateBadge::Installed(_) => None,
     }
 }
 
 /// Describes the update status for the account menu, which opens the Updates modal.
 pub(crate) fn menu_entry(state: &AppState) -> UpdatesMenuEntry {
     let (label, glyph, badge) = match &state.updater.status {
-        UpdaterStatus::ReadyToRestart { .. } => {
-            ("Restart to update", &icons::REFRESH, Some("Ready".into()))
-        }
-        UpdaterStatus::UpdateAvailable { .. }
-        | UpdaterStatus::DownloadRequired { .. }
-        | UpdaterStatus::PackageManaged {
+        UpdaterStatus::ReadyToRestart { .. } => (
+            "Restart to update",
+            &icons::REFRESH,
+            Some(UpdateBadge::Ready),
+        ),
+        UpdaterStatus::UpdateAvailable { .. } | UpdaterStatus::DownloadRequired { .. } => (
+            "Update available",
+            &icons::ARROW_DOWN,
+            Some(UpdateBadge::New),
+        ),
+        UpdaterStatus::PackageManaged {
             available_version: Some(_),
             ..
-        } => ("Update available", &icons::ARROW_DOWN, Some("New".into())),
+        } => (
+            "Update available",
+            &icons::ARROW_DOWN,
+            Some(UpdateBadge::NewFromPackageManager),
+        ),
         UpdaterStatus::Downloading { .. } => ("Downloading update…", &icons::ARROW_DOWN, None),
         UpdaterStatus::Verifying { .. } => ("Verifying update…", &icons::REFRESH, None),
         UpdaterStatus::Applying { .. } => ("Applying update…", &icons::REFRESH, None),
         _ => {
             let version = sidebar_version_tag(&state.updater.current_version);
-            ("Updates…", &icons::REFRESH, Some(version))
+            (
+                "Updates…",
+                &icons::REFRESH,
+                Some(UpdateBadge::Installed(version)),
+            )
         }
     };
     UpdatesMenuEntry {
@@ -906,6 +931,50 @@ mod tests {
         rt.invalidate();
         rt.settle_all();
         rt.frame(1.0 / 60.0);
+    }
+
+    /// Catches an account row that is silent about an update that waits for the operator, or that
+    /// says something else than the menu.
+    #[test]
+    fn the_account_row_and_its_menu_say_the_same_about_an_update() {
+        let (mut rt, _rx) = overview_runtime();
+        rt.state.sidebar_ui.account_menu_open = true;
+        let ready = UpdaterStatus::ReadyToRestart {
+            version: "0.11.0".to_owned(),
+            notes_url: None,
+            is_channel_switch: false,
+        };
+        let managed = |available: Option<&str>| UpdaterStatus::PackageManaged {
+            available_version: available.map(str::to_owned),
+            manager: "Homebrew".to_owned(),
+            command: None,
+            notes_url: None,
+        };
+        for (status, in_row, in_menu) in [
+            (ready, Some("Ready"), "Ready"),
+            (managed(Some("0.11.0")), Some("New"), "New"),
+            (managed(None), None, "v0.10.0"),
+            (UpdaterStatus::UpToDate, None, "v0.10.0"),
+        ] {
+            rt.state.updater = sample_snapshot(InstallSource::DirectAutoUpdate, status);
+            rt.invalidate();
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let elements = rt.elements();
+            let says = |key: &str, text: &str| {
+                let item = elements.iter().find(|e| e.key.as_deref() == Some(key));
+                let path = &item.unwrap_or_else(|| panic!("missing {key}")).path;
+                let mut inside = elements.iter().filter(|e| e.path.starts_with(path));
+                inside.any(|e| e.text.as_deref() == Some(text))
+            };
+            let notice = ["Ready", "New"].into_iter();
+            let notice = notice.filter(|text| says("sidebar-account", text));
+            assert_eq!(notice.collect::<Vec<_>>(), Vec::from_iter(in_row));
+            assert!(
+                says("sidebar-account-menu-item-updates", in_menu),
+                "{in_menu}"
+            );
+        }
     }
 
     fn snapshot_on(active_channel: UpdateChannel) -> UpdaterSnapshot {
