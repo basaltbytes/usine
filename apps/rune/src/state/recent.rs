@@ -55,6 +55,7 @@ impl AppState {
         for task in self.all_tasks() {
             task.forget_read();
         }
+        self.reset_walkthrough_marks();
         self.trim_recent();
     }
 

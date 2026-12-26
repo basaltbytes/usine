@@ -17,6 +17,7 @@ pub type OutputKey = (String, String);
 /// marked after it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MarksRead {
+    /// The answer isn't here. After a reset, the read starts when the save on its way has ended.
     #[default]
     Waiting,
     /// The server didn't send its marks, and the operator marked nothing since.
@@ -58,7 +59,7 @@ impl WalkthroughMarks {
     /// Drops the marks of what changed since they were made. Returns the marks to save if any went.
     fn reconcile(&mut self, payload: &WalkthroughPayload) -> Option<WalkthroughReviewState> {
         self.reconciled = true;
-        if self.persist_failed {
+        if self.read == MarksRead::Failed {
             self.state
                 .get_or_insert_with(|| empty_review_state(payload));
             return None;
@@ -105,7 +106,8 @@ impl AppState {
         result: Result<Option<WalkthroughReviewState>, String>,
     ) {
         let key = (run_id, name);
-        let waiting = |marks: &&mut WalkthroughMarks| marks.read == MarksRead::Waiting;
+        let waiting =
+            |marks: &&mut WalkthroughMarks| marks.read == MarksRead::Waiting && !marks.saving;
         let Some(marks) = self.walkthrough_marks.get_mut(&key).filter(waiting) else {
             tracing::info!(output = ?key, "Dropped the review marks that nothing waits for");
             return;
@@ -117,6 +119,7 @@ impl AppState {
             }
             Err(_) => {
                 marks.read = MarksRead::Failed;
+                marks.state = None;
                 marks.persist_failed = true;
             }
         }
@@ -179,11 +182,29 @@ impl AppState {
         seq: u64,
         error: Option<String>,
     ) {
-        if let Some(marks) = self.walkthrough_marks.get_mut(&(run_id, name))
-            && seq >= marks.last_save
-        {
-            marks.saving = false;
-            marks.persist_failed = error.is_some();
+        let key = (run_id, name);
+        let latest = |marks: &&mut WalkthroughMarks| seq >= marks.last_save;
+        let Some(marks) = self.walkthrough_marks.get_mut(&key).filter(latest) else {
+            return;
+        };
+        marks.saving = false;
+        marks.persist_failed = error.is_some();
+        let unread = marks.read == MarksRead::Waiting;
+        self.trim_walkthrough_marks();
+        if unread && self.walkthrough_marks.contains_key(&key) {
+            tracing::info!(output = ?key, "Reading the review marks that a reset left unread");
+            let (run_id, name) = key;
+            self.send(AppCommand::LoadWalkthroughReview { run_id, name });
+        }
+    }
+
+    /// Forgets the marks for a new read. Marks on their way to the server stay on screen, locked,
+    /// and are read once their save has ended, because a read could overtake it.
+    pub(super) fn reset_walkthrough_marks(&mut self) {
+        self.walkthrough_marks.retain(|_, marks| marks.saving);
+        for marks in self.walkthrough_marks.values_mut() {
+            marks.read = MarksRead::Waiting;
+            marks.reconciled = false;
         }
     }
 

@@ -572,6 +572,35 @@ impl Walkthrough {
             result: Ok(stored),
         }
     }
+
+    fn saved(&self, error: Option<&str>) -> BackendEvent {
+        BackendEvent::WalkthroughReviewSaved {
+            run_id: self.run_id.clone(),
+            name: self.name.clone(),
+            seq: 1,
+            error: error.map(str::to_owned),
+        }
+    }
+
+    /// Marks Architecture beside Overview, and resets the changes while the save is on its way.
+    /// Returns the marks on the server after the member unchecks Overview on another device.
+    fn save_and_reset(
+        &self,
+        rt: &mut Runtime<AppState>,
+        rx: &mut UnboundedReceiver<AppCommand>,
+    ) -> WalkthroughReviewState {
+        select(rt, rx, 142);
+        toggle(rt, "architecture");
+        let mut saves = sent(rx).into_iter().filter_map(|command| match command {
+            AppCommand::SaveWalkthroughReview { state, .. } => Some(state),
+            _ => None,
+        });
+        let mut stored = saves.next_back().expect("a save");
+        assert_eq!(stored.sections.len(), 2);
+        apply(rt, BackendEvent::DetailsReset);
+        stored.sections.remove("overview").expect("the mark");
+        stored
+    }
 }
 
 fn toggle(rt: &mut Runtime<AppState>, section: &str) {
@@ -656,27 +685,66 @@ fn both_tabs_of_a_task_wait_for_one_read_of_the_marks() {
     assert_eq!(saves, [["architecture", "files-and-tests", "overview"]]);
 }
 
-/// Catches marks that the app reads again while their save is on its way, and marks that it keeps
-/// after the pages that show them are gone.
+/// Catches marks from before a reset that the next save writes over what the member changed on
+/// another device, when the save ends before the page loads again.
 #[test]
-fn marks_stay_until_they_are_saved_and_no_page_has_them() {
+fn marks_are_read_again_when_their_save_ends_before_the_page_loads() {
     let ((mut rt, mut rx), walkthrough) = Walkthrough::open();
-    select(&mut rt, &mut rx, 142);
-    toggle(&mut rt, "architecture");
-    apply(&mut rt, BackendEvent::DetailsReset);
-    let output = (walkthrough.run_id.clone(), walkthrough.name.clone());
-    let marks = rt.state.walkthrough_marks[&output].state.as_ref();
-    assert_eq!(marks.expect("marks").sections.len(), 2);
+    let task = shown_task(&rt.state);
+    let elsewhere = walkthrough.save_and_reset(&mut rt, &mut rx);
 
-    let saved = BackendEvent::WalkthroughReviewSaved {
-        run_id: walkthrough.run_id,
-        name: walkthrough.name,
-        seq: 1,
-        error: None,
-    };
-    apply(&mut rt, saved);
-    apply(&mut rt, BackendEvent::DetailsReset);
-    assert!(rt.state.walkthrough_marks.is_empty());
+    apply(&mut rt, walkthrough.saved(None));
+    assert_eq!(mark_reads(&sent(&mut rx)), 0);
+    apply(&mut rt, loaded(142, task));
+    apply(&mut rt, walkthrough.output_for(142));
+    assert_eq!(mark_reads(&sent(&mut rx)), 1);
+
+    apply(&mut rt, walkthrough.marks(Some(elsewhere)));
+    toggle(&mut rt, "files-and-tests");
+    let saves = saved_marks(sent(&mut rx));
+    assert_eq!(saves, [["architecture", "files-and-tests"]]);
+}
+
+/// Catches the same when the page loads again before the save ends, a read that overtakes the save,
+/// a mark of an earlier version that counts after the read, and a refused save that the operator
+/// isn't told about.
+#[test]
+fn marks_are_read_again_when_their_save_ends_after_the_page_loads() {
+    for error in [None, Some("The server is busy")] {
+        let ((mut rt, mut rx), walkthrough) = Walkthrough::open();
+        let task = shown_task(&rt.state);
+        let mut elsewhere = walkthrough.save_and_reset(&mut rt, &mut rx);
+        let mut obsolete = elsewhere.sections["architecture"].clone();
+        obsolete.hash = "an earlier version".to_owned();
+        let sections = &mut elsewhere.sections;
+        sections.insert("files-and-tests".to_owned(), obsolete);
+
+        apply(&mut rt, loaded(142, task));
+        apply(&mut rt, walkthrough.output_for(142));
+        // The answer to a read from before the reset.
+        apply(&mut rt, walkthrough.marks(Some(elsewhere.clone())));
+        assert!(on_screen(&rt, "2 / 3 reviewed"));
+        toggle(&mut rt, "files-and-tests");
+        let commands = sent(&mut rx);
+        assert_eq!(mark_reads(&commands), 0);
+        assert!(saved_marks(commands).is_empty());
+
+        apply(&mut rt, walkthrough.saved(error));
+        assert_eq!(mark_reads(&sent(&mut rx)), 1);
+        apply(&mut rt, walkthrough.marks(Some(elsewhere)));
+        assert!(on_screen(&rt, "1 / 3 reviewed"));
+        let notice = rt.presented("walkthrough-nav-persist-failed");
+        assert_eq!(notice.is_some(), error.is_some());
+        toggle(&mut rt, "files-and-tests");
+        let saves = saved_marks(sent(&mut rx));
+        assert_eq!(
+            saves,
+            [
+                vec!["architecture"],
+                vec!["architecture", "files-and-tests"]
+            ]
+        );
+    }
 }
 
 /// Catches a page that reads its marks again, and shows none meanwhile, when it returns from behind
