@@ -170,13 +170,18 @@ const RESTART_NOTICE = "The server restarted. Your background commands stopped."
 
 const assertKept = (
   { result, log, pushed }: Effect.Success<ReturnType<typeof runPlan>>,
-  { phase, restarts }: RestartPlan,
+  { phase, restarts, tokenFailures }: RestartPlan,
 ) => {
   assert.strictEqual(pushed, "written before the restart\n", "the agent's work is on its branch");
   assert.deepStrictEqual(result, {
     state: "Succeeded",
     attempts: [{ number: 1, outcome: "Succeeded" }],
     restartsMarked: restarts,
+    reconnectErrors: Array.from(
+      { length: tokenFailures },
+      (_, index) => `GitHub didn't answer; ${tokenFailures - index} more to come`,
+    ),
+    reconnectingOnceResumed: false,
   });
   const starts = log.flatMap((entry) => ("started" in entry ? [entry] : []));
   assert.deepStrictEqual(
@@ -200,7 +205,7 @@ describe.skipIf(process.platform !== "linux").concurrent("A forced server restar
       `keeps the Attempt, its conversation, and its work after ${stop} during %s`,
       (phase) =>
         Effect.gen(function* () {
-          const plan = { phase, restarts: 1 };
+          const plan = { phase, restarts: 1, tokenFailures: 0 };
           const run = yield* runPlan(plan, stop);
           assertKept(run, plan);
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -208,10 +213,21 @@ describe.skipIf(process.platform !== "linux").concurrent("A forced server restar
     );
 
   it.live(
+    "keeps the conversation when GitHub doesn't answer twice, and shows the errors until it resumes",
+    () =>
+      Effect.gen(function* () {
+        const plan = { phase: "a model turn", restarts: 1, tokenFailures: 2 } as const;
+        const run = yield* runPlan(plan, "SIGKILL");
+        assertKept(run, plan);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    TEST_TIMEOUT,
+  );
+
+  it.live(
     "keeps the conversation after four restarts within 10 minutes",
     () =>
       Effect.gen(function* () {
-        const plan = { phase: "a model turn", restarts: 4 } as const;
+        const plan = { phase: "a model turn", restarts: 4, tokenFailures: 0 } as const;
         const run = yield* runPlan(plan, "SIGKILL");
         assertKept(run, plan);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

@@ -111,7 +111,7 @@ import { AttemptCanceled, AttemptFailed } from "@usine/core/attempt/outcome";
 import * as RunState from "@usine/core/run/state";
 import { Claimed, RetryRequest, RunAgainRequest, UnconfirmedStop } from "@usine/engine/engine";
 import { ItemContentHash, ItemProjection } from "@usine/engine/item-projection";
-import { ProjectionRevision, RunSnapshot } from "@usine/engine/run-reader";
+import { ProjectionRevision, RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
 import { TranscriptEntry, TranscriptSequence } from "@usine/engine/transcript";
 import { type ItemLabelMutation } from "@usine/github/item-writer";
 import { GitHubMerges } from "@usine/github/merge";
@@ -213,6 +213,8 @@ import {
   noWorkerWaits,
   runDuration,
   runView,
+  runSummaryView,
+  workerWaits,
 } from "../src/operator/projection.ts";
 import { personalRuns, runStateCan, type Viewer } from "../src/operator/can.ts";
 import { Message, MessageCode, MessageTemplate, plainText } from "@usine/core/message";
@@ -612,7 +614,10 @@ describe("Operator", () => {
           const before = yield* shown;
           assert.deepStrictEqual(before, [null, null, null]);
           for (const error of ["ssh: connect timed out", "GitHub answered with status 502."]) {
-            yield* Ref.set(reconnecting, [{ runId: current.run.id, worker, error }]);
+            yield* Ref.set(reconnecting, [
+              { runId: RunId.make("another-run"), worker, error: "The machine is gone" },
+              { runId: current.run.id, worker, error },
+            ]);
             const sentence = `Reconnecting to the attempt on ${worker} after a server restart. Last error: ${error}`;
             const views = yield* shown;
             assert.deepStrictEqual(views, [sentence, sentence, sentence]);
@@ -641,6 +646,22 @@ describe("Operator", () => {
         );
       }),
   );
+
+  it("doesn't show a canceled Run as reconnecting while the scheduler still lists it", () => {
+    const worker = snapshot.attempts[0]?.worker ?? assert.fail("the Run has no Attempt");
+    const waits = workerWaits(
+      [],
+      [{ runId: snapshot.run.id, worker, error: "ssh: connect timed out" }],
+    );
+    const reconnectingIn = (state: RunState.RunState) => {
+      const run = Run.make({ ...snapshot.run, state });
+      const summary = summarizeRun(RunSnapshot.make({ ...snapshot, run }));
+      return runSummaryView(summary, new Set(), declaredWorkers([]), waits).reconnecting;
+    };
+    const running = RunState.Running.make();
+    assert.isNotNull(reconnectingIn(running));
+    assert.isNull(reconnectingIn(RunState.cancelByOperator(running)));
+  });
 
   it.effect(
     "refreshes quota waits on cached boards and run details, including after dismissal",

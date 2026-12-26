@@ -178,6 +178,15 @@ describe("ConfigParser", () => {
       expect(reattachLimit.settings.maxReattachMinutes).toEqual(Option.some(45));
       const exportedReattachLimit = yield* Schema.encodeEffect(UsineConfig)(reattachLimit);
       expect(exportedReattachLimit.settings?.max_reattach_minutes).toBe(45);
+      for (const value of ["0", "-1", "1.5", '"7"', "null"]) {
+        const badReattachLimit = yield* parser
+          .parseUsineYaml(
+            InstancePath.make("usine.yaml"),
+            `version: 1\nrepos: []\nsettings:\n  max_reattach_minutes: ${value}\n`,
+          )
+          .pipe(Effect.flip);
+        expect(badReattachLimit.stage, value).toBe("schema");
+      }
       expect(configuredWorker.settings.ciPollInterval).toBe(30);
       expect(configuredWorker.settings.maxChildren).toBe(2);
       expect(configuredWorker.workers[0]?.maxConcurrentAttempts).toBe(1);

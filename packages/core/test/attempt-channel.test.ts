@@ -306,6 +306,11 @@ describe("attempt channel", () => {
       // An Attempt stored before the reattachment limit is reattached without one.
       assert(Option.isNone(storedSpec.maxReattachMinutes));
       assert.deepStrictEqual(limited.maxReattachMinutes, Option.some(15));
+      for (const maxReattachMinutes of [0, -1, 1.5])
+        yield* Schema.decodeEffect(AttemptChannel.RunSpec)({
+          ...decodedValue2,
+          maxReattachMinutes,
+        }).pipe(Effect.flip);
       // An Attempt stored before the usage-credits setting stops its children on usage credits.
       assert.isFalse(storedSpec.allowUsageCredits);
       assert.isTrue(limited.allowUsageCredits);
