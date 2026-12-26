@@ -1,6 +1,6 @@
 {
   "name": "@usine/plugin-schedule",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "The usine schedule plugin: the schedule stream, whose loops open one run per selected repository at each cron time.",
   "license": "AGPL-3.0-only",
   "repository": {

@@ -1,6 +1,6 @@
 {
   "name": "@usine/plugin-sentry",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Observe Sentry issues and give usine agents tools to inspect, archive, and resolve them.",
   "license": "AGPL-3.0-only",
   "repository": {
