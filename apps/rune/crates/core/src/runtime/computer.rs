@@ -294,6 +294,10 @@ impl RuntimeActor {
             return;
         }
         self.computers.ids.read();
+        self.save_ids();
+    }
+
+    fn save_ids(&mut self) {
         self.store_unsaved_ids();
         self.computers.ids.save();
         self.store_unsaved_ids();
@@ -356,11 +360,11 @@ impl RuntimeActor {
     }
 
     /// Uses the ID in the file for `connection`, which the member disconnected or removed, when the
-    /// file conflicts with the one that the app couldn't save.
+    /// file conflicts with the one that the app couldn't save. The connections that waited for that
+    /// get their own IDs.
     pub(super) fn settle_computer_id(&mut self, connection: &str) {
         if self.computers.ids.settle_conflict(connection) {
-            self.store_unsaved_ids();
-            self.computers.mark_stale();
+            self.save_ids();
         }
     }
 

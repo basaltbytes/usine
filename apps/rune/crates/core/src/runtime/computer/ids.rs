@@ -1,116 +1,21 @@
 //! The IDs that this installation of the app has on its instances.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::config::{DesktopPaths, MovedConnection, atomic_write};
 
+mod unsaved;
+
+pub(super) use unsaved::Unsaved;
+
 /// The later IDs, by connection.
 type Ids = BTreeMap<String, String>;
-
-/// A change of the entry of one connection in `computer-ids.json`, where `None` is no entry.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct IdChange {
-    before: Option<String>,
-    after: Option<String>,
-}
-
-/// What the app couldn't save yet. The parts depend on each other, so they stay together until the
-/// file has all of them: a rename takes the ID from the old name and gives it to the new one.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct Unsaved {
-    changes: BTreeMap<String, IdChange>,
-    /// The new names of connections by their old ones, for each edit of `config.json` since the app
-    /// can't read the IDs, oldest first.
-    renames: Vec<BTreeMap<String, String>>,
-}
-
-impl Unsaved {
-    pub(super) fn is_empty(&self) -> bool {
-        self.changes.is_empty() && self.renames.is_empty()
-    }
-
-    /// Returns `saved` with the changes.
-    fn apply_to(&self, saved: &Ids) -> Ids {
-        let mut ids = saved.clone();
-        for (connection, change) in &self.changes {
-            match &change.after {
-                Some(id) => ids.insert(connection.clone(), id.clone()),
-                None => ids.remove(connection),
-            };
-        }
-        ids
-    }
-
-    /// Changes the IDs to `ids`. A connection that changes again before a save keeps what the file
-    /// is expected to have.
-    fn change_to(&mut self, ids: &Ids, saved: &Ids) {
-        let latest = self.apply_to(saved);
-        let names: BTreeSet<_> = latest.keys().chain(ids.keys()).collect();
-        for name in names {
-            let after = ids.get(name);
-            if latest.get(name) == after {
-                continue;
-            }
-            let before = match self.changes.remove(name) {
-                Some(earlier) => earlier.before,
-                None => saved.get(name).cloned(),
-            };
-            if before.as_ref() != after {
-                let after = after.cloned();
-                self.changes
-                    .insert(name.clone(), IdChange { before, after });
-            }
-        }
-    }
-
-    /// Makes changes of the renames, now that the app knows the `saved` IDs. An ID that is already
-    /// there for a new name is one that the app never saw, so it is a conflict.
-    fn resolve_renames(&mut self, saved: &Ids) {
-        let mut ids = self.apply_to(saved);
-        let mut unexpected = BTreeSet::new();
-        for renames in std::mem::take(&mut self.renames) {
-            unexpected.extend(rename(&mut ids, &renames));
-        }
-        self.change_to(&ids, saved);
-        for name in unexpected {
-            let after = ids.get(&name).cloned();
-            let before = None;
-            self.changes.insert(name, IdChange { before, after });
-        }
-    }
-
-    /// Returns a connection for which `found` has neither the ID from before its change nor the one
-    /// after it.
-    fn conflict(&self, found: &Ids) -> Option<&str> {
-        let mut changes = self.changes.iter();
-        let conflict = changes.find(|(connection, change)| {
-            let there = found.get(*connection);
-            there.is_some() && there != change.before.as_ref() && there != change.after.as_ref()
-        });
-        conflict.map(|(connection, _)| connection.as_str())
-    }
-}
-
-/// Gives the connections their new names, and returns the ones that replaced another ID.
-fn rename(ids: &mut Ids, renames: &BTreeMap<String, String>) -> Vec<String> {
-    // Two connections can swap their names, so this takes every ID before it puts one back.
-    let taken: Vec<_> = renames
-        .iter()
-        .filter_map(|(from, to)| Some((to.clone(), ids.remove(from)?)))
-        .collect();
-    let replaced = taken.into_iter().filter_map(|(to, id)| {
-        let earlier = ids.insert(to.clone(), id);
-        earlier.map(|_| to)
-    });
-    replaced.collect()
-}
 
 /// This installation has one ID, and another one for each connection that it was added to again after
 /// a removal, since an instance never takes a removed ID back from the same member. The IDs aren't in
@@ -144,12 +49,10 @@ impl ComputerIds {
     /// next start.
     pub(super) fn of(&self, connection: &str) -> Option<&str> {
         let saved = self.saved.as_ref().ok()?;
-        let renewed = saved.renewed.get(connection);
-        let change = self.unsaved.changes.get(connection);
-        if change.is_some_and(|change| change.after.as_ref() != renewed) {
+        if self.unsaved.has(connection) {
             return None;
         }
-        Some(renewed.unwrap_or(&saved.first))
+        Some(saved.renewed.get(connection).unwrap_or(&saved.first))
     }
 
     /// Returns the ID that this installation has for a connection until it gets another one there.
@@ -184,9 +87,7 @@ impl ComputerIds {
         };
         let id = Uuid::new_v4().to_string();
         info!(connection_id = %connection, "This computer gets a new ID on an instance that removed it");
-        let mut ids = self.unsaved.apply_to(&saved.renewed);
-        ids.insert(connection.to_owned(), id);
-        self.unsaved.change_to(&ids, &saved.renewed);
+        self.unsaved.renew(connection, id, &saved.renewed);
         self.save();
     }
 
@@ -199,12 +100,10 @@ impl ComputerIds {
                 ?renames,
                 "Keeping the new names of connections until the app can read their IDs"
             );
-            self.unsaved.renames.push(renames);
+            self.unsaved.rename_later(renames);
             return;
         };
-        let mut ids = self.unsaved.apply_to(&saved.renewed);
-        rename(&mut ids, &renames);
-        self.unsaved.change_to(&ids, &saved.renewed);
+        self.unsaved.rename(&renames, &saved.renewed);
         self.save();
     }
 
@@ -227,14 +126,16 @@ impl ComputerIds {
         let Ok(saved) = &mut self.saved else {
             return;
         };
-        if self.unsaved.changes.is_empty() {
+        if self.unsaved.is_empty() {
             return;
         }
         match write(&file, &saved.renewed, &self.unsaved) {
-            Ok(ids) => {
-                info!(file = %file.display(), "Saved the new IDs of this computer");
+            Ok((ids, conflicting)) => {
+                if conflicting != self.unsaved {
+                    info!(file = %file.display(), "Saved the new IDs of this computer");
+                }
                 saved.renewed = ids;
-                self.unsaved.changes.clear();
+                self.unsaved = conflicting;
             }
             Err(error) => {
                 warn!(file = %file.display(), %error, "The new IDs of this computer can't be saved, so their connections get no link");
@@ -242,20 +143,16 @@ impl ComputerIds {
         }
     }
 
-    /// Gives up the unsaved changes if one is for `connection` and the file conflicts with them, and
-    /// uses the IDs in the file. Returns whether it did.
+    /// Uses the ID that the file has for `connection` if it conflicts with the unsaved change, and
+    /// keeps the changes of other connections for [`Self::save`]. Returns whether it did.
     pub(super) fn settle_conflict(&mut self, connection: &str) -> bool {
-        if !self.unsaved.changes.contains_key(connection) {
-            return false;
-        }
         let Ok(Some(found)) = read(&self.file(), renewed_ids) else {
             return false;
         };
-        let Some(other) = self.unsaved.conflict(&found) else {
+        if !self.unsaved.settle(connection, &found) {
             return false;
-        };
-        info!(connection_id = %connection, conflict = %other, "Using the computer IDs in the file instead of the unsaved ones");
-        self.unsaved = Unsaved::default();
+        }
+        info!(connection_id = %connection, "Using the computer ID in the file instead of the unsaved one");
         self.saved = read_ids(&self.data_dir);
         true
     }
@@ -276,21 +173,31 @@ fn read_ids(data_dir: &Path) -> Result<SavedIds, PathBuf> {
     })
 }
 
-/// Makes only the unsaved changes in the file, and returns what the file has then. `known` is what it
-/// had when the app last read it. Fails when the app can't read the file, or when the file has
-/// another ID in the place of a change: a member can restore it at any time, also while the app is
-/// closed.
-fn write(file: &Path, known: &Ids, unsaved: &Unsaved) -> Result<Ids, String> {
+/// Makes the unsaved changes in the file, and returns what the file has then. `known` is what it had
+/// when the app last read it. Leaves out and returns the changes for which the file has another ID,
+/// since a member can restore it at any time, also while the app is closed. Fails when the app can't
+/// use the file.
+fn write(file: &Path, known: &Ids, unsaved: &Unsaved) -> Result<(Ids, Unsaved), String> {
     let found = read(file, renewed_ids).map_err(|_| "the app can't use the file".to_owned())?;
-    if let Some(connection) = found.as_ref().and_then(|found| unsaved.conflict(found)) {
-        return Err(format!("the file has another ID for {connection}"));
+    let mut unsaved = unsaved.clone();
+    let mut conflicting = Unsaved::default();
+    if let Some(found) = &found {
+        let (changes, connections) = unsaved.split_conflicts(found);
+        conflicting = changes;
+        for connection in connections {
+            warn!(file = %file.display(), connection_id = %connection, "The file has another computer ID for a connection, so that and the ones that it exchanged names with get no link");
+        }
+        if unsaved.is_empty() {
+            return Ok((known.clone(), conflicting));
+        }
     }
-    let ids = unsaved.apply_to(found.as_ref().unwrap_or(known));
-    if found.as_ref() != Some(&ids) {
+    let mut ids = found.as_ref().unwrap_or(known).clone();
+    unsaved.apply_to(&mut ids);
+    if found.unwrap_or_default() != ids {
         let text = serde_json::to_vec(&ids).map_err(|error| error.to_string())?;
         atomic_write(file, &text).map_err(|error| error.to_string())?;
     }
-    Ok(ids)
+    Ok((ids, conflicting))
 }
 
 fn renewed_ids(text: &str) -> Result<Ids, Box<dyn Error>> {
