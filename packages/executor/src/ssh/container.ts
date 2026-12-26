@@ -2,6 +2,7 @@ import { findAttemptImage, prepareAttemptImage } from "./image.ts";
 import { reclaimOnceFor } from "../remote/reclaim.ts";
 import { detectRuntime, verifyPodmanLimits } from "./runtime.ts";
 import { type ContainerRuntime, runtimeOptions } from "../remote/runtime.ts";
+import type { ContainerStore, RuntimeStore } from "../remote/store.ts";
 import { tailnetOf } from "./model.ts";
 import { catalog, workerImageInputs } from "@usine/agents/harness";
 import type { Harness } from "@usine/core/agent/brain";
@@ -97,9 +98,11 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
   instance: string,
   instanceId: InstanceId,
 ) {
-  const containers = containersFor(commands);
-  const preparedCaches = new WeakSet<SshMachine>();
+  const containers = yield* containersFor(commands);
+  /** The container store of each machine whose shared caches are prepared. */
+  const preparedCaches = new WeakMap<SshMachine, ContainerStore>();
   const cacheLocks = yield* keyedLockFor<WorkerName>();
+  /** Prepares the shared caches once per machine, and returns the container store that has them. */
   const prepareCaches = Effect.fn("SshExecutor.prepareSharedCaches")(
     function* (machine: SshMachine, image: ContainerImage, runtime: ContainerRuntime) {
       const fields = {
@@ -109,12 +112,13 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
         runtime,
       };
       yield* Effect.annotateCurrentSpan(fields);
-      if (preparedCaches.has(machine)) {
+      const prepared = preparedCaches.get(machine);
+      if (prepared !== undefined) {
         yield* Effect.logDebug("Shared caches already prepared on this machine", fields);
-        return;
+        return prepared;
       }
       const detected = yield* detectRuntime(commands, machine);
-      if (Option.isNone(detected) || detected.value !== runtime)
+      if (Option.isNone(detected) || detected.value.runtime !== runtime)
         return yield* containerGap(
           machine.address.name,
           "The machine's container runtime differs from its last preflight. Run preflight before starting attempts.",
@@ -128,7 +132,8 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
         machine.address.name,
         runtime,
       );
-      preparedCaches.add(machine);
+      preparedCaches.set(machine, detected.value.store);
+      return detected.value.store;
     },
     (effect, machine) => effect.pipe(cacheLocks.withLock(machine.address.name)),
   );
@@ -207,7 +212,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
    */
   const recordContainer = Effect.fn("SshExecutor.recordContainer")(function* (
     machine: SshMachine,
-    runtime: ContainerRuntime,
+    { runtime, store }: RuntimeStore,
     slots: number,
   ) {
     const worker = machine.address.name;
@@ -225,16 +230,14 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
       process,
       image,
       runtime,
+      store,
       limits: limits.limits,
       shmSizeMib: ContainerScratchMib.make(
         Math.min(
-          Option.getOrElse(machine.address.container.shmSizeMib, () => 2048),
-          limits.limits.memoryMib,
-        ),
-      ),
-      tmpfsSizeMib: ContainerScratchMib.make(
-        Math.min(
-          Option.getOrElse(machine.address.container.tmpfsSizeMib, () => 2048),
+          machine.address.container.shmSizeMib.pipe(
+            Option.orElse(() => machine.address.container.tmpfsSizeMib),
+            Option.getOrElse(() => 2048),
+          ),
           limits.limits.memoryMib,
         ),
       ),
@@ -247,10 +250,10 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
       worker,
       host: machine.shell.destination,
       runtime,
+      store,
       image,
       ...limitFields(limits),
       shmSizeMib: settings.shmSizeMib,
-      tmpfsSizeMib: settings.tmpfsSizeMib,
     });
     return { settings, limits };
   });
@@ -263,7 +266,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
   const verifyImage = Effect.fn("SshExecutor.verifyAttemptImage")(function* (
     machine: SshMachine,
     image: ContainerImage,
-    runtime: ContainerRuntime,
+    { runtime, store }: RuntimeStore,
   ) {
     const worker = machine.address.name;
     const host = machine.shell.destination;
@@ -305,7 +308,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
           containerGap(worker, `Can't prepare the shared caches: ${error.message}`, error),
         ),
       );
-    preparedCaches.add(machine);
+    preparedCaches.set(machine, store);
     const size = yield* commands
       .run("preflight", machine.shell, runtime, [
         "run",
@@ -361,12 +364,13 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
           "Neither Podman nor Docker is installed, so attempts run as the SSH user and can read each other's credentials. Install rootless Podman or Docker to run each attempt in its own container.",
       } satisfies ContainerCheck;
     }
+    const { runtime } = selected.value;
     const present =
       preflightImage === "pull"
-        ? yield* prepareAttemptImage(commands, machine, image, selected.value, "preflight").pipe(
+        ? yield* prepareAttemptImage(commands, machine, image, runtime, "preflight").pipe(
             Effect.as(true),
           )
-        : yield* findAttemptImage(commands, machine, image, selected.value);
+        : yield* findAttemptImage(commands, machine, image, runtime);
     if (present) yield* verifyImage(machine, image, selected.value);
     // An Attempt that starts before the image is checked pulls it with the shared caches.
     else preparedCaches.delete(machine);
@@ -380,9 +384,9 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
   });
 
   /**
-   * Returns the isolation from the last preflight for this connection configuration, or detects
-   * and logs it. Without a preflight, it derives unset limits using the original slot count
-   * for a fixed machine, or one slot for a provisioned machine.
+   * Returns the isolation from the last preflight for this connection configuration, with the
+   * container store of this machine, or detects and logs it. Without a preflight, it derives unset
+   * limits using the original slot count for a fixed machine, or one slot for a provisioned machine.
    */
   const isolationOf = Effect.fn("SshExecutor.isolation")(function* (machine: SshMachine) {
     const recorded = isolations.get(machine.address);
@@ -393,13 +397,14 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
         ...fields,
         isolation: recorded._tag,
       });
-      if (recorded._tag === "Container")
-        yield* prepareCaches(machine, recorded.settings.image, recorded.settings.runtime);
-      return recorded;
+      if (recorded._tag === "SharedUser") return recorded;
+      const { settings } = recorded;
+      const store = yield* prepareCaches(machine, settings.image, settings.runtime);
+      return { _tag: "Container", settings: { ...settings, store } } satisfies AttemptIsolation;
     }
     const selected = yield* detectRuntime(commands, machine);
     if (Option.isNone(selected)) return yield* recordSharedUser(machine);
-    yield* prepareCaches(machine, imageFor(machine), selected.value);
+    yield* prepareCaches(machine, imageFor(machine), selected.value.runtime);
     const { settings } = yield* recordContainer(
       machine,
       selected.value,
@@ -421,16 +426,13 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
   ) {
     const suffix = yield* Random.nextIntBetween(0, 1_000_000_000);
     const shell = yield* containers.start("preflight", machine.shell, {
+      _tag: "Preflight",
       name: `usine-preflight-${safeSegment(machine.address.name)}-${suffix}`,
       settings,
       worker: machine.address.name,
-      attemptId: Option.none(),
-      checkout: Option.none(),
-      readOnly: [],
-      writable: [],
+      workerDirectory: machine.workerDirectory,
       logins,
       environment,
-      secrets: {},
     });
     if (settings.runtime === "podman")
       yield* verifyPodmanLimits(commands, shell, machine.address.name, settings.limits);
@@ -444,11 +446,10 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
     if (Option.isSome(runtime))
       yield* containers.sweep(
         machine.shell,
-        instance,
-        instanceId,
+        { instance, instanceId, ...runtime.value },
         worker,
+        machine.workerDirectory,
         new Set([process]),
-        runtime.value,
       );
   });
   // Runs once per destination and worker, before its first container starts. A failure is
@@ -467,6 +468,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
   );
 
   return {
+    operations: containers,
     verify,
     isolation: isolationOf,
     preflightShell,

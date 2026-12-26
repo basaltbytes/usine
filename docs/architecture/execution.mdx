@@ -130,6 +130,7 @@ On an SSH worker whose machine has Docker, the checkout isn't a linked worktree,
 | ----------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `<worker directory>/attempts`                                           | an empty tmpfs, for the children's PID files               |
 | `<worker directory>/attempts/<attempt id>`                              | the checkout, read-write                                   |
+| `/tmp`                                                                  | an empty directory on the machine's disk, read-write       |
 | `<worker directory>/repos/<repository>.git`                             | the cache, read-only                                       |
 | `<worker directory>/credentials/<attempt id>`                           | the token directory, read-only, without a gateway          |
 | `<worker directory>/gh`, `/run/usine-gateway`                           | gh's configuration and socket, read-only, behind a gateway |

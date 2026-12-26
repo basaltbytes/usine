@@ -326,8 +326,10 @@ describe("rootless Podman", () => {
       const prepared = yield* executor.prepare(request);
       const launch = yield* prepared.launch(sink).pipe(Effect.forkChild);
       yield* Deferred.await(started);
+      assert.strictEqual(machine.state.temporaryDirectories.size, 1);
       yield* executor.cancel(request.attemptId, "cancel");
       yield* Fiber.await(launch);
+      assert.strictEqual(machine.state.temporaryDirectories.size, 0);
       const stopped = machine.state.calls.find(({ line }) =>
         remoteWords(line).includes(CHILD_KILL_SCRIPT),
       );

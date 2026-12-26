@@ -1,4 +1,11 @@
 import { singleAttemptWindows } from "../windows.ts";
+import {
+  type FakeContainer,
+  listContainers,
+  respondToTemporaryDirectories,
+  type TemporaryDirectoryState,
+  temporaryDirectoryState,
+} from "./fake-containers.ts";
 import { catalog } from "@usine/agents/harness";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
@@ -146,23 +153,6 @@ interface RemoteCall {
   readonly container?: string;
 }
 
-/** A container on the fake machine. */
-interface FakeContainer {
-  /** The ID that its `docker run` printed. */
-  readonly id: string;
-  /** The arguments of its `docker run`. */
-  readonly args: ReadonlyArray<string>;
-  readonly labels: ReadonlyMap<string, string>;
-  /** The `--env-file` content read from standard input. */
-  readonly environment: string;
-  /** Whether its init runs. */
-  running: boolean;
-  /** Whether the kernel killed its init for memory, if it stopped. */
-  initKilledForMemory: boolean;
-  /** The processes that the kernel killed for memory since it started, which `memory.events` counts. */
-  oomKills: number;
-}
-
 /** A fake SSH client that forwards a local port to a Gateway's admin API. */
 interface FakeForward {
   readonly command: ChildProcess.StandardCommand;
@@ -175,7 +165,7 @@ interface FakeForward {
   readonly drop: Effect.Effect<void>;
 }
 
-interface FakeMachineState {
+interface FakeMachineState extends TemporaryDirectoryState {
   outputCollection: string;
   readonly calls: Array<RemoteCall>;
   /** The token in each credential directory on the machine, by path. */
@@ -302,6 +292,8 @@ interface FakeMachineState {
   linkedCheckout: boolean;
   /** The container markers on the machine, by path. */
   readonly markers: Set<string>;
+  /** Runs when a container's `run` arrives, before the machine has the container. */
+  beforeContainerRun: Effect.Effect<void>;
   /** The files the executor wrote on the orchestrator's machine, such as host keys, by path. */
   readonly localFiles: Map<string, string>;
   /** Each write to `localFiles`, with the number of commands that ran before it. */
@@ -447,6 +439,8 @@ export const fakeMachine = () => {
     homeFiles: new Set([".claude/.credentials.json", ".claude.json"]),
     linkedCheckout: false,
     markers: new Set(),
+    ...temporaryDirectoryState(),
+    beforeContainerRun: Effect.void,
     localFiles: new Map(),
     localWrites: [],
   };
@@ -629,17 +623,21 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
     if (line.includes("absolute=$3")) {
       // sh -c <script> sh docker <name> <count> <absolute paths...> <home files...>
       const [, , , , , name = "", count = "0", ...rest] = words;
-      state.containers.delete(name);
+      if (state.containerRemovalFails && state.containers.has(name))
+        return oneShotHandle("", 1, "container removal failed");
+      const earlier = state.containers.delete(name) ? "replaced" : "new";
       // A harness home exists only once the executor creates it or writes a file into it.
       const absolute = rest
         .slice(0, Number(count))
         .filter((path) => !isAttemptHome(path) || state.attemptHomes.has(path))
         .filter((path) => !state.missingPaths.has(path));
       const home = rest.slice(Number(count)).filter((file) => state.homeFiles.has(file));
-      return oneShotHandle(["/home/usine", ...absolute, ...home, ""].join("\n"), 0);
+      return oneShotHandle([earlier, "/home/usine", ...absolute, ...home, ""].join("\n"), 0);
     }
     if (line.startsWith("exec 'docker' 'run' ")) {
       const name = words[words.indexOf("--name") + 1] ?? "";
+      if (state.containers.has(name))
+        return oneShotHandle("", 125, `docker: The container name "/${name}" is already in use\n`);
       // Docker and Podman refuse a container with two mounts on one destination.
       const destinations = words.flatMap((word, index) =>
         words[index - 1] === "--mount"
@@ -745,23 +743,15 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
         0,
       );
     }
-    if (line.includes("ps --all")) {
-      if (words[4] !== (state.podmanInfo === undefined ? "docker" : "podman"))
+    if (words[1] === "ps") {
+      const installed = state.podmanInfo === undefined ? "docker" : "podman";
+      if (!commandLine.startsWith(`exec '${installed}'`))
         return oneShotHandle("", 127, "selected container runtime is not installed");
-      // sh -c <script> sh docker <label> <label>; a container must have both, as with docker ps.
-      const filters = words.slice(5, 7).map((label) => label.split("="));
-      const listed = [...state.containers].filter(([, container]) =>
-        filters.every(([key = "", value = ""]) => container.labels.get(key) === value),
-      );
-      return oneShotHandle(
-        listed
-          .map(
-            ([name, container]) => `${name} ${container.labels.get("dev.usine.process") ?? ""}\n`,
-          )
-          .join(""),
-        0,
-      );
+      return oneShotHandle(listContainers(state.containers, words), 0);
     }
+    const temporary = respondToTemporaryDirectories(state, line, words);
+    if (temporary !== undefined)
+      return oneShotHandle(temporary.stdout, temporary.exitCode, temporary.stderr);
     if (line.includes(': > "$1"')) {
       state.markers.add(words.at(-1) ?? "");
       return oneShotHandle("", 0);
@@ -904,6 +894,8 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
     if (line.startsWith("exec 'rm' '-rf' ")) {
       for (const target of remoteWords(line).slice(2)) {
         state.attemptHomes.delete(target);
+        for (const directory of state.temporaryDirectories)
+          if (directory.startsWith(`${target}/`)) state.temporaryDirectories.delete(directory);
         for (const directory of state.credentials.keys())
           if (directory === target || directory.startsWith(`${target}/`))
             state.credentials.delete(directory);
@@ -1088,6 +1080,8 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
         : line;
       state.calls.push({ command, line: direct, input, stdinEnvironment });
       if (/^exec '(?:docker|podman)' 'pull' /u.test(direct)) yield* state.beforePull;
+      if (/^exec '(?:docker|podman)' 'run' '.*'--name'/u.test(direct))
+        yield* state.beforeContainerRun;
       return respond(command, direct, input, stdinEnvironment);
     }),
   );
