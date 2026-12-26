@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use usine_rune_core::commands::EventSink;
 use usine_rune_core::config::{DesktopPaths, LaunchOptions};
 use usine_rune_core::keychain::MemorySecretStore;
-use usine_rune_core::runtime::start_runtime_at;
+use usine_rune_core::runtime::start_isolated_runtime;
 
 use super::super::watchdog::Watchdog;
 use super::*;
@@ -253,7 +253,7 @@ fn a_script_that_blocks_the_window_is_off_after_a_relaunch() {
     let events = Arc::new(Events::default());
     let sink: Arc<dyn EventSink> = Arc::<Events>::clone(&events);
     let store = Arc::new(MemorySecretStore::persistent());
-    let runtime = start_runtime_at(paths, LaunchOptions::default(), sink, store);
+    let runtime = start_isolated_runtime(LaunchOptions::default(), sink, store, paths);
     let told = eventually(|| {
         let events = events.0.lock().expect("lock");
         events.iter().find_map(|event| match event {
