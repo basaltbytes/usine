@@ -2,12 +2,12 @@
 
 mod app_settings;
 mod attention;
+mod board;
 pub(crate) mod computers;
 mod desktop;
 pub(crate) mod detail;
 mod full;
 mod permissions;
-mod project;
 mod reads;
 pub(crate) mod review;
 mod run;
@@ -35,7 +35,6 @@ use self::full::{
     scene_members, scene_overview_stats, scene_plugins, scene_project_access,
     scene_project_settings, scene_tokens, scene_worker_detail, scene_workers,
 };
-use self::project::sample_project;
 use crate::state::{AppState, Route};
 
 type SceneEntry = (&'static str, fn(&mut AppState));
@@ -130,6 +129,11 @@ static SCENES: &[SceneEntry] = &[
     ("run-ansi-output", run::ansi_output),
     ("loops", scene_loops),
     ("loops-drawer", scene_loops_drawer),
+    ("loops-read-only", detail::scene_loops_read_only),
+    (
+        "loops-drawer-read-only",
+        detail::scene_loops_drawer_read_only,
+    ),
     ("loops-menu", detail::scene_loops_menu),
     ("loops-source", detail::scene_loops_source),
     ("loops-label-edit", scene_loops_label_edit),
@@ -320,7 +324,7 @@ pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunS
 
 pub(crate) fn seed_ready_base(state: &mut AppState) {
     state.mark_scene_fixture();
-    let project = sample_project();
+    let project = board::sample_project();
     state.server = ready_server("/Users/operator/usine-factory");
     state.sse_live = true;
     state.refresh.last_updated = Some("21:22:57".to_owned());
