@@ -1,27 +1,33 @@
 // A stand-in for `usine up` that holds the instance like the real one: it parses its arguments as
 // `usine up` does, writes the instance record, listens with HTTP 503 for every request until it
-// has started, drains on the first SIGTERM, and then answers GET /api/version,
+// has started, hands over on the first SIGTERM, and then answers GET /api/version,
 // /api/views/navigation, and /api/views/configuration. It reads the runs to list from
 // `fixture-runs.json` in its working directory, and a gateway admin token variable from
-// `fixture-gateway-env`. If `fixture-drain` contains `never`, only a second signal ends its drain. If `fixture-close` contains `never`, its runtime
-// scope never closes, so only SIGKILL stops it. If `fixture-startup` contains
+// `fixture-gateway-env`. As it exits, it leaves the count of the attempts that `fixture-runs.json`
+// then has as running. While `fixture-handover` contains `never`, only a second signal
+// ends its handover. If `fixture-close` contains `never`, its runtime scope never closes, so only
+// SIGKILL stops it. If `fixture-startup` contains
 // `<lines> <milliseconds>`, it logs that many lines at that interval before it starts; if it
 // contains `never`, it never starts; if it contains `fail`, it answers a request with HTTP 503,
 // then exits with status 1 a second later, before it writes the admin token, as a failed migration
 // does. If
 // `fixture-unit` contains a systemd service name, it records that a service by that name runs it.
-// If `fixture-older` exists, it answers HTTP 404 for the views, as a release from before them does.
+// If `fixture-older` exists, it answers HTTP 404 for the views and leaves no count, as a release from
+// before them does.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
+import { RunReader } from "@usine/engine/run-reader";
 import { Console, DateTime, Deferred, Duration, Effect, Option } from "effect";
 import { parseCli } from "../../src/cli.ts";
 import { holdInstance } from "../../src/instance/lock.ts";
 import { InstanceRecord, ProcessId, currentLaunch } from "../../src/instance/record.ts";
 import { LaunchdService } from "../../src/instance/launchd.ts";
+import { leaveUnfinished } from "../../src/instance/unfinished.ts";
 import { SystemdUnit } from "../../src/instance/systemd.ts";
 import { withGracefulShutdown } from "../../src/shutdown.ts";
+import { takeStopRequests } from "../../src/input-requests.ts";
 
 const directory = process.cwd();
 const fixtureFile = (name) => join(directory, name);
@@ -29,6 +35,16 @@ const runs = () =>
   existsSync(fixtureFile("fixture-runs.json"))
     ? JSON.parse(readFileSync(fixtureFile("fixture-runs.json"), "utf8"))
     : [];
+// The fixture reads only the attempts of the listed runs.
+const reader = {
+  list: () =>
+    Effect.sync(() =>
+      runs().map(({ id, state }) => ({
+        run: { id },
+        attempts: [{ outcome: state === "Running" ? Option.none() : Option.some(state) }],
+      })),
+    ),
+};
 const never = (name) =>
   existsSync(fixtureFile(name)) && readFileSync(fixtureFile(name), "utf8").trim() === "never";
 const startupPlan = () =>
@@ -135,6 +151,9 @@ Effect.gen(function* () {
       : Option.none(),
   });
   yield* holdInstance(directory, record);
+  yield* takeStopRequests;
+  if (!existsSync(fixtureFile("fixture-older")))
+    yield* leaveUnfinished(directory, record.pid).pipe(Effect.provideService(RunReader, reader));
   const started = { value: false };
   const answered = yield* Deferred.make();
   yield* listen(port, started, answered);
@@ -155,7 +174,9 @@ Effect.gen(function* () {
       started.value = true;
       return {
         running: Effect.never,
-        drain: Effect.suspend(() => (never("fixture-drain") ? Effect.never : Effect.void)),
+        handover: Effect.sleep("50 millis").pipe(
+          Effect.repeat({ while: () => never("fixture-handover") }),
+        ),
       };
     }),
     requested,

@@ -17,6 +17,7 @@ Fields in this table belong to `settings`.
 | `max_attempt_minutes` | integer ≥ 1 | unlimited | Wall-clock limit per attempt in minutes (excluding operator holds and orchestrator downtime). |
 | `max_attempt_tokens` | integer ≥ 1 | unlimited | Token limit per attempt across all sessions. |
 | `max_background_wait_minutes` | integer ≥ 1 | unlimited | Maximum minutes an answered child waits for background work before returning its last answer. See [Background work](#background-work). |
+| `max_reattach_minutes` | integer ≥ 1 | unlimited | Maximum minutes usine tries to reattach an attempt after a restart before the attempt fails. See [Reattachment after a restart](#reattachment-after-a-restart). |
 | `allow_usage_credits` | boolean | `false` | Whether Claude Code children continue on usage credits after the Claude subscription plan hits its limit. Ignored by other harnesses. See [Usage credits](#usage-credits). |
 | `supervisor` | object | unset | Brain spec (`harness`, `model`, `effort`) for the supervisor. See [Supervisor](#supervisor). |
 | `supervisor_event_turns_per_day` | integer ≥ 1 | unlimited | Maximum [event turns](/guides/ask-the-supervisor/#start-turns-from-events) the instance queues per UTC day. Instance Settings shows today’s count. |
@@ -25,7 +26,7 @@ Fields in this table belong to `settings`.
 | `supervisor_limits` | object | defaults below | Resource limits for supervisor sandbox containers (requires restart). See [Host limits](#host-limits). |
 | `output_retention_days` | integer ≥ 1 | keep all | Days after an issue or pull request closes or merges before usine deletes the content of its [step outputs](/reference/configuration/agents/#step-outputs). See [Output retention](#output-retention). |
 | `upgrade_channel` | `latest` or `next` | `latest` | npm channel for instance-local `@usine/server` pins and managed global installations. |
-| `upgrade_mode` | `off`, `propose`, or `automatic` | `propose` | For managed global installations, disable checks, propose upgrades, or install once active attempts finish. |
+| `upgrade_mode` | `off`, `propose`, or `automatic` | `propose` | For managed global installations, disable checks, propose upgrades, or install as soon as a check finds a release. |
 | `web_pages` | `all` or `essential` | `all` | Pages shown in the web UI: every page, or essential operational pages only. See [Web pages](#web-pages). |
 
 usine ignores obsolete `coordinator`, `parent_model`, and `parent_effort` keys in imported files and strips them from stored settings; every attempt runs on the event-driven [coordinator](/reference/configuration/agents/#coordinator).
@@ -48,6 +49,12 @@ When a harness that reports background work (such as Claude Code running tests o
 After 15 minutes, **Needs attention** lists each remaining task with its kind and description. Select **Return the answer now** to stop the background work and return the stored answer. This has the same effect as reaching the configured wait limit. If operator input has already requested a new turn, the session refuses to return the previous answer. By default the session can wait indefinitely.
 
 Set `max_background_wait_minutes` to cap that wait. When the limit expires while background work is still running, usine returns the child's last answer, stops the background tasks, logs a warning, and salvages uncommitted work on write-access checkouts. Changes apply to new attempts; operator holds and pauses keep the child open past the limit.
+
+### Reattachment after a restart
+
+After a restart, usine reattaches each open attempt to its checkout and saved session. While the worker, its provider, or GitHub can't be reached, usine tries again after one second, then after twice the last delay, up to every 30 seconds. The attempt keeps its worker slot, and the run shows the last error. By default usine tries until it succeeds or you cancel the run. A missing checkout or refused access fails the attempt at once.
+
+Set `max_reattach_minutes` to free the slot of a worker that stays offline. When the limit passes, usine stops a try that is still running, the attempt fails, the log names the limit and the last error, and usine salvages uncommitted work if it can reach the checkout. The time counts from each restart. Changes apply to new attempts: an attempt keeps the limit that it started with, and one from before the setting existed has no limit.
 
 ### Usage credits
 

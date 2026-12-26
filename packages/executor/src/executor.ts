@@ -43,6 +43,7 @@ import {
   Scope,
 } from "effect";
 import { EXE_DEV_BOT_LOGIN } from "./exe-dev/model.ts";
+import type { ReattachmentRetry } from "./reattachment.ts";
 
 export {
   ExecutorOperation,
@@ -172,6 +173,15 @@ export class MachineUnavailableError extends Schema.TaggedError<
   worker: WorkerName,
   provider: MachineProvider,
   reason: MachineUnavailableReason,
+  /**
+   * What the provider answered about an existing machine: it doesn't have it (`gone`), the machine
+   * ended (`ended`), or it refuses the token (`refused`). `unknown` if a later request can succeed.
+   * A gateway before the provider's API can also cause `gone`, so confirm it with the provider's
+   * listing before you delete or stop protecting the machine.
+   */
+  finding: Schema.Literals(["gone", "ended", "refused", "unknown"]).pipe(
+    Schema.withConstructorDefault(Effect.succeed("unknown")),
+  ),
   /** An operator-facing summary with the provider's own message. Contains no token. */
   message: Schema.NonEmptyString,
 }) {}
@@ -322,6 +332,13 @@ export class CheckoutRequest extends Schema.Class<
    * `None` for no limit; copied into the RunSpec.
    */
   maxBackgroundWaitMinutes: Schema.Option(Schema.Int.check(Schema.isGreaterThan(0))).pipe(
+    Schema.withConstructorDefault(Effect.succeed(Option.none<number>())),
+  ),
+  /**
+   * The minutes that a later reattachment of the Attempt is tried again, or `None` for no limit;
+   * copied into the RunSpec, which a reattachment reads instead of this field.
+   */
+  maxReattachMinutes: Schema.Option(Schema.Int.check(Schema.isGreaterThan(0))).pipe(
     Schema.withConstructorDefault(Effect.succeed(Option.none<number>())),
   ),
   /** Whether children may keep working on usage credits; copied into the RunSpec. */
@@ -498,10 +515,22 @@ export class Executor extends Context.Service<
      * Verifies the Agent's brain, then acquires the checkout and credential in the caller's scope.
      * Clone, fetch, and lock waits are interruptible; on failure, releases everything acquired so
      * far. `attemptId` must be new unless `reattach` is set.
+     *
+     * A reattachment that fails for a temporary reason is tried again as `retry` says, without a
+     * limit by default. A missing checkout or a refused access fails it at once, and a limit that
+     * passes interrupts a try that still runs.
      */
     readonly prepare: (
       request: CheckoutRequest,
+      retry?: ReattachmentRetry,
     ) => Effect.Effect<PreparedAttempt, ExecutorError, Scope.Scope>;
+    /**
+     * Returns the `maxReattachMinutes` that the Attempt started with, for the `retry` of its
+     * reattachment.
+     */
+    readonly maxReattachMinutes: (
+      attemptId: AttemptId,
+    ) => Effect.Effect<Option.Option<number>, ExecutorError>;
     /**
      * Stops preparation and releases partial resources, or cancels the live parent task with a
      * grace period before forced termination, including one not reattached after a restart.
@@ -615,9 +644,9 @@ export class WorkerMachines extends Context.Service<
     ) => Effect.Effect<MachineGrant, MachineUnavailableError | WorkerCapabilityError>;
     /**
      * Holds the machine of `attemptId`, an Attempt from before a restart on `worker`, until
-     * `release`. Returns `None` if `worker` isn't provisioned or the provider no longer lists the
-     * machine. If the provider can't be read, the hold keeps a `sweep` from deleting the machine,
-     * and a later use looks it up again.
+     * `release`, so that no `sweep` deletes it. Doesn't ask the provider: the Attempt's preparation
+     * or recovery looks the machine up. Returns `None` if `worker` isn't provisioned or the
+     * Attempt's connection can't be read.
      */
     readonly adopt: (
       worker: WorkerName,
@@ -639,5 +668,15 @@ export class WorkerMachines extends Context.Service<
 >()("@usine/executor/executor/WorkerMachines") {}
 
 export { hostLoginLockLayer } from "./host-login-lock.ts";
+
+export {
+  type Reattachment,
+  type ReattachmentError,
+  type ReattachmentLimit,
+  type ReattachmentLimitPassed,
+  type ReattachmentRetry,
+  reattaching,
+  retryReattachment,
+} from "./reattachment.ts";
 
 export type { AttemptConnections } from "./attempt-connections.ts";

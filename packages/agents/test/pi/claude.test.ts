@@ -1,6 +1,7 @@
 // @module-tag timing
 import type { ClaudeUserMessage } from "../../src/harness/claude/sdk.ts";
 import { CONTINUATION_MESSAGE } from "../../src/harness/continuation.ts";
+import { serverRestartTurn } from "../../src/harness/user-turn.ts";
 import { jsonKey } from "@usine/core/json-key";
 // SDK streams and hooks require native Promises, including the test implementations.
 // @effect-diagnostics newPromise:off
@@ -1352,12 +1353,15 @@ describe("Claude child backend", () => {
               };
             },
           });
+          const host = exitingHost(0);
           // A resumed child's saved conversation holds its task, so it gets the continuation.
-          const first = resumed ? CONTINUATION_MESSAGE : request().prompt;
+          const first = resumed
+            ? `${serverRestartTurn(host)}\n${CONTINUATION_MESSAGE}`
+            : request().prompt;
           yield* Effect.gen(function* () {
             yield* (yield* ChildBackend).launch(
               ChildRequest.make({
-                ...request(undefined, undefined, exitingHost(0)),
+                ...request(undefined, undefined, host),
                 resume: resumed
                   ? Option.some(
                       HarnessSession.make({
@@ -1377,7 +1381,10 @@ describe("Claude child backend", () => {
               launches[1]?.sessionId,
               resumed ? undefined : launches[0]?.sessionId,
             );
-            assert.strictEqual(resent.message.content, first);
+            assert.strictEqual(
+              resent.message.content,
+              resumed ? CONTINUATION_MESSAGE : request().prompt,
+            );
           }).pipe(Effect.scoped, Effect.provide(claudeChild.pipe(Layer.provide(sdk))));
         }).pipe(Effect.scoped),
     );

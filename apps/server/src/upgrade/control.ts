@@ -17,6 +17,9 @@ import {
   Schema,
   Semaphore,
 } from "effect";
+import type { RunId } from "@usine/core/run";
+import type { AttemptPhase } from "@usine/engine/engine";
+import { restartEffects, upgradeEffect } from "./effect.ts";
 import { compareVersions } from "../instance/manifest.ts";
 
 export class UpgradeError extends Schema.TaggedError<
@@ -36,8 +39,13 @@ interface UpgradeOptions {
   readonly running: string;
   readonly settings: Effect.Effect<Pick<Settings, "upgradeChannel" | "upgradeMode">>;
   readonly platform: Result.Result<UpgradePlatform, UpgradeError>;
+  /** Starts no further attempt until `resume`, and doesn't wait for the running ones. */
+  readonly defer: (target: ReleaseVersion) => Effect.Effect<void>;
+  /** Waits until the running attempts finish. */
   readonly drain: (target: ReleaseVersion) => Effect.Effect<void>;
   readonly resume: Effect.Effect<void>;
+  /** What each running attempt does now, or `None` when this server runs none. */
+  readonly attempts: Effect.Effect<Option.Option<ReadonlyMap<RunId, AttemptPhase>>>;
 }
 
 export class ServerUpgrades extends Context.Service<
@@ -104,8 +112,17 @@ export const makeUpgrades = Effect.fn("Server.makeUpgrades")(function* (options:
       channel: settings.upgradeChannel,
       mode: settings.upgradeMode,
     });
-    const state = yield* Ref.get(progress);
     const result = yield* outcome;
+    // A server that an upgrade started reads the record of the helper that still checks it.
+    const state = Option.match(
+      Option.filter(result, ({ status }) => status === "installing"),
+      {
+        onNone: () => Ref.getUnsafe(progress),
+        onSome: ({ target }) => ({ phase: "installing" as const, target }),
+      },
+    );
+    const phases = yield* options.attempts;
+    const attempts = Option.match(phases, { onNone: () => [], onSome: restartEffects });
     const availableVersion =
       settings.upgradeMode === "off" ? Option.none() : yield* availableFor(settings.upgradeChannel);
     return UpgradeView.make({
@@ -114,17 +131,19 @@ export const makeUpgrades = Effect.fn("Server.makeUpgrades")(function* (options:
       mode: settings.upgradeMode,
       supported: Result.isSuccess(options.platform),
       available: Option.getOrNull(availableVersion),
-      phase: Option.exists(result, (record) => record.status === "installing")
-        ? "installing"
-        : state.phase,
+      phase: state.phase,
       target: state.phase === "waiting" || state.phase === "installing" ? state.target : null,
       message:
         state.phase === "failed"
           ? state.message
           : state.phase === "waiting"
-            ? `Waiting for admitted attempts to finish before upgrading to ${state.target}. New attempts are deferred and worker slots stay free. Cancel the pending upgrade to resume them.`
-            : null,
+            ? `The upgrade to ${state.target} waits until the running attempts finish. No other attempt starts until then, or until you cancel the upgrade.`
+            : state.phase === "installing"
+              ? `usine upgrades to ${state.target} and starts no other attempt. It then restarts for a moment, and this page reconnects by itself.`
+              : null,
       outcome: Option.getOrNull(result),
+      attempts,
+      effect: Option.isSome(phases) ? upgradeEffect(attempts) : null,
     });
   });
 
@@ -209,7 +228,8 @@ export const makeUpgrades = Effect.fn("Server.makeUpgrades")(function* (options:
       if (Option.exists(result, (record) => record.status === "installing")) {
         return yield* UpgradeError.make({ message: "An upgrade is already in progress." });
       }
-      if ((yield* Ref.get(progress)).phase !== "idle")
+      const { phase } = yield* Ref.get(progress);
+      if (phase === "waiting" || phase === "installing")
         return yield* UpgradeError.make({
           message:
             "An upgrade was already requested. Cancel it in Settings or with DELETE /api/upgrade while it is waiting.",
@@ -242,21 +262,29 @@ export const makeUpgrades = Effect.fn("Server.makeUpgrades")(function* (options:
       }).pipe(
         Effect.catchTag("UpgradeError", (error) =>
           Effect.gen(function* () {
-            yield* Ref.set(progress, {
-              phase: "failed",
-              message: `${error.message} Restart the service to resume attempt admission.`,
-            });
+            yield* options.resume;
+            yield* Ref.set(progress, { phase: "failed", message: error.message });
             yield* changed;
-            yield* Effect.logError("Server upgrade failed", {
-              previous: options.running,
-              target: target.value,
-              reason: error.message,
-            });
+            yield* Effect.logError(
+              "Server upgrade failed before it stopped the server; attempts resumed",
+              {
+                previous: options.running,
+                target: target.value,
+                reason: error.message,
+              },
+            );
           }),
         ),
       );
+      // Before the request returns, so that no attempt starts after it with either timing.
+      yield* options.defer(target.value);
       const fiber = yield* work.pipe(Effect.interruptible, Effect.forkIn(scope));
-      yield* Ref.set(progress, { phase: "waiting", target: target.value, fiber });
+      yield* Ref.set(
+        progress,
+        input.timing === "idle"
+          ? { phase: "waiting", target: target.value, fiber }
+          : { phase: "installing", target: target.value },
+      );
       yield* changed;
     },
     (effect) => lock.withPermit(Effect.uninterruptible(effect)),
@@ -350,7 +378,7 @@ export const makeUpgrades = Effect.fn("Server.makeUpgrades")(function* (options:
           target,
           outcome: result,
         });
-        yield* request(UpgradeRequest.make({ timing: "idle", version: Option.none() }));
+        yield* request(UpgradeRequest.make({ version: Option.none() }));
         return;
       }
     }

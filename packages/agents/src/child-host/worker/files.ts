@@ -94,6 +94,8 @@ export const ownerFiles = (pidFile: string, readIdentity: IdentityReader) => {
     input: join(root, "input"),
     ready: join(root, "ready"),
     heartbeat: join(root, "heartbeat"),
+    /** Exists once the owner's lease ended, so the owner stops its harness. */
+    expired: join(root, "expired"),
     acknowledged: join(root, "sequence"),
     delivered: join(root, "delivered"),
     exitFile: join(root, "exit"),

@@ -8,12 +8,15 @@ import {
   followUpOf,
   isAttachedMessage,
   isOpen,
+  isRunning,
+  keepCancel,
   type Message,
   MessageSequence,
   numbered,
   placed,
   posted,
   replied,
+  requestCancel,
   type Turn,
   type TurnEvent,
 } from "@usine/core/conversation";
@@ -99,22 +102,23 @@ export const memoryConversationStoreLayer = Layer.effect(
       Ref.get(state).pipe(Effect.map((all) => Option.fromUndefinedOr(all.get(id))));
     const record = ({ conversation, messages, turns }: Stored) =>
       ConversationRecord.make({ conversation, messages, turns });
+    const findTurn = (stored: Option.Option<Stored>, turn: Turn["id"]) =>
+      Option.flatMap(stored, ({ turns }) =>
+        Option.fromUndefinedOr(turns.find(({ id }) => id === turn)),
+      );
     const replace = (from: Turn, to: Turn) =>
       Effect.gen(function* () {
         const stored = yield* load(from.conversation);
-        const current = Option.flatMap(stored, ({ turns }) =>
-          Option.fromUndefinedOr(turns.find(({ id }) => id === from.id)),
-        );
+        const current = findTurn(stored, from.id);
         if (
           Option.isNone(stored) ||
           Option.isNone(current) ||
           current.value.state._tag !== from.state._tag
         )
           return yield* TurnConflict.make({ turn: from.id, expected: from.state._tag });
-        return {
-          ...stored.value,
-          turns: stored.value.turns.map((turn) => (turn.id === to.id ? to : turn)),
-        };
+        const next = keepCancel(current.value, to);
+        const turns = stored.value.turns.map((turn) => (turn.id === to.id ? next : turn));
+        return { next, stored: { ...stored.value, turns } };
       });
 
     yield* pruneUnusedUploads((cutoff) =>
@@ -304,15 +308,33 @@ export const memoryConversationStoreLayer = Layer.effect(
       }),
       transition: Effect.fn("ConversationStore.transition")(function* (from, to) {
         yield* Effect.annotateCurrentSpan({ turn: from.id, from: from.state._tag });
-        yield* replace(from, to).pipe(Effect.flatMap(save), serialized);
+        return yield* replace(from, to).pipe(
+          Effect.flatMap(({ next, stored }) => Effect.as(save(stored), next)),
+          serialized,
+        );
+      }),
+      cancel: Effect.fn("ConversationStore.cancel")(function* ({ conversation, id }, by) {
+        yield* Effect.annotateCurrentSpan({ conversation, turn: id });
+        return yield* Effect.gen(function* () {
+          const stored = yield* load(conversation);
+          const turn = Option.filter(findTurn(stored, id), isRunning);
+          if (Option.isNone(turn))
+            return yield* TurnConflict.make({ turn: id, expected: "Running" });
+          const canceling = requestCancel(turn.value, by);
+          yield* replace(turn.value, canceling).pipe(Effect.flatMap(({ stored }) => save(stored)));
+          return canceling;
+        }).pipe(serialized);
       }),
       answer: Effect.fn("ConversationStore.answer")(function* (from, to, reply) {
         yield* Effect.annotateCurrentSpan({ turn: from.id });
         return yield* Effect.gen(function* () {
-          const stored = yield* replace(from, to);
-          const message = replied(to, reply, nextMessage(stored));
-          yield* save({ ...stored, messages: [...stored.messages, message] });
-          return message;
+          const { next, stored } = yield* replace(from, to);
+          const messages =
+            next.state._tag === "Succeeded"
+              ? [...stored.messages, replied(to, reply, nextMessage(stored))]
+              : stored.messages;
+          yield* save({ ...stored, messages });
+          return next;
         }).pipe(serialized);
       }),
       append: Effect.fn("ConversationStore.append")(function* (turn, events) {

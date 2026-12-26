@@ -14,7 +14,10 @@ import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/f
 import { suggestionsOf } from "~/lib/testing/suggestions";
 import "~/index.css";
 
-const renderSettings = (rule?: Schema.JsonObject) => {
+const renderSettings = (
+  rule?: Schema.JsonObject,
+  settings: Schema.JsonObject = { ci_poll_interval: 60 },
+) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -24,9 +27,7 @@ const renderSettings = (rule?: Schema.JsonObject) => {
   const Fields = rule === undefined ? SettingsFields : RuleFields;
   const changes: Array<Schema.JsonObject> = [];
   const Form = () => {
-    const [value, setValue] = useState<Schema.JsonObject>(
-      rule ?? { settings: { ci_poll_interval: 60 } },
-    );
+    const [value, setValue] = useState<Schema.JsonObject>(rule ?? { settings });
     return (
       <Fields
         value={value}
@@ -169,6 +170,21 @@ it("removes the daily event turn limit when the admin clears the field", async (
     });
     await limit.fill("");
     expect(changes.at(-1)).toEqual({ settings: { ci_poll_interval: 60 } });
+  } finally {
+    unmount();
+  }
+});
+
+// Catches a field that writes another limit, such as the attempt limit.
+it("writes settings.max_reattach_minutes and removes it when the admin clears the field", async () => {
+  const others = { ci_poll_interval: 60, max_attempt_minutes: 90 };
+  const { changes, unmount } = renderSettings(undefined, others);
+  try {
+    const limit = page.getByRole("spinbutton", { name: "Reconnect limit (minutes)" });
+    await limit.fill("7");
+    expect(changes.at(-1)).toStrictEqual({ settings: { ...others, max_reattach_minutes: 7 } });
+    await limit.fill("");
+    expect(changes.at(-1)).toStrictEqual({ settings: others });
   } finally {
     unmount();
   }

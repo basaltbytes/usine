@@ -19,6 +19,10 @@ record() {
       "$previous" "$target" "$1" "$message" > "$folder/result.tmp"
   fi
   mv "$folder/result.tmp" "$folder/result.json"
+  # A mark of an earlier upgrade, or of this one: the result says now what a start may do.
+  if ! rm -f -- "$folder/unaccepted"; then
+    printf 'upgrade record file=%s status=not-removed\n' "$folder/unaccepted" >&2
+  fi
   printf 'upgrade previous=%s target=%s status=%s reason=%s\n' "$previous" "$target" "$1" "$message"
 }
 
@@ -44,29 +48,38 @@ start_server() {
   timeout 30s systemctl start "$unit"
 }
 
+# Returns 0 once the unit stopped, 1 if it still runs after the given number of seconds, 2 on an error.
+wait_until_stopped() {
+  local deadline=$((SECONDS+$1))
+  while true; do
+    state=$(service_state) || return 2
+    if [ "$state" = inactive ] || [ "$state" = failed ]; then return 0; fi
+    if [ "$SECONDS" -ge "$deadline" ]; then return 1; fi
+    sleep 1
+  done
+}
+
+signal_server() {
+  main_pid=$(systemctl show --property=MainPID --value "$unit") || return 1
+  if [ "$main_pid" -gt 0 ] && ! kill "-$1" "$main_pid"; then
+    printf 'upgrade shutdown unit=%s pid=%s signal=%s failed; checking unit state\n' "$unit" "$main_pid" "$1"
+  fi
+}
+
+# Sends one signal, so that the server finishes its handover in the given time. The second signal
+# skips the rest of the handover.
 stop_server() {
+  local limit=$1 status=0
   systemctl stop --no-block "$unit" || return 1
-  sleep 1
-  # A second signal uses the same recovery path as usine restart --force.
-  main_pid=$(systemctl show --property=MainPID --value "$unit") || return 1
-  if [ "$main_pid" -gt 0 ] && ! kill -TERM "$main_pid"; then
-    printf 'upgrade shutdown unit=%s pid=%s signal=TERM failed; checking unit state\n' "$unit" "$main_pid"
-  fi
-  for ((i=0; i<60; i++)); do
-    state=$(service_state) || return 1
-    if [ "$state" = inactive ] || [ "$state" = failed ]; then return 0; fi
-    sleep 1
-  done
-  main_pid=$(systemctl show --property=MainPID --value "$unit") || return 1
-  if [ "$main_pid" -gt 0 ] && ! kill -KILL "$main_pid"; then
-    printf 'upgrade shutdown unit=%s pid=%s signal=KILL failed; checking unit state\n' "$unit" "$main_pid"
-  fi
-  for ((i=0; i<5; i++)); do
-    state=$(service_state) || return 1
-    if [ "$state" = inactive ] || [ "$state" = failed ]; then return 0; fi
-    sleep 1
-  done
-  return 1
+  wait_until_stopped "$limit" || status=$?
+  if [ "$status" -ne 1 ]; then return "$status"; fi
+  printf 'upgrade shutdown unit=%s reason=handover-exceeded limit_seconds=%s\n' "$unit" "$limit"
+  signal_server TERM || return 1
+  status=0
+  wait_until_stopped 60 || status=$?
+  if [ "$status" -ne 1 ]; then return "$status"; fi
+  signal_server KILL || return 1
+  wait_until_stopped 5
 }
 
 fi
@@ -281,6 +294,26 @@ restore_previous() {
   return 1
 }
 
+# Replaces the copy that proved that a backup works with one of the stopped server's database.
+final_backup() {
+  local copy="$snapshot/final.sqlite"
+  printf 'upgrade backup-final previous=%s target=%s snapshot=%s\n' "$previous" "$target" "$snapshot"
+  (cd "$folder/../.." && timeout 5m node "$prefix/lib/node_modules/@usine/server/dist/main.js" backup "$copy") || return 1
+  mv -f "$copy" "$snapshot/runtime.sqlite" || return 1
+}
+
+# Marks the target before it is installed. A start of it touches no attempt while the mark is there,
+# also when this script was killed before it recorded a result.
+mark_unaccepted() {
+  printf '%s\n' "$target" > "$folder/unaccepted.tmp" || return 1
+  mv -f "$folder/unaccepted.tmp" "$folder/unaccepted"
+}
+
+# The time of the server's handover and of the shutdown after it.
+handover_seconds=390
+# A server that the helper didn't accept touched no attempt, so it has nothing to hand over.
+rejected_seconds=60
+
 # The lock is outside node_modules and survives replacement of the package.
 exec 9> "$folder/helper.lock"
 flock -n 9 || exit 0
@@ -298,21 +331,30 @@ if ! backup_data; then
   record failed 'Could not back up the databases; the server and packages were not changed. Check the upgrade service output.'
   exit 1
 fi
-if ! stop_server; then
+if ! stop_server "$handover_seconds"; then
   record failed 'Could not stop the server; no package was changed.'
+  exit 1
+fi
+if ! final_backup; then
+  if start_server; then
+    record failed 'Could not back up the databases of the stopped server. The previous version runs again and no package was changed. Check the upgrade service output.'
+  else
+    record failed 'Could not back up the databases of the stopped server, and could not start it again. No package was changed. Start it manually and check the upgrade service output.'
+  fi
   exit 1
 fi
 reason='The package could not be installed.'
 failure_stage=install
-if install_version "$target" --prefer-offline --no-audit; then
+if mark_unaccepted && install_version "$target" --prefer-offline --no-audit; then
   failure_stage=health-check
   if start_server; then
     if healthy "$target" ready; then
+      # The new server resumes the attempts once it reads this record.
+      record good ''
       run_backup_hook || true
       if ! prune_backups; then
         printf 'upgrade backup-prune folder=%s status=failed; check the upgrade service output and remove old backups manually\n' "$backup_root" >&2
       fi
-      record good ''
       exit 0
     fi
     reason=$health_reason
@@ -324,11 +366,11 @@ fi
 printf 'upgrade rollback previous=%s target=%s failure_stage=%s reason=%s\n' "$previous" "$target" "$failure_stage" "$reason"
 recovery_status=rolled-back
 recovery_reason=
-if stop_server && restore_previous && restore_data && start_server && healthy "$previous" version; then
+if stop_server "$rejected_seconds" && restore_previous && restore_data && start_server && healthy "$previous" version; then
   record "$recovery_status" "$reason"
   if [ "$recovery_status" = failed ]; then exit 1; fi
 else
-  if ! stop_server; then
+  if ! stop_server "$rejected_seconds"; then
     record failed 'Rollback failed and the service could not be stopped. Stop it manually and check the upgrade service output.'
     exit 1
   fi

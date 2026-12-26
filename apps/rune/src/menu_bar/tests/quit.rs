@@ -78,10 +78,11 @@ fn the_question_follows_what_a_quit_interrupts() {
     assert!(!rt.state.asks_to_quit());
 }
 
-/// Catches a question that promises to continue a conversation of the local server, which a quit
-/// ends, one that a closing window skips, and one over a conversation of a remote instance.
+/// Catches a question that says a quit stops a conversation of the local server for good, one that a
+/// closing window skips, one over a conversation of a remote instance, and one that repeats while
+/// the app quits.
 #[test]
-fn a_conversation_of_the_local_server_stops_with_the_app() {
+fn a_conversation_of_the_local_server_continues_when_the_app_opens_again() {
     let app = |pid: Option<u32>, runs: bool| {
         let (rt, _sent) = mount_scene("conversations", (1360.0, 860.0), |state| {
             assert_eq!(state.running_conversations(), 1);
@@ -109,8 +110,13 @@ fn a_conversation_of_the_local_server_stops_with_the_app() {
         frame(&mut rt);
         let dialog = rt.accessibility_json().to_string();
         assert!(dialog.contains("A conversation is running on this computer"));
-        assert!(dialog.contains("Quitting stops it. You can run it again later."));
-        assert!(!dialog.contains("when you open usine again"), "{dialog}");
+        assert!(dialog.contains("It continues when you open usine again."));
+        assert!(!dialog.contains("Quitting stops"), "{dialog}");
+
+        rt.update(|s, _| s.on_quitting());
+        assert_eq!(close(&mut rt), CloseResponse::Close);
+        assert_eq!(quit(&mut rt, QuitReason::User), QuitResponse::Quit);
+        assert!(!rt.state.asks_to_quit());
     }
 
     let mut rt = app(Some(4190), true);
@@ -118,8 +124,18 @@ fn a_conversation_of_the_local_server_stops_with_the_app() {
     assert_eq!(runs, 1);
     assert_eq!(quit(&mut rt, QuitReason::User), QuitResponse::Defer);
     let dialog = rt.accessibility_json().to_string();
-    assert!(dialog.contains("Quitting stops it. You can run it again later."));
+    assert!(!dialog.contains("Quitting stops"), "{dialog}");
     assert!(dialog.contains("1 run is in progress on this computer."));
+
+    let mut rt = app(Some(4190), false);
+    rt.state.computers.this.open_turns = 1;
+    assert_eq!(quit(&mut rt, QuitReason::User), QuitResponse::Defer);
+    let dialog = rt.accessibility_json().to_string();
+    assert!(dialog.contains("Quitting stops the conversation of the remote instance."));
+    assert!(dialog.contains("The one of the local server continues when you open usine again."));
+
+    rt.update(|s, _| s.on_quitting());
+    assert_eq!(quit(&mut rt, QuitReason::User), QuitResponse::Quit);
 }
 
 /// Catches a quit that interrupts runs without a word, a question that a remote instance or a

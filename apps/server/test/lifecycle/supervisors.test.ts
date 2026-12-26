@@ -199,7 +199,10 @@ describe("instance service supervisors", { timeout: SCENARIO_TIMEOUT_MS }, () =>
       const again = yield* probeInstance(directory).pipe(Effect.provide(services));
       assert(again._tag === "Running");
       pids.add(again.record.pid);
+      // launchctl reports this when the process outlives its own wait, as during a handover.
+      writeFileSync(join(directory, "launchctl-in-progress"), "");
       yield* runCli(directory, ["stop", "--timeout", "20"], environment);
+      assert.isFalse(alive(again.record.pid));
       const home = yield* Config.String("HOME");
       const calls = readFileSync(join(directory, "launchctl.log"), "utf8").trim().split("\n");
       assert.deepStrictEqual(

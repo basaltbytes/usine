@@ -23,7 +23,7 @@ import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { computersLayer } from "@usine/orchestrator/computers";
 import { memoryComputerStoreLayer } from "@usine/orchestrator/computers/memory";
-import { conversationsLayer } from "@usine/orchestrator/conversation";
+import { conversationsLayer, SupervisorHandover } from "@usine/orchestrator/conversation";
 import { memoryConversationStoreLayer } from "@usine/orchestrator/conversation/memory";
 import { permissionsLayer } from "@usine/orchestrator/conversation/permissions";
 import { memoryPermissionStoreLayer } from "@usine/orchestrator/conversation/permissions/memory";
@@ -190,6 +190,7 @@ export const serveWith = Effect.fn("test.serve")(function* ({
     Layer.provide(
       Layer.mergeAll(
         Layer.succeedContext(stores),
+        SupervisorHandover.layer(),
         operator,
         editor,
         changeBusLayer,

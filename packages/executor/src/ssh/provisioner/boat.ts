@@ -6,7 +6,14 @@ import {
   WorkerCapabilityError,
 } from "../../executor.ts";
 import type { BoatProvisioner } from "../model.ts";
-import { failureText, type ProviderFailure, providerApiFor, ProviderUnanswered } from "./http.ts";
+import {
+  findingOf,
+  failureText,
+  type ProviderFailure,
+  providerApiFor,
+  ProviderUnanswered,
+  refusesToken,
+} from "./http.ts";
 import {
   attemptTag,
   attemptsFromTag,
@@ -179,15 +186,18 @@ export const boatDriverFor = (
       ProviderApiError.make({
         provider: "boat",
         operation,
-        status: failure._tag === "ProviderRefused" ? Option.some(failure.status) : Option.none(),
+        refused: creationReason(failure) === "refused" && refusesToken(failure),
         message: `Boat couldn't ${operation}: ${failureText(failure)}`,
       });
 
     const providerGap = (message: string, cause: unknown) =>
       WorkerCapabilityError.make({ worker, capability: "provider", message, cause });
 
-    const unavailable = (reason: MachineUnavailableReason, message: string) =>
-      MachineUnavailableError.make({ worker, provider: "boat", reason, message });
+    const unavailable = (
+      reason: MachineUnavailableReason,
+      message: string,
+      finding: MachineUnavailableError["finding"] = "unknown",
+    ) => MachineUnavailableError.make({ worker, provider: "boat", reason, finding, message });
 
     const verify = Effect.fn("BoatDriver.verify")(
       function* (_worker: WorkerName, maxConcurrentAttempts: number) {
@@ -320,6 +330,7 @@ export const boatDriverFor = (
               `The new Boat sandbox ended in state ${sandbox.state}${
                 sandbox.error === undefined || sandbox.error === null ? "" : `: ${sandbox.error}`
               }`,
+              "ended",
             );
           yield* Effect.logDebug("Waiting for the Boat sandbox to be ready", {
             worker,
@@ -350,6 +361,8 @@ export const boatDriverFor = (
                   failure.status === 404
                     ? "Boat removed the new sandbox before it was ready"
                     : `Boat couldn't ready the new sandbox: ${failureText(failure)}`,
+                  // Boat also answers 403 for an account limit, which can pass.
+                  creationReason(failure) === "quota" ? "unknown" : findingOf(failure),
                 ),
               ),
           }),

@@ -291,7 +291,7 @@ A worker with `paused: true` keeps its slots and preflight but takes no new atte
 
 A reservation naming a worker, as a reattaching run's does, takes only that worker's slot, before unnamed ones; it waits while that worker is full, and later runs can take other workers. For an undeclared worker, it logs a warning and waits for a reload that declares it. `occupy` takes a slot at once for an attempt already running, as at engine startup, even with none free, logging a warning; the worker then takes no new attempt until enough end, and each extra slot retires with its attempt. An unknown worker gets no slot, with a warning.
 
-With `options.machines` (`WorkerMachines`, which the SSH composition passes), the scheduler leases a slot before the engine persists the attempt. `execute` then creates the machine with that attempt's ID in its initial labels. A failed creation retries within the same attempt, keeping its slot, and pauses further creation on that worker for `provisioner.timings.creation_backoff_min` seconds, doubling up to `creation_backoff_max` (30 and 600 by default). It does not consume an engine retry. Other workers continue. Cancellation interrupts creation and deletes the machine; releasing the lease frees the slot. A reattachment adopts its existing machine, and `occupy` uses that machine too. `StepExecutor.sweep` runs the executor cleanup, then the machine sweep.
+With `options.machines` (`WorkerMachines`, which the SSH composition passes), the scheduler leases a slot before the engine persists the attempt. `execute` then creates the machine with that attempt's ID in its initial labels. A failed creation retries within the same attempt, keeping its slot, and pauses further creation on that worker for `provisioner.timings.creation_backoff_min` seconds, doubling up to `creation_backoff_max` (30 and 600 by default). It does not consume an engine retry. Other workers continue. Cancellation interrupts creation and deletes the machine; releasing the lease frees the slot. A reattachment adopts its existing machine, and `occupy` uses that machine too. Before it prepares a reattached attempt, `execute` retries a failed read of the commit author with `retryReattachment` from `@usine/executor`, unless GitHub refuses it. The read and the preparation share the limit that the attempt started with (`settings.max_reattach_minutes`, none by default), counted from the start of `execute`. `WorkerStatus.reconnecting` lists the runs whose last try failed, with the error; `RunView.reconnecting` shows it as a sentence on boards, task pages, run details, and the overview. `StepExecutor.sweep` runs the executor cleanup, then the machine sweep.
 
 A provider quota refusal creates a worker entry in Needs attention with the provider message and recovery steps. `WorkerStatus.provisioning` retains the quota message through backoff and transient failures until machine creation succeeds. Its `waitingRuns` identifies leases without a machine; these runs expose `RunView.machineWait` on boards, task pages, run details, and the overview. A run that already has a machine keeps running without that waiting reason. Dismissal hides the attention entry while preserving the waiting reason.
 
@@ -508,11 +508,15 @@ The CI monitor regression test keeps a persisted CI wait open across six simulat
 
 See [Development](../../README.md#development) for temporary storage selection and worker concurrency.
 
-## Idle upgrade waits
+## Upgrade waits and restarts
 
 Run views expose `upgradeWait` while attempt admission defers them, and the desk reports `WaitingForUpgrade` with the requested version. Worker rows show the same upgrade wait while free slots remain available after cancellation. Overview refreshes these fields independently of persisted run changes. After ten minutes with deferred runs, `UpgradeDrainNeed` appears in Needs attention and supports dismissal and undo.
 
-`checkUpgrade` targets the instance and requires `admin`. A supervisor turn needs permission for each check. The server refreshes the available release without asking the engine to drain attempts.
+While a server restarts, `RunView.reconnection` of a running run has the line to show and `active`, which stays true until the engine of the new process resumed the attempt that the earlier one left open. `AttemptView.reattachedLine` has the sentence for an attempt that resumed.
+
+`SupervisorHandover` (`/conversation`) ends the supervisor turns of a stopping server. `finish(limit)` starts no other turn and waits for the running turns and for the actions that members approved. A turn that the stop cut is queued again when the conversations next start, and reads what it already did, so an action that a member approved runs once. However many stops cut it, it runs again, unless a member canceled it: a cancellation is stored as `canceledBy` before the session stops, and the next start then ends the turn.
+
+`checkUpgrade` targets the instance and requires `admin`. A supervisor turn needs permission for each check. The server refreshes the available release without asking the engine to defer attempts.
 
 `GET /api/upgrade` reports the requested target and explains the waiting phase. `DELETE /api/upgrade` cancels a pending request before installation begins.
 

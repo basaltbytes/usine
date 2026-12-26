@@ -54,6 +54,7 @@ import { keepingProgress, verifyHarnessReadiness } from "../harness-preflight.ts
 import { keyedLockFor } from "../keyed-lock.ts";
 import { cacheDirectoryName, CheckoutDisposition } from "../provision.ts";
 import { remoteCommandsFor } from "../remote/commands.ts";
+import { AccessRefused, CheckoutGone } from "../reattachment.ts";
 import { renewableCredential } from "../renewable-credential.ts";
 import type { SandboxRequestError } from "./client.ts";
 import { CloudflareWorkers, cloudflareWorkersFor, type CloudflareWorker } from "./workers.ts";
@@ -103,6 +104,17 @@ const operationError =
   (operation: ExecutorOperation) =>
   (error: SandboxRequestError): ExecutorOperationError =>
     ExecutorOperationError.make({ operation, message: error.message, cause: error });
+
+/** Returns the failure of a preparation's request: a `credentials` gap if the Worker refused the token. */
+const prepareError = (error: SandboxRequestError): ExecutorOperationError | WorkerCapabilityError =>
+  error.refused
+    ? WorkerCapabilityError.make({
+        worker: error.worker,
+        capability: "credentials",
+        message: error.message,
+        cause: AccessRefused.make({ message: error.message }),
+      })
+    : operationError("prepare")(error);
 
 /** Returns why `address` can't run `brain`, or `None` if it can. */
 const brainGap = (
@@ -453,7 +465,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
               credentialsFor(worker.address, Option.some(token), issuedAt),
             ),
           ),
-          Effect.mapError(operationError(operation)),
+          Effect.mapError(operation === "prepare" ? prepareError : operationError(operation)),
         );
       const credential = yield* renewableCredential(
         codeHost.credential,
@@ -798,14 +810,12 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
       yield* claim(name);
       yield* Cache.get(orphansReconciled, worker);
       if (request.reattach) {
-        const summary = yield* worker.client
-          .get(name)
-          .pipe(Effect.mapError(operationError("prepare")));
+        const summary = yield* worker.client.get(name).pipe(Effect.mapError(prepareError));
         if (!Option.exists(summary, ({ running }) => running))
           return yield* ExecutorOperationError.make({
             operation: "prepare",
             message: "The reattached attempt's sandbox no longer runs, so its checkout is gone",
-            cause: new Error(name),
+            cause: CheckoutGone.make({ missing: name }),
           });
       }
       const fields = { attemptId: request.attemptId, worker: request.worker, host: name };
@@ -895,7 +905,8 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
         isLive: lifecycle.isLive,
         outcome: lifecycle.outcome,
         preflight,
-        prepare: (request) => lifecycle.prepare(request, admit(request)),
+        maxReattachMinutes: lifecycle.maxReattachMinutes,
+        prepare: (request, retry) => lifecycle.prepare(request, admit(request), retry),
         sweep: Effect.void,
       }),
     ).pipe(Context.add(CloudflareWorkers, membership));

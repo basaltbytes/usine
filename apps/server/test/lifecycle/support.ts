@@ -1,8 +1,8 @@
 import { jsonKey } from "@usine/core/json-key";
-import { type Brand, Duration, Effect, Layer, Option, Schema } from "effect";
+import { type Brand, Deferred, Duration, Effect, Layer, Option, Schedule, Schema } from "effect";
 // The test fixture uses native subprocess handles and synchronous process operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import {
   chmodSync,
   mkdirSync,
@@ -22,16 +22,18 @@ import { fileURLToPath } from "node:url";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { FetchHttpClient, type HttpClient } from "effect/http";
-import { afterEach } from "@effect/vitest";
+import { afterEach, assert } from "@effect/vitest";
 import { freePort } from "../support/port.ts";
 import { type ServerOrigin } from "../../src/deployment.ts";
 import { LifecycleOptions, type UpLogLevel } from "../../src/cli.ts";
 import { startDetached } from "../../src/detach.ts";
-import { InstanceLaunch } from "../../src/instance/record.ts";
+import { hasStarted } from "../../src/instance/operator-api.ts";
+import { InstanceLaunch, ProcessId } from "../../src/instance/record.ts";
+import { probeInstance } from "../../src/instance/state.ts";
 
 export const SCENARIO_TIMEOUT_MS = 60_000;
 export const FIXTURE = fileURLToPath(new URL("../fixtures/instance.mjs", import.meta.url));
-const CLI = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
+export const CLI = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
 
 const folders: Array<string> = [];
 export const pids = new Set<number>();
@@ -62,8 +64,8 @@ export const run = <A, E>(
   effect: Effect.Effect<A, E, NodeServices.NodeServices | HttpClient.HttpClient>,
 ) => effect.pipe(Effect.provide(services));
 
-export const options = (seconds: number, force = false) =>
-  LifecycleOptions.make({ timeout: Duration.seconds(seconds), force });
+export const options = (seconds: number, wait = false) =>
+  LifecycleOptions.make({ timeout: Option.some(Duration.seconds(seconds)), wait });
 
 /** The fallback launch of a restart that must find the instance record. */
 export const recordedOnly = Effect.die(new Error("usine restart used the fallback launch"));
@@ -126,6 +128,75 @@ export const runCli = (
         error === null ? resolve(stdout) : reject(CliCommandFailed.make({ message: stderr })),
     );
   });
+
+/**
+ * Waits until the instance answers requests, and so listens for a stop. It writes its record before
+ * that, and a stop that arrives in between ends the process without a handover. Fails after 40
+ * seconds, because the real CLI starts slowly on a loaded machine.
+ */
+export const started = Effect.fn("test.started")(function* (directory: InstanceDirectory) {
+  const answers = yield* probeInstance(directory).pipe(
+    Effect.flatMap((state) =>
+      state._tag === "Running" ? hasStarted(state.record.launch) : Effect.succeed(false),
+    ),
+    Effect.repeat({
+      schedule: Schedule.spaced("50 millis").pipe(Schedule.upTo({ duration: "40 seconds" })),
+      until: (answered) => answered,
+    }),
+    Effect.provide(services),
+  );
+  assert(answers, "the instance didn't start");
+});
+
+/**
+ * Waits until the instance recorded its first signal, while its handover is held. Fails after 20
+ * seconds, before the scenario's own timeout.
+ */
+export const handingOver = Effect.fn("test.handingOver")(function* (directory: InstanceDirectory) {
+  const state = yield* probeInstance(directory).pipe(
+    Effect.repeat({
+      schedule: Schedule.spaced("50 millis").pipe(Schedule.upTo({ duration: "20 seconds" })),
+      until: (current) => current._tag === "Running" && current.record.stoppingSince !== undefined,
+    }),
+    Effect.provide(services),
+  );
+  assert(state._tag === "Running", "the instance stopped without waiting for its handover");
+  assert(state.record.stoppingSince !== undefined, "the instance recorded no signal");
+});
+
+/**
+ * Starts `script` with a pipe as its standard input. By default, it takes its stop requests there,
+ * as the server of the desktop app does on Windows. `requests` replaces the variable that this
+ * process inherited, also when it is empty.
+ */
+export const startWithInput = Effect.fn("test.startWithInput")(function* (
+  directory: InstanceDirectory,
+  script: string,
+  args: ReadonlyArray<string>,
+  requests: { readonly USINE_STOP_REQUESTS?: string } = { USINE_STOP_REQUESTS: "stdin" },
+) {
+  const exited = yield* Deferred.make<number | null>();
+  // A variable that the caller of the test run set must not reach a server that gets none.
+  const { USINE_STOP_REQUESTS: _, ...inherited } = process.env;
+  const child = spawn(
+    process.execPath,
+    ["--experimental-strip-types", "--no-warnings", script, "up", ...args],
+    {
+      cwd: directory,
+      env: { ...inherited, ...requests },
+      stdio: ["pipe", "ignore", "ignore"],
+    },
+  );
+  assert(child.pid !== undefined, "the process didn't start");
+  pids.add(child.pid);
+  child.on("exit", (code) => Deferred.doneUnsafe(exited, Effect.succeed(code)));
+  return {
+    pid: ProcessId.make(child.pid),
+    write: (text: string) => Effect.sync(() => child.stdin.write(text)),
+    exited: Deferred.await(exited).pipe(Effect.timeout("20 seconds")),
+    isAlive: () => child.exitCode === null,
+  };
+});
 
 export const UNIT = "usine-test.service";
 
@@ -212,6 +283,7 @@ if (args[0] === "print") {
 } else if (args[0] === "bootout") {
   writeFileSync(file("launchctl-unloaded"), "");
   if (pid() !== 0) process.kill(pid(), "SIGTERM");
+  if (flag("launchctl-in-progress")) process.exit(36);
 } else if (args[0] === "bootstrap") {
   if (!flag("launchctl-unloaded")) process.exit(5);
   rmSync(file("launchctl-unloaded"));

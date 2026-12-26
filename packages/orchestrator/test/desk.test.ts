@@ -8,6 +8,7 @@ import { Attempt, AttemptId, AttemptNumber } from "@usine/core/attempt";
 import { AgentFailure } from "@usine/core/attempt/failure";
 import { AttemptCanceled, AttemptFailed } from "@usine/core/attempt/outcome";
 import { LoopName } from "@usine/core/loop";
+import { plainText } from "@usine/core/message";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
@@ -62,6 +63,25 @@ describe("Operator desk", () => {
         ),
       );
     },
+  );
+
+  it.effect("shows the last error of the running Run that reconnects, and of no other", () =>
+    Effect.gen(function* () {
+      const { running } = yield* (yield* OperatorObservation).desk;
+      assert.deepStrictEqual(
+        running.map(({ run }) => [
+          run.id,
+          run.reconnecting === null ? null : plainText(run.reconnecting.message),
+        ]),
+        [
+          [
+            RunId.make("running-8"),
+            "Reconnecting to the attempt on local after a server restart. Last error: lost contact",
+          ],
+          [RunId.make("running-20"), null],
+        ],
+      );
+    }).pipe(Effect.provide(deskLayer())),
   );
 
   it.effect("says why each Item a Loop matches has no Attempt running on it", () =>

@@ -15,7 +15,10 @@ import { CodexAppServer, type CodexNotification } from "../../../src/harness/cod
 import { codexRuntime } from "../../../src/harness/codex/codex.ts";
 import { codex } from "../../../src/harness/codex/descriptor.ts";
 import { request, successfulResponses, userMessage } from "./fixture.ts";
-import { operatorTurn, taskTurn } from "../../../src/harness/user-turn.ts";
+import { operatorTurn, serverRestartTurn, taskTurn } from "../../../src/harness/user-turn.ts";
+
+/** What a session sends after a server restart. */
+const RESTART_MESSAGE = `${serverRestartTurn(request().host)}\n${CONTINUATION_MESSAGE}`;
 
 const noDelivery: OnDelivery = () => Effect.void;
 
@@ -102,7 +105,7 @@ it.effect.each(["continuation", "operator message"] as const)(
         yield* session.recover([]);
         yield* session.running.interrupt;
         if (pending === "continuation") yield* session.recover([]);
-        const repeated = OperatorMessage.make({ message: CONTINUATION_MESSAGE });
+        const repeated = OperatorMessage.make({ message: RESTART_MESSAGE });
         yield* session.running.intervene(repeated, (state) =>
           Effect.sync(() => {
             if (Option.isSome(state)) reads.push(repeated.id);
@@ -114,23 +117,9 @@ it.effect.each(["continuation", "operator message"] as const)(
           params: { turn: { id: "turn-1", status: "interrupted", error: null } },
         });
         yield* Deferred.await(nextTurn);
-        yield* recordInTurn(
-          notifications,
-          receipts,
-          saved.id,
-          "turn-2",
-          "first",
-          CONTINUATION_MESSAGE,
-        );
+        yield* recordInTurn(notifications, receipts, saved.id, "turn-2", "first", RESTART_MESSAGE);
         assert.deepStrictEqual(reads, pending === "continuation" ? [] : [repeated.id]);
-        yield* recordInTurn(
-          notifications,
-          receipts,
-          saved.id,
-          "turn-2",
-          "second",
-          CONTINUATION_MESSAGE,
-        );
+        yield* recordInTurn(notifications, receipts, saved.id, "turn-2", "second", RESTART_MESSAGE);
         assert.deepStrictEqual(reads, [repeated.id]);
       }).pipe(
         Effect.provide([server, NodeServices.layer]),
@@ -233,7 +222,7 @@ it.effect(
         params: {
           threadId: saved.id,
           turnId: "turn-1",
-          item: userMessage("turn1-continuation", CONTINUATION_MESSAGE),
+          item: userMessage("turn1-continuation", RESTART_MESSAGE),
         },
       };
       const server = Layer.succeed(CodexAppServer)({
@@ -271,7 +260,7 @@ it.effect(
         yield* Deferred.await(turn1ReceiptRead);
         yield* session.running.interrupt;
         yield* session.recover([]);
-        const repeated = OperatorMessage.make({ message: CONTINUATION_MESSAGE });
+        const repeated = OperatorMessage.make({ message: RESTART_MESSAGE });
         yield* session.running.intervene(repeated, (state) =>
           Effect.sync(() => {
             if (Option.isSome(state)) reads.push(repeated.id);
@@ -284,23 +273,9 @@ it.effect(
         yield* Deferred.succeed(releaseTurn1Receipt, undefined);
         yield* Deferred.await(nextTurn);
         assert.deepStrictEqual(reads, [], "turn 1's delayed receipt read no next-turn input");
-        yield* recordInTurn(
-          notifications,
-          receipts,
-          saved.id,
-          "turn-2",
-          "first",
-          CONTINUATION_MESSAGE,
-        );
+        yield* recordInTurn(notifications, receipts, saved.id, "turn-2", "first", RESTART_MESSAGE);
         assert.deepStrictEqual(reads, [], "turn 2's continuation was not consumed by turn 1");
-        yield* recordInTurn(
-          notifications,
-          receipts,
-          saved.id,
-          "turn-2",
-          "second",
-          CONTINUATION_MESSAGE,
-        );
+        yield* recordInTurn(notifications, receipts, saved.id, "turn-2", "second", RESTART_MESSAGE);
         assert.deepStrictEqual(reads, [repeated.id]);
       }).pipe(
         Effect.provide([server, NodeServices.layer]),
@@ -351,7 +326,7 @@ it.effect("returns after-turn when an interrupt starts while submit drains pendi
         }),
     });
     const m1 = OperatorMessage.make({ message: "First operator message." });
-    const m2 = OperatorMessage.make({ message: CONTINUATION_MESSAGE });
+    const m2 = OperatorMessage.make({ message: RESTART_MESSAGE });
     yield* Effect.gen(function* () {
       const runtime = yield* codexRuntime;
       const sessions = childContinuation(HarnessCatalog.make({ descriptors: [codex] }), runtime);
@@ -396,7 +371,7 @@ it.effect("returns after-turn when an interrupt starts while submit drains pendi
         saved.id,
         "turn-2",
         "in-turn-2",
-        CONTINUATION_MESSAGE,
+        RESTART_MESSAGE,
       );
       assert.deepStrictEqual(
         reads,
@@ -415,7 +390,7 @@ it.effect("returns after-turn when an interrupt starts while submit drains pendi
         saved.id,
         "turn-3",
         "in-turn-3",
-        CONTINUATION_MESSAGE,
+        RESTART_MESSAGE,
       );
       assert.deepStrictEqual(reads, [m2.id]);
     }).pipe(
@@ -488,7 +463,7 @@ it.effect(
         yield* Effect.yieldNow;
         yield* Effect.yieldNow;
 
-        const repeated = OperatorMessage.make({ message: CONTINUATION_MESSAGE });
+        const repeated = OperatorMessage.make({ message: RESTART_MESSAGE });
         const intervening = yield* session.running
           .intervene(repeated, (state) =>
             Effect.sync(() => {
@@ -502,27 +477,13 @@ it.effect(
         yield* Fiber.join(intervening);
         yield* Deferred.await(nextTurn);
 
-        yield* recordInTurn(
-          notifications,
-          receipts,
-          saved.id,
-          "turn-2",
-          "first",
-          CONTINUATION_MESSAGE,
-        );
+        yield* recordInTurn(notifications, receipts, saved.id, "turn-2", "first", RESTART_MESSAGE);
         assert.deepStrictEqual(
           reads,
           [],
           "turn-2's continuation was not dropped by turn-1's turnEnded",
         );
-        yield* recordInTurn(
-          notifications,
-          receipts,
-          saved.id,
-          "turn-2",
-          "second",
-          CONTINUATION_MESSAGE,
-        );
+        yield* recordInTurn(notifications, receipts, saved.id, "turn-2", "second", RESTART_MESSAGE);
         assert.deepStrictEqual(
           reads,
           [repeated.id],

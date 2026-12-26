@@ -587,6 +587,7 @@ pub(super) fn demo_configuration() -> ConfigurationView {
             max_attempt_minutes: Some(45),
             max_attempt_tokens: Some(400_000),
             max_background_wait_minutes: Some(15),
+            max_reattach_minutes: Some(60),
             allow_usage_credits: false,
             output_retention_days: Some(30),
             web_pages: "all".to_owned(),

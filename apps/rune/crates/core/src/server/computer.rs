@@ -16,10 +16,12 @@ use tokio::task::JoinHandle;
 use tracing::{debug, info, warn};
 use zeroize::Zeroizing;
 
+use super::append_node_dir_to_path;
 use super::logs::{
     LOG_RING_CAPACITY, drain_readers, hide_sign_in, open_rotated_log_file, spawn_log_reader,
 };
-use super::{append_node_dir_to_path, stop_child_gracefully};
+#[cfg(unix)]
+use super::stop::send_sigterm;
 use crate::api::types::HarnessReport;
 use crate::commands::{CommandFailure, LogLine, LogStream};
 use crate::config::{Harnesses, ServerEntry};
@@ -151,7 +153,7 @@ impl UsineCli {
         };
         let ended = tokio::time::timeout(self.check_timeout, read).await;
         let Ok((read, status)) = ended else {
-            stop_child_gracefully(&mut running.child, STOP_TIMEOUT).await;
+            stop_command(&mut running.child).await;
             return Err(CommandFailure::TimedOut);
         };
         if !status.is_ok_and(|status| status.success()) || read.is_err() {
@@ -180,7 +182,7 @@ impl UsineCli {
         let status = tokio::select! {
             status = running.child.wait() => status,
             () = stopped(&mut stop) => {
-                stop_child_gracefully(&mut running.child, STOP_TIMEOUT).await;
+                stop_command(&mut running.child).await;
                 drain.abort();
                 return Err(CommandEnd::Stopped);
             }
@@ -213,7 +215,7 @@ impl UsineCli {
             let line = tokio::select! {
                 line = lines.next_line() => line,
                 () = stopped(stop) => {
-                    stop_child_gracefully(&mut running.child, STOP_TIMEOUT).await;
+                    stop_command(&mut running.child).await;
                     return CommandEnd::Stopped;
                 }
             };
@@ -225,7 +227,7 @@ impl UsineCli {
                 Ok(None) | Err(_) => break,
             }
         }
-        stop_child_gracefully(&mut running.child, STOP_TIMEOUT).await;
+        stop_command(&mut running.child).await;
         let harnesses = &target.harnesses;
         CommandEnd::Failed(failure(&mut running.readers, &running.stderr, harnesses).await)
     }
@@ -275,6 +277,29 @@ impl UsineCli {
             stderr,
             readers: readers.into_iter().collect(),
         })
+    }
+}
+
+/// Asks a command that still runs to end, and kills it after [`STOP_TIMEOUT`]. Windows has no signal
+/// to ask with.
+async fn stop_command(child: &mut Child) {
+    if let Ok(Some(status)) = child.try_wait() {
+        debug!(%status, "usine computer already ended");
+        return;
+    }
+    #[cfg(unix)]
+    if let Some(pid) = child.id() {
+        send_sigterm(pid).await;
+    }
+    match tokio::time::timeout(STOP_TIMEOUT, child.wait()).await {
+        Ok(Ok(status)) => info!(%status, "usine computer ended"),
+        Ok(Err(error)) => warn!(%error, "The end of usine computer can't be read"),
+        Err(_) => {
+            warn!("usine computer didn't end when asked; killing it");
+            if let Err(error) = child.kill().await {
+                warn!(%error, "usine computer can't be killed");
+            }
+        }
     }
 }
 

@@ -599,6 +599,7 @@ describe("Attempt start", () => {
       number: AttemptNumber.make(number),
       start,
       reattachedAt,
+      reattachedLine: reattachedAt === null ? null : "Resumed; the command in progress was stopped",
     });
   const philippe = Option.some(OperatorLogin.make("Philippe"));
   const attempts = [
@@ -611,7 +612,7 @@ describe("Attempt start", () => {
   ];
   const view = run({ state: runState("Failed"), attempts });
 
-  it("says beside each Attempt's time why it began, and when a restart reattached it", () => {
+  it("says beside each Attempt's time why it began, and that it resumed after a restart", () => {
     const markup = renderToStaticMarkup(
       <Outline
         run={view}
@@ -636,7 +637,7 @@ describe("Attempt start", () => {
     ].map(([, reason]) => reason);
     assert.deepEqual(reasons, [
       "From the event",
-      "Reattached after a restart",
+      "Resumed; the command in progress was stopped",
       "Retried after an infrastructure failure",
       "Started again after a restart",
       "Retried by Philippe",

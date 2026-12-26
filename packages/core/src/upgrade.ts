@@ -16,7 +16,10 @@ export const ReleaseVersion = Schema.String.check(
 ).pipe(Schema.brand("ReleaseVersion"));
 export type ReleaseVersion = typeof ReleaseVersion.Type;
 
-/** When to request installation: after draining attempts (`idle`) or without a pre-installation drain (`now`). */
+/**
+ * When to install: `now` restarts after a short handover, and running attempts resume; `idle`
+ * first waits until they finish.
+ */
 export const UpgradeTiming = Schema.Literals(["idle", "now"]);
 export type UpgradeTiming = typeof UpgradeTiming.Type;
 
@@ -72,7 +75,7 @@ export const UpgradeRecord: Schema.Codec<
 > = upgradeRecord;
 export type UpgradeRecord = typeof UpgradeRecord.Type;
 
-/** An idle upgrade that defers new attempts until restart or cancellation. */
+/** An upgrade that defers new attempts until restart or cancellation. */
 export class UpgradeWait extends Schema.Class<
   UpgradeWait,
   Brand.Brand<"@usine/core/upgrade/UpgradeWait">

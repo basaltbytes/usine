@@ -10,7 +10,7 @@ use usine_rune_core::api::types::{
     ConfigurationEntityView, ConfigurationView, GitHubIdentityView, HarnessPresentationView,
     InstanceSettingsView, ProviderAccepts, ProviderEntryView, ProviderLoginView,
     ProviderStatusView, ProviderTargetView, RepositoryConfigView, SupervisorSettingsView,
-    UpgradeOutcomeView, UpgradeView,
+    UpgradeEffectView, UpgradeOutcomeView, UpgradeView,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigSection, ServerPhase};
 
@@ -222,6 +222,10 @@ fn make_instance_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
             reason: "Health check failed".to_owned(),
             failure_stage: "health-check".to_owned(),
         }),
+        effect: Some(UpgradeEffectView {
+            now: "7 attempts stop their current command and resume.".to_owned(),
+            idle: "The upgrade waits until 7 attempts finish.".to_owned(),
+        }),
     });
     (state, rx)
 }
@@ -317,6 +321,11 @@ fn settings_save_preserves_unknown_keys_and_omits_unset_and_retired_fields() {
         TextEdit::new("   "),
     );
 
+    inputs.insert(
+        "settings.max_reattach_minutes".to_owned(),
+        TextEdit::new("20"),
+    );
+
     let out = serialize_settings_value(&base, &inputs);
     assert_eq!(out.get("version"), Some(&json!(2)));
     assert_eq!(out["extra_top_key"], 123);
@@ -345,6 +354,7 @@ fn settings_save_preserves_unknown_keys_and_omits_unset_and_retired_fields() {
     assert_eq!(settings["max_factory_depth"], 5);
     assert_eq!(settings.get("max_children"), Some(&json!(4)));
     assert_eq!(settings.get("max_attempt_minutes"), Some(&json!(45)));
+    assert_eq!(settings.get("max_reattach_minutes"), Some(&json!(20)));
     assert!(!settings.contains_key("max_attempt_tokens"));
     assert!(!settings.contains_key("allow_usage_credits"));
     assert!(!settings.contains_key("supervisor"));
@@ -461,7 +471,17 @@ fn instance_settings_renders_own_tools_unassigned_repos_providers_and_upgrades()
     );
     assert!(rt.find("instance-prov-code-paste-login-paste-1").is_some());
 
-    // Trigger "Upgrade when idle" and verify command payload.
+    // The server's sentence is above the buttons, and "Upgrade now" is the first of them.
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "7 attempts stop their current command and resume.")
+    );
+    let now = rt.find("instance-upgrade-now").expect("upgrade now");
+    let wait = rt.find("instance-upgrade-idle").expect("wait for attempts");
+    assert!(now.0 < wait.0);
+
+    // Trigger "Wait for running attempts" and verify command payload.
     rt.click("instance-upgrade-idle");
     rt.frame(1.0 / 60.0);
     match rx.try_recv().expect("expected StartUpgrade") {

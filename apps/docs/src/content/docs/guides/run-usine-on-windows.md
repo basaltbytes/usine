@@ -98,7 +98,7 @@ WSL stops idle distributions even with systemd enabled, so run usine in the fore
 
 - Leave the Ubuntu terminal running `usine up` open while runs are active.
 - Keep Windows awake on AC power, because system sleep suspends WSL.
-- Stop usine with Ctrl+C (or `usine stop` from `~/usine-instance` in another Ubuntu terminal) before closing the terminal so active attempts can drain cleanly.
+- Stop usine with Ctrl+C (or `usine stop` from `~/usine-instance` in another Ubuntu terminal) before closing the terminal, and wait until it exits, so that the next start can resume the running attempts.
 - After Windows wakes from sleep, compare `date -u` in Ubuntu against the Windows clock and run `sudo hwclock -s` if they drift.
 
 For an always-on setup, [host usine on a Linux server](/guides/host-usine-on-linux/).

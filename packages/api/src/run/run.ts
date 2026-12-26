@@ -3,6 +3,7 @@ export {
   EditAndRetry,
   KnownRunStateView,
   PersonalTokenView,
+  ReconnectionView,
   RunDetailView,
   RunDurationView,
   RunCan,

@@ -613,8 +613,10 @@ mod tests {
             ci_wait: None,
             handoff: None,
             upgrade_wait: None,
+            reconnection: None,
             provider_retry: None,
             machine_wait: None,
+            reconnecting: None,
             loop_paused: false,
             opened_at: opened_at.to_owned(),
             closed_at: (state != "Running" && state != "Waiting" && state != "Queued")
@@ -633,6 +635,7 @@ mod tests {
                 salvage: None,
                 start: None,
                 reattached_at: None,
+                reattached_line: None,
                 out_of_memory: None,
             }],
             approval: None,

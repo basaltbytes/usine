@@ -2,7 +2,8 @@
 
 use rune::{CloseResponse, QuitReason, QuitResponse, Tx, WindowHandle};
 use tracing::info;
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::commands::{AppCommand, ServerPhase};
+use usine_rune_core::server::HandoverSkip;
 
 use super::PLACE;
 use crate::state::AppState;
@@ -82,9 +83,28 @@ impl AppState {
         self.menu_bar.window_visible && !self.menu_bar.window_hidden
     }
 
-    /// Whether runs are in progress on a server that stops with the app.
+    /// Whether runs are in progress on a server that would stop with the app. A quit that started
+    /// needs no other answer.
     pub(crate) fn quitting_interrupts_runs(&self) -> bool {
-        self.server.pid.is_some() && !self.desk.running.is_empty()
+        !self.quitting() && self.server.pid.is_some() && !self.desk.running.is_empty()
+    }
+
+    /// Whether a conversation runs on this computer that a quit would interrupt. A quit that started
+    /// needs no other answer.
+    fn conversation_runs_here(&self) -> bool {
+        self.linked_conversation_runs() || self.local_conversation_runs()
+    }
+
+    /// Whether a remote instance runs a conversation on this computer. A quit stops it, and the member
+    /// can run it again.
+    pub(crate) fn linked_conversation_runs(&self) -> bool {
+        !self.quitting() && self.computers.this.open_turns > 0
+    }
+
+    /// Whether a conversation runs on the server that the app manages. It continues when the app
+    /// opens again, as a run does.
+    pub(crate) fn local_conversation_runs(&self) -> bool {
+        !self.quitting() && self.server.pid.is_some() && self.running_conversations() > 0
     }
 
     /// Whether something runs on this computer that a quit interrupts.
@@ -110,6 +130,48 @@ impl AppState {
 
     pub(crate) fn stay(&mut self) {
         self.menu_bar.asks_to_quit = false;
+    }
+
+    /// Gives the app the means to skip the handover of its managed server.
+    pub fn set_handover_skip(&mut self, skip: HandoverSkip) {
+        self.menu_bar.handover_skip = Some(skip);
+    }
+
+    /// The quit started, and the app stops its server. No question remains.
+    pub fn on_quitting(&mut self) {
+        self.stay();
+        self.menu_bar.quitting = true;
+    }
+
+    pub(crate) fn quitting(&self) -> bool {
+        self.menu_bar.quitting
+    }
+
+    /// Whether the local server takes long enough to stop that the operator is told.
+    pub(crate) fn stops_server(&self) -> bool {
+        self.server.phase == ServerPhase::Stopping
+    }
+
+    pub(crate) fn skips_handover(&self) -> bool {
+        self.menu_bar.skips_handover
+    }
+
+    pub(crate) fn skip_handover(&mut self) {
+        if let Some(skip) = &self.menu_bar.handover_skip {
+            skip.skip();
+        }
+        self.menu_bar.skips_handover = true;
+    }
+
+    /// Follows the phase of the server. A quit that waits brings back the window behind the
+    /// icon, which holds the way to skip the wait.
+    pub(crate) fn sync_server_stop(&mut self) {
+        if !self.stops_server() {
+            self.menu_bar.skips_handover = false;
+        } else if self.quitting() && self.window_hidden() {
+            info!("Showing the window: the quit waits for the local server");
+            self.show_window(None);
+        }
     }
 
     /// Quits, or asks first when that interrupts something.

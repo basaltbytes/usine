@@ -61,6 +61,10 @@ interface HetznerState {
   nextIp: number;
   /** The bearer token the API accepts. */
   token: string;
+  /** The status that refuses another token. */
+  refusal: 401 | 403;
+  /** The text of every error response instead of the API's JSON, if set. */
+  errorPage: string | undefined;
   readonly images: ReadonlyArray<{
     readonly id: number;
     readonly type: string;
@@ -83,6 +87,10 @@ interface HetznerState {
   startingReads: number;
   /** The error that deletions get, if set. */
   deleteFails: CannedError | undefined;
+  /** Runs before a deletion takes effect. */
+  beforeDelete: Effect.Effect<void>;
+  /** The error that reads of one server get, if set. */
+  readFails: CannedError | undefined;
 }
 
 interface BoatLimits {
@@ -102,6 +110,10 @@ interface BoatState {
   readonly sandboxes: Map<string, FakeSandbox>;
   nextId: number;
   token: string;
+  /** The status that refuses another token. */
+  refusal: 401 | 403;
+  /** The text of every error response instead of the API's JSON, if set. */
+  errorPage: string | undefined;
   /** The host key the API reports, or `undefined` if it reports none. */
   hostKey: string | undefined;
   /** Boat's SSH forward, or `undefined` for a machine address of its own. */
@@ -161,6 +173,8 @@ export const fakeProviders = () => {
     nextIp: 5,
     /** The bearer token the API accepts. */
     token: "hcloud-token-for-tests",
+    refusal: 401,
+    errorPage: undefined,
     images: [
       {
         id: 301,
@@ -186,12 +200,16 @@ export const fakeProviders = () => {
     unreachable: false,
     startingReads: 1,
     deleteFails: undefined,
+    beforeDelete: Effect.void,
+    readFails: undefined,
   };
   const boat: BoatState = {
     snapshots: new Map([["usine-attempt", "ready"]]),
     sandboxes: new Map<string, FakeSandbox>(),
     nextId: 0,
     token: "boat_key_for_tests",
+    refusal: 401,
+    errorPage: undefined,
     hostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBoatHostKeyForTests",
     sshEndpoint: undefined,
     createFails: undefined,
@@ -229,8 +247,12 @@ export const fakeProviders = () => {
     Effect.gen(function* (): Effect.fn.Return<readonly [number, Schema.Json], Schema.SchemaError> {
       if (call.headers.authorization !== `Bearer ${hetzner.token}`)
         return [
-          401,
-          hetznerError({ status: 401, code: "unauthorized", message: "unable to authenticate" }),
+          hetzner.refusal,
+          hetznerError({
+            status: hetzner.refusal,
+            code: "unauthorized",
+            message: "unable to authenticate",
+          }),
         ];
       const page = { meta: { pagination: { next_page: null } } };
       const segments = call.path.split("/").filter((segment) => segment !== "");
@@ -313,6 +335,8 @@ export const fakeProviders = () => {
             hetznerError({ status: 404, code: "not_found", message: "server not found" }),
           ];
         if (call.method === "GET") {
+          if (hetzner.readFails !== undefined)
+            return [hetzner.readFails.status, hetznerError(hetzner.readFails)];
           if (server.startingReads > 0) server.startingReads -= 1;
           else server.status = "running";
           return [200, { server: serverJson(server) }];
@@ -326,6 +350,7 @@ export const fakeProviders = () => {
         if (call.method === "DELETE") {
           if (hetzner.deleteFails !== undefined)
             return [hetzner.deleteFails.status, hetznerError(hetzner.deleteFails)];
+          yield* hetzner.beforeDelete;
           hetzner.servers.delete(server.id);
           return [200, { action: { id: 9, command: "delete_server", status: "running" } }];
         }
@@ -374,7 +399,10 @@ export const fakeProviders = () => {
   const handleBoat = (call: ProviderCall) =>
     Effect.gen(function* (): Effect.fn.Return<readonly [number, Schema.Json], Schema.SchemaError> {
       if (call.headers.authorization !== `Bearer ${boat.token}`)
-        return [401, boatError({ status: 401, code: "unauthorized", message: "Unauthorized" })];
+        return [
+          boat.refusal,
+          boatError({ status: boat.refusal, code: "unauthorized", message: "Unauthorized" }),
+        ];
       const segments = call.path.split("/").filter((segment) => segment !== "");
       if (call.method === "GET" && call.path.startsWith("/saved-snapshots/")) {
         const name = call.path.slice("/saved-snapshots/".length);
@@ -506,7 +534,10 @@ export const fakeProviders = () => {
           calls.push({ ...call, provider });
           const [status, body] =
             provider === "hetzner" ? yield* handleHetzner(call) : yield* handleBoat(call);
-          return yield* Effect.succeed(json(request, status, body));
+          const { errorPage } = provider === "hetzner" ? hetzner : boat;
+          return status >= 400 && errorPage !== undefined
+            ? HttpClientResponse.fromWeb(request, new Response(errorPage, { status }))
+            : json(request, status, body);
         }).pipe(
           Effect.mapError((cause) =>
             Schema.isSchemaError(cause)

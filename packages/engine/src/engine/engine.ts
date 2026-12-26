@@ -20,12 +20,15 @@ import {
   Array as EffectArray,
   Cause,
   Context,
-  type Duration,
+  DateTime,
+  Duration,
   Effect,
   Layer,
   Match,
   Option,
+  Ref,
   Result,
+  Schedule,
 } from "effect";
 import { Digest } from "effect/crypto";
 import type { RunStoreError } from "./error.ts";
@@ -68,6 +71,8 @@ import { AttemptAdmission } from "./admission.ts";
 import { type CapacityWait, ProviderCapacity } from "./capacity/capacity.ts";
 import { RunDriver } from "./run-driver.ts";
 import { UnconfirmedStop, UnconfirmedStops } from "./unconfirmed-stops.ts";
+import type { AttemptPhase } from "./phase.ts";
+import { RunEngineHold } from "./shutdown.ts";
 
 /** The interval between periodic reconciles, which restart open Runs whose fiber stopped. */
 export const ReconcileInterval = Context.Reference<Duration.Input>(
@@ -75,9 +80,13 @@ export const ReconcileInterval = Context.Reference<Duration.Input>(
   { defaultValue: () => "3 minutes" },
 );
 
+/** How long a handover waits in total for the short phases of admitted Attempts. */
+export const HANDOVER_LIMIT = Duration.minutes(5);
+
 // Operations that commit a Run transition also hand it to the Run's fiber, uninterruptibly, so an
 // interrupted caller can't leave a committed transition undriven.
 const makeRunEngine = Effect.gen(function* () {
+  const startedAt = yield* DateTime.now;
   const store = yield* RunStore;
   const driver = yield* RunDriver;
   const admission = yield* AttemptAdmission;
@@ -86,6 +95,8 @@ const makeRunEngine = Effect.gen(function* () {
   const digests = yield* Digest.Digest;
   const labelWriter = yield* LoopEffects;
   const runner = yield* EffectRunner;
+  const hold = yield* Effect.serviceOption(RunEngineHold);
+  const held = yield* Ref.make(Option.isSome(hold));
 
   const submit = Effect.fn("RunEngine.submit")(function* (submission: Submission) {
     const requestedRunId = yield* runIdFor(submission).pipe(
@@ -156,6 +167,7 @@ const makeRunEngine = Effect.gen(function* () {
   }, Effect.uninterruptible);
 
   const cancel = Effect.fn("RunEngine.cancel")(function* (runId: RunId) {
+    yield* Effect.interruptible(driver.recovered);
     // One transaction determines whether the Run was open and which Attempt was running.
     const outcome = yield* store.cancel(runId);
     if (outcome._tag === "AlreadyClosed") {
@@ -231,6 +243,18 @@ const makeRunEngine = Effect.gen(function* () {
         runId,
         attemptId,
         message: "This attempt is no longer running",
+      });
+    }
+    if (yield* Ref.get(held)) {
+      yield* Effect.logInfo("Operator input rejected while the host holds startup recovery", {
+        runId,
+        attemptId,
+      });
+      return yield* RunInterventionRejectedError.make({
+        runId,
+        attemptId,
+        message:
+          "usine restarted and hasn't reached this attempt yet. Try again once the run no longer reconnects.",
       });
     }
     yield* stepExecutor.intervene(attemptId, intervention).pipe(
@@ -351,6 +375,7 @@ const makeRunEngine = Effect.gen(function* () {
 
   const discardLeftovers = Effect.fn("RunEngine.discardLeftovers")(function* (worker: WorkerName) {
     yield* Effect.annotateCurrentSpan({ worker });
+    yield* driver.recovered;
     if ((yield* stepExecutor.workers).includes(worker)) {
       const running = yield* store.openAttempts(worker);
       yield* Effect.logInfo(
@@ -368,10 +393,7 @@ const makeRunEngine = Effect.gen(function* () {
     return attempts.length;
   });
 
-  // Startup reconciliation runs here because this layer is memoized; `Layer.tap` would run it
-  // once per service the engine is provided to.
-  yield* driver.recoverWorkspaces;
-  yield* runner.schedule.pipe(
+  const scheduleEffects = runner.schedule.pipe(
     Effect.catchCauseIf(
       (cause) => !Cause.hasInterrupts(cause),
       (cause) => Effect.logError("Could not schedule effects", { cause }),
@@ -380,9 +402,8 @@ const makeRunEngine = Effect.gen(function* () {
     Effect.forever,
     Effect.forkScoped,
   );
-  yield* driver.reconcile;
   const interval = yield* ReconcileInterval;
-  yield* Effect.sleep(interval).pipe(
+  const reconcilePeriodically = Effect.sleep(interval).pipe(
     Effect.andThen(driver.reconcile),
     Effect.tapError((error) =>
       Effect.logError("Periodic Run reconcile failed; the next one tries again", {
@@ -393,6 +414,37 @@ const makeRunEngine = Effect.gen(function* () {
     Effect.forever,
     Effect.forkScoped,
   );
+  // Startup reconciliation runs here because this layer is memoized; `Layer.tap` would run it
+  // once per service the engine is provided to.
+  if (Option.isNone(hold)) {
+    yield* driver.recoverWorkspaces;
+    yield* scheduleEffects;
+    yield* driver.reconcile;
+    yield* reconcilePeriodically;
+  } else {
+    /** Nothing waits for a held recovery, so it tries again instead of failing the startup. */
+    const persistently = <A, R>(recovery: Effect.Effect<A, RunStoreError, R>) =>
+      recovery.pipe(
+        Effect.tapError((error) =>
+          Effect.logError("Held startup recovery failed; trying again", {
+            errorTag: error._tag,
+            message: error.message,
+          }),
+        ),
+        Effect.retry(Schedule.spaced("5 seconds")),
+        Effect.orDie,
+      );
+    yield* Effect.logInfo("The host holds startup recovery; the engine touches no Attempt");
+    yield* Effect.gen(function* () {
+      yield* hold.value;
+      yield* Ref.set(held, false);
+      yield* Effect.logInfo("The host released startup recovery");
+      yield* persistently(driver.recoverWorkspaces);
+      yield* scheduleEffects;
+      yield* persistently(driver.reconcile);
+      yield* reconcilePeriodically;
+    }).pipe(Effect.forkScoped);
+  }
 
   const settleCi = Effect.fn("RunEngine.settleCi")(function* (
     runId: RunId,
@@ -411,6 +463,10 @@ const makeRunEngine = Effect.gen(function* () {
     cancel,
     discardLeftovers,
     drain: admission.drain,
+    handover: admission.handover(HANDOVER_LIMIT),
+    startedAt,
+    attemptPhases: admission.phases,
+    deferForUpgrade: admission.deferForUpgrade,
     waitForUpgrade: admission.waitForUpgrade,
     cancelUpgrade: admission.cancelUpgrade,
     upgradeDrain: admission.upgradeDrain,
@@ -453,6 +509,18 @@ export class RunEngine extends Context.Service<
     ) => Effect.Effect<void, RunEngineError>;
     /** Stops admitting Attempts, including retries, and waits for admitted Attempts to finish. Admission stays closed until restart. */
     readonly drain: Effect.Effect<void>;
+    /**
+     * Stops admitting Attempts and waits, at most `HANDOVER_LIMIT`, for those that prepare,
+     * reattach, or finish. Doesn't wait for running agents: the caller then closes the runtime,
+     * which stops them, and the next start resumes them.
+     */
+    readonly handover: Effect.Effect<void>;
+    /** When this engine started. An earlier process left the open Attempts that began before. */
+    readonly startedAt: DateTime.Utc;
+    /** What each admitted Attempt does now, by its Run. */
+    readonly attemptPhases: Effect.Effect<ReadonlyMap<RunId, AttemptPhase>>;
+    /** Defers reservations and new attempts for an upgrade that doesn't wait for admitted ones. */
+    readonly deferForUpgrade: (target: ReleaseVersion) => Effect.Effect<void>;
     /** Defers reservations and new attempts while admitted attempts finish. */
     readonly waitForUpgrade: (target: ReleaseVersion) => Effect.Effect<void>;
     /** Reopens upgrade admission without reopening a process shutdown. */
@@ -664,7 +732,8 @@ export {
   failedOnConfiguration,
   holdsForConfiguration,
 } from "./lifecycle.ts";
-export { RunEngineShutdown } from "./shutdown.ts";
+export { RunEngineHold, RunEngineShutdown } from "./shutdown.ts";
+export { type AttemptPhase, isShort } from "./phase.ts";
 export { UnconfirmedStop, UnconfirmedStops } from "./unconfirmed-stops.ts";
 export {
   RunNotFoundError,

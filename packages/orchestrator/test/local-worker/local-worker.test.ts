@@ -69,6 +69,7 @@ import {
   worksFor,
 } from "@usine/durable/testing";
 import { fixedConfigLayer } from "../support/current-instance.ts";
+import { testExecution } from "../support/execution.ts";
 import { testAppLayer, testWriterAccount, withAppIdentity } from "../support/github-app.ts";
 import { GitHubIdentity, PersonalWriter } from "@usine/github/identity";
 import { OperatorLogin } from "@usine/core/operator";
@@ -551,41 +552,13 @@ describe("local worker", () => {
         );
         yield* Effect.gen(function* () {
           const scheduler = yield* StepExecutor;
-          const selected = submission(7);
-          const runId = RunId.make("cleanup-budget-run");
-          const execution = StepExecution.make({
-            requiresCi: false,
-            attempt: Attempt.make({
-              task: selected.task,
-              agent: selected.agent.name,
-              operatorIntervened: false,
-              id: AttemptId.make("cleanup-budget-run/execute/1"),
-              runId,
-              stepName: selected.step,
-              worker: WorkerName.make("local"),
-              number: AttemptNumber.make(1),
-              brain: testAgent.brain,
-              parentModel: Option.none(),
-              startedAt: selected.event.receivedAt,
-              outcome: Option.none(),
-              endedAt: Option.none(),
-              salvage: Option.none(),
-            }),
-            event: selected.event,
-            run: Run.make({
-              id: runId,
-              eventId: selected.event.id,
-              loop: selected.loop,
-              state: RunState.start(RunState.Pending.make()),
-              openedAt: selected.event.receivedAt,
-            }),
-            step: Step.make({ runId, name: selected.step, result: Option.none() }),
-            repository: selected.repository,
-            revision: selected.revision,
-            task: selected.task,
-            agent: selected.agent,
-            permissions: selected.permissions,
-            resume: Option.none(),
+          const attemptId = AttemptId.make("cleanup-budget-run/execute/1");
+          const execution = testExecution({
+            runId: RunId.make("cleanup-budget-run"),
+            attemptId,
+            worker: WorkerName.make("local"),
+            reattach: false,
+            selected: submission(7),
           });
           const running = yield* scheduler
             .execute(execution, {
@@ -594,7 +567,7 @@ describe("local worker", () => {
               comments: () => Effect.void,
               outOfMemory: () => Effect.void,
               transcript: Effect.succeed([]),
-              windows: aloneOnItem(AttemptId.make("cleanup-budget-run/execute/1")),
+              windows: aloneOnItem(attemptId),
               checkoutAcquired: Effect.void,
             })
             .pipe(Effect.forkChild);
@@ -1123,6 +1096,7 @@ describe("local worker", () => {
                 }),
               );
             },
+            maxReattachMinutes: () => Effect.die("unused"),
             cancel: () => Effect.die("unused"),
             intervene: () => Effect.die("unused"),
             sweep: Effect.void,
@@ -1163,6 +1137,7 @@ describe("local worker", () => {
                     state: RunState.start(RunState.Pending.make()),
                     openedAt: selected.event.receivedAt,
                   }),
+                  itemKey: selected.itemKey,
                   step: Step.make({ runId, name: selected.step, result: Option.none() }),
                   repository: selected.repository,
                   revision: selected.revision,

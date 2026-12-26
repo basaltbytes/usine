@@ -36,7 +36,6 @@ import {
   Context,
   Deferred,
   Effect,
-  Exit,
   FileSystem,
   Layer,
   Logger,
@@ -44,7 +43,6 @@ import {
   Ref,
   Schedule,
   Schema,
-  Scope,
   Stream,
 } from "effect";
 import { ChildProcessSpawner } from "effect/process";
@@ -61,11 +59,9 @@ import {
 } from "./events/fixture.ts";
 import { memoryPermissionStoreLayer } from "../../src/conversation/permissions/memory.ts";
 import { Permissions } from "../../src/conversation/permissions/permissions.ts";
-import { turnView } from "../../src/conversation/projection.ts";
-import { ConversationStore } from "../../src/conversation/store.ts";
 import { supervisorPlacementLayer } from "../../src/supervisor-placement.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
-import { available, brain, earlierOf, queueLog, seat, script } from "./harness.ts";
+import { available, brain, queueLog, seat, script } from "./harness.ts";
 import {
   ada,
   as,
@@ -375,66 +371,6 @@ describe("conversations with the supervisor", () => {
         }).pipe(asOperator, Effect.provide(setup.layer));
       }).pipe(Effect.scoped),
     );
-
-  it.live("fails a turn that was running at a restart and runs the queued one", () =>
-    Effect.gen(function* () {
-      const store = yield* memoryStore;
-      const never = yield* Deferred.make<void>();
-      const before = yield* conversations(store, { scripts: [script("lost", Option.some(never))] });
-      const first = yield* Scope.make();
-      const running = yield* Layer.buildWithScope(before.layer, first);
-      const id = yield* Effect.gen(function* () {
-        const service = yield* Conversations;
-        const started = yield* service.start(request("Long question"), as(ada));
-        yield* until(started.conversation.id, (turns) => turns[0]?.state._tag === "Running");
-        yield* service.post(started.conversation.id, message("Queued question"), as(ada));
-        // The usage report reaches the store before the process stops.
-        yield* eventsStored(started.conversation.id, 3);
-        return started.conversation.id;
-      }).pipe(asOperator, Effect.provideContext(running));
-      yield* Scope.close(first, Exit.void);
-      const stored = yield* Effect.service(ConversationStore).pipe(
-        Effect.flatMap((current) => current.get(id)),
-        Effect.provide(store),
-      );
-      assert.deepStrictEqual(
-        Option.map(stored, ({ turns }) => states(turns)),
-        Option.some(["Running", "Queued"]),
-      );
-      const after = yield* conversations(store, { scripts: [script("answered after restart")] });
-      yield* Effect.gen(function* () {
-        const done = yield* until(id, (turns) => turns[1]?.state._tag === "Succeeded");
-        const interrupted = done.turns[0]?.state;
-        assert.strictEqual(interrupted?._tag, "Failed");
-        if (interrupted?._tag === "Failed") {
-          assert.strictEqual(interrupted.failure._tag, "Interrupted");
-          assert.deepStrictEqual(
-            Option.map(interrupted.usage, ({ totalTokens }) => totalTokens),
-            Option.some(40),
-          );
-        }
-        assert.deepStrictEqual<ReadonlyArray<ReadonlyArray<unknown>>>(
-          done.messages.map(({ role, body }) => [role, body]),
-          [
-            ["member", "Long question"],
-            ["member", "Queued question"],
-            ["supervisor", "answered after restart"],
-          ],
-        );
-        assert.deepStrictEqual(
-          done.turns.map((turn) => turnView(turn).notice?.code),
-          [undefined, "conversation.session_restarted"],
-        );
-      }).pipe(asOperator, Effect.provide(after.layer));
-      assert.deepStrictEqual(
-        after.starts.map(({ _tag }) => _tag),
-        ["StartPrompt"],
-      );
-      // The home was restored, but no turn saved a session in it.
-      const earlier = yield* earlierOf(after.observed[0]?.message ?? "");
-      assert.deepStrictEqual(earlier, [{ role: "member", author: "ada", text: "Long question" }]);
-    }).pipe(Effect.scoped),
-  );
 
   it.live("fails a turn whose run dies, logs the defect, and runs the queued turn", () =>
     Effect.gen(function* () {

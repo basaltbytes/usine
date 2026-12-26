@@ -17,7 +17,7 @@ If your instance uses a gateway, upgrade the gateway first; see [Upgrade the gat
 
 1. Choose the npm channel for the instance.
    - For an instance-local pin, run `usine config edit settings instance` in the instance folder. Set `upgrade_channel` under `settings` to `latest` (the default) or `next`.
-   - For a managed server, open **Instance > Settings** to select the channel (**Stable** for `latest`, or **Pre-release** for `next`) and mode (`propose`, `automatic`, or `off`). Proposed upgrades appear there, and automatic upgrades wait for active attempts to finish.
+   - For a managed server, open **Instance > Settings** to select the channel (**Stable** for `latest`, or **Pre-release** for `next`) and mode (`propose`, `automatic`, or `off`). Proposed upgrades appear there, and automatic upgrades install as soon as a check finds one.
 2. From the instance folder, check the running and available versions:
 
    ```sh
@@ -35,17 +35,34 @@ If your instance uses a gateway, upgrade the gateway first; see [Upgrade the gat
    usine upgrade
    ```
 
-   Pass `usine upgrade <version>` to install a specific release, or `--force` to restart immediately and reattach active attempts instead of waiting for idle.
+   usine starts no other attempt, and the instance restarts after a [short handover](#what-happens-to-running-attempts). Pass `usine upgrade <version>` to install a specific release. Pass `--wait` to upgrade only after every running attempt finishes.
 4. Monitor the outcome:
    - **systemd**: inspect **Instance > Settings** and `journalctl -u usine-upgrade.service -f`.
    - **launchd**: inspect **Instance > Settings** and `.usine/upgrade/helper.log`.
    - **Instance-local pin**: inspect command output and `.usine/usine.log`.
 
+## What happens to running attempts
+
+A restart, a stop, and an upgrade hand the running attempts over to the next start:
+
+1. usine starts no other attempt from the moment you ask.
+2. It finishes the short phases of its attempts, for at most five minutes in total: preparing a checkout, collecting results, saving unfinished work, and applying labels. It doesn't wait for a running agent.
+3. It gives the supervisor up to two minutes to finish its turns. A turn that still runs is stopped, and continues by itself in the same conversation after the start. An action that a member approved runs once.
+4. The server stops, and with it the command that each agent runs. The next start resumes each attempt in its checkout and session.
+
+While the server restarts, a run stays **Running** and shows **Reconnecting**. Afterward, its attempt shows **Resumed; the command in progress was stopped**.
+
+**Instance > Settings** says what an upgrade does to the running attempts before you start it, and `GET /api/upgrade` lists each one with the reason. Wait for them with `--wait`, or with **Wait for running attempts**, when an attempt runs a command that you don't want to run again, such as a long test suite or a migration. The wait lasts as long as the longest attempt, and no other attempt starts until then.
+
+## Install the first release with the handover
+
+The server and the upgrade helper that run now perform the upgrade, so the first upgrade to a release with this handover still follows the earlier rules. Install that release once after the running attempts finish: select **Upgrade when idle** in **Instance > Settings**, or send `POST /api/upgrade` with `{"timing":"idle"}`. In automatic mode, the earlier release already waits for them.
+
 ## Check the result
 
 Confirm that `usine status` reports the target version and the web UI loads after sign-in.
 
-During a managed upgrade, the helper downloads the target package into the npm cache, backs up `.usine/runtime.sqlite` (requiring free space equal to twice the database and WAL size on both the backup and instance filesystems), installs the new release, and waits up to 180 seconds for `/api/ready` and `/api/version`. If installation or readiness fails, the helper restores the prior package and database backup and records the failure in **Instance > Settings**. Fix the reported cause before retrying; automatic mode skips a failed version and tries the next newer release.
+During a managed upgrade, the helper downloads the target package into the npm cache and backs up `.usine/runtime.sqlite` to check that a backup works (requiring free space equal to twice the database and WAL size on both the backup and instance filesystems). It then stops the server, copies the database again, installs the new release, and waits up to 180 seconds for `/api/ready` and `/api/version`. Until the helper records the upgrade as good, the new server touches no attempt. If installation or readiness fails, the helper restores the prior package and the last copy, so the prior server finds the attempts as it left them, and records the failure in **Instance > Settings**. If the helper itself stops before it records a result, the new server answers but starts no attempt, and a crash of the server doesn't change that: check the output of the helper's service, then restart usine to run the version that is installed. Fix the reported cause before retrying; automatic mode skips a failed version and tries the next newer release.
 
 ## Clients after an upgrade
 
@@ -53,7 +70,7 @@ The desktop app, `usine sign-in`, and `usine provider` can use different release
 
 If a browser tab shows **Version mismatch** after an upgrade, select **Reload** to load the new web UI.
 
-`usine status`, `usine stop`, `usine restart`, and `usine upgrade` send no version header, so you can still manage the instance across an upgrade. They read the runs and the gateway variables from the views under `/api/views`, which an instance older than the CLI's release doesn't have. Against such an instance, `usine restart` and `usine upgrade` stop it without checking its running attempts and gateway variables, `usine stop` doesn't name the runs that its drain waits for, and `usine status` shows the runs as unknown. Each prints a line that starts with `The running usine is older than this CLI's release`.
+`usine status`, `usine stop`, `usine restart`, and `usine upgrade` send no version header, so you can still manage the instance across an upgrade. They read the runs and the gateway variables from the views under `/api/views`, which an instance older than the CLI's release doesn't have. Against such an instance, `usine restart` and `usine upgrade` stop it without checking its gateway variables, no command names its running attempts, and `usine status` shows the runs as unknown. Each prints a line that starts with `The running usine is older than this CLI's release`.
 
 ## Upgrade an instance that declares plugins
 
@@ -90,7 +107,7 @@ When you run `usine up` directly in a terminal (as in [Run usine locally](/guide
    usine backup ~/usine-backups/before-upgrade.sqlite
    ```
 
-2. Stop the instance so active attempts can finish:
+2. Stop the instance. Its running attempts resume when you start it again; to let them finish first, pass `--wait`:
 
    ```sh
    usine stop
@@ -120,7 +137,9 @@ To roll back, install the earlier version the same way. If startup applied datab
 
 usine does not read `.usine/durable.sqlite`. Upgrades, backups, and rollbacks leave the file untouched; once the upgrade succeeds and you don't plan to roll back, you can delete `.usine/durable.sqlite` along with its `-wal` and `-shm` files.
 
-An idle upgrade drains active work cleanly. After a forced upgrade, any open attempt started under a Pi parent session cannot reattach: startup salvages its checkout, marks the attempt as an infrastructure failure, and retries on the event-driven coordinator from the salvage branch. Resend any queued operator messages if they still apply.
+With `--wait`, active work finishes before the upgrade. Otherwise, each open attempt resumes after it. The coordinator that runs an attempt has no Pi parent session: it keeps the attempt's progress in a journal in `.usine/runtime.sqlite` and restarts from it. An open attempt with a journal reattaches to its checkout under the same attempt number, and its agent continues the saved conversation; see [Stop and restart](/guides/keep-the-orchestrator-running/#stop-and-restart).
+
+An open attempt whose only record is in `.usine/durable.sqlite` has no journal. Startup salvages its checkout and retries from the salvage branch. Resend any queued operator messages if they still apply.
 
 ## Managed upgrade backups
 
@@ -139,6 +158,6 @@ Run `sudo systemctl daemon-reload` after saving. On macOS, set the same variable
 
 - `USINE_UPGRADE_BACKUP_DIR`: dedicated absolute directory writable by the helper user.
 - `USINE_UPGRADE_BACKUP_KEEP`: number of successful backups to retain (`1` or greater).
-- `USINE_UPGRADE_BACKUP_HOOK`: executable called with `<backup-dir> <previous-version> <target-version>` after readiness succeeds (15-minute timeout; hook errors are logged without rolling back the upgrade).
+- `USINE_UPGRADE_BACKUP_HOOK`: executable called with `<backup-dir> <previous-version> <target-version>` after the upgrade succeeds (15-minute timeout; hook errors are logged without rolling back the upgrade). It starts once the upgrade is recorded as good, which also lets the attempts resume. You can't start another upgrade until it ends.
 
 These variables apply to the upgrade helper service, not the instance `.env`. See the [CLI upgrade reference](/reference/cli/#usine-upgrade) for flags and options.

@@ -45,12 +45,12 @@ import {
   WorkerStatus,
 } from "../../worker-status.ts";
 import { MachineView } from "@usine/api/workers";
-import { machineView, quotaWaits, provisioningPauseView } from "../machines/projection.ts";
+import { machineView, provisioningPauseView } from "../machines/projection.ts";
 import { AttemptSummaryView } from "@usine/api/run";
 import { BoardItemLink } from "@usine/api/board";
 import { WorkerSlotsView } from "@usine/api/configuration";
 import { checkView } from "../configuration/projection.ts";
-import { declaredWorkers, readEngineWaits, runSummaryView } from "../projection.ts";
+import { declaredWorkers, readEngineWaits, runSummaryView, workerWaits } from "../projection.ts";
 import { RunSummaryView, UnconfirmedStopView } from "@usine/api/run";
 import { allowed } from "@usine/core/can";
 import { stallAction } from "../core-operations/actions.ts";
@@ -394,6 +394,7 @@ const makeDesk = Effect.gen(function* () {
       unconfirmedStops,
       inFlight,
       pauses,
+      reconnecting,
     ] = yield* Effect.all(
       [
         reader.list({ closedLimit: 0 }),
@@ -416,11 +417,12 @@ const makeDesk = Effect.gen(function* () {
         stops.list,
         workerStatus.machines,
         workerStatus.provisioning,
+        workerStatus.reconnecting,
       ] as const,
       { concurrency: "unbounded" },
     );
     const engineWaits = yield* readWaits;
-    const waits = quotaWaits(pauses);
+    const waits = workerWaits(pauses, reconnecting);
     const machineViews = inFlight.map(machineView);
     const creating = new Map(
       machineViews.flatMap((machine) =>

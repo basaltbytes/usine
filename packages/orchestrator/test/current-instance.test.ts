@@ -126,6 +126,7 @@ const startWorkers = (preflighted: Array<string>) =>
       isLive: unused,
       outcome: unused,
       prepare: unused,
+      maxReattachMinutes: unused,
       cancel: unused,
       intervene: unused,
       sweep: Effect.void,

@@ -128,6 +128,7 @@ pub struct AttemptCacheFingerprint {
     pub outcome: Option<AttemptOutcomeView>,
     pub salvage: Option<serde_json::Value>,
     pub reattached_at: Option<String>,
+    pub reattached_line: Option<String>,
     pub out_of_memory: Option<OutOfMemoryKillsView>,
     pub operator_intervened: bool,
 }
@@ -188,6 +189,7 @@ impl ReaderDocumentCacheKey {
                     outcome: a.outcome.clone(),
                     salvage: a.salvage.clone(),
                     reattached_at: a.reattached_at.clone(),
+                    reattached_line: a.reattached_line.clone(),
                     out_of_memory: a.out_of_memory.clone(),
                     operator_intervened: a.operator_intervened,
                 })

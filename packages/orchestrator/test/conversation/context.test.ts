@@ -87,6 +87,7 @@ describe("turnPrompt", () => {
           _tag: "Outcomes",
           requests: [ran("r1", "x".repeat(100_000)), ran("r2", '{"ok":true}')],
         },
+        again: Option.none(),
       });
       const lines = prompt
         .split("\n")
@@ -126,6 +127,7 @@ describe("turnPrompt", () => {
           needsTotal: 0,
           reply: defaultFormat,
           input: { _tag: "Message", text: "Where does the store open?" },
+          again: Option.none(),
         });
       const mounted = yield* prompt([RepositoryName.make("basaltbytes/usine")]);
       assert.include(mounted, "a task as #<number> in the project or <owner>/<name>#<number>");
@@ -150,6 +152,7 @@ describe("turnPrompt", () => {
         needsTotal: 0,
         reply: defaultFormat,
         input: { _tag: "Message", text: "What failed overnight?" },
+        again: Option.none(),
       });
       assert.include(
         prompt,

@@ -34,6 +34,10 @@ Run an initialized instance in the background without keeping its terminal open.
 
 ## Stop and restart
 
-Use `usine stop` to drain active attempts cleanly, or `usine restart` to restart an idle instance. Passing `--force` stops the orchestrator immediately without waiting for active attempts; see [CLI lifecycle commands](/reference/cli/) for timeouts.
+Use `usine stop` to stop the orchestrator, or `usine restart` to restart it. Both hand the running attempts over to the next start within a few minutes; see [What happens to running attempts](/guides/upgrade-an-instance/#what-happens-to-running-attempts). Pass `--wait` to let every running attempt finish first. See [CLI lifecycle commands](/reference/cli/) for timeouts.
 
-During a forced stop or upgrade restart, active attempts retain their checkouts and transcripts so the next `usine up` can reattach and resume saved child sessions. Operator holds and pauses remain active across restarts, and the runaway guard pauses its wall clock while a session is held. Keep the harness home directory and Codex `model_provider` unchanged across restarts so saved sessions can resume; if a saved session cannot be recovered, the coordinator starts a replacement within the child-session budget.
+Attempts that a stop or an upgrade leaves unfinished retain their checkouts and transcripts, so the next `usine up` resumes them and their saved child sessions. Operator holds and pauses remain active across restarts, and the runaway guard pauses its wall clock while a session is held. Keep the harness home directory and Codex `model_provider` unchanged across restarts so saved sessions can resume; if a saved session cannot be recovered, the coordinator starts a replacement within the child-session budget.
+
+A restart stops the background commands of an agent whose process it stops, and empties `/tmp` in an attempt container. The agent is told so in the message that continues its work, and the transcript shows **Server restarted** at that point.
+
+If GitHub, a worker, or its provider can't be reached when an attempt reattaches, usine tries again until it answers or you [cancel the run](/guides/cancel-a-run/). The attempt keeps its worker slot, checkout, and saved session, and the run shows that it is reconnecting, with the last error. To end such an attempt after some time, set [`settings.max_reattach_minutes`](/reference/configuration/settings/#reattachment-after-a-restart). A missing checkout, or access that GitHub or the worker's provider refuses, fails the attempt at once.

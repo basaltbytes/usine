@@ -40,7 +40,7 @@ import { ProjectId } from "@usine/core/project";
 import { EventId } from "@usine/core/event";
 import { Claimed } from "@usine/engine/engine";
 import { RunId } from "@usine/core/run";
-import { Conversations } from "@usine/orchestrator/conversation";
+import { Conversations, SupervisorHandover } from "@usine/orchestrator/conversation";
 import { memoryConversationStoreLayer } from "@usine/orchestrator/conversation/memory";
 import { Permissions, permissionsLayer } from "@usine/orchestrator/conversation/permissions";
 import { memoryPermissionStoreLayer } from "@usine/orchestrator/conversation/permissions/memory";
@@ -216,7 +216,7 @@ const fixture = (
       Layer.provide(OperatorToolCatalog.layer),
       Layer.provide(Layer.succeedContext(stores)),
       Layer.provide(Layer.succeed(Authentication, services.authentication)),
-      Layer.provide([NodeServices.layer, NodeCrypto.layer]),
+      Layer.provide([SupervisorHandover.layer(), NodeServices.layer, NodeCrypto.layer]),
     );
     // Answers go to the permissions, as the orchestrator's conversations send them.
     const conversations = Layer.unwrap(

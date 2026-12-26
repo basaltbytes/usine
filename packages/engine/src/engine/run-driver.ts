@@ -3,7 +3,6 @@ import { PullRequestNumber } from "@usine/core/item";
 import { StepOutputContext, StepOutputStore } from "../step-outputs/store.ts";
 import { ChangeBus } from "@usine/core/changes";
 import type { Attempt, AttemptId } from "@usine/core/attempt";
-import * as AttemptChannel from "@usine/core/attempt/channel";
 import { type AttemptFailure, DefectFailure, InfraFailure } from "@usine/core/attempt/failure";
 import type { RunId } from "@usine/core/run";
 import type { StepCompletion } from "@usine/core/step/result";
@@ -11,6 +10,7 @@ import {
   Cause,
   Context,
   DateTime,
+  Deferred,
   Effect,
   Fiber,
   FiberMap,
@@ -44,6 +44,7 @@ import { effectsFor } from "./effects.ts";
 import { outcomeResultFor } from "./outcome.ts";
 import { loopPauseHoldFor } from "./loop-pause.ts";
 import { type OpenAttempt, reattaching, startsNewAttempt } from "./open-attempt.ts";
+import { currentEnvelopes, reattachedFor } from "./reattach.ts";
 import { retryingStore } from "./store-retry.ts";
 import { runIdFor, Submission } from "./submission.ts";
 import { UnconfirmedStop } from "./unconfirmed-stops.ts";
@@ -99,6 +100,11 @@ export class RunDriver extends Context.Service<
      * still apply. Returns the opened Runs.
      */
     readonly admitCiFixes: Effect.Effect<ReadonlyArray<RunId>, RunStoreError>;
+    /**
+     * Completes once `recoverWorkspaces` has run. No Run is driven before, so an operation that
+     * reaches an Attempt on its Worker waits for it.
+     */
+    readonly recovered: Effect.Effect<void>;
     /** Returns pending stops and failed stops that `reconcile` retries. */
     readonly unconfirmedStops: Effect.Effect<ReadonlyArray<UnconfirmedStop>>;
     /**
@@ -142,7 +148,9 @@ export class RunDriver extends Context.Service<
       const items = yield* ItemProjectionWriter;
       const digests = yield* Digest.Digest;
       const fibers = yield* FiberMap.make<RunId>();
+      const recovered = yield* Deferred.make<void>();
       const checkouts = yield* checkoutRecoveryFor(store, executor);
+      const reattached = reattachedFor(store, admission);
       const labelWriter = yield* LoopEffects;
       const runner = yield* EffectRunner;
       const loopEffects = effectsFor(labelWriter, runner, store);
@@ -540,7 +548,11 @@ export class RunDriver extends Context.Service<
             append: (direction, envelope) =>
               store
                 .appendTranscript(direction, envelope)
-                .pipe(asAttemptFailure, Effect.andThen(observe(execution.attempt, envelope))),
+                .pipe(
+                  asAttemptFailure,
+                  Effect.andThen(admission.recorded(runId, envelope)),
+                  Effect.andThen(observe(execution.attempt, envelope)),
+                ),
             salvage: (salvage) =>
               store.recordSalvage(execution.attempt.id, salvage).pipe(asAttemptFailure),
             comments: (comments) =>
@@ -555,17 +567,13 @@ export class RunDriver extends Context.Service<
               .pipe(
                 retryingStore(runId, "read the attempt transcript"),
                 asAttemptFailure,
-                // Reattached Attempts recorded the current protocol version. A version bump must
-                // convert retired envelopes here for Attempts open across the upgrade.
-                Effect.map((entries) =>
-                  entries.flatMap(({ envelope }) =>
-                    envelope.version === AttemptChannel.PROTOCOL_VERSION ? [envelope] : [],
-                  ),
-                ),
+                Effect.map(currentEnvelopes),
               ),
             // Until this point, the driver reconciles a checkout that startup kept, for example on
             // a cancel (#180).
-            checkoutAcquired: checkouts.acquired(execution.attempt.id),
+            checkoutAcquired: checkouts
+              .acquired(execution.attempt.id)
+              .pipe(Effect.andThen(execution.reattach ? reattached(execution) : Effect.void)),
           })
           .pipe(
             Effect.catchDefect((defect) =>
@@ -607,6 +615,7 @@ export class RunDriver extends Context.Service<
         if (started._tag === "AttemptRecoveryFailed") return Result.fail("RunFailed" as const);
         if (started._tag === "RunClosed") return Result.fail("Unchanged" as const);
 
+        if (started.execution.reattach) yield* admission.enterPhase(runId, "reattaching");
         // After the Attempt began, so that removing the trigger label doesn't revoke the Run,
         // and before the Agent runs. A reattached Attempt applied them when it began.
         const result = yield* (
@@ -614,6 +623,8 @@ export class RunDriver extends Context.Service<
             ? Effect.void
             : loopEffects.start(started.execution.attempt, submission)
         ).pipe(Effect.andThen(executeStep(runId, started.execution, observe)), Effect.result);
+        // An Attempt can end without a terminal envelope, such as when its Worker fails.
+        yield* admission.enterPhase(runId, "finishing");
         if (started.execution.reattach && Result.isFailure(result)) {
           // Reconcile a reattach that failed before acquiring the kept checkout, such as on a
           // credential error, so the next Attempt resumes from its salvage. `reconcile` does nothing
@@ -703,6 +714,7 @@ export class RunDriver extends Context.Service<
 
       // `launch` traces it as the root span of the Run's own trace.
       const drive = Effect.fnUntraced(function* (runId: RunId) {
+        yield* Deferred.await(recovered);
         const submission = yield* store
           .submission(runId)
           .pipe(retryingStore(runId, "read the run's submission"));
@@ -913,6 +925,7 @@ export class RunDriver extends Context.Service<
             ),
           { discard: true },
         );
+        yield* Deferred.succeed(recovered, undefined);
       }).pipe(Effect.withSpan("RunDriver.recoverWorkspaces"));
 
       const admitCiFixes = Effect.gen(function* () {
@@ -928,6 +941,7 @@ export class RunDriver extends Context.Service<
       }).pipe(Effect.withSpan("RunDriver.admitCiFixes"));
 
       const reconcile = Effect.gen(function* () {
+        yield* Deferred.await(recovered);
         // No Run fiber retries these stops, so reconcile does, before it starts the fibers they
         // keep from starting an Attempt.
         const unstopped = [...(yield* Ref.get(unconfirmed)).values()];
@@ -968,6 +982,7 @@ export class RunDriver extends Context.Service<
         admitCiFixes,
         reconcile,
         recoverWorkspaces,
+        recovered: Deferred.await(recovered),
         holdSlot,
         releaseKept,
         unconfirmedStops: Ref.get(unconfirmed).pipe(Effect.map((stops) => [...stops.values()])),

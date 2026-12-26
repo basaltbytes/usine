@@ -5,7 +5,7 @@ import { ItemKey } from "./item.ts";
 import { PluginName } from "./plugin.ts";
 import { RunId } from "./run/id.ts";
 import { WorkerName } from "./worker.ts";
-import { type Brand, type DateTime, Option, Schema } from "effect";
+import { type Brand, type DateTime, Equal, Option, Schema } from "effect";
 import { AccessScope, InstanceScope, PermissionGrant, ProjectScope } from "./access.ts";
 import { ConversationId, PostingCredential, TurnId, TurnMember } from "./conversation.ts";
 import { OperatorLogin } from "./operator.ts";
@@ -66,6 +66,12 @@ export class OperationCall extends Schema.Class<
   scope: AccessScope,
   permission: WritePermission,
 }) {}
+
+/** Whether both calls do the same: the operation, its arguments, and its target are equal. */
+export const isSameCall = (left: OperationCall, right: OperationCall): boolean =>
+  left.operation === right.operation &&
+  left.target === right.target &&
+  Equal.equals(left.arguments, right.arguments);
 
 /** What a permission check needs to know about an operation. */
 export interface OperationRequirement {

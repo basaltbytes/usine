@@ -517,14 +517,16 @@ describe("Label changes that a Loop declares", () => {
               release: Effect.void,
             }),
           // The first execution never returns, so its parent task is live when the runtime closes.
-          execute: (execution) =>
+          execute: (execution, io) =>
             Ref.updateAndGet(executions, (count) => count + 1).pipe(
               Effect.flatMap((count) =>
                 count === 1
                   ? Ref.update(live, (ids) => new Set([...ids, execution.attempt.id])).pipe(
                       Effect.andThen(Effect.never),
                     )
-                  : Effect.succeed(StepCompletion.fromResult(stepResult("reattached"))),
+                  : io.checkoutAcquired.pipe(
+                      Effect.as(StepCompletion.fromResult(stepResult("reattached"))),
+                    ),
               ),
             ),
         });

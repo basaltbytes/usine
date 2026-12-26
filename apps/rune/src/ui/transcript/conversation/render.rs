@@ -60,6 +60,7 @@ pub(super) fn render_virtual_item(
                 (&brain.harness, &brain.model, &brain.effort).hash(&mut hasher);
                 attempt.start.as_ref().map(|s| s.label()).hash(&mut hasher);
                 attempt.reattached_at.hash(&mut hasher);
+                attempt.reattached_line.hash(&mut hasher);
                 attempt.operator_intervened.hash(&mut hasher);
                 (attempt.task != detail.run.task).hash(&mut hasher);
             }

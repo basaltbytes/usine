@@ -1,5 +1,5 @@
 import { CiWaitLine } from "~/components/runs/ci";
-import { machineWaitLine, runStateName } from "~/lib/runs/strings";
+import { machineWaitLine, reconnectingLine, runStateName } from "~/lib/runs/strings";
 import type { RunSummaryView } from "@usine/api/run";
 import { StateMark } from "~/components/status-badge";
 import { useNow } from "~/hooks/use-now";
@@ -38,6 +38,11 @@ export const RunLine = ({ run }: RunLineProps) => {
       {run.machineWait !== null && (
         <p className="text-xs break-words text-muted-foreground">
           {machineWaitLine(run.machineWait)}
+        </p>
+      )}
+      {run.reconnecting !== null && (
+        <p className="text-xs wrap-anywhere text-muted-foreground">
+          {reconnectingLine(run.reconnecting)}
         </p>
       )}
     </>

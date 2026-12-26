@@ -11,6 +11,7 @@ import {
   WorkerCapabilityError,
   type MachineUnavailableReason,
 } from "../../executor.ts";
+import { AccessRefused } from "../../reattachment.ts";
 import type { BoxdProvisioner } from "../model.ts";
 import {
   BoxdApi,
@@ -51,6 +52,10 @@ const isTransient = (code: string): boolean => {
   const reason = reasonOf(code);
   return reason === "unreachable" || reason === "quota";
 };
+
+/** Whether boxd refused the API key, or the key lacks a permission. */
+const refusesKey = (code: string): boolean =>
+  code === "UNAUTHENTICATED" || code === "PERMISSION_DENIED";
 
 const terminalStates = new Set(["stopped", "failed", "destroyed"]);
 
@@ -103,13 +108,18 @@ const placeOf = (region: string): string =>
   region === "" ? "the only location of the boxd cluster" : `region ${region}`;
 
 /** Returns the configuration fault of `worker`'s boxd provisioner that `message` explains. */
-const providerFault = (worker: WorkerName, message: string): WorkerCapabilityError =>
-  WorkerCapabilityError.make({
-    worker,
-    capability: "provider",
-    message,
-    cause: new Error(message),
-  });
+const providerFault = (
+  worker: WorkerName,
+  message: string,
+  cause = new Error(message),
+): WorkerCapabilityError =>
+  WorkerCapabilityError.make({ worker, capability: "provider", message, cause });
+
+/** Returns the fault of `worker`'s boxd API key, which boxd refuses. */
+const keyFault = (worker: WorkerName): WorkerCapabilityError => {
+  const message = `boxd refused the API key of worker "${worker}". Create one with boxd auth keys create usine --kind member and set provisioner.token_env.`;
+  return providerFault(worker, message, AccessRefused.make({ message }));
+};
 
 /** A failure while connecting a boxd Worker to its region. */
 export type BoxdConnectFailure = BoxdCallError | BoxdUnknownRegion | BoxdPlainTextEndpoint;
@@ -118,8 +128,9 @@ export type BoxdConnectFailure = BoxdCallError | BoxdUnknownRegion | BoxdPlainTe
 export const boxdPreflightError = (
   worker: WorkerName,
   failure: BoxdConnectFailure,
-): WorkerCapabilityError =>
-  providerFault(
+): WorkerCapabilityError => {
+  if (failure._tag === "BoxdCallError" && refusesKey(failure.code)) return keyFault(worker);
+  return providerFault(
     worker,
     failure._tag === "BoxdPlainTextEndpoint"
       ? `boxd serves the machines of worker "${worker}" at ${failure.endpoint} without TLS, and usine sends the API key over plain HTTP only to a loopback address. Serve that endpoint over TLS, or set provisioner.endpoint and provisioner.region to a cluster and region that use https://.`
@@ -127,12 +138,11 @@ export const boxdPreflightError = (
         ? failure.available.length === 0
           ? `boxd lists no regions, so it runs in one place, but worker "${worker}" sets provisioner.region ${failure.region}. Remove provisioner.region from the worker.`
           : `boxd has no region "${failure.region}" with an API endpoint. Set provisioner.region of worker "${worker}" to one of the regions boxd lists: ${failure.available.join(", ")}.`
-        : failure.code === "UNAUTHENTICATED" || failure.code === "PERMISSION_DENIED"
-          ? `boxd refused the API key of worker "${worker}". Create one with boxd auth keys create usine --kind member and set provisioner.token_env.`
-          : isTransient(failure.code)
-            ? transientMessage(worker, failure)
-            : `boxd preflight couldn't ${failure.operation}: ${failure.code}: ${failure.message}.${failure.operation === "snapshot" ? " Check the snapshot; build it with boxd snapshots save." : ""}`,
+        : isTransient(failure.code)
+          ? transientMessage(worker, failure)
+          : `boxd preflight couldn't ${failure.operation}: ${failure.code}: ${failure.message}.${failure.operation === "snapshot" ? " Check the snapshot; build it with boxd snapshots save." : ""}`,
   );
+};
 
 /**
  * Explains a failure while connecting to the region of `worker`: a `MachineUnavailableError`,
@@ -169,12 +179,18 @@ export const boxdDriverFor = (
     const exec = yield* BoxdExec;
     const created = new Map<MachineId, BoxdMachine>();
     const unavailable = (code: string, message: string) =>
-      MachineUnavailableError.make({ worker, provider: "boxd", reason: reasonOf(code), message });
+      MachineUnavailableError.make({
+        worker,
+        provider: "boxd",
+        reason: reasonOf(code),
+        finding: refusesKey(code) ? "refused" : "unknown",
+        message,
+      });
     const apiError = (operation: string) => (failure: BoxdCallError) =>
       ProviderApiError.make({
         provider: "boxd",
         operation,
-        status: Option.none(),
+        refused: refusesKey(failure.code),
         message: `boxd couldn't ${operation}: ${failure.code}: ${failure.message}`,
       });
     const capability = (message: string) => providerFault(worker, message);
@@ -402,6 +418,7 @@ export const boxdDriverFor = (
               worker,
               provider: "boxd",
               reason: "capacity",
+              finding: "ended",
               message: `The new boxd machine ended in state ${machine.status}`,
             });
           yield* Effect.logDebug("Waiting for boxd machine", {
@@ -422,6 +439,7 @@ export const boxdDriverFor = (
                       worker,
                       provider: "boxd",
                       reason: "capacity",
+                      finding: "gone",
                       message: "boxd removed the new machine before it was ready",
                     })
                   : unavailable(

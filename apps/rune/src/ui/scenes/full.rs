@@ -25,7 +25,7 @@ use usine_rune_core::api::types::{
     LabelStateView, Message, PermissionGrant, PermissionScope, ProviderAccepts, ProviderEntryView,
     ProviderLoginView, ProviderStatusView, ProviderTargetView, RepositoryConfigView,
     RepositoryLabelView, RepositoryLaneConfigView, RepositoryLaneSourceView, StatisticsWindow,
-    UpgradeOutcomeView, UpgradeView,
+    UpgradeEffectView, UpgradeOutcomeView, UpgradeView,
 };
 
 /// Deterministic anchor instant (`2026-12-10T18:00:00Z`) used across full-mode scenes.
@@ -541,6 +541,7 @@ pub(crate) fn scene_instance_settings(state: &mut AppState) {
             "max_attempt_minutes": 45,
             "max_attempt_tokens": 400000,
             "max_background_wait_minutes": 15,
+            "max_reattach_minutes": 60,
             "output_retention_days": 30,
             "allow_usage_credits": false,
             "web_pages": "all",
@@ -601,7 +602,25 @@ tracing:
             previous: "0.8.4".to_owned(),
             target: "0.9.0".to_owned(),
         }),
+        effect: Some(UpgradeEffectView {
+            now: "7 attempts stop their current command and resume.".to_owned(),
+            idle: "The upgrade waits until 7 attempts finish, which can take hours, and no other attempt starts until then.".to_owned(),
+        }),
     });
+}
+
+/// The same page while an upgrade restarts the server.
+pub(crate) fn scene_instance_settings_upgrading(state: &mut AppState) {
+    scene_instance_settings(state);
+    state.sse_live = false;
+    if let Some(upgrade) = &mut state.upgrade_ui.data {
+        upgrade.phase = "installing".to_owned();
+        upgrade.target = Some("0.10.0".to_owned());
+        upgrade.message = Some(
+            "usine upgrades to 0.10.0 and starts no other attempt. It then restarts for a moment, and this page reconnects by itself."
+                .to_owned(),
+        );
+    }
 }
 
 /// 10. Instance Configuration History showing day-grouped revisions and 1 expanded revision with unified diff.

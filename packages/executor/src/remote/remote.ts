@@ -32,6 +32,7 @@ import { verifyHarnessReadiness } from "../harness-preflight.ts";
 import { classifyDiskFull } from "../disk-full.ts";
 import { commitIdentity } from "../child-environment.ts";
 import { cacheDirectoryName, type CheckoutOps } from "../provision.ts";
+import { AccessRefused } from "../reattachment.ts";
 import {
   type AttemptContainer,
   type AttemptIsolation,
@@ -124,7 +125,7 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
     const workerWatches = yield* workerWatchesFor(commands);
     const attemptMachine =
       worker.attemptMachine ??
-      ((name: WorkerName, _attemptId: AttemptId) => worker.machineFor(name));
+      ((name: WorkerName, _attemptId: AttemptId, _reattach: boolean) => worker.machineFor(name));
     const leftoversOf = (attempt: AttemptRecovery) =>
       worker.leftovers === undefined
         ? workerLeftovers(attempt.worker).pipe(Effect.asSome)
@@ -703,11 +704,11 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
           worker: request.worker,
           capability: "credentials",
           message,
-          cause: new Error(worker.readOnlyAccessGap.value),
+          cause: AccessRefused.make({ message: worker.readOnlyAccessGap.value }),
         });
       }
       const grant = yield* worker.grantFor(request.repository);
-      const machine = yield* attemptMachine(request.worker, request.attemptId);
+      const machine = yield* attemptMachine(request.worker, request.attemptId, request.reattach);
       // Runs last, after the checkout's release and the access's.
       yield* Effect.addFinalizer(
         () => worker.released?.(request.attemptId, machine) ?? Effect.void,
@@ -808,8 +809,9 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
           ),
       outcome: lifecycle.outcome,
       preflight: worker.preflight,
-      prepare: (request) =>
-        classifyDiskFull(request.worker, lifecycle.prepare(request, admit(request))),
+      maxReattachMinutes: lifecycle.maxReattachMinutes,
+      prepare: (request, retry) =>
+        classifyDiskFull(request.worker, lifecycle.prepare(request, admit(request), retry)),
       sweep: worker.sweep ?? Effect.void,
     });
   });

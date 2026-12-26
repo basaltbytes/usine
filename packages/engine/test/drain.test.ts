@@ -1,9 +1,12 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
+import * as AttemptChannel from "@usine/core/attempt/channel";
+import { StepCompletion } from "@usine/core/step/result";
 import { ReleaseVersion } from "@usine/core/upgrade";
 import { InfraFailure } from "@usine/core/attempt/failure";
 import {
   Context,
+  DateTime,
   Deferred,
   Effect,
   Exit,
@@ -17,10 +20,12 @@ import {
 } from "effect";
 import { RunEngine, RunEngineShutdown } from "../src/engine/engine.ts";
 import { runIdFor } from "../src/engine/submission.ts";
+import { StepExecutor } from "../src/step-executor.ts";
 import {
   type AttemptPlan,
   engineLayer,
   executorLayer,
+  polling,
   slottedExecutor,
   stepResult,
   submission,
@@ -243,4 +248,102 @@ it.live(
         }),
       ),
     ),
+);
+
+it.live("an upgrade that doesn't wait admits no attempt while a running one goes on", () =>
+  withInstance((directory) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const f = yield* slottedExecutor(
+          [
+            Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+            Effect.succeed(stepResult("admitted after the cancellation")),
+          ],
+          2,
+        );
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          yield* engine.submit(submission({ number: 30, item: "active" }));
+          yield* Deferred.await(started);
+          // Returns while the running attempt goes on, unlike `waitForUpgrade`.
+          yield* engine.deferForUpgrade(ReleaseVersion.make("1.2.3"));
+          const next = yield* engine.submit(submission({ number: 31, item: "next" }));
+          assert(next._tag === "Claimed");
+          yield* engine.upgradeDrain.pipe(
+            Effect.repeat({
+              schedule: polling,
+              until: (value) => Option.isSome(value) && value.value.runIds.includes(next.runId),
+            }),
+          );
+          const deferred = yield* engine.inspect(next.runId);
+          assert.strictEqual(deferred.attempts.length, 0);
+          yield* engine.cancelUpgrade;
+          yield* waitFor(engine, next.runId, ({ run }) => run.state._tag === "Succeeded");
+        }).pipe(Effect.provide(engineLayer(directory, f.executor)));
+      }),
+    ),
+  ),
+);
+
+it.live("an attempt prepares until its agent starts, then finishes after its last message", () =>
+  withInstance((directory) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const gates = {
+          prepared: yield* Deferred.make<void>(),
+          reported: yield* Deferred.make<void>(),
+          harvested: yield* Deferred.make<void>(),
+        };
+        const f = yield* slottedExecutor([]);
+        const services = yield* Layer.build(f.executor);
+        const executor = Layer.succeed(StepExecutor)({
+          ...Context.get(services, StepExecutor),
+          execute: ({ attempt }, io) => {
+            const send = (sequence: number, payload: AttemptChannel.OutboundPayload) =>
+              io.append(
+                "outbound",
+                AttemptChannel.OutboundEnvelope.make({
+                  version: AttemptChannel.PROTOCOL_VERSION,
+                  attemptId: attempt.id,
+                  sequence: AttemptChannel.Sequence.make(sequence),
+                  sentAt: DateTime.makeUnsafe("2026-08-24T12:00:00Z"),
+                  payload,
+                }),
+              );
+            const result = stepResult("done");
+            return Deferred.await(gates.prepared).pipe(
+              Effect.andThen(send(1, AttemptChannel.Started.make({}))),
+              Effect.andThen(Deferred.await(gates.reported)),
+              Effect.andThen(send(2, AttemptChannel.Final.make({ result }))),
+              Effect.andThen(Deferred.await(gates.harvested)),
+              Effect.as(StepCompletion.fromResult(result)),
+            );
+          },
+        });
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const accepted = yield* engine.submit(submission({ number: 32 }));
+          assert(accepted._tag === "Claimed");
+          const reaches = (phase: string | undefined) =>
+            Effect.gen(function* () {
+              const phases = yield* engine.attemptPhases.pipe(
+                Effect.repeat({
+                  schedule: polling,
+                  until: (current) => current.get(accepted.runId) === phase,
+                }),
+              );
+              assert.strictEqual(phases.get(accepted.runId), phase);
+            });
+          yield* reaches("preparing");
+          yield* Deferred.succeed(gates.prepared, undefined);
+          yield* reaches("running");
+          yield* Deferred.succeed(gates.reported, undefined);
+          yield* reaches("finishing");
+          yield* Deferred.succeed(gates.harvested, undefined);
+          yield* reaches(undefined);
+        }).pipe(Effect.provide(engineLayer(directory, executor)));
+      }),
+    ),
+  ),
 );

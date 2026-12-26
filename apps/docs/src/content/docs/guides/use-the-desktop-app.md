@@ -95,7 +95,7 @@ cargo run --manifest-path apps/rune/Cargo.toml --release -- \
 
 Select your account at the bottom of the sidebar and choose **Connections…**, or select the instance name in the status bar. From there, switch between saved local folders and remote instances, add connections, or remove old entries.
 
-- **Local folders**: Select **Add local folder…** in **Connections…** and choose a directory. If `usine.yaml` is absent, the app writes a starter `usine.yaml`, creates `agents/` and `.gitignore`, and starts `@usine/server` on loopback. Switching connections or quitting the app stops the managed local server cleanly.
+- **Local folders**: Select **Add local folder…** in **Connections…** and choose a directory. If `usine.yaml` is absent, the app writes a starter `usine.yaml`, creates `agents/` and `.gitignore`, and starts `@usine/server` on loopback. Switching connections or quitting the app stops the managed local server, which first [hands its runs over](#close-the-window-or-quit).
 - **Remote instances**: Enter an `https://` origin URL (or a loopback `http://` URL with an explicit port) and an optional display name, then select **Add & connect**.
 
 The app uses HTTP/2 when the remote server offers it and also supports HTTP/1.1. It requests Brotli or gzip compression for API responses. The live event stream stays uncompressed.
@@ -237,7 +237,9 @@ If someone else approved or ended the run first, the entry leaves the menu witho
 
 While the icon shows, closing the window only hides it. The app, its live updates, and the local server that it manages keep running. To bring the window back, select **Open usine** in the menu, or start usine again. On macOS, you can also select the Dock icon.
 
-To quit, select **Quit usine** in the menu, or press **Command+Q** on macOS or **Ctrl+Q** on Windows and Linux. If the app manages a local server with runs in progress, it asks first, because quitting interrupts them. They continue when you open usine again. It also asks while a conversation runs on that server or [on this computer for a remote instance](#run-conversations-on-this-computer). Quitting stops the conversation, and you can run it again later.
+To quit, select **Quit usine** in the menu, or press **Command+Q** on macOS or **Ctrl+Q** on Windows and Linux. If the app manages a local server with runs or a conversation in progress, it asks first. They continue when you open usine again. It also asks while a conversation runs [on this computer for a remote instance](#run-conversations-on-this-computer). Quitting stops that conversation, and you can run it again later.
+
+Before the local server stops, it [finishes the short steps](/guides/upgrade-an-instance/#what-happens-to-running-attempts) of its runs, for five minutes at most, and its running conversations, for two. If that takes longer than a moment, a dialog says so, and the app quits once the server stopped. To interrupt the steps in progress instead, select **Quit now**. When you switch connections, the same dialog offers **Stop now**. When the system ends your session, the app interrupts the steps in progress, and quits within a few seconds.
 
 Without the icon, closing the window quits the app, and the app asks first only while a conversation runs on this computer. This is the case when you [turn the icon off](#change-app-settings), and on a Linux desktop without a system tray. GNOME has none unless you install an extension that adds one, such as AppIndicator.
 
@@ -539,7 +541,7 @@ These commands work while the page or run drawer offers the action. For a comman
 | `provider.connect:<target>/<provider>`, `provider.disconnect:<target>/<provider>` | Connect or disconnect a model provider | None |
 | `repository.new`, `member.new` | Register a repository or add a member | None |
 | `upgrade.check` | Check for a server upgrade | None |
-| `upgrade.start:idle`, `upgrade.start:now` | Upgrade the server when idle or now | None |
+| `upgrade.start:now`, `upgrade.start:idle` | Upgrade the server now, or after the running attempts finish | None |
 
 The shortcuts for sending a message, closing a dialog, moving in a list, and inserting a payload field don't change.
 

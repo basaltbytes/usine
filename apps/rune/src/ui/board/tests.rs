@@ -107,8 +107,10 @@ fn make_run(id: &str, item_key: &str, loop_name: &str, state: &str) -> RunSummar
         ci_wait: None,
         handoff: None,
         upgrade_wait: None,
+        reconnection: None,
         provider_retry: None,
         machine_wait: None,
+        reconnecting: None,
         loop_paused: false,
         opened_at: "2026-12-08T21:10:00Z".to_owned(),
         closed_at: (state != "Running" && state != "Waiting" && state != "Queued")
@@ -131,6 +133,7 @@ fn make_run(id: &str, item_key: &str, loop_name: &str, state: &str) -> RunSummar
             salvage: None,
             start: None,
             reattached_at: None,
+            reattached_line: None,
             out_of_memory: None,
         }],
         approval: None,
