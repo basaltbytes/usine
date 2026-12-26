@@ -200,6 +200,27 @@ pub(super) fn build_session_entries(
                     delivery: None,
                 });
             }
+            "SessionStarted"
+                if ev.get("serverRestarted").and_then(Value::as_bool) == Some(true) =>
+            {
+                entries.push(ProjectedNotice {
+                    key: format!("event:{}", record.sequence),
+                    attempt_id: group.attempt_id.clone(),
+                    sequence: record.sequence,
+                    latest_sequence: record.sequence,
+                    received_at: record.received_at.clone(),
+                    kind: NoticeKind::Status,
+                    label: "Server restarted".to_owned(),
+                    detail: String::new(),
+                    format: TextFormat::Plain,
+                    tone: NoticeTone::Plain,
+                    origin: NoticeOrigin::ServerRestart {
+                        session: group.session.clone(),
+                    },
+                    queued: None,
+                    delivery: None,
+                });
+            }
             "SessionStarted" => {
                 let detail = group
                     .session

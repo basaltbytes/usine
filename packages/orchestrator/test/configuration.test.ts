@@ -285,6 +285,7 @@ const workers = Layer.succeed(WorkerStatus)({
   machines: Effect.succeed([]),
   machineStarts: Effect.succeed([]),
   provisioning: Effect.succeed([]),
+  reconnecting: Effect.succeed([]),
   preflights: Effect.sync(() => {
     const codex = BrainSpec.make({
       harness: Harness.make("codex"),
@@ -385,7 +386,7 @@ const limitFiles = files.map(([path, content]) =>
         path,
         content.replace(
           "  ci_poll_interval: 30\n",
-          "  ci_poll_interval: 30\n  max_attempt_minutes: 600\n  max_background_wait_minutes: 5\n  allow_usage_credits: true\n  web_pages: essential\n",
+          "  ci_poll_interval: 30\n  max_attempt_minutes: 600\n  max_background_wait_minutes: 5\n  max_reattach_minutes: 45\n  allow_usage_credits: true\n  web_pages: essential\n",
         ),
       ] as const)
     : ([path, content] as const),
@@ -763,9 +764,11 @@ describe("Configuration view", () => {
       const view = yield* readConfigurationOf(limitFiles);
       assert.strictEqual(view.settings.maxAttemptMinutes, 600);
       assert.strictEqual(view.settings.maxBackgroundWaitMinutes, 5);
+      assert.strictEqual(view.settings.maxReattachMinutes, 45);
       assert.isTrue(view.settings.allowUsageCredits);
       assert.strictEqual(view.settings.webPages, "essential");
       const defaults = (yield* readConfiguration).settings;
+      assert.isNull(defaults.maxReattachMinutes);
       assert.isFalse(defaults.allowUsageCredits);
       assert.strictEqual(defaults.webPages, "all");
     }),

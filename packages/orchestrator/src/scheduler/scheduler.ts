@@ -1,3 +1,4 @@
+import { commitAuthorOf } from "./commit-author.ts";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { InstanceScope } from "@usine/core/access";
 import { ChangeBus, type ScopedChange } from "@usine/core/changes";
@@ -9,7 +10,6 @@ import type { UsineConfig, Worker as ConfigWorker } from "@usine/config/factory"
 import type { LoadedInstance } from "@usine/config/instance";
 import type { BrainSpec } from "@usine/core/agent/brain";
 import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
-import type { AttemptId } from "@usine/core/attempt";
 import { salvageRefFor } from "@usine/core/attempt/salvage";
 import type { ItemKey } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
@@ -23,11 +23,12 @@ import {
   ExecutorError,
   writerLoginFor,
   type MachineHold,
+  type ReattachmentError,
   type WorkerMachines,
 } from "@usine/executor";
 import { CredentialHolders, type Submission } from "@usine/engine/engine";
 import { StepExecutor, type WorkerLease } from "@usine/engine/step-executor";
-import { GitHubIdentity, type GitHubError, isRefusal } from "@usine/github/identity";
+import { GitHubIdentity } from "@usine/github/identity";
 import {
   type Brand,
   Array as EffectArray,
@@ -65,6 +66,7 @@ import { type ProvisioningPause, type QueuedRun, WorkerStatus } from "../worker-
 import { type PassedCheck, preflightFor } from "./preflight.ts";
 import { decisionsWithNewLists, type PreflightRoster, reloadChecks, rosterOf } from "./roster.ts";
 import { provisioningPausesFor, type WorkerPause } from "./provisioning.ts";
+import { reattachmentsFor, withinLimitOf } from "./reattachments.ts";
 import { StreamCatalog } from "@usine/config/stream";
 
 /** A worker kind for which the scheduler has no configured executor. */
@@ -203,8 +205,9 @@ const releasedFrom = (pool: SlotPool, worker: WorkerName): [SlotRelease, SlotPoo
 
 // Only errors that a retry can avoid become the `InfraFailure` that the engine retries. A Worker
 // out of disk space waits for a preflight that passes, so the retry can run there or elsewhere.
-const asAttemptFailure = (error: ExecutorError): AgentFailure | InfraFailure =>
+const asAttemptFailure = (error: ReattachmentError): AgentFailure | InfraFailure =>
   Match.valueTags(error, {
+    ReattachmentLimitPassed: ({ message }) => InfraFailure.make({ message, cause: error }),
     WorkerCapabilityError: ({ capability, message }) =>
       capability === "disk"
         ? InfraFailure.make({ message, cause: error })
@@ -228,14 +231,6 @@ const validateWorkers = (
 };
 
 const brainLabel = ({ harness, model, effort }: BrainSpec) => `${harness}/${model}/${effort}`;
-
-/** Returns the Attempt's failure for an unreadable writer account. A refusal isn't retried. */
-const writerAccountFailure = (error: GitHubError) => {
-  const message = `Can't read the GitHub account that authors the attempt's commits: ${error.message}`;
-  return isRefusal(error)
-    ? AgentFailure.make({ message })
-    : InfraFailure.make({ message, cause: error });
-};
 
 /**
  * Why the scheduler removes a Worker from its executor: `Removed` for a Worker that startup or an
@@ -284,6 +279,8 @@ export interface StepExecutorOptions {
 
 /** The machine a lease holds, which its release deletes. */
 type LeaseMachine = Ref.Ref<Option.Option<MachineHold>>;
+
+type Execution = Parameters<StepExecutor["Service"]["execute"]>[0];
 
 interface RunMachine {
   readonly loop: LoopName;
@@ -360,6 +357,28 @@ export const stepExecutorLayer = (
       // The machine of each Run's lease, which `execute` gives to the Run's Attempt.
       const projections = yield* ItemProjectionReader;
       const runMachines = yield* Ref.make<ReadonlyMap<RunId, RunMachine>>(new Map());
+      /** Returns the changes that refresh the views of a Run: its own and those of its Item. */
+      const runChanges = Effect.fn("WorkerScheduler.runChanges")(function* (
+        runId: RunId,
+        { loop, itemKey }: { readonly loop: LoopName; readonly itemKey: ItemKey },
+      ) {
+        yield* Effect.annotateCurrentSpan({ runId, loop });
+        const audience = { _tag: "Loop", loop } as const;
+        const run: ScopedChange = { audience, target: { kind: "run", id: runId } };
+        const target = yield* Effect.result(projections.target(itemKey));
+        if (Result.isFailure(target)) {
+          yield* Effect.logWarning("Could not read the changed item repository", {
+            item: itemKey,
+            error: target.failure,
+          });
+          return [run];
+        }
+        const item: ScopedChange = { audience, target: target.success };
+        return [run, item];
+      });
+      const reattachments = yield* reattachmentsFor(executor, (run) =>
+        runChanges(run.runId, run).pipe(Effect.flatMap(bus.publish)),
+      );
       const provisioning = yield* provisioningPausesFor(instances, (worker) =>
         Effect.gen(function* () {
           const changes: ScopedChange[] = [
@@ -367,17 +386,7 @@ export const stepExecutorLayer = (
           ];
           for (const [runId, lease] of yield* Ref.get(runMachines)) {
             if (lease.worker !== worker) continue;
-            const audience = { _tag: "Loop", loop: lease.loop } as const;
-            changes.push({ audience, target: { kind: "run", id: runId } });
-            const target = yield* Effect.result(projections.target(lease.itemKey));
-            if (Result.isFailure(target)) {
-              yield* Effect.logWarning("Could not read the changed item repository", {
-                item: lease.itemKey,
-                error: target.failure,
-              });
-              continue;
-            }
-            changes.push({ audience, target: target.success });
+            changes.push(...(yield* runChanges(runId, lease)));
           }
           yield* bus.publish(changes);
         }),
@@ -885,7 +894,7 @@ export const stepExecutorLayer = (
        * Creation failures retry within this Attempt without consuming an engine retry.
        */
       const machineForAttempt = Effect.fn("WorkerScheduler.machineForAttempt")(function* (
-        execution: Parameters<StepExecutor["Service"]["execute"]>[0],
+        execution: Execution,
       ) {
         const worker = execution.attempt.worker;
         if (machines === undefined) return;
@@ -896,10 +905,8 @@ export const stepExecutorLayer = (
         const machine = (yield* Ref.get(runMachines)).get(execution.run.id)?.machine;
         if (execution.reattach) {
           const adopted = yield* machines.adopt(worker, attemptId);
-          if (machine !== undefined) {
-            const heldMachine = yield* Ref.get(machine);
-            if (Option.isNone(heldMachine)) yield* Ref.set(machine, adopted);
-          }
+          if (machine !== undefined)
+            yield* Ref.update(machine, (hold) => Option.orElse(hold, () => adopted));
           return yield* Effect.logDebug("The reattached Attempt keeps its machine", {
             ...fields,
             found: Option.isSome(adopted),
@@ -955,36 +962,6 @@ export const stepExecutorLayer = (
         }
       });
 
-      /**
-       * Returns the account that authors every Attempt's commits: the App's bot account, or the
-       * operator's account with a personal identity.
-       */
-      const commitAuthorFor = (attemptId: AttemptId) =>
-        identity.writer.pipe(
-          Effect.tapError((error) =>
-            Effect.logWarning(
-              isRefusal(error)
-                ? "Could not read the GitHub writer account, which authors the Attempt's commits; the Attempt fails without an automatic retry"
-                : "Could not read the GitHub writer account, which authors the Attempt's commits; the Attempt fails with an infrastructure failure, which is retried",
-              {
-                attemptId,
-                errorTag: error._tag,
-                message: error.message,
-              },
-            ),
-          ),
-          Effect.mapBoth({ onFailure: writerAccountFailure, onSuccess: ({ account }) => account }),
-        );
-
-      // Every Worker kind commits as the identity's writer account; only exe.dev writes to GitHub
-      // through another bot.
-      const writerFor = Effect.fn("WorkerScheduler.writer")(function* (attemptId: AttemptId) {
-        yield* Effect.annotateCurrentSpan({ attemptId });
-        const commitAuthor = yield* commitAuthorFor(attemptId);
-        const writerLogin = writerLoginFor(executor.kind, commitAuthor.login);
-        return { commitAuthor, writerLogin };
-      });
-
       const execute: StepExecutor["Service"]["execute"] = Effect.fn("WorkerScheduler.execute")(
         function* (execution, io) {
           yield* Effect.annotateCurrentSpan({
@@ -1008,8 +985,21 @@ export const stepExecutorLayer = (
                   toolBudget: loop.toolBudget,
                   toolStream: Option.some(loop.trigger.on),
                 };
-          const { commitAuthor, writerLogin } = yield* writerFor(execution.attempt.id);
-          yield* machineForAttempt(execution);
+          const { attempt, reattach } = execution;
+          const reattachment = reattach
+            ? yield* reattachments
+                .begin(execution)
+                .pipe(Effect.asSome, Effect.mapError(asAttemptFailure))
+            : Option.none();
+          const commitAuthor = yield* commitAuthorOf(
+            identity,
+            { attemptId: attempt.id, worker: attempt.worker },
+            reattachment,
+          );
+          // Only exe.dev writes to GitHub through another bot than the author of the commits.
+          const writerLogin = writerLoginFor(executor.kind, commitAuthor.login);
+          const machine = machineForAttempt(execution).pipe(withinLimitOf(reattachment));
+          yield* machine.pipe(Effect.mapError(asAttemptFailure));
           const prepared = yield* executor
             .prepare(
               CheckoutRequest.make({
@@ -1026,6 +1016,7 @@ export const stepExecutorLayer = (
                 maxAttemptMinutes: settings.maxAttemptMinutes,
                 maxAttemptTokens: settings.maxAttemptTokens,
                 maxBackgroundWaitMinutes: settings.maxBackgroundWaitMinutes,
+                maxReattachMinutes: settings.maxReattachMinutes,
                 allowUsageCredits: settings.allowUsageCredits,
                 salvageRef: salvageRefFor(execution.run.id, execution.attempt.number),
                 resume: execution.resume,
@@ -1035,6 +1026,7 @@ export const stepExecutorLayer = (
                 requiresCi: execution.requiresCi,
                 commitAuthor,
               }),
+              Option.getOrUndefined(reattachment),
             )
             .pipe(
               Effect.tapError((error) =>
@@ -1064,6 +1056,7 @@ export const stepExecutorLayer = (
               ),
               Effect.mapError(asAttemptFailure),
             );
+          if (reattach) yield* reattachments.ended(execution);
           // The engine reconciles a checkout kept for a reattachment until preparation acquires it;
           // from here the executor releases it.
           yield* io.checkoutAcquired;
@@ -1094,6 +1087,7 @@ export const stepExecutorLayer = (
         unavailable: preflight.unavailable,
         machines: machines === undefined ? Effect.succeed([]) : machines.machines,
         machineStarts: machines === undefined ? Effect.succeed([]) : machines.starts,
+        reconnecting: reattachments.current,
         provisioning: Effect.gen(function* () {
           const waiting = yield* Effect.forEach(
             [...(yield* Ref.get(runMachines))],
@@ -1129,7 +1123,15 @@ export const stepExecutorLayer = (
         intervene: executor.intervene,
         recover: (attempt, record) =>
           executor
-            .recover(attempt, record, commitAuthorFor(attempt.attemptId))
+            .recover(
+              attempt,
+              record,
+              commitAuthorOf(
+                identity,
+                { attemptId: attempt.attemptId, worker: attempt.worker },
+                Option.none(),
+              ),
+            )
             .pipe(
               Effect.catchIf(Schema.is(ExecutorError), (error) =>
                 error.pipe(asAttemptFailure, Effect.fail),

@@ -717,6 +717,12 @@ export class Settings extends Schema.Class<Settings, Brand.Brand<"@usine/config/
    */
   maxBackgroundWaitMinutes: Schema.OptionFromOptionalKey(PositiveInt),
   /**
+   * The minutes that usine tries to reattach an attempt after a restart while its worker, the
+   * worker's provider, or GitHub can't be reached, or `None` for no limit. When the limit passes,
+   * the attempt fails.
+   */
+  maxReattachMinutes: Schema.OptionFromOptionalKey(PositiveInt),
+  /**
    * Whether a child may keep working on usage credits after the plan's usage limit; decoding
    * defaults to `false`. Without it, the child stops at its first request on usage credits, and the
    * Attempt waits for the plan limit to reset.
@@ -822,6 +828,7 @@ const SettingsFromYaml = Settings.pipe(
     maxAttemptMinutes: "max_attempt_minutes",
     maxAttemptTokens: "max_attempt_tokens",
     maxBackgroundWaitMinutes: "max_background_wait_minutes",
+    maxReattachMinutes: "max_reattach_minutes",
     allowUsageCredits: "allow_usage_credits",
     supervisorPersona: "supervisor_persona",
     supervisorEventTurnsPerDay: "supervisor_event_turns_per_day",

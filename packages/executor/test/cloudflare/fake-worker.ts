@@ -94,6 +94,8 @@ export interface FakeWorkerState {
    * key, as when the response is lost.
    */
   failGrant: boolean;
+  /** Whether the Worker refuses the Access service token of a grant of a provider's key. */
+  refuseGrant: boolean;
   /** Whether the Worker fails to publish credentials without a key, as a revocation does. */
   failRevoke: boolean;
   /**
@@ -101,6 +103,8 @@ export interface FakeWorkerState {
    * itself, whose exit the stream then doesn't report, or a child process of it.
    */
   survivor: "none" | "harness" | "child";
+  /** How many of the next reads of one sandbox the Worker answers with an error. */
+  failReads: number;
   /** Whether the Worker fails each creation of a sandbox. */
   failCreate: boolean;
   /** Whether the Worker fails each `DELETE` of a sandbox, as when it can't reach the sandbox's storage. */
@@ -344,8 +348,10 @@ export const fakeWorker = Effect.gen(function* () {
     models: {},
     lists: [],
     failGrant: false,
+    refuseGrant: false,
     failRevoke: false,
     survivor: "none",
+    failReads: 0,
     failCreate: false,
     failDelete: false,
     respond: () => Option.none(),
@@ -375,6 +381,10 @@ export const fakeWorker = Effect.gen(function* () {
         const [, , , name = "", action] = url.pathname.split("/");
         const sandbox = state.sandboxes.get(name);
         const body = yield* readBody(request);
+        if (request.method === "GET" && action === undefined && state.failReads > 0) {
+          state.failReads -= 1;
+          return json(response, 502, {});
+        }
         if (request.method === "PUT" && action === undefined) {
           if (state.failCreate)
             return json(response, 503, { _tag: "ContainerUnavailable", name, message: "busy" });
@@ -416,6 +426,7 @@ export const fakeWorker = Effect.gen(function* () {
           const grants = credentials.providers.length > 0;
           if (state.failRevoke && !grants)
             return json(response, 503, { _tag: "ContainerUnavailable", name, message: "busy" });
+          if (state.refuseGrant && grants) return json(response, 401, {});
           const refused = publish(sandbox, credentials);
           if (Option.isSome(refused)) return json(response, 409, refused.value);
           sandbox.grant = body;

@@ -454,6 +454,18 @@ const chapterRows = (
       }
       continue;
     }
+    if (origin._tag === "ServerRestart") {
+      flush();
+      rows.push({
+        _tag: "Note",
+        ...at,
+        speaker: session ?? { name: origin.session.agent, sessionKey: null },
+        text: entry.label,
+        tone: entry.tone,
+        connectivity: null,
+      });
+      continue;
+    }
     if (origin._tag === "Provider") {
       const speaker = session ?? { name: origin.session.agent, sessionKey: null };
       const event = origin.event;

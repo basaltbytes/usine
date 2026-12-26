@@ -162,6 +162,14 @@ export class RunView extends Schema.Class<RunView, Brand.Brand<"@usine/api/run/R
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
     Schema.withConstructorDefault(Effect.succeed(null)),
   ),
+  /**
+   * The sentence that says that usine reconnects to the running attempt after a restart, with the
+   * last error, or null while no try has failed.
+   */
+  reconnecting: Schema.NullOr(Message).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
   /** Whether the loop is currently paused. */
   loopPaused: Schema.Boolean,
   /** The run opening time as an ISO 8601 timestamp. */

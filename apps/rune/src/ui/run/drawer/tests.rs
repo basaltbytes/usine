@@ -74,6 +74,7 @@ fn sample_detail(id: &str, state_name: &str) -> RunDetailView {
             upgrade_wait: None,
             provider_retry: None,
             machine_wait: None,
+            reconnecting: None,
             loop_paused: false,
             opened_at: "2026-12-08T21:30:00Z".to_owned(),
             closed_at: (state_name != "Running").then(|| "2026-12-08T21:40:00Z".to_owned()),

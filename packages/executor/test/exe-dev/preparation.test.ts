@@ -186,6 +186,7 @@ describe("exe.dev preparation", () => {
           ...request,
           requiresCi: true,
           maxBackgroundWaitMinutes: Option.some(9),
+          maxReattachMinutes: Option.some(20),
           allowUsageCredits: true,
         }),
       );
@@ -194,6 +195,7 @@ describe("exe.dev preparation", () => {
       assert.deepStrictEqual(prepared.workspace.spec.agent, request.agent);
       assert.isTrue(prepared.workspace.spec.requiresCi);
       assert.deepStrictEqual(prepared.workspace.spec.maxBackgroundWaitMinutes, Option.some(9));
+      assert.deepStrictEqual(prepared.workspace.spec.maxReattachMinutes, Option.some(20));
       assert.isTrue(prepared.workspace.spec.allowUsageCredits);
       const commandLine = ssh.state.commands.map(({ args }) => args.join(" ")).join("\n");
       assert(!commandLine.includes("/tmp/not-a-worker-child"));

@@ -3,7 +3,7 @@
   "asyncFunction": 29,
   "cryptoRandomUUIDInEffect": 1,
   "globalConsole": 2,
-  "globalDate": 3,
+  "globalDate": 2,
   "globalFetch": 5,
   "globalJson": 12,
   "globalTimers": 9,

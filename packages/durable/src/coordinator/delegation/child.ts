@@ -629,8 +629,13 @@ export const runChild = Effect.fn("Delegations.runChild")(function* (run: ChildR
           yield* checkpoint(save(OutputSaved.make({ output })));
         }
         const recorded =
-          event._tag === "SessionStarted" && !resumed
-            ? SessionStarted.make({ ...event, prompt: Option.some(childRequest.prompt) })
+          event._tag === "SessionStarted"
+            ? SessionStarted.make({
+                ...event,
+                ...(resumed
+                  ? { serverRestarted: true }
+                  : { prompt: Option.some(childRequest.prompt) }),
+              })
             : event;
         yield* relay(recorded);
       });

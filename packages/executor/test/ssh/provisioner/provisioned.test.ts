@@ -57,6 +57,7 @@ import { openCodeHarnesses } from "../harnesses.ts";
 import { fakeProviders } from "./fake-providers.ts";
 
 import {
+  failedReattachment,
   MACHINE_RUN,
   gatewayRuntimeOf,
   ROOT,
@@ -701,11 +702,10 @@ describe("Provisioned SSH Worker", () => {
           assert.isTrue(live);
           const hold = yield* machines.adopt(WORKER, request.attemptId);
           assert.isTrue(Option.isSome(hold));
-
-          assert.strictEqual((yield* machines.machines)[0]?.attempts, 2);
           const prepared = yield* executor.prepare(
             CheckoutRequest.make({ ...request, reattach: true }),
           );
+          assert.strictEqual((yield* machines.machines)[0]?.attempts, 2);
           yield* prepared.launch(sink);
           const [server] = providers.hetzner.servers.values();
           assert(server !== undefined && given !== undefined && Schema.is(RemoteShell)(given.host));
@@ -866,7 +866,6 @@ describe("Provisioned SSH Worker", () => {
     () => {
       const machine = fakeMachine();
       const providers = fakeProviders();
-      const now = DateTime.formatIso(DateTime.nowUnsafe());
       const earlier = (id: number, attempt: string | undefined) => {
         const labels = new Map<string, string>([
           ["usine-instance", INSTANCE],
@@ -880,7 +879,7 @@ describe("Provisioned SSH Worker", () => {
           id,
           name: `usine-eu-one-${String(id)}`,
           status: "running",
-          created: now,
+          created: DateTime.formatIso(DateTime.nowUnsafe()),
           labels: Object.fromEntries(labels),
           privateIp: undefined,
           publicIp: "203.0.113.90",
@@ -904,6 +903,7 @@ describe("Provisioned SSH Worker", () => {
         // Startup recovery occupies the slot of the Attempt that still runs on server 11.
         const adopted = yield* machines.adopt(WORKER, request.attemptId);
         assert.isTrue(Option.isSome(adopted));
+        yield* failedReattachment;
         const ours = yield* machines.create(
           WORKER,
           MACHINE_RUN,
@@ -917,7 +917,7 @@ describe("Provisioned SSH Worker", () => {
           "the orphans of this instance are deleted, the held ones and another instance's stay",
         );
         if (Option.isSome(adopted)) yield* machines.release(adopted.value);
-        assert.isFalse(providers.hetzner.servers.has(11));
+        assert.isTrue(providers.hetzner.servers.has(11), "it can have the Attempt's checkout");
       }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, hetznerAddress)));
     },
   );

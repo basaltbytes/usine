@@ -120,7 +120,9 @@ To roll back, install the earlier version the same way. If startup applied datab
 
 usine does not read `.usine/durable.sqlite`. Upgrades, backups, and rollbacks leave the file untouched; once the upgrade succeeds and you don't plan to roll back, you can delete `.usine/durable.sqlite` along with its `-wal` and `-shm` files.
 
-An idle upgrade drains active work cleanly. After a forced upgrade, any open attempt started under a Pi parent session cannot reattach: startup salvages its checkout, marks the attempt as an infrastructure failure, and retries on the event-driven coordinator from the salvage branch. Resend any queued operator messages if they still apply.
+An idle upgrade drains active work cleanly. The coordinator that runs an attempt has no Pi parent session: it keeps the attempt's progress in a journal in `.usine/runtime.sqlite` and restarts from it. After a forced upgrade, each open attempt with a journal reattaches to its checkout under the same attempt number, and its agent continues the saved conversation; see [Stop and restart](/guides/keep-the-orchestrator-running/#stop-and-restart).
+
+An open attempt whose only record is in `.usine/durable.sqlite` has no journal. Startup salvages its checkout and retries from the salvage branch. Resend any queued operator messages if they still apply.
 
 ## Managed upgrade backups
 

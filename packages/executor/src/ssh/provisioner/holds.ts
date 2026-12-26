@@ -36,7 +36,8 @@ export interface Held {
   readonly holder: "lease" | "recovery" | "retained";
   /**
    * Whether the machine has its Attempt's checkout, which keeps it from deletion: a checkout kept
-   * for a reattachment, until its parent task's stop is confirmed, or with unpreserved work.
+   * for a reattachment, until its parent task's stop is confirmed, or with unpreserved work. Also
+   * `true` for a machine from an earlier process until a recovery finds no checkout on it.
    */
   readonly checkout: boolean;
 }
@@ -72,11 +73,12 @@ export const machineHolds = Effect.gen(function* () {
   };
   const held = yield* Ref.make<ReadonlyMap<MachineHold, Held>>(new Map());
   const nextHold = yield* Ref.make(0);
-  const register = (fields: Omit<Held, "hold">) =>
+  /** Adds a held machine, under a new hold unless `fields` has one. */
+  const register = (fields: Omit<Held, "hold"> & { readonly hold?: MachineHold | undefined }) =>
     Ref.getAndUpdate(nextHold, (count) => count + 1).pipe(
       Effect.map((count): Held => ({
         ...fields,
-        hold: MachineHold.make(`machine-${String(count)}`),
+        hold: fields.hold ?? MachineHold.make(`machine-${String(count)}`),
       })),
       Effect.tap((entry) => Ref.update(held, (current) => new Map(current).set(entry.hold, entry))),
       Effect.tap(changed),

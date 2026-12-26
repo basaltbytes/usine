@@ -11,7 +11,7 @@ import type {
   AttemptSummaryView,
   UnconfirmedStopView,
 } from "@usine/api/run";
-import { plainText } from "@usine/core/message";
+import { type Message, plainText } from "@usine/core/message";
 import type { MachineView, MachineQuotaWait } from "@usine/api/workers";
 import { DateTime, Match, Option } from "effect";
 import type { RunActionRequest } from "~/hooks/runs/actions";
@@ -80,6 +80,9 @@ export const stopWaitLine = (
 export const machineWaitLine = ({ worker, message }: MachineQuotaWait): string =>
   `Waiting for ${worker}: ${message}`;
 
+/** Returns the server's sentence for an attempt that reconnects after a restart. */
+export const reconnectingLine = ({ message }: Message): string => plainText(message);
+
 export const upgradeWaitLine = ({ target }: UpgradeWait): string =>
   `Waiting for the upgrade restart to ${target}`;
 
@@ -100,13 +103,13 @@ const heldByPause = (
   (run.state._tag === "Running" && run.attempts.at(-1)?.outcome !== null);
 
 /**
- * Returns the run state, including a paused Loop, a stop, or machine creation that prevents
- * progress.
+ * Returns the run state, including a paused Loop, a stop, machine creation, or a reconnection that
+ * prevents progress.
  */
 export const runStateLine = (
   run: Pick<
     RunSummaryView,
-    "id" | "state" | "providerRetry" | "machineWait" | "upgradeWait" | "loopPaused"
+    "id" | "state" | "providerRetry" | "machineWait" | "reconnecting" | "upgradeWait" | "loopPaused"
   > & {
     readonly attempts: ReadonlyArray<Pick<AttemptSummaryView, "number" | "outcome">>;
   },
@@ -117,6 +120,7 @@ export const runStateLine = (
   if (run.upgradeWait !== null) return upgradeWaitLine(run.upgradeWait);
   if (run.loopPaused && heldByPause(run)) return heldByPauseLine;
   if (run.machineWait !== null) return machineWaitLine(run.machineWait);
+  if (run.reconnecting !== null) return reconnectingLine(run.reconnecting);
   if (run.state._tag === "Queued" && machine?.state === "preparing") return preparingAttemptImage;
   if (run.state._tag === "Queued" && machine?.state === "creating")
     return `Queued, creating a ${providerLabel[machine.provider]} machine`;

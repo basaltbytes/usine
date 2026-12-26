@@ -69,7 +69,7 @@ import { NodeServices } from "@effect/platform-node";
 import { attachmentStarts, sendAttachments } from "../../contract/attachments.ts";
 import { codexChildLayer, codexRuntime } from "../../../src/harness/codex/codex.ts";
 import { collectLogs } from "../../logs.ts";
-import { taskTurn } from "../../../src/harness/user-turn.ts";
+import { serverRestartTurn, taskTurn } from "../../../src/harness/user-turn.ts";
 
 /** The Codex backend, whose children save nothing. */
 const codexChild = codexChildLayer.pipe(Layer.provideMerge(ChildSessionJournal.layerNoop));
@@ -2070,7 +2070,8 @@ describe("Codex child backend", () => {
     Effect.gen(function* () {
       const logs = collectLogs(["Info"]);
       const notifications = yield* Queue.make<CodexNotification, Cause.Done>();
-      const repeated = OperatorMessage.make({ message: CONTINUATION_MESSAGE });
+      const RESTART_MESSAGE = `${serverRestartTurn(request().host)}\n${CONTINUATION_MESSAGE}`;
+      const repeated = OperatorMessage.make({ message: RESTART_MESSAGE });
       const inputs: Array<{ method: string; params: Schema.Json }> = [];
       const journal: Array<string> = [];
       const read = yield* Deferred.make<void>();
@@ -2118,7 +2119,7 @@ describe("Codex child backend", () => {
           params: {
             threadId: saved.id,
             turnId: "turn-2",
-            item: { ...userMessage(id, CONTINUATION_MESSAGE), clientId: null },
+            item: { ...userMessage(id, RESTART_MESSAGE), clientId: null },
           },
         });
       yield* Effect.gen(function* () {

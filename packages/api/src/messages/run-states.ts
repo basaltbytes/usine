@@ -3,16 +3,25 @@ import { Schema } from "effect";
 import { entries } from "./entry.ts";
 
 // The label of each run state, which views carry beside the state's tag so that a client shows a
-// state that it doesn't know.
+// state that it doesn't know, and the sentence of a running attempt that reconnects.
 
 const NoData = Schema.Struct({});
 
-/** The data of the label of each run state, by code: the state's own data. */
+/**
+ * The data of the label of each run state, by code: the state's own data. `run.reconnecting` is the
+ * sentence beside a running state's label.
+ */
 export const runStateData = {
   "run.state.pending": NoData,
   "run.state.waiting": NoData,
   "run.state.queued": NoData,
   "run.state.running": NoData,
+  "run.reconnecting": Schema.Struct({
+    /** The worker that the attempt runs on. */
+    worker: Schema.String,
+    /** Why the last try failed. */
+    error: Schema.String,
+  }),
   "run.state.awaiting_ci": Schema.Struct({
     /** The pushed commit whose CI the run waits for. */
     head: Schema.String,
@@ -43,10 +52,10 @@ export const runStateData = {
   }),
 };
 
-/** A code of the label of a run state. */
+/** A code of the label of a run state, or of the sentence beside it. */
 export type RunStateCode = keyof typeof runStateData;
 
-/** The catalog entries of the labels of the run states, one per state. */
+/** The catalog entries of the labels of the run states, one per state, and of `run.reconnecting`. */
 export const runStateEntries: {
   readonly [Code in RunStateCode]: MessageEntry<(typeof runStateData)[Code]["Type"]>;
 } = entries(runStateData, {
@@ -54,6 +63,9 @@ export const runStateEntries: {
   "run.state.waiting": { template: "Waiting for approval" },
   "run.state.queued": { template: "Queued" },
   "run.state.running": { template: "Running" },
+  "run.reconnecting": {
+    template: "Reconnecting to the attempt on {worker} after a server restart. Last error: {error}",
+  },
   "run.state.awaiting_ci": { template: "Waiting for CI" },
   "run.state.succeeded": { template: "Succeeded" },
   "run.state.handed_off": { template: "Handed off to {fixLoop}" },

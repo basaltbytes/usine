@@ -502,6 +502,12 @@ export class SettingsView extends Schema.Class<
    * limit.
    */
   maxBackgroundWaitMinutes: Schema.NullOr(Schema.Int),
+  /**
+   * The minutes that usine tries to reattach an attempt after a restart, or null without a limit.
+   */
+  maxReattachMinutes: Schema.NullOr(Schema.Int).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
   /** Whether children may keep working on usage credits after the plan's usage limit. */
   allowUsageCredits: Schema.Boolean,
   /**

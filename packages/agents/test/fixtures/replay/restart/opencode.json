@@ -1007,7 +1007,7 @@
         "method": "POST",
         "path": "/api/session/ses_dd4114dfcffeZmHh0ItQO0nMxW/prompt",
         "body": {
-          "text": "usine resumed this saved conversation after an interruption. Check the checkout and the results of any commands or tool calls you started before repeating work. Continue the task and return your final report. If the task is complete, return the final report again.",
+          "text": "The server restarted. Your background commands stopped.\nusine resumed this saved conversation after an interruption. Check the checkout and the results of any commands or tool calls you started before repeating work. Continue the task and return your final report. If the task is complete, return the final report again.",
           "delivery": "steer"
         }
       }
@@ -1025,7 +1025,7 @@
             "time": { "created": 1796033393972 },
             "type": "user",
             "payload": {
-              "text": "usine resumed this saved conversation after an interruption. Check the checkout and the results of any commands or tool calls you started before repeating work. Continue the task and return your final report. If the task is complete, return the final report again."
+              "text": "The server restarted. Your background commands stopped.\nusine resumed this saved conversation after an interruption. Check the checkout and the results of any commands or tool calls you started before repeating work. Continue the task and return your final report. If the task is complete, return the final report again."
             },
             "delivery": "steer"
           }
@@ -1047,7 +1047,7 @@
             "item": {
               "type": "user",
               "payload": {
-                "text": "usine resumed this saved conversation after an interruption. Check the checkout and the results of any commands or tool calls you started before repeating work. Continue the task and return your final report. If the task is complete, return the final report again."
+                "text": "The server restarted. Your background commands stopped.\nusine resumed this saved conversation after an interruption. Check the checkout and the results of any commands or tool calls you started before repeating work. Continue the task and return your final report. If the task is complete, return the final report again."
               },
               "delivery": "steer"
             }

@@ -433,7 +433,7 @@
         "type": "user",
         "message": {
           "role": "user",
-          "content": "usine resumed this saved conversation after an interruption. Check the checkout and the results of any commands or tool calls you started before repeating work. Continue the task and return your final report. If the task is complete, return the final report again."
+          "content": "The server restarted. Your background commands stopped.\nusine resumed this saved conversation after an interruption. Check the checkout and the results of any commands or tool calls you started before repeating work. Continue the task and return your final report. If the task is complete, return the final report again."
         },
         "parent_tool_use_id": null,
         "uuid": "$OPERATOR_2"

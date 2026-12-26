@@ -1,7 +1,6 @@
 // The worker owns native process handles, timers, and journals independently of the orchestrator.
 // @effect-diagnostics nodeBuiltinImport:off
 // @effect-diagnostics globalTimers:off
-// @effect-diagnostics globalDate:off
 import { spawn } from "node:child_process";
 import {
   closeSync,
@@ -16,6 +15,8 @@ import {
 import { signal, type OwnerFiles } from "./files.ts";
 import { inputFrame, outputFrame } from "./protocol.ts";
 import type { Launch } from "./program.ts";
+
+const TICK_MS = 25;
 
 /**
  * Records `reason` as the harness exit, marks the owner ready so the relay reports it at once, and
@@ -81,8 +82,18 @@ const start = (files: OwnerFiles, launch: Launch, lifeline: string) => {
   let offset = 0;
   let buffered: Buffer = Buffer.alloc(0);
   let sequence = 0;
+  let renewed = 0;
+  let unattended = 0;
   const timer = setInterval(() => {
-    if (Date.now() - statSync(files.heartbeat).mtimeMs > launch.lease) stop();
+    // Ticks, not a clock, measure the lease, because time passes on a clock while the host freezes
+    // this process.
+    const heartbeat = statSync(files.heartbeat).mtimeMs;
+    unattended = heartbeat === renewed ? unattended + TICK_MS : 0;
+    renewed = heartbeat;
+    if (unattended > launch.lease && !stopped) {
+      writeFileSync(files.expired, "");
+      stop();
+    }
     const fd = openSync(files.input, "r");
     const data = Buffer.alloc(65536);
     const length = readSync(fd, data, 0, data.length, offset);
@@ -103,7 +114,7 @@ const start = (files: OwnerFiles, launch: Launch, lifeline: string) => {
       else if (!stopped) child.stdin.write(Buffer.from(frame.data, "base64"));
       files.append({ ack: sequence });
     }
-  }, 25);
+  }, TICK_MS);
   writeFileSync(files.ready, "");
 };
 

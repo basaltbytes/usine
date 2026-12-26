@@ -147,6 +147,14 @@ fn render_running_row(
             theme,
         ));
     }
+    if let Some(reconnecting) = &run.reconnecting {
+        pills.push(inline_pill(
+            "Reconnecting",
+            theme.colors.warning,
+            Some(reconnecting.plain()),
+            theme,
+        ));
+    }
     if let Some(uw) = &run.upgrade_wait {
         pills.push(inline_pill(
             &format!("Upgrade wait ({})", uw.target),

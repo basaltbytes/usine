@@ -180,6 +180,7 @@ export const attemptOperations = Effect.gen(function* () {
         state,
         openedAt: current.run.openedAt,
       }),
+      itemKey: current.itemKey,
       step: current.step,
       repository: current.repository,
       revision: current.revision,

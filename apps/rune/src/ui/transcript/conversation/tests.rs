@@ -40,6 +40,7 @@ fn sample_detail() -> RunDetailView {
             upgrade_wait: None,
             provider_retry: None,
             machine_wait: None,
+            reconnecting: None,
             loop_paused: false,
             opened_at: "2026-12-09T01:00:00Z".to_owned(),
             closed_at: Some("2026-12-09T01:01:00Z".to_owned()),
