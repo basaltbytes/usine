@@ -17,6 +17,7 @@ use crate::version_gate::{CLIENT_VERSION, UpdateChannel, default_update_channel}
 
 mod computer;
 mod connections;
+mod experimental;
 mod file;
 mod reader;
 mod review_comments;
@@ -29,6 +30,7 @@ pub(crate) use computer::clean_computer_name;
 pub use computer::{ComputerSettings, HarnessSettings, Harnesses, default_computer_name};
 pub use connections::{ConnectionKind, SavedConnection, normalize_origin};
 pub(crate) use connections::{new_connection_id, same_origin};
+pub use experimental::{Experimental, FLAGS, Flag, TABS};
 pub(crate) use file::{ConfigFile, MovedConnection, SaveError};
 pub use reader::{DisclosureState, ReaderBookmark, ReaderMemory, ReadingAnchor};
 pub(crate) use review_comments::ReviewCommentsFile;
@@ -447,6 +449,8 @@ pub struct PersistedConfig {
     /// The ID of the theme that the operator chose. Only the app knows which themes exist.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
+    #[serde(skip_serializing_if = "Experimental::is_empty")]
+    pub experimental: Experimental,
     #[serde(skip)]
     pub operator: OperatorConfig,
 }

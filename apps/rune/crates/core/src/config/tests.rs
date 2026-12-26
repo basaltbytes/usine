@@ -530,6 +530,36 @@ fn a_switch_keeps_the_rest_of_a_plugins_entry() {
     assert_eq!(off, ["builds".to_owned()].into());
 }
 
+/// Catches a feature that is on although nobody turned it on, an unknown name that the app reports
+/// or erases, and a wrong value that goes unreported.
+#[test]
+fn an_experimental_feature_is_on_only_when_the_file_says_so() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("config.json");
+    let read = |text: &str| {
+        fs::write(&path, text).expect("write config");
+        let file = ConfigFile::open(path.clone());
+        let skipped = file.values().operator.skipped.clone();
+        (file.values().experimental.is_on(TABS), skipped)
+    };
+    assert_eq!(read("{}"), (false, vec![]));
+    let off = r#"{ "experimental": { "tabs": false } }"#;
+    assert_eq!(read(off), (false, vec![]));
+    let wrong = vec!["experimental.tabs (expected `true` or `false`)".to_owned()];
+    let text = r#"{ "experimental": { "tabs": "on" } }"#;
+    assert_eq!(read(text), (false, wrong));
+    let wrong = vec!["experimental (expected an object)".to_owned()];
+    assert_eq!(read(r#"{ "experimental": true }"#), (false, wrong));
+    let later = r#"{ "experimental": { "tabs": true, "later": { "a": 1 } } }"#;
+    assert_eq!(read(later), (true, vec![]));
+
+    let mut file = ConfigFile::open(path.clone());
+    file.save(|config| config.experimental.set(TABS, false))
+        .expect("save");
+    let expected = serde_json::json!({ "tabs": false, "later": { "a": 1 } });
+    assert_eq!(saved_config(&path)["experimental"], expected);
+}
+
 /// Catches an alert that goes away while the file still can't be written.
 #[cfg(unix)]
 #[test]
