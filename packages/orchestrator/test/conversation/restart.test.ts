@@ -7,6 +7,8 @@ import { Deferred, Effect, Exit, Layer, Option, Ref, Scope } from "effect";
 import { Conversations } from "../../src/conversation/conversations.ts";
 import { Permissions } from "../../src/conversation/permissions/permissions.ts";
 import { SupervisorHandover } from "../../src/conversation/handover.ts";
+import { memoryPermissionStoreLayer } from "../../src/conversation/permissions/memory.ts";
+import { sqliteStores } from "./events/fixture.ts";
 import { script } from "./harness.ts";
 import {
   ada,
@@ -23,6 +25,11 @@ import {
 } from "./fixture.ts";
 
 const states = (turns: ReadonlyArray<Turn>) => turns.map(({ state }) => state._tag);
+/** One SQLite store; layers built on it again share its records. */
+const sqliteStore = Effect.map(
+  Layer.build(Layer.merge(sqliteStores, memoryPermissionStoreLayer)),
+  (context) => Layer.succeedContext(context),
+);
 const asOperator = Effect.provideService(RequestPermissions, operator);
 
 describe("conversations across a restart", () => {
@@ -103,6 +110,58 @@ describe("conversations across a restart", () => {
         );
         assert.lengthOf(starts, 1);
       }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live.each([
+    { when: "after the handover cut it", during: false },
+    { when: "while the handover cuts it", during: true },
+  ])("keeps a turn canceled $when, and never runs it again", ({ during }) =>
+    Effect.gen(function* () {
+      const store = yield* sqliteStore;
+      const never = yield* Deferred.make<void>();
+      const before = yield* conversations(store, { scripts: [script("lost", Option.some(never))] });
+      const id = yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const handover = yield* SupervisorHandover;
+        const started = yield* service.start(request("Long question"), as(ada));
+        const conversation = started.conversation.id;
+        yield* eventsStored(conversation, 3);
+        const [running] = started.turns;
+        if (running === undefined) return assert.fail("The conversation has no turn");
+        yield* service.post(conversation, message("Queued question"), as(grace));
+        const cancel = service.cancel(conversation, running.id, grace.login);
+        const canceled = during
+          ? yield* Effect.all([handover.finish("0 millis"), cancel], {
+              concurrency: "unbounded",
+            }).pipe(Effect.map(([, turn]) => turn))
+          : yield* handover.finish("20 millis").pipe(
+              // The runtime stays open, as while an attempt still prepares its checkout.
+              Effect.andThen(Effect.sleep("100 millis")),
+              Effect.andThen(cancel),
+            );
+        if (canceled.state._tag !== "Canceled") return assert.fail(canceled.state._tag);
+        assert.strictEqual(canceled.state.by, grace.login);
+        assert.deepStrictEqual(
+          Option.map(canceled.state.usage, ({ totalTokens }) => Number(totalTokens)),
+          Option.some(40),
+          "the tokens of the canceled turn still count",
+        );
+        return conversation;
+      }).pipe(
+        Effect.timeout("10 seconds"),
+        asOperator,
+        Effect.scoped,
+        Effect.provide(before.layer),
+      );
+
+      const after = yield* conversations(store, { scripts: [script("answered next")] });
+      yield* Effect.gen(function* () {
+        const done = yield* until(id, (turns) => turns[1]?.state._tag === "Succeeded");
+        assert.deepStrictEqual(states(done.turns), ["Canceled", "Succeeded"]);
+      }).pipe(asOperator, Effect.provide(after.layer));
+      assert.lengthOf(after.starts, 1, "only the queued turn opens a session");
+      assert.include(after.observed[0]?.message, "Queued question");
     }).pipe(Effect.scoped),
   );
 

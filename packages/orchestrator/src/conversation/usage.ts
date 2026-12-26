@@ -15,7 +15,7 @@ export const isUsage = (event: AgentSessionEvent): event is SessionTokensUpdated
   event._tag === "SessionTokensUpdated";
 
 /** The last usage that the stored events of `turn` reported. */
-const storedUsage = Effect.fn("Conversations.storedUsage")(function* (
+export const storedUsage = Effect.fn("Conversations.storedUsage")(function* (
   store: ConversationStore["Service"],
   turn: Turn,
 ) {
