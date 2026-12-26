@@ -84,12 +84,6 @@ pub struct AttentionKeyRequest {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CycleBudgetResetRequest {
-    pub ask_id: String,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct LaneMoveRequest {
     pub to_lane: String,
 }

@@ -27,9 +27,6 @@ pub(super) fn progress_message(
     {
         return Some(msg.clone());
     }
-    if let Some(msg) = state.board_ui.pending_run_actions.get(&item.item_key) {
-        return Some(msg.clone());
-    }
     match phase {
         Some(BoardMovePhase::Saving) => Some("Moving…".to_owned()),
         Some(BoardMovePhase::Syncing) => Some("Saved on GitHub · syncing…".to_owned()),
@@ -240,13 +237,7 @@ pub(super) fn retry_button(
     read_only: bool,
     theme: &UsineTheme,
 ) -> Option<El> {
-    if read_only
-        || !failure.run.can.retry.allowed
-        || state
-            .board_ui
-            .pending_run_actions
-            .contains_key(&failure.run.id)
-    {
+    if read_only || !failure.run.can.retry.allowed || state.run_busy(&failure.run.id) {
         return None;
     }
     let rid = failure.run.id.clone();
@@ -278,7 +269,6 @@ pub(super) fn stall_note(
 
 pub(super) fn stall_action_button(
     state: &AppState,
-    project_id: &str,
     item: &BoardTaskView,
     stalled: &StalledItemView,
     read_only: bool,
@@ -286,7 +276,6 @@ pub(super) fn stall_action_button(
 ) -> Option<El> {
     stall::stall_action_button(
         state,
-        Some(project_id),
         &item.item_key,
         stalled,
         StallActionAppearance::Card,

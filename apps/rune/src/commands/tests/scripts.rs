@@ -192,10 +192,7 @@ fn a_script_that_replaces_a_page_command_runs_from_its_key_control_and_palette_r
         });
         approvals.collect::<Vec<_>>()
     };
-    let approved = |sent: &mut Sent| {
-        let mut sent = sent_commands(sent).into_iter();
-        sent.any(|cmd| matches!(cmd, AppCommand::RunAction { .. }))
-    };
+    let approved = |sent: &mut Sent| !super::presses::approved(sent).is_empty();
 
     // With the target of the control.
     let said = Said::default();
@@ -208,7 +205,7 @@ fn a_script_that_replaces_a_page_command_runs_from_its_key_control_and_palette_r
     rt.invalidate();
     frame(&mut rt);
     assert_eq!(hears(&mut rt, 'e', &said), ["review-1"], "key");
-    rt.click("need-approve-review-2");
+    rt.click("need-notice-action-review-2-0");
     assert_eq!(said.take(), ["review-2"], "control");
     let listed = rows(&rt);
     assert_eq!(listed.len(), 3);
@@ -226,7 +223,7 @@ fn a_script_that_replaces_a_page_command_runs_from_its_key_control_and_palette_r
     frame(&mut rt);
     assert_eq!(hears(&mut rt, 'e', &said), ["Approved elsewhere"], "key");
     assert_eq!(hears(&mut rt, 'j', &said), ["Approved elsewhere"], "target");
-    rt.click("need-approve-review-2");
+    rt.click("need-notice-action-review-2-0");
     assert_eq!(said.take(), ["Approved elsewhere"], "control");
     let listed = rows(&rt);
     assert_eq!(listed.len(), 1);
@@ -237,7 +234,7 @@ fn a_script_that_replaces_a_page_command_runs_from_its_key_control_and_palette_r
     rt.state.remove_owner(&acme());
     rt.invalidate();
     frame(&mut rt);
-    rt.click("need-approve-review-2");
+    rt.click("need-notice-action-review-2-0");
     assert!(approved(&mut sent), "the app's own again");
 }
 
@@ -259,7 +256,7 @@ fn a_control_is_disabled_while_the_command_that_replaced_its_own_cannot_run() {
         rt.invalidate();
         frame(rt);
     };
-    let key = "need-approve-review-2";
+    let key = "need-notice-action-review-2-0";
     assert!(can_press(&rt, key));
     replace(
         &mut rt,
@@ -274,7 +271,7 @@ fn a_control_is_disabled_while_the_command_that_replaced_its_own_cannot_run() {
     };
     let command = Command::on_target(approve.clone(), |_, _, _| ());
     replace(&mut rt, command.targets(only_first));
-    assert!(can_press(&rt, "need-approve-review-1"));
+    assert!(can_press(&rt, "need-notice-action-review-1-0"));
     assert!(!can_press(&rt, key), "not one of its targets");
 
     replace(&mut rt, Command::new(approve, "Approve", |_, _| false));

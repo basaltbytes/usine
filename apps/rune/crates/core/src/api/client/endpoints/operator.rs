@@ -450,16 +450,6 @@ impl UsineClient {
             .await
     }
 
-    /// Discards a removed worker after its running attempts have ended.
-    pub async fn discard_worker_leftovers(&self, worker: &str) -> Result<OkResponse, ApiError> {
-        validate_non_empty("worker name", worker)?;
-        self.send_empty(
-            Method::POST,
-            &["api", "workers", worker, "discard-leftovers"],
-        )
-        .await
-    }
-
     // -----------------------------------------------------------------------
     // Upgrades
     // -----------------------------------------------------------------------

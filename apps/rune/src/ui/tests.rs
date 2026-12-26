@@ -4,6 +4,7 @@ mod access;
 mod document;
 mod palette;
 mod review;
+mod run_edits;
 mod stacking;
 
 use std::path::PathBuf;
@@ -118,14 +119,12 @@ fn overview_refresh_keeps_first_seen_times_pending_spinners_and_refusals() {
                 .any(|key| key == "need-notice-action-delivery-0")),
         "the pending Send again button should contain a spinner"
     );
-    for expected in ["First seen", "You need write access to this repository."] {
-        assert!(
-            elements
-                .iter()
-                .any(|el| el.text.as_deref() == Some(expected)),
-            "missing {expected}"
-        );
-    }
+    let refusal = "You need write access to this repository.";
+    let has = |shows: fn(&rune::ElementInfo) -> Option<&str>, expected| {
+        elements.iter().any(|el| shows(el) == Some(expected))
+    };
+    assert!(has(|el| el.text.as_deref(), "First seen"));
+    assert!(has(|el| el.help.as_deref(), refusal), "missing {refusal}");
     for (relative, exact) in [
         ("24m ago", "2026-12-08T21:24:00Z"),
         ("38m ago", "2026-12-08T21:10:00Z"),
@@ -168,12 +167,9 @@ fn overview_truncates_approval_reasons_to_one_line_with_full_tooltips_in_both_li
 #[test]
 fn pending_scenes_show_the_action_in_progress() {
     for (scene, label) in [
-        ("overview-approving", "Approving…"),
         ("overview-cancelling", "Cancelling…"),
-        ("overview-retrying", "Retrying…"),
         ("overview-dismissing", "Dismissing…"),
         ("overview-undoing", "Undoing…"),
-        ("overview-resetting", "Resetting…"),
     ] {
         let (rt, _) = build_scene_runtime(scene);
         assert!(

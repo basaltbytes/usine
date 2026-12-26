@@ -63,7 +63,7 @@ use crate::ui::overview::OriginCache;
 pub use crate::ui::scenes::scenes;
 pub use attachments::{Composer, DraftFiles};
 pub use attention::{NeedAction, NeedStatus};
-pub(crate) use attention::{may_approve, need_key, need_number, permission};
+pub(crate) use attention::{may_approve, need_key, need_number};
 pub use board::{
     BoardCancelConfirm, BoardDragState, BoardMenuSub, BoardMovePhase, BoardUiState,
     FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, LanePage, TaskRunHistoryCache,
@@ -219,6 +219,9 @@ pub struct AppState {
     pub plugin_preflight_busy: HashSet<String>,
     pub plugin_operations: Vec<PluginOperationView>,
     pub pending_operation_confirm: Option<OperationCall>,
+    /// Whether [`Self::pending_operation_confirm`] is a button of an entry that needs attention.
+    /// Then it closes with the entry.
+    confirms_need: bool,
     pub(crate) operations: operations::Operations,
     review_requests: rune::machine::Seq,
     pub diff_comments: review::comments::DiffComments,

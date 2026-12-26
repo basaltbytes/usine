@@ -8,9 +8,7 @@ use usine_rune_core::api::types::{BoardItemLink, NeedView, RunningAttemptView};
 
 use crate::commands::{CommandCall, ids, run_target};
 use crate::slots::Entry;
-use crate::state::{
-    AppState, NeedAction, NeedStatus, Route, duration_label_web, may_approve, need_key, need_number,
-};
+use crate::state::{AppState, Route, duration_label_web, may_approve, need_key, need_number};
 use crate::ui::run::parts::short_loop_name;
 use crate::ui::shell::status_bar;
 
@@ -171,16 +169,15 @@ fn need_line(state: &AppState, need: &NeedView) -> MenuLine {
 }
 
 fn approve_line(state: &AppState, need: &NeedView) -> MenuLine {
-    let status = state.need_status(need);
-    let label = match (status, need_number(need)) {
-        (NeedStatus::Pending(action @ NeedAction::Approve(_)), _) => action.label().to_owned(),
-        (_, Some(number)) => format!("Approve #{number}"),
-        (_, None) => "Approve".to_owned(),
+    let label = match need_number(need) {
+        _ if need.run_id().is_some_and(|run| state.approving(run)) => "Approving…".to_owned(),
+        Some(number) => format!("Approve #{number}"),
+        None => "Approve".to_owned(),
     };
     MenuLine::Item {
         label,
         call: ids::NEED_APPROVE.on(need_key(need)),
-        enabled: may_approve(need) && !status.busy(),
+        enabled: may_approve(need) && !state.need_status(need).busy(),
         running_since: None,
         shortcut: None,
     }

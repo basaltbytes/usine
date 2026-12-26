@@ -12,7 +12,7 @@ use rune::{
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
-use usine_rune_core::api::types::NeedView;
+use usine_rune_core::api::types::{Message, NeedView};
 use usine_rune_core::commands::{AppCommand, BackendEvent, RunActionKind, ServerPhase};
 use usine_rune_core::config::{OperatorConfig, Presence, PresenceChange};
 
@@ -33,6 +33,13 @@ fn approval(number: u64, allowed: bool) -> Value {
         "repository": "acme/core", "loop": "core/implement",
         "can": { "approve": { "allowed": allowed } },
         "item": item(number, "Fix the login redirect"),
+        "notice": {
+            "title": "Approval required", "severity": "warning", "message": "",
+            "actions": [{
+                "_tag": "Operation", "label": "Approve", "operation": "usine.approve",
+                "parameters": { "runId": format!("run-{number}") }, "can": { "allowed": allowed },
+            }],
+        },
     })
 }
 
@@ -159,16 +166,59 @@ fn approve_item(state: &AppState, number: u64) -> (String, String, bool) {
     found.and_then(|_| items.next()).expect("entry")
 }
 
-fn approvals(sent: &mut Sent) -> Vec<String> {
-    let sent = std::iter::from_fn(|| sent.try_recv().ok());
-    let runs = sent.filter_map(|command| match command {
+/// The run that `command` approves. The buttons of an entry and of a stalled item call the
+/// operation that the server declares, and all other places send the action on the run.
+fn approved_run(command: &AppCommand) -> Option<String> {
+    match command {
         AppCommand::RunAction {
             run_id,
             action: RunActionKind::Approve,
-        } => Some(run_id),
+        } => Some(run_id.clone()),
+        AppCommand::CallOperation {
+            operation,
+            parameters,
+            ..
+        } if operation == "usine.approve" => parameters["runId"].as_str().map(str::to_owned),
         _ => None,
-    });
-    runs.collect()
+    }
+}
+
+fn approvals(sent: &mut Sent) -> Vec<String> {
+    let sent = std::iter::from_fn(|| sent.try_recv().ok());
+    sent.filter_map(|command| approved_run(&command)).collect()
+}
+
+/// The one approval that was sent, of `run`.
+fn sent_approval(sent: &mut Sent, run: &str) -> AppCommand {
+    let sent = std::iter::from_fn(|| sent.try_recv().ok());
+    let mut sent: Vec<_> = sent.filter(|c| approved_run(c).is_some()).collect();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let command = sent.remove(0);
+    assert_eq!(approved_run(&command).as_deref(), Some(run));
+    command
+}
+
+/// The answer to an approval. `error` tells why the server refused it.
+fn answered(approval: &AppCommand, error: Option<&str>) -> BackendEvent {
+    let error = error.map(str::to_owned);
+    match approval {
+        AppCommand::CallOperation {
+            request_id,
+            operation,
+            label,
+            ..
+        } => BackendEvent::OperationResult {
+            request_id: *request_id,
+            operation: operation.clone(),
+            label: label.clone(),
+            result: error.map_or_else(|| Ok(Message::default()), Err),
+        },
+        approval => BackendEvent::RunActionFinished {
+            run_id: approved_run(approval).expect("approval"),
+            label: "Approve".to_owned(),
+            error,
+        },
+    }
 }
 
 /// Catches a wrong order, a heading over nothing, and actions that a full menu loses.
@@ -575,7 +625,7 @@ fn an_approval_from_the_window_shows_in_the_menu_at_once() {
         state.assume_menu_bar(Some(true));
     });
     approvals(&mut sent);
-    rt.click("need-approve-need-12");
+    rt.click("need-notice-action-need-12-0");
     assert_eq!(approvals(&mut sent), ["run-12"]);
     let label = |number| approve_item(&rt.state, number).1;
     assert_eq!([9, 12].map(label), ["Approve #9", "Approving…"]);
@@ -600,6 +650,10 @@ fn an_approval_from_the_menu_waits_while_the_window_asks_whether_to_cancel_the_r
     assert!(!rt.state.commands.can_run(&approve, &rt.state));
     approvals(&mut sent);
     pick(&mut rt, "need.approve:need-9");
+    assert!(approvals(&mut sent).is_empty());
+    // A press on a button that was drawn before the question.
+    let action = NeedView::from_raw(approval(9, true)).actions().remove(0);
+    rt.update(|s, tx| s.trigger_operation_action(action, tx));
     assert!(approvals(&mut sent).is_empty());
     assert_eq!(window.take(), ["open"]);
     pick(&mut rt, "need.approve:need-12");
@@ -648,8 +702,8 @@ fn an_approval_from_the_menu_waits_while_the_notification_tray_asks_whether_to_c
         assert!(rt.find("tray-need-confirm-cancel-need-9").is_some());
         if scene == "overview" {
             let under_tray = |key| accessibility_node(&rt, key)["states"].to_string();
-            assert!(under_tray("need-approve-need-9").contains("disabled"));
-            assert!(!under_tray("need-approve-need-12").contains("disabled"));
+            assert!(under_tray("need-notice-action-need-9-0").contains("disabled"));
+            assert!(!under_tray("need-notice-action-need-12-0").contains("disabled"));
         }
         pick(&mut rt, "need.approve:need-12");
         assert_eq!(approvals(&mut sent), ["run-12"], "{scene}");
@@ -728,19 +782,14 @@ fn a_refused_approval_can_be_sent_again_while_the_window_is_not_drawn() {
             state.assume_menu_bar(Some(true));
         });
         approvals(&mut sent);
-        rt.click("need-approve-need-9");
+        rt.click("need-notice-action-need-9-0");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert_eq!(approvals(&mut sent), ["run-9"]);
+        let approval = sent_approval(&mut sent, "run-9");
         // One update draws nothing in between, as in a window that no one sees.
         rt.update(|s, tx| {
             leave(s, tx);
-            let refused = BackendEvent::RunActionFinished {
-                run_id: "run-9".to_owned(),
-                label: "Approve".to_owned(),
-                error: Some("The branch is gone".to_owned()),
-            };
-            s.apply_backend_event(refused, tx);
+            s.apply_backend_event(answered(&approval, Some("The branch is gone")), tx);
             s.on_tray_event(TrayEvent::Menu("need.approve:need-9".to_owned()), tx);
         });
         assert_eq!(approvals(&mut sent), ["run-9"]);
