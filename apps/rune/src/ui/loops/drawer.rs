@@ -137,6 +137,24 @@ pub fn loop_drawer(
         );
     }
 
+    if let Some(unreadable) = state.loops_ui.unreadable.get(loop_id) {
+        has_alerts = true;
+        alerts = alerts.child(
+            Callout::warning()
+                .title(format!(
+                    "The form can't show revision {}",
+                    unreadable.number
+                ))
+                .description(format!(
+                    "{}. The form still shows revision {}. Select YAML to read or edit the source.",
+                    unreadable.error.trim_end_matches('.'),
+                    stored.number
+                ))
+                .build(&theme.kit)
+                .key("drawer-unreadable-callout"),
+        );
+    }
+
     let general_probs: Vec<String> = problems
         .iter()
         .filter(|p| problem_place(p) == ProblemPlace::General)
@@ -221,6 +239,9 @@ pub fn loop_drawer(
             .pin(None, Some(12.0), Some(16.0), Some(16.0))
             .w(DRAWER_WIDTH)
             .min_h(0.0)
+            // Without a handler here, a click on a disabled button reaches the canvas behind the
+            // drawer, which closes it.
+            .on_drag(|_: &mut AppState, _, tx| tx.live_only())
             .child(header)
             .child(scroll),
     )
@@ -249,7 +270,9 @@ fn drawer_header(
         .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
         .label("Close drawer")
-        .on_press(|s: &mut AppState| close_loop_drawer(s))
+        .on_press(|s: &mut AppState| {
+            close_loop_drawer(s);
+        })
         .build(&theme.kit)
         .key("drawer-close-btn");
 
@@ -479,7 +502,7 @@ fn yaml_mode_panel(
                             .variant(ButtonVariant::Neutral)
                             .control_size(ControlSize::Small)
                             .on_press(move |s: &mut AppState| {
-                                let raw = s.loops_ui.yaml_edit.text.clone();
+                                let raw = s.loops_ui.yaml.edit.text.clone();
                                 trigger_loop_check(s, &lid_check, Some(raw));
                             })
                             .build(&theme.kit)
@@ -489,7 +512,7 @@ fn yaml_mode_panel(
                         Button::new("Save YAML")
                             .variant(ButtonVariant::Contrast)
                             .control_size(ControlSize::Small)
-                            .disabled(!is_dirty || state.loops_ui.saving)
+                            .disabled(!state.loops_ui.can_save_yaml())
                             .on_press(save_flow_changes)
                             .build(&theme.kit)
                             .key("drawer-yaml-save-btn"),

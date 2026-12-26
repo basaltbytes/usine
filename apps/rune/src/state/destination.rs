@@ -85,6 +85,8 @@ pub enum PendingLeave {
     /// The loops, in the place of the source.
     CloseSource,
     ViewMode(LoopsViewMode),
+    /// The drawer of a loop, in the place of the one that is open, or `None` to close it.
+    LoopDrawer(Option<String>),
 }
 
 /// How commands open pages. A control runs a command instead: see [`AppState::follow_link`].
@@ -294,7 +296,7 @@ impl AppState {
         match self.leave_guard.take() {
             Some(PendingLeave::To(destination)) => {
                 for tab in self.tabs_at_risk(&destination).collect::<Vec<_>>() {
-                    self.discard_edits(tab);
+                    self.discard_edits(tab, &destination);
                 }
                 self.open_destination(destination, OpenIn::Current);
             }
@@ -307,13 +309,28 @@ impl AppState {
                 loops::discard_flow_changes(self);
                 loops::set_view_mode(self, mode);
             }
+            Some(PendingLeave::LoopDrawer(next)) => {
+                loops::discard_yaml(self);
+                match next {
+                    Some(name) => loops::open_loop_drawer(self, &name),
+                    None => {
+                        loops::close_loop_drawer(self);
+                    }
+                }
+            }
             None => {}
         }
     }
 
-    fn discard_edits(&mut self, tab: TabId) {
-        if matches!(self.tab_route(tab), Some(Route::Loops { .. })) {
-            loops::discard_flow_changes(self);
+    /// Drops the edits of the page in `tab` that `destination` would lose.
+    fn discard_edits(&mut self, tab: TabId, destination: &Destination) {
+        if let Some(Route::Loops { project: open }) = self.tab_route(tab) {
+            // Another loop of the project takes only the place of the open one.
+            if matches!(destination, Destination::Loop { project, .. } if project == open) {
+                loops::discard_yaml(self);
+            } else {
+                loops::discard_flow_changes(self);
+            }
             self.loops_ui.source.reset();
         } else {
             self.editor_mut(self.editor_slot(tab)).dirty = false;
@@ -325,6 +342,7 @@ impl AppState {
         let released = match &self.leave_guard {
             Some(PendingLeave::To(destination)) => self.tab_at_risk(destination).is_none(),
             Some(PendingLeave::CloseSource) => !self.loops_ui.source.dirty,
+            Some(PendingLeave::LoopDrawer(_)) => !self.loops_ui.is_yaml_dirty(),
             _ => false,
         };
         if released {

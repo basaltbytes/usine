@@ -35,7 +35,7 @@ impl LoopsUiState {
     /// Returns whether the **YAML** tab shows the loop's current YAML instead of the editor's text.
     /// A member who can only read sees the editor's text only when it holds an edit of theirs.
     pub(in crate::ui::loops) fn shows_viewed_yaml(&self) -> bool {
-        !self.can_edit() && self.yaml_edit.text == self.loaded_yaml
+        !self.can_edit() && self.yaml.is_as_loaded()
     }
 
     /// Returns the text that the **YAML** tab shows.
@@ -43,7 +43,7 @@ impl LoopsUiState {
         if self.shows_viewed_yaml() {
             &self.viewed_yaml
         } else {
-            &self.yaml_edit
+            &self.yaml.edit
         }
     }
 
@@ -52,7 +52,7 @@ impl LoopsUiState {
         if self.shows_viewed_yaml() {
             &mut self.viewed_yaml
         } else {
-            &mut self.yaml_edit
+            &mut self.yaml.edit
         }
     }
 
@@ -62,20 +62,10 @@ impl LoopsUiState {
         if self.can_edit() {
             return;
         }
-        if let Some(text) = self.drawer_yaml()
-            && self.viewed_yaml.text != text
+        if let Some(latest) = self.drawer_yaml()
+            && self.viewed_yaml.text != latest.text
         {
-            self.viewed_yaml = TextEdit::new(text.to_owned());
-        }
-        self.sync_untouched_yaml();
-    }
-
-    /// Moves YAML that the member never typed in to the loop's current revision.
-    pub(super) fn sync_untouched_yaml(&mut self) {
-        if !is_touched(&self.yaml_edit)
-            && let Some(id) = self.drawer_loop.clone()
-        {
-            self.sync_yaml_buffer(&id);
+            self.viewed_yaml = TextEdit::new(latest.text);
         }
     }
 
@@ -107,10 +97,4 @@ impl LoopsUiState {
         self.agent_select.close();
         self.fix_loop_select.close();
     }
-}
-
-/// Returns whether the member typed in `edit`. Typing leaves a history, and
-/// [`LoopsUiState::sync_yaml_buffer`] marks text that it replaces with the same text.
-pub(in crate::ui::loops) fn is_touched(edit: &TextEdit) -> bool {
-    edit.history_len() != (0, 0) || !edit.is_pristine()
 }

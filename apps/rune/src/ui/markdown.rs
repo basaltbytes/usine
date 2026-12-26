@@ -741,7 +741,7 @@ mod tests {
         };
         crate::ui::loops::open_loop_drawer(&mut rt.state, "core/implement");
         rt.state.loops_ui.drawer_mode = crate::ui::loops::DrawerEditorMode::Yaml;
-        rt.state.loops_ui.yaml_edit = rune::TextEdit::new("modified: true".to_owned());
+        rt.state.loops_ui.yaml.edit = rune::TextEdit::new("modified: true".to_owned());
         assert!(
             rt.state.loops_ui.has_unsaved_changes(),
             "dirty YAML editor must report unsaved changes"

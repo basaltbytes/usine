@@ -389,7 +389,7 @@ async fn execute_single_save<B: FlowSaveBackend>(
 async fn retry_after_read<B: FlowSaveBackend>(backend: &B, save: &EntitySave) -> EntitySaveStatus {
     let current = match backend.read_entity(&save.key).await {
         Ok(read) => read,
-        Err(err) => return map_error(save, err),
+        Err(err) => return save_failure(&save.key, &err),
     };
 
     if same_opt_json(current.value.as_ref(), save.base.value.as_ref()) {
@@ -470,30 +470,35 @@ async fn send_write<B: FlowSaveBackend>(
             );
             EntitySaveStatus::Saved { revision }
         }
-        Err(err) => map_error(save, err),
+        Err(err) => save_failure(&save.key, &err),
     }
 }
 
-fn map_error(save: &EntitySave, err: ApiError) -> EntitySaveStatus {
+/// Returns the outcome of a write of `key` that the server refused or that didn't reach it.
+pub fn save_failure(key: &ConfigurationEntityKey, err: &ApiError) -> EntitySaveStatus {
     match err {
         ApiError::StaleRevision {
             expected,
             current,
             message,
         } => EntitySaveStatus::Stale {
-            expected,
-            current,
-            message,
+            expected: *expected,
+            current: *current,
+            message: message.clone(),
         },
         ApiError::ConfigurationInvalid { message, problems } => {
             let scoped: Vec<EntityConfigProblem> = problems
                 .iter()
-                .filter(|p| p.entity == save.key)
+                .filter(|p| p.entity == *key)
                 .cloned()
                 .collect();
             EntitySaveStatus::Invalid {
-                message,
-                problems: if scoped.is_empty() { problems } else { scoped },
+                message: message.clone(),
+                problems: if scoped.is_empty() {
+                    problems.clone()
+                } else {
+                    scoped
+                },
             }
         }
         other => EntitySaveStatus::Failed {

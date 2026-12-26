@@ -314,6 +314,15 @@ impl AppState {
             } => {
                 self.loops_ui
                     .handle_loop_text_saved(&project, name, revision, text);
+                self.release_held();
+            }
+            BackendEvent::LoopTextSaveFailed {
+                project,
+                name,
+                status,
+            } => {
+                self.loops_ui
+                    .handle_loop_text_save_failed(&project, &name, status);
             }
             BackendEvent::LoopCheckLoaded {
                 request_id,

@@ -208,8 +208,9 @@ fn handle_canvas_drag(
                 if let Some(edge) = hit_test_edges(edges, world_pt, 8.0 / zoom) {
                     s.loops_ui.open_moment = None;
                     s.loops_ui.open_label = None;
-                    close_loop_drawer(s);
-                    s.loops_ui.selected = Some(Focus::Line(edge.id.clone()));
+                    if close_loop_drawer(s) {
+                        s.loops_ui.selected = Some(Focus::Line(edge.id.clone()));
+                    }
                     return;
                 }
                 let had_open = s.loops_ui.selected.is_some()
@@ -217,11 +218,12 @@ fn handle_canvas_drag(
                     || s.loops_ui.open_label.is_some()
                     || s.loops_ui.drawer_loop.is_some();
                 if had_open {
-                    s.loops_ui.selected = None;
                     s.loops_ui.open_moment = None;
                     s.loops_ui.open_moment_anchor = None;
                     s.loops_ui.open_label = None;
-                    close_loop_drawer(s);
+                    if close_loop_drawer(s) {
+                        s.loops_ui.selected = None;
+                    }
                     return;
                 }
             }

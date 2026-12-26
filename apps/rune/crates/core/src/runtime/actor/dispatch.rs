@@ -3,6 +3,7 @@ use crate::api::types::AttentionRef;
 use crate::commands::{
     AttentionTarget, ConversationCreateOrigin, InterveneKind, ReviewOutcome, ReviewSend,
 };
+use crate::flow::EntitySaveStatus;
 
 fn mutation_family(command: &AppCommand) -> &'static str {
     match command {
@@ -184,6 +185,20 @@ impl RuntimeActor {
                         project,
                         result: Err("Local server is not running".to_owned()),
                         open_on_claim,
+                    });
+                }
+                AppCommand::SaveLoopText { project, name, .. } => {
+                    let message = "Local server is not running".to_owned();
+                    self.sink.emit(BackendEvent::LoopTextSaveFailed {
+                        project,
+                        name,
+                        status: EntitySaveStatus::Failed {
+                            message: message.clone(),
+                        },
+                    });
+                    self.sink.emit(BackendEvent::ActionFinished {
+                        label: "Save loop".to_owned(),
+                        error: Some(message),
                     });
                 }
                 AppCommand::MergePull {

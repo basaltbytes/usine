@@ -4,14 +4,14 @@ use tracing::{debug, info, warn};
 
 use crate::api::client::ApiError;
 use crate::api::types::{
-    AddMemberRequest, AttentionRef, ConfigurationReplacement, ConfigurationWrite,
-    EditAndRetryRequest, RunAgainResult, UpgradeRequest,
+    AddMemberRequest, AttentionRef, ConfigurationEntityKey, ConfigurationReplacement,
+    ConfigurationWrite, EditAndRetryRequest, RunAgainResult, UpgradeRequest,
 };
 use crate::commands::{
     AppCommand, AttentionTarget, BackendEvent, ConfigurationWriteError, InterveneKind,
     ReviewOutcome, RunActionKind,
 };
-use crate::flow::{execute_flow_saves, new_save_id, summarize_save_results};
+use crate::flow::{execute_flow_saves, new_save_id, save_failure, summarize_save_results};
 use crate::runtime::fetch::{ActiveView, FetchCtx, InternalEvent};
 use crate::runtime::invalidation::RefreshPlan;
 use crate::walkthrough::WalkthroughReviewState;
@@ -428,14 +428,24 @@ impl FetchCtx {
                         )
                         .await;
                 }
-                if let Ok(revision) = &res {
-                    self.emit(BackendEvent::LoopTextSaved {
-                        project,
-                        name,
-                        revision: revision.number,
-                        text,
-                    });
-                    plan = RefreshPlan::flow();
+                match &res {
+                    Ok(revision) => {
+                        self.emit(BackendEvent::LoopTextSaved {
+                            project,
+                            name,
+                            revision: revision.number,
+                            text,
+                        });
+                        plan = RefreshPlan::flow();
+                    }
+                    Err(err) => {
+                        let key = ConfigurationEntityKey::new("loop", &name);
+                        self.emit(BackendEvent::LoopTextSaveFailed {
+                            project,
+                            status: save_failure(&key, err),
+                            name,
+                        });
+                    }
                 }
                 self.finish_action("Save loop", res.map(|_| ()));
             }

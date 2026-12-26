@@ -3,7 +3,7 @@
 use rune::{Key, KeyEvent, TextEdit, Tx};
 use rune_kit::{NumberFieldState, SelectState};
 use serde_json::Value;
-use usine_rune_core::api::types::ConfigurationEntityView;
+use tracing::info;
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{
     FLOW_SIZES, FlowLabel, FlowLayout, FlowLoop, Focus, LayoutNode, LoopEdit, MomentRef,
@@ -14,112 +14,23 @@ use crate::state::{AppState, PendingLeave, Route};
 use crate::ui::loops::fields::priority_text;
 use crate::ui::loops::state::{
     ApprovalMode, DRAWER_WIDTH, DrawerEditorMode, LabelFormState, LoopsUiState, LoopsViewMode,
-    NewLoopModalState, PreviewModalState, REVEAL_MARGIN, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, is_touched,
+    NewLoopModalState, PreviewModalState, REVEAL_MARGIN, YamlEditor, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP,
 };
 
 impl LoopsUiState {
-    fn yaml_base(&self, id: &str) -> Option<(u64, &str)> {
-        if let Some((revision, text)) = self.saved_yaml.get(id) {
-            return Some((*revision, text));
-        }
-        let (stored, _) = self.stored_loops.get(id)?;
-        Some((stored.number, &stored.text))
-    }
-
-    /// Returns whether the **YAML** tab shows an edit that leaving the page would discard.
-    pub fn is_yaml_dirty(&self) -> bool {
-        self.yaml_tab_differs() && !self.shows_viewed_yaml()
-    }
-
-    /// Returns whether the **YAML** tab is open and its editor's text isn't the loop's.
-    pub(super) fn yaml_tab_differs(&self) -> bool {
-        self.drawer_mode == DrawerEditorMode::Yaml
-            && self
-                .drawer_yaml()
-                .is_some_and(|text| self.yaml_edit.text != text)
-    }
-
-    /// Returns the current YAML of the drawer's loop.
-    pub(super) fn drawer_yaml(&self) -> Option<&str> {
-        let id = self.drawer_loop.as_deref()?;
-        let (_, text) = self.yaml_base(id)?;
-        let read = self.replaced_yaml(id).filter(|_| !self.can_edit());
-        Some(read.unwrap_or(text))
-    }
-
-    /// Starts editing `text`, without an edit.
-    fn load_yaml(&mut self, text: String) {
-        self.yaml_edit = TextEdit::new(text.clone());
-        self.loaded_yaml = text;
-    }
-
-    /// Replaces the drawer's YAML with the loop's, and leaves the form as it is. The same text still
-    /// counts as edited if the member typed in it: it can be an edit undone during its save.
-    pub(super) fn sync_yaml_buffer(&mut self, loop_id: &str) {
-        let Some((_, text)) = self.yaml_base(loop_id) else {
-            return;
-        };
-        let text = text.to_owned();
-        let undone = self.yaml_edit.text == text && is_touched(&self.yaml_edit);
-        self.load_yaml(text);
-        if undone {
-            self.yaml_edit.mark_edited();
-        }
-    }
-
-    pub fn handle_loop_text_saved(
-        &mut self,
-        project: &str,
-        name: String,
-        revision: u64,
-        text: String,
-    ) {
-        if self.project.as_deref() != Some(project)
-            || self
-                .saved_yaml
-                .get(&name)
-                .is_some_and(|(saved, _)| *saved > revision)
-        {
-            return;
-        }
-        self.head_number = self.head_number.max(revision);
-        self.save_errors.remove(&format!("loop:{name}"));
-        self.loop_problems.remove(&name);
-        self.check_errors.remove(&name);
-        self.drafts.loops.remove(&name);
-        if self
-            .stored_loops
-            .get(&name)
-            .is_some_and(|(stored, _)| stored.number >= revision)
-        {
-            if self.drawer_loop.as_ref() == Some(&name) && self.yaml_edit.text == text {
-                self.sync_drawer_buffers(&name);
-            }
-        } else {
-            self.saved_yaml.insert(name, (revision, text));
-        }
-    }
-
-    pub(super) fn reconcile_saved_yaml(&mut self, entity: &ConfigurationEntityView) {
-        let id = &entity.key.identifier;
-        if let Some((revision, text)) = self.saved_yaml.get(id)
-            && entity.number >= *revision
-        {
-            if self.drawer_loop.as_ref() == Some(id) && self.yaml_edit.text == *text {
-                self.load_yaml(entity.text.clone());
-            }
-            self.saved_yaml.remove(id);
-            if !self.drafts.loops.contains_key(id) {
-                self.drafts.reload_loop(entity);
-            }
-        }
-    }
-
+    /// Replaces the form and the YAML of the drawer with those of the loop, which it shows.
     pub fn sync_drawer_buffers(&mut self, loop_id: &str) {
-        let Some((_, stored_loop)) = self.stored_loops.get(loop_id) else {
+        self.sync_form_buffers(loop_id);
+        self.reload_yaml();
+        self.show_current_yaml();
+    }
+
+    /// Replaces the fields of the drawer's form with those of the loop, and leaves the YAML.
+    pub(super) fn sync_form_buffers(&mut self, loop_id: &str) {
+        let Some((_, stored_loop)) = self.current_loop(loop_id) else {
             return;
         };
-        let flow = self.drafts.effective_loop(loop_id, stored_loop);
+        let flow = self.drafts.effective_loop(loop_id, stored_loop).clone();
         self.trigger_inputs.clear();
         self.condition_edit = TextEdit::new(flow.condition.clone().unwrap_or_default());
         self.prompt_edit = TextEdit::new(flow.body.clone());
@@ -146,8 +57,30 @@ impl LoopsUiState {
         self.prompt_editing = false;
         self.drawer_overlay = None;
         self.trigger_add_picker = None;
-        self.sync_yaml_buffer(loop_id);
-        self.show_current_yaml();
+    }
+
+    /// Closes the drawer without checking for unsaved YAML.
+    pub(super) fn close_drawer(&mut self) {
+        if let Some(id) = self.drawer_loop.take()
+            && matches!(&self.selected, Some(Focus::Loop(selected)) if *selected == id)
+        {
+            self.selected = None;
+        }
+        self.yaml = YamlEditor::default();
+        self.writing_sheet_open = false;
+        self.outcome_form = None;
+        self.payload_picker_open = None;
+        self.drawer_overlay = None;
+        self.trigger_add_picker = None;
+    }
+
+    /// Returns whether there is a draft that the server can take now.
+    fn can_save_drafts(&self) -> bool {
+        let mut loops = self.drafts.loops.keys();
+        !self.saving
+            && (!self.drafts.labels.is_empty()
+                || self.drafts.lanes.is_some()
+                || loops.any(|id| !self.deleted.contains(id)))
     }
 
     // -----------------------------------------------------------------------
@@ -274,10 +207,16 @@ fn shift_span(start: f32, end: f32, size: f32) -> f32 {
 // AppState-level Loops mutation & navigation helpers
 // ---------------------------------------------------------------------------
 
+/// Opens the drawer of a loop, or closes it if it is open. Asks first when unsaved YAML would be
+/// lost.
 pub fn open_loop_drawer(state: &mut AppState, loop_id: &str) {
     let was_same = state.loops_ui.drawer_loop.as_deref() == Some(loop_id);
     if was_same {
         close_loop_drawer(state);
+        return;
+    }
+    if state.loops_ui.is_yaml_dirty() {
+        state.hold(PendingLeave::LoopDrawer(Some(loop_id.to_owned())));
         return;
     }
     let outside_canvas = state
@@ -322,17 +261,35 @@ pub(crate) fn show_loop_drawer(state: &mut AppState, loop_id: &str) {
     }
 }
 
-pub fn close_loop_drawer(state: &mut AppState) {
-    if let Some(id) = state.loops_ui.drawer_loop.take()
-        && matches!(&state.loops_ui.selected, Some(Focus::Loop(sel)) if sel == &id)
-    {
-        state.loops_ui.selected = None;
+/// Closes the drawer. Asks first when unsaved YAML would be lost, and then returns `false`.
+pub fn close_loop_drawer(state: &mut AppState) -> bool {
+    if state.loops_ui.is_yaml_dirty() {
+        state.hold(PendingLeave::LoopDrawer(None));
+        return false;
     }
-    state.loops_ui.writing_sheet_open = false;
-    state.loops_ui.outcome_form = None;
-    state.loops_ui.payload_picker_open = None;
-    state.loops_ui.drawer_overlay = None;
-    state.loops_ui.trigger_add_picker = None;
+    state.loops_ui.close_drawer();
+    true
+}
+
+/// Discards the unsaved YAML of the drawer's loop. The drafts of the page stay.
+pub(crate) fn discard_yaml(state: &mut AppState) {
+    let ui = &mut state.loops_ui;
+    let Some(id) = ui.drawer_loop.clone() else {
+        return;
+    };
+    ui.reload_yaml();
+    ui.save_errors.remove(&format!("loop:{id}"));
+    ui.loop_problems.remove(&id);
+    ui.check_errors.remove(&id);
+}
+
+/// Discards the unsaved changes to a loop that another member deleted.
+pub(super) fn discard_deleted_loop(state: &mut AppState, id: &str) {
+    let ui = &mut state.loops_ui;
+    ui.forget_loop(id);
+    if ui.drawer_loop.as_deref() == Some(id) {
+        ui.close_drawer();
+    }
 }
 
 /// Highlights the lines of the label `name` on the canvas, or stops highlighting them.
@@ -411,7 +368,7 @@ pub fn open_moment_popover(
 }
 
 pub fn edit_loop_labels_and_check(state: &mut AppState, loop_id: &str, edit: LoopEdit) {
-    let Some((stored, stored_lp)) = state.loops_ui.stored_loops.get(loop_id).cloned() else {
+    let Some((stored, stored_lp)) = state.loops_ui.current_loop(loop_id).cloned() else {
         return;
     };
     state
@@ -428,7 +385,7 @@ pub fn edit_loop_field_and_check(
     path: &str,
     value: Option<Value>,
 ) {
-    let Some((stored, stored_lp)) = state.loops_ui.stored_loops.get(loop_id).cloned() else {
+    let Some((stored, stored_lp)) = state.loops_ui.current_loop(loop_id).cloned() else {
         return;
     };
     state
@@ -440,7 +397,7 @@ pub fn edit_loop_field_and_check(
 }
 
 pub fn edit_loop_full_and_check(state: &mut AppState, loop_id: &str, next_flow: FlowLoop) {
-    let Some((stored, stored_lp)) = state.loops_ui.stored_loops.get(loop_id).cloned() else {
+    let Some((stored, stored_lp)) = state.loops_ui.current_loop(loop_id).cloned() else {
         return;
     };
     state
@@ -489,22 +446,28 @@ pub fn save_flow_changes(state: &mut AppState) {
     let Some(project) = state.loops_ui.project.clone() else {
         return;
     };
-    if state.loops_ui.is_yaml_dirty()
-        && let Some(loop_id) = state.loops_ui.drawer_loop.clone()
-        && let Some((expected, original_text)) = state.loops_ui.yaml_base(&loop_id)
+    let ui = &mut state.loops_ui;
+    // The form's drafts go first while the form shows. Each save writes what is on screen.
+    let drafts_first = ui.drawer_mode == DrawerEditorMode::Form && ui.can_save_drafts();
+    if ui.can_save_yaml()
+        && !drafts_first
+        && let Some(name) = ui.drawer_loop.clone()
     {
-        let raw = state.loops_ui.yaml_edit.text.clone();
+        let (base, text) = ui.start_yaml_save();
+        info!(loop_id = %name, expected = base.number, "Saving the loop's YAML");
         state.send(AppCommand::SaveLoopText {
             project,
-            name: loop_id,
-            expected,
-            original_text: original_text.to_owned(),
-            text: raw,
+            name,
+            expected: base.number,
+            original_text: base.text,
+            text,
             message: None,
         });
         return;
     }
-    let saves = plan_flow_saves(&state.loops_ui.drafts);
+    let mut drafts = ui.drafts.clone();
+    drafts.loops.retain(|id, _| !ui.deleted.contains(id));
+    let saves = plan_flow_saves(&drafts);
     if saves.is_empty() {
         return;
     }
@@ -636,8 +599,7 @@ pub(crate) fn can_save(state: &AppState) -> bool {
     matches!(state.route, Route::Loops { .. })
         && state.can_read_overview()
         && state.loops_ui.can_edit()
-        && state.loops_ui.has_unsaved_changes()
-        && !state.loops_ui.saving
+        && (state.loops_ui.can_save_yaml() || state.loops_ui.can_save_drafts())
 }
 
 /// Releases the Space-pan shield when the Space key comes up.

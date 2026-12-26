@@ -48,6 +48,6 @@ pub use model::{
 pub use payload_fields::{PayloadGroup, insert_payload_field, payload_groups};
 pub use save::{
     EntitySave, EntitySaveBase, EntitySavePayload, EntitySaveResult, EntitySaveStatus,
-    execute_flow_saves, new_save_id, plan_flow_saves, summarize_save_results,
+    execute_flow_saves, new_save_id, plan_flow_saves, save_failure, summarize_save_results,
 };
 pub use trace::{Focus, LinkedSet, label_node_id, linked, loop_node_id};

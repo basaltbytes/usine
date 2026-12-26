@@ -198,8 +198,7 @@ pub fn settings_section(
                     s.loops_ui.ci_timeout_num = NumberFieldState::new(Some(30.0));
                     let stored_green = s
                         .loops_ui
-                        .stored_loops
-                        .get(&loop_id_ci)
+                        .current_loop(&loop_id_ci)
                         .and_then(|(_, stored_lp)| stored_lp.labels.as_ref())
                         .map(|sl| (sl.on_green.clone(), sl.on_green_pr.clone()));
                     let labels = lp.labels.get_or_insert_with(FlowLabels::default);

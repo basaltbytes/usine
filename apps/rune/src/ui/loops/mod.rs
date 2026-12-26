@@ -30,15 +30,16 @@ use crate::ui::loops::state::{
 };
 
 pub(crate) use actions::{
-    can_save, covers_flow, fit_active_project, set_view_mode, show_loop_drawer, shows_flow,
+    can_save, covers_flow, discard_yaml, fit_active_project, set_view_mode, show_loop_drawer,
+    shows_flow,
 };
 pub use actions::{handle_key, handle_key_up};
 pub(crate) use source::open as open_source;
-pub(crate) use state::save_flow_changes;
 pub use state::{
     DrawerEditorMode, LabelFormState, LoopsUiState, LoopsViewMode, discard_flow_changes,
     open_label_popover, open_loop_drawer,
 };
+pub(crate) use state::{close_loop_drawer, save_flow_changes};
 
 /// Returns whether the page shows a dialog, or a form that the project's drafts don't hold yet.
 pub fn form_open(state: &AppState) -> bool {
@@ -232,7 +233,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
                     .icon(&icons::CHECK)
                     .variant(ButtonVariant::Contrast)
                     .control_size(ControlSize::Regular)
-                    .disabled(saving)
+                    .disabled(!can_save(state))
                     .on_press_tx(|s: &mut AppState, tx| {
                         s.run_command(ids::FLOW_SAVE, tx);
                     })
@@ -290,6 +291,48 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
 fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme) -> Option<El> {
     let mut rows: Vec<El> = Vec::new();
     let saving = state.loops_ui.saving;
+
+    for id in &state.loops_ui.deleted {
+        let short = short_name(id);
+        let deleted = id.clone();
+        rows.push(
+            row()
+                .key(format!("deleted-loop-{id}"))
+                .w_full()
+                .center_y()
+                .justify_between()
+                .gap(12.0)
+                .child(
+                    row()
+                        .gap(6.0)
+                        .center_y()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .child(icon(&icons::ALERT, 13.0).color(theme.colors.run_failed))
+                        .child(
+                            text(format!(
+                                "Loop {short} was deleted. Your unsaved changes to it can't be saved."
+                            ))
+                            .font(theme.kit.ty.small)
+                            .color(theme.ink(theme.colors.run_failed))
+                            .wrap_anywhere()
+                            .shrink(),
+                        ),
+                )
+                .child(
+                    Button::new("Discard changes")
+                        .variant(ButtonVariant::Neutral)
+                        .control_size(ControlSize::Small)
+                        .disabled(saving)
+                        .on_press(move |s: &mut AppState| {
+                            actions::discard_deleted_loop(s, &deleted);
+                        })
+                        .build(&theme.kit)
+                        .key(format!("discard-deleted-loop-{id}")),
+                ),
+        );
+    }
 
     for (key, draft) in &state.loops_ui.drafts.labels {
         let Some(failure) = &draft.failure else {

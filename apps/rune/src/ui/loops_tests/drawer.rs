@@ -105,13 +105,11 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
     use usine_rune_core::flow::EntitySaveStatus;
 
     let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
-    click_key(&mut rt, "drawer-trig-without-rm-blocked");
     let id = "core/implement";
     let ui = &mut rt.state.loops_ui;
-    assert!(ui.drafts.is_dirty());
     ui.drawer_mode = DrawerEditorMode::Yaml;
-    ui.yaml_edit.text.push_str("Add tests.");
-    let text = ui.yaml_edit.text.clone();
+    ui.yaml.edit.text.push_str("Add tests.");
+    let text = ui.yaml.edit.text.clone();
     ui.loop_problems.insert(
         id.into(),
         vec![ConfigProblem {
@@ -128,6 +126,7 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
         },
     );
     assert!(ui.is_yaml_dirty());
+    save_flow_changes(&mut rt.state);
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::LoopTextSaved {
@@ -141,7 +140,6 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
     });
     let ui = &rt.state.loops_ui;
     assert!(!ui.is_yaml_dirty());
-    assert!(!ui.drafts.is_dirty());
     assert!(ui.problems_for_loop(id).is_empty());
     assert!(ui.save_errors.is_empty());
 
@@ -174,10 +172,10 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
             .text
             .ends_with("Add tests. Check formatting.")
     );
-    assert_eq!(ui.yaml_edit.text, refreshed);
+    assert_eq!(ui.yaml.edit.text, refreshed);
     assert!(!ui.has_unsaved_changes());
 
-    rt.state.loops_ui.yaml_edit.text.push_str(" Run lint.");
+    rt.state.loops_ui.yaml.edit.text.push_str(" Run lint.");
     save_flow_changes(&mut rt.state);
     assert!(
         std::iter::from_fn(|| rx.try_recv().ok()).any(|command| matches!(command,
@@ -194,9 +192,11 @@ fn second_yaml_save_uses_the_acknowledged_revision_before_the_refresh() {
 
     let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
     rt.state.loops_ui.drawer_mode = DrawerEditorMode::Yaml;
-    let saved = format!("{}Add tests.", rt.state.loops_ui.yaml_edit.text);
+    let saved = format!("{}Add tests.", rt.state.loops_ui.yaml.edit.text);
     let next = format!("{saved} Check formatting.");
-    rt.state.loops_ui.yaml_edit.text = next.clone();
+    rt.state.loops_ui.yaml.edit.text = saved.clone();
+    save_flow_changes(&mut rt.state);
+    rt.state.loops_ui.yaml.edit.text = next.clone();
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::LoopTextSaved {

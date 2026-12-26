@@ -4,6 +4,7 @@ use super::*;
 use crate::api::client::tests::{MockResponse, spawn_mock_http};
 use crate::api::types::{BrainSpec, CreateIssuePayload, Effort, PlaceChoice};
 use crate::commands::{ConversationCreateOrigin, RunActionKind};
+use crate::flow::EntitySaveStatus;
 
 pub(super) fn mutation_context(url: &str, sink: Arc<RecordingSink>) -> FetchCtx {
     FetchCtx {
@@ -814,4 +815,68 @@ async fn only_an_approval_of_a_run_that_no_longer_waits_counts_as_confirmed() {
         assert_eq!(errors.len(), 1, "{case}");
         assert_eq!(errors[0].is_none(), confirmed, "{case}");
     }
+}
+
+/// Catches a save of a loop's YAML that the app waits for without an end, because only the message
+/// about the failure arrived.
+#[tokio::test]
+async fn a_refused_loop_text_names_its_loop_and_the_conflict() {
+    let save = || AppCommand::SaveLoopText {
+        project: "main".into(),
+        name: "main/triage".into(),
+        expected: 12,
+        original_text: "agent: old".into(),
+        text: "agent: mine".into(),
+        message: None,
+    };
+    let (url, _requests) = spawn_mock_http(|req| match req.method.as_str() {
+        "PUT" => MockResponse::json(
+            409,
+            &json!({
+                "code": "configuration.stale_revision",
+                "data": { "expected": 12, "current": 13 },
+                "message": "The configuration changed.",
+            }),
+        ),
+        _ => MockResponse::json(
+            200,
+            &json!({
+                "key": { "kind": "loop", "identifier": "main/triage" },
+                "value": {},
+                "text": "agent: theirs",
+                "number": 13,
+            }),
+        ),
+    })
+    .await;
+    let sink = Arc::new(RecordingSink::new());
+    mutation_context(&url, sink.clone())
+        .execute_mutation(save(), Default::default())
+        .await;
+    let events = sink.snapshot();
+    assert!(
+        events.iter().any(|event| matches!(event,
+            BackendEvent::LoopTextSaveFailed {
+                project,
+                name,
+                status: EntitySaveStatus::Stale { expected: 12, current: 13, .. },
+            } if project == "main" && name == "main/triage"
+        )),
+        "{events:?}"
+    );
+
+    let sink = Arc::new(RecordingSink::new());
+    let (mut offline, _internal) = test_actor(sink.clone());
+    offline.dispatch_mutation(save());
+    let events = sink.snapshot();
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            BackendEvent::LoopTextSaveFailed {
+                status: EntitySaveStatus::Failed { .. },
+                ..
+            }
+        )),
+        "{events:?}"
+    );
 }
