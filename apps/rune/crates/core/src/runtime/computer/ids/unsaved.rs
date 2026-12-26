@@ -75,7 +75,7 @@ impl Unsaved {
         for (to, (id, from)) in taken {
             self.put(to, id, from, expected(to));
         }
-        self.drop_finished();
+        self.drop_unused_names();
     }
 
     /// Takes the ID of `connection`, and returns it with the name that the file has for it.
@@ -111,18 +111,16 @@ impl Unsaved {
         change.from = Some(from);
     }
 
-    /// Drops the entries that change nothing: one that is back at its start, and an old name whose
-    /// connection has no change.
-    fn drop_finished(&mut self) {
+    /// Drops the old names that no connection comes from anymore. A connection that is back at its old
+    /// name keeps its entry until a save, since the file can have another ID for it by then.
+    fn drop_unused_names(&mut self) {
         let moved = self.changes.iter().filter_map(|(name, change)| {
             let from = change.from.as_ref()?;
             (from != name).then(|| from.clone())
         });
         let moved: BTreeSet<_> = moved.collect();
-        self.changes.retain(|name, change| match &change.from {
-            Some(from) => from != name || change.before != change.after,
-            None => moved.contains(name),
-        });
+        self.changes
+            .retain(|name, change| change.from.is_some() || moved.contains(name));
     }
 
     /// Returns whether `found` has neither the ID from before the change of `connection` nor the one
@@ -206,7 +204,7 @@ impl Unsaved {
                 change.after = id;
             }
         }
-        self.drop_finished();
+        self.drop_unused_names();
         true
     }
 }

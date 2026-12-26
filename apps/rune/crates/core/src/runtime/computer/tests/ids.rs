@@ -372,6 +372,77 @@ fn a_rename_from_an_earlier_start_keeps_the_ids_that_are_in_the_file_by_then() {
     }
 }
 
+/// Catches a member who undoes a rename that the app couldn't save, whose link then starts under an
+/// ID that the file no longer has, and that is gone after the next start.
+#[test]
+fn an_undone_rename_starts_no_link_under_an_id_that_the_file_no_longer_has() {
+    let work = json!([connection("work", ORIGIN, true)]);
+    // Without an entry, the connection has the ID of this installation.
+    for (ids, disconnects) in [
+        (json!({ "work": PENDING }), false),
+        (json!({ "work": PENDING }), true),
+        (json!({}), false),
+        (json!({}), true),
+    ] {
+        let case = format!("{ids}, {disconnects}");
+        let folder = TempDir::new().expect("temp dir");
+        let first = first_id_in(&folder);
+        let old = ids["work"].as_str().unwrap_or(&first).to_owned();
+        let file = ids_file(folder.path());
+        let no_id = LinkState::NoId { file: file.clone() };
+        fs::write(&file, ids.to_string()).expect("write");
+        let launch = |store| Launch {
+            connections: work.clone(),
+            store,
+            ..Launch::default()
+        };
+        let app = App::launch(folder, launch(None));
+        app.wait("the link", |computer| computer.link == LinkState::Connected);
+        app.names_saved();
+
+        fs::remove_file(&file).expect("remove");
+        fs::create_dir(&file).expect("a folder");
+        app.edit(&json!([connection("office", ORIGIN, true)]));
+        app.wait("the problem", |computer| computer.link == no_id);
+        fs::remove_dir(&file).expect("remove");
+        let restored = json!({ "work": RESTORED }).to_string();
+        fs::write(&file, &restored).expect("write");
+        app.send(ComputerCommand::Check { again: true });
+        app.send(ComputerCommand::SetName("Desk".to_owned()));
+        let still = app.wait("the name", |computer| computer.name() == "Desk");
+        assert_eq!(still.link, no_id, "{case}");
+
+        app.edit(&work);
+        let undone = app.wait("the old name", |computer| {
+            computer.connection_id.as_deref() == Some("work")
+        });
+        assert_eq!(undone.link, no_id, "{case}");
+        let link = |token: &str, id: &str| (token.to_owned(), id.to_owned());
+        let before = link("tok-work", &old);
+        let store = app.store.clone();
+        let app = App::launch(app.quit(), launch(Some(store.clone())));
+        app.wait("the problem", |computer| computer.link == no_id);
+        assert_eq!(app.ids(1), std::slice::from_ref(&before), "{case}");
+        assert_eq!(fs::read_to_string(&file).expect("the file"), restored);
+
+        if disconnects {
+            assert!(app.handle.send(AppCommand::SignOut {
+                revoke_remote: false
+            }));
+            app.wait("the ID", |computer| computer.link == LinkState::Off);
+            save_token(&store, "work", ORIGIN, "tok-again");
+            let app = App::launch(app.quit(), launch(Some(store)));
+            assert_eq!(app.ids(2), [before, link("tok-again", RESTORED)], "{case}");
+        } else {
+            fs::write(&file, "{}").expect("write");
+            app.send(ComputerCommand::Check { again: true });
+            app.wait("the link", |computer| computer.link == LinkState::Connected);
+            assert_eq!(app.ids(2), [before.clone(), before], "{case}");
+            assert_eq!(saved_ids(&file), ids, "{case}");
+        }
+    }
+}
+
 /// Catches a retry that makes only a part of a rename, because the file had the other part at the
 /// start. Two connections then have one ID after a member restores a backup.
 #[test]
