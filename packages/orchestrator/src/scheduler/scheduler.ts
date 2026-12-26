@@ -23,6 +23,7 @@ import {
   ExecutorError,
   writerLoginFor,
   type MachineHold,
+  type ReattachmentError,
   type WorkerMachines,
 } from "@usine/executor";
 import { CredentialHolders, type Submission } from "@usine/engine/engine";
@@ -204,8 +205,9 @@ const releasedFrom = (pool: SlotPool, worker: WorkerName): [SlotRelease, SlotPoo
 
 // Only errors that a retry can avoid become the `InfraFailure` that the engine retries. A Worker
 // out of disk space waits for a preflight that passes, so the retry can run there or elsewhere.
-const asAttemptFailure = (error: ExecutorError): AgentFailure | InfraFailure =>
+const asAttemptFailure = (error: ReattachmentError): AgentFailure | InfraFailure =>
   Match.valueTags(error, {
+    ReattachmentLimitPassed: ({ message }) => InfraFailure.make({ message, cause: error }),
     WorkerCapabilityError: ({ capability, message }) =>
       capability === "disk"
         ? InfraFailure.make({ message, cause: error })

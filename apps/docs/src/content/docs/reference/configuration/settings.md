@@ -54,7 +54,7 @@ Set `max_background_wait_minutes` to cap that wait. When the limit expires while
 
 After a restart, usine reattaches each open attempt to its checkout and saved session. While the worker, its provider, or GitHub can't be reached, usine tries again after one second, then after twice the last delay, up to every 30 seconds. The attempt keeps its worker slot, and the run shows the last error. By default usine tries until it succeeds or you cancel the run. A missing checkout or refused access fails the attempt at once.
 
-Set `max_reattach_minutes` to free the slot of a worker that stays offline. When the limit passes, the attempt fails, the log names the limit and the last error, and usine salvages uncommitted work if it can reach the checkout. The time counts from each restart. Changes apply to new attempts: an attempt keeps the limit that it started with, and one from before the setting existed has no limit.
+Set `max_reattach_minutes` to free the slot of a worker that stays offline. When the limit passes, usine stops a try that is still running, the attempt fails, the log names the limit and the last error, and usine salvages uncommitted work if it can reach the checkout. The time counts from each restart. Changes apply to new attempts: an attempt keeps the limit that it started with, and one from before the setting existed has no limit.
 
 ### Usage credits
 

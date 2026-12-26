@@ -18,9 +18,8 @@ import { TestClock } from "effect/testing";
 import type { BoatProvisioner, HetznerProvisioner } from "../../../src/ssh/model.ts";
 import { fakeMachine } from "../support.ts";
 import { boatSettings, boxdSettings, hetznerSettings } from "./support.ts";
-import { BOXD_ENDPOINT, fakeBoxd } from "./boxd/fake.ts";
-import { BoxdCallError } from "../../../src/ssh/provisioner/boxd/client.ts";
-import { boxdConnectError, boxdDriverFor } from "../../../src/ssh/provisioner/boxd.ts";
+import { fakeBoxd } from "./boxd/fake.ts";
+import { boxdDriverFor } from "../../../src/ssh/provisioner/boxd.ts";
 import { boatDriverFor } from "../../../src/ssh/provisioner/boat.ts";
 import { hetznerDriverFor } from "../../../src/ssh/provisioner/hetzner.ts";
 import { tagValue, attemptTag, type MachineTags } from "../../../src/ssh/provisioner/model.ts";
@@ -674,20 +673,6 @@ describe("boxd driver", () => {
       assert(pending._tag === "MachineUnavailableError");
       assert.strictEqual(pending.reason, "provider");
     }).pipe(Effect.provide([boxd.layer, fakeMachine().layer]));
-  });
-  it.each([
-    ["UNAUTHENTICATED", "WorkerCapabilityError"],
-    ["PERMISSION_DENIED", "WorkerCapabilityError"],
-    ["INTERNAL", "MachineUnavailableError"],
-    ["UNAVAILABLE", "MachineUnavailableError"],
-  ])("fails a connection that boxd answers with %s with a %s", (code, tag) => {
-    const failure = BoxdCallError.make({
-      operation: "listRegions",
-      url: BOXD_ENDPOINT,
-      code,
-      message: "test",
-    });
-    assert.strictEqual(boxdConnectError(WORKER, failure)._tag, tag);
   });
   it.effect("reports a creation request that boxd refuses as invalid as a worker fault", () => {
     const boxd = fakeBoxd();

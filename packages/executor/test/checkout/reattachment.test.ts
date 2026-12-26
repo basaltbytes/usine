@@ -14,6 +14,7 @@ import {
   Logger,
   Option,
   Predicate,
+  Queue,
   Redacted,
 } from "effect";
 import { TestClock } from "effect/testing";
@@ -29,6 +30,7 @@ import {
 } from "../../src/executor.ts";
 import {
   ATTEMPT_ID,
+  blockedWithAccess,
   childFinished,
   expectPath,
   failingOutputs,
@@ -215,11 +217,11 @@ describe("checkout lifecycle", () => {
     );
 
     it.live.each([
-      { seconds: 900, tries: 34, last: 871 },
-      { seconds: 29, tries: 5, last: 15 },
+      { minutes: 15, tries: 34, last: 871 },
+      { minutes: 1, tries: 6, last: 31 },
     ])(
-      "tries again after growing waits until its limit ends in $seconds seconds",
-      ({ seconds: limit, tries, last }) =>
+      "tries again after growing waits, and fails once its limit of $minutes minutes has passed",
+      ({ minutes, tries, last }) =>
         withStand((stand) =>
           Effect.gen(function* () {
             const storage = new StubStorage();
@@ -233,12 +235,14 @@ describe("checkout lifecycle", () => {
                   Effect.andThen(Deferred.succeed(tried, undefined)),
                   Effect.andThen(Effect.fail(unreachable)),
                 );
-                const retry = yield* retryFor(limit);
+                const retry = yield* retryFor(minutes);
                 const failing = yield* lifecycle
                   .prepare(reattaching(), place, retry)
                   .pipe(Effect.scoped, Effect.flip, Effect.forkChild);
                 yield* Deferred.await(tried);
-                yield* TestClock.adjust("20 minutes");
+                yield* TestClock.adjust(Duration.millis(minutes * 60_000 - 1));
+                assert.isUndefined(failing.pollUnsafe(), "it waits until the limit passes");
+                yield* TestClock.adjust("1 millis");
                 const error = yield* Fiber.join(failing);
                 assert.strictEqual(error, unreachable);
                 assert.deepStrictEqual(
@@ -251,6 +255,47 @@ describe("checkout lifecycle", () => {
             );
           }),
         ),
+    );
+
+    it.live("interrupts a try that still runs when the limit passes, and releases its access", () =>
+      withStand((stand) =>
+        Effect.gen(function* () {
+          const storage = new StubStorage();
+          yield* stopMidAttempt(stand, storage);
+          yield* inProcess(stand, { storage }, ({ lifecycle, placeFor }) =>
+            Effect.gen(function* () {
+              const reached = yield* Deferred.make<void>();
+              const { events, place } = observe(blockedWithAccess(placeFor(request), reached));
+              const slow = Effect.addFinalizer(() =>
+                TestClock.withLive(Effect.sleep("50 millis")).pipe(
+                  Effect.andThen(Effect.sync(() => void events.push("place released"))),
+                ),
+              ).pipe(Effect.as(place));
+              const retry = yield* retryFor(7);
+              const failing = yield* lifecycle
+                .prepare(reattaching(), slow, retry)
+                .pipe(Effect.scoped, Effect.flip, Effect.forkChild);
+              yield* Deferred.await(reached);
+              yield* TestClock.adjust("7 minutes");
+              const error = yield* Fiber.join(failing);
+              assert.strictEqual(
+                error.message,
+                "The limit settings.max_reattach_minutes (7) passed before the attempt was reattached",
+              );
+              assert.deepStrictEqual(events, [
+                "stop prepare",
+                "access",
+                "stop cleanup",
+                "access released",
+                "dispose Kept(reattach)",
+                "place released",
+              ]);
+              yield* expectPath(place.form.layout.worktree, true);
+              yield* lifecycle.isLive(ATTEMPT_ID).pipe(Effect.map((live) => assert.isFalse(live)));
+            }).pipe(Effect.provide(TestClock.layer())),
+          );
+        }),
+      ),
     );
 
     it.live("reads the reattachment limit that the Attempt started with after a restart", () =>
@@ -364,11 +409,17 @@ describe("checkout lifecycle", () => {
           const logged: Array<unknown> = [];
           yield* inProcess(stand, { storage }, ({ lifecycle }) =>
             Effect.gen(function* () {
-              const retry = yield* retryFor(2);
-              yield* lifecycle
+              const failed = yield* Deferred.make<void>();
+              const retry = yield* retryFor(7, () =>
+                Effect.asVoid(Deferred.succeed(failed, undefined)),
+              );
+              const failing = yield* lifecycle
                 .prepare(reattaching(), unreachable, retry)
-                .pipe(Effect.scoped, Effect.flip);
-            }),
+                .pipe(Effect.scoped, Effect.flip, Effect.forkChild);
+              yield* Deferred.await(failed);
+              yield* TestClock.adjust("7 minutes");
+              yield* Fiber.join(failing);
+            }).pipe(Effect.provide(TestClock.layer())),
           ).pipe(
             Effect.withLogger(
               Logger.make<unknown, void>(({ message }) => {
@@ -382,14 +433,12 @@ describe("checkout lifecycle", () => {
             errorTag: "ExecutorOperationError",
             message: unreachable.message,
           };
-          const retried: ReadonlyArray<unknown> = [
+          const failures = logged.filter((fields) => Predicate.hasProperty(fields, "errorTag"));
+          const expected: ReadonlyArray<unknown> = [
             { ...failure, retry: 1, delay: Duration.seconds(1) },
-            { ...failure, maxReattachMinutes: 15 },
+            { ...failure, maxReattachMinutes: 7 },
           ];
-          assert.deepStrictEqual(
-            logged.filter((fields) => Predicate.hasProperty(fields, "errorTag")),
-            retried,
-          );
+          assert.deepStrictEqual([failures[0], failures.at(-1)], expected);
         }),
       ),
     );
@@ -439,19 +488,26 @@ describe("checkout lifecycle", () => {
               const { events, place } = observe(failingOutputs(placeFor(request)));
               const { worktree } = place.form.layout;
               yield* writeWork(worktree);
-              // The first wait takes a second, so the limit allows at least one more try.
-              const retry = yield* retryFor(4);
-              const error = yield* lifecycle
+              const failed = yield* Queue.unbounded<void>();
+              const retry = yield* retryFor(1, () => Effect.asVoid(Queue.offer(failed, undefined)));
+              const failing = yield* lifecycle
                 .prepare(reattaching(), Effect.succeed(place), retry)
-                .pipe(Effect.scoped, Effect.flip);
+                .pipe(Effect.scoped, Effect.flip, Effect.forkChild);
+              yield* Queue.take(failed);
+              yield* TestClock.adjust("1 second");
+              yield* Queue.take(failed);
+              yield* TestClock.adjust("1 minute");
+              const error = yield* Fiber.join(failing);
               assert.include(error.message, "node exited with code 3");
               const disposals = events.filter((event) => event.startsWith("dispose"));
               assert.isAbove(disposals.length, 1);
-              assert.deepStrictEqual([...new Set(disposals)], ["dispose Kept(reattach)"]);
+              // The limit can interrupt a last try before it takes over the checkout.
+              for (const disposal of disposals) assert.include(disposal, "dispose Kept(");
               const access = events.filter((event) => event.startsWith("access"));
+              assert.isAbove(access.length, 2);
               assert.deepStrictEqual(
                 access,
-                disposals.flatMap(() => ["access", "access released"]),
+                access.map((_, index) => (index % 2 === 0 ? "access" : "access released")),
                 "each try releases its access before the next one",
               );
               yield* expectPath(`${worktree}/work.txt`, true);
@@ -461,7 +517,7 @@ describe("checkout lifecycle", () => {
                 "the engine's recovery salvages and records it",
               );
               yield* lifecycle.isLive(ATTEMPT_ID).pipe(Effect.map((live) => assert.isFalse(live)));
-            }),
+            }).pipe(Effect.provide(TestClock.layer())),
           );
         }),
       ),

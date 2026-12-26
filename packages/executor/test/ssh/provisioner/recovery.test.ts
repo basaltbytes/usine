@@ -1,10 +1,12 @@
 // @module-tag timing
+import { Code, ConnectError, createRouterTransport } from "@connectrpc/connect";
 import { assert, it } from "@effect/vitest";
 import { AttemptId } from "@usine/core/attempt";
 import type { AttemptRecovery } from "@usine/core/attempt/salvage";
 import { WorkerRoot } from "@usine/core/worker";
-import { DateTime, Effect, Option, Redacted } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Option, Predicate, Redacted } from "effect";
 import type { CommandLine } from "effect/process";
+import { TestClock } from "effect/testing";
 import {
   type AttemptConnections,
   CheckoutRequest,
@@ -12,6 +14,9 @@ import {
   ExecutorOperationError,
   WorkerMachines,
 } from "../../../src/executor.ts";
+import { BoxdApi as BoxdService } from "../../../src/ssh/provisioner/boxd/api-pb.ts";
+import type { BoxdApiLayer } from "../../../src/ssh/provisioner/boxd/client.ts";
+import { boxdApiLayer } from "../../../src/ssh/provisioner/boxd/grpc-client.ts";
 import { attemptTag } from "../../../src/ssh/provisioner/model.ts";
 import type { SshWorkerAddress } from "../../../src/ssh/model.ts";
 import { SshWorkers } from "../../../src/ssh/ssh.ts";
@@ -243,52 +248,103 @@ it.live("keeps the machine of an Attempt whose checkout the recovery can't inspe
   );
 });
 
-for (const [provider, address, refuse, listings] of [
-  [
-    "hetzner",
-    hetznerAddress,
-    ({ hetzner }) => {
-      hetzner.token = "replaced";
-    },
-    ({ calls }) => calls.length,
-  ],
-  [
-    "boat",
-    boatAddress,
-    ({ boat }) => {
-      boat.token = "replaced";
-    },
-    ({ calls }) => calls.length,
-  ],
-  [
-    "boxd",
-    boxdAddress,
-    ({ boxd }) => {
-      boxd.keyRefused = true;
-    },
-    ({ boxd }) => boxd.refusedCalls,
-  ],
-] satisfies ReadonlyArray<
-  readonly [
-    string,
-    SshWorkerAddress,
-    (providers: ReturnType<typeof fakeProviders>) => void,
-    (providers: ReturnType<typeof fakeProviders>) => number,
-  ]
->)
-  it.live(`ends a reattachment at once when ${provider} refuses the token`, () => {
-    const machine = fakeMachine();
-    machine.state.localFiles.set("/keys/usine_boat.pub", "ssh-ed25519 AAAA test\n");
-    const providers = fakeProviders();
-    refuse(providers);
-    return Effect.gen(function* () {
-      const executor = yield* Executor;
-      const before = listings(providers);
-      const refused = yield* executor
-        .prepare(CheckoutRequest.make({ ...request, reattach: true }))
-        .pipe(Effect.scoped, Effect.flip);
-      assert(refused._tag === "WorkerCapabilityError", refused.message);
-      assert.strictEqual(refused.capability, "provider");
-      assert.strictEqual(listings(providers) - before, 1);
-    }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, address)));
-  });
+for (const provider of ["hetzner", "boat"] as const)
+  for (const status of [401, 403] as const)
+    it.live(`ends a reattachment at once when ${provider} refuses the token with ${status}`, () => {
+      const machine = fakeMachine();
+      machine.state.localFiles.set("/keys/usine_boat.pub", "ssh-ed25519 AAAA test\n");
+      const providers = fakeProviders();
+      providers[provider].token = "replaced";
+      providers[provider].refusal = status;
+      const address = provider === "hetzner" ? hetznerAddress : boatAddress;
+      return Effect.gen(function* () {
+        const executor = yield* Executor;
+        const before = providers.calls.length;
+        const refused = yield* executor
+          .prepare(CheckoutRequest.make({ ...request, reattach: true }))
+          .pipe(Effect.scoped, Effect.flip);
+        assert(refused._tag === "WorkerCapabilityError", refused.message);
+        assert.strictEqual(refused.capability, "provider");
+        assert.strictEqual(providers.calls.length - before, 1);
+      }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, address)));
+    });
+
+/** What boxd answers to one `ListRegions`: its regions with their API endpoints, or an error. */
+type Discovery = Readonly<Record<string, string>> | Code;
+
+const servesFra: Discovery = { fra: "https://boxd.sh:9443" };
+
+/**
+ * Reattaches the Attempt on the boxd Worker of region `fra` through the real API client. boxd
+ * answers each `ListRegions` with the next of `discoveries`, and refuses to list machines with
+ * `listing`. Returns the failure and the calls that boxd got.
+ */
+const reattachOnBoxd = (discoveries: ReadonlyArray<Discovery>, listing: Code) => {
+  const calls: Array<string> = [];
+  const answers = [...discoveries];
+  const transport = () =>
+    createRouterTransport((router) => {
+      router.service(BoxdService, {
+        listRegions: () => {
+          calls.push("listRegions");
+          const answer = answers.shift() ?? assert.fail("an unexpected region discovery");
+          if (Predicate.isNumber(answer)) throw new ConnectError("scripted", answer);
+          return {
+            regions: Object.entries(answer).map(([id, apiEndpoint]) => ({ id, apiEndpoint })),
+            thisRegion: "",
+          };
+        },
+        listVms: () => {
+          calls.push("listVms");
+          throw new ConnectError("scripted", listing);
+        },
+      });
+    });
+  const boxdClient: BoxdApiLayer = (token, cluster) => boxdApiLayer(token, cluster, transport);
+  const providers = { ...fakeProviders(), boxdClient };
+  return Effect.gen(function* () {
+    const executor = yield* Executor;
+    const retried = yield* Deferred.make<void>();
+    const failing = yield* executor
+      .prepare(CheckoutRequest.make({ ...request, reattach: true }), {
+        limit: Option.none(),
+        onRetry: () => Effect.asVoid(Deferred.succeed(retried, undefined)),
+      })
+      .pipe(Effect.scoped, Effect.flip, Effect.forkChild);
+    yield* Deferred.await(retried).pipe(Effect.raceFirst(Fiber.await(failing)));
+    yield* TestClock.adjust("1 second");
+    const error = yield* Fiber.join(failing);
+    return { error, calls };
+  }).pipe(Effect.scoped, Effect.provide(runtimeOf(fakeMachine(), providers, boxdAddress)));
+};
+
+it.effect.each([
+  { first: "lists other regions only", discovery: { nyc: "https://nyc.boxd.sh:9443" } },
+  { first: "serves the region without TLS", discovery: { fra: "http://fra.boxd.test:9443" } },
+  { first: "answers INVALID_ARGUMENT", discovery: Code.InvalidArgument },
+  { first: "answers INTERNAL", discovery: Code.Internal },
+  { first: "answers UNAVAILABLE", discovery: Code.Unavailable },
+])("discovers the boxd region of a reattachment again when boxd first $first", ({ discovery }) =>
+  Effect.gen(function* () {
+    // The refused listing ends the reattachment once the region is found.
+    const { error, calls } = yield* reattachOnBoxd([discovery, servesFra], Code.PermissionDenied);
+    assert.deepStrictEqual(calls, ["listRegions", "listRegions", "listVms"]);
+    assert.include(error.message, "boxd couldn't list machines: PERMISSION_DENIED");
+  }),
+);
+
+it.effect.each([
+  { refusal: "UNAUTHENTICATED", code: Code.Unauthenticated },
+  { refusal: "PERMISSION_DENIED", code: Code.PermissionDenied },
+])("ends a reattachment at once when boxd refuses the API key with $refusal", ({ code }) =>
+  Effect.gen(function* () {
+    const atDiscovery = yield* reattachOnBoxd([code], code);
+    assert.deepStrictEqual(atDiscovery.calls, ["listRegions"]);
+    const atListing = yield* reattachOnBoxd([servesFra], code);
+    assert.deepStrictEqual(atListing.calls, ["listRegions", "listVms"]);
+    for (const { error } of [atDiscovery, atListing]) {
+      assert(error._tag === "WorkerCapabilityError", error.message);
+      assert.strictEqual(error.capability, "provider");
+    }
+  }),
+);

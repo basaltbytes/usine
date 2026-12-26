@@ -9,8 +9,9 @@ import {
   stubAttemptRuntime,
 } from "@usine/durable/testing";
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Ref } from "effect";
+import { TestClock } from "effect/testing";
 import { CheckoutRequest, Executor } from "../../src/executor.ts";
-import { reattaching, retryFor } from "../checkout/support.ts";
+import { failureAtLimit, reattaching } from "../checkout/support.ts";
 import { keptCheckoutRecovery } from "../../src/provision.ts";
 import { capturedLogs, COMMIT_AUTHOR, fails, mintingProvider } from "../ssh/support.ts";
 import { ACCESS_CLIENT_SECRET, type FakeWorkerState, fakeWorker } from "./fake-worker.ts";
@@ -267,12 +268,14 @@ describe("cloudflare Worker recovery", { timeout: SANDBOX_TEST_TIMEOUT }, () => 
         );
 
         // After the restart, GitHub doesn't answer when the reattachment asks for a token.
-        const once = yield* retryFor(0);
         const refused = yield* Executor.pipe(
-          Effect.flatMap((cloudflare) => cloudflare.prepare(reattaching(request), once)),
-          Effect.flip,
+          Effect.flatMap((cloudflare) =>
+            failureAtLimit((retry) => cloudflare.prepare(reattaching(request), retry)),
+          ),
           Effect.scoped,
-          Effect.provide(executor(worker, unreachableGitHub, completes, storage)),
+          Effect.provide(
+            Layer.merge(executor(worker, unreachableGitHub, completes, storage), TestClock.layer()),
+          ),
         );
         assert.strictEqual(refused._tag, "CredentialUnavailableError");
         const kept = worker.state.sandboxes.get(SANDBOX);

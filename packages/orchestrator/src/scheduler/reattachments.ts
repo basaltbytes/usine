@@ -63,7 +63,9 @@ export const reattachmentsFor = Effect.fn("WorkerScheduler.reattachmentsFor")(fu
 
   /**
    * Returns how `execution` is reattached: within the limit that the Attempt started with, counted
-   * from now, with each failure that is tried again shown on its Run until the scope closes.
+   * from now, with each failure that is tried again shown on its Run until the scope closes. The
+   * read of that limit has no limit of its own; if it outlasts the limit, the next step fails
+   * without starting.
    */
   const begin = Effect.fn("WorkerScheduler.beginReattachment")(function* (execution: Execution) {
     const fields = fieldsOf(execution);

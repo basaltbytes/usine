@@ -61,6 +61,8 @@ interface HetznerState {
   nextIp: number;
   /** The bearer token the API accepts. */
   token: string;
+  /** The status that refuses another token. */
+  refusal: 401 | 403;
   readonly images: ReadonlyArray<{
     readonly id: number;
     readonly type: string;
@@ -102,6 +104,8 @@ interface BoatState {
   readonly sandboxes: Map<string, FakeSandbox>;
   nextId: number;
   token: string;
+  /** The status that refuses another token. */
+  refusal: 401 | 403;
   /** The host key the API reports, or `undefined` if it reports none. */
   hostKey: string | undefined;
   /** Boat's SSH forward, or `undefined` for a machine address of its own. */
@@ -161,6 +165,7 @@ export const fakeProviders = () => {
     nextIp: 5,
     /** The bearer token the API accepts. */
     token: "hcloud-token-for-tests",
+    refusal: 401,
     images: [
       {
         id: 301,
@@ -192,6 +197,7 @@ export const fakeProviders = () => {
     sandboxes: new Map<string, FakeSandbox>(),
     nextId: 0,
     token: "boat_key_for_tests",
+    refusal: 401,
     hostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBoatHostKeyForTests",
     sshEndpoint: undefined,
     createFails: undefined,
@@ -229,8 +235,12 @@ export const fakeProviders = () => {
     Effect.gen(function* (): Effect.fn.Return<readonly [number, Schema.Json], Schema.SchemaError> {
       if (call.headers.authorization !== `Bearer ${hetzner.token}`)
         return [
-          401,
-          hetznerError({ status: 401, code: "unauthorized", message: "unable to authenticate" }),
+          hetzner.refusal,
+          hetznerError({
+            status: hetzner.refusal,
+            code: "unauthorized",
+            message: "unable to authenticate",
+          }),
         ];
       const page = { meta: { pagination: { next_page: null } } };
       const segments = call.path.split("/").filter((segment) => segment !== "");
@@ -374,7 +384,10 @@ export const fakeProviders = () => {
   const handleBoat = (call: ProviderCall) =>
     Effect.gen(function* (): Effect.fn.Return<readonly [number, Schema.Json], Schema.SchemaError> {
       if (call.headers.authorization !== `Bearer ${boat.token}`)
-        return [401, boatError({ status: 401, code: "unauthorized", message: "Unauthorized" })];
+        return [
+          boat.refusal,
+          boatError({ status: boat.refusal, code: "unauthorized", message: "Unauthorized" }),
+        ];
       const segments = call.path.split("/").filter((segment) => segment !== "");
       if (call.method === "GET" && call.path.startsWith("/saved-snapshots/")) {
         const name = call.path.slice("/saved-snapshots/".length);

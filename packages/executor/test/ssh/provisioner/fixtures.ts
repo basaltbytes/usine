@@ -20,6 +20,7 @@ import {
 import { Effect, Layer, Option, Redacted } from "effect";
 import { hostLoginLockLayer, type AttemptConnections } from "../../../src/executor.ts";
 import type { SshWorkerAddress } from "../../../src/ssh/model.ts";
+import type { BoxdApiLayer } from "../../../src/ssh/provisioner/boxd/client.ts";
 
 import { layer as sshLayer } from "../../../src/ssh/ssh.ts";
 import {
@@ -91,7 +92,9 @@ export const sink = {
 
 export const runtimeOf = (
   machine: ReturnType<typeof fakeMachine>,
-  providers: ReturnType<typeof fakeProviders>,
+  providers: Omit<ReturnType<typeof fakeProviders>, "boxdClient"> & {
+    readonly boxdClient: BoxdApiLayer;
+  },
   address: SshWorkerAddress,
   {
     parent = completes,

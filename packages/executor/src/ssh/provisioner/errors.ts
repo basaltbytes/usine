@@ -1,9 +1,11 @@
 import type { WorkerName } from "@usine/core/worker";
+import { Schema } from "effect";
 import {
   ExecutorOperationError,
   type MachineUnavailableError,
   WorkerCapabilityError,
 } from "../../executor.ts";
+import { AccessRefused } from "../../reattachment.ts";
 import type { ProviderApiError } from "./model.ts";
 
 /** Returns the failure of `operation` that `error` caused. */
@@ -19,21 +21,19 @@ type LocateError =
 
 /**
  * Returns the failure of a preparation that couldn't locate its machine: a `provider` capability
- * error if the provider refuses the access, which a retry repeats.
+ * error caused by `AccessRefused` if the provider refuses the access.
  */
 export const locateError =
   (worker: WorkerName) =>
   (error: LocateError): ExecutorOperationError | WorkerCapabilityError => {
-    if (error._tag === "WorkerCapabilityError" && error.capability === "provider") return error;
-    const refused =
-      (error._tag === "ProviderApiError" && error.refused) ||
-      (error._tag === "MachineUnavailableError" && error.reason === "refused");
-    return refused
+    if (error._tag === "WorkerCapabilityError" && Schema.is(AccessRefused)(error.cause))
+      return error;
+    return error._tag === "ProviderApiError" && error.refused
       ? WorkerCapabilityError.make({
           worker,
           capability: "provider",
           message: error.message,
-          cause: error,
+          cause: AccessRefused.make({ message: error.message }),
         })
       : operationError("prepare")(error);
   };

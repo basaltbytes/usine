@@ -32,6 +32,7 @@ import { verifyHarnessReadiness } from "../harness-preflight.ts";
 import { classifyDiskFull } from "../disk-full.ts";
 import { commitIdentity } from "../child-environment.ts";
 import { cacheDirectoryName, type CheckoutOps } from "../provision.ts";
+import { AccessRefused } from "../reattachment.ts";
 import {
   type AttemptContainer,
   type AttemptIsolation,
@@ -703,7 +704,7 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
           worker: request.worker,
           capability: "credentials",
           message,
-          cause: new Error(worker.readOnlyAccessGap.value),
+          cause: AccessRefused.make({ message: worker.readOnlyAccessGap.value }),
         });
       }
       const grant = yield* worker.grantFor(request.repository);

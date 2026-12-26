@@ -15,7 +15,7 @@ import {
 } from "@usine/executor";
 import { AppSlug, GitHubApiError } from "@usine/github/github-app";
 import { AppWriter, GitHubIdentity } from "@usine/github/identity";
-import { Clock, Context, DateTime, Effect, Fiber, Layer, Option, Schema } from "effect";
+import { Clock, Context, DateTime, Duration, Effect, Fiber, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
@@ -48,10 +48,16 @@ interface Prepared {
 
 /**
  * Starts the scheduler with one slot, over a GitHub that answers the first `failures` reads of the
- * writer account with `status`, and an executor whose Attempts started with a reattachment limit of
- * `limit` minutes. Records when the account was read and what the executor was given to prepare.
+ * writer account with `status` after `seconds`, and an executor that reads `limit`, the reattachment
+ * limit in minutes that its Attempts started with. Records when the account was read and what the
+ * executor was given to prepare.
  */
-const start = (failures: number, status: number, limit = Option.none<number>()) =>
+const start = (
+  failures: number,
+  status: number,
+  limit: ReturnType<Executor["Service"]["maxReattachMinutes"]> = Effect.succeedNone,
+  seconds = 0,
+) =>
   Effect.gen(function* () {
     const reads: Array<number> = [];
     const prepared: Array<Prepared> = [];
@@ -60,6 +66,7 @@ const start = (failures: number, status: number, limit = Option.none<number>()) 
       writer: Effect.gen(function* () {
         const at = yield* secondsNow;
         reads.push(at);
+        yield* Effect.sleep(Duration.seconds(seconds));
         if (reads.length > failures)
           return AppWriter.make({ slug: AppSlug.make("usine-test"), account: testWriterAccount });
         return yield* GitHubApiError.make({
@@ -72,7 +79,7 @@ const start = (failures: number, status: number, limit = Option.none<number>()) 
     const executor = Layer.mock(Executor)({
       kind: "local",
       preflight: () => Effect.succeed(fullPreflight),
-      maxReattachMinutes: () => Effect.succeed(limit),
+      maxReattachMinutes: () => limit,
       prepare: (request, retry) =>
         Effect.gen(function* () {
           const at = yield* secondsNow;
@@ -106,7 +113,7 @@ it.effect.each([
   "reattaches in its slot once the commit author can be read after $failures failures, within the 15 minutes that the Attempt started with",
   ({ failures, preparedAt }) =>
     Effect.gen(function* () {
-      const { steps, slots, prepared } = yield* start(failures, 502, Option.some(15));
+      const { steps, slots, prepared } = yield* start(failures, 502, Effect.succeedSome(15));
       yield* steps.occupy(worker, attemptId);
       const running = yield* steps
         .execute(testExecution({ runId, attemptId, worker, reattach: true }), sink)
@@ -129,18 +136,52 @@ it.effect.each([
     }).pipe(Effect.scoped, Effect.provide(changeBusLayer)),
 );
 
-it.effect("ends the Attempt when its limit passes before the commit author can be read", () =>
-  Effect.gen(function* () {
-    const { steps, prepared } = yield* start(Infinity, 502, Option.some(15));
-    const running = yield* steps
-      .execute(testExecution({ runId, attemptId, worker, reattach: true }), sink)
-      .pipe(Effect.flip, Effect.forkChild);
-    yield* TestClock.adjust("15 minutes");
-    const failure = yield* Fiber.join(running);
-    assert.strictEqual(failure._tag, "InfraFailure");
-    assert.include(failure.message, "GitHub answered with status 502.");
-    assert.lengthOf(prepared, 0);
-  }).pipe(Effect.scoped, Effect.provide(changeBusLayer)),
+it.effect.each([
+  {
+    case: "every read of the commit author fails",
+    failures: Infinity,
+    limit: Effect.succeedSome(1),
+    readSeconds: 0,
+    reads: [0, 1, 3, 7, 15, 31],
+    endsAt: 60,
+    message: "GitHub answered with status 502.",
+  },
+  {
+    case: "the commit author is still read",
+    failures: 0,
+    limit: Effect.succeedSome(1),
+    readSeconds: 75,
+    reads: [0],
+    endsAt: 60,
+    message: "The limit settings.max_reattach_minutes (1) passed",
+  },
+  {
+    case: "the limit itself is still read",
+    failures: 0,
+    limit: Effect.succeedSome(1).pipe(Effect.delay("75 seconds")),
+    readSeconds: 0,
+    reads: [],
+    endsAt: 75,
+    message: "The limit settings.max_reattach_minutes (1) passed",
+  },
+])(
+  "ends the Attempt without a preparation when its limit passes while $case",
+  ({ failures, limit, readSeconds, reads, endsAt, message }) =>
+    Effect.gen(function* () {
+      const started = yield* start(failures, 502, limit, readSeconds);
+      const running = yield* started.steps
+        .execute(testExecution({ runId, attemptId, worker, reattach: true }), sink)
+        .pipe(Effect.flip, Effect.forkChild);
+      yield* TestClock.adjust(Duration.millis(endsAt * 1000 - 1));
+      assert.isUndefined(running.pollUnsafe(), "it lasts until its limit");
+      yield* TestClock.adjust("1 millis");
+      const failure = yield* Fiber.join(running);
+      assert.strictEqual(failure._tag, "InfraFailure");
+      assert.include(failure.message, message);
+      yield* TestClock.adjust("1 hour");
+      assert.deepStrictEqual(started.reads, reads);
+      assert.lengthOf(started.prepared, 0);
+    }).pipe(Effect.scoped, Effect.provide(changeBusLayer)),
 );
 
 it.effect("without a limit, shows the last error on the Run for hours and until a cancel", () =>

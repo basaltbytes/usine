@@ -54,7 +54,7 @@ import { keepingProgress, verifyHarnessReadiness } from "../harness-preflight.ts
 import { keyedLockFor } from "../keyed-lock.ts";
 import { cacheDirectoryName, CheckoutDisposition } from "../provision.ts";
 import { remoteCommandsFor } from "../remote/commands.ts";
-import { CheckoutGone } from "../reattachment.ts";
+import { AccessRefused, CheckoutGone } from "../reattachment.ts";
 import { renewableCredential } from "../renewable-credential.ts";
 import type { SandboxRequestError } from "./client.ts";
 import { CloudflareWorkers, cloudflareWorkersFor, type CloudflareWorker } from "./workers.ts";
@@ -112,7 +112,7 @@ const prepareError = (error: SandboxRequestError): ExecutorOperationError | Work
         worker: error.worker,
         capability: "credentials",
         message: error.message,
-        cause: error,
+        cause: AccessRefused.make({ message: error.message }),
       })
     : operationError("prepare")(error);
 

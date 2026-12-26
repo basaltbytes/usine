@@ -731,7 +731,12 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
     retry: ReattachmentRetry,
   ) {
     yield* Effect.annotateCurrentSpan({ attemptId, worker });
-    return yield* acquire.pipe(reattaching({ attemptId, worker, ...retry }));
+    return yield* acquire.pipe(
+      reattaching({ attemptId, worker, ...retry }),
+      Effect.catchTag("ReattachmentLimitPassed", (error) =>
+        ExecutorOperationError.make({ operation: "prepare", message: error.message, cause: error }),
+      ),
+    );
   });
 
   /**

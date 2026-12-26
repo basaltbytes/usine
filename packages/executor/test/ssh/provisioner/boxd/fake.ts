@@ -53,8 +53,6 @@ export const fakeBoxd = () => {
     createMachine: true,
     unreachable: false,
     keyRefused: false,
-    /** The calls that boxd refused while `keyRefused`. */
-    refusedCalls: 0,
     createFails: Option.none<string>(),
     /** Machine names that boxd refuses with `INVALID_ARGUMENT`. */
     reservedNames: new Set<string>(),
@@ -91,9 +89,7 @@ export const fakeBoxd = () => {
       state.unreachable
         ? failure(operation, "UNAVAILABLE")
         : state.keyRefused
-          ? Effect.sync(() => {
-              state.refusedCalls += 1;
-            }).pipe(Effect.andThen(failure(operation, "UNAUTHENTICATED")))
+          ? failure(operation, "UNAUTHENTICATED")
           : run(),
     );
   const timer = (kind: string) => (id: MachineId, seconds: number) =>

@@ -36,6 +36,7 @@ import {
   Redacted,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner, type CommandLine } from "effect/process";
+import { TestClock } from "effect/testing";
 import { allowlistedEnvironment } from "../../src/child-command.ts";
 import {
   type AttemptPlace,
@@ -108,12 +109,31 @@ export const requestFor = (number: number) =>
 export const reattaching = (checkout: CheckoutRequest = request) =>
   CheckoutRequest.make({ ...checkout, reattach: true });
 
-/** The retry of a reattachment whose limit of 15 minutes ends in `seconds`; 0 allows one try. */
-export const retryFor = (seconds: number) =>
+/** The retry of a reattachment that starts now with a limit of `minutes`. */
+export const retryFor = (
+  minutes: number,
+  onRetry: ReattachmentRetry["onRetry"] = () => Effect.void,
+) =>
   Effect.map(DateTime.now, (now): ReattachmentRetry => ({
-    limit: Option.some({ minutes: 15, deadline: DateTime.add(now, { seconds }) }),
-    onRetry: () => Effect.void,
+    limit: Option.some({ minutes, deadline: DateTime.add(now, { minutes }) }),
+    onRetry,
   }));
+
+/**
+ * Runs `prepare`, a reattachment whose tries fail, with a limit of one minute. Moves the
+ * `TestClock` past the limit once a try has failed, and returns the failure.
+ */
+export const failureAtLimit = <A, E, R>(
+  prepare: (retry: ReattachmentRetry) => Effect.Effect<A, E, R>,
+) =>
+  Effect.gen(function* () {
+    const failed = yield* Deferred.make<void>();
+    const retry = yield* retryFor(1, () => Effect.asVoid(Deferred.succeed(failed, undefined)));
+    const running = yield* prepare(retry).pipe(Effect.flip, Effect.forkChild);
+    yield* Deferred.await(failed);
+    yield* TestClock.adjust("1 minute");
+    return yield* Fiber.join(running);
+  });
 
 /** The windows of `ATTEMPT_ID` alone on its Item, open since before any test time. */
 export const aloneOnItem = singleAttemptWindows(ATTEMPT_ID, Option.none());
@@ -519,6 +539,16 @@ export const failingOutputs = (place: AttemptPlace): AttemptPlace =>
             }),
           )
         : access.inCheckout(operation, command, args, limit),
+  }));
+
+/** Returns `place` whose reattachment blocks once it has its access, and reports that in `reached`. */
+export const blockedWithAccess = (
+  place: AttemptPlace,
+  reached: Deferred.Deferred<void>,
+): AttemptPlace =>
+  withPreparation(place, (access) => ({
+    ...access,
+    inCheckout: () => Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.never)),
   }));
 
 /** Returns the commit that `ref` points at in origin, or `None`. */

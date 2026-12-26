@@ -508,7 +508,8 @@ export class Executor extends Context.Service<
      * far. `attemptId` must be new unless `reattach` is set.
      *
      * A reattachment that fails for a temporary reason is tried again as `retry` says, without a
-     * limit by default. A missing checkout or a refused access fails it at once.
+     * limit by default. A missing checkout or a refused access fails it at once, and a limit that
+     * passes interrupts a try that still runs.
      */
     readonly prepare: (
       request: CheckoutRequest,
@@ -661,7 +662,9 @@ export { hostLoginLockLayer } from "./host-login-lock.ts";
 
 export {
   type Reattachment,
+  type ReattachmentError,
   type ReattachmentLimit,
+  type ReattachmentLimitPassed,
   type ReattachmentRetry,
   reattaching,
   retryReattachment,
