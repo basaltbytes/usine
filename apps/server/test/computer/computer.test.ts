@@ -427,7 +427,7 @@ describe("the link of a member's computer", () => {
         const refused = yield* get(LINK_PATH, limited.secret);
         assert.strictEqual(refused.status, 403);
         const reason = yield* refused.text;
-        assert.include(reason, "token_ceiling");
+        assert.include(reason, "full_access_required");
         const plain = yield* get(LINK_PATH, token);
         assert.strictEqual(plain.status, 426, "the link is a WebSocket");
         const source = yield* get(sourcePath(laptopId, repository, revision), token);
