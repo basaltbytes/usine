@@ -933,6 +933,33 @@ mod tests {
         rt.frame(1.0 / 60.0);
     }
 
+    /// Catches a bar that tells a screen reader another part than the one that is downloaded, such as
+    /// the least that it draws.
+    #[test]
+    fn the_download_bar_reports_the_part_that_is_downloaded() {
+        let (mut rt, _rx) = overview_runtime();
+        for (downloaded_bytes, total_bytes, part) in [
+            (0, 100, Some(0.0)),
+            (1, 100, Some(0.01)),
+            (50, 100, Some(0.5)),
+            (50, 0, None),
+        ] {
+            let status = UpdaterStatus::Downloading {
+                version: "0.11.0".to_owned(),
+                downloaded_bytes,
+                total_bytes,
+            };
+            show(
+                &mut rt,
+                sample_snapshot(InstallSource::DirectAutoUpdate, status),
+            );
+            let bar = accessibility_node(&rt, "updates-download-progress");
+            let reported = bar["range"][0].as_f64();
+            let reported = reported.map(|value| (value * 1e4).round() / 1e4);
+            assert_eq!(reported, part, "{downloaded_bytes} of {total_bytes}: {bar}");
+        }
+    }
+
     /// Catches an account row that is silent about an update that waits for the operator, or that
     /// says something else than the menu.
     #[test]

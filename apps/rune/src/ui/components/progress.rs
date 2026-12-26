@@ -3,7 +3,7 @@ use rune_kit::{Progress, ProgressMetrics};
 
 use crate::theme::UsineTheme;
 
-/// The least that a bar shows of a part that isn't empty.
+/// The least that a bar draws of a part that isn't empty. A screen reader gets the part itself.
 const LEAST: f32 = 0.02;
 
 /// The app's bar for how much of a whole is done or used. It is as wide as its parent.
@@ -64,15 +64,19 @@ impl ProgressBar {
         let value = self
             .value
             .or_else(|| part.map(|part| format!("{:.0}%", part * 100.0)));
-        let shown = part.map(|part| if part > 0.0 { part.max(LEAST) } else { part });
-        let mut bar = Progress::new(shown);
+        let drawn = part.map(|part| if part > 0.0 { part.max(LEAST) } else { part });
+        let mut bar = Progress::new(drawn);
         if let Some(value) = value {
             bar = bar.value_text(value);
         }
-        if self.captioned {
+        let bar = if self.captioned {
             bar.label(self.name).show_value().build(&kit)
         } else {
             bar.build(&kit).label(self.name)
+        };
+        match part {
+            Some(part) => bar.range_value(f64::from(part), 0.0, 1.0),
+            None => bar,
         }
     }
 }
