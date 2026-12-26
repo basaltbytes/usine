@@ -199,6 +199,9 @@ pub struct AppState {
     recent: recent::Recent,
     /// The review marks of each walkthrough that a page has.
     pub walkthrough_marks: HashMap<OutputKey, WalkthroughMarks>,
+    /// The number of the last read of review marks. It never starts again, so that no answer to an
+    /// earlier read has the number of a later one.
+    last_marks_read: u64,
     pub active_task: Option<TaskState>,
     pub active_run: Option<RunState>,
     pub run_drawer: Option<RunDrawerState>,

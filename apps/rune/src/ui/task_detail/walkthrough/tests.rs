@@ -122,6 +122,14 @@ fn drain_commands(rx: &mut mpsc::UnboundedReceiver<AppCommand>) -> Vec<AppComman
     out
 }
 
+/// The number of the read of review marks among `commands`.
+fn marks_read(commands: &[AppCommand]) -> Option<u64> {
+    commands.iter().find_map(|command| match command {
+        AppCommand::LoadWalkthroughReview { request_id, .. } => Some(*request_id),
+        _ => None,
+    })
+}
+
 fn apply_event(rt: &mut Runtime<AppState>, event: BackendEvent) {
     let mut dummy_tx = Tx::default();
     rt.state.apply_backend_event(event, &mut dummy_tx);
@@ -728,6 +736,7 @@ fn review_reconciliation_before_output_load_picker_escape_and_fr_decode_error() 
 
     rt.state
         .load_walkthrough_marks("run-142".to_owned(), "walkthrough".to_owned());
+    let request_id = marks_read(&drain_commands(&mut rx)).expect("a read of the marks");
     // Deliver WalkthroughReviewLoaded BEFORE StepOutputLoaded with one stale hash and one matching hash.
     let mut stored_sections = BTreeMap::new();
     stored_sections.insert(
@@ -747,6 +756,7 @@ fn review_reconciliation_before_output_load_picker_escape_and_fr_decode_error() 
     apply_event(
         &mut rt,
         BackendEvent::WalkthroughReviewLoaded {
+            request_id,
             run_id: "run-142".to_owned(),
             name: "walkthrough".to_owned(),
             result: Ok(Some(WalkthroughReviewState {
@@ -812,7 +822,7 @@ fn review_reconciliation_before_output_load_picker_escape_and_fr_decode_error() 
     )));
     assert!(pick_cmds.iter().any(|c| matches!(
         c,
-        AppCommand::LoadWalkthroughReview { run_id, name }
+        AppCommand::LoadWalkthroughReview { run_id, name, .. }
             if run_id == "run-141" && name == "walkthrough"
     )));
 
@@ -1256,6 +1266,7 @@ fn answers_for_the_page_of_another_task_are_ignored() {
     apply_event(
         &mut rt,
         BackendEvent::WalkthroughReviewLoaded {
+            request_id: 1,
             run_id: "other-task-run".to_owned(),
             name: "walkthrough".to_owned(),
             result: Ok(None),
@@ -1319,24 +1330,21 @@ fn marks_that_failed_to_load_are_locked_while_they_are_read_again() {
         rt.invalidate();
         rt.frame(1.0 / 60.0);
     };
-    let answer = |result| BackendEvent::WalkthroughReviewLoaded {
+    let answer = |request_id, result| BackendEvent::WalkthroughReviewLoaded {
+        request_id,
         run_id: "run-142".to_owned(),
         name: "walkthrough".to_owned(),
         result,
     };
-    let reads = |rx: &mut mpsc::UnboundedReceiver<AppCommand>| {
-        let mut commands = drain_commands(rx).into_iter();
-        commands.any(|command| matches!(command, AppCommand::LoadWalkthroughReview { .. }))
-    };
     read(&mut rt);
-    assert!(reads(&mut rx));
-    apply_event(&mut rt, answer(Err("The server is busy".to_owned())));
+    let first = marks_read(&drain_commands(&mut rx)).expect("a read");
+    apply_event(&mut rt, answer(first, Err("The server is busy".to_owned())));
     read(&mut rt);
-    assert!(reads(&mut rx));
+    let second = marks_read(&drain_commands(&mut rx)).expect("a second read");
     click_key(&mut rt, "walkthrough-mark-reviewed-s1");
     assert!(drain_commands(&mut rx).is_empty());
 
-    apply_event(&mut rt, answer(Ok(None)));
+    apply_event(&mut rt, answer(second, Ok(None)));
     click_key(&mut rt, "walkthrough-mark-reviewed-s1");
     read(&mut rt);
     let commands = drain_commands(&mut rx);

@@ -173,6 +173,8 @@ pub enum BackendEvent {
         result: Result<String, String>,
     },
     WalkthroughReviewLoaded {
+        /// The number of the read in [`AppCommand::LoadWalkthroughReview`](super::AppCommand).
+        request_id: u64,
         run_id: String,
         name: String,
         result: Result<Option<WalkthroughReviewState>, String>,

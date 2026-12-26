@@ -13,13 +13,15 @@ use super::{AppState, TaskState};
 /// A run and the name of its output.
 pub type OutputKey = (String, String);
 
-/// How far the read of the marks is. Marks have one read, so no answer replaces what the operator
-/// marked after it.
+/// How far the read of the marks is. Only the answer to the last read counts, so no other answer
+/// replaces what the operator marked, or what the member changed elsewhere.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MarksRead {
-    /// The answer isn't here. After a reset, the read starts when the save on its way has ended.
+    /// The read starts when the save on its way has ended.
     #[default]
-    Waiting,
+    Unread,
+    /// The answer to the read with this number isn't here.
+    Waiting(u64),
     /// The server didn't send its marks, and the operator marked nothing since.
     Failed,
     Done,
@@ -53,7 +55,7 @@ impl WalkthroughMarks {
 
     /// Whether the operator can change the marks.
     pub fn ready(&self) -> bool {
-        self.read != MarksRead::Waiting
+        matches!(self.read, MarksRead::Failed | MarksRead::Done)
     }
 
     /// Drops the marks of what changed since they were made. Returns the marks to save if any went.
@@ -95,21 +97,33 @@ impl AppState {
         }
         self.walkthrough_marks
             .insert(key.clone(), WalkthroughMarks::default());
+        self.read_walkthrough_marks(key);
+    }
+
+    fn read_walkthrough_marks(&mut self, key: OutputKey) {
+        let Some(marks) = self.walkthrough_marks.get_mut(&key) else {
+            return;
+        };
+        self.last_marks_read += 1;
+        let request_id = self.last_marks_read;
+        marks.read = MarksRead::Waiting(request_id);
         let (run_id, name) = key;
-        self.send(AppCommand::LoadWalkthroughReview { run_id, name });
+        self.send(AppCommand::LoadWalkthroughReview {
+            request_id,
+            run_id,
+            name,
+        });
     }
 
     pub(super) fn on_walkthrough_review_loaded(
         &mut self,
-        run_id: String,
-        name: String,
+        request_id: u64,
+        key: OutputKey,
         result: Result<Option<WalkthroughReviewState>, String>,
     ) {
-        let key = (run_id, name);
-        let waiting =
-            |marks: &&mut WalkthroughMarks| marks.read == MarksRead::Waiting && !marks.saving;
+        let waiting = |marks: &&mut WalkthroughMarks| marks.read == MarksRead::Waiting(request_id);
         let Some(marks) = self.walkthrough_marks.get_mut(&key).filter(waiting) else {
-            tracing::info!(output = ?key, "Dropped the review marks that nothing waits for");
+            tracing::info!(request_id, output = ?key, "Dropped the review marks that nothing waits for");
             return;
         };
         match result {
@@ -189,12 +203,11 @@ impl AppState {
         };
         marks.saving = false;
         marks.persist_failed = error.is_some();
-        let unread = marks.read == MarksRead::Waiting;
+        let unread = marks.read == MarksRead::Unread;
         self.trim_walkthrough_marks();
         if unread && self.walkthrough_marks.contains_key(&key) {
             tracing::info!(output = ?key, "Reading the review marks that a reset left unread");
-            let (run_id, name) = key;
-            self.send(AppCommand::LoadWalkthroughReview { run_id, name });
+            self.read_walkthrough_marks(key);
         }
     }
 
@@ -203,7 +216,7 @@ impl AppState {
     pub(super) fn reset_walkthrough_marks(&mut self) {
         self.walkthrough_marks.retain(|_, marks| marks.saving);
         for marks in self.walkthrough_marks.values_mut() {
-            marks.read = MarksRead::Waiting;
+            marks.read = MarksRead::Unread;
             marks.reconciled = false;
         }
     }

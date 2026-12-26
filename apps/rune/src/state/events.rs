@@ -194,10 +194,11 @@ impl AppState {
                 self.on_project_blob_loaded(&task, sha, result);
             }
             BackendEvent::WalkthroughReviewLoaded {
+                request_id,
                 run_id,
                 name,
                 result,
-            } => self.on_walkthrough_review_loaded(run_id, name, result),
+            } => self.on_walkthrough_review_loaded(request_id, (run_id, name), result),
             BackendEvent::WalkthroughReviewSaved {
                 run_id,
                 name,

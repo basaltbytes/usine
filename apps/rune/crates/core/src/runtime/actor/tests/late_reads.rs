@@ -11,6 +11,7 @@ use crate::commands::{InterveneKind, RunActionKind};
 const ATTENTION: &str = "/api/views/attention";
 const OVERVIEW: &str = "/api/views/overview";
 const DESK: &str = "/api/views/desk";
+const MARKS: &str = "/api/runs/run-142/outputs/walkthrough/review";
 
 pub(super) struct Held {
     pub request: RecordedRequest,
@@ -100,6 +101,41 @@ async fn start_read(
     };
     actor.dispatch_refresh_slot(slot, options);
     reads.recv().await.expect("read")
+}
+
+/// Catches an answer with the review marks that has the number of another read of the same output,
+/// so that the app takes marks from before a reset for those after it.
+#[tokio::test]
+async fn an_answer_with_review_marks_has_the_number_of_its_read() {
+    let (url, mut reads) = serve(200, [MARKS; 2]).await;
+    let (tx, mut events) = mpsc::unbounded_channel();
+    let (mut actor, _internal) = test_actor(Arc::new(EventChannel(tx)));
+    actor.client = Some(Arc::new(UsineClient::new_remote(url, "device").unwrap()));
+    let mut commands = mpsc::unbounded_channel().1;
+    let mut held = Vec::new();
+    for request_id in [7, 8] {
+        let read = AppCommand::LoadWalkthroughReview {
+            request_id,
+            run_id: "run-142".into(),
+            name: "walkthrough".into(),
+        };
+        actor.handle_command(read, &mut commands).await;
+        held.push((request_id, reads.recv().await.expect("read")));
+    }
+    for (read, held) in held.into_iter().rev() {
+        let stamp = format!("read {read}");
+        let marks = serde_json::to_value(review_state_with_stamp(&stamp)).unwrap();
+        held.reply(200, marks).await;
+        let answer = loop {
+            if let BackendEvent::WalkthroughReviewLoaded {
+                request_id, result, ..
+            } = events.recv().await.expect("answer")
+            {
+                break (request_id, result.unwrap().unwrap().stamp);
+            }
+        };
+        assert_eq!(answer, (read, stamp));
+    }
 }
 
 /// Catches an entry that an old read brings back after its action succeeded, also when the read

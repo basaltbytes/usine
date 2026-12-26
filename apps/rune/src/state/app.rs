@@ -109,6 +109,7 @@ impl AppState {
             board_ui: BoardUiState::default(),
             recent: Default::default(),
             walkthrough_marks: HashMap::new(),
+            last_marks_read: 0,
             active_task: None,
             reader_memory: Default::default(),
             active_run: None,

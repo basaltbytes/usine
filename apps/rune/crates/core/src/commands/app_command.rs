@@ -119,6 +119,8 @@ pub enum AppCommand {
         sha: String,
     },
     LoadWalkthroughReview {
+        /// The number of the read, which its answer repeats.
+        request_id: u64,
         run_id: String,
         name: String,
     },
