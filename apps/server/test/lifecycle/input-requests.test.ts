@@ -1,33 +1,21 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
-import type { InstanceDirectory } from "@usine/core/instance";
-import { Effect, FileSystem, Schedule } from "effect";
+import { Effect, FileSystem } from "effect";
 import { createServer } from "node:net";
-import { probeInstance } from "../../src/instance/state.ts";
 import { freePort } from "../support/port.ts";
 import {
   CLI,
   FIXTURE,
+  handingOver,
   instanceFolder,
   registerLifecycleCleanup,
   SCENARIO_TIMEOUT_MS,
   services,
+  started,
   startWithInput,
 } from "./support.ts";
 
 registerLifecycleCleanup();
-
-/** Waits until the instance runs, and says whether it recorded a stop request. */
-const running = (directory: InstanceDirectory, stopping: boolean) =>
-  probeInstance(directory).pipe(
-    Effect.repeat({
-      schedule: Schedule.spaced("50 millis").pipe(Schedule.upTo({ duration: "20 seconds" })),
-      until: (state) =>
-        state._tag === "Running" && (state.record.stoppingSince !== undefined) === stopping,
-    }),
-    Effect.provide(services),
-    Effect.map((state) => state._tag === "Running" && state.record.stoppingSince !== undefined),
-  );
 
 describe("stop requests on standard input", { timeout: SCENARIO_TIMEOUT_MS }, () => {
   it.live("hands over on the first request, and skips the rest on the second", () =>
@@ -38,11 +26,10 @@ describe("stop requests on standard input", { timeout: SCENARIO_TIMEOUT_MS }, ()
       yield* files.writeFileString(handover, "never");
       const port = yield* freePort;
       const server = yield* startWithInput(directory, FIXTURE, ["--port", String(port)]);
-      yield* running(directory, false);
+      yield* started(directory);
       yield* server.write("something else\n");
       yield* server.write("stop\n");
-      const recorded = yield* running(directory, true);
-      assert.isTrue(recorded, "the parent can read that the request arrived");
+      yield* handingOver(directory);
       yield* Effect.sleep("500 millis");
       assert.isTrue(server.isAlive(), "the server waits for its handover");
       yield* server.write("stop\n");
@@ -59,9 +46,9 @@ describe("stop requests on standard input", { timeout: SCENARIO_TIMEOUT_MS }, ()
       yield* files.writeFileString(handover, "never");
       const port = yield* freePort;
       const server = yield* startWithInput(directory, FIXTURE, ["--port", String(port)]);
-      yield* running(directory, false);
+      yield* started(directory);
       yield* server.write("stop\n");
-      yield* running(directory, true);
+      yield* handingOver(directory);
       yield* files.remove(handover);
       yield* server.exited;
     }).pipe(Effect.provide(services)),

@@ -1,5 +1,5 @@
 import { jsonKey } from "@usine/core/json-key";
-import { type Brand, Deferred, Duration, Effect, Layer, Option, Schema } from "effect";
+import { type Brand, Deferred, Duration, Effect, Layer, Option, Schedule, Schema } from "effect";
 // The test fixture uses native subprocess handles and synchronous process operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { execFile, spawn } from "node:child_process";
@@ -22,12 +22,14 @@ import { fileURLToPath } from "node:url";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { FetchHttpClient, type HttpClient } from "effect/http";
-import { afterEach } from "@effect/vitest";
+import { afterEach, assert } from "@effect/vitest";
 import { freePort } from "../support/port.ts";
 import { type ServerOrigin } from "../../src/deployment.ts";
 import { LifecycleOptions, type UpLogLevel } from "../../src/cli.ts";
 import { startDetached } from "../../src/detach.ts";
+import { hasStarted } from "../../src/instance/operator-api.ts";
 import { InstanceLaunch } from "../../src/instance/record.ts";
+import { probeInstance } from "../../src/instance/state.ts";
 
 export const SCENARIO_TIMEOUT_MS = 60_000;
 export const FIXTURE = fileURLToPath(new URL("../fixtures/instance.mjs", import.meta.url));
@@ -126,6 +128,41 @@ export const runCli = (
         error === null ? resolve(stdout) : reject(CliCommandFailed.make({ message: stderr })),
     );
   });
+
+/**
+ * Waits until the instance answers requests, and so listens for a stop. It writes its record before
+ * that, and a stop that arrives in between ends the process without a handover. Fails after 20
+ * seconds.
+ */
+export const started = Effect.fn("test.started")(function* (directory: InstanceDirectory) {
+  const answers = yield* probeInstance(directory).pipe(
+    Effect.flatMap((state) =>
+      state._tag === "Running" ? hasStarted(state.record.launch) : Effect.succeed(false),
+    ),
+    Effect.repeat({
+      schedule: Schedule.spaced("50 millis").pipe(Schedule.upTo({ duration: "20 seconds" })),
+      until: (answered) => answered,
+    }),
+    Effect.provide(services),
+  );
+  assert(answers, "the instance didn't start");
+});
+
+/**
+ * Waits until the instance recorded its first signal, while its handover is held. Fails after 20
+ * seconds, before the scenario's own timeout.
+ */
+export const handingOver = Effect.fn("test.handingOver")(function* (directory: InstanceDirectory) {
+  const state = yield* probeInstance(directory).pipe(
+    Effect.repeat({
+      schedule: Schedule.spaced("50 millis").pipe(Schedule.upTo({ duration: "20 seconds" })),
+      until: (current) => current._tag === "Running" && current.record.stoppingSince !== undefined,
+    }),
+    Effect.provide(services),
+  );
+  assert(state._tag === "Running", "the instance stopped without waiting for its handover");
+  assert(state.record.stoppingSince !== undefined, "the instance recorded no signal");
+});
 
 /** Starts `script` as the desktop app does on Windows: with a pipe that takes its stop requests. */
 export const startWithInput = Effect.fn("test.startWithInput")(function* (
