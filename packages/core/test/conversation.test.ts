@@ -35,6 +35,7 @@ import {
   MessageAttachments,
   awaitComputer,
   bodyText,
+  Canceled,
   cancelTurn,
   Conversation,
   ConversationId,
@@ -404,6 +405,30 @@ it.effect("stores the member who canceled a running turn first, until the turn e
     assert.deepStrictEqual(keepCancel(replayed, failed), failed);
   }),
 );
+
+it("cancels a turn whose answer arrives after the cancel request, and saves no session", () => {
+  const ada = OperatorLogin.make("ada");
+  const session = HarnessSession.make({ id: HarnessSessionId.make("answered"), cwd: "/work" });
+  const answered = succeedTurn(running("t1", 1), at(4), session, usage(10));
+  const kept = keepCancel(requestCancel(running("t1", 1), ada), answered);
+  assert.deepStrictEqual(
+    kept.state,
+    Canceled.make({ startedAt: Option.some(at(1)), endedAt: at(4), by: ada, usage: usage(10) }),
+  );
+  assert.deepStrictEqual(resumePoint([kept], running("t2", 5)).session, Option.none());
+});
+
+it("keeps the member, time, and usage of a canceled end when another member asked first", () => {
+  const [ada, grace] = [OperatorLogin.make("ada"), OperatorLogin.make("grace")];
+  const canceled = cancelTurn(running("t1", 1), at(4), grace, usage(10));
+  const kept = keepCancel(requestCancel(running("t1", 1), ada), canceled);
+  assert.deepStrictEqual(kept, canceled);
+});
+
+it("starts a queued turn without a cancellation", () => {
+  const started = running("t1", 1);
+  assert.deepStrictEqual(keepCancel(queued("t1", 1), started), started);
+});
 
 it("keeps a conversation's place until a post sets another one", () => {
   const conversation = Conversation.make({
