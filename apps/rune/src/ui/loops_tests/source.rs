@@ -6,10 +6,11 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::{
     ConfigProblem, ConfigurationDraft, ConfigurationDraftView, ConfigurationEntityKey,
     ConfigurationEntityView, ConfigurationReplacement, EntityConfigProblem, FactoryOverview,
+    PermissionGrant, PermissionScope,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigurationWriteError};
 
-use super::{build_loops_runtime, click_key};
+use super::{build_loops_runtime, can, click_key, stored_entity};
 use crate::state::{AppState, EditorSlot, EntityEditorState, PendingConnectionSwitch, Route};
 use crate::ui::live_clock::poll_live_timers;
 use crate::ui::loops::LoopsViewMode;
@@ -646,4 +647,39 @@ fn only_the_entity_on_screen_warns_about_a_failed_read() {
         warning(&mut rt, "loop", LOOP).as_deref(),
         Some("Connection reset")
     );
+}
+
+/// Catches a loop's source that can be edited because the member can change the project.
+#[test]
+fn the_source_of_a_loop_follows_the_permission_of_the_loop() {
+    for replaces in [true, false] {
+        let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+        rt.state.session_loaded = true;
+        let grant = |permission: &str| PermissionGrant {
+            permission: permission.into(),
+            scope: PermissionScope::Project {
+                project: "core".into(),
+            },
+        };
+        rt.state.session_permissions = vec![grant("read"), grant("maintain")];
+        assert!(rt.state.loops_ui.can_edit());
+        click_key(&mut rt, "drawer-actions-btn");
+        click_key(&mut rt, "drawer-actions-menu-item-edit");
+        let mut entity = stored_entity("loop", LOOP, &rt.state.loops_ui.stored_loops[LOOP].0);
+        entity.can = Some(can(replaces, true));
+        let event = BackendEvent::ConfigurationEntityLoaded {
+            kind: "loop".into(),
+            identifier: LOOP.into(),
+            result: Ok(entity),
+        };
+        apply(&mut rt, event);
+        rt.settle_all();
+        let shown = rt.elements().into_iter().filter_map(|element| element.text);
+        assert!(
+            shown
+                .into_iter()
+                .any(|text| text.contains("tracker.get_issue"))
+        );
+        assert_eq!(rt.find(TEXTAREA).is_some(), replaces);
+    }
 }

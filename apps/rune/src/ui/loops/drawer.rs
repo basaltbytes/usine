@@ -1,6 +1,7 @@
 //! Floating right `LoopDrawer` (`448 px`) with Form & YAML modes, plus the full-canvas
 //! `WritingSheet` prompt overlay.
 
+mod facts;
 mod menu;
 pub mod settings;
 pub mod task;
@@ -25,6 +26,7 @@ use crate::ui::loops::state::{
     DRAWER_WIDTH, DrawerEditorMode, FlowSceneData, PayloadPickerTarget, close_loop_drawer,
     edit_loop_field_and_check, open_preview_modal, save_flow_changes, trigger_loop_check,
 };
+use facts::{settings_facts, task_facts, trigger_facts};
 use settings::settings_section;
 use task::{labels_section, task_section};
 use triggers::{field_problems, problems_list_el, triggers_section};
@@ -73,6 +75,7 @@ pub fn loop_drawer(
         .or_else(|| state.loops_ui.save_errors.get(&format!("loop:{loop_id}")));
     let check_error = state.loops_ui.check_errors.get(loop_id);
     let is_checking = state.loops_ui.checking_loop.as_deref() == Some(loop_id);
+    let editable = state.loops_ui.can_edit();
 
     let menu = menu::actions(state, project_id, loop_id, &stored, theme, overlays);
     let header = drawer_header(state, &flow, is_checking, &problems, menu, theme);
@@ -160,21 +163,23 @@ pub fn loop_drawer(
             let s2 = state.loops_ui.drawer_sections_open[LABELS];
             let s3 = state.loops_ui.drawer_sections_open[3];
 
-            body = body
-                .child(drawer_section(
-                    0,
-                    "Triggers",
-                    s0,
+            let (triggers, task, settings) = if editable {
+                (
                     triggers_section(state, &flow, scene, &problems, theme),
-                    theme,
-                ))
-                .child(drawer_section(
-                    1,
-                    "Agent task",
-                    s1,
                     task_section(state, &flow, &problems, theme, overlays),
-                    theme,
-                ))
+                    settings_section(state, project_id, &flow, scene, &problems, theme, overlays),
+                )
+            } else {
+                (
+                    trigger_facts(state, &flow, &scene.labels, theme),
+                    task_facts(state, &flow, theme),
+                    settings_facts(state, &flow, theme),
+                )
+            };
+
+            body = body
+                .child(drawer_section(0, "Triggers", s0, triggers, theme))
+                .child(drawer_section(1, "Agent task", s1, task, theme))
                 .children(has_labels_section(state, &flow).then(|| {
                     drawer_section(
                         LABELS,
@@ -184,13 +189,7 @@ pub fn loop_drawer(
                         theme,
                     )
                 }))
-                .child(drawer_section(
-                    3,
-                    "More settings",
-                    s3,
-                    settings_section(state, project_id, &flow, scene, &problems, theme, overlays),
-                    theme,
-                ));
+                .child(drawer_section(3, "More settings", s3, settings, theme));
         }
         DrawerEditorMode::Yaml => {
             body = body.child(yaml_mode_panel(state, &flow.id, &problems, theme));
@@ -368,7 +367,7 @@ fn drawer_header(
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(top_row)
         .child(actions_row)
-        .child(check_strip)
+        .children(state.loops_ui.can_edit().then_some(check_strip))
 }
 
 fn drawer_section(idx: usize, title: &str, open: bool, content: El, theme: &UsineTheme) -> El {
@@ -414,6 +413,7 @@ fn yaml_mode_panel(
 ) -> El {
     let lid_check = loop_id.to_owned();
     let is_dirty = state.loops_ui.is_yaml_dirty();
+    let editable = state.loops_ui.can_edit();
 
     let mut panel = col()
         .key("drawer-yaml-panel")
@@ -421,10 +421,14 @@ fn yaml_mode_panel(
         .padding(16.0)
         .gap(12.0)
         .child(
-            text("Raw loop Markdown with YAML frontmatter. Saving writes directly to the store.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
-                .wrap(),
+            text(if editable {
+                "Raw loop Markdown with YAML frontmatter. Saving writes directly to the store."
+            } else {
+                "Raw loop Markdown with YAML frontmatter."
+            })
+            .font(theme.kit.ty.small)
+            .color(theme.colors.text_muted)
+            .wrap(),
         );
 
     if !problems.is_empty() {
@@ -446,56 +450,60 @@ fn yaml_mode_panel(
         panel = panel.child(prob_col.build(&theme.kit));
     }
 
-    panel
-        .child(
-            CodeEditor::new(&state.loops_ui.yaml_edit)
-                .language("yaml")
-                .syntax_theme(syntax_theme(theme))
-                .line_numbers(true)
-                .wrap(false)
-                .height(440.0)
-                .scroll_bar_styled(theme.scroll_bar())
-                .on_edit(|s: &mut AppState| &mut s.loops_ui.yaml_edit)
-                .build(&theme.detail_kit())
-                .key("drawer-yaml-editor"),
-        )
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .justify_between()
-                .gap(8.0)
-                .child(
-                    text(if is_dirty { "Unsaved YAML edits" } else { "" })
-                        .font(theme.kit.ty.small)
-                        .color(theme.ink(theme.colors.needs_you)),
-                )
-                .child(
-                    row()
-                        .gap(8.0)
-                        .child(
-                            Button::new("Check YAML")
-                                .icon(&icons::CHECK)
-                                .variant(ButtonVariant::Neutral)
-                                .control_size(ControlSize::Small)
-                                .on_press(move |s: &mut AppState| {
-                                    let raw = s.loops_ui.yaml_edit.text.clone();
-                                    trigger_loop_check(s, &lid_check, Some(raw));
-                                })
-                                .build(&theme.kit)
-                                .key("drawer-yaml-check-btn"),
-                        )
-                        .child(
-                            Button::new("Save YAML")
-                                .variant(ButtonVariant::Contrast)
-                                .control_size(ControlSize::Small)
-                                .disabled(!is_dirty || state.loops_ui.saving)
-                                .on_press(save_flow_changes)
-                                .build(&theme.kit)
-                                .key("drawer-yaml-save-btn"),
-                        ),
-                ),
-        )
+    panel = panel.child(
+        CodeEditor::new(state.loops_ui.shown_yaml())
+            .language("yaml")
+            .syntax_theme(syntax_theme(theme))
+            .line_numbers(true)
+            .wrap(false)
+            .height(440.0)
+            .read_only(!editable)
+            .scroll_bar_styled(theme.scroll_bar())
+            .on_edit(|s: &mut AppState| s.loops_ui.shown_yaml_mut())
+            .build(&theme.detail_kit())
+            .key("drawer-yaml-editor"),
+    );
+    if !editable {
+        return panel;
+    }
+
+    panel.child(
+        row()
+            .w_full()
+            .center_y()
+            .justify_between()
+            .gap(8.0)
+            .child(
+                text(if is_dirty { "Unsaved YAML edits" } else { "" })
+                    .font(theme.kit.ty.small)
+                    .color(theme.ink(theme.colors.needs_you)),
+            )
+            .child(
+                row()
+                    .gap(8.0)
+                    .child(
+                        Button::new("Check YAML")
+                            .icon(&icons::CHECK)
+                            .variant(ButtonVariant::Neutral)
+                            .control_size(ControlSize::Small)
+                            .on_press(move |s: &mut AppState| {
+                                let raw = s.loops_ui.yaml_edit.text.clone();
+                                trigger_loop_check(s, &lid_check, Some(raw));
+                            })
+                            .build(&theme.kit)
+                            .key("drawer-yaml-check-btn"),
+                    )
+                    .child(
+                        Button::new("Save YAML")
+                            .variant(ButtonVariant::Contrast)
+                            .control_size(ControlSize::Small)
+                            .disabled(!is_dirty || state.loops_ui.saving)
+                            .on_press(save_flow_changes)
+                            .build(&theme.kit)
+                            .key("drawer-yaml-save-btn"),
+                    ),
+            ),
+    )
 }
 
 /// Full-canvas `WritingSheet` overlay positioned over the canvas pane to the left of `LoopDrawer`.
