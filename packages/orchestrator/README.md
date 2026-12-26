@@ -514,7 +514,7 @@ Run views expose `upgradeWait` while attempt admission defers them, and the desk
 
 While a server restarts, `RunView.reconnection` of a running run has the line to show and `active`, which stays true until the engine of the new process resumed the attempt that the earlier one left open. `AttemptView.reattachedLine` has the sentence for an attempt that resumed.
 
-`SupervisorHandover` (`/conversation`) ends the supervisor turns of a stopping server. `finish(limit)` starts no other turn and waits for the running turns and for the actions that members approved. A turn that the stop cut is queued again when the conversations next start, and reads what it already did, so an action that a member approved runs once. However many stops cut it, it runs again.
+`SupervisorHandover` (`/conversation`) ends the supervisor turns of a stopping server. `finish(limit)` starts no other turn and waits for the running turns and for the actions that members approved. A turn that the stop cut is queued again when the conversations next start, and reads what it already did, so an action that a member approved runs once. However many stops cut it, it runs again, unless a member canceled it: a cancellation is stored as `canceledBy` before the session stops, and the next start then ends the turn.
 
 `checkUpgrade` targets the instance and requires `admin`. A supervisor turn needs permission for each check. The server refreshes the available release without asking the engine to defer attempts.
 

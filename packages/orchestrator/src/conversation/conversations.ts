@@ -80,7 +80,7 @@ import { ConversationStore, type ConversationStoreError, type TurnConflict } fro
 import { causeFields } from "./cause-fields.ts";
 import { isUsage, ranAt, spentBefore } from "./usage.ts";
 import { SupervisorHandover } from "./handover.ts";
-import { cancelLeftTurn, recoverTurns } from "./recovery.ts";
+import { cancelLeftTurn, cancelRun, recoverTurns } from "./recovery.ts";
 import { type Active, activeOn, without, type Worker } from "./workers.ts";
 import {
   type ConversationRecord,
@@ -736,7 +736,7 @@ export const conversationsLayer = Layer.effect(
     );
 
     const recover = Effect.gen(function* () {
-      const cut = yield* recoverTurns(store);
+      const { cut, canceled } = yield* recoverTurns(store, notify);
       // Before reading the queued turns, so that the follow-ups that a stop left out run too.
       yield* permissions.recover;
       const open = yield* store.open;
@@ -744,6 +744,7 @@ export const conversationsLayer = Layer.effect(
       for (const conversation of waiting) yield* wake(conversation);
       yield* Effect.logInfo("Conversations recovered", {
         cut,
+        canceled,
         conversations: waiting.size,
       });
     }).pipe(
@@ -802,7 +803,7 @@ export const conversationsLayer = Layer.effect(
       const running = yield* SynchronizedRef.get(workers);
       const active = activeOn(running, conversation.id, id);
       if (Option.isSome(active)) {
-        yield* Deferred.succeed(active.value.cancel, by);
+        yield* cancelRun(store, conversation.id, active.value, by);
         yield* Deferred.await(active.value.ended);
       }
       const { turns } = yield* readable(conversation.id);

@@ -3,13 +3,14 @@ import { assert, describe, it } from "@effect/vitest";
 import { RequestPermissions } from "@usine/core/access";
 import { type Turn } from "@usine/core/conversation";
 import { CallTarget, OperationCall, OperationName } from "@usine/core/permission-request";
-import { Deferred, Effect, Exit, Layer, Option, Ref, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Scope } from "effect";
 import { Conversations } from "../../src/conversation/conversations.ts";
+import { ConversationStore } from "../../src/conversation/store.ts";
 import { Permissions } from "../../src/conversation/permissions/permissions.ts";
 import { SupervisorHandover } from "../../src/conversation/handover.ts";
 import { memoryPermissionStoreLayer } from "../../src/conversation/permissions/memory.ts";
 import { sqliteStores } from "./events/fixture.ts";
-import { script } from "./harness.ts";
+import { losingSession, script } from "./harness.ts";
 import {
   ada,
   as,
@@ -30,6 +31,21 @@ const sqliteStore = Effect.map(
   Layer.build(Layer.merge(sqliteStores, memoryPermissionStoreLayer)),
   (context) => Layer.succeedContext(context),
 );
+type Transition = ConversationStore["Service"]["transition"];
+/** `store`, whose turn transitions run as `change` says. */
+const changing = (
+  store: Effect.Success<typeof sqliteStore>,
+  change: (write: ReturnType<Transition>, to: Parameters<Transition>[1]) => ReturnType<Transition>,
+) =>
+  Layer.effect(
+    ConversationStore,
+    Effect.map(ConversationStore, (stored) =>
+      ConversationStore.of({
+        ...stored,
+        transition: (from, to) => change(stored.transition(from, to), to),
+      }),
+    ),
+  ).pipe(Layer.provideMerge(store));
 const asOperator = Effect.provideService(RequestPermissions, operator);
 
 describe("conversations across a restart", () => {
@@ -162,6 +178,114 @@ describe("conversations across a restart", () => {
       }).pipe(asOperator, Effect.provide(after.layer));
       assert.lengthOf(after.starts, 1, "only the queued turn opens a session");
       assert.include(after.observed[0]?.message, "Queued question");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live.each([
+    { when: "just before it ends as canceled", written: false, handover: false },
+    { when: "during a handover, just before it ends as canceled", written: false, handover: true },
+    { when: "just after it ended as canceled", written: true, handover: false },
+  ])("keeps a turn canceled when the caller and the process stop $when", ({ written, handover }) =>
+    Effect.gen(function* () {
+      const store = yield* sqliteStore;
+      const never = yield* Deferred.make<void>();
+      const reached = yield* Deferred.make<void>();
+      const stuck = Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.never));
+      const before = yield* conversations(
+        changing(store, (write, to) =>
+          to.state._tag !== "Canceled" ? write : written ? Effect.andThen(write, stuck) : stuck,
+        ),
+        { scripts: [script("lost", Option.some(never))] },
+      );
+      const id = yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const supervisor = yield* SupervisorHandover;
+        const started = yield* service.start(request("Long question"), as(ada));
+        const conversation = started.conversation.id;
+        yield* eventsStored(conversation, 3);
+        const [running] = started.turns;
+        if (running === undefined) return assert.fail("The conversation has no turn");
+        yield* service.post(conversation, message("Queued question"), as(grace));
+        const caller = yield* service
+          .cancel(conversation, running.id, grace.login)
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(reached);
+        yield* Fiber.interrupt(caller);
+        if (handover) yield* supervisor.finish("0 millis");
+        return conversation;
+      }).pipe(
+        Effect.timeout("10 seconds"),
+        asOperator,
+        Effect.scoped,
+        Effect.provide(before.layer),
+      );
+
+      const after = yield* conversations(store, { scripts: [script("answered next")] });
+      const done = yield* until(id, (turns) => turns[1]?.state._tag === "Succeeded").pipe(
+        asOperator,
+        Effect.provide(after.layer),
+      );
+      assert.deepStrictEqual(states(done.turns), ["Canceled", "Succeeded"]);
+      const state = done.turns[0]?.state;
+      if (state?._tag !== "Canceled") return assert.fail("The turn isn't canceled");
+      assert.strictEqual(state.by, grace.login);
+      assert.deepStrictEqual(
+        Option.map(state.usage, ({ totalTokens }) => Number(totalTokens)),
+        Option.some(40),
+      );
+      assert.lengthOf(after.starts, 1, "only the queued turn opens a session");
+      assert.include(after.observed[0]?.message, "Queued question");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("keeps a cancellation that arrives while the turn records its new session", () =>
+    Effect.gen(function* () {
+      const store = yield* sqliteStore;
+      const never = yield* Deferred.make<void>();
+      const recording = yield* Deferred.make<void>();
+      const record = yield* Deferred.make<void>();
+      const ending = yield* Deferred.make<void>();
+      const before = yield* conversations(
+        changing(store, (write, to) => {
+          if (to.state._tag === "Canceled")
+            return Deferred.succeed(ending, undefined).pipe(Effect.andThen(Effect.never));
+          if (to.restarted !== "starting") return write;
+          return Deferred.succeed(recording, undefined).pipe(
+            Effect.andThen(Deferred.await(record)),
+            Effect.andThen(write),
+            Effect.uninterruptible,
+          );
+        }),
+        {
+          scripts: [script("answered"), script("lost", Option.some(never))],
+          sandbox: yield* losingSession(2),
+        },
+      );
+      const id = yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation } = yield* service.start(request("First question"), as(ada));
+        yield* until(conversation.id, (turns) => turns[0]?.state._tag === "Succeeded");
+        const { turn } = yield* service.post(conversation.id, message("Long question"), as(ada));
+        yield* Deferred.await(recording);
+        yield* service.cancel(conversation.id, turn.id, grace.login).pipe(Effect.forkChild);
+        yield* Effect.sleep("50 millis");
+        yield* Deferred.succeed(record, undefined);
+        yield* Deferred.await(ending);
+        return conversation.id;
+      }).pipe(
+        Effect.timeout("10 seconds"),
+        asOperator,
+        Effect.scoped,
+        Effect.provide(before.layer),
+      );
+
+      const after = yield* conversations(store, { scripts: [] });
+      const done = yield* until(id, (turns) => turns[1]?.state._tag === "Canceled").pipe(
+        asOperator,
+        Effect.provide(after.layer),
+      );
+      assert.deepStrictEqual(states(done.turns), ["Succeeded", "Canceled"]);
+      assert.isEmpty(after.starts);
     }).pipe(Effect.scoped),
   );
 

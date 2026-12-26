@@ -341,6 +341,8 @@ export class Running extends Schema.TaggedClass<
 >("TurnState/Running")("Running", {
   startedAt: Schema.DateTimeUtc,
   cuts,
+  /** The member who canceled the turn, whose session then still stops. It doesn't run again. */
+  canceledBy: OperatorLogin.pipe(Schema.optionalKey),
 }) {}
 
 /**
@@ -424,7 +426,7 @@ export class Canceled extends Schema.TaggedClass<
  *   queued ──► running ──► succeeded | failed | canceled
  *   queued ──► waiting ──► running
  *   waiting ──► queued, on the instance
- *   running ──► queued, after a stop of the orchestrator cut it
+ *   running ──► queued, after a stop of the orchestrator cut it, unless a member canceled it
  *   queued | waiting ──► canceled
  *
  * Each transition accepts only a turn in its legal source state.
@@ -540,6 +542,16 @@ export const moveToInstance = (turn: WaitingTurn): QueuedTurn =>
 /** Records what `turn` did with the earlier messages in a new harness session. */
 export const restartTurn = (turn: RunningTurn, restarted: SessionRestart): RunningTurn =>
   withState({ ...turn, restarted }, turn.state);
+
+/** Records that `by` canceled `turn`, unless another member did first. */
+export const requestCancel = (turn: RunningTurn, by: OperatorLogin): RunningTurn =>
+  withState(turn, Running.make({ ...turn.state, canceledBy: turn.state.canceledBy ?? by }));
+
+/** Returns `next` with the cancellation of `stored`, which a write that began earlier lacks. */
+export const keepCancel = (stored: Turn, next: RunningTurn): RunningTurn =>
+  isRunning(stored) && stored.state.canceledBy !== undefined
+    ? requestCancel(next, stored.state.canceledBy)
+    : next;
 
 export const succeedTurn = (
   turn: RunningTurn,

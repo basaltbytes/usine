@@ -56,6 +56,8 @@ import {
   moveToInstance,
   placed,
   posted,
+  keepCancel,
+  requestCancel,
   requeueTurn,
   restartTurn,
   resumePoint,
@@ -376,6 +378,23 @@ it("runs a turn that stops cut again however often they do, also after a wait fo
     turn = startTurn(moved, at(3), ranOn.value);
   }
 });
+
+it.effect("stores the member who canceled a running turn first, until the turn ends", () =>
+  Effect.gen(function* () {
+    const [ada, grace] = [OperatorLogin.make("ada"), OperatorLogin.make("grace")];
+    const canceling = requestCancel(requestCancel(running("t1", 1), ada), grace);
+    const codec = Schema.toCodecJson(TurnState);
+    const stored = yield* Schema.encodeEffect(codec)(canceling.state);
+    const read = yield* Schema.decodeEffect(codec)(stored);
+    assert.deepStrictEqual(read, canceling.state);
+    assert.strictEqual(canceling.state.canceledBy, ada);
+    assert.deepStrictEqual(canceling.state.startedAt, running("t1", 1).state.startedAt);
+    const replayed = restartTurn(running("t1", 1), "replayed");
+    const kept = keepCancel(canceling, replayed);
+    assert.deepStrictEqual([kept.state.canceledBy, kept.restarted], [ada, "replayed"]);
+    assert.deepStrictEqual(keepCancel(running("t1", 1), replayed), replayed);
+  }),
+);
 
 it("keeps a conversation's place until a post sets another one", () => {
   const conversation = Conversation.make({

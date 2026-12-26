@@ -39,6 +39,7 @@ import {
   MessageSequence,
   posted,
   Reply,
+  restartTurn,
   startTurn,
   succeedTurn,
   type Turn,
@@ -392,6 +393,34 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             Option.some(second.turn.id),
           );
         }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+      ),
+    );
+
+    it.effect("keeps a cancellation when an earlier record of the running turn is written", () =>
+      withStore((store) =>
+        Effect.gen(function* () {
+          const conversation = conversationOf("c1", 1);
+          const created = yield* store.create(
+            conversation,
+            postTo(conversation, "t1", 1, "first"),
+            [],
+          );
+          const queued = yield* queuedOf(created.turns[0]);
+          const early = yield* store.cancel(queued, member.login).pipe(Effect.flip);
+          assert.strictEqual(early._tag, "TurnConflict", "a queued turn has no run to stop");
+          const running = startTurn(queued, at(2), onInstance);
+          yield* store.transition(queued, running);
+          yield* store.transition(running, restartTurn(running, "starting"));
+          yield* store.cancel(running, member.login);
+          const canceling = yield* store.cancel(running, other.login);
+          assert.strictEqual(canceling.state.canceledBy, member.login, "the first member counts");
+          assert.strictEqual(canceling.restarted, "starting");
+          yield* store.transition(running, restartTurn(running, "replayed"));
+          const [turn] = yield* store.open;
+          assert(turn?.state._tag === "Running");
+          assert.strictEqual(turn.state.canceledBy, member.login);
+          assert.strictEqual(turn.restarted, "replayed");
+        }),
       ),
     );
 

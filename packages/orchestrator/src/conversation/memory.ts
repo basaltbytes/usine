@@ -8,12 +8,15 @@ import {
   followUpOf,
   isAttachedMessage,
   isOpen,
+  isRunning,
+  keepCancel,
   type Message,
   MessageSequence,
   numbered,
   placed,
   posted,
   replied,
+  requestCancel,
   type Turn,
   type TurnEvent,
 } from "@usine/core/conversation";
@@ -99,21 +102,24 @@ export const memoryConversationStoreLayer = Layer.effect(
       Ref.get(state).pipe(Effect.map((all) => Option.fromUndefinedOr(all.get(id))));
     const record = ({ conversation, messages, turns }: Stored) =>
       ConversationRecord.make({ conversation, messages, turns });
+    const findTurn = (stored: Option.Option<Stored>, turn: Turn["id"]) =>
+      Option.flatMap(stored, ({ turns }) =>
+        Option.fromUndefinedOr(turns.find(({ id }) => id === turn)),
+      );
     const replace = (from: Turn, to: Turn) =>
       Effect.gen(function* () {
         const stored = yield* load(from.conversation);
-        const current = Option.flatMap(stored, ({ turns }) =>
-          Option.fromUndefinedOr(turns.find(({ id }) => id === from.id)),
-        );
+        const current = findTurn(stored, from.id);
         if (
           Option.isNone(stored) ||
           Option.isNone(current) ||
           current.value.state._tag !== from.state._tag
         )
           return yield* TurnConflict.make({ turn: from.id, expected: from.state._tag });
+        const next = isRunning(to) ? keepCancel(current.value, to) : to;
         return {
           ...stored.value,
-          turns: stored.value.turns.map((turn) => (turn.id === to.id ? to : turn)),
+          turns: stored.value.turns.map((turn) => (turn.id === to.id ? next : turn)),
         };
       });
 
@@ -304,6 +310,18 @@ export const memoryConversationStoreLayer = Layer.effect(
       transition: Effect.fn("ConversationStore.transition")(function* (from, to) {
         yield* Effect.annotateCurrentSpan({ turn: from.id, from: from.state._tag });
         yield* replace(from, to).pipe(Effect.flatMap(save), serialized);
+      }),
+      cancel: Effect.fn("ConversationStore.cancel")(function* ({ conversation, id }, by) {
+        yield* Effect.annotateCurrentSpan({ conversation, turn: id });
+        return yield* Effect.gen(function* () {
+          const stored = yield* load(conversation);
+          const turn = Option.filter(findTurn(stored, id), isRunning);
+          if (Option.isNone(turn))
+            return yield* TurnConflict.make({ turn: id, expected: "Running" });
+          const canceling = requestCancel(turn.value, by);
+          yield* replace(turn.value, canceling).pipe(Effect.flatMap(save));
+          return canceling;
+        }).pipe(serialized);
       }),
       answer: Effect.fn("ConversationStore.answer")(function* (from, to, reply) {
         yield* Effect.annotateCurrentSpan({ turn: from.id });

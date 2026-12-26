@@ -5,6 +5,7 @@ import { type Deferred, Option } from "effect";
 /** The running turn of a conversation's worker. */
 export interface Active {
   readonly turn: TurnId;
+  /** Stops the run. Completes only after the store has the cancellation. */
   readonly cancel: Deferred.Deferred<OperatorLogin>;
   /** Completes once the run stopped. A cut or a failure can leave the stored turn as running. */
   readonly ended: Deferred.Deferred<void>;
