@@ -30,7 +30,7 @@ pub(crate) use self::document::{
 };
 pub use self::primitives::{
     EditorLayout, choice_pills, fact_row, field_block, field_divider, field_row, settings_card,
-    settings_page, settings_page_header, status_pill, toggle_switch, two_step_danger_button,
+    settings_page, settings_page_header, status_pill, two_step_danger_button,
 };
 pub(crate) use self::section::FormSection;
 pub use self::shell::{

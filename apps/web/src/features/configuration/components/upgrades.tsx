@@ -7,9 +7,7 @@ import { upgradeQuery } from "~/features/configuration/queries";
 import {
   upgradeCancel,
   upgradeTarget,
-  upgradeRunningLabel,
-  upgradeChannelLabel,
-  upgradeModeLabel,
+  upgradeCopy,
   upgradeAvailable,
   upgradesTitle,
   upgradeWhenIdle,
@@ -56,11 +54,11 @@ export const Upgrades = () => {
         {upgradesTitle}
       </h2>
       <dl className="grid gap-x-6 gap-y-2 border-y py-3 sm:grid-cols-[16rem_minmax(0,1fr)]">
-        <dt className="text-muted-foreground">{upgradeRunningLabel}</dt>
+        <dt className="text-muted-foreground">{upgradeCopy.running}</dt>
         <dd className="font-mono text-xs">{data.running}</dd>
-        <dt className="text-muted-foreground">{upgradeChannelLabel}</dt>
-        <dd>{data.channel}</dd>
-        <dt className="text-muted-foreground">{upgradeModeLabel}</dt>
+        <dt className="text-muted-foreground">{upgradeCopy.channel}</dt>
+        <dd>{upgradeCopy.names[data.channel]}</dd>
+        <dt className="text-muted-foreground">{upgradeCopy.mode}</dt>
         <dd>{data.mode}</dd>
       </dl>
       {!data.supported ? (

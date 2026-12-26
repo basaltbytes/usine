@@ -199,6 +199,10 @@ static SCENES: &[SceneEntry] = &[
     ("browser-sign-in", desktop::scene_browser_sign_in),
     ("version-mismatch", desktop::scene_version_mismatch),
     ("desktop-updates", desktop::scene_desktop_updates),
+    (
+        "desktop-updates-pre-release",
+        desktop::scene_desktop_updates_pre_release,
+    ),
     ("app-settings", app_settings::dialog),
     ("app-settings-focus", app_settings::focused),
     ("app-settings-all", app_settings::all),

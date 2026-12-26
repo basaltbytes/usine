@@ -1,8 +1,7 @@
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{Pill, surface_card};
+use crate::ui::components::{Pill, Switch, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::editor::toggle_switch;
 use rune::{Cursor, El, col, icon, row, text};
 use usine_rune_core::api::types::{PermissionGrant, PermissionScope, PluginOperationView};
 
@@ -131,20 +130,18 @@ pub(super) fn scope_matrix_el(
             scope: PermissionScope::Instance,
         };
         let admin_checked = selected.iter().any(|g| g == &admin_grant);
-        let admin_toggle = toggle_switch(
-            &format!("{safe_prefix}-scope-admin"),
-            admin_checked,
-            disabled,
-            move |s: &mut AppState| {
+        let admin_toggle = Switch::new("Instance admin", admin_checked)
+            .disabled(disabled)
+            .on_toggle(move |s: &mut AppState| {
                 let target = if for_edit {
                     &mut s.tokens_ui.edit_scopes
                 } else {
                     &mut s.tokens_ui.create_scopes
                 };
                 toggle_grant_in(target, admin_grant.clone());
-            },
-            theme,
-        );
+            })
+            .build(theme)
+            .key(format!("{safe_prefix}-scope-admin"));
 
         let mut matrix = col()
             .key(format!("{safe_prefix}-scope-matrix"))

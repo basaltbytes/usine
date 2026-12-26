@@ -1,8 +1,9 @@
-use super::surface_card;
+use super::{Switch, field_row, surface_card};
+use crate::commands::CommandId;
 use crate::state::AppState;
-use crate::theme::{UsineTheme, tone_border};
+use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
-use rune::{Cursor, El, el, row, text};
+use rune::{Cursor, El, Tx, row, text};
 use rune_kit::headless::{content_key, select_option_key};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use std::rc::Rc;
@@ -58,59 +59,60 @@ pub fn two_step_danger_button(
         )
 }
 
-/// Native pill toggle switch (`36×20` track, crisp `16×16` circular thumb, accent when checked,
-/// `surface_hover` when off) for boolean settings.
-pub fn toggle_switch(
-    key: &str,
-    checked: bool,
+/// A row whose switch runs a command. A press anywhere on the row moves the switch.
+pub(crate) struct SwitchRow<'a> {
+    label: &'a str,
+    on: bool,
+    command: CommandId,
     disabled: bool,
-    on_toggle: impl Fn(&mut AppState) + 'static,
-    theme: &UsineTheme,
-) -> El {
-    let safe_key = sanitize_key_segment(key);
-    let track_fill = if checked {
-        theme.colors.accent
-    } else {
-        theme.colors.surface_hover
-    };
-    let track_border = if checked {
-        tone_border(theme.colors.accent)
-    } else {
-        theme.colors.border_input
-    };
-    let thumb_fill = if checked {
-        theme.colors.ink_on_accent
-    } else {
-        theme.colors.text
-    };
-    let thumb_x = if checked { 18.0 } else { 2.0 };
+    autofocus: bool,
+}
 
-    let mut switch = el()
-        .key(safe_key)
-        .role("switch")
-        .label(if checked { "On" } else { "Off" })
-        .size(36.0, 20.0)
-        .shrink_by(0.0)
-        .radius(999.0)
-        .fill(track_fill)
-        .border(1.0, track_border)
-        .child(
-            el().absolute(thumb_x, 2.0)
-                .size(16.0, 16.0)
-                .radius(999.0)
-                .fill(thumb_fill)
-                .a11y_hidden(),
-        );
-
-    if disabled {
-        switch = switch.opacity(0.45);
-    } else {
-        switch = switch
-            .cursor(Cursor::Pointer)
-            .focusable(true)
-            .on_press(on_toggle);
+impl<'a> SwitchRow<'a> {
+    pub(crate) fn new(label: &'a str, on: bool, command: CommandId) -> Self {
+        Self {
+            label,
+            on,
+            command,
+            disabled: false,
+            autofocus: false,
+        }
     }
-    switch
+
+    pub(crate) fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Gives the switch the focus when its dialog opens.
+    pub(crate) fn autofocus(mut self) -> Self {
+        self.autofocus = true;
+        self
+    }
+
+    pub(crate) fn build(self, theme: &UsineTheme) -> El {
+        let command = self.command;
+        let toggle = move |s: &mut AppState, tx: &mut Tx| {
+            s.run_command(command.clone(), tx);
+        };
+        let mut switch = Switch::new(self.label, self.on)
+            .disabled(self.disabled)
+            .on_toggle_tx(toggle.clone())
+            .build(theme);
+        if self.autofocus {
+            switch = switch.autofocus();
+        }
+        let row = field_row(self.label, None, switch, theme);
+        if self.disabled {
+            return row;
+        }
+        row.cursor(Cursor::Pointer)
+            .on_press_tx(toggle)
+            // The switch is the one control that the keyboard and assistive technology reach.
+            .role("group")
+            .focusable(false)
+            .a11y_actions(&[])
+    }
 }
 
 type ChoiceSelectHandler = Rc<dyn Fn(&mut AppState, String)>;

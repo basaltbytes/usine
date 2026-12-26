@@ -11,6 +11,7 @@ export const staticChecks = [
   "effect-suppressions",
   "rust-file-size",
   "rune-radii",
+  "rune-controls",
   "rust-module-shape",
 ];
 
