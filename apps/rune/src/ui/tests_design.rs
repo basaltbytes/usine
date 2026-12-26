@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 use rune::motion_gate::{Sampler, check::paint::S_BORDER};
 use rune::{ElementInfo, Pixels, Runtime};
+use serde_json::Value;
 
 use super::tests_layout::mount_scene;
 use crate::state::{AppState, scenes};
@@ -22,6 +23,21 @@ pub(super) fn keyed<'a>(elements: &'a [ElementInfo], key: &str) -> &'a ElementIn
         .iter()
         .find(|e| e.key.as_deref() == Some(key))
         .unwrap_or_else(|| panic!("missing {key}"))
+}
+
+/// Whether assistive technology sees the control `key` as disabled.
+pub(super) fn is_disabled(rt: &Runtime<AppState>, key: &str) -> bool {
+    fn find<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
+        if node["key"] == key {
+            return Some(node);
+        }
+        let mut children = node["children"].as_array()?.iter();
+        children.find_map(|child| find(child, key))
+    }
+    let tree = rt.accessibility_json();
+    let node = find(&tree, key).unwrap_or_else(|| panic!("missing {key}"));
+    let states = node["states"].as_array();
+    states.is_some_and(|states| states.iter().any(|state| state == "disabled"))
 }
 
 fn bottom(el: &ElementInfo) -> f32 {

@@ -1,14 +1,18 @@
+mod pending;
+
 use std::path::PathBuf;
 
 use rune::{Cx, El, Env, Runtime, col};
 use serde_json::json;
 use tokio::sync::mpsc;
-use usine_rune_core::api::types::{FactoryOverview, NeedView};
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::api::types::{Action, FactoryOverview, Message, NeedView, StallReasonView};
+use usine_rune_core::commands::{AppCommand, BackendEvent};
 
-use super::{attention_section, need_accent_color, need_kind_label, resolve_need_copy};
-use crate::state::AppState;
+use super::{attention_section, need_accent_color, need_kind_label};
+use crate::state::{AppState, NeedAction};
 use crate::theme::UsineTheme;
+use crate::ui::scenes::sample_run_summary;
+use crate::ui::tests_design::{is_disabled, keyed};
 
 fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -23,270 +27,630 @@ fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
     out
 }
 
+/// Shows the active entries of `state`, in the notification tray when it is open.
+fn rows(state: AppState) -> Runtime<AppState> {
+    let view = |s: &AppState, _: &mut Cx<AppState>| {
+        let needs = s.overview.as_ref().unwrap().needs_you();
+        let compact = s.notification_tray_open;
+        let rows = needs
+            .iter()
+            .map(|need| super::render_need_row(need, s, compact, &s.theme));
+        col().w(800.0).children(rows)
+    };
+    let mut rt = Runtime::new(state, view, (840.0, 900.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt
+}
+
+fn scene_rows(
+    scene: &str,
+    compact: bool,
+) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-needs"), Some(tx));
+    let (_, setup) = crate::state::scenes()
+        .iter()
+        .find(|(name, _)| *name == scene)
+        .unwrap();
+    setup(&mut state);
+    state.notification_tray_open = compact;
+    (rows(state), rx)
+}
+
+fn finish(rt: &mut Runtime<AppState>, request_id: u64, result: Result<Message, String>) {
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::OperationResult {
+                request_id,
+                operation: "usine.approve".into(),
+                label: "Approve".into(),
+                result,
+            },
+            tx,
+        )
+    });
+    rt.frame(1.0 / 60.0);
+}
+
 #[test]
 fn approval_disables_the_entry_until_failure_or_removes_it_on_success() {
-    use usine_rune_core::commands::BackendEvent;
-
     for compact in [false, true] {
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let mut state = AppState::new(PathBuf::from("/tmp/usine-approve"), Some(tx));
-        let (_, setup) = crate::state::scenes()
-            .iter()
-            .find(|(name, _)| *name == "overview")
-            .unwrap();
-        setup(&mut state);
-        state.notification_tray_open = compact;
-        let mut rt = Runtime::new(
-            state,
-            |s, _| {
-                let mut rows = col().w(800.0);
-                for need in s.overview.as_ref().unwrap().needs_you() {
-                    rows = rows.child(super::render_need_row(
-                        need,
-                        s,
-                        s.notification_tray_open,
-                        &s.theme,
-                    ));
-                }
-                rows
-            },
-            (840.0, 720.0),
-            Env::new(true, 1.0),
-        );
-        rt.frame(0.0);
+        let (mut rt, mut rx) = scene_rows("overview", compact);
         let prefix = if compact { "tray-need" } else { "need" };
-        let approve = format!("{prefix}-approve-need-approval-1");
-        for error in [Some("Approval refused".to_owned()), None] {
+        let approve = format!("{prefix}-notice-action-need-approval-1-0");
+        for failed in [true, false] {
             rt.click(&approve);
-            assert!(matches!(
-                rx.try_recv(),
-                Ok(AppCommand::RunAction {
-                    action: super::RunActionKind::Approve,
-                    ..
-                })
-            ));
-            assert!(collect_text(&rt).iter().any(|label| label == "Approving…"));
-            for action in ["approve", "cancel-run", "open-run", "dismiss"] {
-                rt.click(&format!("{prefix}-{action}-need-approval-1"));
+            let Ok(AppCommand::CallOperation {
+                request_id,
+                operation,
+                parameters,
+                ..
+            }) = rx.try_recv()
+            else {
+                panic!("expected the notice's operation");
+            };
+            assert_eq!(operation, "usine.approve");
+            assert_eq!(parameters["runId"], "run-142");
+            for action in ["notice-action", "cancel-run", "open-run", "dismiss"] {
+                let index = if action == "notice-action" { "-0" } else { "" };
+                rt.click(&format!("{prefix}-{action}-need-approval-1{index}"));
             }
             assert!(rx.try_recv().is_err());
             assert!(
                 rt.find(&format!("{prefix}-confirm-cancel-need-approval-1"))
                     .is_none()
             );
-            let failed = error.is_some();
-            rt.update(|s, tx| {
-                s.apply_backend_event(
-                    BackendEvent::RunActionFinished {
-                        run_id: "run-142".into(),
-                        label: "Approve run".into(),
-                        error,
-                    },
-                    tx,
-                )
-            });
-            rt.frame(1.0 / 60.0);
+            let result = if failed {
+                Err("Approval refused".to_owned())
+            } else {
+                Ok(Message::default())
+            };
+            finish(&mut rt, request_id, result);
             assert_eq!(rt.find(&approve).is_some(), failed);
-            assert!(rt.find(&format!("{prefix}-retry-need-failure-1")).is_some());
+            assert!(
+                rt.find(&format!("{prefix}-notice-action-need-failure-1-0"))
+                    .is_some()
+            );
         }
     }
 }
 
-fn failure_row() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+const CI_REFUSAL: &str = "You can't apply CI labels on main.";
+const PICK_REFUSAL: &str = "You can't pick an outcome on main.";
+
+fn refused(reason: &str) -> serde_json::Value {
+    json!({"allowed":false, "reason":{"code":"access.denied", "message":reason}})
+}
+
+/// A failed run as the server sends it to an operator, or to a viewer: without Retry, and with
+/// the other operations refused.
+fn failed_run(viewer: bool) -> NeedView {
+    let action = |label: &str, operation: &str, parameters: serde_json::Value, refusal: &str| {
+        let can = if viewer {
+            refused(refusal)
+        } else {
+            json!({"allowed":true})
+        };
+        json!({"_tag":"Operation", "label":label, "operation":operation,
+            "parameters":parameters, "can":can})
+    };
+    let mut actions = vec![
+        action(
+            "Apply CI labels",
+            "usine.apply_ci_labels",
+            json!({"runId":"run-9","attemptId":"a"}),
+            CI_REFUSAL,
+        ),
+        action(
+            "Pick ship",
+            "usine.pick_outcome",
+            json!({"runId":"run-9","attemptId":"a","outcome":"ship"}),
+            PICK_REFUSAL,
+        ),
+    ];
+    if !viewer {
+        actions.push(action("Retry", "usine.retry", json!({"runId":"run-9"}), ""));
+    }
+    let retry = if viewer {
+        refused("You can't retry.")
+    } else {
+        json!({"allowed":true})
+    };
+    NeedView::from_raw(json!({
+        "_tag":"RunFailureNeed", "id":"failure", "runId":"run-9",
+        "can":{"retry":retry, "dismissNeed":{"allowed":true}},
+        "outcomePick":{"attemptId":"a","outcomes":["ship"]},
+        "unfinishedCiAttemptId":"a",
+        "notice":{"title":"main/work: failed", "message":"Checks did not pass.", "actions":actions}
+    }))
+}
+
+fn need_rows(
+    needs: Vec<NeedView>,
+    compact: bool,
+) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
     let (tx, rx) = mpsc::unbounded_channel();
-    let state = AppState::new(Default::default(), Some(tx));
-    let mut rt = Runtime::new(
-        state,
-        |s, _| {
-            let need = NeedView::from_raw(json!({
-                "_tag":"RunFailureNeed", "id":"failure", "runId":"run-9",
-                "can":{"retry":{"allowed":true}, "dismissNeed":{"allowed":true}},
-                "outcomePick":{"attemptId":"a","outcomes":["ship"]},
-                "unfinishedCiAttemptId":"a",
-                "notice":{"actions":[
-                    {"_tag":"Operation", "label":"Pick outcome", "operation":"usine.pick_outcome",
-                     "parameters":{"runId":"run-9","attemptId":"a","outcome":"ship"}}
-                ]}
-            }));
-            super::render_need_row(&need, s, false, &s.theme)
-        },
-        (960.0, 480.0),
-        Env::new(true, 1.0),
-    );
-    rt.frame(0.0);
+    let mut state = AppState::new(Default::default(), Some(tx));
+    crate::ui::scenes::seed_ready_base(&mut state);
+    let overview = state.overview.as_mut().unwrap();
+    overview.set_attention(needs, vec![]);
+    state.notification_tray_open = compact;
+    (rows(state), rx)
+}
+
+/// Shows `needs` on Overview, or in the notification tray above it.
+fn screen(
+    needs: Vec<NeedView>,
+    tray: bool,
+) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+    let (mut rt, rx) = crate::ui::tests::build_scene_runtime("overview");
+    let overview = rt.state.overview.as_mut().unwrap();
+    overview.set_attention(needs, vec![]);
+    rt.state.sync_attention();
+    rt.state.notification_tray_open = tray;
+    // Tall enough for the last table of Overview.
+    rt.set_viewport((1360.0, 2400.0), 1.0);
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
     (rt, rx)
 }
 
+/// The labels of the entry's buttons, with whether each is disabled.
+fn buttons(rt: &Runtime<AppState>) -> Vec<(String, bool)> {
+    let tree = rt.accessibility_tree();
+    let nodes = tree.nodes.iter().map(|(_, node)| node);
+    nodes
+        .filter(|node| node.role() == rune::accesskit::Role::Button)
+        .filter_map(|node| Some((node.label()?.to_owned(), node.is_disabled())))
+        .collect()
+}
+
 fn assert_disabled(rt: &Runtime<AppState>, label: &str) {
+    let buttons = buttons(rt);
     assert!(
-        rt.accessibility_tree()
-            .nodes
-            .iter()
-            .any(|(_, node)| node.role() == rune::accesskit::Role::Button
-                && node.label() == Some(label)
-                && node.is_disabled()),
-        "{label} should be disabled"
+        buttons.contains(&(label.to_owned(), true)),
+        "{label} should be disabled: {buttons:?}"
     );
 }
 
+/// Catches buttons that the desktop app builds from the need beside the server's own.
 #[test]
-fn built_in_actions_disable_the_declared_pick_operation_on_the_failed_run() {
-    use super::RunActionKind;
+fn a_failed_run_has_each_of_its_notices_actions_once() {
+    let (rt, _rx) = need_rows(vec![failed_run(false)], false);
+    let buttons = buttons(&rt);
+    let labels: Vec<&str> = buttons.iter().map(|(label, _)| label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Apply CI labels",
+            "Pick ship",
+            "Retry",
+            "Open run",
+            "Details",
+            "Dismiss"
+        ]
+    );
+}
 
-    for key in [
-        "retry-failure",
-        "pick-failure-0",
-        "ci-failure",
-        "dismiss-failure",
-    ] {
-        let (mut rt, mut rx) = failure_row();
-        rt.click(&format!("need-{key}"));
-        match rx.try_recv().expect("expected the built-in action") {
-            AppCommand::RunAction { run_id, action } => {
-                assert_eq!(run_id, "run-9");
-                assert!(matches!(
-                    (key, action),
-                    ("retry-failure", RunActionKind::Retry)
-                        | ("pick-failure-0", RunActionKind::PickOutcome { .. })
-                        | ("ci-failure", RunActionKind::ApplyCiLabels { .. })
-                ));
-            }
-            AppCommand::DismissNeed { id, .. } if key == "dismiss-failure" => {
-                assert_eq!(id, "failure")
-            }
-            other => panic!("unexpected command for {key}: {other:?}"),
+/// Catches a button that a viewer can press, only for the server to refuse it, one that shows the
+/// reason of another, and a Retry that the server left out.
+#[test]
+fn a_viewer_sees_the_failed_runs_buttons_disabled_each_with_its_reason() {
+    for compact in [false, true] {
+        let (mut rt, mut rx) = screen(vec![failed_run(true)], compact);
+        assert!(!buttons(&rt).iter().any(|(label, _)| label == "Retry"));
+        while rx.try_recv().is_ok() {}
+        let prefix = if compact { "tray-need" } else { "need" };
+        for (index, label, reason) in [
+            (0, "Apply CI labels", CI_REFUSAL),
+            (1, "Pick ship", PICK_REFUSAL),
+        ] {
+            let key = format!("{prefix}-notice-action-failure-{index}");
+            let button = keyed(&rt.elements(), &key).clone();
+            assert_eq!(button.label.as_deref(), Some(label));
+            assert_eq!(button.help.as_deref(), Some(reason));
+            assert!(is_disabled(&rt, &key), "{key}");
+            rt.click(&key);
         }
-        assert_disabled(&rt, "Pick outcome");
-        rt.click("need-notice-action-failure-0");
         assert!(rx.try_recv().is_err());
     }
 }
 
+/// Catches a disabled Cancel run that doesn't say why, or that gives the reason of Approve.
 #[test]
-fn declared_pick_disables_retry_and_other_actions_on_the_failed_run() {
-    let (mut rt, mut rx) = failure_row();
-    rt.click("need-notice-action-failure-0");
+fn a_refused_approval_and_cancellation_each_show_their_reason() {
+    for compact in [false, true] {
+        let approval = NeedView::from_raw(json!({
+            "_tag":"ApprovalNeed", "id":"review", "runId":"run-9",
+            "can":{"approve":refused("No approval access."), "cancel":refused("No cancel access.")},
+            "notice":{"title":"Review", "actions":[{"_tag":"Operation", "label":"Approve",
+                "operation":"usine.approve", "parameters":{"runId":"run-9"},
+                "can":refused("No approval access.")}]}
+        }));
+        let (mut rt, mut rx) = need_rows(vec![approval], compact);
+        let prefix = if compact { "tray-need" } else { "need" };
+        for (key, label, reason) in [
+            ("notice-action-review-0", "Approve", "No approval access."),
+            ("cancel-run-review", "Cancel run", "No cancel access."),
+        ] {
+            assert_disabled(&rt, label);
+            let key = format!("{prefix}-{key}");
+            let help = keyed(&rt.elements(), &key).help.clone();
+            assert_eq!(help.as_deref(), Some(reason), "{key}");
+            rt.click(&key);
+        }
+        assert!(!super::asks_to_confirm(&rt.state));
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+/// Catches an Overview that has nothing to show and says something else than the web app.
+#[test]
+fn an_empty_overview_says_nothing_needs_attention() {
+    let (mut rt, _rx) = crate::ui::tests::build_scene_runtime("overview");
+    let overview = rt.state.overview.as_mut().unwrap();
+    overview.set_attention(vec![], vec![]);
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    let texts = collect_text(&rt);
+    assert!(texts.iter().any(|t| t == "Nothing needs attention"));
+}
+
+/// Catches approvals of one loop that show nothing but the loop, so that the operator can't tell
+/// which issue they approve.
+#[test]
+fn approvals_of_one_loop_each_show_and_link_their_item() {
+    let issues = [
+        (
+            142,
+            "Stream SSE delta updates directly into active transcript",
+        ),
+        (
+            151,
+            "Retry a webhook delivery that the receiver answered with HTTP 503",
+        ),
+    ];
+    for list in ["need", "tray-need", "need-dismissed"] {
+        for (index, (number, title)) in issues.into_iter().enumerate() {
+            let (mut rt, _rx) = crate::ui::tests::build_scene_runtime("need-approvals");
+            rt.state.notification_tray_open = list == "tray-need";
+            if list == "need-dismissed" {
+                let overview = rt.state.overview.as_mut().unwrap();
+                let needs = overview.needs_you().to_vec();
+                overview.set_attention(vec![], needs);
+                rt.state.dismissed_expanded = true;
+            }
+            rt.set_viewport((1360.0, 2400.0), 1.0);
+            rt.invalidate();
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            // Pressed on the entry, then in Details.
+            let id = format!("need-approval-{}", index + 1);
+            for key in [format!("{list}-item-{id}"), "need-details-item".to_owned()] {
+                let elements = rt.elements();
+                let link = keyed(&elements, &key);
+                let label = format!("#{number} {title}");
+                assert_eq!(link.label.as_deref(), Some(label.as_str()), "{key}");
+                assert_eq!(link.text.as_deref(), Some(title), "{key}");
+                let mark = format!("#{number}");
+                assert!(
+                    elements.iter().any(|el| el.path.starts_with(&link.path)
+                        && el.text.as_deref() == Some(mark.as_str())),
+                    "{key} has no {mark}"
+                );
+                let texts = collect_text(&rt);
+                for notice in [
+                    "core/implement: approval needed",
+                    "Loop requires operator approval before opening a pull request.",
+                ] {
+                    assert!(texts.iter().any(|text| text == notice), "{key}: {notice}");
+                }
+                rt.click(&key);
+                let url = format!("https://github.com/acme/core/issues/{number}");
+                assert_eq!(rt.take_url_requests(), [url], "{key}");
+                if key != "need-details-item" {
+                    rt.click(&format!("{list}-details-{id}"));
+                    rt.settle_all();
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_action_on_the_failed_run_disables_the_others_until_its_result() {
+    let (mut rt, mut rx) = need_rows(vec![failed_run(false)], false);
+    rt.click("need-notice-action-failure-1");
     assert!(
         matches!(rx.try_recv(), Ok(AppCommand::CallOperation {operation, ..})
         if operation == "usine.pick_outcome")
     );
-    for label in ["Retry", "Pick: ship", "Apply CI labels", "Dismiss"] {
+    for label in ["Apply CI labels", "Retry", "Dismiss"] {
         assert_disabled(&rt, label);
     }
-    rt.click("need-retry-failure");
+    rt.click("need-notice-action-failure-2");
+    rt.click("need-dismiss-failure");
+    assert!(rx.try_recv().is_err());
+
+    let (mut rt, mut rx) = need_rows(vec![failed_run(false)], false);
+    rt.click("need-dismiss-failure");
+    assert!(matches!(rx.try_recv(), Ok(AppCommand::DismissNeed { .. })));
+    assert_disabled(&rt, "Pick ship");
+    rt.click("need-notice-action-failure-1");
     assert!(rx.try_recv().is_err());
 }
 
+/// Catches a desktop sentence in place of the server's, which counts the refunded runs.
 #[test]
-fn refused_approval_and_budget_reset_show_the_reason_and_send_no_write() {
-    let (tx, mut rx) = mpsc::unbounded_channel();
-    let state = AppState::new(PathBuf::from("/tmp/usine-refused"), Some(tx));
-    let mut rt = Runtime::new(
-        state,
-        |s, _| {
-            let refused = json!({"allowed":false,"reason":{"message":"Requires approval rights"}});
-            let approval = NeedView::from_raw(json!({
-                "_tag":"ApprovalNeed", "id":"a", "runId":"r", "can":{"approve":refused},
-                "notice":{"actions":[
-                    {"_tag":"Operation","label":"Approve","operation":"usine.approve","can":refused},
-                    {"_tag":"Operation","label":"Deploy","operation":"acme.deploy"}
-                ]}
-            }));
-            let route_denied = NeedView::from_raw(json!({
-                "_tag":"ApprovalNeed", "id":"route", "runId":"r2", "can":{"approve":{"allowed":true}},
-                "notice":{"actions":[
-                    {"_tag":"Operation","label":"Approve","operation":"usine.approve",
-                     "can":{"allowed":false,"reason":{"message":"Route unavailable"}}}
-                ]}
-            }));
-            let budget = NeedView::from_raw(json!({
-                "_tag":"CycleBudgetNeed", "id":"b", "ask":{"id":"ask"},
-                "can":{"resetCycleBudget":{"allowed":false,"reason":{"message":"Reset refused"}}}
-            }));
-            col()
-                .w(800.0)
-                .child(super::render_need_row(&approval, s, false, &s.theme))
-                .child(super::render_need_row(&budget, s, true, &s.theme))
-                .child(super::render_need_row(&route_denied, s, true, &s.theme))
-        },
-        (840.0, 620.0),
-        Env::new(true, 1.0),
-    );
-    rt.frame(0.0);
-    let tree = rt.accessibility_json().to_string();
-    assert!(tree.contains("Requires approval rights"));
-    assert!(tree.contains("Reset refused"));
-    assert!(tree.contains("Route unavailable"));
-    assert_eq!(
-        rt.accessibility_tree()
-            .nodes
-            .iter()
-            .filter(|(_, node)| node.role() == rune::accesskit::Role::Button
-                && node.label() == Some("Approve"))
-            .count(),
-        2
-    );
-    assert!(collect_text(&rt).iter().any(|label| label == "Deploy"));
-    rt.click("need-approve-a");
-    rt.click("tray-need-reset-budget-b");
-    rt.click("tray-need-approve-route");
-    assert!(rx.try_recv().is_err());
+fn a_used_up_cycle_budget_shows_the_servers_message() {
+    for compact in [false, true] {
+        let (rt, _rx) = scene_rows("overview", compact);
+        let texts = collect_text(&rt);
+        for expected in [
+            "Cycle budget exhausted on acme/core#139",
+            "3 completed rounds. core/review: 3 runs, 1 refunded",
+        ] {
+            assert!(
+                texts.iter().any(|text| text == expected),
+                "missing {expected}: {texts:?}"
+            );
+        }
+    }
+}
+
+/// Catches Discard leftovers, which deletes work, running on its first click.
+#[test]
+fn discard_leftovers_sends_nothing_until_it_is_confirmed() {
+    for compact in [false, true] {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-discard"), Some(tx));
+        let mut scenes = crate::state::scenes().iter();
+        let (_, setup) = scenes.find(|(name, _)| *name == "need-kinds").unwrap();
+        setup(&mut state);
+        state.notification_tray_open = compact;
+        let size = (1360.0, 1800.0);
+        let mut rt = Runtime::new(state, crate::ui::view, size, Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        let mut discards = move || {
+            let sent = std::iter::from_fn(|| rx.try_recv().ok());
+            sent.filter(|cmd| {
+                matches!(cmd, AppCommand::CallOperation { operation, parameters, .. }
+                if operation == "usine.discard_leftovers" && parameters["worker"] == "retired-1")
+            })
+            .count()
+        };
+        let prefix = if compact { "tray-need" } else { "need" };
+        rt.click(&format!("{prefix}-notice-action-need-worker-1-0"));
+        rt.settle_all();
+        assert_eq!(discards(), 0);
+        let confirm = keyed(&rt.elements(), "operation-confirm-submit-btn")
+            .label
+            .clone();
+        assert_eq!(confirm.as_deref(), Some("Discard leftovers"));
+
+        rt.click("operation-confirm-cancel-btn");
+        rt.settle_all();
+        assert_eq!(discards(), 0);
+        assert!(rt.state.pending_operation_confirm.is_none());
+
+        rt.click(&format!("{prefix}-notice-action-need-worker-1-0"));
+        rt.settle_all();
+        rt.click("operation-confirm-submit-btn");
+        assert_eq!(discards(), 1);
+    }
+}
+
+/// Catches a confirmation that outlives its entry and still sends the operation, and one that closes
+/// while its entry is only dismissed.
+#[test]
+fn a_confirmation_closes_once_a_read_has_no_entry_for_it() {
+    type Read = fn(NeedView) -> (Vec<NeedView>, Vec<NeedView>);
+    let reads: [(&str, Read, bool); 4] = [
+        ("unchanged", |need| (vec![need], vec![]), true),
+        ("dismissed", |need| (vec![], vec![need]), true),
+        ("gone", |_| (vec![], vec![]), false),
+        (
+            "without the button",
+            |mut need| {
+                need.raw["notice"]["actions"] = json!([]);
+                (vec![need], vec![])
+            },
+            false,
+        ),
+    ];
+    for compact in [false, true] {
+        for (case, read, stays) in reads {
+            let (mut rt, mut rx) = crate::ui::tests::build_scene_runtime("need-kinds");
+            rt.state.notification_tray_open = compact;
+            rt.set_viewport((1360.0, 2400.0), 1.0);
+            rt.invalidate();
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            let prefix = if compact { "tray-need" } else { "need" };
+            rt.click(&format!("{prefix}-notice-action-need-worker-1-0"));
+            rt.settle_all();
+            assert!(rt.find("operation-confirm-submit-btn").is_some(), "{case}");
+            while rx.try_recv().is_ok() {}
+
+            let needs = rt.state.overview.as_ref().unwrap().needs_you();
+            let worker = needs.iter().find(|need| need.id() == "need-worker-1");
+            let (needs_you, dismissed_needs) = read(worker.unwrap().clone());
+            let loaded = BackendEvent::AttentionLoaded {
+                needs_you,
+                dismissed_needs,
+            };
+            rt.update(|s, tx| s.apply_backend_event(loaded, tx));
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            let open = rt.find("operation-confirm-submit-btn").is_some();
+            assert_eq!(open, stays, "{case}");
+            if open {
+                rt.click("operation-confirm-submit-btn");
+            }
+            let sent = std::iter::from_fn(|| rx.try_recv().ok());
+            let discards = sent.filter(|cmd| matches!(cmd, AppCommand::CallOperation { .. }));
+            assert_eq!(discards.count(), usize::from(stays), "{case}");
+        }
+    }
+}
+
+/// Catches a read of the entries that closes a confirmation from another place, such as a stalled
+/// item.
+#[test]
+fn a_confirmation_that_no_entry_opened_outlives_a_read() {
+    let (mut rt, _rx) = screen(vec![failed_run(false)], false);
+    let discard = json!({"_tag":"Operation", "label":"Discard leftovers",
+        "operation":"usine.discard_leftovers", "parameters":{"worker":"retired-1"},
+        "confirm":true, "can":{"allowed":true}});
+    let discard: Action = serde_json::from_value(discard).unwrap();
+    rt.update(|s, tx| s.trigger_operation_action(discard, tx));
+    let loaded = BackendEvent::AttentionLoaded {
+        needs_you: vec![],
+        dismissed_needs: vec![],
+    };
+    rt.update(|s, tx| s.apply_backend_event(loaded, tx));
+    assert!(rt.state.pending_operation_confirm.is_some());
+}
+
+/// Catches an entry that can be dismissed while its leftovers are being discarded, which would lose
+/// the error, and the reverse.
+#[test]
+fn discarding_and_dismissing_a_removed_worker_wait_for_each_other() {
+    for compact in [false, true] {
+        let prefix = if compact { "tray-need" } else { "need" };
+        let discard = format!("{prefix}-notice-action-need-worker-1-0");
+        let dismiss = format!("{prefix}-dismiss-need-worker-1");
+        let (mut rt, mut rx) = scene_rows("need-kinds", compact);
+        let entry = rt.state.overview.as_ref().unwrap().needs_you();
+        let entry = entry.iter().find(|need| need.id() == "need-worker-1");
+        let dismissal = NeedAction::Dismiss {
+            id: entry.unwrap().attention_id(),
+            revision: entry.unwrap().attention_revision(),
+            run_id: None,
+        };
+
+        rt.click(&discard);
+        let confirmed = rt.state.pending_operation_confirm.take();
+        let confirmed = confirmed.expect("a confirmation");
+        // The dismissal arrives before the entry renders again.
+        rt.update(|s, _| {
+            s.call_operation(confirmed.clone());
+            s.start_need_action(dismissal.clone());
+        });
+        let Ok(AppCommand::CallOperation { request_id, .. }) = rx.try_recv() else {
+            panic!("expected the discard");
+        };
+        rt.frame(1.0 / 60.0);
+        rt.click(&dismiss);
+        assert!(rx.try_recv().is_err());
+
+        finish(&mut rt, request_id, Err("The worker is busy".to_owned()));
+        assert!(collect_text(&rt).iter().any(|t| t == "The worker is busy"));
+        rt.click(&dismiss);
+        assert!(matches!(rx.try_recv(), Ok(AppCommand::DismissNeed { .. })));
+        rt.click(&discard);
+        assert!(rt.state.pending_operation_confirm.is_none());
+        // Confirmed on the Workers page, or before the entry renders again.
+        rt.update(|s, _| s.call_operation(confirmed.clone()));
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+/// Catches a result that locks or removes the entries of another run or cycle budget.
+#[test]
+fn an_operation_settles_only_the_entries_and_stalls_of_its_run_or_ask() {
+    let calls = [
+        ("run-1", "usine.retry", "runId"),
+        ("run-2", "usine.retry", "runId"),
+        ("ask-1", "usine.reset_cycle_budget", "askId"),
+        ("ask-2", "usine.reset_cycle_budget", "askId"),
+    ];
+    for (settled, ..) in calls {
+        let needs = calls.map(|(id, operation, parameter)| {
+            let mut need = json!({"_tag":"CycleBudgetNeed", "id":id, "ask":{"id":id},
+                "notice":{"title":id, "actions":[{"_tag":"Operation", "label":format!("Act on {id}"),
+                    "operation":operation, "parameters":{parameter:id}}]}});
+            if parameter == "runId" {
+                need["_tag"] = json!("RunFailureNeed");
+                need["runId"] = json!(id);
+                need["ask"] = json!(null);
+            }
+            NeedView::from_raw(need)
+        });
+        let (mut rt, mut rx) = need_rows(needs.to_vec(), false);
+        let template = rt.state.desk.not_moving[0].clone();
+        rt.state.desk.not_moving = calls
+            .map(|(id, _, parameter)| {
+                let mut stalled = template.clone();
+                stalled.item.item_key = id.to_owned();
+                stalled.reason = if parameter == "runId" {
+                    StallReasonView::RunFailed {
+                        run: sample_run_summary(id, "core/implement", "Failed"),
+                        agent_changed_since_configuration_failure: false,
+                    }
+                } else {
+                    let ask = json!({"_tag":"CycleBudgetUsedUp", "ask":{"id":id, "itemKey":id,
+                        "repository":"acme/core", "loop":"core/review", "limit":3}});
+                    serde_json::from_value(ask).unwrap()
+                };
+                stalled
+            })
+            .to_vec();
+
+        rt.click(&format!("need-notice-action-{settled}-0"));
+        let Ok(AppCommand::CallOperation { request_id, .. }) = rx.try_recv() else {
+            panic!("expected the operation on {settled}");
+        };
+        rt.frame(1.0 / 60.0);
+        for (id, ..) in calls {
+            let button = (format!("Act on {id}"), id == settled);
+            assert!(buttons(&rt).contains(&button), "{id} while {settled} runs");
+        }
+
+        finish(&mut rt, request_id, Ok(Message::default()));
+        let others: Vec<_> = calls
+            .map(|(id, ..)| id)
+            .into_iter()
+            .filter(|id| *id != settled)
+            .collect();
+        let needs = rt.state.overview.as_ref().unwrap().needs_you();
+        assert_eq!(needs.iter().map(NeedView::id).collect::<Vec<_>>(), others);
+        let stalled = rt.state.desk.not_moving.iter();
+        let stalled: Vec<_> = stalled.map(|s| s.item.item_key.as_str()).collect();
+        assert_eq!(stalled, others);
+    }
 }
 
 #[test]
 fn budget_reset_keeps_the_stall_on_failure_and_removes_it_on_success() {
-    use usine_rune_core::commands::{AttentionTarget, BackendEvent};
-    let (tx, mut rx) = mpsc::unbounded_channel();
-    let mut state = AppState::new(PathBuf::from("/tmp/usine-reset"), Some(tx));
-    let (_, setup) = crate::state::scenes()
-        .iter()
-        .find(|(name, _)| *name == "overview")
-        .unwrap();
-    setup(&mut state);
-    let mut rt = Runtime::new(
-        state,
-        |s, _| attention_section(s, s.overview.as_ref().unwrap().needs_you(), &[], &s.theme),
-        (1024.0, 860.0),
-        Env::new(true, 1.0),
-    );
-    rt.frame(0.0);
-    let reset = "need-reset-budget-need-budget-1";
+    let (mut rt, mut rx) = scene_rows("overview", false);
+    let reset = "need-notice-action-need-budget-1-0";
     for success in [false, true] {
         rt.click(reset);
-        let AppCommand::ResetCycleBudget { ask_id } = rx.try_recv().unwrap() else {
+        let Ok(AppCommand::CallOperation {
+            request_id,
+            parameters,
+            ..
+        }) = rx.try_recv()
+        else {
             panic!("expected a budget reset");
         };
-        assert!(collect_text(&rt).iter().any(|label| label == "Resetting…"));
-        rt.update(|s, tx| {
-            s.apply_backend_event(
-                BackendEvent::AttentionActionFinished {
-                    target: AttentionTarget::CycleBudget(ask_id),
-                    error: (!success).then(|| "Refused".to_owned()),
-                },
-                tx,
-            );
-            if !success {
-                s.apply_backend_event(
-                    BackendEvent::ActionFinished {
-                        label: "Reset cycle budget".into(),
-                        error: Some("Refused".into()),
-                    },
-                    tx,
-                );
-            }
-        });
-        rt.frame(1.0 / 60.0);
+        assert_eq!(parameters["askId"], "ask-budget-9");
+        // The other buttons of the entry wait for the result.
+        rt.click("need-dismiss-need-budget-1");
+        assert!(rx.try_recv().is_err());
+        let result = if success {
+            Ok(Message::default())
+        } else {
+            Err("Refused".to_owned())
+        };
+        finish(&mut rt, request_id, result);
         assert_eq!(rt.find(reset).is_none(), success);
         assert_eq!(rt.state.desk.not_moving.is_empty(), success);
-        if !success {
-            assert!(
-                rt.state
-                    .toast_stack
-                    .entries()
-                    .iter()
-                    .any(|toast| toast.options.is_error && toast.options.title.contains("Refused"))
-            );
-        }
+        assert_eq!(collect_text(&rt).iter().any(|t| t == "Refused"), !success);
     }
 }
 
@@ -414,74 +778,7 @@ fn need_kind_labels_and_accent_colors_match_effect_and_source_needs() {
 }
 
 #[test]
-fn resolve_need_copy_preserves_run_effect_failures_without_duplicating_notice() {
-    let state = AppState::new(PathBuf::from("/tmp/usine-needs-copy-test"), None);
-
-    let with_failure = NeedView::from_raw(json!({
-        "_tag": "RunFailureNeed",
-        "id": "run-fail:20",
-        "repository": "acme/repo",
-        "runId": "run-20",
-        "loop": "main/ship",
-        "failure": { "_tag": "AgentFailure", "message": "Step failed" },
-        "effectFailures": [
-            {
-                "effect": "fixture.guard",
-                "moment": "start",
-                "outcome": null,
-                "message": "Guard refused start"
-            },
-            {
-                "effect": "alerts.post",
-                "moment": "tool",
-                "outcome": null,
-                "message": "Channel not found"
-            }
-        ]
-    }));
-    let (_, detail) = resolve_need_copy(&with_failure, &state);
-    assert!(detail.contains("Step failed"), "got: {detail}");
-    assert!(
-        detail.contains("fixture.guard: Guard refused start"),
-        "inline effect refusal must appear in RunFailureNeed copy; got: {detail}"
-    );
-    assert!(
-        detail.contains("alerts.post: Channel not found"),
-        "all effect failures must appear in RunFailureNeed copy; got: {detail}"
-    );
-
-    let notice_already_has_it = NeedView::from_raw(json!({
-        "_tag": "RunFailureNeed",
-        "id": "run-fail:21",
-        "repository": "acme/repo",
-        "runId": "run-21",
-        "loop": "main/ship",
-        "notice": {
-            "code": "run.failed",
-            "severity": "error",
-            "title": "Run failed",
-            "message": "Step failed. Effect fixture.guard failed: Guard refused start.",
-            "actions": []
-        },
-        "effectFailures": [
-            {
-                "effect": "fixture.guard",
-                "moment": "start",
-                "outcome": null,
-                "message": "Guard refused start"
-            }
-        ]
-    }));
-    let (_, dedup_detail) = resolve_need_copy(&notice_already_has_it, &state);
-    assert_eq!(
-        dedup_detail.matches("Guard refused start").count(),
-        1,
-        "must not duplicate effect failure already in notice; got: {dedup_detail}"
-    );
-}
-
-#[test]
-fn renders_effect_failure_send_again_expansion_failure_and_run_effect_failures() {
+fn a_failed_effect_can_be_sent_again_after_an_error() {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mut state = AppState::new(PathBuf::from("/tmp/usine-needs-render-test"), Some(tx));
     state.overview = Some(FactoryOverview::Ready {
@@ -535,22 +832,6 @@ fn renders_effect_failure_send_again_expansion_failure_and_run_effect_failures()
                 "moment": "succeeded",
                 "message": "Unknown field item.missing"
             })),
-            NeedView::from_raw(json!({
-                "_tag": "RunFailureNeed",
-                "id": "run-fail:20",
-                "repository": "acme/repo",
-                "runId": "run-20",
-                "loop": "main/ship",
-                "failure": { "_tag": "AgentFailure", "message": "Step failed" },
-                "effectFailures": [
-                    {
-                        "effect": "fixture.guard",
-                        "moment": "start",
-                        "outcome": null,
-                        "message": "Guard refused start"
-                    }
-                ]
-            })),
         ],
         dismissed_needs: Vec::new(),
         web_pages: "essential".to_owned(),
@@ -591,13 +872,6 @@ fn renders_effect_failure_send_again_expansion_failure_and_run_effect_failures()
         texts.iter().any(|t| t == "Unknown field item.missing"),
         "expected EffectExpansionFailureNeed message; got: {texts:?}"
     );
-    assert!(
-        texts
-            .iter()
-            .any(|t| t.contains("Step failed") && t.contains("fixture.guard: Guard refused start")),
-        "expected RunFailureNeed detail to include inline effect refusal; got: {texts:?}"
-    );
-
     let send_again_key = "need-notice-action-effect-failure:17-0";
     let (x, y) = rt
         .find(send_again_key)
@@ -627,7 +901,7 @@ fn renders_effect_failure_send_again_expansion_failure_and_run_effect_failures()
 
     rt.update(|s, tx| {
         s.apply_backend_event(
-            usine_rune_core::commands::BackendEvent::OperationResult {
+            BackendEvent::OperationResult {
                 request_id,
                 operation: "usine.retry_effect".into(),
                 label: "Send again".into(),

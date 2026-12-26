@@ -100,6 +100,22 @@ impl AppState {
         }
     }
 
+    /// Ends the submission of the form that sent the edited task of `run_id`. The form closes when
+    /// the task was `saved`. Otherwise it keeps the draft and shows `error`. A form that sent
+    /// nothing doesn't change, because the result is that of another action on the run.
+    fn finish_run_edits(&mut self, run_id: &str, saved: bool, error: Option<&str>) {
+        self.retain_run_edits(|run, form| {
+            if run != run_id || !form.submitting {
+                return true;
+            }
+            form.submitting = false;
+            if let Some(error) = error {
+                form.error = Some(error.to_owned());
+            }
+            !saved
+        });
+    }
+
     pub(super) fn on_run_action_finished(
         &mut self,
         run_id: String,
@@ -108,48 +124,23 @@ impl AppState {
     ) {
         self.finish_need_action(AttentionTarget::Run(run_id.clone()), error.clone());
         self.board_ui.pending_run_actions.remove(&run_id);
+        self.finish_run_edits(&run_id, error.is_none(), error.as_deref());
         if let Some(drawer) = self.run_drawer.as_mut()
             && drawer.run_id == run_id
         {
             drawer.confirm_cancel = false;
-            if let Some(form) = drawer.editing.as_mut() {
-                form.submitting = false;
-                if let Some(msg) = &error {
-                    form.error = Some(msg.clone());
-                } else {
-                    drawer.editing = None;
-                }
-            }
             drawer.action_error = error.clone();
         }
         if let Some(rs) = self.active_run.as_mut()
             && rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
         {
             rs.confirm_cancel = false;
-            if let Some(form) = rs.editing.as_mut() {
-                form.submitting = false;
-                if let Some(msg) = &error {
-                    form.error = Some(msg.clone());
-                } else {
-                    rs.editing = None;
-                }
-            }
             rs.action_error = error.clone();
         }
-        if let Some(active) = self.active_task.as_mut() {
-            if active.step_confirm_cancel.as_deref() == Some(run_id.as_str()) {
-                active.step_confirm_cancel = None;
-            }
-            if let Some((edit_rid, form)) = active.step_editing.as_mut()
-                && *edit_rid == run_id
-            {
-                form.submitting = false;
-                if let Some(msg) = &error {
-                    form.error = Some(msg.clone());
-                } else {
-                    active.step_editing = None;
-                }
-            }
+        if let Some(active) = self.active_task.as_mut()
+            && active.step_confirm_cancel.as_deref() == Some(run_id.as_str())
+        {
+            active.step_confirm_cancel = None;
         }
         match error {
             Some(msg) => {
@@ -175,24 +166,8 @@ impl AppState {
         if let Some(ref ik) = item_key {
             self.board_ui.pending_run_actions.remove(ik);
         }
-        if let Some(drawer) = self.run_drawer.as_mut()
-            && drawer.run_id == run_id
-            && let Some(form) = drawer.editing.as_mut()
-        {
-            form.submitting = false;
-        }
-        if let Some(rs) = self.active_run.as_mut()
-            && rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
-            && let Some(form) = rs.editing.as_mut()
-        {
-            form.submitting = false;
-        }
-        if let Some(active) = self.active_task.as_mut()
-            && let Some((edit_rid, form)) = active.step_editing.as_mut()
-            && *edit_rid == run_id
-        {
-            form.submitting = false;
-        }
+        let claimed = matches!(result, Ok(RunAgainResult::Claimed { .. }));
+        self.finish_run_edits(&run_id, claimed, result.as_ref().err().map(String::as_str));
         match result {
             Ok(RunAgainResult::Claimed {
                 run_id: new_run_id, ..
@@ -205,24 +180,14 @@ impl AppState {
                 if let Some(drawer) = self.run_drawer.as_mut()
                     && drawer.run_id == run_id
                 {
-                    drawer.editing = None;
                     drawer.cycle_blocked = false;
                     drawer.action_error = None;
                 }
                 if let Some(rs) = self.active_run.as_mut()
                     && rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
                 {
-                    rs.editing = None;
                     rs.cycle_blocked = false;
                     rs.action_error = None;
-                }
-                if let Some(active) = self.active_task.as_mut()
-                    && active
-                        .step_editing
-                        .as_ref()
-                        .is_some_and(|(edit_rid, _)| *edit_rid == run_id)
-                {
-                    active.step_editing = None;
                 }
                 self.push_toast("Opened a new run".to_owned(), false);
                 if open_on_claim {
@@ -267,23 +232,11 @@ impl AppState {
                     && drawer.run_id == run_id
                 {
                     drawer.action_error = Some(msg.clone());
-                    if let Some(form) = drawer.editing.as_mut() {
-                        form.error = Some(msg.clone());
-                    }
                 }
                 if let Some(rs) = self.active_run.as_mut()
                     && rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
                 {
                     rs.action_error = Some(msg.clone());
-                    if let Some(form) = rs.editing.as_mut() {
-                        form.error = Some(msg.clone());
-                    }
-                }
-                if let Some(active) = self.active_task.as_mut()
-                    && let Some((edit_rid, form)) = active.step_editing.as_mut()
-                    && *edit_rid == run_id
-                {
-                    form.error = Some(msg.clone());
                 }
                 self.push_toast(format!("Run again: {msg}"), true);
             }

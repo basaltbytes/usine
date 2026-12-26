@@ -17,7 +17,7 @@ use usine_rune_core::commands::{AppCommand, ServerPhase};
 use usine_rune_core::config::{Presence, PresenceChange};
 
 use crate::commands::{CommandCall, ids};
-use crate::state::{AppState, login_item, toasts_notify};
+use crate::state::{AppState, login_item, may_approve, toasts_notify};
 use crate::ui::overview_needs::asks_to_cancel_run_of;
 use crate::ui::shell;
 use icon::{Icon, Look};
@@ -218,7 +218,7 @@ impl AppState {
 
     /// Runs the command of a menu item. All but two act in the window, so it shows first, without
     /// a dialog over the page that the command opens. An approval shows it only for the question
-    /// that holds the approval back.
+    /// that holds the approval back, and runs only for an entry that still offers it.
     fn pick(&mut self, id: &str, tx: &mut Tx) {
         let call = CommandCall::from(id);
         info!(command = %call, "Picked in the {PLACE} menu");
@@ -228,10 +228,17 @@ impl AppState {
                 shell::make_room_for_dialog(self);
             }
         }
-        let need = call.target.as_deref().and_then(|e| self.active_need(e));
-        if call.id == ids::NEED_APPROVE && need.is_some_and(|n| asks_to_cancel_run_of(self, n)) {
-            info!("Showing the window: it asks whether to cancel the run");
-            self.show_window(None);
+        if call.id == ids::NEED_APPROVE {
+            // The page's own command can be older than the last read while the window isn't drawn.
+            let need = call.target.as_deref().and_then(|e| self.active_need(e));
+            let Some(need) = need.filter(|need| may_approve(need)) else {
+                info!(id, "Sent no approval: the entry is gone or not allowed");
+                return;
+            };
+            if asks_to_cancel_run_of(self, need) {
+                info!("Showing the window: it asks whether to cancel the run");
+                self.show_window(None);
+            }
         }
         if !self.run_command(call, tx) {
             info!(id, "The picked command did nothing");

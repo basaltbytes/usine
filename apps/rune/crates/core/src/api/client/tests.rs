@@ -853,10 +853,6 @@ async fn agents_task_full_edit_retry_run_again_and_cycle_reset_match_wire_contra
             200,
             &json!({ "_tag": "CycleBlocked", "eventId": "ev-2", "ask": { "id": "ask-1", "limit": 3 } }),
         ),
-        ("POST", "/api/cycle-budgets/reset") => MockResponse::json(
-            200,
-            &json!({ "replayedCiFixEventIds": ["ev-fix-1", "ev-fix-2"] }),
-        ),
         ("POST", "/api/conversations") => MockResponse::json(
             200,
             &json!({
@@ -922,15 +918,6 @@ async fn agents_task_full_edit_retry_run_again_and_cycle_reset_match_wire_contra
         .expect("run again blocked");
     assert!(matches!(blocked, RunAgainResult::CycleBlocked { .. }));
 
-    let reset = client
-        .reset_cycle_budget("ask-1")
-        .await
-        .expect("reset cycle budget");
-    assert_eq!(
-        reset.replayed_ci_fix_event_ids,
-        vec!["ev-fix-1", "ev-fix-2"]
-    );
-
     let conv = client
         .create_conversation(
             Some("main"),
@@ -954,12 +941,12 @@ async fn agents_task_full_edit_retry_run_again_and_cycle_reset_match_wire_contra
         r#"{"task":"Revised prompt","agent":"reviewer"}"#
     );
     assert!(
-        reqs[6]
+        reqs[5]
             .body
             .contains(r#""anchor":{"kind":"run","reference":"run-1"}"#)
     );
-    assert!(reqs[6].body.contains(r#""title":"main/work run on #42""#));
-    assert!(!reqs[6].body.contains(r#""reply""#));
+    assert!(reqs[5].body.contains(r#""title":"main/work run on #42""#));
+    assert!(!reqs[5].body.contains(r#""reply""#));
 }
 
 #[tokio::test]

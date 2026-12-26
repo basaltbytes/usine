@@ -1,7 +1,9 @@
 import { assert, it } from "@effect/vitest";
-import { Effect, Result, Schema } from "effect";
-import { isAutoRetryableFailure } from "../src/attempt/failure.ts";
+import { Effect, Option, Result, Schema } from "effect";
+import { isAutoRetryableFailure, isBranchUnpushed } from "../src/attempt/failure.ts";
 import {
+  BranchNotAtHead,
+  PullRequestNotOpen,
   CiHandoff,
   describeUnverifiedHandoff,
   distinctEffects,
@@ -11,8 +13,12 @@ import {
   WorkflowRunFacts,
   WorkflowRerunRefusedError,
   rerunEligibility,
+  startingHead,
+  unpushedBranchFailure,
   unverifiedHandoffFailure,
 } from "../src/ci.ts";
+import { PullRequestNumber } from "../src/item.ts";
+import { CommitSha } from "../src/repository.ts";
 it.effect("upgrades old CI changes to bound effects and removes duplicate actions", () =>
   Effect.gen(function* () {
     const item = { item: 12, add: ["ready"], remove: ["working"] };
@@ -73,6 +79,45 @@ it("leaves a finished attempt whose verification couldn't read GitHub to the ope
   assert.isFalse(isAutoRetryableFailure(failure));
   assert.strictEqual(failure.cause, reason);
   assert.include(failure.message, "within 30 seconds");
+});
+
+it.each([
+  { checkout: "a branch that isn't on origin", retries: true },
+  { checkout: "a branch behind the checkout", branchHead: "b".repeat(40), retries: false },
+  {
+    checkout: "a local branch at the unmoved head of the run's pull request",
+    payload: { number: 71, headRefOid: "a".repeat(40) },
+    retries: false,
+  },
+])("retries a finished session's attempt only for an unpushed branch: $checkout", (example) => {
+  const reason = BranchNotAtHead.make({
+    branch: "usine/fix",
+    branchHead: Option.map(Option.fromNullishOr(example.branchHead), CommitSha.make),
+    head: CommitSha.make("a".repeat(40)),
+  });
+  const failure = unpushedBranchFailure(reason, example.payload ?? { number: 12 });
+  assert.strictEqual(Option.exists(failure, isAutoRetryableFailure), example.retries);
+  if (Option.isSome(failure)) {
+    assert.strictEqual(
+      failure.value.message,
+      "The agent session ended without pushing its branch.",
+    );
+    // The key limits the failure to one retry in a run.
+    assert.isTrue(isBranchUnpushed(failure.value));
+    assert.strictEqual(failure.value.cause, reason);
+  }
+});
+
+it("doesn't report an unpushed branch for a pull request that is closed", () => {
+  const reason = PullRequestNotOpen.make({
+    pullRequest: PullRequestNumber.make(71),
+    state: "closed",
+  });
+  assert.isTrue(Option.isNone(unpushedBranchFailure(reason, { number: 12 })));
+});
+
+it("returns no starting head for a run that an issue started", () => {
+  assert.isTrue(Option.isNone(startingHead({ number: 12 })));
 });
 
 it("preserves the public schema identifiers for workflow reruns and their run IDs", () => {

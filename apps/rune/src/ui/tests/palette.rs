@@ -9,6 +9,7 @@ use usine_rune_core::commands::{AppCommand, InterveneKind, RunActionKind};
 use super::build_scene_runtime;
 use crate::state::{AppState, BoardMovePhase, MergeCheck, MergeConfirmation, Route, RunDrawerTab};
 use crate::ui::scenes::sample_run_summary;
+use crate::ui::tests_design::is_disabled;
 
 fn commands(rt: &mut Runtime<AppState>, query: &str) -> Vec<String> {
     rt.state.palette_open = true;
@@ -153,6 +154,31 @@ fn submitting_a_history_edit_hides_retry_commands() {
     form.task_edit = TextEdit::new("Updated task");
     form.submitting = true;
     assert!(commands(&mut rt, "retry").is_empty());
+}
+
+/// Catches an edited task that is sent while another action on its run is on its way, or that locks
+/// the form without being sent.
+#[test]
+fn a_history_edit_waits_for_the_other_action_on_its_run() {
+    let (mut rt, mut rx) = build_scene_runtime("task");
+    *newest_run(&mut rt) = sample_run_summary("run-142", "core/implement", "Failed");
+    run(&mut rt, "Edit and retry");
+    let editing = &mut rt.state.active_task.as_mut().unwrap().step_editing;
+    editing.as_mut().unwrap().1.task_edit = TextEdit::new("Updated task");
+    // Tall enough for the whole form.
+    rt.set_viewport((1360.0, 1400.0), 1.0);
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    let submit = "task-step-edit-submit-run-142";
+    assert!(!is_disabled(&rt, submit));
+    rt.state
+        .start_run_action("run-142", RunActionKind::Retry, "Retrying…");
+    while rx.try_recv().is_ok() {}
+    rt.click(submit);
+    assert!(is_disabled(&rt, submit));
+    assert!(rx.try_recv().is_err());
+    let editing = &rt.state.active_task.as_ref().unwrap().step_editing;
+    assert!(!editing.as_ref().unwrap().1.submitting);
 }
 
 #[test]
@@ -345,43 +371,36 @@ fn refused_notice_operation_shows_the_reason_without_dispatching() {
 }
 
 #[test]
-fn dedicated_approval_and_budget_reset_stay_disabled_when_the_need_or_route_denies_access() {
+fn refused_approval_and_budget_reset_show_the_reason_and_send_nothing() {
     let approve = "Approve requires operate access.";
     let reset = "Reset requires operate access.";
-    for (approve_can, reset_can) in [
-        (refused(approve), refused(reset)),
-        (Can::allowed(), Can::allowed()),
-    ] {
-        let (mut rt, mut rx) = build_scene_runtime("overview");
-        let Some(FactoryOverview::Ready { needs_you, .. }) = &mut rt.state.overview else {
-            panic!()
-        };
-        *needs_you = vec![
-            NeedView::from_raw(json!({
-                "_tag": "ApprovalNeed", "id": "review", "runId": "run-142",
-                "can": {"approve": approve_can},
-                "notice": {"title": "Review", "actions": [{
-                    "_tag": "Operation", "label": "Approve", "operation": "usine.approve",
-                    "can": refused(approve)
-                }]}
-            })),
-            NeedView::from_raw(json!({
-                "_tag": "CycleBudgetNeed", "id": "budget", "ask": {"id": "ask-1"},
-                "can": {"resetCycleBudget": reset_can},
-                "notice": {"title": "Build", "actions": [{
-                    "_tag": "Operation", "label": "Reset cycle budget",
-                    "operation": "usine.reset_cycle_budget", "can": refused(reset)
-                }]}
-            })),
-        ];
-        assert_refused(&mut rt, "Approve · Review", approve);
-        assert_refused(&mut rt, "Reset cycle budget · Build", reset);
-        assert!(rx.try_recv().is_err());
-    }
+    let (mut rt, mut rx) = build_scene_runtime("overview");
+    let Some(FactoryOverview::Ready { needs_you, .. }) = &mut rt.state.overview else {
+        panic!()
+    };
+    *needs_you = vec![
+        NeedView::from_raw(json!({
+            "_tag": "ApprovalNeed", "id": "review", "runId": "run-142",
+            "notice": {"title": "Review", "actions": [{
+                "_tag": "Operation", "label": "Approve", "operation": "usine.approve",
+                "can": refused(approve)
+            }]}
+        })),
+        NeedView::from_raw(json!({
+            "_tag": "CycleBudgetNeed", "id": "budget", "ask": {"id": "ask-1"},
+            "notice": {"title": "Build", "actions": [{
+                "_tag": "Operation", "label": "Reset cycle budget",
+                "operation": "usine.reset_cycle_budget", "can": refused(reset)
+            }]}
+        })),
+    ];
+    assert_refused(&mut rt, "Approve · Review", approve);
+    assert_refused(&mut rt, "Reset cycle budget · Build", reset);
+    assert!(rx.try_recv().is_err());
 }
 
 #[test]
-fn dedicated_approval_replaces_the_notice_operation_and_locks_the_need_while_pending() {
+fn an_approval_locks_the_commands_of_its_entry_while_pending() {
     let (mut rt, mut rx) = build_scene_runtime("overview");
     let Some(FactoryOverview::Ready { needs_you, .. }) = &mut rt.state.overview else {
         panic!()
@@ -390,7 +409,8 @@ fn dedicated_approval_replaces_the_notice_operation_and_locks_the_need_while_pen
         "_tag": "ApprovalNeed", "id": "review", "runId": "run-142",
         "can": {"approve": Can::allowed()},
         "notice": {"title": "Review", "actions": [
-            {"_tag": "Operation", "label": "Approve", "operation": "usine.approve"},
+            {"_tag": "Operation", "label": "Approve", "operation": "usine.approve",
+                "parameters": {"runId": "run-142"}},
             {"_tag": "Operation", "label": "Deploy", "operation": "acme.deploy"}
         ]}
     }))];
@@ -398,16 +418,46 @@ fn dedicated_approval_replaces_the_notice_operation_and_locks_the_need_while_pen
         commands(&mut rt, "Review"),
         [
             "Approve · Review",
-            "Cancel run · Review",
             "Deploy · Review",
+            "Cancel run · Review",
             "Dismiss · Review"
         ]
     );
     run(&mut rt, "Approve · Review");
     assert!(
-        matches!(rx.try_recv(), Ok(AppCommand::RunAction { run_id, action: RunActionKind::Approve }) if run_id == "run-142")
+        matches!(rx.try_recv(), Ok(AppCommand::CallOperation { operation, parameters, .. })
+            if operation == "usine.approve" && parameters["runId"] == "run-142")
     );
     assert!(commands(&mut rt, "Review").is_empty());
+}
+
+/// Catches approvals of one loop whose commands read the same.
+#[test]
+fn the_commands_of_an_approval_name_its_item() {
+    let (mut rt, mut rx) = build_scene_runtime("need-approvals");
+    let stream = "#142 Stream SSE delta updates directly into active transcript";
+    let webhook = "#151 Retry a webhook delivery that the receiver answered with HTTP 503";
+    let notice = "core/implement: approval needed";
+    for label in ["Approve", "Cancel run", "Dismiss"] {
+        assert_eq!(
+            commands(&mut rt, &format!("{label} ·")),
+            [stream, webhook].map(|item| format!("{label} · {item} · {notice}"))
+        );
+    }
+    run(&mut rt, &format!("Approve · {webhook} · {notice}"));
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::CallOperation { parameters, .. })
+            if parameters["runId"] == "run-151")
+    );
+
+    let overview = rt.state.overview.as_mut().unwrap();
+    let needs = overview.needs_you().to_vec();
+    overview.set_attention(vec![], needs);
+    rt.state.dismissed_expanded = true;
+    assert_eq!(
+        commands(&mut rt, "Undo").first(),
+        Some(&format!("Undo · {stream} · {notice}"))
+    );
 }
 
 #[test]

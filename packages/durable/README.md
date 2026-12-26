@@ -35,7 +35,7 @@ const attempts = durableLayer.pipe(Layer.provide(Layer.mergeAll(harnesses, datab
 
 After confirming cancellation and stopping the relay, the caller can call `settle(attemptId)` to persist that the attempt is no longer live. Settlement keeps the attempt's outcome and outbox. Repeated calls are safe.
 
-After the terminal envelope, `finished(attemptId)` returns `ReportRecorded` with the report, `FailureRecorded` with the failure, or `ResultRecorded` once the executor calls `recordResult(attemptId, result)` with the harvested result. If the orchestrator stopped before the engine recorded the outcome, it finishes the attempt with this instead of running the agent again.
+After the terminal envelope, `finished(attemptId)` returns `ReportRecorded` with the report, `FailureRecorded` with the failure, or what the executor stored with `recordResult(attemptId, result)` after it harvested the checkout: `ResultRecorded` for a harvested result, or `FailureRecorded` for the failure that the attempt ends with instead of its report. If the orchestrator stopped before the engine recorded the outcome, it finishes the attempt with this instead of running the agent again.
 
 `attached(attemptId)` completes once an `execute` in this process relays the channel; the runaway guard waits on it to deliver a reattached attempt's due warning (#178).
 
@@ -151,7 +151,7 @@ See [Development](../../CONTRIBUTING.md#development) for temporary storage selec
 - `transition` appends the event with that decision, replaces the state, records `Delegate` and `Finish` intents, and reserves envelopes in one transaction. It fails with `StaleRevision` if the expected revision isn't current.
 - `reserve` and `acknowledge` keep the outbox in sequence order across restarts.
 - `startDelegation` marks a decided delegation started, or returns the progress saved since an earlier run started it. `saveProgress` applies one typed `ProgressChange`, and `settleDelegation` keeps the first event that ended the delegation. `reserveWithProgress` applies a change and reserves envelopes in one transaction: the coordinator relays a child's `ToolStarted` or `ToolFinished` with the change to its in-flight calls, so each tool event is one journal write. A tool event that the outbox refuses, while no `execute` call is attached or after the terminal envelope, changes no in-flight call: the saved calls are the ones that the transcript shows open, which a resumed child reports interrupted.
-- `recordResult` stores the harvested result, and `recordUnsupervised` keeps the longest unsupervised time.
+- `recordResult` stores the harvested result, or the failure that harvesting gave, and `recordUnsupervised` keeps the longest unsupervised time.
 - `supervise` replaces a child's Hold and pause; a child with neither has no stored supervision. `queueInput` and `forgetInput` keep the operator inputs that children queued, and `forgetInput` reserves the input's receipts in the same transaction. `recordInbound` advances the sequence of the next operator input.
 - `settle` keeps the outcome and the outbox, and advances the revision, so a late transition fails as stale.
 
@@ -173,6 +173,6 @@ Run `pnpm --filter @usine/durable check` after building dependencies to check Ty
 
 ## Step outputs
 
-`AttemptRuntime.recordResult` stores a `StepCompletion` containing the step result and full output documents. `finished` returns that completion after a restart, so the engine can persist bodies before recording success even after checkout cleanup.
+For a success, `AttemptRuntime.recordResult` stores a `StepCompletion` containing the step result and full output documents. `finished` returns that completion after a restart, so the engine can persist bodies before recording success even after checkout cleanup.
 
 Child recovery checkpoints the native session reference before the first prompt and continuation timestamps before each recovery turn. In-flight tool calls and unread operator-message IDs restore from the attempt journal. The agents package supplies the same continuation policy for a coordinator restart and live transport recovery: supervised children wait for guidance, working children receive one continuation followed by unread input, and a fourth continuation within ten minutes fails.

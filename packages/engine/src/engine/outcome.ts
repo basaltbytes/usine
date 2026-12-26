@@ -1,5 +1,6 @@
 import type { Attempt } from "@usine/core/attempt";
 import { AgentFailure, type AttemptFailure } from "@usine/core/attempt/failure";
+import { startingHead } from "@usine/core/ci";
 import {
   type LoopOutcome,
   type LoopOutcomes,
@@ -8,9 +9,9 @@ import {
   outcomeMarker,
   outcomeNames,
 } from "@usine/core/loop";
-import { CommitSha } from "@usine/core/repository";
+import type { CommitSha } from "@usine/core/repository";
 import type { StepCompletion, StepResult } from "@usine/core/step/result";
-import { Array as Arr, Data, Effect, Option, Result, Schema } from "effect";
+import { Array as Arr, Data, Effect, Option, Result } from "effect";
 import type { LoopEffects } from "../effects/effects.ts";
 import { type AttemptResult, type PickedOutcome, RejectedCompletion } from "./lifecycle.ts";
 import type { Submission } from "./submission.ts";
@@ -89,15 +90,6 @@ export const decideOutcome = (
     picked: Result.succeed({ name, outcome, by: "marker" }),
   });
 };
-
-const decodeStartingHead = Schema.decodeUnknownOption(Schema.Struct({ headRefOid: CommitSha }));
-
-/**
- * Returns the head of the pull request that started the Run, from its trigger `payload`, or `None`
- * for a Run that a pull request didn't start.
- */
-const startingHead = (payload: Schema.Json): Option.Option<CommitSha> =>
-  Option.map(decodeStartingHead(payload), ({ headRefOid }) => headRefOid);
 
 /**
  * Returns the head that `result` ended at: the head of the pull request that harvesting verified,

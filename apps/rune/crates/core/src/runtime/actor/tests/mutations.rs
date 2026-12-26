@@ -164,48 +164,110 @@ async fn probing_an_available_name_returns_its_server_template_and_current_revis
 }
 
 #[tokio::test]
-async fn refused_and_offline_dismissals_release_the_entry_and_report_the_error() {
+async fn refused_and_offline_entry_actions_release_the_entry_and_report_the_error() {
     use crate::api::types::AttentionRef;
-    use crate::commands::AttentionTarget;
+    use crate::commands::{AttentionTarget, InterveneKind};
 
-    let (url, _) = spawn_mock_http(|request| {
-        assert_eq!(request.target, "/api/attention/dismiss");
-        MockResponse::json(403, &json!({"message":"Dismiss refused"}))
-    })
-    .await;
-    let dismiss = AppCommand::DismissNeed {
+    let (url, _) =
+        spawn_mock_http(|_| MockResponse::json(403, &json!({"message":"Entry action refused"})))
+            .await;
+    let entry = AttentionRef {
         id: "n".into(),
         revision: "v".into(),
     };
-    let refused = Arc::new(RecordingSink::new());
-    let plan = mutation_context(&url, refused.clone())
-        .execute_mutation(dismiss.clone(), ActiveView::default())
-        .await;
-    assert!(plan.is_empty());
+    let dismiss = AppCommand::DismissNeed {
+        id: entry.id.clone(),
+        revision: entry.revision.clone(),
+    };
+    let answer = AppCommand::Intervene {
+        run_id: "r".into(),
+        attempt_id: "a".into(),
+        target: None,
+        action: InterveneKind::ReturnAnswer,
+        review_request: None,
+    };
+    for (action, target) in [
+        (dismiss, AttentionTarget::Entry(entry)),
+        (answer, AttentionTarget::Answer("r".into())),
+    ] {
+        let refused = Arc::new(RecordingSink::new());
+        let plan = mutation_context(&url, refused.clone())
+            .execute_mutation(action.clone(), ActiveView::default())
+            .await;
+        assert!(plan.is_empty());
+
+        let offline = Arc::new(RecordingSink::new());
+        let (mut actor, _) = test_actor(offline.clone());
+        actor.dispatch_mutation(action);
+        for (sink, reason) in [
+            (refused, "Entry action refused"),
+            (offline, "server is not running"),
+        ] {
+            let events = sink.snapshot();
+            assert!(
+                events.iter().any(|event| matches!(event,
+                    BackendEvent::AttentionActionFinished { target: ended, error: Some(error) }
+                        if *ended == target && error.contains(reason)
+                )),
+                "{events:?}"
+            );
+            assert!(
+                events.iter().any(|event| matches!(event,
+                    BackendEvent::ActionFinished { error: Some(error), .. }
+                        if error.contains(reason)
+                )),
+                "{events:?}"
+            );
+        }
+    }
+}
+
+/// Catches a second event for the result of an operation. The app shows a toast for
+/// `OperationResult`, and another for each `ActionFinished`.
+#[tokio::test]
+async fn an_operation_reports_its_result_in_one_event() {
+    let (url, _) = spawn_mock_http(|request| match request.target.as_str() {
+        "/api/operations/usine.retry" => MockResponse::json(
+            200,
+            &json!({"code":"core.retried","data":{},"message":"Done"}),
+        ),
+        _ => MockResponse::json(403, &json!({"message":"Operation refused"})),
+    })
+    .await;
+    let call = |operation: &str| AppCommand::CallOperation {
+        request_id: 7,
+        operation: operation.into(),
+        parameters: serde_json::Map::new(),
+        repository: None,
+        label: "Act".into(),
+    };
+    let reported = |sink: &RecordingSink| {
+        let events = sink.snapshot();
+        let [
+            BackendEvent::OperationResult {
+                request_id: 7,
+                result,
+                ..
+            },
+        ] = events.as_slice()
+        else {
+            panic!("expected one result, got {events:?}");
+        };
+        result.clone().map(|message| message.message)
+    };
+    for (operation, succeeds) in [("usine.retry", true), ("usine.approve", false)] {
+        let sink = Arc::new(RecordingSink::new());
+        mutation_context(&url, sink.clone())
+            .execute_mutation(call(operation), ActiveView::default())
+            .await;
+        assert_eq!(reported(&sink).is_ok(), succeeds, "{operation}");
+    }
 
     let offline = Arc::new(RecordingSink::new());
     let (mut actor, _) = test_actor(offline.clone());
-    actor.dispatch_mutation(dismiss);
-    for (sink, reason) in [
-        (refused, "Dismiss refused"),
-        (offline, "server is not running"),
-    ] {
-        let events = sink.snapshot();
-        assert!(
-            events.iter().any(|event| matches!(event,
-                BackendEvent::AttentionActionFinished {
-                    target: AttentionTarget::Entry(AttentionRef { id, revision }), error: Some(error)
-                } if id == "n" && revision == "v" && error.contains(reason)
-            )),
-            "{events:?}"
-        );
-        assert!(
-            events.iter().any(|event| matches!(event,
-                BackendEvent::ActionFinished { error: Some(error), .. } if error.contains(reason)
-            )),
-            "{events:?}"
-        );
-    }
+    actor.dispatch_mutation(call("usine.retry"));
+    let error = reported(&offline).expect_err("offline");
+    assert!(error.contains("server is not running"), "{error}");
 }
 
 /// Keeps each GET connection open until the test drops the server.
@@ -243,6 +305,7 @@ async fn hold_reads() -> (String, mpsc::UnboundedReceiver<String>) {
                     assert_eq!(serde_json::from_str::<serde_json::Value>(&request.body).unwrap(), json!({"task":"Review","agent":"reviewer"}));
                     json!({"_tag":"Claimed","eventId":"e","runId":"next"})
                 }
+                "/api/operations/usine.discard_leftovers" => json!({"code":"core.leftovers_discarded","data":{},"message":"Done"}),
                 _ => json!({"ok":true}),
             }.to_string();
             let response = format!(
@@ -283,8 +346,12 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
             id: "n".into(),
             revision: "v".into(),
         },
-        AppCommand::ResetCycleBudget {
-            ask_id: "ask".into(),
+        AppCommand::CallOperation {
+            request_id: 3,
+            operation: "usine.discard_leftovers".into(),
+            parameters: serde_json::Map::from_iter([("worker".into(), json!("old"))]),
+            repository: None,
+            label: "Discard leftovers".into(),
         },
         AppCommand::MergePull {
             repository: "acme/web".into(),
@@ -360,7 +427,7 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
             AppCommand::DeleteConfigurationEntity { write, .. } => write.save.clone(),
             _ => None,
         };
-        let config = sent.is_some();
+        let config = sent.is_some() || matches!(command, AppCommand::CallOperation { .. });
         if config {
             actor
                 .active_view
@@ -387,6 +454,11 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                     "/api/workers",
                     "/api/configuration/plugins",
                 ]);
+                // No operation changes the agents or the member.
+                if matches!(command, AppCommand::CallOperation { .. }) {
+                    expected.remove("/api/agents");
+                    expected.remove("/api/auth/session");
+                }
             } else if yaml {
                 expected.extend([
                     "/api/views/configuration",
@@ -438,10 +510,12 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                     ) | (
                         AppCommand::DismissNeed { .. }
                             | AppCommand::UndoDismissNeed { .. }
-                            | AppCommand::ResetCycleBudget { .. }
                             | AppCommand::ToggleLoopPause { .. }
                             | AppCommand::SaveLoopText { .. },
                         BackendEvent::ActionFinished { error: None, .. }
+                    ) | (
+                        AppCommand::CallOperation { .. },
+                        BackendEvent::OperationResult { result: Ok(_), .. }
                     ) | (
                         AppCommand::MergePull { .. },
                         BackendEvent::MergePullFinished { error: None, .. }
@@ -629,32 +703,45 @@ async fn editor_reads_only_the_recent_revisions_of_the_open_entity() {
 #[tokio::test]
 async fn only_an_approval_of_a_run_that_no_longer_waits_counts_as_confirmed() {
     let rejected = "run.operation_rejected";
-    for (action, code, confirmed) in [
-        (RunActionKind::Approve, rejected, true),
-        (RunActionKind::Cancel, rejected, false),
-        (RunActionKind::Approve, "access.denied", false),
+    let run_action = |action| AppCommand::RunAction {
+        run_id: "run-12".into(),
+        action,
+    };
+    let operation = |operation: &str| AppCommand::CallOperation {
+        request_id: 7,
+        operation: operation.into(),
+        parameters: serde_json::Map::from_iter([("runId".to_owned(), json!("run-12"))]),
+        repository: None,
+        label: "Act".into(),
+    };
+    for (command, code, confirmed) in [
+        (run_action(RunActionKind::Approve), rejected, true),
+        (run_action(RunActionKind::Cancel), rejected, false),
+        (run_action(RunActionKind::Approve), "access.denied", false),
+        (operation("usine.approve"), rejected, true),
+        (operation("usine.cancel"), rejected, false),
+        (operation("usine.approve"), "access.denied", false),
     ] {
         let (url, _) = spawn_mock_http(move |_| {
             MockResponse::json(409, &json!({ "code": code, "data": {}, "message": "No" }))
         })
         .await;
         let sink = Arc::new(RecordingSink::new());
-        let case = format!("{action:?}, {code}");
-        let command = AppCommand::RunAction {
-            run_id: "run-12".into(),
-            action,
-        };
+        let case = format!("{command:?}, {code}");
         let plan = mutation_context(&url, sink.clone())
             .execute_mutation(command, ActiveView::default())
             .await;
         assert_eq!(plan.attention, confirmed, "{case}");
         let errors = sink.snapshot().into_iter().filter_map(|event| match event {
-            BackendEvent::RunActionFinished { run_id, error, .. } => Some((run_id, error)),
+            BackendEvent::RunActionFinished { run_id, error, .. } => {
+                assert_eq!(run_id, "run-12", "{case}");
+                Some(error)
+            }
+            BackendEvent::OperationResult { result, .. } => Some(result.err()),
             _ => None,
         });
         let errors: Vec<_> = errors.collect();
         assert_eq!(errors.len(), 1, "{case}");
-        assert_eq!(errors[0].0, "run-12", "{case}");
-        assert_eq!(errors[0].1.is_none(), confirmed, "{case}");
+        assert_eq!(errors[0].is_none(), confirmed, "{case}");
     }
 }
