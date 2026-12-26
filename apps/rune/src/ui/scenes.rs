@@ -3,6 +3,7 @@
 mod app_settings;
 mod attention;
 mod board;
+mod controls;
 mod desktop;
 pub(crate) mod detail;
 mod full;
@@ -41,7 +42,8 @@ type SceneEntry = (&'static str, fn(&mut AppState));
 static SCENES: &[SceneEntry] = &[
     ("boot", desktop::scene_boot),
     ("boot-error", desktop::scene_boot_error),
-    ("overview", desktop::scene_overview),
+    ("controls", controls::page),
+    ("overview", attention::overview),
     ("needs-attention", attention::needs_attention),
     ("need-details", attention::need_details),
     ("need-permission", attention::permission_request),

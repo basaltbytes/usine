@@ -3,8 +3,7 @@ use usine_rune_core::api::types::{
     PermissionScope, PullRequestMergeCheckView,
 };
 
-use super::desktop::scene_overview;
-use super::{reads, scene_conversations, scene_run, scene_run_drawer, scene_task};
+use super::{attention, reads, scene_conversations, scene_run, scene_run_drawer, scene_task};
 use crate::state::{AppState, MergeCheck};
 
 fn reader(state: &mut AppState) {
@@ -106,7 +105,7 @@ pub(super) fn run_access_denied(state: &mut AppState) {
 }
 
 pub(super) fn no_project_access(state: &mut AppState) {
-    scene_overview(state);
+    attention::overview(state);
     state.session_loaded = true;
     state.session_permissions.clear();
 }

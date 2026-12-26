@@ -21,11 +21,6 @@ const REMOTE_ORIGIN: &str = "https://usine.example.com";
 const REMOTE_HOST: &str = "usine.example.com";
 const DEVICE_TOKEN_NAME: &str = "usine desktop on macbook";
 
-pub(super) fn scene_overview(state: &mut AppState) {
-    seed_ready_base(state);
-    state.route = Route::Overview;
-}
-
 pub(super) fn scene_boot(state: &mut AppState) {
     state.mark_scene_fixture();
     state.server = ServerSnapshot {

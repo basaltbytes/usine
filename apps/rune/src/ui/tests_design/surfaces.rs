@@ -4,7 +4,7 @@ use rune::color::srgb_decode;
 use rune::render::{Instance, KIND_GLYPH};
 use rune::{Color, ElementInfo, Key, KeyEvent, Runtime, TextStyle};
 
-use super::{SIZES, ancestors, keyed, mount_scene, switches};
+use super::{SIZES, ancestors, controls, keyed, mount_scene, switches};
 use crate::state::{AppState, Route, scenes};
 use crate::theme::{TEXT_CONTRAST, UsineTheme, contrast, first_party, painted, raised_shadow};
 
@@ -293,7 +293,8 @@ fn conversation_panel_uses_the_floating_surface() {
 /// on light or dark, or are in content that isn't built again when the operator chooses a theme.
 /// Also catches text that is hard to read on its page, pill, or row, also under the pointer: a state
 /// in the color of its dot, a time in the color of a separator, or a row whose light is too strong.
-/// Also catches a switch whose knob doesn't show on its track.
+/// Also catches a switch whose knob doesn't show on its track, and a disabled checkbox that keeps
+/// the fill of the kit.
 #[test]
 fn all_scenes_take_every_theme() {
     // The dark and the light theme with the least room between text and page.
@@ -311,6 +312,9 @@ fn all_scenes_take_every_theme() {
             assert!(!elements.is_empty(), "{context}");
             check_surfaces(&rt, &elements, &context, SIZES[0], &rt.state.theme);
             switches::check_knobs(&rt, &elements, &context);
+            if scene == "controls" {
+                controls::check_disabled_checkbox(&rt, &elements, &context);
+            }
             for el in &elements {
                 check_ink(&rt, &elements, el, &context);
             }

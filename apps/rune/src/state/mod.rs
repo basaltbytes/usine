@@ -33,7 +33,7 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 
-use rune::{Image, ImageCache, Provided, TextEdit, WindowHandle};
+use rune::{El, Image, ImageCache, Provided, TextEdit, WindowHandle};
 use rune_kit::diff::DiffState;
 use rune_kit::shell::PaneState;
 use rune_kit::{SelectState, ToastStack};
@@ -281,6 +281,8 @@ pub struct AppState {
     pub attention_seeded: bool,
     pub frame_remembered: bool,
     pub is_scene_fixture: bool,
+    /// Fills the window in place of the app, for a scene that isn't one of its pages.
+    pub(crate) scene_page: Option<fn(&AppState) -> El>,
     desk_loaded: bool,
     window: Option<WindowHandle>,
     dock_badge: dock_badge::DockBadge,

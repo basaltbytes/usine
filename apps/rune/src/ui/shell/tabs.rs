@@ -45,14 +45,10 @@ pub(super) fn strip(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> 
             .key("tab-new"),
         state.chord(ids::TAB_NEW),
     );
-    let strip = TabStrip::new(STRIP, TabOrientation::Horizontal)
+    let strip = styled(width, theme)
         .tabs(tabs)
         .active(Some(&selected))
-        .viewport_width(width)
-        .overflow(OVERFLOW)
         .drag_state(&workspace.drag, |s: &mut AppState| &mut s.workspace.drag)
-        .fill(theme.kit.c.bg_base)
-        .close_icon(&icons::CLOSE)
         .on_select(|s: &mut AppState, id, tx| run_on(s, ids::TAB_SELECT, id, tx))
         .on_close(|s: &mut AppState, id, tx| run_on(s, ids::TAB_CLOSE, id, tx))
         .on_reorder(|s: &mut AppState, moved, tx| reorder(s, &moved, tx));
@@ -66,6 +62,16 @@ pub(super) fn strip(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> 
         Some(width) => strip.w(width),
         None => strip,
     }
+}
+
+/// A strip with the look of the one in the toolbar row, without tabs. Build it with
+/// [`UsineTheme::detail_kit`].
+pub(crate) fn styled<'a>(width: Option<f32>, theme: &UsineTheme) -> TabStrip<'a, AppState> {
+    TabStrip::new(STRIP, TabOrientation::Horizontal)
+        .viewport_width(width)
+        .overflow(OVERFLOW)
+        .fill(theme.kit.c.bg_base)
+        .close_icon(&icons::CLOSE)
 }
 
 fn item(state: &AppState, tab: &Tab, several: bool) -> TabItem<'static, AppState> {

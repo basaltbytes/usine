@@ -175,7 +175,7 @@ pub fn choice_pills(
         }
 
         if disabled {
-            pill = pill.opacity(0.50);
+            pill = pill.opacity(0.50).disabled(true);
         } else {
             let cb = Rc::clone(&handler);
             let val = value.clone();
