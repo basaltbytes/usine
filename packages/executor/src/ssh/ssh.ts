@@ -20,6 +20,7 @@ import { remoteExecutorFor } from "../remote/remote.ts";
 import { attemptHomesFor } from "./attempt-homes.ts";
 import { sshContainersFor } from "./container.ts";
 import { verifyFreeDisk } from "./disk.ts";
+import { verifyTemporaryStorage } from "./temporary-storage.ts";
 import { sshCredentialsFor } from "./credentials.ts";
 import { gatewayAttachmentsFor } from "./gateway/attachments.ts";
 import { gatewayRepositoryUrl } from "./gateway/environment.ts";
@@ -42,7 +43,12 @@ const makeSshExecutor = (options: SshExecutorOptions) =>
     const harnesses = yield* Harnesses;
     const { catalog } = harnesses;
     const remoteCommands = yield* remoteCommandsFor;
-    const reset = machineResetFor(catalog, remoteCommands, options.instance, options.instanceId);
+    const reset = yield* machineResetFor(
+      catalog,
+      remoteCommands,
+      options.instance,
+      options.instanceId,
+    );
     const { commands } = reset;
     const base = options.ssh ?? DEFAULT_SSH;
     if (new Set(options.workers.map(({ name }) => name)).size !== options.workers.length)
@@ -348,8 +354,15 @@ const makeSshExecutor = (options: SshExecutorOptions) =>
           machine,
           isolation._tag === "Container" ? Option.some(isolation.settings.runtime) : Option.none(),
           "prepare",
+        ).pipe(
+          Effect.andThen(
+            isolation._tag === "Container"
+              ? verifyTemporaryStorage(commands, machine, "prepare")
+              : Effect.void,
+          ),
         ),
       runsContainers: true,
+      containers: containers.operations,
       repositoryUrl: (machine, repository) =>
         Option.match(machine.gateway, {
           onNone: () => codeHost.cloneUrl(repository),

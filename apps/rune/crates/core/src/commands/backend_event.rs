@@ -4,16 +4,17 @@ use serde_json::Value;
 
 use crate::api::types::{
     ApiVersions, AuthInfoView, AuthSessionResponse, ConfigProblem, ConfigurationCapabilitiesView,
-    ConfigurationEntityView, ConfigurationRevisionPage, ConfigurationRevisionView,
-    ConfigurationView, ConfigurationWriteProgress, ConversationEventEntry, ConversationListEntry,
-    ConversationStatusView, ConversationView, CreatedIssue, CreatedTokenResponse, DeskView,
-    FactoryOverview, FileChangesScope, FileChangesView, GitHubIdentityView, InstanceTokenView,
-    ItemView, LoopPreviewResponse, MemberView, Message, NeedView, PluginOperationView,
-    PluginPreflightView, PluginsView, ProjectView, ProviderStatusView, PullRequestMergeCheckView,
-    RepositoryLabelView, RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView,
-    RunSummaryView, SetupIdentityOutcome, SetupStateView, StandingGrantView, StandingGrantsView,
-    StatisticsView, StatisticsWindow, SupervisorActionsView, TaskRunsPageView, TaskView,
-    UpgradeView, WorkerPreflightView, WorkersResponse,
+    ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionPage,
+    ConfigurationRevisionView, ConfigurationView, ConfigurationWriteProgress,
+    ConversationEventEntry, ConversationListEntry, ConversationStatusView, ConversationView,
+    CreatedIssue, CreatedTokenResponse, DeskView, FactoryOverview, FileChangesScope,
+    FileChangesView, GitHubIdentityView, InstanceTokenView, ItemView, LoopPreviewResponse,
+    MemberView, Message, NeedView, PluginOperationView, PluginPreflightView, PluginsView,
+    ProjectView, ProviderStatusView, PullRequestMergeCheckView, RepositoryLabelView,
+    RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView, RunSummaryView,
+    SetupIdentityOutcome, SetupStateView, StandingGrantView, StandingGrantsView, StatisticsView,
+    StatisticsWindow, SupervisorActionsView, TaskRunsPageView, TaskView, UpgradeView,
+    WorkerPreflightView, WorkersResponse,
 };
 use crate::config::SavedConnection;
 use crate::flow::EntitySaveResult;
@@ -219,6 +220,11 @@ pub enum BackendEvent {
     FlowEntityReloaded {
         project: String,
         entity: ConfigurationEntityView,
+    },
+    FlowEntityReloadFailed {
+        project: String,
+        key: ConfigurationEntityKey,
+        error: String,
     },
     LoopTextSaved {
         project: String,

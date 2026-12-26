@@ -12,7 +12,9 @@ use usine_rune_core::flow::{
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, ink_over, painted, tone_border};
 pub use crate::ui::components::{brand_mark_el, with_raised_shadow};
-use crate::ui::loops::state::{open_label_popover, open_loop_drawer, open_moment_popover};
+use crate::ui::loops::state::{
+    LoopsAccess, open_label_popover, open_loop_drawer, open_moment_popover, toggle_label_selection,
+};
 
 pub fn label_anchor_key(label_name: &str) -> String {
     format!("flow-label-{}", canonical_label_name(label_name))
@@ -115,11 +117,13 @@ pub fn label_token_el(
         .min_w(0.0)
 }
 
-/// Renders a positioned `LabelNode` (`200 × 52`) in world coordinates.
+/// Renders a positioned `LabelNode` (`200 × 52`) in world coordinates. A press opens the label's
+/// form, or selects the label when the access is read-only.
 pub fn label_node(
     label: &FlowLabel,
     rect: [f32; 4],
     selected: bool,
+    access: LoopsAccess,
     opacity: &Live<f32>,
     theme: &UsineTheme,
 ) -> El {
@@ -182,8 +186,11 @@ pub fn label_node(
                 .set_hover_for(Focus::Label(hover_name.clone()), inside);
             tx.live_only();
         })
-        .on_press(move |s: &mut AppState| {
-            open_label_popover(s, Some(&label_clone), anchor_for_click.clone());
+        .on_press(move |s: &mut AppState| match access {
+            LoopsAccess::Edit => {
+                open_label_popover(s, Some(&label_clone), anchor_for_click.clone());
+            }
+            LoopsAccess::ReadOnly => toggle_label_selection(s, &label_clone.name),
         })
         .child(top_row)
         .child(
@@ -239,6 +246,7 @@ pub struct LoopNodeProps<'a> {
     pub changed: bool,
     pub failed: bool,
     pub selected: bool,
+    pub access: LoopsAccess,
     pub opacity: &'a Live<f32>,
     pub open_moment: Option<&'a (String, MomentRef)>,
     pub problems: &'a [ConfigProblem],
@@ -410,6 +418,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
                 props.labels,
                 is_open,
                 has_problem,
+                props.access,
                 theme,
             ));
         }
@@ -462,14 +471,12 @@ fn moment_row(
     labels: &[FlowLabel],
     is_open: bool,
     has_problem: bool,
+    access: LoopsAccess,
     theme: &UsineTheme,
 ) -> El {
     let (title, phrase) = moment_title_and_phrase(moment);
     let item_stream = moment.item_stream(flow.stream.clone());
     let anchor = row_anchor_key(&flow.id, &moment.id);
-    let loop_id_click = flow.id.clone();
-    let kind_click = moment.kind.clone();
-    let anchor_click = anchor.clone();
 
     let title_font = if matches!(moment.kind, MomentRef::Outcome(_)) {
         theme.kit.ty.mono
@@ -525,7 +532,7 @@ fn moment_row(
     }
 
     let mut btn = row()
-        .key(anchor)
+        .key(anchor.clone())
         .w_full()
         .h(FLOW_SIZES.row_height)
         .px(12.0)
@@ -536,20 +543,20 @@ fn moment_row(
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.hover_subtle)
-        .cursor(Cursor::Pointer)
         .help(format!("{} {phrase}", flow.short_name))
-        .on_press(move |s: &mut AppState| {
-            open_moment_popover(
-                s,
-                loop_id_click.clone(),
-                kind_click.clone(),
-                anchor_click.clone(),
-                false,
-            );
-        })
         .child(lead)
         .child(tokens);
+
+    if access == LoopsAccess::Edit {
+        let loop_id = flow.id.clone();
+        let kind = moment.kind.clone();
+        btn = btn
+            .hover(theme.colors.hover_subtle)
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut AppState| {
+                open_moment_popover(s, loop_id.clone(), kind.clone(), anchor.clone(), false);
+            });
+    }
 
     if has_problem {
         btn = btn

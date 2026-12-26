@@ -70,9 +70,9 @@ export interface SshWorkerContainer {
   readonly memoryMib: Option.Option<ContainerMemoryMib>;
   /** The maximum number of processes and threads. */
   readonly pids: Option.Option<ContainerPids>;
-  /** The shared-memory capacity in MiB, or `None` for 2048, capped at the memory limit. */
+  /** The `/dev/shm` capacity in MiB, or `None` for `tmpfsSizeMib`, capped at the memory limit. */
   readonly shmSizeMib: Option.Option<ContainerScratchMib>;
-  /** The temporary-file capacity in MiB, or `None` for 2048, capped at the memory limit. */
+  /** The `/dev/shm` capacity in MiB if `shmSizeMib` is `None`, or `None` for 2048. */
   readonly tmpfsSizeMib: Option.Option<ContainerScratchMib>;
 }
 

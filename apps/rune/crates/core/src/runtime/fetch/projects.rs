@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::types::ConfigurationEntityKey;
 
 impl FetchCtx {
     pub async fn fetch_desk(&self) -> bool {
@@ -471,9 +472,10 @@ impl FetchCtx {
                     error = %err,
                     "Failed to reload configuration entity"
                 );
-                self.emit(BackendEvent::ActionFinished {
-                    label: format!("Reload {kind} {identifier}"),
-                    error: Some(err.to_string()),
+                self.emit(BackendEvent::FlowEntityReloadFailed {
+                    project: project.to_owned(),
+                    key: ConfigurationEntityKey::new(kind, identifier),
+                    error: err.to_string(),
                 });
             }
         }

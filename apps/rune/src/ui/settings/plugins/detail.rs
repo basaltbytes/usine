@@ -363,8 +363,10 @@ pub(super) fn plugin_form_body(
         ));
     }
 
-    if let Some(manifest) = plugin.and_then(|p| p.manifest.as_ref()) {
-        body = super::fields::append(body, state, manifest, theme);
+    if let Some(plugin) = plugin
+        && let Some(manifest) = &plugin.manifest
+    {
+        body = super::fields::append(body, state, &plugin.name, manifest, theme);
     }
     settings_card("Plugin configuration", None, None, body, theme)
 }
