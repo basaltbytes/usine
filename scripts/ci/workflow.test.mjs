@@ -546,6 +546,11 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
     /matrix\.leg == 'executor' && 'docker'/u,
     "the executor leg runs sandbox container tests on Docker",
   );
+  const podmanTest = workflow.jobs.podman.steps.find(({ env }) => env?.USINE_SANDBOX_TEST_RUNTIME);
+  assert.equal(podmanTest.env.USINE_SANDBOX_TEST_RUNTIME, "podman");
+  const [, podmanFile] = podmanTest.run.match(/vitest run (\S+)$/u);
+  // The test skips without a runtime, and a file that doesn't exist would leave Podman untested.
+  assert.ok(existsSync(new URL(`packages/executor/${podmanFile}`, root)), podmanFile);
 
   // Verify GCE instance template produced by the webhook service keeps all Spot isolation guarantees.
   const instance = buildInstanceBody({
@@ -584,6 +589,7 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
     "static",
     "test",
     "git-oldest",
+    "podman",
     "macos-changes",
     "macos",
     "rune-macos",

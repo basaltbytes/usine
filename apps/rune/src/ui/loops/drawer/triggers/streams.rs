@@ -10,6 +10,7 @@ use usine_rune_core::flow::{FlowLoop, FlowStream};
 
 use crate::state::AppState;
 use crate::theme::UsineTheme;
+use crate::ui::loops::drawer::facts::text_fact;
 use crate::ui::loops::state::{edit_loop_field_and_check, trigger_loop_check};
 use crate::ui::markdown::sanitize_key_segment;
 
@@ -96,14 +97,14 @@ fn switch(state: &mut AppState, id: &str, stream: FlowStream) {
     trigger_loop_check(state, id, None);
 }
 
-pub(super) fn controls(state: &AppState, flow: &FlowLoop, theme: &UsineTheme) -> (El, bool) {
-    let current = descriptor(&state.capabilities, &flow.stream);
+/// Returns the streams that a loop can run on, with their labels.
+fn options(capabilities: &ConfigurationCapabilitiesView) -> Vec<(FlowStream, String)> {
     let mut options = vec![
         (FlowStream::Issue, "Issues".to_owned()),
         (FlowStream::Pr, "Pull requests".to_owned()),
         (FlowStream::Schedule, "Schedule".to_owned()),
     ];
-    for option in &state.capabilities.streams {
+    for option in &capabilities.streams {
         if let Some(stream @ FlowStream::Plugin(_)) = FlowStream::from_wire(&option.name) {
             options.push((
                 stream,
@@ -115,8 +116,44 @@ pub(super) fn controls(state: &AppState, flow: &FlowLoop, theme: &UsineTheme) ->
             ));
         }
     }
+    options
+}
+
+/// Returns whether each run of a loop on `stream` works on an item.
+pub(in crate::ui::loops::drawer) fn takes_items(state: &AppState, stream: &FlowStream) -> bool {
+    stream.is_item_stream() || descriptor(&state.capabilities, stream).subject == "item"
+}
+
+/// Renders the loop's stream and its settings as facts, and returns whether the stream has labels.
+pub(in crate::ui::loops::drawer) fn facts(
+    state: &AppState,
+    flow: &FlowLoop,
+    theme: &UsineTheme,
+) -> (El, bool) {
+    let current = descriptor(&state.capabilities, &flow.stream);
+    let label = options(&state.capabilities)
+        .into_iter()
+        .find(|(stream, _)| *stream == flow.stream)
+        .map_or_else(|| flow.stream.as_wire().to_owned(), |(_, label)| label);
+    let mut facts = col().w_full().child(text_fact("Runs on", label, theme));
+    for field in &current.setting_fields {
+        facts = facts.child(text_fact(&field.label, setting_text(flow, field), theme));
+    }
+    if current.subject == "item" {
+        let backfill = match flow.backfill {
+            None => "Default",
+            Some(true) => "On",
+            Some(false) => "Off",
+        };
+        facts = facts.child(text_fact("Backfill", backfill, theme));
+    }
+    (facts, current.labels)
+}
+
+pub(super) fn controls(state: &AppState, flow: &FlowLoop, theme: &UsineTheme) -> (El, bool) {
+    let current = descriptor(&state.capabilities, &flow.stream);
     let mut buttons = row().w_full().gap(4.0).flex_wrap();
-    for (stream, label) in options {
+    for (stream, label) in options(&state.capabilities) {
         let id = flow.id.clone();
         let key = sanitize_key_segment(stream.as_wire());
         buttons = buttons.child(
@@ -164,6 +201,19 @@ pub(super) fn controls(state: &AppState, flow: &FlowLoop, theme: &UsineTheme) ->
     (body, current.labels)
 }
 
+/// Returns the loop's value of a stream setting, or the setting's default.
+fn setting_text(flow: &FlowLoop, field: &StreamSettingField) -> String {
+    let trigger = &flow.raw["trigger"];
+    let value = trigger
+        .get(&field.key)
+        .or_else(|| trigger["settings"].get(&field.key))
+        .unwrap_or(&field.default);
+    value
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| value.to_string())
+}
+
 fn setting(
     state: &AppState,
     flow: &FlowLoop,
@@ -171,14 +221,7 @@ fn setting(
     theme: &UsineTheme,
 ) -> El {
     let key = field.key.clone();
-    let value = flow.raw["trigger"]
-        .get(&key)
-        .or_else(|| flow.raw["trigger"]["settings"].get(&key))
-        .unwrap_or(&field.default);
-    let initial = value
-        .as_str()
-        .map(str::to_owned)
-        .unwrap_or_else(|| value.to_string());
+    let initial = setting_text(flow, field);
     let edit = state
         .loops_ui
         .trigger_inputs

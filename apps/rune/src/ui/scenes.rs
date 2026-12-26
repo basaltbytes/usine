@@ -129,6 +129,11 @@ static SCENES: &[SceneEntry] = &[
     ("run-ansi-output", run::ansi_output),
     ("loops", scene_loops),
     ("loops-drawer", scene_loops_drawer),
+    ("loops-read-only", detail::scene_loops_read_only),
+    (
+        "loops-drawer-read-only",
+        detail::scene_loops_drawer_read_only,
+    ),
     ("loops-menu", detail::scene_loops_menu),
     ("loops-source", detail::scene_loops_source),
     ("loops-label-edit", scene_loops_label_edit),

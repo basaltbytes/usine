@@ -79,7 +79,9 @@ Without [project access](../docs/src/content/docs/guides/use-the-desktop-app.md#
 
 A member who can't move a card can't drag it, and **Move to** in its menu gives the server's reason. A member who can't merge sees **Merge** disabled with the reason.
 
-Use `--scene board-menu-read-only`, `--scene task-read-only`, `--scene conversations-read-only`, `--scene run-without-intervene`, `--scene run-access-denied`, or `--scene no-project-access` to inspect these states.
+The **Loops** page is read-only unless the last read of the project's configuration entity allows `can.replaceConfigurationEntity`, and **New loop** needs the project's `can.createEntity.loop`. The drawer then shows each field as a fact and doesn't ask the server to check the loop. A failed reload of that entity, such as with **Reload lanes**, also ends edit access.
+
+Use `--scene board-menu-read-only`, `--scene task-read-only`, `--scene conversations-read-only`, `--scene loops-read-only`, `--scene loops-drawer-read-only`, `--scene run-without-intervene`, `--scene run-access-denied`, or `--scene no-project-access` to inspect these states.
 
 ## Supervisor conversations
 

@@ -7,6 +7,9 @@ const [operation, ...args] = process.argv.slice(2);
 const root = process.env.USINE_TEST_CONTAINERS;
 
 switch (operation) {
+  case "info":
+    process.stdout.write("daemon-1 /var/lib/containers overlay\n");
+    break;
   case "rm":
     fs.rmSync(path.join(root, args.at(-1)), { recursive: true, force: true });
     break;

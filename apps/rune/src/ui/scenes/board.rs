@@ -1,4 +1,4 @@
-//! The project whose board the scenes show.
+//! The sample project of the scenes, with its board.
 
 use usine_rune_core::api::types::{
     BoardItemLink, BoardLaneSource, BoardLaneView, BoardTaskView, BoardView, Can, CostView,
