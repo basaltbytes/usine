@@ -5,16 +5,17 @@ use rune::{El, TextEdit, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextArea, TextInput};
 use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::ConfigurationCapabilitiesView;
+use usine_rune_core::version_gate::UpdateChannel;
 
 use super::serialize::{string_field_from_value, value_at};
 use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{Callout, compact_empty_state};
+use crate::ui::components::{Callout, Switch, compact_empty_state};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     choice_pills, ensure_nested_object, field_block, field_divider, field_problem, field_row,
-    settings_card, toggle_switch,
+    settings_card,
 };
 use crate::ui::settings::effort::{EFFORT_HINT, EffortControl, effort_control};
 
@@ -211,11 +212,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         .child(field_row(
             "Allow usage credits",
             Some("Continue running attempts on metered usage credits after a subscription plan hits its limit."),
-            toggle_switch(
-                "instance-allow-usage-credits",
-                allow_credits,
-                disabled,
-                move |s: &mut AppState| {
+            Switch::new("Allow usage credits", allow_credits).disabled(disabled).on_toggle(move |s: &mut AppState| {
                     let root = ensure_root_object(s);
                     let settings = ensure_nested_object(root, "settings");
                     if allow_credits {
@@ -224,9 +221,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                         settings.insert("allow_usage_credits".to_owned(), Value::Bool(true));
                     }
                     s.entity_editor.changed();
-                },
-                theme,
-            ),
+                }).build(theme).key("instance-allow-usage-credits"),
             theme,
         ))
         .child(field_divider(theme))
@@ -284,10 +279,12 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
             None,
             choice_pills(
                 "instance-upgrade-channel",
-                &[
-                    ("latest".to_owned(), "Latest".to_owned()),
-                    ("next".to_owned(), "Next".to_owned()),
-                ],
+                &[UpdateChannel::Stable, UpdateChannel::Next].map(|channel| {
+                    (
+                        channel.npm_dist_tag().to_owned(),
+                        channel.label().to_owned(),
+                    )
+                }),
                 upgrade_channel,
                 disabled,
                 |s: &mut AppState, next: String| {
@@ -417,11 +414,9 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         .child(field_row(
             "Enable OpenTelemetry tracing",
             Some("OTLP/HTTP protobuf export"),
-            toggle_switch(
-                "instance-tracing-enabled",
-                tracing_enabled,
-                disabled,
-                move |s: &mut AppState| {
+            Switch::new("Enable OpenTelemetry tracing", tracing_enabled)
+                .disabled(disabled)
+                .on_toggle(move |s: &mut AppState| {
                     let root = ensure_root_object(s);
                     if tracing_enabled {
                         root.remove("tracing");
@@ -434,9 +429,9 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                     s.entity_editor.form_inputs.remove("tracing.otlp_url");
                     s.entity_editor.form_inputs.remove("tracing.service_name");
                     s.entity_editor.changed();
-                },
-                theme,
-            ),
+                })
+                .build(theme)
+                .key("instance-tracing-enabled"),
             theme,
         ));
 
@@ -532,11 +527,9 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
         Some(
             "Run an interactive supervisor that observes runs and answers operator conversations.",
         ),
-        toggle_switch(
-            "instance-supervisor-enabled",
-            supervisor_enabled,
-            disabled,
-            move |s: &mut AppState| {
+        Switch::new("Enable supervisor", supervisor_enabled)
+            .disabled(disabled)
+            .on_toggle(move |s: &mut AppState| {
                 let root = ensure_root_object(s);
                 let settings = ensure_nested_object(root, "settings");
                 if supervisor_enabled {
@@ -555,9 +548,9 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
                     s.entity_editor.form_inputs.remove(key);
                 }
                 s.entity_editor.changed();
-            },
-            theme,
-        ),
+            })
+            .build(theme)
+            .key("instance-supervisor-enabled"),
         theme,
     ));
 

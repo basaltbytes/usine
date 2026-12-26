@@ -155,7 +155,8 @@ export const linkedWorktree = <E>(
  *
  * - `reattach`: a restart reattaches its parent task, or repeats a harvest whose result wasn't
  *   stored.
- * - `unconfirmed-stop`: its parent task or its children may still run in it.
+ * - `unconfirmed-stop`: its parent task or its children may still run in it, or its Attempt's
+ *   failure isn't stored; the `cancel` that confirms the stop reconciles it.
  * - `unrecorded-salvage`: its salvage is pushed, but no stored record names the salvage.
  * - `unpreserved-work`: its salvage didn't push all of its work.
  * - `recovery`: a later recovery reconciles it.

@@ -3,7 +3,7 @@
 use rune::{ElementInfo, Runtime};
 
 use crate::commands::ids;
-use crate::state::AppState;
+use crate::state::{AppState, MergeConfirmation};
 use crate::ui::loops::state::{DrawerOverlay, open_new_loop_modal, open_preview_modal};
 use crate::ui::tests::run;
 use crate::ui::tests_layout::mount_scene;
@@ -35,7 +35,12 @@ fn a_dialog_lies_over_the_run_drawer_and_beside_readable_toasts() {
             "task",
             |s| {
                 let task = s.active_task.as_mut().expect("task");
-                task.confirm_merge_pr = Some((188, "head".to_owned()));
+                task.confirm_merge_pr = Some(MergeConfirmation {
+                    pull_number: 188,
+                    title: "Title".to_owned(),
+                    head: "head".to_owned(),
+                    method: "squash".to_owned(),
+                });
             },
             "task-merge-confirm-btn",
         ),

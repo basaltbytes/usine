@@ -11,6 +11,7 @@ import {
   InfraFailure,
   RunawayFailure,
 } from "@usine/core/attempt/failure";
+import { describeUnverifiedHandoff, unpushedBranchFailure } from "@usine/core/ci";
 import type { AttemptRecovery, RecoverySink } from "@usine/core/attempt/salvage";
 import type { GatewayCredentialKind, MachineId } from "@usine/core/worker";
 import type { AttemptWindowsRead, Harvest, HarvestSpec } from "@usine/core/step/harvest";
@@ -98,8 +99,8 @@ export interface DurableCheckout {
   /** Keeps the checkout on disk so a restart can reattach the parent or repeat an unrecorded harvest. */
   readonly keepForReattach: Effect.Effect<void>;
   /**
-   * Keeps the checkout on disk, without salvage, while the parent task may still run in it.
-   * `reconcileKept` salvages it once a stop is confirmed.
+   * Keeps the checkout on disk, without salvage, while the parent task may still run in it or the
+   * Attempt's failure isn't stored. `reconcileKept` salvages it once a stop is confirmed.
    */
   readonly keepUntilStopped: Effect.Effect<void>;
   /**
@@ -156,8 +157,8 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
   const attempts = new Map<AttemptId, ActiveAttempt>();
   const cancellations = yield* keyedLockFor<AttemptId>();
   /**
-   * The reconciliation of each checkout kept while its parent task isn't confirmed stopped, by
-   * Attempt. The `cancel` that confirms the stop runs it.
+   * The reconciliation of each checkout that `keepUntilStopped` kept, by Attempt. The `cancel` that
+   * confirms the stop runs it.
    */
   const unstopped = new Map<AttemptId, Effect.Effect<void>>();
   /** Completed by each launch after it adds its Attempt to `attempts`. */
@@ -278,9 +279,9 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
   });
 
   /**
-   * Keeps the checkout of an Attempt whose parent task may still run in it, so neither salvage nor
-   * removal runs under the task, and registers its reconciliation for the `cancel` that confirms
-   * the stop (#523).
+   * Keeps the checkout of an Attempt, without salvage, and registers its reconciliation for the
+   * `cancel` that confirms the stop of the parent task. The task may still run in the checkout
+   * (#523), or the Attempt's failure isn't stored.
    */
   const keepUntilStopped = Effect.fn("DurableSession.keepUntilStopped")(function* (
     attemptId: AttemptId,
@@ -321,10 +322,6 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
         ),
         Effect.ignore,
       ),
-    );
-    yield* Effect.logWarning(
-      "The Attempt's parent task may still run in its checkout; the checkout stays, without salvage, until a stop is confirmed",
-      fields,
     );
   });
 
@@ -402,9 +399,13 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
       const harvest = yield* checkout
         .harvest(markers, io.windows)
         .pipe(Effect.catch(protectIssues));
-      // An output read failure must not turn a rejected issue report into a retryable failure.
+      const unpushed = Option.flatMap(harvest.unverifiedHandoff, (reason) =>
+        unpushedBranchFailure(reason, spec.payload),
+      );
+      // An output read failure must not turn a rejected issue report into a retryable failure, or
+      // replace the failure of an unpushed branch.
       const outputs =
-        harvest.unverifiedIssues.length === 0
+        harvest.unverifiedIssues.length === 0 && Option.isNone(unpushed)
           ? yield* checkout.readOutputs.pipe(Effect.catch(protectIssues))
           : [];
       const harvested = harvestedResult(report, harvest, outputs);
@@ -416,6 +417,31 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
         return yield* harvested.failure;
       }
       const result = harvested.success;
+      if (Option.isSome(unpushed)) {
+        yield* Effect.logWarning(
+          "The Attempt's session ended as a success without its branch on origin; the Attempt fails and its checkout is salvaged",
+          {
+            attemptId,
+            worker: prepared.worker,
+            detail: Option.getOrUndefined(
+              Option.map(harvest.unverifiedHandoff, describeUnverifiedHandoff),
+            ),
+          },
+        );
+        const failure = yield* unpushed.value.pipe(protectIssues, Effect.flip);
+        // Stored before the release removes the checkout, so a restart finishes the Attempt with
+        // this failure instead of harvesting again.
+        yield* runtime.recordResult(attemptId, failure).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning(
+              "Could not record the Attempt's failure in durable storage; preserving the checkout until the engine confirms the Attempt's stop",
+              { attemptId, errorTag: error._tag, message: error.message },
+            ).pipe(Effect.andThen(keepUntilStopped(attemptId, prepared.worker, checkout, io))),
+          ),
+          Effect.ignore,
+        );
+        return yield* failure;
+      }
       yield* Effect.logInfo("The Attempt's parent task finished", {
         attemptId,
         facts: result.result.facts.length,
@@ -462,8 +488,13 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
                 }),
                 Option.exists(stop, ({ _tag }) => _tag === "Drain") ? "drain" : "settle",
               ).pipe(Effect.result);
-              if (Result.isFailure(stopped))
+              if (Result.isFailure(stopped)) {
                 yield* keepUntilStopped(attemptId, prepared.worker, checkout, io);
+                yield* Effect.logWarning(
+                  "The Attempt's parent task may still run in its checkout; the checkout stays, without salvage, until a stop is confirmed",
+                  { attemptId, worker: prepared.worker },
+                );
+              }
               yield* recordPostedComments(attemptId, checkout, io);
             }
           }

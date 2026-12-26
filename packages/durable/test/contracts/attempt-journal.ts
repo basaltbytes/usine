@@ -3,12 +3,10 @@ import { AgentSessionId, ChildSessionCount } from "@usine/core/agent/session";
 import { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { WorkerName } from "@usine/core/worker";
-import { StepCompletion, StepResult } from "@usine/core/step/result";
-import { DateTime, Duration, Effect, Equal, Exit, Option, References, Result } from "effect";
+import { DateTime, Effect, Equal, Exit, Option, References, Result } from "effect";
 
-import { AttemptReport, StoredRequest } from "../../src/attempt-runtime.ts";
+import { AttemptReport } from "../../src/attempt-runtime.ts";
 import {
-  AttemptJournal,
   ChildProgress,
   ContinuationsSaved,
   ReceiptsSaved,
@@ -41,13 +39,13 @@ import {
   Transition,
   UsageSaved,
 } from "../../src/coordinator/journal.ts";
-import { attemptRequest } from "../support.ts";
-import type { FailingJournalFixture, JournalAdapter, JournalFixture } from "./adapter.ts";
-
-const storedRequest = (attemptId: string, cwd = "/workspace/usine") => {
-  const { spec, worker } = attemptRequest(attemptId);
-  return StoredRequest.make({ spec, worker, cwd });
-};
+import {
+  type FailingJournalFixture,
+  type JournalAdapter,
+  journal,
+  storedRequest,
+  using,
+} from "./adapter.ts";
 
 const envelope = (attemptId: AttemptId, sequence: number) =>
   AttemptChannel.OutboundEnvelope.make({
@@ -87,9 +85,6 @@ const step = (
   });
 
 const revision = JournalRevision.make;
-const using = <A, E>(fixture: JournalFixture, work: Effect.Effect<A, E, AttemptJournal>) =>
-  work.pipe(Effect.provide(fixture.open));
-const journal = Effect.service(AttemptJournal);
 const dies = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.exit, Effect.map(Exit.hasDies));
 
@@ -1266,39 +1261,6 @@ export const attemptJournalContract = (adapter: JournalAdapter) =>
             }),
           );
         }).pipe(Effect.scoped),
-    );
-
-    it.effect("records the result and keeps the longest unsupervised time across a reopen", () =>
-      Effect.gen(function* () {
-        const fixture = yield* adapter.fixture;
-        const request = storedRequest("attempt-result");
-        const attemptId = request.spec.attemptId;
-        const result = StepCompletion.fromResult(
-          StepResult.make({ message: "Opened #1.", facts: [] }),
-        );
-        yield* using(
-          fixture,
-          Effect.gen(function* () {
-            const store = yield* journal;
-            yield* store.open(request);
-            yield* store.recordUnsupervised(attemptId, Duration.minutes(5));
-            yield* store.recordUnsupervised(attemptId, Duration.minutes(2));
-            yield* store.recordResult(attemptId, result);
-          }),
-        );
-        const reopened = yield* using(
-          fixture,
-          journal.pipe(Effect.flatMap((journal) => journal.load(attemptId))),
-        );
-
-        assert.deepStrictEqual(
-          Option.map(reopened, ({ result, unsupervised }) => ({ result, unsupervised })),
-          Option.some({
-            result: Option.some(result),
-            unsupervised: Option.some(Duration.minutes(5)),
-          }),
-        );
-      }).pipe(Effect.scoped),
     );
   });
 

@@ -4,16 +4,17 @@ use serde_json::Value;
 
 use crate::api::types::{
     ApiVersions, AuthInfoView, AuthSessionResponse, ConfigProblem, ConfigurationCapabilitiesView,
-    ConfigurationEntityView, ConfigurationRevisionPage, ConfigurationRevisionView,
-    ConfigurationView, ConfigurationWriteProgress, ConversationEventEntry, ConversationListEntry,
-    ConversationStatusView, ConversationView, CreatedIssue, CreatedTokenResponse, DeskView,
-    FactoryOverview, FileChangesScope, FileChangesView, GitHubIdentityView, InstanceTokenView,
-    ItemView, LoopPreviewResponse, MemberView, Message, NeedView, PluginOperationView,
-    PluginPreflightView, PluginsView, ProjectView, ProviderStatusView, PullRequestMergeCheckView,
-    RepositoryLabelView, RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView,
-    RunSummaryView, SetupIdentityOutcome, SetupStateView, StandingGrantView, StandingGrantsView,
-    StatisticsView, StatisticsWindow, SupervisorActionsView, TaskRunsPageView, TaskView,
-    UpgradeView, WorkerPreflightView, WorkersResponse,
+    ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionPage,
+    ConfigurationRevisionView, ConfigurationView, ConfigurationWriteProgress,
+    ConversationEventEntry, ConversationListEntry, ConversationStatusView, ConversationView,
+    CreatedIssue, CreatedTokenResponse, DeskView, FactoryOverview, FileChangesScope,
+    FileChangesView, GitHubIdentityView, InstanceTokenView, ItemView, LoopPreviewResponse,
+    MemberView, Message, NeedView, PluginOperationView, PluginPreflightView, PluginsView,
+    ProjectView, ProviderStatusView, PullRequestMergeCheckView, RepositoryLabelView,
+    RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView, RunSummaryView,
+    SetupIdentityOutcome, SetupStateView, StandingGrantView, StandingGrantsView, StatisticsView,
+    StatisticsWindow, SupervisorActionsView, TaskRunsPageView, TaskView, UpgradeView,
+    WorkerPreflightView, WorkersResponse,
 };
 use crate::config::SavedConnection;
 use crate::flow::EntitySaveResult;
@@ -24,7 +25,7 @@ use crate::walkthrough::WalkthroughReviewState;
 
 use super::{
     BrowserAuthState, ConfigurationEntityProbe, ConfigurationWriteError, ConversationCreateOrigin,
-    LogLine, ReadError, ServerSnapshot, SetupManifestState, TaskKey, TokenView,
+    LogLine, ReadError, ReviewOutcome, ServerSnapshot, SetupManifestState, TaskKey, TokenView,
 };
 
 /// Asynchronous updates pushed from the Tokio actor into Rune UI state via `AppHandle::update`.
@@ -123,6 +124,11 @@ pub enum BackendEvent {
         pull_number: u64,
         merge: PullRequestMergeCheckView,
     },
+    MergeCheckFailed {
+        repository: String,
+        pull_number: u64,
+        error: String,
+    },
     MergePullFinished {
         repository: String,
         pull_number: u64,
@@ -215,6 +221,11 @@ pub enum BackendEvent {
         project: String,
         entity: ConfigurationEntityView,
     },
+    FlowEntityReloadFailed {
+        project: String,
+        key: ConfigurationEntityKey,
+        error: String,
+    },
     LoopTextSaved {
         project: String,
         name: String,
@@ -273,7 +284,7 @@ pub enum BackendEvent {
     },
     TaskReviewSent {
         request: u64,
-        result: Result<(), String>,
+        outcome: ReviewOutcome,
     },
     ConversationCreated {
         conversation: ConversationView,
@@ -321,9 +332,13 @@ pub enum BackendEvent {
     },
     PreferencesLoaded {
         reader: crate::config::ReaderMemory,
+        /// `None` when the preferences are read again: the app then holds newer comments.
+        review_comments: Option<crate::config::ReviewComments>,
         folded_lanes: std::collections::BTreeMap<String, bool>,
         folded_sidebar: std::collections::BTreeSet<String>,
     },
+    /// Whether the comments on diff lines are safe on disk, after a save or a failed load.
+    ReviewCommentsSaved(Result<(), String>),
     /// How the app shows itself outside its window, at start and after an edit of `config.json`.
     PresenceLoaded(crate::config::Presence),
     /// The theme ID in `config.json`, at start and after an edit of the file. No theme needs to

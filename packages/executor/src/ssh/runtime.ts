@@ -2,9 +2,11 @@ import { CONTAINER_LIMITS_SCRIPT } from "../container-limits.ts";
 import type { RemoteHost } from "@usine/agents/child-host";
 import type { WorkerName, ContainerLimits } from "@usine/core/worker";
 import { Effect, Option, Schema } from "effect";
+import { unreachableHost } from "../child-command.ts";
 import { WorkerCapabilityError } from "../executor.ts";
 import type { RemoteCommands } from "../remote/commands.ts";
 import { ContainerRuntime } from "../remote/runtime.ts";
+import { readStore, type RuntimeStore } from "../remote/store.ts";
 import type { SshMachine } from "./model.ts";
 
 /** Exit 3 means no runtime and no root-equivalent Docker access; 4 means socket access without a CLI. */
@@ -81,6 +83,7 @@ const PodmanInfo = Schema.Struct({
 const gap = (worker: WorkerName, message: string, cause: unknown) =>
   WorkerCapabilityError.make({ worker, capability: "container", message, cause });
 
+/** Returns the machine's container runtime with its store, or `None` if none is installed. */
 export const detectRuntime = Effect.fn("SshExecutor.detectContainerRuntime")(function* (
   commands: RemoteCommands,
   machine: SshMachine,
@@ -95,7 +98,7 @@ export const detectRuntime = Effect.fn("SshExecutor.detectContainerRuntime")(fun
   ]);
   if (result.exitCode === 3 && result.stdout.trim() === "") {
     yield* Effect.logWarning("No container runtime is installed", fields);
-    return Option.none<ContainerRuntime>();
+    return Option.none<RuntimeStore>();
   }
   const [name, ...details] = result.stdout.trim().split("\n");
   // Check host prerequisites even when podman info failed before it could report them.
@@ -157,7 +160,18 @@ export const detectRuntime = Effect.fn("SshExecutor.detectContainerRuntime")(fun
       version: details.join("\n"),
     });
   }
-  return Option.some(runtime);
+  const store = yield* readStore(commands, "preflight", machine.shell, runtime).pipe(
+    Effect.mapError((error) =>
+      unreachableHost(error)
+        ? error
+        : gap(
+            fields.worker,
+            `Can't identify the container store of ${runtime} on ${fields.host}, so its containers can't be told from another store's. ${error.message}`,
+            error,
+          ),
+    ),
+  );
+  return Option.some<RuntimeStore>({ runtime, store });
 });
 
 export { CONTAINER_LIMITS_SCRIPT as PODMAN_LIMITS_SCRIPT } from "../container-limits.ts";

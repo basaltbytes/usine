@@ -316,6 +316,40 @@ jobs:
           -- --tags-filter=git --passWithNoTests
       - run: node scripts/ci/turbo-cache.mjs verify
 
+  # Runs the test of an attempt container's /tmp on rootless Podman, set up as
+  # infra/hetzner/cloud-init.yaml sets up a worker. The executor leg runs the same test on Docker.
+  podman:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *pnpm
+      - *node
+      - *install
+      - name: Set up rootless Podman
+        timeout-minutes: 5
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            podman crun uidmap dbus-user-session libpam-systemd
+          sudo install -d -m 0755 /etc/systemd/system/user@.service.d /etc/containers/containers.conf.d
+          printf '[Service]\nDelegate=cpu cpuset io memory pids\n' |
+            sudo tee /etc/systemd/system/user@.service.d/delegate.conf
+          printf '[engine]\ncgroup_manager="systemd"\nruntime="crun"\n' |
+            sudo tee /etc/containers/containers.conf.d/90-usine.conf
+          sudo systemctl daemon-reload
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl restart "user@$(id -u).service"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+      - run: podman version
+      - run: pnpm turbo run build --filter='@usine/executor^...'
+      - name: Test an attempt container's /tmp
+        env:
+          USINE_SANDBOX_TEST_RUNTIME: podman
+        run: pnpm --filter @usine/executor exec vitest run test/ssh/temporary-directory/runtime.test.ts
+
   macos-changes:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -601,6 +635,7 @@ jobs:
         static,
         test,
         git-oldest,
+        podman,
         macos-changes,
         macos,
         flake,

@@ -4962,12 +4962,13 @@ describe("Operator write access", () => {
     mergePullRequest: {
       raw: {
         params: { owner: "basaltbytes", repository: "usine", item: "31" },
-        body: { head: mergeHead },
+        body: { head: mergeHead, method: "squash" },
       },
       input: PullRequestMerge.make({
         repository,
         pullRequest: GitHubItemNumber.make(31),
         head: mergeHead,
+        method: "squash",
       }),
       target: `${repository}#31 at ${mergeHead.slice(0, 7)}`,
       scope: alpha,

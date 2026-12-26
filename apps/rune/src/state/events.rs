@@ -2,19 +2,20 @@
 
 mod admin;
 mod config;
+mod flow;
 mod incoming;
 mod run;
+mod server;
 mod task;
 
 use rune::Tx;
 use usine_rune_core::api::types::{FactoryOverview, ProjectView, SetupIdentityOutcome};
-use usine_rune_core::commands::{
-    AppCommand, BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot,
-};
+use usine_rune_core::commands::{BackendEvent, BrowserAuthState, ServerPhase};
 
 use crate::ui::live_clock::arm_wake_if_needed;
 
-use super::{AppState, BoardMovePhase, LanePage, Route, SetupRead};
+use super::{AppState, LanePage, Route, SetupRead};
+use server::server_target_changed;
 
 const MAX_LOG_LINES: usize = 400;
 
@@ -34,6 +35,8 @@ impl AppState {
             | BackendEvent::RunLoadFailed { .. } => {}
             BackendEvent::ServerStatusChanged(snapshot) => {
                 let was_ready = self.server.phase == ServerPhase::Ready;
+                let other_member = snapshot.member_login.is_some()
+                    && snapshot.member_login != self.server.member_login;
                 let ready = snapshot.phase == ServerPhase::Ready;
                 if server_target_changed(&self.server, &snapshot) {
                     self.reset_instance_state();
@@ -52,6 +55,9 @@ impl AppState {
                     self.signed_out = false;
                 }
                 self.server = snapshot;
+                if ready && (!was_ready || other_member) {
+                    self.identify_author(None);
+                }
                 if ready && !was_ready {
                     self.load_task_review();
                     tx.instant();
@@ -163,31 +169,7 @@ impl AppState {
                 project,
                 item_key,
                 error,
-            } => {
-                if let Some(msg) = error {
-                    if let Some(list) = self.board_ui.moves.get_mut(&project) {
-                        list.retain(|m| m.item_key != item_key);
-                        if list.is_empty() {
-                            self.board_ui.moves.remove(&project);
-                        }
-                    }
-                    self.board_ui
-                        .move_errors
-                        .insert(project.clone(), msg.clone());
-                    self.push_toast(format!("Move item: {msg}"), true);
-                    self.send(AppCommand::SelectProject(project));
-                } else {
-                    self.board_ui.move_errors.remove(&project);
-                    if let Some(list) = self.board_ui.moves.get_mut(&project)
-                        && let Some(mv) = list.iter_mut().find(|m| m.item_key == item_key)
-                    {
-                        mv.phase = BoardMovePhase::Syncing;
-                    }
-                    if let Some(proj) = self.projects.get(&project).cloned() {
-                        self.board_ui.reconcile_moves(&proj, &self.folded_lanes);
-                    }
-                }
-            }
+            } => self.on_board_move_finished(project, item_key, error),
             BackendEvent::TaskLoaded {
                 key,
                 task,
@@ -271,6 +253,11 @@ impl AppState {
                 pull_number,
                 merge,
             } => self.on_merge_check_loaded(repository, pull_number, merge),
+            BackendEvent::MergeCheckFailed {
+                repository,
+                pull_number,
+                error,
+            } => self.on_merge_check_failed(&repository, pull_number, error),
             BackendEvent::MergePullFinished {
                 repository,
                 pull_number,
@@ -341,6 +328,11 @@ impl AppState {
                 self.loops_ui
                     .handle_entity_reloaded(&project, entity, self.configuration.as_ref());
             }
+            BackendEvent::FlowEntityReloadFailed {
+                project,
+                key,
+                error,
+            } => self.on_flow_entity_reload_failed(&project, &key, &error),
             BackendEvent::LoopTextSaved {
                 project,
                 name,
@@ -366,26 +358,12 @@ impl AppState {
                 project,
                 results,
                 summary,
-            } => {
-                let had_error = self
-                    .loops_ui
-                    .handle_save_finished(&project, &results, &summary);
-                self.push_toast(summary, had_error);
-            }
+            } => self.on_flow_save_finished(&project, &results, summary),
             BackendEvent::LoopCreated {
                 project,
                 name,
                 entity,
-            } => {
-                let short = usine_rune_core::flow::short_name(&name).to_owned();
-                self.loops_ui.handle_loop_created(
-                    &project,
-                    &name,
-                    entity,
-                    self.configuration.as_ref(),
-                );
-                self.push_toast(format!("Created loop {short}"), false);
-            }
+            } => self.on_loop_created(&project, &name, entity),
             BackendEvent::LoopCreateFailed { project, message } => {
                 self.loops_ui.handle_loop_create_failed(&project, &message);
                 self.push_toast(format!("Create loop: {message}"), true);
@@ -414,9 +392,8 @@ impl AppState {
             BackendEvent::TaskReviewLoaded { request, result } => {
                 self.review_loaded(request, result)
             }
-            BackendEvent::TaskReviewSent { request, result } => {
-                self.review_sent(request, result.map(|()| None))
-            }
+            BackendEvent::TaskReviewSent { request, outcome } => self.review_sent(request, outcome),
+            BackendEvent::ReviewCommentsSaved(result) => self.comments_saved(result),
             BackendEvent::ConversationsLoaded(list) => self.on_conversations_loaded(list),
             BackendEvent::ConversationsLoadFailed(error) => {
                 self.on_conversations_load_failed(error);
@@ -471,9 +448,11 @@ impl AppState {
                 folded_lanes,
                 folded_sidebar,
                 reader,
+                review_comments,
             } => {
                 self.sidebar_ui.folded = folded_sidebar;
                 self.reader_memory = reader;
+                self.load_comments(review_comments);
                 self.board_ui.fold_overrides = folded_lanes.into_iter().collect();
             }
             BackendEvent::PresenceLoaded(presence) => self.show_presence(presence),
@@ -513,6 +492,7 @@ impl AppState {
                 self.session_operations = session.operations;
                 self.session_loaded = true;
                 self.signed_out = false;
+                self.identify_author(session.member.as_ref().map(|member| member.id));
                 self.server.member_login = session.member.map(|member| member.login);
                 if self.configuration.is_none() {
                     self.load_sidebar_configuration();
@@ -678,6 +658,7 @@ impl AppState {
                 self.active_connection_id = active_connection_id;
                 self.running_connection_id = running_connection_id;
                 self.keychain_status = keychain_status;
+                self.forget_removed_connection();
                 let next_effective_id = self.effective_connection_id();
                 let next_is_none = next_effective_id.is_none();
                 let target_changed = next_effective_id != prev_effective_id.as_deref();
@@ -757,6 +738,7 @@ impl AppState {
             BackendEvent::UpdaterRestartRequested => tx.quit(),
             BackendEvent::ErrorBanner(banner) => self.error_banner = banner,
         }
+        crate::ui::loops::follow_access(self);
         if self.toast_wake_dirty {
             self.anchor_unclocked_toasts(tx.clock());
             crate::ui::live_clock::sync_toast_wake(self, tx);
@@ -776,25 +758,5 @@ impl AppState {
             tracing::warn!(error = %err, label, "Could not open browser flow URL");
             self.push_toast_tx(format!("Could not open {label}: {err}"), true, tx);
         }
-    }
-}
-
-/// Returns `true` when `next` targets a different local instance folder or remote origin than `prev`.
-fn server_target_changed(prev: &ServerSnapshot, next: &ServerSnapshot) -> bool {
-    match (&prev.remote_origin, &next.remote_origin) {
-        (None, None) => prev.instance_dir != next.instance_dir,
-        (Some(prev_host), Some(next_host)) => {
-            if !prev_host.eq_ignore_ascii_case(next_host) {
-                return true;
-            }
-            match (prev.url.as_deref(), next.url.as_deref()) {
-                (Some(a), Some(b)) => !a
-                    .trim()
-                    .trim_end_matches('/')
-                    .eq_ignore_ascii_case(b.trim().trim_end_matches('/')),
-                _ => false,
-            }
-        }
-        (None, Some(_)) | (Some(_), None) => true,
     }
 }

@@ -6,7 +6,7 @@ use rune_kit::{
     SelectOption,
 };
 use serde_json::Value;
-use usine_rune_core::api::types::{ConfigProblem, OperatorView};
+use usine_rune_core::api::types::{AgentConfigSummary, ConfigProblem, OperatorView};
 use usine_rune_core::flow::{
     FlowLabel, FlowLoop, Moment, MomentRef, ProblemPlace, can_declare_outcomes, moments,
     problem_place,
@@ -29,6 +29,49 @@ use crate::ui::loops::state::{
     open_moment_popover,
 };
 
+/// Returns the agent's name with its harness and model.
+pub(super) fn agent_label(agent: &AgentConfigSummary) -> String {
+    format!("{} — {} · {}", agent.name, agent.harness, agent.model)
+}
+
+/// Renders the heading of a loop's prompt, with its line and field counts.
+pub(super) fn prompt_heading(prompt: &str, theme: &UsineTheme) -> El {
+    let line_count = prompt.lines().count();
+    let brace_count = prompt.matches("{{").count();
+    let counts_text = format!(
+        "{line_count} {}, {brace_count} {}",
+        if line_count == 1 { "line" } else { "lines" },
+        if brace_count == 1 { "field" } else { "fields" },
+    );
+    row()
+        .gap(8.0)
+        .center_y()
+        .child(
+            text("Prompt")
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.text_secondary),
+        )
+        .child(
+            text(counts_text)
+                .font(theme.kit.ty.small)
+                .color(theme.detail_ink),
+        )
+}
+
+/// Renders a loop's prompt as Markdown, or `empty` for a blank one.
+pub(super) fn prompt_text(prompt: &str, empty: &str, theme: &UsineTheme) -> El {
+    if prompt.trim().is_empty() {
+        return text(empty.to_owned())
+            .font(theme.kit.ty.small)
+            .color(theme.detail_ink);
+    }
+    Markdown::new(prompt)
+        .style(crate::ui::markdown::markdown_style(theme, false))
+        .scroll_wide(false)
+        .build(&theme.kit)
+        .key("drawer-prompt-markdown")
+}
+
 /// Section 2: Agent task (`Agent` Select — plain text only! + `Prompt` Markdown preview / CodeEditor).
 pub fn task_section(
     state: &AppState,
@@ -46,10 +89,7 @@ pub fn task_section(
 
     let mut options: Vec<SelectOption> = roster
         .iter()
-        .map(|a| {
-            let detail = format!("{} · {}", a.harness, a.model);
-            SelectOption::new(a.name.clone(), format!("{} — {detail}", a.name))
-        })
+        .map(|a| SelectOption::new(a.name.clone(), agent_label(a)))
         .collect();
     if !in_roster && !flow.agent.is_empty() {
         options.insert(
@@ -142,19 +182,7 @@ pub fn task_section(
     }
 
     // Prompt editor / preview
-    let prompt_text = &state.loops_ui.prompt_edit.text;
-    let line_count = if prompt_text.is_empty() {
-        0
-    } else {
-        prompt_text.lines().count()
-    };
-    let brace_count = prompt_text.matches("{{").count();
-    let counts_text = format!(
-        "{line_count} {}, {brace_count} {}",
-        if line_count == 1 { "line" } else { "lines" },
-        if brace_count == 1 { "field" } else { "fields" },
-    );
-
+    let prompt = &state.loops_ui.prompt_edit.text;
     let picker_open = state.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Prompt);
     let prompt_probs = field_problems(problems, "prompt");
 
@@ -163,21 +191,7 @@ pub fn task_section(
         .center_y()
         .justify_between()
         .gap(6.0)
-        .child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(
-                    text("Prompt")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.text_secondary),
-                )
-                .child(
-                    text(counts_text)
-                        .font(theme.kit.ty.small)
-                        .color(theme.detail_ink),
-                ),
-        )
+        .child(prompt_heading(prompt, theme))
         .child(
             row()
                 .gap(4.0)
@@ -238,17 +252,6 @@ pub fn task_section(
                 ),
             )
     } else {
-        let preview_inner = if prompt_text.trim().is_empty() {
-            text("Empty prompt — click to edit.")
-                .font(theme.kit.ty.small)
-                .color(theme.detail_ink)
-        } else {
-            Markdown::new(prompt_text)
-                .style(crate::ui::markdown::markdown_style(theme, false))
-                .scroll_wide(false)
-                .build(&theme.kit)
-                .key("drawer-prompt-markdown")
-        };
         surface_card(col(), theme)
             .key("drawer-prompt-preview")
             .label("Edit loop prompt")
@@ -261,7 +264,7 @@ pub fn task_section(
                 stick_bottom: false,
             })
             .on_press(|s: &mut AppState| s.loops_ui.prompt_editing = true)
-            .child(preview_inner)
+            .child(prompt_text(prompt, "Empty prompt — click to edit.", theme))
             .scroll_bar_styled(theme.scroll_bar())
     };
 
@@ -289,13 +292,17 @@ pub fn task_section(
         .child(prompt_block)
 }
 
+/// The note for members who can't edit a loop that declares its outcomes outside `labels`.
+const TOP_LEVEL_OUTCOMES: &str = "Outcomes are declared at top level in YAML.";
+
 /// Returns whether the "Label changes" section shows the form that adds an outcome to `flow`.
 pub(super) fn adds_outcome(state: &AppState, flow: &FlowLoop) -> bool {
     let form = state.loops_ui.outcome_form.as_ref();
     can_declare_outcomes(flow) && form.is_some_and(|form| form.editing_name.is_none())
 }
 
-/// Section 3: Label changes (`At start`, `Outcomes`, `CI`, `Stops`).
+/// Section 3: Label changes (`At start`, `Outcomes`, `CI`, `Stops`). For members who can't edit the
+/// loop, the rows only show the changes.
 pub fn labels_section(
     state: &AppState,
     flow: &FlowLoop,
@@ -303,6 +310,7 @@ pub fn labels_section(
     problems: &[ConfigProblem],
     theme: &UsineTheme,
 ) -> El {
+    let editable = state.loops_ui.can_edit();
     let expanded_empty = state.loops_ui.labels_section_expanded.contains(&flow.id);
     if flow.labels.is_none() && !expanded_empty {
         let loop_id = flow.id.clone();
@@ -313,15 +321,20 @@ pub fn labels_section(
         );
         if flow.has_top_level_outcomes {
             empty = empty.child(
-                text(
-                    "Outcomes are declared at top level in YAML. Switch to YAML mode to edit them.",
-                )
+                text(if editable {
+                    "Outcomes are declared at top level in YAML. Switch to YAML mode to edit them."
+                } else {
+                    TOP_LEVEL_OUTCOMES
+                })
                 .key("drawer-top-level-outcomes-note")
                 .font(theme.kit.ty.small)
                 .color(theme.detail_ink)
                 .wrap()
                 .w_full(),
             );
+        }
+        if !editable {
+            return empty;
         }
         return empty.child(
             row().child(
@@ -382,12 +395,16 @@ pub fn labels_section(
             ));
         }
         sec = sec.child(
-            text("Edit outcomes in YAML mode.")
-                .key("drawer-top-level-outcomes-note")
-                .font(theme.kit.ty.small)
-                .color(theme.detail_ink)
-                .wrap()
-                .w_full(),
+            text(if editable {
+                "Edit outcomes in YAML mode."
+            } else {
+                TOP_LEVEL_OUTCOMES
+            })
+            .key("drawer-top-level-outcomes-note")
+            .font(theme.kit.ty.small)
+            .color(theme.detail_ink)
+            .wrap()
+            .w_full(),
         );
     } else if outcome_ms.is_empty() {
         let msg = if can_declare_outcomes(flow) {
@@ -415,7 +432,7 @@ pub fn labels_section(
         }
     }
 
-    if can_declare_outcomes(flow) {
+    if editable && can_declare_outcomes(flow) {
         if adds_outcome(state, flow) {
             sec = sec.child(outcome_form_el(state, flow, None, theme));
         } else {
@@ -443,10 +460,14 @@ pub fn labels_section(
     sec = sec.child(group_divider("CI", theme));
     if ci_ms.is_empty() {
         sec = sec.child(
-            text("Enable Wait for CI in More settings.")
-                .font(theme.kit.ty.small)
-                .color(theme.detail_ink)
-                .wrap(),
+            text(if editable {
+                "Enable Wait for CI in More settings."
+            } else {
+                "Doesn't wait for CI."
+            })
+            .font(theme.kit.ty.small)
+            .color(theme.detail_ink)
+            .wrap(),
         );
     } else {
         for m in ci_ms {
@@ -558,12 +579,8 @@ fn drawer_moment_row(
         }
     }
 
-    let loop_id_click = flow.id.clone();
-    let kind_click = moment.kind.clone();
-    let anchor_click = anchor.clone();
-
     let mut row_el = row()
-        .key(anchor)
+        .key(anchor.clone())
         .w_full()
         .min_h(30.0)
         .px(8.0)
@@ -576,17 +593,6 @@ fn drawer_moment_row(
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.hover_subtle)
-        .cursor(Cursor::Pointer)
-        .on_press(move |s: &mut AppState| {
-            open_moment_popover(
-                s,
-                loop_id_click.clone(),
-                kind_click.clone(),
-                anchor_click.clone(),
-                true,
-            );
-        })
         .child(lead)
         .child(changes);
 
@@ -595,7 +601,26 @@ fn drawer_moment_row(
             .border(1.0, tone_border(theme.colors.run_failed))
             .child(icon(&icons::ALERT, 12.0).color(theme.colors.run_failed));
     }
-    row_el
+    if state.loops_ui.can_edit() {
+        let loop_id = flow.id.clone();
+        let kind = moment.kind.clone();
+        return row_el
+            .hover(theme.colors.hover_subtle)
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut AppState| {
+                open_moment_popover(s, loop_id.clone(), kind.clone(), anchor.clone(), true);
+            });
+    }
+    // Editors read an outcome's description in the popover that the row opens.
+    let when = moment.outcome.as_ref().map(|outcome| {
+        text(outcome.when.clone())
+            .font(theme.kit.ty.small)
+            .color(theme.colors.text_muted)
+            .wrap()
+            .px(8.0)
+            .pb(4.0)
+    });
+    col().w_full().child(row_el).children(when)
 }
 
 #[cfg(test)]
@@ -612,6 +637,22 @@ mod tests {
 
     fn parse_loop(raw: serde_json::Value) -> FlowLoop {
         read_flow_loop("core/review", &raw).expect("valid loop fixture")
+    }
+
+    /// Returns the state of a member who can change the loops of `core`.
+    fn editor_state() -> AppState {
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-drawer-task-test"), None);
+        let project = serde_json::from_value(json!({
+            "key": { "kind": "project", "identifier": "core" },
+            "value": { "id": "core" },
+            "text": "",
+            "number": 1,
+            "can": { "replaceConfigurationEntity": { "allowed": true } }
+        }));
+        let project = project.expect("valid project fixture");
+        let ui = &mut state.loops_ui;
+        ui.hydrate_from_entities("core", 1, Some(project), Vec::new(), None);
+        state
     }
 
     fn mount_labels_section(
@@ -667,7 +708,7 @@ mod tests {
 
         assert!(build_flow().has_top_level_outcomes);
 
-        let mut state = AppState::new(PathBuf::from("/tmp/usine-drawer-task-test"), None);
+        let mut state = editor_state();
         // Even if outcome_form was left open from another loop, it must not render here.
         state.loops_ui.outcome_form = Some(OutcomeFormState {
             editing_name: None,
@@ -727,7 +768,7 @@ mod tests {
         assert!(flow.has_top_level_outcomes);
         assert!(flow.labels.is_none());
 
-        let state = AppState::new(PathBuf::from("/tmp/usine-drawer-task-empty-test"), None);
+        let state = editor_state();
         let rt = mount_labels_section(state, test_view);
         assert!(rt.find("drawer-top-level-outcomes-note").is_some());
         assert!(rt.find("drawer-add-outcome-btn").is_none());
@@ -768,7 +809,7 @@ mod tests {
 
         assert!(!build_flow().has_top_level_outcomes);
 
-        let state = AppState::new(PathBuf::from("/tmp/usine-drawer-task-legacy-test"), None);
+        let state = editor_state();
         let rt = mount_labels_section(state, test_view);
         assert!(rt.find("drawer-top-level-outcomes-note").is_none());
         assert!(rt.find("drawer-add-outcome-btn").is_some());

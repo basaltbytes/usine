@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { PullRequestNumber } from "@usine/core/item";
+import type { MergeMethod } from "@usine/core/merge";
 import { type CommitSha, splitRepositoryName } from "@usine/core/repository";
 import { TaskItemView, TaskPageView } from "@usine/api/task";
 import { Array as EffectArray } from "effect";
@@ -11,6 +12,8 @@ interface MergeVariables {
   readonly pullRequest: PullRequestNumber;
   /** The head the page shows; the server refuses the merge when the pull request moved since. */
   readonly head: CommitSha;
+  /** The method the confirmation showed; the server refuses the merge when it would use another. */
+  readonly method: MergeMethod;
 }
 
 /**
@@ -24,11 +27,11 @@ export const useMergePullRequest = (task: TaskPageView) => {
   const key = taskQuery(task.repository, task.number).queryKey;
   const refreshChecks = () => queryClient.invalidateQueries({ queryKey: mergeCheckKey });
   return useMutation({
-    mutationFn: ({ pullRequest, head }: MergeVariables) =>
+    mutationFn: ({ pullRequest, head, method }: MergeVariables) =>
       api((client) =>
         client.mergePullRequest({
           params: { owner, repository: name, item: pullRequest },
-          payload: { head },
+          payload: { head, method },
         }),
       ),
     onSuccess: async (merged) => {

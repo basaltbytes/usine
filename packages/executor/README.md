@@ -93,6 +93,10 @@ Claude Code children receive `ENABLE_CLAUDEAI_MCP_SERVERS=0` and `CLAUDE_CODE_DI
 
 After a successful attempt report, every worker adapter harvests the checkout with `harvestFacts` from `@usine/core/step/harvest`, running `git` and `gh` in the attempt's environment. The run spec carries `CheckoutRequest.requiresCi`, which each request names because it has no default, so harvesting verifies the pull request that CI waits on against origin, as the core README describes. The durable session records the harvest's `unverifiedHandoff` in the step result, and the engine fails the attempt with it.
 
+If the loop requires CI and the checkout's branch isn't on origin, the attempt fails with `unpushedBranchFailure` from `@usine/core/ci`, without reading its step outputs. An attempt whose checkout is still at the head of the pull request that started the run doesn't fail this way. Unverified issues, or an answer to the operator without work, fail the attempt with their own `AgentFailure` instead.
+
+The durable session stores the failure in the attempt journal before the checkout is released, so a restart finishes the attempt with it. The release then salvages the checkout. The engine's retry, if the attempt reported no issues and the run has automatic attempts left, starts from the newest salvage that was pushed. If the failure can't be stored, the checkout stays until the engine confirms the attempt's stop, which salvages it, or until a restart harvests it again.
+
 ### Salvage
 
 An attempt that ends without success is salvaged before its worktree is removed: uncommitted changes are committed as `wip(usine): salvage attempt <id>` by `CheckoutRequest.commitAuthor`, and HEAD is pushed to `CheckoutRequest.salvageRef` with the worker's credentials. The result reaches the engine through `Sink.salvage`.
@@ -222,7 +226,17 @@ Salvage inspection, staging, or snapshot failures keep the checkout, uncommitted
 
 ## SSH worker
 
-Attempt containers mount `/dev/shm` and `/tmp` in memory and set `TMPDIR=/tmp` for Docker and Podman. `SshWorkerContainer.shmSizeMib` and `tmpfsSizeMib` override each filesystem's default capacity of 2048 MiB. Each capacity is capped at the container memory limit; both filesystems and running processes share that limit. Temporary files are removed with the container. The executor logs the applied capacities when it records and starts a container.
+Attempt containers mount `/dev/shm` in memory, with a default capacity of 2048 MiB. `SshWorkerContainer.tmpfsSizeMib` overrides the default, and `shmSizeMib` overrides both. The capacity is capped at the container memory limit, which `/dev/shm` and running processes share. The executor logs the applied capacity when it records and starts a container.
+
+`/tmp` in an attempt container (`TMPDIR=/tmp`) is on the machine's disk: the executor mounts `files` in `workers/<name>/container-tmp/<instance ID>/<runtime>-<GitHub App label>-<store digest>-<digest>`, which only the SSH user can reach on the machine. The store digest is the start of the SHA-256 of the identity of the container store: the ID, data directory, and storage driver of the Docker daemon, or the storage directory, storage driver, and database of Podman. The last digest is the SHA-256 of the attempt ID, or of the container name for a preflight, so each ID has its own directory and a long ID still gives a valid name. The executor creates the directory without files, and `files` with mode 1777, before the container starts, and removes the directory after each removal of the container. A preflight's container gets its `/tmp` the same way, so preflight fails on a machine that can't mount it. If an earlier container of the attempt can't be removed, the start fails and its files stay.
+
+The first use of a worker by a process also removes the directories that an earlier process left. The sweep covers the containers of attempts and preflights. It derives each path from the removed container's worker label and its attempt label, or its name for a preflight, and logs a warning and keeps the directory when the label with the path differs. If the container runtime can't list its containers, the sweep fails and removes nothing. It keeps the directories of this process's containers, including a preflight's container that couldn't be removed, and of the attempts that this process is starting, also when the worker's SSH connection changed.
+
+A sweep lists the containers of one runtime, one container store, and one GitHub App, so it removes only the directories with all three in their name. After a change of one of them, such as a switch of the Docker context to another daemon, an earlier container can still run, so the sweep keeps the other directories and logs a warning with their paths. A sweep with the earlier runtime, store, and App removes them. If you don't change back, remove them yourself after the earlier containers are gone.
+
+The store can also change while the process runs. The executor reads its identity again before it creates a directory, after it starts a container, and before it removes a directory. If the identity differs from the one that the last check of the machine found, the start or the sweep fails, and the directory stays. After a failed start, run preflight to use the new store. As with any failed sweep, the worker starts no attempts until the process restarts.
+
+`/tmp` is mounted with `exec,nosuid,nodev`. Podman applies these options to a bind mount of `files`. Docker refuses them on a bind mount, so there `/tmp` is an anonymous volume that mounts an overlay with `files` as its upper layer and the empty `lower` and `work` next to it; removing the container removes the volume. Preflight and each new attempt also run a program from `container-tmp` and fail with a `container` capability error if it can't run.
 
 `@usine/executor/ssh` runs the same contract on any Linux machine that the orchestrator reaches over SSH; `infra/hetzner` creates one on Hetzner Cloud. Each worker has an SSH destination, an optional identity file and port, and a root under which it keeps `workers/<name>/repos`, `attempts`, and `credentials`. The machine needs Git, rootless Podman or Docker, and the roster's harness logins for the SSH user.
 
@@ -306,7 +320,7 @@ attempt can finish after the age limit. Provider metadata records the current at
 count for restart recovery. Older machines without a count are recovered but not reused.
 
 Reset removes attempt containers and their anonymous volumes, checkouts, credentials, and
-Codex homes and Claude project directories. Shared pnpm and Turbo cache volumes and the pulled image remain.
+Codex homes and Claude project directories. A machine with `/tmp` directories of another container runtime or GitHub App is retired. Shared pnpm and Turbo cache volumes and the pulled image remain.
 `machines` includes idle machines, assignment counts, and creation times. `starts` returns
 acknowledged provider creations by worker and UTC day, including failed preflights. The
 counts persist in `machine-starts.json` under `knownHostsDirectory`; use a persistent directory
@@ -411,7 +425,7 @@ Removing a provisioned worker performs one final sweep before discarding its pro
 
 Add `// @module-tag git` to test files that run Git, including tests that use `withStand`. CI runs these tests with Git 2.39.
 
-The macOS job skips the container runtime tests because `USINE_SANDBOX_TEST_RUNTIME` is unset. The SSH tests in `test/ssh/attempt-homes.test.ts` and `test/ssh/codex-connection.test.ts` run only on Linux. All CI jobs skip the live boxd test.
+CI runs `test/ssh/temporary-directory/runtime.test.ts` on Docker and, in the `podman` job, on rootless Podman. The macOS job skips the container runtime tests because `USINE_SANDBOX_TEST_RUNTIME` is unset. The SSH tests in `test/ssh/attempt-homes.test.ts` and `test/ssh/codex-connection.test.ts` run only on Linux. All CI jobs skip the live boxd test.
 
 ## Test storage
 

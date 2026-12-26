@@ -37,15 +37,9 @@ impl AppState {
 
     pub(super) fn interrupt_reviews(&mut self) {
         for task in self.active_task.iter_mut().chain(&mut self.recent.tasks) {
-            task.review.interrupt();
+            task.review.leave();
         }
-    }
-
-    pub(super) fn task_for_question(&mut self, request: u64) -> Option<&mut TaskState> {
-        self.active_task
-            .iter_mut()
-            .chain(&mut self.recent.tasks)
-            .find(|t| t.review.sending() == Some(request))
+        self.interrupt_comments();
     }
 
     pub(super) fn task_for_update(&mut self, key: &TaskKey) -> Option<&mut TaskState> {
@@ -96,6 +90,7 @@ impl AppState {
     }
 
     pub(super) fn leave_task(&mut self) {
+        self.leave_comments();
         if let Some(mut entry) = self.active_task.take()
             && entry.task.is_some()
         {

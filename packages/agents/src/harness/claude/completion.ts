@@ -21,6 +21,7 @@ import { apiRetryMessage, ClaudeResultMessage } from "./codec.ts";
 import { brainOptions } from "./options.ts";
 import { type ClaudeProviderFailures, claudeProviderFailures } from "./provider.ts";
 import {
+  type ClaudeOutput,
   type ClaudeQuery,
   type ClaudeQueryOptions,
   type ClaudeUserMessage,
@@ -68,8 +69,8 @@ const completionOutcome = (
 /** The messages of a Claude Code launch, which a completion reads to its result. */
 export interface CompletionMessages {
   /** The messages that the login check already read, in order. */
-  readonly read: ReadonlyArray<Schema.Json>;
-  readonly output: Queue.Dequeue<Schema.Json, SessionOperationError | Cause.Done>;
+  readonly read: ReadonlyArray<ClaudeOutput>;
+  readonly output: Queue.Dequeue<ClaudeOutput, SessionOperationError | Cause.Done>;
   /** Checkpoints a handled message. */
   readonly acknowledge: (message: Schema.Json) => Effect.Effect<void>;
 }
@@ -90,6 +91,7 @@ const readClaudeCompletion = Effect.fn("ClaudeRuntime.readCompletion")(function*
   const provider = claudeProviderFailures(session);
   let result = Option.none<typeof ClaudeResultMessage.Type>();
   yield* Stream.concat(Stream.fromIterable(launch.read), Stream.fromQueue(launch.output)).pipe(
+    Stream.map(({ message }) => message),
     Stream.takeUntil(Schema.is(ClaudeResultMessage)),
     Stream.runForEach((message) =>
       Effect.gen(function* () {

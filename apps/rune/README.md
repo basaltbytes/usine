@@ -30,9 +30,16 @@ The board loads more cards when a lane has 400 pixels or less left to scroll. Us
 
 ## Task details
 
-On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages.
+On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages. Use `task-merge-check-failed` for a merge check that failed.
 
-On **Files**, select line numbers and choose **+** to [ask the supervisor about a diff](../docs/src/content/docs/guides/use-the-desktop-app.md#ask-about-lines-in-a-diff). Use the `task-files-question-box`, `task-files-note`, and `task-files-note-popover` scenes to inspect the editor, status, and answer.
+On **Files**, select line numbers and choose **+** to [comment on a diff](../docs/src/content/docs/guides/use-the-desktop-app.md#comment-on-lines-of-a-diff). Use these debug scenes to inspect it:
+
+- `task-files-line-hover`, `task-files-comment-box`, and `task-files-comment-destination`: the **+** button, the box, and the menu of its destinations
+- `task-files-comments-pending`, `task-files-comments-mixed`, `task-files-comments-list`, and `task-files-comment-deleted`: comments that wait for you to send them
+- `task-files-comments-failed` and `task-files-comments-sent`: what a send leaves in the diff
+- `task-files-note` and `task-files-note-popover`: the status and the answer of the supervisor
+
+The app saves unsent comments in `review-comments.json` in its data directory, for each instance and member. It renames a file that it can't load to `review-comments.json.bad` before it saves again.
 
 Use the `task-walkthrough`, `run-tools`, and `history` scenes to inspect syntax highlighting in code excerpts and diffs. The walkthrough caches syntax colors and word backgrounds for both **Unified** and **Split** views.
 
@@ -66,7 +73,11 @@ On **Overview** and in the notification tray, a pending action disables the othe
 
 Without [project access](../docs/src/content/docs/guides/use-the-desktop-app.md#visible-pages-and-essential-mode), the sidebar offers **Tokens** and **Connections…**. The app checks posting access for each conversation scope and intervention access for each live run. If permissions block every run action, the action bar shows the server's explanation.
 
-Use `--scene conversations-read-only`, `--scene run-without-intervene`, `--scene run-access-denied`, or `--scene no-project-access` to inspect these states.
+A member who can't move a card can't drag it, and **Move to** in its menu gives the server's reason. A member who can't merge sees **Merge** disabled with the reason.
+
+The **Loops** page is read-only unless the last read of the project's configuration entity allows `can.replaceConfigurationEntity`, and **New loop** needs the project's `can.createEntity.loop`. The drawer then shows each field as a fact and doesn't ask the server to check the loop. A failed reload of that entity, such as with **Reload lanes**, also ends edit access.
+
+Use `--scene board-menu-read-only`, `--scene task-read-only`, `--scene conversations-read-only`, `--scene loops-read-only`, `--scene loops-drawer-read-only`, `--scene run-without-intervene`, `--scene run-access-denied`, or `--scene no-project-access` to inspect these states.
 
 ## Supervisor conversations
 
@@ -124,7 +135,7 @@ Give a detail that the operator reads, such as a time, a count, or a line number
 
 Use `ui::components::page_header` for the page heading, optional mark, metadata, and actions. Use `page_scroll` for scrolling pages and `page_frame` for fixed headers. Every non-split page uses the available content width and places navigation tabs directly below the heading. The headless tests in `src/ui/tests_design.rs` and its submodules check the registered scenes at 1360 × 860 and 960 × 620, stationary settings tabs, and rendering in every theme.
 
-Use `page_tabs` and `page_tab` for underlined page navigation. Build `SegmentedControl` with `theme.segmented_kit()` for view switches. Use theme text styles and `ControlSize::Small` for compact buttons. Page frames use 24 points of horizontal padding and 20 points of vertical padding and section spacing. Use `standard_card` or `nested_standard_card` for full-width columns with 16 points of padding and 12 points between children.
+Use `page_tabs` and `page_tab` for underlined page navigation. Build `SegmentedControl` with `theme.segmented_kit()` for view switches. Use `ui::components::Switch` for a setting that is on or off, and pass the text of its label as the name for screen readers. Clippy rejects `rune_kit::Switch` in a view, and `scripts/ci/rune-controls.mjs` rejects a view that sets the role `switch`, `tab`, or `tablist` itself. Use theme text styles and `ControlSize::Small` for compact buttons. Page frames use 24 points of horizontal padding and 20 points of vertical padding and section spacing. Use `standard_card` or `nested_standard_card` for full-width columns with 16 points of padding and 12 points between children.
 
 For custom layouts, use `panel_card` for cards, `surface_card` for nested surfaces, and `overlay_surface` for floating panels. Pass a row or column to the builder and set the spacing on the result. Mount kit dialogs and popovers with `ThemedOverlay::mount`. Dialogs are 520 points wide. Use `theme.kit.radius.md` for inputs, `xs` or `RADIUS_XXS` for small marks, and 999 for pills and circles.
 
@@ -184,6 +195,7 @@ cargo clippy --locked --manifest-path apps/rune/Cargo.toml --workspace --all-tar
 node scripts/ci/rune-core-dependencies.mjs
 node scripts/ci/rust-file-size.mjs
 node scripts/ci/rune-radii.mjs
+node scripts/ci/rune-controls.mjs
 node scripts/ci/rust-module-shape.mjs
 cargo deny --manifest-path apps/rune/Cargo.toml --locked check licenses bans sources
 cargo nextest run --locked --manifest-path apps/rune/Cargo.toml --workspace

@@ -150,8 +150,8 @@ export class WorkerCapabilityError extends Schema.TaggedError<
    *   read-only credential for a `permissions: read` Loop.
    * - `gateway`: the Gateway doesn't respond or isn't reachable from the machine.
    * - `container`: the machine's Docker doesn't respond to the SSH user, the SSH user can use
-   *   Docker's socket without the `docker` CLI, the Attempt image can't be pulled, or its user ID
-   *   differs from the SSH user's.
+   *   Docker's socket without the `docker` CLI, the Attempt image can't be pulled, its user ID
+   *   differs from the SSH user's, or the filesystem of the Attempts' `/tmp` runs no programs.
    * - `provider`: a provisioned Worker's provider refuses its token, or its image, SSH key,
    *   network, server type, or location doesn't exist there.
    */

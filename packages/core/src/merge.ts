@@ -115,6 +115,20 @@ export class NoMethod extends Schema.TaggedClass<
   Brand.Brand<"@usine/core/merge/NoMethod">
 >("MergeRefusal/NoMethod")("NoMethod", {}) {}
 
+/** usine would merge with another method than the one that the caller confirmed. */
+export class MethodChanged extends Schema.TaggedClass<
+  MethodChanged,
+  Brand.Brand<"@usine/core/merge/MethodChanged">
+>(
+  // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
+  "MergeRefusal/MethodChanged",
+)("MethodChanged", {
+  /** The method that the caller confirmed. */
+  expected: MergeMethod,
+  /** The method that usine would merge with now. */
+  actual: MergeMethod,
+}) {}
+
 /** Why usine refuses to merge a pull request. */
 export const MergeRefusal = Schema.Union([
   HeadMoved,
@@ -129,5 +143,6 @@ export const MergeRefusal = Schema.Union([
   AttemptRunning,
   MergeMethodNotAllowed,
   NoMethod,
+  MethodChanged,
 ]);
 export type MergeRefusal = typeof MergeRefusal.Type;

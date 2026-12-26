@@ -1,5 +1,6 @@
 import { GitMergeIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import type { MergeMethod } from "@usine/core/merge";
 import type { CommitSha } from "@usine/core/repository";
 import type { TaskItemView, TaskPageView } from "@usine/api/task";
 import { useId, useState } from "react";
@@ -29,6 +30,8 @@ import {
   mergeHeadMovedDetail,
   mergeHeadMovedWhileConfirming,
   mergeLabel,
+  mergeMethodChangedDetail,
+  mergeMethodChangedWhileConfirming,
   mergeNoHead,
   merging,
 } from "~/features/tasks/strings";
@@ -56,13 +59,77 @@ export const MergeButton = ({ task, item, several, merge }: MergeButtonProps) =>
     />
   );
 
+/**
+ * Where the confirmation is. `head-moved` and `method-changed` closed it, and the header shows them
+ * until a later check supersedes them.
+ */
+type ConfirmationState =
+  | { readonly kind: "open" }
+  | { readonly kind: "closed" }
+  | { readonly kind: "head-moved"; readonly head: CommitSha }
+  | { readonly kind: "method-changed"; readonly method: MergeMethod };
+
+/** The merge as the dialog described it when the member opened it. */
+type Confirmation = {
+  readonly title: string;
+  readonly head: CommitSha;
+  readonly method: MergeMethod;
+  readonly state: ConfirmationState;
+};
+
+/**
+ * Returns `confirmation` as the check at `head` leaves it, or null when nothing of it still applies.
+ * `offered` is the method of an allowed merge, null for a refusal or an error, and undefined while
+ * the check loads.
+ */
+const afterCheck = (
+  confirmation: Confirmation,
+  head: CommitSha,
+  offered: MergeMethod | null | undefined,
+): Confirmation | null => {
+  const { state } = confirmation;
+  switch (state.kind) {
+    case "closed":
+      return confirmation;
+    case "open":
+      if (head !== confirmation.head)
+        return { ...confirmation, state: { kind: "head-moved", head } };
+      if (offered === confirmation.method) return confirmation;
+      return offered === null || offered === undefined
+        ? null
+        : { ...confirmation, state: { kind: "method-changed", method: offered } };
+    case "head-moved":
+      return state.head === head && offered !== null ? confirmation : null;
+    case "method-changed":
+      return confirmation.head === head && state.method === offered ? confirmation : null;
+  }
+};
+
+/** Returns the header's note about what closed the confirmation, if a check did. */
+const changeNote = (state: ConfirmationState | undefined) => {
+  switch (state?.kind) {
+    case "head-moved":
+      return { note: mergeHeadMovedWhileConfirming(state.head), detail: mergeHeadMovedDetail };
+    case "method-changed":
+      return {
+        note: mergeMethodChangedWhileConfirming(state.method),
+        detail: mergeMethodChangedDetail,
+      };
+    default:
+      return undefined;
+  }
+};
+
 type CheckedMergeProps = MergeButtonProps & { readonly head: CommitSha };
 
 /** Asks the server whether it would merge at `head`, and offers the merge only when it would. */
 const CheckedMerge = ({ task, item, head, several, merge }: CheckedMergeProps) => {
   const check = useQuery(mergeCheckQuery(task.repository, item.number, head));
-  // The head that the open confirmation names; a refetch with a new head closes it.
-  const [confirming, setConfirming] = useState<CommitSha | null>(null);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const allowed = check.isSuccess && check.data.can.merge.allowed ? check.data.method : null;
+  const offered = check.isPending ? undefined : allowed;
+  const checked = confirmation === null ? null : afterCheck(confirmation, head, offered);
+  if (checked !== confirmation) setConfirmation(checked);
   if (check.isPending)
     return <MergeControl item={item} several={several} merge={merge} note={mergeChecking} />;
   if (check.isError)
@@ -85,34 +152,46 @@ const CheckedMerge = ({ task, item, head, several, merge }: CheckedMergeProps) =
         note={can.merge.allowed ? undefined : can.merge.reason.message}
       />
     );
-  const moved = confirming !== null && confirming !== head;
+  // The dialog keeps what the member read, also while it closes.
+  const shown = confirmation ?? { title: item.title, head, method };
+  const change = changeNote(confirmation?.state);
+  const close = () => {
+    if (confirmation !== null) setConfirmation({ ...confirmation, state: { kind: "closed" } });
+  };
   return (
     <>
       <MergeControl
         item={item}
         several={several}
         merge={merge}
-        note={moved ? mergeHeadMovedWhileConfirming(head) : undefined}
-        detail={moved ? mergeHeadMovedDetail : undefined}
-        open={() => setConfirming(head)}
+        note={change?.note}
+        detail={change?.detail}
+        open={() => setConfirmation({ title: item.title, head, method, state: { kind: "open" } })}
       />
       <AlertDialog
-        open={confirming === head}
-        onOpenChange={(open) => setConfirming(open ? head : null)}
+        open={confirmation?.state.kind === "open"}
+        onOpenChange={(open) => {
+          if (!open) close();
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{mergeConfirmTitle(item.number)}</AlertDialogTitle>
             <AlertDialogDescription>
-              {mergeConfirmDescription(item.number, item.title, method, head)} {mergeBranchDeleted}
+              {mergeConfirmDescription(item.number, shown.title, shown.method, shown.head)}{" "}
+              {mergeBranchDeleted}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{mergeCancel}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                setConfirming(null);
-                merge.mutate({ pullRequest: item.number, head });
+                close();
+                merge.mutate({
+                  pullRequest: item.number,
+                  head: shown.head,
+                  method: shown.method,
+                });
               }}
             >
               {mergeConfirm}

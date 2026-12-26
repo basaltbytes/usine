@@ -70,6 +70,7 @@ describe("receipt matching on Claude Code's decoder", () => {
       inbox(unread(1, "Check the diff"), unread(2, "Check the tests")),
       claudeReceipts({
         message: { type: "user", user_message_uuids: [id(2)] },
+        sent: [id(1), id(2), id(3), id(4)],
         betweenTurns: false,
       }),
     );
@@ -88,6 +89,7 @@ describe("receipt matching on Claude Code's decoder", () => {
       ),
       claudeReceipts({
         message: { type: "assistant", user_message_uuids: [id(1)] },
+        sent: [id(1), id(2), id(3), id(4)],
         betweenTurns: true,
       }),
     );
@@ -109,6 +111,7 @@ describe("receipt matching on Claude Code's decoder", () => {
           result: "Done",
           user_message_uuids: [id(1), id(2)],
         },
+        sent: [id(1), id(2), id(3), id(4)],
         betweenTurns: false,
       }),
     );
@@ -127,6 +130,31 @@ describe("receipt matching on Claude Code's decoder", () => {
       ),
       claudeReceipts({
         message: { type: "result", subtype: "success", result: "Done", queued_turn_count: 1 },
+        sent: [id(1), id(2), id(3), id(4)],
+        betweenTurns: false,
+      }),
+      5,
+    );
+    assert.deepStrictEqual(reads(steps), [[id(1), "turn"]]);
+    assert.deepStrictEqual(
+      after.unread.map(({ id, turnStart }) => [id, turnStart]),
+      [
+        [id(2), Option.some(5)],
+        [id(3), Option.none()],
+      ],
+    );
+  });
+
+  it("leaves a message sent after the result arrived out of the result's count", () => {
+    const { steps, inbox: after } = applied(
+      inbox(
+        unread(1, "Read in this turn"),
+        unread(2, "Queued as a turn"),
+        unread(3, "Sent after the result"),
+      ),
+      claudeReceipts({
+        message: { type: "result", subtype: "success", result: "Done", queued_turn_count: 1 },
+        sent: [id(1), id(2)],
         betweenTurns: false,
       }),
       5,
@@ -151,6 +179,7 @@ describe("receipt matching on Claude Code's decoder", () => {
       ),
       claudeReceipts({
         message: { type: "result", subtype: "success", result: "Done", queued_turn_count: 1 },
+        sent: [id(1), id(2), id(3), id(4)],
         betweenTurns: false,
       }),
       5,
@@ -170,7 +199,10 @@ describe("receipt matching on Claude Code's decoder", () => {
         unread(1, "Restored, not sent", { delivery: "unsent" }),
         unread(2, "Held for next turn", { delivery: "after-turn" }),
       ),
-      [Receipt.ByCount({ unread: 0 }), Receipt.TurnsQueued({ turns: 1 })],
+      [
+        Receipt.ByCount({ unread: 0, sent: [id(1), id(2)] }),
+        Receipt.TurnsQueued({ turns: 1, sent: [id(1), id(2)] }),
+      ],
       7,
     );
     assert.deepStrictEqual(reads(noneSent.steps), []);
@@ -184,10 +216,29 @@ describe("receipt matching on Claude Code's decoder", () => {
     );
   });
 
+  it("reads no sent message on a notification's result without a turn", () => {
+    assert.deepStrictEqual(
+      claudeReceipts({
+        message: {
+          type: "result",
+          subtype: "success",
+          result: "",
+          num_turns: 0,
+          origin: { kind: "task-notification" },
+          queued_turn_count: 0,
+        },
+        sent: [id(1), id(2), id(3), id(4)],
+        betweenTurns: true,
+      }),
+      [],
+    );
+  });
+
   it("counts nothing on a failed result", () => {
     assert.deepStrictEqual(
       claudeReceipts({
         message: { type: "result", subtype: "error_during_execution", queued_turn_count: 0 },
+        sent: [id(1), id(2), id(3), id(4)],
         betweenTurns: false,
       }),
       [],

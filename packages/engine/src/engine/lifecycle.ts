@@ -10,6 +10,7 @@ import {
   AttemptNumber,
   MAX_AUTO_ATTEMPTS,
   awaitsProviderRetry,
+  describeOutOfMemoryKills,
   shouldAutoRetry,
 } from "@usine/core/attempt";
 import {
@@ -23,7 +24,8 @@ import {
   failureAfterIssues,
   AttemptFailure,
   AgentFailure,
-  type InfraFailure,
+  InfraFailure,
+  isBranchUnpushed,
 } from "@usine/core/attempt/failure";
 import {
   AttemptAwaitingCi,
@@ -200,6 +202,20 @@ export interface PickedOutcome {
   readonly outcomes: readonly [OutcomeName, ...Array<OutcomeName>];
 }
 
+/**
+ * Returns `failure`, with the memory kills that `attempt` recorded added to the message of a
+ * session that ended without pushing its branch.
+ */
+const withMemoryKills = (failure: AttemptFailure, attempt: Attempt): AttemptFailure =>
+  isBranchUnpushed(failure) && Option.isSome(attempt.outOfMemory)
+    ? InfraFailure.make({
+        ...failure,
+        // An error's message and cause aren't enumerable.
+        cause: failure.cause,
+        message: `${failure.message} ${describeOutOfMemoryKills(attempt.outOfMemory.value)}`,
+      })
+    : failure;
+
 /** The loop effects to record when an attempt succeeds or starts a CI wait. */
 export interface AttemptEffects {
   readonly greenLabels: CiGreenLabels;
@@ -227,10 +243,11 @@ const ciWaitLabels = (labels: CiGreenLabels) =>
 
 /**
  * Returns the changes for the executor result of `attemptId`. Infrastructure failures retry up to
- * 3 attempts unless the attempt reported issues or its agent had finished. Capacity refusals always
- * retry and don't count toward the cap. A late or repeated result returns `Unchanged`. A report
- * without an applicable Loop outcome fails with its failure. A success with an outcome, or of a Loop without
- * a CI `policy`, succeeds. Any other success waits for CI on the pull request that harvesting
+ * 3 attempts unless the attempt reported issues or its agent had finished; a session that ended
+ * without pushing its branch retries once. Capacity refusals always retry and don't count toward
+ * the cap. A late or repeated result returns `Unchanged`. A report without an applicable Loop
+ * outcome fails with its failure. A success with an outcome, or of a Loop without a CI `policy`,
+ * succeeds. Any other success waits for CI on the pull request that harvesting
  * verified at the pushed head, with the label changes of `greenLabels`, or fails with the reason
  * in the result's `unverifiedHandoff` and keeps the result on the failed Attempt. A wait without
  * the Loop's labels records that they're missing, so that green CI asks the operator for them.
@@ -261,7 +278,7 @@ export const finishAttempt = Effect.fn("Run.finishAttempt")(function* (
           Option.some(failed.result),
           Option.some(failed.outcomes),
         )
-      : failRunningAttempt(current, state, attempt, failed);
+      : failRunningAttempt(current, state, attempt, withMemoryKills(failed, attempt));
   }
   const succeeded: RunSucceeded = {
     _tag: "RunSucceeded",

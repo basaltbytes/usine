@@ -16,7 +16,7 @@ import type {
 } from "../executor.ts";
 import type { HarnessProbe } from "../harness-preflight.ts";
 import type { RemoteCommands } from "./commands.ts";
-import type { AttemptIsolation, WritableMount } from "./container.ts";
+import type { AttemptIsolation, Containers, WritableMount } from "./container.ts";
 import type { ProbeConnection } from "./liveness.ts";
 
 /** A machine with checkouts left for reconciliation. */
@@ -144,6 +144,8 @@ export interface RemoteWorker<M extends RemoteMachine> {
    * marker decides how a reattachment or recovery runs commands in it.
    */
   readonly runsContainers: boolean;
+  /** The container operations. The Worker kind's own sweeps use the same ones, so they see each start. */
+  readonly containers: Containers;
   /** Returns the URL the cached clone on `machine` fetches `repository` from. */
   readonly repositoryUrl: (machine: M, repository: RepositoryName) => string;
   /**

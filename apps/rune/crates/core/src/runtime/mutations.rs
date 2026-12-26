@@ -10,7 +10,8 @@ use crate::api::types::{
     EditAndRetryRequest, RunAgainResult, SetupIdentityOutcome, UpgradeRequest,
 };
 use crate::commands::{
-    AppCommand, AttentionTarget, BackendEvent, ConfigurationWriteError, RunActionKind,
+    AppCommand, AttentionTarget, BackendEvent, ConfigurationWriteError, ReviewOutcome,
+    RunActionKind,
 };
 use crate::flow::{execute_flow_saves, new_save_id, summarize_save_results};
 use crate::runtime::fetch::{ActiveView, FetchCtx, InternalEvent};
@@ -162,10 +163,11 @@ impl FetchCtx {
                 repository,
                 pull_number,
                 head,
+                method,
             } => {
                 let res = self
                     .client
-                    .merge_pull(&repository, pull_number, &head)
+                    .merge_pull(&repository, pull_number, &head, &method)
                     .await;
                 if let Err(ref err) = res {
                     self.observe_api_error(err);
@@ -245,6 +247,7 @@ impl FetchCtx {
                 attempt_id,
                 target,
                 action,
+                review_request,
             } => {
                 let clear_draft =
                     matches!(action, crate::commands::InterveneKind::OperatorMessage(_));
@@ -252,18 +255,24 @@ impl FetchCtx {
                     .client
                     .intervene(&run_id, &attempt_id, target, &action)
                     .await;
-                let error = res.as_ref().err().map(ToString::to_string);
-                self.emit(BackendEvent::InterveneFinished {
-                    run_id: run_id.clone(),
-                    attempt_id,
-                    clear_draft,
-                    error,
-                });
+                if review_request.is_none() {
+                    let error = res.as_ref().err().map(ToString::to_string);
+                    self.emit(BackendEvent::InterveneFinished {
+                        run_id: run_id.clone(),
+                        attempt_id,
+                        clear_draft,
+                        error,
+                    });
+                }
                 if res.is_ok() {
                     plan.attention = matches!(action, crate::commands::InterveneKind::ReturnAnswer);
                     plan.run_tail = view.run_id.as_deref() == Some(&run_id);
                 }
-                self.finish_action("Send intervention", res.map(|_| ()));
+                let res = res.map(|_| ());
+                match review_request {
+                    Some(request) => self.finish_review(request, res),
+                    None => self.finish_action("Send intervention", res),
+                }
             }
             AppCommand::ToggleLoopPause { loop_name, pause } => {
                 let label = if pause { "Pause loop" } else { "Resume loop" };
@@ -698,6 +707,25 @@ impl FetchCtx {
                 "Timed out waiting for runtime activation".to_owned(),
             )));
         }
+    }
+
+    /// Answers comments on diff lines. The rows of the comments show the outcome, so it has no
+    /// `ActionFinished`, which would show a toast.
+    fn finish_review(&self, request: u64, result: Result<(), ApiError>) {
+        let outcome = match result {
+            Ok(()) => ReviewOutcome::Accepted,
+            Err(err) => {
+                self.observe_api_error(&err);
+                let unconfirmed = err.leaves_request_in_doubt();
+                warn!(request, unconfirmed, error = %err, "Failed to send comments on diff lines");
+                if unconfirmed {
+                    ReviewOutcome::Unconfirmed(err.to_string())
+                } else {
+                    ReviewOutcome::Refused(err.to_string())
+                }
+            }
+        };
+        self.emit(BackendEvent::TaskReviewSent { request, outcome });
     }
 
     pub(super) fn finish_action(&self, label: &str, result: Result<(), ApiError>) {

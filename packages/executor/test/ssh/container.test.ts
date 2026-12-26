@@ -514,7 +514,8 @@ describe("SSH Worker with Docker", () => {
             "usine-turbo-cache:/home/usine/.cache/turbo:nocopy",
           ],
         );
-        assert.deepStrictEqual(mountsOf(words), [
+        const besidesTmp = mountsOf(words).filter((mount) => !mount.includes('"destination=/tmp"'));
+        assert.deepStrictEqual(besidesTmp, [
           `type=tmpfs,"destination=${WORKER_ROOT}/attempts",tmpfs-mode=1777`,
           `type=bind,"source=${WORKTREE}","destination=${WORKTREE}"`,
           `type=bind,"source=${CACHE}","destination=${CACHE}",readonly`,
@@ -525,7 +526,6 @@ describe("SSH Worker with Docker", () => {
         ]);
         assert.include(input, `GH_CONFIG_DIR=${CREDENTIALS}\n`);
         assert.notInclude(input, TOKEN_PREFIX, "the token stays in its file");
-
         const inContainer = machine.state.calls.filter(({ container }) => container === CONTAINER);
         const created = inContainer.find(({ line }) => line.includes("partialClone"));
         assert(created !== undefined, "the checkout is created in the container");

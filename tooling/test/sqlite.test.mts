@@ -26,10 +26,9 @@ test("SQLite fixtures select shared memory only when enough space is available",
     t.skip("Writable tmpfs is unavailable on this host");
     return;
   }
-  const filesystem = await statfs("/dev/shm");
   assert.equal(sqliteTempDirectory("/dev/shm", 0), "/dev/shm");
   assert.equal(
-    sqliteTempDirectory("/dev/shm", filesystem.bavail * filesystem.bsize + 1),
+    sqliteTempDirectory("/dev/shm", Number.MAX_SAFE_INTEGER),
     tmpdir(),
     "a tmpfs smaller than the fixture size hint uses the OS temporary directory",
   );

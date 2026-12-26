@@ -4,7 +4,7 @@
 use rune::{El, TextEdit, col, row, text};
 use rune_kit::{
     Checkbox, NumberField, NumberFieldState, SegmentedControl, Select, SelectAppearance,
-    SelectOption, Switch, TextInput,
+    SelectOption, TextInput,
 };
 use serde_json::Value;
 use usine_rune_core::api::types::ConfigProblem;
@@ -15,8 +15,8 @@ use usine_rune_core::flow::{
 
 use crate::state::AppState;
 use crate::theme::UsineTheme;
-use crate::ui::components::reveal_current_option;
-use crate::ui::loops::drawer::triggers::{field_problems, problems_list_el};
+use crate::ui::components::{Switch, reveal_current_option};
+use crate::ui::loops::drawer::triggers::{field_problems, problems_list_el, streams};
 use crate::ui::loops::fields::{
     field_button, payload_field_picker, picker_shortcut, priority_value,
 };
@@ -69,12 +69,7 @@ pub fn settings_section(
 ) -> El {
     let mut sec = col().w_full().gap(12.0);
 
-    if flow.stream.is_item_stream()
-        || state
-            .capabilities
-            .stream(flow.stream.as_wire())
-            .is_some_and(|stream| stream.subject == "item")
-    {
+    if streams::takes_items(state, &flow.stream) {
         let id = flow.id.clone();
         sec = sec.child(item_access(
             flow.item.as_deref(),
@@ -190,8 +185,8 @@ pub fn settings_section(
         .or_else(|| scene.effective_loops.first())
         .map(|lp| lp.id.clone())
         .unwrap_or_else(|| flow.id.clone());
-    let ci_switch = Switch::new(ci_enabled)
-        .label("Wait for CI after the agent pushes")
+    let ci_switch = Switch::new("Wait for CI after the agent pushes", ci_enabled)
+        .show_label()
         .on_toggle(move |s: &mut AppState| {
             if let Some((mut lp, _, _)) = s.loops_ui.effective_loop_pair(&loop_id_ci) {
                 if lp.ci.is_some() {
@@ -226,7 +221,7 @@ pub fn settings_section(
                 edit_loop_full_and_check(s, &loop_id_ci, lp);
             }
         })
-        .build(&theme.detail_kit())
+        .build(theme)
         .key("drawer-ci-switch");
 
     let mut ci_block = col().w_full().gap(8.0).child(ci_switch);

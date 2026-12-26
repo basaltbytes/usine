@@ -1,0 +1,345 @@
+// @module-tag timing
+import { assert, it } from "@effect/vitest";
+import { HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
+import { OperatorMessage, Release, Steer } from "@usine/core/attempt/channel";
+import {
+  type Cause,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Predicate,
+  Queue,
+  type Schema,
+  Stream,
+} from "effect";
+import { ChildProcessSpawner } from "effect/process";
+import { TestClock } from "effect/testing";
+import { createInterface } from "node:readline";
+import { ChildProcessLost } from "../../../src/child-host/process.ts";
+import { type ClaudeQueryOptions, ClaudeSdk } from "../../../src/harness/claude/claude.ts";
+import type { ClaudeUserMessage } from "../../../src/harness/claude/sdk.ts";
+import { ChildBackend, ChildRequest } from "../../../src/runtime.ts";
+import { jsonLine, scriptedOwner, scriptedTarget } from "../../child-host/scripted-owner.ts";
+import { noDelivery } from "../conversation/fixture.ts";
+import {
+  answered,
+  assistant,
+  claudeChildWith,
+  infoLines,
+  lifecycle,
+  request,
+  scripted,
+  snapshots,
+  state,
+  tasks,
+  turnDriver,
+  workerCommands,
+} from "./fixture.ts";
+
+/**
+ * A Claude SDK whose remote process owner reports a retained process, with output that the test
+ * writes, and the user messages that the harness sent.
+ */
+const retainedSdk = Effect.gen(function* () {
+  const inputs = yield* Queue.make<ClaudeUserMessage>();
+  const output = yield* Queue.make<Schema.Json, Cause.Done>();
+  const outputs: Array<Queue.Queue<Schema.Json, Cause.Done>> = [];
+  const launches: Array<ClaudeQueryOptions> = [];
+  const lost = { type: "test_process_lost" };
+  const context = yield* Effect.context<never>();
+  const init = yield* jsonLine({ type: "system", subtype: "init", session_id: "saved-claude" });
+  const { spawner } = yield* scriptedOwner(
+    [
+      { offset: 10, ready: true, sequence: 0, retained: true },
+      { offset: 20, stdout: init.toString("base64") },
+    ],
+    () => Effect.void,
+  );
+  const sdk = Layer.succeed(ClaudeSdk)({
+    open: (input, options) => {
+      launches.push(options);
+      const current =
+        outputs.length === 0
+          ? output
+          : Effect.runSyncWith(context)(Queue.make<Schema.Json, Cause.Done>());
+      outputs.push(current);
+      assert(options.spawnClaudeCodeProcess !== undefined);
+      const child = options.spawnClaudeCodeProcess({
+        command: "claude",
+        args: [],
+        env: {},
+        signal: new AbortController().signal,
+      });
+      const lines = createInterface({ input: child.stdout });
+      // The owner reports whether it retained the process before it relays any output.
+      const reattached = Deferred.makeUnsafe<void>();
+      lines.once("line", () => Deferred.doneUnsafe(reattached, Effect.void));
+      Stream.fromAsyncIterable(input, (cause) => new Error("Claude input failed", { cause })).pipe(
+        Stream.runForEach((message) => Queue.offer(inputs, message)),
+        Effect.orDie,
+        Effect.runForkWith(context),
+      );
+      return {
+        ...scripted([]),
+        supportedModels: () =>
+          Deferred.await(reattached).pipe(
+            Effect.as([{ value: "sonnet", resolvedModel: "claude-sonnet-4-6" }]),
+            Effect.runPromiseWith(context),
+          ),
+        close: () => {
+          lines.close();
+          Queue.endUnsafe(current);
+        },
+        ...Stream.toAsyncIterable(
+          Stream.fromQueue(current).pipe(
+            Stream.mapEffect((message) =>
+              message === lost
+                ? Effect.fail(ChildProcessLost.make({ exitCode: 255, stderrTail: "" }))
+                : Effect.succeed(message),
+            ),
+          ),
+        ),
+      };
+    },
+  });
+  // Other commands on the Worker, such as the owner's stop, succeed.
+  const commands = workerCommands(0).layer;
+  const owner = ChildProcessSpawner.make((command) =>
+    command._tag === "StandardCommand" && Predicate.hasProperty(command.options.stdin, "stream")
+      ? spawner.spawn(command)
+      : ChildProcessSpawner.ChildProcessSpawner.pipe(
+          Effect.flatMap((other) => other.spawn(command)),
+          Effect.provide(commands),
+        ),
+  );
+  const layer = claudeChildWith(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner)(owner)).pipe(
+    Layer.provideMerge(sdk),
+  );
+  return { inputs, output, outputs, launches, lost, layer };
+});
+
+/** A request that reattaches the retained process of the saved session `saved-claude`. */
+const reattach = (fields: Partial<Parameters<typeof ChildRequest.make>[0]> = {}) => {
+  const original = request(undefined, undefined, scriptedTarget.host);
+  return ChildRequest.make({
+    ...original,
+    resume: Option.some(
+      HarnessSession.make({ id: HarnessSessionId.make("saved-claude"), cwd: original.cwd }),
+    ),
+    ...fields,
+  });
+};
+
+// A reattached process that runs its task is inside a turn, so Claude folds a steer in at the
+// next tool result.
+it.live("counts a steer folded into the turn of a reattached running process", () =>
+  Effect.gen(function* () {
+    const { inputs, output, layer } = yield* retainedSdk;
+    const result = yield* Effect.gen(function* () {
+      const running = yield* (yield* ChildBackend).launch(reattach());
+      const { toolRound } = yield* turnDriver(running, () => output);
+      const steer = Steer.make({ message: "Check the logs" });
+      yield* running.intervene(steer, noDelivery);
+      assert.strictEqual((yield* Queue.take(inputs)).uuid, steer.id);
+      yield* toolRound("bash-1");
+      yield* Queue.offer(output, {
+        type: "result",
+        subtype: "success",
+        result: "Done",
+        queued_turn_count: 0,
+      });
+      return yield* running.result;
+    }).pipe(Effect.scoped, Effect.provide(layer));
+    assert.strictEqual(result.message, "Done");
+    assert.isTrue(result.answeredOperator);
+  }).pipe(Effect.scoped),
+);
+
+it.live("counts a steer that a reattached process got before usine restarted", () =>
+  Effect.gen(function* () {
+    const { output, layer } = yield* retainedSdk;
+    const steer = Steer.make({ message: "Check the logs" });
+    const tags = yield* Effect.gen(function* () {
+      const running = yield* (yield* ChildBackend).launch(
+        reattach({ unread: [{ id: steer.id, message: steer.message }] }),
+      );
+      yield* Queue.offer(output, {
+        type: "result",
+        subtype: "success",
+        result: "Done",
+        queued_turn_count: 0,
+      });
+      return (yield* Stream.runCollect(running.events)).map(({ _tag }) => _tag);
+    }).pipe(Effect.scoped, Effect.provide(layer));
+    assert.include(tags, "OperatorMessageRead");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("answers a restored steer that Claude reports long after a turn without a result", () =>
+  Effect.gen(function* () {
+    const { output, layer } = yield* retainedSdk;
+    const steer = Steer.make({ message: "Also check lint" });
+    const logs = infoLines();
+    yield* Effect.gen(function* () {
+      const running = yield* (yield* ChildBackend).launch(
+        reattach({ unread: [{ id: steer.id, message: steer.message }] }),
+      );
+      const result = yield* Effect.forkScoped(running.result);
+      const unfinished = [state("running"), assistant("Checking"), state("idle"), tasks()];
+      yield* Queue.offerAll(output, unfinished);
+      while (snapshots(logs.lines) < 1) yield* Effect.yieldNow;
+      yield* TestClock.adjust("299 seconds");
+      yield* Queue.offerAll(output, unfinished);
+      while (snapshots(logs.lines) < 2) yield* Effect.yieldNow;
+      yield* TestClock.adjust("10 minutes");
+      assert.isUndefined(result.pollUnsafe(), "no wait limit is configured");
+      yield* Queue.offerAll(output, [
+        lifecycle(steer.id, "queued"),
+        state("running"),
+        assistant("Lint passed"),
+        { ...answered("Lint passed"), user_message_uuids: [steer.id] },
+        state("idle"),
+      ]);
+      assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+    }).pipe(Effect.scoped, Effect.provide(layer.pipe(Layer.provideMerge(logs.layer))));
+  }).pipe(Effect.scoped),
+);
+
+it.live(
+  "returns an answer whose restored steer Claude reports completed after its idle state",
+  () =>
+    Effect.gen(function* () {
+      const { output, layer } = yield* retainedSdk;
+      const steer = Steer.make({ message: "Also check lint" });
+      yield* Effect.gen(function* () {
+        const running = yield* (yield* ChildBackend).launch(
+          reattach({ unread: [{ id: steer.id, message: steer.message }] }),
+        );
+        yield* Queue.offerAll(output, [
+          state("running"),
+          assistant("Done"),
+          answered("Done"),
+          state("idle"),
+          lifecycle(steer.id, "completed"),
+          tasks(),
+        ]);
+        assert.strictEqual((yield* running.result).message, "Done");
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+);
+
+it.live("sends its task to a paused reattached process that never got it", () =>
+  Effect.gen(function* () {
+    const { inputs, layer } = yield* retainedSdk;
+    yield* Effect.gen(function* () {
+      yield* (yield* ChildBackend).launch(reattach({ prompted: false, paused: true }));
+      assert.strictEqual((yield* Queue.take(inputs)).message.content, request().prompt);
+    }).pipe(Effect.scoped, Effect.provide(layer));
+  }).pipe(Effect.scoped),
+);
+
+it.live(
+  "replaces an idle report with the task when the retained Claude process has no prompt receipt",
+  () =>
+    Effect.gen(function* () {
+      const { inputs, output, layer } = yield* retainedSdk;
+      yield* Effect.gen(function* () {
+        const running = yield* (yield* ChildBackend).launch(
+          reattach({
+            prompted: false,
+            held: true,
+            idle: Option.some("Saved answer"),
+          }),
+        );
+        assert.strictEqual((yield* Queue.take(inputs)).message.content, request().prompt);
+        const lifecycle = yield* running.events.pipe(
+          Stream.filter((event) => ["SessionIdle", "SessionResumed"].includes(event._tag)),
+          Stream.take(2),
+          Stream.runCollect,
+        );
+        assert.deepStrictEqual(
+          lifecycle.map((event) => event._tag),
+          ["SessionIdle", "SessionResumed"],
+        );
+        yield* running.intervene(Release.make(), noDelivery);
+        yield* Queue.offer(output, {
+          type: "result",
+          subtype: "success",
+          result: "Task finished again",
+        });
+        assert.strictEqual((yield* running.result).message, "Task finished again");
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+);
+
+it.live("sends the task again when an unprompted reattached Claude process is lost", () =>
+  Effect.gen(function* () {
+    const { inputs, output, outputs, launches, lost, layer } = yield* retainedSdk;
+    yield* Effect.gen(function* () {
+      yield* (yield* ChildBackend).launch(reattach({ prompted: false }));
+      assert.strictEqual((yield* Queue.take(inputs)).message.content, request().prompt);
+      yield* Queue.offer(output, lost);
+      assert.strictEqual((yield* Queue.take(inputs)).message.content, request().prompt);
+      assert.lengthOf(outputs, 2);
+      assert.strictEqual(launches[1]?.sessionId, "saved-claude");
+      assert.isUndefined(launches[1]?.resume);
+    }).pipe(Effect.scoped, Effect.provide(layer));
+  }).pipe(Effect.scoped),
+);
+
+// A reattached process that never got its task, or that waits idle under a Hold, runs no turn, so
+// the next message starts one and Claude reads it before the turn's tool calls.
+for (const { restored, tool } of [
+  { restored: "unprompted", tool: true },
+  { restored: "idle", tool: false },
+] as const)
+  it.live(
+    `${tool ? "doesn't count" : "counts"} a message that starts the turn of a reattached ${restored} process when the turn ${tool ? "calls a tool" : "calls no tool"}`,
+    () =>
+      Effect.gen(function* () {
+        const { inputs, output, layer } = yield* retainedSdk;
+        const message = OperatorMessage.make({ message: "Check the logs" });
+        const result = yield* Effect.gen(function* () {
+          const running = yield* (yield* ChildBackend).launch(
+            restored === "unprompted"
+              ? reattach({
+                  prompted: false,
+                  unread: [{ id: message.id, message: message.message }],
+                })
+              : reattach({ held: true, idle: Option.some("Waiting for the logs.") }),
+          );
+          const { until, toolRound } = yield* turnDriver(running, () => output);
+          if (restored === "unprompted") {
+            assert.strictEqual(
+              (yield* Queue.take(inputs)).message.content,
+              request().prompt,
+              "recovery sends the task first",
+            );
+          } else {
+            yield* until("SessionIdle");
+            yield* running.intervene(message, noDelivery);
+          }
+          assert.strictEqual((yield* Queue.take(inputs)).uuid, message.id);
+          yield* Queue.offer(output, {
+            type: "assistant",
+            message: { content: [{ type: "text", text: "Checking the logs" }] },
+          });
+          if (tool) yield* toolRound("bash-1");
+          yield* Queue.offer(output, {
+            type: "result",
+            subtype: "success",
+            result: "Done",
+            queued_turn_count: 0,
+          });
+          if (restored === "idle") {
+            yield* until("SessionIdle");
+            yield* running.intervene(Release.make(), noDelivery);
+          }
+          return yield* running.result;
+        }).pipe(Effect.scoped, Effect.provide(layer));
+        assert.strictEqual(result.message, "Done");
+        assert.strictEqual(result.answeredOperator, !tool);
+      }).pipe(Effect.scoped),
+  );

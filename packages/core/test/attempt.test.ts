@@ -5,6 +5,7 @@ import { AgentName } from "../src/agent/agent.ts";
 import { BrainSpec, Harness, ModelId } from "../src/agent/brain.ts";
 import { ChildSessionBudget, ChildSessionCount } from "../src/agent/session.ts";
 import {
+  type Attempt,
   AttemptId,
   ContainerOutOfMemoryKills,
   MAX_KILLED_PROCESSES,
@@ -17,6 +18,7 @@ import {
   type CapacityRefusals,
   capacityRefusals,
   pendingProviderRetry,
+  describeOutOfMemoryKills,
   shouldAutoRetry,
   totalOutOfMemoryKills,
   windowsOverlap,
@@ -32,7 +34,7 @@ import {
   isAutoRetryableFailure,
   RunawayFailure,
 } from "../src/attempt/failure.ts";
-import { AttemptFailed } from "../src/attempt/outcome.ts";
+import { AttemptAwaitingCi, AttemptFailed } from "../src/attempt/outcome.ts";
 import { SalvageRetained } from "../src/attempt/salvage.ts";
 import { RunId } from "../src/run/run.ts";
 import { Running } from "../src/run/state.ts";
@@ -77,6 +79,7 @@ describe("auto-retry law", () => {
     outcome: Option.some(AttemptFailed.make({ failure })),
   });
   const capacity = ProviderCapacityFailure.make({ message: "At capacity" });
+  const unpushed = InfraFailure.make({ message: "unpushed", cause: "", branchUnpushed: true });
 
   it.effect("keeps older infrastructure failures retryable when no issues were recorded", () =>
     Effect.gen(function* () {
@@ -94,8 +97,24 @@ describe("auto-retry law", () => {
         Schema.decodeUnknownEffect(InfraFailure)({ ...encoded, agentFinished: false }),
       );
       expect(Result.isFailure(refused)).toBe(true);
+      // A failure with both keys would forbid a retry and ask for one.
+      const both = yield* Effect.flip(
+        Schema.decodeEffect(InfraFailure)({
+          ...encoded,
+          agentFinished: true,
+          branchUnpushed: true,
+        }),
+      );
+      expect(both.message).toBe("Expected agentFinished or branchUnpushed, not both");
+      expect(() =>
+        InfraFailure.make({ message: "", cause: "", agentFinished: true, branchUnpushed: true }),
+      ).toThrow();
     }),
   );
+
+  it("preserves the public schema identifier of an infrastructure failure", () => {
+    expect(InfraFailure.identifier).toBe("AttemptFailure/InfraFailure");
+  });
 
   it.effect(
     "names reported issues, prevents automatic retries after them, and leaves defects intact",
@@ -112,6 +131,13 @@ describe("auto-retry law", () => {
         const unreachable = yield* failureAfterIssues(id, infra, issues);
         expect(isAutoRetryableFailure(unreachable)).toBe(false);
         expect(unreachable).not.toHaveProperty("agentFinished");
+        expect(unreachable).not.toHaveProperty("branchUnpushed");
+        // The engine adds the memory kills to the message of a failure that keeps the key.
+        const unpushedAfterIssues = yield* failureAfterIssues(id, unpushed, issues);
+        expect(unpushedAfterIssues).toMatchObject({ branchUnpushed: true });
+        expect(
+          shouldAutoRetry({ failure: unpushedAfterIssues, earlier: [], maxAutoAttempts: n(3) }),
+        ).toBe(false);
         const crashed = yield* failureAfterIssues(id, defect, issues);
         expect(crashed).toBe(defect);
       }),
@@ -153,6 +179,29 @@ describe("auto-retry law", () => {
     expect(shouldAutoRetry({ failure: agent, earlier: [], maxAutoAttempts: n(3) })).toBe(false);
   });
 
+  it("retries a session that left its branch unpushed once in a run", () => {
+    const retries = (earlier: ReadonlyArray<Pick<Attempt, "outcome">>) =>
+      shouldAutoRetry({ failure: unpushed, earlier, maxAutoAttempts: n(3) });
+    const awaitedCi = { outcome: Option.some(AttemptAwaitingCi.make()) };
+    expect(retries([awaitedCi])).toBe(true);
+    expect(retries([failed(infra)])).toBe(true);
+    expect(retries([failed(unpushed)])).toBe(false);
+    // The refusal doesn't count toward the cap, so only the earlier unpushed branch stops this one.
+    expect(retries([failed(unpushed), failed(capacity)])).toBe(false);
+  });
+
+  it("counts unpushed branches and other infrastructure failures toward one cap", () => {
+    const retries = (
+      failure: InfraFailure,
+      earlier: ReadonlyArray<InfraFailure | ProviderCapacityFailure>,
+    ) => shouldAutoRetry({ failure, earlier: earlier.map(failed), maxAutoAttempts: n(3) });
+    // An earlier unpushed branch doesn't use up the retries of another failure.
+    expect(retries(infra, [unpushed])).toBe(true);
+    expect(retries(infra, [unpushed, infra])).toBe(false);
+    expect(retries(infra, [infra, unpushed])).toBe(false);
+    expect(retries(unpushed, [infra, infra])).toBe(false);
+  });
+
   it("always retries a capacity refusal, and doesn't count refusals toward the cap", () => {
     const refusals = Array.from({ length: 10 }, () => failed(capacity));
     expect(shouldAutoRetry({ failure: capacity, earlier: refusals, maxAutoAttempts: n(3) })).toBe(
@@ -174,6 +223,24 @@ describe("auto-retry law", () => {
       }),
     ).toBe(true);
   });
+});
+
+it("describes one or several memory kills, also when the kernel log named no process", () => {
+  const describeKills = (kills: number, commands: ReadonlyArray<string>) =>
+    describeOutOfMemoryKills(
+      OutOfMemoryKills.make({
+        kills,
+        memoryMib: ContainerMemoryMib.make(512),
+        processes: commands.map((command, pid) =>
+          MemoryKilledProcess.make({ command, pid: pid + 1 }),
+        ),
+      }),
+    );
+  expect(describeKills(3, ["node", "chromium", "node"])).toBe(
+    "3 processes were killed for memory (node, chromium, limit 512 MiB).",
+  );
+  expect(describeKills(3, [])).toBe("3 processes were killed for memory (limit 512 MiB).");
+  expect(describeKills(1, ["node"])).toBe("A process was killed for memory (node, limit 512 MiB).");
 });
 
 describe("provider retry deadline", () => {
