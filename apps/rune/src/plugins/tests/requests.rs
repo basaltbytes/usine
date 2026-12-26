@@ -776,7 +776,7 @@ bindKey("mod+u", nested);"#
     let (rt, _sent) = mount(vec![user_script(&bind)], &[]);
     let words = problem(&rt, "user").expect("problem");
     assert!(
-        words.contains("has 900012 bytes. Use at most 512."),
+        words.contains("has 900012 bytes. Use at most 512"),
         "{words}"
     );
 }
