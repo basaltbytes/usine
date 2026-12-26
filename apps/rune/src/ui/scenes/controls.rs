@@ -27,12 +27,18 @@ const STATES: [(&str, State); 3] = [
     ("Focused", State::Focus),
 ];
 
+/// What `two_step_danger_button` shows.
+#[derive(Clone, Copy)]
+enum TwoStep {
+    Idle,
+    Busy,
+    Armed,
+}
+
 pub(super) fn page(state: &mut AppState) {
     state.mark_scene_fixture();
     state.scene_page = Some(view);
     state.push_toast("Toast: settings saved", false);
-    // A forced state can't show the focus of one choice in a group.
-    rune::scene_focus("controls-choices-Off", true);
 }
 
 fn view(state: &AppState) -> El {
@@ -43,6 +49,8 @@ fn view(state: &AppState) -> El {
         .w_full()
         .h_full()
         .fill(theme.colors.canvas)
+        // A forced state can't show the focus of one choice in a group.
+        .on_mount(|_: &mut AppState, tx| tx.focus("controls-choices-Off", true))
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         })
@@ -94,6 +102,15 @@ fn line(name: &str, versions: impl IntoIterator<Item = El>, theme: &UsineTheme) 
         )
 }
 
+/// `control` with the key by which `ui/tests_design/controls.rs` finds it. `version` is the label
+/// of the state that the control shows.
+fn sample(control: El, group: &str, version: &str) -> El {
+    control.key(format!(
+        "controls-{group}-{}",
+        version.to_lowercase().replace(' ', "-")
+    ))
+}
+
 /// `control` with the ring that Rune draws around it while it has the keyboard focus.
 fn focused(control: El, radius: f32, theme: &UsineTheme) -> El {
     let ring = theme.kit.c.border_focus;
@@ -107,9 +124,9 @@ fn focused(control: El, radius: f32, theme: &UsineTheme) -> El {
 fn buttons(theme: &UsineTheme) -> El {
     let kit = &theme.kit;
     let mut lines = Vec::new();
-    for (name, size) in [
-        ("Small", ControlSize::Small),
-        ("Regular", ControlSize::Regular),
+    for (name, group, size) in [
+        ("Small", "button-small", ControlSize::Small),
+        ("Regular", "button-regular", ControlSize::Regular),
     ] {
         let button = |label: &str| {
             Button::new(label)
@@ -117,9 +134,13 @@ fn buttons(theme: &UsineTheme) -> El {
                 .on_press(|_: &mut AppState| {})
         };
         let neutral = |label| button(label).variant(ButtonVariant::Neutral);
-        let states = STATES.map(|(label, state)| neutral(label).state(state).build(kit));
+        let states = STATES.map(|(label, state)| {
+            let button = neutral(label).state(state).build(kit);
+            sample(button, group, label)
+        });
         let on = button("On").variant(ButtonVariant::Ghost).pressed(true);
-        lines.push(line(name, states.into_iter().chain([on.build(kit)]), theme));
+        let on = sample(on.build(kit), group, "On");
+        lines.push(line(name, states.into_iter().chain([on]), theme));
         let variants = [
             ("Contrast", ButtonVariant::Contrast),
             ("Outline", ButtonVariant::Outline),
@@ -130,10 +151,10 @@ fn buttons(theme: &UsineTheme) -> El {
         let variants = variants.map(|(label, variant)| button(label).variant(variant).build(kit));
         lines.push(line("", variants, theme));
     }
-    for (name, size) in [
-        ("Icon small", ControlSize::Small),
-        ("Icon regular", ControlSize::Regular),
-        ("Icon large", ControlSize::Large),
+    for (name, group, size) in [
+        ("Icon small", "icon-small", ControlSize::Small),
+        ("Icon regular", "icon-regular", ControlSize::Regular),
+        ("Icon large", "icon-large", ControlSize::Large),
     ] {
         let button = |label: &str| {
             IconButton::new(&icons::REFRESH)
@@ -142,11 +163,17 @@ fn buttons(theme: &UsineTheme) -> El {
                 .label(format!("{name}: {label}"))
                 .on_press(|_: &mut AppState| {})
         };
-        let states = STATES.map(|(label, state)| button(label).state(state).build(kit));
-        let on = button("On").pressed(true).build(kit);
+        let states = STATES
+            .map(|(label, state)| sample(button(label).state(state).build(kit), group, label));
+        let on = sample(button("On").pressed(true).build(kit), group, "On");
         lines.push(line(name, states.into_iter().chain([on]), theme));
     }
-    let two_step = |key, armed, busy| {
+    let two_step = |key, shown: TwoStep| {
+        let (armed, busy) = match shown {
+            TwoStep::Idle => (false, false),
+            TwoStep::Busy => (false, true),
+            TwoStep::Armed => (true, false),
+        };
         let noop = |_: &mut AppState| {};
         two_step_danger_button(
             key, "Delete", "Confirm", "Cancel", armed, busy, noop, noop, noop, theme,
@@ -155,9 +182,9 @@ fn buttons(theme: &UsineTheme) -> El {
     lines.push(line(
         "Two steps",
         [
-            two_step("controls-delete", false, false),
-            two_step("controls-delete-busy", false, true),
-            two_step("controls-delete-armed", true, false),
+            two_step("controls-delete", TwoStep::Idle),
+            two_step("controls-delete-busy", TwoStep::Busy),
+            two_step("controls-delete-armed", TwoStep::Armed),
         ],
         theme,
     ));
@@ -167,9 +194,11 @@ fn buttons(theme: &UsineTheme) -> El {
 fn pills(theme: &UsineTheme) -> El {
     let c = &theme.colors;
     let choice = |label, on| {
-        Pill::choice(label, on, theme)
-            .build(theme)
-            .role("button")
+        let pill = Pill::choice(label, on, theme).build(theme).role("button");
+        sample(pill, "pill-choice", label)
+    };
+    let enabled = |label, on| {
+        choice(label, on)
             .focusable(true)
             .on_press(|_: &mut AppState| {})
     };
@@ -183,10 +212,10 @@ fn pills(theme: &UsineTheme) -> El {
         line(
             "Choice",
             [
-                choice("Off", false),
-                choice("On", true),
-                choice("Disabled", false).opacity(0.5),
-                focused(choice("Focused", false), 999.0, theme),
+                enabled("Off", false),
+                enabled("On", true).checked(true),
+                choice("Disabled", false).opacity(0.5).disabled(true),
+                focused(enabled("Focused", false), 999.0, theme),
             ],
             theme,
         ),
@@ -203,8 +232,9 @@ fn pills(theme: &UsineTheme) -> El {
             "Actions",
             [
                 removable.build(theme),
-                external_pill(Pill::new("External"), URL.to_owned(), theme),
-                item_mark_el("pr", "pr-open", 188, Some(URL), theme),
+                external_pill(Pill::new("External"), URL.to_owned(), theme)
+                    .key("controls-pill-external"),
+                item_mark_el("pr", "pr-open", 188, Some(URL), theme).key("controls-item-mark"),
             ],
             theme,
         ),
@@ -265,23 +295,31 @@ fn labels(theme: &UsineTheme) -> El {
 }
 
 fn switches(theme: &UsineTheme) -> El {
-    let switch = |name: &str, on: bool| Switch::new(name, on).on_toggle(|_| {});
+    let switch =
+        |name: &str, on: bool| Switch::new(format!("Switch, {name}"), on).on_toggle(|_| {});
+    let shown = |name, on| sample(switch(name, on).build(theme), "switch", name);
+    let disabled = |name, on| {
+        let switch = switch(name, on).disabled(true);
+        sample(switch.build(theme), "switch", name)
+    };
     let checkbox = |name: &str, on: bool| Checkbox::new(on).label(name).hide_label();
-    let checkbox = |name, on, state| checkbox(name, on).state(state).build(&theme.kit);
+    let checkbox = |name: &str, on, state| {
+        let checkbox = checkbox(&format!("Checkbox, {name}"), on).state(state);
+        sample(checkbox.build(&theme.kit), "checkbox", name)
+    };
     let lines = vec![
         line(
             "Switch",
             [
-                switch("Switch, off", false).build(theme),
-                switch("Switch, on", true).build(theme),
-                switch("Switch, off and disabled", false)
-                    .disabled(true)
+                shown("off", false),
+                shown("on", true),
+                disabled("disabled", false),
+                disabled("on-disabled", true),
+                focused(shown("focused", true), 999.0, theme),
+                Switch::new("With its name", true)
+                    .on_toggle(|_| {})
+                    .show_label()
                     .build(theme),
-                switch("Switch, on and disabled", true)
-                    .disabled(true)
-                    .build(theme),
-                focused(switch("Switch, focused", true).build(theme), 999.0, theme),
-                switch("With its name", true).show_label().build(theme),
             ],
             theme,
         ),
@@ -292,10 +330,10 @@ fn switches(theme: &UsineTheme) -> El {
         line(
             "Checkbox",
             [
-                checkbox("Checkbox, off", false, State::Rest),
-                checkbox("Checkbox, on", true, State::Rest),
-                checkbox("Checkbox, disabled", true, State::Disabled),
-                checkbox("Checkbox, focused", true, State::Focus),
+                checkbox("off", false, State::Rest),
+                checkbox("on", true, State::Rest),
+                checkbox("disabled", true, State::Disabled),
+                checkbox("focused", true, State::Focus),
             ],
             theme,
         ),
@@ -329,24 +367,34 @@ fn choices(theme: &UsineTheme) -> El {
     let lines = vec![
         line(
             "Segments",
-            [segments().build(&kit), states.build(&kit)],
+            [
+                segments().build(&kit).key("controls-segments"),
+                states.build(&kit).key("controls-segments-states"),
+            ],
             theme,
         ),
-        line("As tabs", [segments().as_tabs().build(&kit)], theme),
+        line(
+            "As tabs",
+            [segments()
+                .as_tabs()
+                .build(&kit)
+                .key("controls-segments-tabs")],
+            theme,
+        ),
         line(
             "Choice pills",
             [
                 pills("controls-choices", false),
-                pills("controls-choices-off", true),
+                pills("controls-choices-disabled", true),
             ],
             theme,
         ),
         line(
             "Select",
             [
-                select("controls-select", State::Rest),
-                select("controls-select-off", State::Disabled),
-                select("controls-select-focus", State::Focus),
+                select("controls-select-off", State::Rest),
+                select("controls-select-disabled", State::Disabled),
+                select("controls-select-focused", State::Focus),
             ],
             theme,
         ),
@@ -372,7 +420,7 @@ fn tabs(theme: &UsineTheme) -> El {
             .child(page_tab("controls-tab-on", "Tab, on", true, theme))
             .child(page_tab("controls-tab-off", "Tab, off", false, theme))
             .child(focused(
-                page_tab("controls-tab-focus", "Tab, focused", false, theme),
+                page_tab("controls-tab-focused", "Tab, focused", false, theme),
                 0.0,
                 theme,
             )),
@@ -389,11 +437,11 @@ fn tabs(theme: &UsineTheme) -> El {
 fn fields(state: &AppState, theme: &UsineTheme) -> El {
     let kit = &theme.kit;
     let input = |name: &str, state: State| {
-        TextInput::new(&TextEdit::new(name))
+        let input = TextInput::new(&TextEdit::new(name))
             .label(name)
             .width(Some(98.0))
-            .state(state)
-            .build(kit)
+            .state(state);
+        sample(input.build(kit), "input", name)
     };
     let area = |name: &str| {
         TextArea::new(&TextEdit::new(name))
@@ -401,19 +449,20 @@ fn fields(state: &AppState, theme: &UsineTheme) -> El {
             .width(Some(98.0))
     };
     let filter = |edit| filter_field(edit, "Filter", Some(140.0), |s| &mut s.tasks_filter, theme);
-    let number = |state| {
-        NumberField::new(&NumberFieldState::new(Some(5.0)))
+    let numbers = STATES.map(|(label, state)| {
+        let number = NumberField::new(&NumberFieldState::new(Some(5.0)))
             .label("Number")
             .stepper(true)
             .width(Some(98.0))
-            .state(state)
-            .build(kit)
-    };
+            .state(state);
+        sample(number.build(kit), "number", label)
+    });
     let invalid = TextInput::new(&TextEdit::new("On"))
         .label("Field with an error")
         .width(None)
         .invalid(true)
-        .build(kit);
+        .build(kit)
+        .key("controls-input-invalid");
     let lines = vec![
         line(
             "Input",
@@ -427,26 +476,29 @@ fn fields(state: &AppState, theme: &UsineTheme) -> El {
         line(
             "Text area",
             [
-                area("Grows").auto_grow(2, 6).build(kit),
-                area("Disabled").rows(3).disabled(true).build(kit),
-                area("Four rows").rows(4).state(State::Focus).build(kit),
+                area("Grows")
+                    .auto_grow(2, 6)
+                    .build(kit)
+                    .key("controls-area-grows"),
+                area("Disabled")
+                    .rows(3)
+                    .disabled(true)
+                    .build(kit)
+                    .key("controls-area-three-rows"),
+                area("Four rows")
+                    .rows(4)
+                    .state(State::Focus)
+                    .build(kit)
+                    .key("controls-area-four-rows"),
             ],
             theme,
         ),
-        line(
-            "Number",
-            [
-                number(State::Rest),
-                number(State::Disabled),
-                number(State::Focus),
-            ],
-            theme,
-        ),
+        line("Number", numbers, theme),
         line(
             "Filter",
             [
-                filter(&state.tasks_filter),
-                filter(&TextEdit::new("review")),
+                filter(&state.tasks_filter).key("controls-filter"),
+                filter(&TextEdit::new("review")).key("controls-filter-filled"),
             ],
             theme,
         ),
