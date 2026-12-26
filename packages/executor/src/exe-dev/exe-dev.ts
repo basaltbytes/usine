@@ -7,7 +7,7 @@ import type { Digest } from "effect/crypto";
 import type { ChildProcessSpawner } from "effect/process";
 import { CredentialUnavailableError, Executor } from "../executor.ts";
 import type { RemoteAccess, RemoteGrant, RemoteMachine } from "../remote/machine.ts";
-import { sharedUser } from "../remote/container.ts";
+import { containersFor, sharedUser } from "../remote/container.ts";
 import { remoteExecutorFor } from "../remote/remote.ts";
 import { commandsFor } from "./commands.ts";
 import { credentialGrantsFor } from "./grants.ts";
@@ -92,6 +92,7 @@ const makeExeDevExecutor = (options: ExeDevExecutorOptions) =>
       // exe.dev runs every Attempt of a Worker on its one VM as the VM's user.
       isolation: () => Effect.succeed(sharedUser),
       runsContainers: false,
+      containers: yield* containersFor(commands.shared),
       repositoryUrl: (_machine, repository) => `https://${EDGE_GITHUB_HOST}/${repository}.git`,
       // exe.dev Workers have no Gateway; every harness uses its own login.
       gatewayCredential: () => Effect.succeedNone,

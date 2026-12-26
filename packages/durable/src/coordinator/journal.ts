@@ -2,10 +2,9 @@ import { AgentSessionId, ChildSessionCount } from "@usine/core/agent/session";
 import { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { AttemptFailure } from "@usine/core/attempt/failure";
-import { StepCompletion } from "@usine/core/step/result";
 import { type Brand, Context, type Duration, Effect, Option, Schema } from "effect";
 
-import { AttemptReport, StoredRequest } from "../attempt-runtime.ts";
+import { AttemptReport, HarvestedOutcome, StoredRequest } from "../attempt-runtime.ts";
 import { JournalError } from "./journal-error.ts";
 
 // Part of the journal's public surface: every operation fails with it.
@@ -321,8 +320,8 @@ export class CoordinatorSnapshot extends Schema.Class<
   outbox: Schema.Array(AttemptChannel.OutboundEnvelope),
   /** The sequence of the next envelope to reserve. */
   nextOutbound: AttemptChannel.Sequence,
-  /** The harvested result of a successful Attempt. */
-  result: Schema.Option(StepCompletion),
+  /** The harvested outcome of a successful report. */
+  result: Schema.Option(HarvestedOutcome),
   /** The runaway guard's longest recorded unsupervised time. */
   unsupervised: Schema.Option(Schema.Duration),
   /** The children that the operator holds or pauses, in session ID order. */
@@ -427,10 +426,10 @@ export class AttemptJournal extends Context.Service<
       number: ChildSessionCount,
       outcome: EncodedEvent,
     ) => Effect.Effect<EncodedEvent, JournalError>;
-    /** Stores the harvested result of the Attempt, replacing a stored one. */
+    /** Stores the harvested outcome of the Attempt, replacing a stored one. */
     readonly recordResult: (
       attemptId: AttemptId,
-      result: StepCompletion,
+      result: HarvestedOutcome,
     ) => Effect.Effect<void, JournalError>;
     /** Stores the runaway guard's unsupervised time unless a longer one is stored. */
     readonly recordUnsupervised: (

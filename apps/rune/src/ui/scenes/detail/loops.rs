@@ -6,16 +6,46 @@ use crate::ui::scenes::full::demo_color_mark;
 use crate::ui::scenes::seed_ready_base;
 use serde_json::json;
 use usine_rune_core::api::types::{
-    AgentConfigSummary, ConfigLaneSourceView, ConfigLaneView, ConfigProjectView,
-    ConfigurationEntityKey, ConfigurationEntityView, ConfigurationView, DeclaredLabelView,
-    FactoryOverview, InstanceSettingsView, LoopFileView, PermissionScope, PreflightCheckView,
-    RepositoryConfigView, RoleBindingView, SupervisorSettingsView, WorkerConfigurationView,
-    WorkerSlots,
+    AgentConfigSummary, Can, ConfigLaneSourceView, ConfigLaneView, ConfigProjectView,
+    ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView, ConfigurationView,
+    DeclaredLabelView, FactoryOverview, InstanceSettingsView, LoopCan, LoopFileView,
+    PermissionScope, PreflightCheckView, ProjectCreateEntityCan, RepositoryConfigView,
+    RoleBindingView, SupervisorSettingsView, WorkerConfigurationView, WorkerSlots,
 };
 use usine_rune_core::flow::same_label;
 
+/// The Loops page of a maintainer, who can change the project but can't delete it.
 pub(crate) fn scene_loops(state: &mut AppState) {
+    let create = ProjectCreateEntityCan {
+        loop_entity: Can::allowed(),
+        label: Can::allowed(),
+    };
+    let project_can = ConfigurationEntityCan {
+        replace_configuration_entity: Can::allowed(),
+        delete_configuration_entity: Can::denied(),
+    };
+    let loop_can = ConfigurationEntityCan {
+        replace_configuration_entity: Can::allowed(),
+        delete_configuration_entity: Can::allowed(),
+    };
+    seed_loops(state, create, project_can, loop_can);
+}
+
+fn seed_loops(
+    state: &mut AppState,
+    create: ProjectCreateEntityCan,
+    project_can: ConfigurationEntityCan,
+    loop_can: ConfigurationEntityCan,
+) {
     seed_ready_base(state);
+    if let Some(FactoryOverview::Ready { projects, .. }) = state.overview.as_mut() {
+        for project in projects {
+            project.can.get_or_insert_default().create_entity = create.clone();
+        }
+    }
+    for project in state.projects.values_mut() {
+        project.can.get_or_insert_default().create_entity = create.clone();
+    }
     state.route = Route::Loops {
         project: "core".to_owned(),
     };
@@ -275,7 +305,7 @@ pub(crate) fn scene_loops(state: &mut AppState) {
         text: "id: core\nname: Core\n".to_owned(),
         number: 12,
         quarantine: None,
-        can: None,
+        can: Some(project_can),
     };
 
     let loop_entities = vec![
@@ -320,7 +350,7 @@ pub(crate) fn scene_loops(state: &mut AppState) {
             text: format!("---\ntrigger:\n  on: issue\n  label: [ready]\nagent: coding-agent\ntools:\n  - tracker.get_issue\n---\n\n{implement_prompt}\n"),
             number: 12,
             quarantine: None,
-            can: None,
+            can: Some(loop_can.clone()),
         },
         ConfigurationEntityView {
             key: ConfigurationEntityKey::new("loop", "core/review"),
@@ -365,7 +395,7 @@ pub(crate) fn scene_loops(state: &mut AppState) {
             text: format!("---\ntrigger:\n  on: pr\n  label: [review]\nagent: reviewer-agent\n---\n\n{review_prompt}\n"),
             number: 12,
             quarantine: None,
-            can: None,
+            can: Some(loop_can.clone()),
         },
         ConfigurationEntityView {
             key: ConfigurationEntityKey::new("loop", "core/fix-ci"),
@@ -404,7 +434,7 @@ pub(crate) fn scene_loops(state: &mut AppState) {
             text: format!("---\ntrigger:\n  on: pr\n  label: [changes-requested, ci-failed]\nagent: coding-agent\n---\n\n{fix_ci_prompt}\n"),
             number: 12,
             quarantine: None,
-            can: None,
+            can: Some(loop_can.clone()),
         },
         ConfigurationEntityView {
             key: ConfigurationEntityKey::new("loop", "core/nightly-audit"),
@@ -431,7 +461,7 @@ pub(crate) fn scene_loops(state: &mut AppState) {
             text: "---\ntrigger:\n  on: schedule\n  if: \"true\"\n  cron: \"0 4 * * *\"\n  tz: UTC\nagent: audit-agent\n---\n\nSummarize stale pull requests and open maintenance issues for the morning standup.\n".to_owned(),
             number: 12,
             quarantine: None,
-            can: None,
+            can: Some(loop_can.clone()),
         },
     ];
 
@@ -442,6 +472,29 @@ pub(crate) fn scene_loops(state: &mut AppState) {
         loop_entities,
         state.configuration.as_ref(),
     );
+}
+
+/// The Loops page of a member who can only read the project.
+pub(crate) fn scene_loops_read_only(state: &mut AppState) {
+    let create = ProjectCreateEntityCan {
+        loop_entity: Can::denied(),
+        label: Can::denied(),
+    };
+    let denied = ConfigurationEntityCan::default();
+    seed_loops(state, create, denied.clone(), denied);
+    if let Some(configuration) = state.configuration.as_mut() {
+        for entry in &mut configuration.loops {
+            entry.can = Some(LoopCan {
+                pause: Can::denied(),
+                unpause: Can::denied(),
+            });
+        }
+    }
+}
+
+pub(crate) fn scene_loops_drawer_read_only(state: &mut AppState) {
+    scene_loops_read_only(state);
+    open_loop_drawer(state, "core/implement");
 }
 
 pub(crate) fn scene_loops_drawer(state: &mut AppState) {

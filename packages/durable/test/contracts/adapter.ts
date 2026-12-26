@@ -1,6 +1,8 @@
-import type { Effect, Layer, Scope } from "effect";
+import { Effect, type Layer, type Scope } from "effect";
 
-import type { AttemptJournal } from "../../src/coordinator/journal.ts";
+import { StoredRequest } from "../../src/attempt-runtime.ts";
+import { AttemptJournal } from "../../src/coordinator/journal.ts";
+import { attemptRequest } from "../support.ts";
 
 export interface JournalFixture {
   /** Opens the same journal in a fresh scope, preserving committed records. */
@@ -18,3 +20,14 @@ export interface JournalAdapter<Fixture extends JournalFixture = JournalFixture>
   /** Allocates isolated storage and removes it after the test. */
   readonly fixture: Effect.Effect<Fixture, never, Scope.Scope>;
 }
+
+export const storedRequest = (attemptId: string, cwd = "/workspace/usine") => {
+  const { spec, worker } = attemptRequest(attemptId);
+  return StoredRequest.make({ spec, worker, cwd });
+};
+
+/** Runs `work` with the fixture's journal open. */
+export const using = <A, E>(fixture: JournalFixture, work: Effect.Effect<A, E, AttemptJournal>) =>
+  work.pipe(Effect.provide(fixture.open));
+
+export const journal = Effect.service(AttemptJournal);

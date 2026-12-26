@@ -251,7 +251,7 @@ The event-driven coordinator's journal ([#1162](https://github.com/basaltbytes/u
 
 | Table                        | Rows                                                                                                                                                                                                 |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `usine_attempt_coordination` | One per attempt: the stored request, the revision, the coordinator state, the status with its outcome, the next outbound and inbound sequences, the harvested result, and the runaway guard's unsupervised time. |
+| `usine_attempt_coordination` | One per attempt: the stored request, the revision, the coordinator state, the status with its outcome, the next outbound and inbound sequences, the harvested result or failure, and the runaway guard's unsupervised time. |
 | `usine_attempt_events`       | The ledger: one row per event with its decision. A row without an event holds a decision recorded before its transition committed.                                                                  |
 | `usine_attempt_delegations`  | One per child the coordinator decided to run: its number in the child-session budget, its assignment, what the child saved, and the event that ended it.                                            |
 | `usine_attempt_outbox`       | Reserved channel envelopes that the sink hasn't acknowledged, by sequence.                                                                                                                           |
