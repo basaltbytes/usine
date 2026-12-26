@@ -304,7 +304,7 @@ Admins can select **New repository** to register a repository with the instance.
 
 To change the column order on the board, drag the handle beside a lane under **Board lanes**, or use the up and down buttons. Select **Save changes** to apply the new order.
 
-On **Board**, scroll within a lane to load more cards. A spinner appears as you approach the end of the list. If the next page fails to load, select **Retry** in that lane.
+On **Board**, scroll within a lane to load more cards. **Loading tasks…** appears as you approach the end of the list. If the next page fails to load, select **Retry** in that lane.
 
 ## Review a task
 
@@ -365,9 +365,11 @@ In project and instance settings, use the tabs below the heading to switch betwe
 
 On a task, select **Result**, **Files**, **Issue**, or **Walkthrough** when available. The underline marks the active tab on task and settings pages.
 
-Use the segmented controls to switch between **Flow** and **List** on **Loops**, choose a run drawer tab, or compare changes in **Unified** or **Split** view. In **History**, select a revision kind to filter the list. Scroll the control horizontally if the window is too narrow to show all kinds. In statistics, select **7d**, **30d**, or **all** to change the reporting period.
+Use the segmented controls to switch between **Flow** and **List** on **Loops**, choose a run drawer tab, or compare changes in **Unified** or **Split** view. In **History**, select a revision kind to filter the list. If the window is too narrow for all kinds in one row, they continue on the next. In statistics, select **7d**, **30d**, or **all** to change the reporting period.
 
 A switch turns a setting on or off, and looks and works the same on every page. Click it, or press **Tab** to reach it and then **Space** or **Enter**. A screen reader reads the name of the setting and whether it is on.
+
+A menu opens with its first entry highlighted. Move through it with the arrow keys, select an entry with **Enter** or **Space**, and close the menu with **Escape**. On an entry with an arrow, such as **Move to** in the menu of a card, press **Right** to open its entries and **Left** to go back.
 
 ## Change keyboard shortcuts
 
@@ -562,7 +564,7 @@ Some actions, such as **Discard leftovers**, ask you to confirm before they run.
 
 **Removed workers** in **Instance > Workers** lists each worker that has running or recorded attempts but isn't in the configuration, even if you dismissed its entry. **Discard leftovers** asks for confirmation there too. It is available after the last attempt on the worker ends.
 
-While an action runs, its button shows a spinner, or its progress for **Return the answer now**, **Cancel run**, and **Dismiss**. Until the server responds, you can’t repeat the action or select another action on the same entry or run. This applies everywhere that the run has buttons: its entry, its item under **Stalled**, its card, its drawer, and its page. When you act on a run or reset a cycle budget, the entry disappears on success. If the action fails, the error appears beside the button, and the buttons become available again. If the server restarts during an action, the buttons also become available again. Check the result before you retry. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
+While an action runs, its button shows the moving usine mark, or its progress for **Return the answer now**, **Cancel run**, and **Dismiss**. Until the server responds, you can’t repeat the action or select another action on the same entry or run. This applies everywhere that the run has buttons: its entry, its item under **Stalled**, its card, its drawer, and its page. When you act on a run or reset a cycle budget, the entry disappears on success. If the action fails, the error appears beside the button, and the buttons become available again. If the server restarts during an action, the buttons also become available again. Check the result before you retry. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
 
 Each item under **Stalled**, and each stalled card on **Board**, shows the one action that the server picks to unblock it, such as **Resume** or **Reset cycle budget**. The action is disabled, with the reason in its tooltip, if you can't use it.
 
