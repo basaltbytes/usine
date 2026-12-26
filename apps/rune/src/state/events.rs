@@ -566,6 +566,7 @@ impl AppState {
             BackendEvent::MemberRemoved { id, error } => self.on_member_removed(id, error),
             BackendEvent::GitHubIdentityLoaded(result) => self.on_github_identity_loaded(result),
             BackendEvent::UpgradeLoaded(result) => self.on_upgrade_loaded(result),
+            BackendEvent::StopWaitsForRuns(runs) => self.set_finishing_runs(runs),
             BackendEvent::UpgradeStarted { error } => self.on_upgrade_started(error),
             BackendEvent::UpgradeCancelled { error } => self.on_upgrade_cancelled(error),
             BackendEvent::SupervisorGrantsLoaded(result) => {

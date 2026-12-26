@@ -450,6 +450,9 @@ pub enum BackendEvent {
     },
     GitHubIdentityLoaded(Result<GitHubIdentityView, String>),
     UpgradeLoaded(Result<UpgradeView, String>),
+    /// How many runs the local server finishes a short step of before it stops, or `None` when it
+    /// doesn't tell. Comes before the phase `Stopping`, and again when the number changes.
+    StopWaitsForRuns(Option<usize>),
     UpgradeStarted {
         error: Option<String>,
     },

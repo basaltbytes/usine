@@ -226,6 +226,7 @@ fn make_instance_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
             now: "7 attempts stop their current command and resume.".to_owned(),
             idle: "The upgrade waits until 7 attempts finish.".to_owned(),
         }),
+        attempts: None,
     });
     (state, rx)
 }

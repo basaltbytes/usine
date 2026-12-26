@@ -65,4 +65,11 @@ pub(super) fn quit_waits(state: &mut AppState) {
     quit_confirm(state);
     state.on_quitting();
     state.server.phase = ServerPhase::Stopping;
+    state.set_finishing_runs(Some(2));
+}
+
+/// The same wait while no run is in a short step, as when the supervisor finishes its turns.
+pub(super) fn quit_waits_no_step(state: &mut AppState) {
+    quit_waits(state);
+    state.set_finishing_runs(Some(0));
 }
