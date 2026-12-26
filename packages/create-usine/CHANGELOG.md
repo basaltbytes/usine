@@ -1,5 +1,53 @@
 # create-usine
 
+## 0.11.0
+
+### Patch Changes
+
+- Updated dependencies [3b170af]
+- Updated dependencies [ef995b1]
+- Updated dependencies [905f42e]
+- Updated dependencies [5cf410b]
+- Updated dependencies [1bc3ee2]
+- Updated dependencies [67b375c]
+- Updated dependencies [2102e22]
+- Updated dependencies [fae950b]
+- Updated dependencies [5658c02]
+- Updated dependencies [b26993c]
+- Updated dependencies [94fdae5]
+- Updated dependencies [c400b70]
+- Updated dependencies [33f1ddd]
+- Updated dependencies [b26993c]
+- Updated dependencies [fd9827e]
+- Updated dependencies [5c4e320]
+- Updated dependencies [249ba15]
+- Updated dependencies [499b12f]
+- Updated dependencies [905f42e]
+- Updated dependencies [b26993c]
+- Updated dependencies [5cf410b]
+- Updated dependencies [693902a]
+- Updated dependencies [1736da4]
+- Updated dependencies [586f618]
+- Updated dependencies [3756f0b]
+- Updated dependencies [db87691]
+- Updated dependencies [3f9b7bd]
+- Updated dependencies [5658c02]
+- Updated dependencies [db87691]
+- Updated dependencies [d46eda4]
+- Updated dependencies [58faf80]
+- Updated dependencies [026a1a1]
+- Updated dependencies [7555b53]
+- Updated dependencies [cfdb0ee]
+- Updated dependencies [1e1b721]
+- Updated dependencies [93a9fa8]
+- Updated dependencies [50e4ee3]
+- Updated dependencies [28a98b1]
+- Updated dependencies [91b8765]
+- Updated dependencies [580c61f]
+- Updated dependencies [0937b22]
+- Updated dependencies [b26993c]
+  - @usine/core@0.11.0
+
 ## 0.10.0
 
 ### Patch Changes
