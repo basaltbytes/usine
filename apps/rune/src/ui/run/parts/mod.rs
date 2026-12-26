@@ -304,19 +304,6 @@ pub fn short_prefix(s: &str, max_chars: usize) -> String {
     s.chars().take(max_chars).collect()
 }
 
-/// Formats an integer with ASCII comma thousands separators (e.g. `42,800`).
-pub fn format_commas(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (idx, ch) in digits.chars().rev().enumerate() {
-        if idx > 0 && idx % 3 == 0 {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out.chars().rev().collect()
-}
-
 /// Resolves the operator-facing label for `harness_id` from server-supplied capabilities.
 pub fn harness_label_for<'a>(state: &'a AppState, harness_id: &'a str) -> &'a str {
     state

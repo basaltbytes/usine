@@ -7,6 +7,7 @@ mod metrics;
 mod models;
 
 use crate::state::AppState;
+pub(crate) use crate::state::format_int;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     Callout, SegmentedControl, compact_empty_state, loading_skeleton_panel, panel_card,
@@ -60,20 +61,6 @@ pub(crate) fn theme_fingerprint(theme: &UsineTheme) -> [u32; 8] {
 // ---------------------------------------------------------------------------
 // Formatting helpers (UTF-8 safe, matching `apps/web/src/features/overview/strings.ts`)
 // ---------------------------------------------------------------------------
-
-/// Formats an integer with ASCII thousands separators (`1234` -> `"1,234"`).
-pub(crate) fn format_int(n: u64) -> String {
-    let digits = n.to_string();
-    let len = digits.len();
-    let mut out = String::with_capacity(len + len / 3);
-    for (idx, ch) in digits.chars().enumerate() {
-        if idx > 0 && (len - idx).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out
-}
 
 pub(crate) fn count_label(count: u64, one: &str, many: &str) -> String {
     let unit = if count == 1 { one } else { many };

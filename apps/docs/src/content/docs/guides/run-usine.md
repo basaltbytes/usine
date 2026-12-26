@@ -20,6 +20,7 @@ Start an instance on your machine, in WSL2 on Windows, a Linux server, or an alw
 1. [Expose an instance over HTTPS](/guides/expose-an-instance/)
 2. [Open the web UI](/guides/open-the-web-ui/)
 3. [Use the desktop app](/guides/use-the-desktop-app/)
+4. [Customize the desktop app](/guides/customize-the-desktop-app/)
 
 ## Maintain the instance
 

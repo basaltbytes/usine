@@ -1,7 +1,7 @@
 # The attempt image of a worker that builds the desktop app (apps/rune): the
 # published attempt image with Rust, the app's Linux libraries, a software
-# Vulkan driver for its headless UI tests, and a clone of the pinned Rune
-# repository. Select it with `container.image` on the worker.
+# Vulkan driver for its headless UI tests, and clones of the pinned Rune and
+# PsychoScript repositories. Select it with `container.image` on the worker.
 # README.md describes the build arguments.
 ARG BASE_IMAGE
 ARG RUST_VERSION=1.99.1
@@ -22,17 +22,22 @@ COPY --from=rust /usr/local/rustup /usr/local/rustup
 COPY --from=rust /usr/local/cargo/bin /usr/local/cargo/bin
 
 # Behind the gateway an attempt reaches only its own repository on GitHub, so
-# cargo reads Rune from this clone. Git applies the longest matching insteadOf,
-# so this rule wins over the gateway's rule for https://github.com/.
+# cargo reads Rune, and the PsychoScript that Rune pins, from these clones. Git
+# applies the longest matching insteadOf, so these rules win over the gateway's
+# rule for https://github.com/.
 ARG RUNE_REV
+ARG PSYCHOSCRIPT_REV
 RUN set -eu; \
-    mirror=/usr/local/share/usine/git/anomalyco/rune.git; \
-    git init --quiet --bare "$mirror"; \
-    git -C "$mirror" fetch --quiet --no-tags https://github.com/anomalyco/rune \
-      "${RUNE_REV}:refs/heads/pinned"; \
-    git -C "$mirror" config uploadpack.allowAnySHA1InWant true; \
-    git config --system --add safe.directory "$mirror"; \
-    git config --system "url.file://${mirror}.insteadOf" https://github.com/anomalyco/rune
+    for pin in "rune ${RUNE_REV}" "psychoscript ${PSYCHOSCRIPT_REV}"; do \
+      name=${pin% *}; rev=${pin#* }; \
+      url="https://github.com/anomalyco/$name"; \
+      mirror="/usr/local/share/usine/git/anomalyco/$name.git"; \
+      git init --quiet --bare "$mirror"; \
+      git -C "$mirror" fetch --quiet --no-tags "$url" "$rev:refs/heads/pinned"; \
+      git -C "$mirror" config uploadpack.allowAnySHA1InWant true; \
+      git config --system --add safe.directory "$mirror"; \
+      git config --system "url.file://$mirror.insteadOf" "$url"; \
+    done
 
 # Debug information and incremental state would fill a worker's disk.
 ENV RUSTUP_HOME=/usr/local/rustup \

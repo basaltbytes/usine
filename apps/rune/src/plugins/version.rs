@@ -1,0 +1,91 @@
+//! A version of a script that this app can run.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use rune::Chord;
+use usine_rune_core::plugins::contract::EntryDeclaration;
+use usine_rune_core::plugins::{
+    PluginSource, Refusal, ScriptCode, ScriptFiles, ScriptId, ScriptVersion,
+};
+
+/// Code with the manifest and the place that it came with. The host starts, stops, and starts
+/// again a whole version, so that code never runs under the manifest of another one.
+#[derive(Clone, Debug)]
+pub(crate) struct Accepted {
+    script: Arc<ScriptVersion>,
+    commands: Vec<DeclaredCommand>,
+}
+
+/// A command in `plugin.json`, with its default key.
+#[derive(Clone, Debug)]
+pub(crate) struct DeclaredCommand {
+    pub id: String,
+    pub title: String,
+    pub key: Option<Chord>,
+}
+
+impl Accepted {
+    pub fn new(files: &ScriptFiles) -> Result<Rc<Self>, Refusal> {
+        let script = files.version().map_err(Clone::clone)?;
+        let declared = script.contributes().into_iter().flat_map(|c| &c.commands);
+        let commands = declared.enumerate().map(|(index, command)| {
+            let key = command.key.as_deref().map(str::parse).transpose();
+            let key = key.map_err(|_| {
+                let field = format!("contributes.commands[{index}].key");
+                Refusal::Files(format!("{field} isn't a key chord"))
+            })?;
+            Ok(DeclaredCommand {
+                id: command.id.clone(),
+                title: command.title.clone(),
+                key,
+            })
+        });
+        Ok(Rc::new(Self {
+            commands: commands.collect::<Result<_, _>>()?,
+            script: Arc::clone(script),
+        }))
+    }
+
+    pub fn script(&self) -> &Arc<ScriptVersion> {
+        &self.script
+    }
+
+    pub fn id(&self) -> &ScriptId {
+        self.script.id()
+    }
+
+    pub fn name(&self) -> &str {
+        self.script.name()
+    }
+
+    /// The version in its `plugin.json`.
+    pub fn number(&self) -> Option<&str> {
+        self.script.number()
+    }
+
+    pub fn code(&self) -> &ScriptCode {
+        self.script.code()
+    }
+
+    /// What `plugin.json` declares, or `None` for `init.js`, which registers in code.
+    pub fn declared(&self) -> Option<(&[DeclaredCommand], &[EntryDeclaration])> {
+        let contributes = self.script.contributes()?;
+        Some((&self.commands, &contributes.slots.status_bar))
+    }
+
+    pub fn unknown_fields(&self) -> UnknownFields {
+        match self.script.source() {
+            Some(PluginSource::LaunchOption) => UnknownFields::Refuse,
+            Some(PluginSource::Installed) | None => UnknownFields::Ignore,
+        }
+    }
+}
+
+/// What becomes of a field that the contract doesn't have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UnknownFields {
+    /// Whoever writes the plugin hears about a typo at once.
+    Refuse,
+    Ignore,
+}

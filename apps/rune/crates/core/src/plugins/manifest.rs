@@ -1,0 +1,331 @@
+//! Checks `plugin.json`.
+
+use std::collections::HashSet;
+
+use serde::Deserialize;
+use serde_json::Value;
+use usine_rune_plugin_contract::{self as contract, Contributes, Declaration, Kind, Manifest};
+
+use super::script::{About, ScriptId};
+use super::text::one_line;
+use crate::config::is_id_like;
+
+/// The first words of the app's own command IDs. A plugin with such an ID would cover them.
+const APP_AREAS: &[&str] = &[
+    "account",
+    "agent",
+    "app",
+    "app-badge",
+    "binding",
+    "browser",
+    "computer",
+    "config",
+    "connections",
+    "conversation",
+    "desktop-plugins",
+    "diff",
+    "editor",
+    "flow",
+    "history",
+    "init",
+    "inspector",
+    "lane",
+    "login-item",
+    "loop",
+    "member",
+    "menu-bar",
+    "nav",
+    "need",
+    "palette",
+    "plugin",
+    "project",
+    "provider",
+    "repository",
+    "rule",
+    "run",
+    "session",
+    "settings",
+    "sidebar",
+    "supervisor",
+    "tab",
+    "task",
+    "theme",
+    "tray",
+    "turn",
+    "update-channel",
+    "updates",
+    "upgrade",
+    "view",
+    "window",
+    "worker",
+];
+
+/// The most commands of a plugin, and the most entries in one slot.
+const MAX_ITEMS: usize = 100;
+/// The longest name or version that the app shows whole.
+const MAX_NAME: usize = 60;
+
+/// What `plugin.json` says.
+#[derive(Debug)]
+pub(super) enum Checked {
+    Ours {
+        id: ScriptId,
+        about: About,
+        contributes: Contributes,
+        /// The fields that the app doesn't know.
+        unknown: Vec<String>,
+    },
+    /// What the plugin declares can have another form, so the app doesn't read it.
+    OtherContract { about: About, contract: String },
+}
+
+/// Reads the manifest of the plugin in the folder `folder`. The error names the field that is
+/// wrong.
+pub(super) fn check(text: &str, folder: &str) -> Result<Checked, String> {
+    let mut value: Value =
+        serde_json::from_str(text).map_err(|error| format!("plugin.json isn't JSON: {error}"))?;
+    let ours = value["contract"] == contract::VERSION;
+    if !ours && let Some(fields) = value.as_object_mut() {
+        fields.remove("contributes");
+    }
+    let mut unknown = Vec::new();
+    check_object(&value, &contract::MANIFEST, "", &mut unknown)?;
+    let manifest = Manifest::deserialize(&value).map_err(|error| error.to_string())?;
+    if manifest.id != folder {
+        return Err(format!("id must be the name of the folder, {folder}"));
+    }
+    let id = ScriptId::of_plugin(&manifest.id)?;
+    let about = About {
+        name: one_line(&manifest.name, MAX_NAME),
+        version: one_line(&manifest.version, MAX_NAME),
+    };
+    if !ours {
+        return Ok(Checked::OtherContract {
+            about,
+            contract: one_line(&manifest.contract, MAX_NAME),
+        });
+    }
+    let contributes = manifest.contributes;
+    let commands = contributes.commands.iter().map(|command| &command.id);
+    let entries = contributes.slots.status_bar.iter().map(|entry| &entry.id);
+    check_full_ids(&id, "contributes.commands", commands)?;
+    check_full_ids(&id, "contributes.slots.status_bar", entries)?;
+    Ok(Checked::Ours {
+        id,
+        about,
+        contributes,
+        unknown,
+    })
+}
+
+fn check_object(
+    value: &Value,
+    declaration: &Declaration,
+    path: &str,
+    unknown: &mut Vec<String>,
+) -> Result<(), String> {
+    let Some(object) = value.as_object() else {
+        let what = if path.is_empty() { "plugin.json" } else { path };
+        return Err(format!("{what} must be an object"));
+    };
+    let place = |field: &str| match path {
+        "" => field.to_owned(),
+        path => format!("{path}.{field}"),
+    };
+    for name in object.keys() {
+        if !declaration.fields.iter().any(|field| field.name == name) {
+            unknown.push(place(name));
+        }
+    }
+    for field in declaration.fields {
+        let path = place(field.name);
+        let value = match object.get(field.name) {
+            Some(value) => value,
+            None if field.optional => continue,
+            None => return Err(format!("{path} is missing")),
+        };
+        match field.kind {
+            Kind::Text => {
+                if value.as_str().is_none_or(|text| text.trim().is_empty()) {
+                    return Err(format!("{path} must be text"));
+                }
+            }
+            Kind::Id => {
+                if !value.as_str().is_some_and(is_script_id) {
+                    return Err(not_an_id(&path));
+                }
+            }
+            Kind::Position => {
+                if value.as_u64().is_none_or(|at| at > u64::from(u16::MAX)) {
+                    return Err(format!("{path} must be a whole number from 0 to 65535"));
+                }
+            }
+            Kind::Object(declaration) => check_object(value, declaration, &path, unknown)?,
+            Kind::List(declaration) => {
+                let Some(items) = value.as_array() else {
+                    return Err(format!("{path} must be a list"));
+                };
+                if items.len() > MAX_ITEMS {
+                    return Err(format!("{path} has more than {MAX_ITEMS} items"));
+                }
+                for (index, item) in items.iter().enumerate() {
+                    check_object(item, declaration, &format!("{path}[{index}]"), unknown)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether the app's own commands begin with `area`, as in `nav.overview`.
+pub fn is_app_area(area: &str) -> bool {
+    APP_AREAS.contains(&area)
+}
+
+pub(super) fn not_an_id(path: &str) -> String {
+    format!("{path} must be lowercase letters, digits, and hyphens, and start with a letter")
+}
+
+fn check_full_ids<'a>(
+    plugin: &ScriptId,
+    path: &str,
+    ids: impl Iterator<Item = &'a String>,
+) -> Result<(), String> {
+    let mut seen = HashSet::new();
+    for (index, id) in ids.enumerate() {
+        let full = plugin.full(id);
+        if !is_id_like(&full) {
+            return Err(format!("{path}[{index}].id is too long: {full}"));
+        }
+        if !seen.insert(id) {
+            return Err(format!("{path}[{index}].id is used twice: {id}"));
+        }
+    }
+    Ok(())
+}
+
+/// Whether `text` can be the ID of a plugin, or of a command or an entry of a script.
+pub fn is_script_id(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_lowercase())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    const BUILDS: &str = r#"{
+        "$schema": "./usine.schema.json",
+        "id": "builds",
+        "name": "Builds",
+        "version": "0.1.0",
+        "contract": "0.1",
+        "contributes": {
+            "commands": [{ "id": "open", "title": "Show failed runs", "key": "mod+shift+u" }],
+            "slots": { "status_bar": [{ "id": "failed", "position": 35 }] }
+        }
+    }"#;
+
+    fn problem(from: &str, to: &str) -> String {
+        assert!(BUILDS.contains(from), "{from}");
+        check(&BUILDS.replace(from, to), "builds").expect_err("the manifest is wrong")
+    }
+
+    /// Catches an error that doesn't tell the author which field to correct.
+    #[test]
+    fn an_error_names_the_field() {
+        assert_eq!(
+            problem(r#""title": "Show failed runs", "#, ""),
+            "contributes.commands[0].title is missing"
+        );
+        assert_eq!(
+            problem(r#""position": 35"#, r#""position": "35""#),
+            "contributes.slots.status_bar[0].position must be a whole number from 0 to 65535"
+        );
+        assert_eq!(
+            problem(r#""id": "failed""#, r#""id": "Failed""#),
+            "contributes.slots.status_bar[0].id must be lowercase letters, digits, and hyphens, and start with a letter"
+        );
+        assert_eq!(
+            problem(
+                r#""id": "open""#,
+                r#""id": "a-name-that-has-too-many-letters""#
+            ),
+            "contributes.commands[0].id is too long: builds.a-name-that-has-too-many-letters"
+        );
+    }
+
+    /// Catches a manifest of a later version of usine that this one refuses, and a misspelled
+    /// field that nobody hears about.
+    #[test]
+    fn an_unknown_field_is_reported_and_ignored() {
+        let text = BUILDS.replace(r#""key""#, r#""shortcut""#);
+        let checked = check(&text, "builds").expect("the rest is right");
+        let Checked::Ours {
+            contributes,
+            unknown,
+            ..
+        } = checked
+        else {
+            panic!("the contract is this one: {checked:?}");
+        };
+        assert_eq!(contributes.commands[0].key, None);
+        assert_eq!(unknown, ["contributes.commands[0].shortcut"]);
+    }
+
+    /// Catches a generated manifest that holds the window while the app registers it, and a name
+    /// that fills the window.
+    #[test]
+    fn a_manifest_has_limits() {
+        let commands = |count: usize| {
+            let command = |at| format!(r#"{{ "id": "c{at}", "title": "C" }}"#);
+            let commands: Vec<_> = (0..count).map(command).collect();
+            let one = r#"{ "id": "open", "title": "Show failed runs", "key": "mod+shift+u" }"#;
+            assert!(BUILDS.contains(one));
+            check(&BUILDS.replace(one, &commands.join(",")), "builds")
+        };
+        assert!(commands(100).is_ok());
+        assert_eq!(
+            commands(101).expect_err("too many"),
+            "contributes.commands has more than 100 items"
+        );
+
+        let named = BUILDS.replace("Builds", &"Builds ".repeat(1_000));
+        let checked = check(&named, "builds").expect("the name is text");
+        let Checked::Ours { about, .. } = checked else {
+            panic!("the contract is this one: {checked:?}");
+        };
+        assert_eq!(about.name.chars().count(), 60);
+    }
+
+    /// Catches an ID that covers the app's own commands, or that `config.json` can't tell from
+    /// the ones of `init.js`.
+    #[test]
+    fn an_id_is_the_folders_and_not_one_of_the_app() {
+        let named = |id: &str| check(&BUILDS.replace("\"builds\"", &format!("\"{id}\"")), id);
+        assert!(named("ci-2").is_ok());
+        for taken in ["user", "usine", "task", "nav", "desktop-plugins"] {
+            let error = named(taken).expect_err(taken);
+            assert_eq!(error, format!("id can't be {taken}, because usine uses it"));
+        }
+        assert_eq!(
+            check(BUILDS, "other").expect_err("another folder"),
+            "id must be the name of the folder, other"
+        );
+    }
+
+    /// Catches an area of the app that a new command adds and that plugins can still take.
+    #[test]
+    fn the_areas_are_those_of_the_apps_commands() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/commands/ids.rs");
+        let source = std::fs::read_to_string(path).expect("the IDs of the app's commands");
+        let ids = source.lines().filter_map(|line| line.split('"').nth(1));
+        let areas: BTreeSet<&str> = ids.filter_map(|id| Some(id.split_once('.')?.0)).collect();
+        assert!(areas.contains("nav"));
+        assert_eq!(areas, APP_AREAS.iter().copied().collect());
+    }
+}

@@ -42,6 +42,7 @@ pub(crate) fn toggle(state: &mut AppState) {
     state.connections_modal_open = false;
     state.updates_modal_open = false;
     state.app_settings_open = false;
+    crate::ui::desktop_plugins::close(state);
     state.sign_out_confirm_open = false;
     state.notification_tray_open = false;
     state.tray_confirm_cancel = None;

@@ -7,7 +7,9 @@ use rune::{Chord, ChordKey, ChordMod, KeyEvent, KeyPlatform, Tx};
 use serde_json::Value;
 use usine_rune_core::config::is_id_like;
 
-use super::{Command, CommandCall, PageTarget, Run, TargetError, names_page_item, page_target};
+use super::{
+    Command, CommandCall, Commands, PageTarget, Run, TargetError, names_page_item, page_target,
+};
 use crate::registry::{Owner, Registry};
 
 /// A key binding that has no effect.
@@ -34,6 +36,65 @@ enum SkipReason {
     },
 }
 
+impl Commands {
+    /// Binds a chord to a command from code. The binding goes before the default chords and an
+    /// earlier binding of the same chord, and after the operator's own `keymap`. It can name a
+    /// command that is registered later.
+    pub fn bind(&mut self, owner: Owner, chord: Chord, call: impl Into<CommandCall>) {
+        self.keymap.bind(owner, chord, Some(call.into()));
+        self.keymap.rebuild(&self.registered);
+    }
+
+    /// Takes a chord from the default command and from an earlier binding, so that no command
+    /// has it. It ranks as a binding from [`Self::bind`], and [`Self::unbind`] removes it.
+    pub fn free(&mut self, owner: Owner, chord: Chord) {
+        self.keymap.bind(owner, chord, None);
+        self.keymap.rebuild(&self.registered);
+    }
+
+    /// Removes a binding of `owner`, and puts back what the chord ran before it.
+    pub fn unbind(&mut self, owner: &Owner, chord: &Chord) {
+        self.keymap.unbind(owner, chord);
+        self.keymap.rebuild(&self.registered);
+    }
+
+    /// Does what [`Self::register_for`] does for each of `commands`, and then [`Self::bind`] for
+    /// each of `keys`, or [`Self::free`] for a chord without a command. The keymap follows once.
+    pub(crate) fn register_all(
+        &mut self,
+        owner: &Owner,
+        commands: Vec<Command>,
+        keys: Vec<(Chord, Option<CommandCall>)>,
+    ) {
+        for command in commands {
+            self.registered.register(owner.clone(), command);
+        }
+        for (chord, call) in keys {
+            self.keymap.bind(owner.clone(), chord, call);
+        }
+        self.keymap.rebuild(&self.registered);
+    }
+
+    /// Applies the `keymap` object of `config.json` over the default chords and the bindings from
+    /// code. Returns the entries that no command could make valid. [`Self::unresolved`] names the
+    /// others that have no effect.
+    pub fn set_keymap(&mut self, config: &Value) -> Vec<SkippedBinding> {
+        self.keymap.configure(config, &self.registered)
+    }
+
+    /// The operator's bindings that don't fit the commands registered now. Each starts to work
+    /// when a command that fits it is registered.
+    pub fn unresolved(&self) -> Vec<SkippedBinding> {
+        self.keymap.unresolved(&self.registered)
+    }
+
+    /// The bindings from code and the default chords that have no effect, and that the operator
+    /// didn't override.
+    pub fn unresolved_in_code(&self) -> Vec<SkippedBinding> {
+        self.keymap.unresolved_in_code(&self.registered)
+    }
+}
+
 pub(crate) fn json_type(value: &Value) -> &'static str {
     match value {
         Value::Null => "null",
@@ -42,6 +103,16 @@ pub(crate) fn json_type(value: &Value) -> &'static str {
         Value::String(_) => "a string",
         Value::Array(_) => "a list",
         Value::Object(_) => "an object",
+    }
+}
+
+impl SkippedBinding {
+    /// The command that isn't registered, when that is what is wrong.
+    pub(crate) fn unknown_command(&self) -> Option<&str> {
+        match &self.reason {
+            SkipReason::UnknownCommand(id) => Some(id),
+            _ => None,
+        }
     }
 }
 
@@ -70,7 +141,7 @@ struct Binding {
     /// As its author wrote it, or the label of a chord from code.
     entry: String,
     chord: Chord,
-    /// `None` unbinds the chord.
+    /// `None` frees the chord: no key that comes after this binding runs a command.
     call: Option<CommandCall>,
 }
 
@@ -130,12 +201,12 @@ impl Keymap {
         skipped
     }
 
-    pub(super) fn bind(&mut self, owner: Owner, chord: Chord, call: CommandCall) {
+    pub(super) fn bind(&mut self, owner: Owner, chord: Chord, call: Option<CommandCall>) {
         self.unbind(&owner, &chord);
         let binding = Binding {
             entry: chord.label(),
             chord,
-            call: Some(call),
+            call,
         };
         self.code.push((owner, binding));
     }

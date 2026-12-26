@@ -1,0 +1,47 @@
+//! The scripts of the desktop app: `init.js` and the plugin folders, as they are on disk.
+//!
+//! The app itself runs them. This module finds, checks, and watches their files.
+
+pub mod blocked;
+mod discover;
+mod manifest;
+mod script;
+mod starter;
+#[cfg(test)]
+mod tests;
+mod text;
+mod watch;
+
+use std::collections::BTreeSet;
+
+pub use usine_rune_plugin_contract as contract;
+
+pub use discover::ScriptFolders;
+pub use manifest::{is_app_area, is_script_id};
+pub use script::{
+    Place, PluginSource, RawScript, Refusal, ScriptCode, ScriptFiles, ScriptId, ScriptVersion,
+};
+pub use starter::Reveal;
+pub(crate) use starter::prepare;
+pub use text::one_line;
+pub(crate) use watch::PluginReader;
+
+/// The ID of `init.js`, which is the user's own.
+pub const USER: &str = "user";
+/// What the app calls it.
+pub const USER_NAME: &str = "init.js";
+
+/// What the app read about its scripts. A field that didn't change is empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PluginFiles {
+    /// The scripts that are new or changed.
+    pub scripts: Vec<ScriptFiles>,
+    /// Whether `scripts` holds every script. The first read and each full reload send all.
+    pub complete: bool,
+    /// Whether each of `scripts` starts again, changed or not.
+    pub restart: bool,
+    /// Every script that `config.json` turns off.
+    pub disabled: Option<BTreeSet<String>>,
+    /// The script that blocked the window during the last launch. It is now off.
+    pub blocked: Option<String>,
+}

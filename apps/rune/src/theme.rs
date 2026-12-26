@@ -22,6 +22,8 @@ use rune_kit::{
 };
 use usine_rune_core::flow::label_text_color_rgb;
 
+use crate::slots::Tone;
+
 pub const RADIUS_XXS: f32 = 2.0;
 /// What WCAG 2.2 asks of text.
 pub(crate) const TEXT_CONTRAST: f32 = 4.5;
@@ -144,6 +146,17 @@ impl UsineColors {
             "Canceled" | "Cancelled" | "paused" | "closed" | "CLOSED" | "issue-closed"
             | "pr-closed" | "Stopped" => self.run_canceled,
             _ => self.text_muted,
+        }
+    }
+
+    /// The color of a status bar item or a notice that says `tone`.
+    pub fn tone(&self, tone: Tone) -> Color {
+        match tone {
+            Tone::Neutral => self.text_muted,
+            Tone::Good => self.run_succeeded,
+            Tone::Waiting => self.run_waiting,
+            Tone::Attention => self.needs_you,
+            Tone::Bad => self.run_failed,
         }
     }
 

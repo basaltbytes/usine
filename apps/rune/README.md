@@ -24,6 +24,10 @@ In **Loops > Flow**, open **Loop actions** beside **Preview** to edit the loop s
 
 The board loads more cards when a lane has 400 pixels or less left to scroll. Use `--scene project-settings` to inspect lane drag handles, repository label statuses, lane counts, and matching loops. Hover over **Core** in the sidebar to see the repository count. See [Manage project repositories and lanes](../docs/src/content/docs/guides/use-the-desktop-app.md#manage-project-repositories-and-lanes).
 
+## Desktop plugins
+
+[Customize the desktop app](../docs/src/content/docs/guides/customize-the-desktop-app.md) with `init.js` and plugin folders. Inspect the dialog with `--scene desktop-plugins`, `desktop-plugins-detail`, `desktop-plugins-detail-error`, or `desktop-plugins-empty`, and an entry of a script with `status-bar-script`, `status-bar-script-hover`, or `status-bar-script-error`.
+
 ## Task and run navigation
 
 [Reopen tasks and runs](../docs/src/content/docs/guides/use-the-desktop-app.md#reopen-tasks-and-runs) describes the in-memory limits and hover behavior. Use `--scene task-from-card` to inspect the header before the task response arrives. The UI keeps each task validator and run cursor with the retained detail. The actor shares in-flight reads between hover and navigation and tracks list freshness across change notices.
@@ -107,7 +111,7 @@ The runtime combines change notices and limits how often each read starts. Run t
 
 ## Architecture
 
-The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
+The Cargo workspace contains three crates with `#![forbid(unsafe_code)]`:
 
 - **`usine-rune-core` (`crates/core/`)** — Pure-Rust backend crate with no GUI dependencies:
   - Login-shell `PATH` discovery with marker-delimited parsing and a non-secret allowlist cache (`shell_env.rs`)
@@ -115,8 +119,11 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
   - Managed local `@usine/server` child process lifecycle with bounded log rotation, secret redaction, rolling crash-window backoff, and a two-stage shutdown that leaves the server time to hand its runs over, over `SIGTERM` or, on Windows, its standard input (`server/`)
   - Async HTTP client with local member-session upgrades and a shared connection pool for remote API requests and events (`api/client/`)
   - Chunk-safe SSE change stream (`GET /api/changes`) with `Last-Event-ID` reconnection (`api/sse.rs`)
+  - Files of `init.js` and the plugin folders: discovery, manifest checks, and the watcher (`plugins/`)
   - Background Tokio runtime actor and headless live smoke test (`runtime/`)
+- **`usine-rune-plugin-contract` (`crates/plugin-contract/`)** — What scripts can import, declare, and read. See [its README](crates/plugin-contract/README.md).
 - **`usine-rune` (`src/`)** — Native GPU-rendered Rune desktop app:
+  - Script host for `init.js` and plugins: engines, limits, registration, and status bar entries (`plugins/`)
   - Semantic theme tokens (`theme.rs`, `theme/icons.rs`) and the themes that the operator chooses from (`theme/palettes/`)
   - Reusable UI primitives for pages, cards, badges, controls, forms, tables, gates, and toasts (`ui/components/`)
   - Essential-mode screens: Overview (without Statistics), Project Board, Tasks, Task detail with PR merge check and merge, Run detail with Markdown transcript and live Steer composer, Loops, conditional Supervisor Conversations (one-time approval or denial only), Setup, and `⌘K` command palette (`ui/`)
@@ -131,7 +138,7 @@ A control that opens a page also opens it behind the current tab on a middle cli
 
 ### Themes
 
-A theme is a set of `UsineColors` under a stable ID. To add one, copy the file of a theme in `src/theme/palettes/`, declare its module in `src/theme/palettes.rs`, and list its `preset()` in `first_party`. The theme then shows in **Settings…** and in the command palette. The tests in `palettes.rs` check its contrast, and `src/ui/tests_design/surfaces.rs` renders every scene in it. A script adds a theme with `AppState::register_theme`.
+A theme is a set of `UsineColors` under a stable ID. To add one, copy the file of a theme in `src/theme/palettes/`, declare its module in `src/theme/palettes.rs`, and list its `preset()` in `first_party`. The theme then shows in **Settings…** and in the command palette. The tests in `palettes.rs` check its contrast, and `src/ui/tests_design/surfaces.rs` renders every scene in it. `AppState::register_theme` adds a theme for an owner other than the app. `init.js` and plugins can't add one yet.
 
 In a view, use the tokens of `theme.colors`. A color literal, or a branch on `theme.kit.dark`, looks wrong in other themes.
 
@@ -258,6 +265,8 @@ Or run the compiled release binary directly:
 - `--port <port>` — Preferred loopback port (defaults to `17332`, falling back to a free loopback port).
 - `--server-entry <path>` — Explicit path to `@usine/server/dist/main.js` (also configurable via `USINE_SERVER_ENTRY`).
 - `--color-theme <theme>` — ID of the theme for this launch or headless render, such as `catppuccin-latte`.
+- `--no-plugins` — Start without `init.js` and without plugins.
+- `--plugin-dir <folder>` — Add one plugin folder for this launch.
 - `--smoke-test` — Run a headless end-to-end check against a real local `@usine/server` process and print a JSON summary.
 
 ## Development and verification

@@ -22,6 +22,7 @@ pub(super) fn commands(others: &[Command]) -> Vec<Command> {
         tab_command(ids::TAB_NEW, "New tab", |s, _| {
             palette::toggle_for_new_tab(s);
         })
+        .open_to_plugins()
         .chord(primary('t'))
         .available(opens_tabs)
         .when(|s, _| s.palette_open || !shell::dialog_blocks_palette(s)),
@@ -46,9 +47,11 @@ pub(super) fn commands(others: &[Command]) -> Vec<Command> {
             s.reopen_tab();
             tx.instant();
         })
+        .open_to_plugins()
         .chord(shifted(ChordKey::Char('t')))
         .available(|s| opens_tabs(s) && s.workspace.has_closed()),
         tab_command(ids::TAB_NEXT, "Next tab", |s, tx| step(s, Side::Right, tx))
+            .open_to_plugins()
             .chord(shifted(ChordKey::Char(']')))
             .chord(arrow(ChordKey::Right))
             .available(|s| shows_toolbar(s) && s.workspace.len() > 1)
@@ -56,6 +59,7 @@ pub(super) fn commands(others: &[Command]) -> Vec<Command> {
         tab_command(ids::TAB_PREVIOUS, "Previous tab", |s, tx| {
             step(s, Side::Left, tx)
         })
+        .open_to_plugins()
         .chord(shifted(ChordKey::Char('[')))
         .chord(arrow(ChordKey::Left))
         .available(|s| shows_toolbar(s) && s.workspace.len() > 1)
@@ -64,11 +68,13 @@ pub(super) fn commands(others: &[Command]) -> Vec<Command> {
             let at = s.workspace.position(tab);
             at.is_some_and(|at| s.workspace.move_tab(at, Side::Left))
         })
+        .open_to_plugins()
         .default_target(|s| selected(s).filter(|_| s.workspace.selected_position() > 0)),
         on_tab(ids::TAB_MOVE_RIGHT, "Move tab right", |s, tab, _| {
             let at = s.workspace.position(tab);
             at.is_some_and(|at| s.workspace.move_tab(at, Side::Right))
         })
+        .open_to_plugins()
         .default_target(|s| {
             selected(s).filter(|_| s.workspace.selected_position() + 1 < s.workspace.len())
         }),
@@ -135,6 +141,7 @@ fn selects() -> Command {
     .section(Section::Tabs)
     .available(shows_toolbar)
     .when(no_surface_over_page)
+    .open_to_plugins()
     .chord_on(primary('9'), LAST);
     ('1'..='8').fold(command, |command, digit| {
         command.chord_on(primary(digit), digit)
@@ -193,6 +200,7 @@ fn opens_in(id: CommandId, open_in: OpenIn, page_command: TargetForm) -> Command
         s.workspace.open_in = before;
         ran
     })
+    .open_to_plugins()
     .available(opens_tabs)
     .when(no_surface_over_page);
     command.target_form = Some(page_command);

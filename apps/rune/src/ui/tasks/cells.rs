@@ -1,7 +1,7 @@
 use super::{
     Align, AppState, BoardItemLink, BoardTaskView, Cursor, DefaultHasher, El, Hash, Hasher,
     LiveClock, Span, TASKS, TaskRow, TaskStatus, Tx, UNPRICED_NOTE, UNTIMED_NOTE, UsineTheme, col,
-    duration_label_web, el, format_commas, format_cost, format_tokens, full_time_label, icon,
+    duration_label_web, el, format_cost, format_int, format_tokens, full_time_label, icon,
     is_pr_kind, item_mark_el, item_state_icon, relative_time, repository_mark_with_pixels, row,
     short_loop_name, short_prefix, state_dot, status_display, task_duration_ms, text,
     usine_mark_running_el,
@@ -643,10 +643,7 @@ fn tokens_cell(task: &BoardTaskView, state: &AppState, theme: &UsineTheme) -> El
     let pop_id = format!("tokens:{}", task.item_key);
     let trigger_key = format!("task-pool-tokens-{}", task.item_key);
     let open = state.tasks_pool_popover.as_deref() == Some(pop_id.as_str());
-    let tip = format!(
-        "Tokens: {}. Show per pool",
-        format_commas(task.usage.tokens)
-    );
+    let tip = format!("Tokens: {}. Show per pool", format_int(task.usage.tokens));
 
     first_line().shrink_by(0.0).child(breakdown_trigger_text(
         trigger_key,

@@ -41,6 +41,7 @@ fn open(scene: &str, keymap: Value) -> (Runtime<AppState>, Sent) {
 
 fn load(rt: &mut Runtime<AppState>, config: Result<OperatorConfig, String>) {
     rt.update(|state, tx| {
+        state.desktop_plugins.settle();
         state.apply_backend_event(BackendEvent::OperatorConfigLoaded(config), tx);
     });
     frame(rt);

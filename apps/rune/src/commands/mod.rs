@@ -5,6 +5,7 @@
 //! registered. A page supplies the commands of its controls while it renders: see [`page`].
 
 mod computers;
+mod desktop_plugins;
 pub(crate) mod diff;
 mod dispatch;
 mod first_party;
@@ -19,7 +20,9 @@ mod tabs;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use desktop_plugins::REVEAL_PLUGINS;
 pub(crate) use dispatch::{OpensPage, Press, asks_for_tab, before_fields, dispatch};
+pub(crate) use first_party::no_surface_over_page;
 pub use id::{CommandCall, CommandId, InvalidCommandId};
 pub use keymap::SkippedBinding;
 pub(crate) use keymap::{is_plain, json_type};
@@ -34,7 +37,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rune::{Chord, KeyEvent, Tx};
-use serde_json::Value;
 
 use crate::registry::{Owner, Registered, Registry};
 use crate::state::AppState;
@@ -174,6 +176,8 @@ pub struct Command {
     full_target: Option<FullTarget>,
     available: Shared<Availability>,
     when: KeyContext,
+    /// Whether a plugin can run it.
+    open_to_plugins: bool,
     /// Whether a call can name a tab to open the page in.
     opens_page: bool,
     keeps_key: Shared<bool>,
@@ -196,6 +200,7 @@ impl Command {
             full_target: None,
             available: Rc::new(|_| Availability::Available),
             when: Rc::new(|state, _| !state.palette_open),
+            open_to_plugins: false,
             opens_page: false,
             keeps_key: Rc::new(|_| false),
             run,
@@ -343,6 +348,12 @@ impl Command {
         self
     }
 
+    /// Lets plugins run the command. Only for one that opens or arranges something.
+    pub fn open_to_plugins(mut self) -> Self {
+        self.open_to_plugins = true;
+        self
+    }
+
     /// Replaces when the command's chords work. By default they work while the palette is closed.
     pub fn when(mut self, when: impl Fn(&AppState, &Tx) -> bool + 'static) -> Self {
         self.when = Rc::new(when);
@@ -429,42 +440,14 @@ impl Commands {
         self.keymap.rebuild(&self.registered);
     }
 
-    /// Binds a chord to a command from code. The binding goes before the default chords and an
-    /// earlier binding of the same chord, and after the operator's own `keymap`. It can name a
-    /// command that is registered later.
-    pub fn bind(&mut self, owner: Owner, chord: Chord, call: impl Into<CommandCall>) {
-        self.keymap.bind(owner, chord, call.into());
-        self.keymap.rebuild(&self.registered);
-    }
-
-    /// Removes a binding of `owner`, and puts back what the chord ran before it.
-    pub fn unbind(&mut self, owner: &Owner, chord: &Chord) {
-        self.keymap.unbind(owner, chord);
-        self.keymap.rebuild(&self.registered);
-    }
-
-    /// Applies the `keymap` object of `config.json` over the default chords and the bindings from
-    /// code. Returns the entries that no command could make valid. [`Self::unresolved`] names the
-    /// others that have no effect.
-    pub fn set_keymap(&mut self, config: &Value) -> Vec<SkippedBinding> {
-        self.keymap.configure(config, &self.registered)
-    }
-
-    /// The operator's bindings that don't fit the commands registered now. Each starts to work
-    /// when a command that fits it is registered.
-    pub fn unresolved(&self) -> Vec<SkippedBinding> {
-        self.keymap.unresolved(&self.registered)
-    }
-
-    /// The bindings from code and the default chords that have no effect, and that the operator
-    /// didn't override.
-    pub fn unresolved_in_code(&self) -> Vec<SkippedBinding> {
-        self.keymap.unresolved_in_code(&self.registered)
-    }
-
     /// The commands that `ev` can run, in the order to try them, and the chord that matched.
     fn resolve(&self, ev: &KeyEvent, tx: &Tx) -> Option<(Chord, &[CommandCall])> {
         self.keymap.resolve(ev, tx)
+    }
+
+    /// Whether a plugin can run the command `id`, or `None` when there is no such command.
+    pub(crate) fn is_open_to_plugins(&self, id: &CommandId) -> Option<bool> {
+        self.get(id).map(|command| command.open_to_plugins)
     }
 
     fn get(&self, id: &CommandId) -> Option<&Command> {

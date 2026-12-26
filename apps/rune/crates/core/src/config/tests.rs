@@ -40,6 +40,24 @@ fn parse_cli_args_handles_flags_and_positional_path() {
     );
 }
 
+/// Catches a second `--plugin-dir` that replaces the first, and a folder that depends on where the
+/// app starts later.
+#[test]
+fn parse_cli_args_reads_the_plugin_options() {
+    let tmp = TempDir::new().expect("temp dir");
+    let root = fs::canonicalize(tmp.path()).expect("canonical temp dir");
+    let absolute = root.join("ci");
+    let args = [
+        "--no-plugins".to_owned(),
+        "--plugin-dir".to_owned(),
+        "builds".to_owned(),
+        format!("--plugin-dir={}", absolute.display()),
+    ];
+    let opts = LaunchOptions::parse_args_from_cwd(args, &root).expect("options");
+    assert!(opts.no_plugins);
+    assert_eq!(opts.plugin_dirs, [root.join("builds"), absolute]);
+}
+
 #[test]
 fn parse_cli_args_rejects_unknown_flag_and_extra_positional() {
     let tmp = TempDir::new().expect("temp dir");
@@ -476,6 +494,40 @@ fn choosing_the_connection_that_is_open_is_saved() {
     assert_eq!(saved_config(&path)["active_connection_id"], "a");
     file.keep(|config| config.set_active_connection("b"));
     assert_eq!(saved_config(&path)["active_connection_id"], "b");
+}
+
+/// Catches a switch in **Desktop plugins** that loses what another version of the app or the user
+/// wrote about a plugin.
+#[test]
+fn a_switch_keeps_the_rest_of_a_plugins_entry() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("config.json");
+    let written = serde_json::json!({ "plugins": {
+        "builds": { "settings": { "token": "a" } },
+        "notes": "off",
+        "ci": { "enabled": "no" },
+    } });
+    fs::write(&path, written.to_string()).expect("write config");
+    let mut file = ConfigFile::open(path.clone());
+    let skipped = [
+        "plugins[\"notes\"] (expected an object)",
+        "plugins[\"ci\"].enabled (expected `true` or `false`)",
+    ];
+    assert_eq!(file.values().operator.skipped, skipped);
+    assert!(file.values().disabled_plugins().is_empty());
+
+    let unrelated = |config: &mut PersistedConfig| config.set_sidebar_folded("a".into(), true);
+    file.save(unrelated).expect("save");
+    assert_eq!(saved_config(&path)["plugins"], written["plugins"]);
+
+    file.save(|config| config.set_plugin_enabled("builds".into(), false))
+        .expect("save");
+    let mut expected = written["plugins"].clone();
+    expected["builds"]["enabled"] = serde_json::json!(false);
+    assert_eq!(saved_config(&path)["plugins"], expected);
+    let again = ConfigFile::open(path);
+    let off = again.values().disabled_plugins();
+    assert_eq!(off, ["builds".to_owned()].into());
 }
 
 /// Catches an alert that goes away while the file still can't be written.

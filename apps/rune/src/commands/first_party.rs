@@ -24,6 +24,7 @@ pub(super) const fn primary(c: char) -> Chord {
 pub(super) fn commands() -> Vec<Command> {
     let mut commands = pages::commands();
     commands.extend(actions());
+    commands.extend(super::desktop_plugins::commands());
     commands.extend(row_commands());
     commands.extend(super::computers::commands());
     commands.extend(loop_commands());
@@ -39,6 +40,7 @@ fn actions() -> Vec<Command> {
         s.close_menus();
         s.toggle_sidebar();
     })
+    .open_to_plugins()
     .chord(primary('b').with(ChordMod::Shift))
     .when(|_, _| true);
     if cfg!(target_os = "macos") {
@@ -56,11 +58,13 @@ fn actions() -> Vec<Command> {
         Command::new(ids::VIEW_REFRESH, "Refresh all", |s, _| {
             s.send(AppCommand::RefreshAll);
         })
+        .open_to_plugins()
         .chord(primary('r'))
         .available(AppState::can_read_overview),
         sidebar,
         Command::new(ids::INSPECTOR_TOGGLE, "", |s, _| s.inspector.toggle())
             .titled(|s| shell::inspector::toggle_label(s).into())
+            .open_to_plugins()
             .section(Section::Page)
             .chord(primary('i').with(ChordMod::Alt))
             .available(|s| shell::inspector::has_inspector(&s.route))
@@ -166,6 +170,7 @@ fn actions() -> Vec<Command> {
         })
         .available(|s| shows_toolbar(s) && s.server.url.is_some()),
         Command::new(ids::PALETTE_OPEN, "Search", |s, _| palette::toggle(s))
+            .open_to_plugins()
             .unlisted()
             .chord(primary('k'))
             .available(shows_toolbar)
@@ -184,7 +189,7 @@ pub(super) fn starts_conversations(state: &AppState) -> bool {
 
 /// Whether a key can open another page. It would close a dialog or form without asking. A press
 /// on a control beside the form is deliberate, so commands stay available to it.
-pub(super) fn no_surface_over_page(state: &AppState, _tx: &Tx) -> bool {
+pub(crate) fn no_surface_over_page(state: &AppState, _tx: &Tx) -> bool {
     !(state.palette_open && shows_toolbar(state)) && !shell::dialog_open(state)
 }
 
@@ -256,10 +261,12 @@ fn row_commands() -> Vec<Command> {
         }),
         Command::on_target(ids::SIDEBAR_FOLD, |s, key, _| {
             s.set_sidebar_open(key, false);
-        }),
+        })
+        .open_to_plugins(),
         Command::on_target(ids::SIDEBAR_UNFOLD, |s, key, _| {
             s.set_sidebar_open(key, true);
-        }),
+        })
+        .open_to_plugins(),
     ]
 }
 

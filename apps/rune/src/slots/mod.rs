@@ -34,7 +34,8 @@ pub struct Entry<T> {
     id: Cow<'static, str>,
     position: u16,
     visible: Read<bool>,
-    content: Read<T>,
+    /// `None` leaves the entry out of the slot.
+    content: Read<Option<T>>,
 }
 
 impl<T> Entry<T> {
@@ -42,6 +43,14 @@ impl<T> Entry<T> {
     pub fn new(
         id: impl Into<Cow<'static, str>>,
         content: impl Fn(&AppState) -> T + 'static,
+    ) -> Self {
+        Self::optional(id, move |state| Some(content(state)))
+    }
+
+    /// An entry whose content can also be nothing. The slot then leaves the entry out.
+    pub fn optional(
+        id: impl Into<Cow<'static, str>>,
+        content: impl Fn(&AppState) -> Option<T> + 'static,
     ) -> Self {
         Self {
             id: id.into(),
@@ -117,7 +126,7 @@ impl<T> Slot<T> {
         state: &'a AppState,
     ) -> impl Iterator<Item = (&'a str, T)> + 'a {
         self.shown(state)
-            .map(|entry| (entry.id.as_ref(), (entry.content)(state)))
+            .filter_map(|entry| Some((entry.id.as_ref(), (entry.content)(state)?)))
     }
 
     /// Whether the slot has an entry to draw.
@@ -192,7 +201,7 @@ impl Default for Slots {
 
 impl Slots {
     /// Each slot under its name in `config.json`.
-    fn named(&mut self) -> [(&'static str, &mut dyn AnySlot); 7] {
+    pub(crate) fn named(&mut self) -> [(&'static str, &mut dyn AnySlot); 7] {
         [
             ("sidebar", &mut self.sidebar),
             ("status_bar", &mut self.status_bar),

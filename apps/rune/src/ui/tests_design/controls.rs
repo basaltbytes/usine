@@ -64,9 +64,12 @@ const OF_ONE_VIEW: &[(&str, Look)] = &[
     ("run-page-usage-trigger", [20.0, 4.0]),
     ("status-connection", [20.0, 4.0]),
     ("status-needs-you", [20.0, 4.0]),
+    ("status-plugins", [20.0, 4.0]),
     ("status-running", [20.0, 4.0]),
     ("status-slots", [20.0, 4.0]),
     ("status-usage", [20.0, 4.0]),
+    // Of a script.
+    ("status-user.*", [20.0, 4.0]),
     ("task-result-pr-*", [20.0, 4.0]),
     ("task-step-loop-*", [24.0, 4.0]),
     ("toolbar-conversations", [30.0, 6.0]),

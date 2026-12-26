@@ -35,6 +35,7 @@ test("the macOS path check ignores changes made only on the base branch", (t) =>
   assert.equal(paths.env.BASE, "${{ github.event.pull_request.base.sha }}");
   assert.equal(paths.env.HEAD, "${{ github.event.pull_request.head.sha }}");
   assert.equal(job.outputs.changed, "${{ steps.paths.outputs.changed }}");
+  assert.equal(job.outputs.rune, "${{ steps.paths.outputs.rune }}");
 
   const cwd = mkdtempSync(join(tmpdir(), "macos-paths-"));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
@@ -50,14 +51,25 @@ test("the macOS path check ignores changes made only on the base branch", (t) =>
     mkdirSync(join(cwd, dir), { recursive: true });
     writeFileSync(join(cwd, dir, filename), "");
     git("add", dir);
-    git("commit", "-qm", dir);
+    git("commit", "-qm", `${dir}/${filename}`);
     return git("rev-parse", "HEAD");
   };
-  const base = commitFile("packages/executor", "base-only");
+  commitFile("packages/executor", "base-only");
+  // Not the first commit after the ancestor: the same commit in the loop would get the same SHA.
+  const base = commitFile("apps/rune", "Cargo.lock");
   const output = join(cwd, "output");
-  for (const dir of ["packages/agents", "packages/executor", "apps/server", "packages/core"]) {
+  for (const [dir, filename, expected] of [
+    ["packages/agents", "pr-only", "changed=true"],
+    ["packages/executor", "pr-only", "changed=true"],
+    ["apps/server", "pr-only", "changed=true"],
+    ["packages/core", "pr-only", ""],
+    ["apps/rune", "Cargo.lock", "rune=true"],
+    ["apps/rune", "Cargo.toml", "rune=true"],
+    ["apps/rune/crates/core", "Cargo.toml", ""],
+    ["apps/rune/src", "main.rs", ""],
+  ]) {
     git("checkout", "--quiet", "--detach", ancestor);
-    const head = commitFile(dir, "pr-only");
+    const head = commitFile(dir, filename);
     writeFileSync(output, "");
     execFileSync("bash", ["-e", "-c", paths.run], {
       cwd,
@@ -68,12 +80,22 @@ test("the macOS path check ignores changes made only on the base branch", (t) =>
         GITHUB_OUTPUT: output,
       },
     });
-    assert.equal(
-      readFileSync(output, "utf8").trim(),
-      dir === "packages/core" ? "" : "changed=true",
-      dir,
-    );
+    assert.equal(readFileSync(output, "utf8").trim(), expected, `${dir}/${filename}`);
   }
+});
+
+test("a pull request that changes the desktop app's dependencies builds it on macOS", () => {
+  const job = workflow.jobs["rune-macos"];
+  assert.equal(job.needs, "macos-changes");
+  assert.equal(job.if, "needs.macos-changes.outputs.rune == 'true'");
+  assert.equal(job["runs-on"], "macos-15");
+  const toolchain = ({ steps }) =>
+    steps.find(({ uses }) => uses?.startsWith("dtolnay/rust-toolchain@")).with.toolchain;
+  assert.equal(toolchain(job), toolchain(workflow.jobs.rune));
+  const commands = job.steps.flatMap(({ run }) => run ?? []);
+  assert.deepEqual(commands, [
+    "cargo build --locked --manifest-path apps/rune/Cargo.toml -p usine-rune",
+  ]);
 });
 
 test("macOS runs the shell-out suites on matching pull requests and nightly on main", () => {

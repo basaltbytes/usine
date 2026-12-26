@@ -1,0 +1,200 @@
+//! What a user reads when a script fails.
+
+use rune_psychoscript::{ErrorKind, LogLevel, ScriptError};
+use usine_rune_core::plugins::{ScriptCode, one_line};
+
+/// The name of the host's own code in the engine's traces.
+pub(super) const HOST_FILE: &str = "usine:host";
+
+const TRACE: &str = "\n    at ";
+
+/// The longest text of a toast about a script, and of an error in **Desktop plugins**. The window
+/// lays out the whole of both.
+const MAX_NOTICE: usize = 200;
+const MAX_PROBLEM: usize = 500;
+
+/// A limit that ends a script's engine for good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Limit {
+    Time,
+    Memory,
+}
+
+impl Limit {
+    pub fn of(kind: ErrorKind) -> Option<Self> {
+        match kind {
+            ErrorKind::Timeout => Some(Self::Time),
+            ErrorKind::Memory => Some(Self::Memory),
+            _ => None,
+        }
+    }
+
+    pub fn kind(self) -> ErrorKind {
+        match self {
+            Self::Time => ErrorKind::Timeout,
+            Self::Memory => ErrorKind::Memory,
+        }
+    }
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Time => "it ran for too long",
+            Self::Memory => "out of memory",
+        }
+    }
+}
+
+/// What a toast about a script says. A script can supply any part of it.
+pub(super) fn notice(text: &str) -> String {
+    one_line(text, MAX_NOTICE)
+}
+
+/// What **Desktop plugins** says about a script that fails, with its place. A script, a manifest,
+/// or a path can supply any part of it.
+pub(super) fn cut_problem(text: &str) -> String {
+    one_line(text, MAX_PROBLEM)
+}
+
+/// The error with its place in the script, such as `init.js:12: total is not defined`.
+pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
+    if let Some(limit) = Limit::of(error.kind) {
+        return limit.words().to_owned();
+    }
+    let text = error.message.trim();
+    let (message, trace) = match text.split_once(TRACE) {
+        Some((message, trace)) => (message, Some(trace)),
+        None => (text, None),
+    };
+    // A file that doesn't compile starts its message with its path.
+    let own_file = code.files().keys().find_map(|file| {
+        Some((
+            file.as_str(),
+            message.strip_prefix(file)?.strip_prefix(':')?,
+        ))
+    });
+    let (file, message) = own_file.map_or((None, message), |(file, rest)| (Some(file), rest));
+    let (message, line) = split_place(message.trim());
+
+    let frames = trace.into_iter().flat_map(|trace| trace.split(TRACE));
+    let in_trace = frames
+        .filter_map(frame)
+        .find(|(file, _)| code.files().contains_key(*file));
+    let message = plain(message);
+    cut_problem(&match in_trace.or(file.zip(line)) {
+        Some((file, line)) => format!("{file}:{line}: {message}"),
+        None => match file {
+            Some(file) => format!("{file}: {message}"),
+            None => message,
+        },
+    })
+}
+
+/// The file and the line of `total (init.js:12:3)`.
+fn frame(frame: &str) -> Option<(&str, u32)> {
+    let place = frame
+        .trim()
+        .rsplit_once('(')
+        .map_or(frame.trim(), |(_, place)| place);
+    let (place, _column) = place.trim_end_matches(')').rsplit_once(':')?;
+    let (file, line) = place.rsplit_once(':')?;
+    Some((file, line.parse().ok()?))
+}
+
+/// Splits the place from `Unexpected token (12:3)`, or from `12:3: Unexpected token`.
+fn split_place(message: &str) -> (&str, Option<u32>) {
+    let line_of = |place: &str| {
+        let (line, column) = place.split_once(':')?;
+        column.parse::<u32>().ok()?;
+        line.parse::<u32>().ok()
+    };
+    let behind = message
+        .strip_suffix(')')
+        .and_then(|rest| rest.rsplit_once(" ("))
+        .and_then(|(message, place)| Some((message, line_of(place)?)));
+    let place = behind.or_else(|| {
+        let (place, message) = message.split_once(": ")?;
+        Some((message, line_of(place)?))
+    });
+    place.map_or((message, None), |(message, line)| (message, Some(line)))
+}
+
+/// The message without the name of its class, in the words that other engines use.
+fn plain(message: &str) -> String {
+    let message = match message.split_once(": ") {
+        Some((class, rest)) if is_class(class) => rest,
+        _ => message,
+    };
+    if let Some(name) = message
+        .strip_prefix("Unknown identifier '")
+        .and_then(|rest| rest.split_once('\'').map(|(name, _)| name))
+    {
+        return format!("{name} is not defined");
+    }
+    let message = message
+        .split_once(". Code must be")
+        .map_or(message, |(message, _)| message);
+    message.strip_suffix('.').unwrap_or(message).to_owned()
+}
+
+fn is_class(name: &str) -> bool {
+    name.ends_with("Error") && name.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+/// A line of the log without the frames of the host, or `None` when the user has no use for it.
+pub(super) fn log_line(level: LogLevel, text: &str) -> Option<String> {
+    if level == LogLevel::Info && text.starts_with("reloaded in ") {
+        return None;
+    }
+    let lines = text.split('\n');
+    let lines = lines.filter(|line| !(line.starts_with("    at ") && line.contains(HOST_FILE)));
+    Some(lines.collect::<Vec<_>>().join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Catches an error that names a file of the host, or no file at all.
+    #[test]
+    fn an_error_names_the_file_and_the_line_of_the_script() {
+        let files = ["init.js", "views/a.tsx"].map(|file| (file.to_owned(), String::new()));
+        let code = ScriptCode::new(&["init.js"], files.into()).expect("the script");
+        let runtime = ErrorKind::Runtime;
+        for (kind, message, expected) in [
+            (
+                runtime,
+                "ReferenceError: Unknown identifier 'total'.\n    at f (init.js:3:23)\n    at <anonymous> (init.js:4:1)",
+                "init.js:3: total is not defined",
+            ),
+            (
+                runtime,
+                "TypeError: There is no slot \"menu\"\n    at check (usine:host:5:1)\n    at <anonymous> (init.js:7:1)",
+                "init.js:7: There is no slot \"menu\"",
+            ),
+            (
+                ErrorKind::Syntax,
+                "init.js: SyntaxError: Unexpected token. Code must be plain JavaScript written as a program body.\n    at init.js:2:11",
+                "init.js:2: Unexpected token",
+            ),
+            (
+                ErrorKind::Syntax,
+                "views/a.tsx: unclosed tag (9:4)",
+                "views/a.tsx:9: unclosed tag",
+            ),
+            (
+                ErrorKind::Syntax,
+                "init.js: 6:1: Unexpected token",
+                "init.js:6: Unexpected token",
+            ),
+            (
+                runtime,
+                "Error: init.js has no handler for the command open\n    at adopt (usine:host:5:1)",
+                "init.js has no handler for the command open",
+            ),
+            (ErrorKind::Timeout, "The program ran", "it ran for too long"),
+        ] {
+            let error = ScriptError::new(kind, message);
+            assert_eq!(describe(&error, &code), expected);
+        }
+    }
+}

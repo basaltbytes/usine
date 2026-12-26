@@ -6,6 +6,7 @@ pub mod boot;
 pub mod components;
 pub mod connections;
 pub mod conversations;
+pub mod desktop_plugins;
 pub mod first_launch;
 pub mod live_clock;
 pub mod loops;

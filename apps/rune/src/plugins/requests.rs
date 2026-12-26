@@ -1,0 +1,271 @@
+//! What a script asks of the app, once it has returned.
+
+use std::rc::Rc;
+
+use rune::Tx;
+use rune_psychoscript::LogLevel;
+use tracing::warn;
+
+use super::api::{Failure, Request, TOO_MANY_REQUESTS, answer};
+use super::draw;
+use super::engine::{Cause, Engine, TIME_LIMIT};
+use super::faults::{Limit, describe, log_line, notice};
+use super::{HostedScript, ScriptState, Wanted};
+use crate::commands::{CommandCall, ids};
+use crate::state::AppState;
+
+/// How many commands of scripts can run inside one another.
+const MAX_DEPTH: usize = 8;
+/// How many commands a script can ask for in one frame. The depth alone doesn't limit commands that
+/// each run several others.
+const MAX_RUNS: usize = 32;
+const MAX_TOASTS: usize = 3;
+const TOASTS_WITHIN_SECS: f64 = 10.0;
+
+impl AppState {
+    /// Runs a command of a script, and starts the script first when it doesn't run yet.
+    pub(super) fn run_script_command(&mut self, id: &str, command: &str, tx: &mut Tx) -> bool {
+        let wanted = Wanted {
+            command: command.to_owned(),
+            title: self.desktop_plugins.command_title(id, command),
+        };
+        self.run_wanted(id, wanted, tx)
+    }
+
+    pub(super) fn run_wanted(&mut self, id: &str, wanted: Wanted, tx: &mut Tx) -> bool {
+        self.update_snapshots();
+        let compiler = self.compiler();
+        let host = &mut self.desktop_plugins;
+        let Some(script) = host.get_mut(id) else {
+            return false;
+        };
+        let engine = match &script.state {
+            ScriptState::Running(running) => running.engine.clone(),
+            ScriptState::Waiting(..) | ScriptState::Starting => {
+                if script.wanted.len() >= MAX_RUNS {
+                    let reason = format!(
+                        "{id}.{} can't run: {MAX_RUNS} commands wait for the script to start",
+                        wanted.command
+                    );
+                    self.note_refusal(id, &reason);
+                    return false;
+                }
+                script.wanted.push(wanted);
+                if let ScriptState::Waiting(version, _) = &script.state {
+                    let version = Rc::clone(version);
+                    // If it doesn't start, the error of the command says why.
+                    host.begin(id, version, Cause::Needed, &compiler);
+                }
+                tx.wake_after(std::time::Duration::ZERO);
+                return true;
+            }
+            ScriptState::Off | ScriptState::Refused(_) | ScriptState::Stopped(_) => return false,
+        };
+        let before = engine.time_used();
+        let mut ran = engine.run(&wanted.command, &wanted.title, tx);
+        if host.depth > 0
+            && let Some(script) = host.get_mut(id)
+        {
+            // Each of these commands is within the limit, but together they hold the frame.
+            script.spent.time += engine.time_used().saturating_sub(before);
+            if script.spent.time > TIME_LIMIT {
+                ran = ran.and(Err(Limit::Time));
+            }
+        }
+        match ran {
+            Ok(()) => {
+                self.serve_script(id, tx);
+            }
+            Err(limit) => self.stop_script(id, limit, tx),
+        }
+        true
+    }
+
+    /// Does what the script `id` asked for since the last time. Returns whether there was
+    /// anything, because the window then can look different.
+    pub(super) fn serve_script(&mut self, id: &str, tx: &mut Tx) -> bool {
+        let served = self.serve_requests(id, tx);
+        self.show_failed_commands(tx);
+        served
+    }
+
+    /// Shows the errors of commands once no command of a script runs. They are then newer than the
+    /// toasts of everything else that the scripts asked for, and none of those hides them.
+    pub(super) fn show_failed_commands(&mut self, tx: &mut Tx) {
+        if self.desktop_plugins.depth > 0 {
+            return;
+        }
+        for words in std::mem::take(&mut self.desktop_plugins.failed) {
+            self.push_toast_tx(words, true, tx);
+        }
+    }
+
+    fn serve_requests(&mut self, id: &str, tx: &mut Tx) -> bool {
+        let Some(engine) = self.desktop_plugins.engine(id) else {
+            return false;
+        };
+        let mut served = false;
+        loop {
+            if engine.shared().changed.take() {
+                served = true;
+                self.list_script(id, &engine, tx);
+            }
+            if engine.shared().asked_too_much.take() {
+                self.note_refusal(id, TOO_MANY_REQUESTS);
+            }
+            // Before the requests, because one of those can stop the script.
+            for failure in engine.shared().take_failures() {
+                served = true;
+                self.script_command_failed(id, &engine, failure);
+            }
+            let requests = engine.shared().take_requests();
+            if requests.is_empty() {
+                return served;
+            }
+            served = true;
+            for request in requests {
+                if !self.desktop_plugins.runs_in(id, &engine) {
+                    return true;
+                }
+                match request {
+                    Request::Run { call, done } => {
+                        let refusal = self.run_for_script(id, &call, tx).err();
+                        done.complete(answer(refusal));
+                    }
+                    Request::Toast { text, tone } => self.toast_for_script(id, &text, &tone, tx),
+                }
+            }
+        }
+    }
+
+    /// Registers what `init.js` has added and removed since the last time. When it can't say, what
+    /// it had registered before stays.
+    fn list_script(&mut self, id: &str, engine: &Engine, tx: &mut Tx) {
+        let listed = match engine.listed() {
+            Ok(listed) => listed,
+            Err(limit) => return self.stop_script(id, limit, tx),
+        };
+        let Some(script) = self.desktop_plugins.get_mut(id) else {
+            return;
+        };
+        let ScriptState::Running(running) = &mut script.state else {
+            return;
+        };
+        match listed {
+            Ok(listed) => {
+                running.listed = listed;
+                running.unlisted = None;
+            }
+            Err(error) => {
+                let problem = describe(&error, running.version.code());
+                warn!(plugin = %id, %problem, "What a script registered can't be read");
+                running.unlisted = Some(problem);
+            }
+        }
+        self.register_scripts();
+    }
+
+    /// Runs a command that a script asked for. The error says why it didn't run.
+    fn run_for_script(&mut self, id: &str, call: &CommandCall, tx: &mut Tx) -> Result<(), String> {
+        if let Some(script) = self.desktop_plugins.get_mut(id) {
+            script.spent.runs += 1;
+            if script.spent.runs > MAX_RUNS {
+                let reason = format!("A script runs at most {MAX_RUNS} commands in one frame");
+                // One line says as much as one for each.
+                if script.spent.runs == MAX_RUNS + 1 {
+                    self.note_refusal(id, &reason);
+                }
+                return Err(reason);
+            }
+        }
+        let host = &self.desktop_plugins;
+        let refusal = if let Some(refusal) = self.refuses_script(id, call) {
+            Some(refusal)
+        } else if !self.commands.can_run(call, self) {
+            Some(format!("{call} can't run now"))
+        } else if host.depth >= MAX_DEPTH && host.get(call.id.area()).is_some() {
+            Some(format!(
+                "{call} can't run: too many commands run inside one another"
+            ))
+        } else {
+            self.desktop_plugins.depth += 1;
+            let ran = self.run_command(call.clone(), tx);
+            self.desktop_plugins.depth -= 1;
+            (!ran).then(|| format!("{call} did nothing"))
+        };
+        match refusal {
+            Some(reason) => {
+                self.note_refusal(id, &reason);
+                Err(reason)
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// Writes why the app didn't do what the script `id` asked for to its log, and to the app's.
+    pub(super) fn note_refusal(&self, id: &str, reason: &str) {
+        if let Some(script) = self.desktop_plugins.get(id) {
+            script.note(LogLevel::Warn, reason);
+        }
+        warn!(plugin = %id, reason, "Refused what a script asked for");
+    }
+
+    /// Why the script `id` can never run `call`, or `None` when it can. `init.js` runs every
+    /// command, and a plugin its own and those that only open or arrange something.
+    pub(super) fn refuses_script(&self, id: &str, call: &CommandCall) -> Option<String> {
+        if [ids::TAB_OPEN, ids::TAB_OPEN_BEHIND].contains(&call.id)
+            && let Some(page) = call.target.as_deref()
+        {
+            // These run the command in their target.
+            let refusal = self.refuses_script(id, &CommandCall::from(page));
+            if refusal.is_some() {
+                return refusal;
+            }
+        }
+        match self.commands.is_open_to_plugins(&call.id) {
+            None => Some(format!("There is no command {}", call.id)),
+            Some(open) if open || self.is_users(id) || call.id.area() == id => None,
+            Some(_) => Some(format!("A plugin can't run {}", call.id)),
+        }
+    }
+
+    fn is_users(&self, id: &str) -> bool {
+        let script = self.desktop_plugins.get(id);
+        script.is_some_and(HostedScript::is_users)
+    }
+
+    fn toast_for_script(&mut self, id: &str, text: &str, tone: &str, tx: &mut Tx) {
+        let now = tx.clock();
+        let Some(script) = self.desktop_plugins.get_mut(id) else {
+            return;
+        };
+        script.toasts.retain(|at| now - at < TOASTS_WITHIN_SECS);
+        if script.toasts.len() == MAX_TOASTS {
+            let reason = "Toast left out: at most three show in ten seconds";
+            return self.note_refusal(id, reason);
+        }
+        script.toasts.push(now);
+        let words = format!("{}: {text}", script.name());
+        // `host.js` has checked the tone.
+        let tone = draw::tone(tone).unwrap_or_default();
+        self.push_script_toast_tx(notice(&words), tone, tx);
+    }
+
+    fn script_command_failed(&mut self, id: &str, engine: &Engine, failure: Failure) {
+        let Failure {
+            command,
+            title,
+            message,
+        } = failure;
+        let line = log_line(LogLevel::Error, &message);
+        if let (Some(script), Some(line)) = (self.desktop_plugins.get(id), line) {
+            script.note(LogLevel::Error, &line);
+        }
+        let error =
+            rune_psychoscript::ScriptError::new(rune_psychoscript::ErrorKind::Runtime, message);
+        let problem = describe(&error, engine.code());
+        warn!(plugin = %id, command, %problem, "Command of a script failed");
+        let words = notice(&format!("{title} failed: {problem}"));
+        self.desktop_plugins.failed.push(words);
+    }
+}

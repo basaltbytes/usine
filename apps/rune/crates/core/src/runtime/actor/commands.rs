@@ -1,18 +1,6 @@
 use super::*;
-use crate::runtime::mutations::read_uploads;
 
 impl RuntimeActor {
-    pub(in crate::runtime) fn spawn_attachment_read(&self, request: u64, paths: Vec<PathBuf>) {
-        let sink = Arc::clone(&self.sink);
-        tokio::spawn(async move {
-            let result = tokio::task::spawn_blocking(move || read_uploads(paths))
-                .await
-                .map_err(|e| e.to_string())
-                .and_then(|r| r);
-            sink.emit(BackendEvent::AttachmentsRead { request, result });
-        });
-    }
-
     pub(super) async fn handle_command(
         &mut self,
         cmd: AppCommand,
@@ -147,6 +135,9 @@ impl RuntimeActor {
             AppCommand::ChangePresence(change) => self.persist_presence(change),
             AppCommand::SetTheme(id) => self.persist_theme(id),
             AppCommand::ReloadConfig => self.reload_config(),
+            cmd @ (AppCommand::LoadDesktopPlugins { .. }
+            | AppCommand::SetPluginEnabled { .. }
+            | AppCommand::PreparePluginPath(_)) => self.handle_plugin_command(&cmd),
             AppCommand::WindowVisible(visible) => {
                 self.refreshes.hidden = !visible;
                 if !visible && let Some((slot, _)) = self.refreshes.hover.take() {

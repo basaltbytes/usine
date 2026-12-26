@@ -1,0 +1,417 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
+
+use tokio::sync::mpsc;
+
+use super::*;
+use crate::commands::{BackendEvent, EventSink};
+
+const MANIFEST: &str =
+    r#"{ "id": "builds", "name": "Builds", "version": "0.1.0", "contract": "0.1" }"#;
+
+fn write(root: &Path, path: &str, text: &str) {
+    let path = root.join(path);
+    fs::create_dir_all(path.parent().expect("a folder")).expect("the folder");
+    fs::write(path, text).expect("the file");
+}
+
+fn read(root: &Path) -> BTreeMap<String, ScriptFiles> {
+    ScriptFolders::new(root.to_path_buf(), Vec::new()).read()
+}
+
+fn paths(script: &ScriptFiles) -> Vec<&str> {
+    let files = code(script).files().keys();
+    files.map(String::as_str).collect()
+}
+
+fn code(script: &ScriptFiles) -> &ScriptCode {
+    script.version().expect("the script can start").code()
+}
+
+fn problem(script: &ScriptFiles) -> String {
+    let refusal = script.version().expect_err("the script can't start");
+    refusal.words(script.name())
+}
+
+/// Catches a script that gets the connections in `config.json`, or the code of a plugin.
+#[test]
+fn init_js_brings_only_itself_and_lib() {
+    let config = tempfile::tempdir().expect("a folder");
+    let root = config.path();
+    write(root, "config.json", r#"{ "connections": [] }"#);
+    write(root, "init.js", "import './lib/a.js'");
+    write(root, "init.ts", "");
+    write(root, "other.js", "");
+    write(root, "lib/a.js", "");
+    write(root, "lib/deep/b.ts", "");
+    write(root, "lib/types.d.ts", "");
+    write(root, "lib/notes.md", "");
+    write(root, "plugins/builds/plugin.json", MANIFEST);
+    write(root, "plugins/builds/init.js", "");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(root.join("config.json"), root.join("lib/config.json"))
+        .expect("a link");
+
+    let scripts = read(root);
+    let user = &scripts[USER];
+    assert_eq!(paths(user), ["init.js", "lib/a.js", "lib/deep/b.ts"]);
+    assert_eq!(code(user).entry(), "init.js");
+    if cfg!(unix) {
+        let note = "lib/config.json is left out: it links out of the folder";
+        assert_eq!(user.notes(), [note]);
+    }
+    assert_eq!(paths(&scripts["builds"]), ["init.js", "plugin.json"]);
+}
+
+/// Catches a folder that slows the start down, or that fills the memory.
+#[test]
+fn a_folder_over_a_limit_is_refused() {
+    let config = tempfile::tempdir().expect("a folder");
+    let root = config.path();
+    write(root, "plugins/builds/plugin.json", MANIFEST);
+    write(root, "plugins/builds/init.js", "");
+    let large = " ".repeat((2 << 20) + 1);
+    write(root, "plugins/builds/large.js", &large);
+    assert_eq!(
+        problem(&read(root)["builds"]),
+        "large.js is larger than 2 MiB"
+    );
+    for name in ["large.js", "more.js", "init.js"] {
+        write(root, &format!("plugins/builds/{name}"), &large[1..]);
+    }
+    assert_eq!(
+        problem(&read(root)["builds"]),
+        "The script files are larger than 4 MiB together"
+    );
+    fs::remove_dir_all(root.join("plugins/builds")).expect("the folder goes");
+    write(root, "plugins/builds/plugin.json", MANIFEST);
+    for index in 0..257 {
+        write(root, &format!("plugins/builds/{index}.js"), "");
+    }
+    write(root, "plugins/builds/init.js", "");
+    assert_eq!(
+        problem(&read(root)["builds"]),
+        "The folder has more than 256 script files"
+    );
+}
+
+/// Catches a plugin that vanishes from the list when its files are wrong, and a folder that isn't
+/// one and shows an error.
+#[test]
+fn a_wrong_plugin_says_what_is_missing() {
+    let config = tempfile::tempdir().expect("a folder");
+    let root = config.path();
+    write(root, "plugins/builds/init.js", "");
+    write(root, "plugins/notes/readme.md", "");
+    write(root, "plugins/.git/init.js", "");
+    let scripts = read(root);
+    assert_eq!(scripts.keys().collect::<Vec<_>>(), ["builds"]);
+    assert_eq!(problem(&scripts["builds"]), "plugin.json is missing");
+
+    fs::remove_file(root.join("plugins/builds/init.js")).expect("the script goes");
+    write(root, "plugins/builds/plugin.json", MANIFEST);
+    let script = &read(root)["builds"];
+    assert_eq!(problem(script), "init.js is missing");
+    assert_eq!((script.name(), script.number()), ("Builds", Some("0.1.0")));
+}
+
+/// Catches `--plugin-dir` that starts the installed version of the same plugin.
+#[test]
+fn a_folder_of_the_command_line_replaces_the_installed_one() {
+    let config = tempfile::tempdir().expect("a folder");
+    let work = tempfile::tempdir().expect("a folder");
+    for root in [&config.path().join("plugins"), work.path()] {
+        write(root, "builds/plugin.json", MANIFEST);
+        write(root, "builds/init.js", "");
+    }
+    let extra = work.path().join("builds");
+    let folders = ScriptFolders::new(config.path().to_path_buf(), vec![extra.clone()]);
+    let script = &folders.read()["builds"];
+    let version = script.version().expect("the script can start");
+    assert_eq!(version.source(), Some(PluginSource::LaunchOption));
+}
+
+/// Catches a plugin whose wrong manifest the app only checks when it is given as text, and one
+/// where a second command silently takes the place of the first.
+#[test]
+fn a_wrong_manifest_on_disk_stops_the_plugin() {
+    let config = tempfile::tempdir().expect("a folder");
+    let root = config.path();
+    let with = |commands: &str| {
+        let contributes =
+            format!(r#""contract": "0.1", "contributes": {{ "commands": {commands} }}"#);
+        MANIFEST.replace(r#""contract": "0.1""#, &contributes)
+    };
+    let command = r#"{ "id": "open", "title": "Open" }"#;
+    write(root, "plugins/builds/init.js", "");
+    for (manifest, expected) in [
+        ("{", "plugin.json isn't JSON: "),
+        (
+            with(r#"[{ "id": "open" }]"#).as_str(),
+            "contributes.commands[0].title is missing",
+        ),
+        (
+            with(&format!("[{command}, {command}]")).as_str(),
+            "contributes.commands[1].id is used twice: open",
+        ),
+    ] {
+        write(root, "plugins/builds/plugin.json", manifest);
+        let problem = problem(&read(root)["builds"]);
+        assert!(problem.starts_with(expected), "{problem}");
+    }
+    write(
+        root,
+        "plugins/builds/plugin.json",
+        &with(&format!("[{command}]")),
+    );
+    assert!(read(root)["builds"].version().is_ok());
+}
+
+/// Catches a link in place of `init.js`, `lib`, or a plugin's folder, which brings in files from
+/// anywhere on the computer.
+#[cfg(unix)]
+#[test]
+fn a_link_in_place_of_a_script_or_its_folder_is_not_followed() {
+    use std::os::unix::fs::symlink;
+
+    let elsewhere = tempfile::tempdir().expect("a folder");
+    write(elsewhere.path(), "init.js", "secret");
+    write(elsewhere.path(), "plugin.json", MANIFEST);
+    let config = tempfile::tempdir().expect("a folder");
+    let root = config.path();
+    write(root, "init.js", "");
+    symlink(elsewhere.path(), root.join("lib")).expect("a link");
+    fs::create_dir(root.join("plugins")).expect("the folder");
+    symlink(elsewhere.path(), root.join("plugins/builds")).expect("a link");
+
+    let scripts = read(root);
+    assert_eq!(paths(&scripts[USER]), ["init.js"]);
+    assert_eq!(
+        scripts[USER].notes(),
+        ["lib is left out: it links out of the folder"]
+    );
+    assert_eq!(
+        problem(&scripts["builds"]),
+        "The folder is a link. Start usine with --plugin-dir to use it."
+    );
+
+    fs::remove_file(root.join("init.js")).expect("the script goes");
+    symlink(elsewhere.path().join("init.js"), root.join("init.js")).expect("a link");
+    assert_eq!(
+        problem(&read(root)[USER]),
+        "init.js is a link. Move the file here."
+    );
+}
+
+struct Sink(mpsc::UnboundedSender<BackendEvent>);
+
+impl EventSink for Sink {
+    fn is_visible(&self) -> bool {
+        true
+    }
+
+    fn emit(&self, event: BackendEvent) {
+        assert!(self.0.send(event).is_ok(), "the test still listens");
+    }
+}
+
+async fn next(events: &mut mpsc::UnboundedReceiver<BackendEvent>) -> BackendEvent {
+    let event = tokio::time::timeout(Duration::from_secs(5), events.recv()).await;
+    event.expect("an event in time").expect("the reader runs")
+}
+
+async fn next_files(events: &mut mpsc::UnboundedReceiver<BackendEvent>) -> PluginFiles {
+    match next(events).await {
+        BackendEvent::PluginFilesLoaded(files) => files,
+        event => panic!("not files: {event:?}"),
+    }
+}
+
+/// Catches a save that applies only after a restart, also in folders that the user makes while the
+/// app runs, and a read that sends scripts that nobody changed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_sends_the_script_that_changed() {
+    let config = tempfile::tempdir().expect("a folder");
+    let root = config.path().join("usine-rune");
+    let (sent, mut events) = mpsc::unbounded_channel();
+    let folders = ScriptFolders::new(root.clone(), Vec::new());
+    let reader = PluginReader::start(folders, Arc::new(Sink(sent)));
+    let first = next_files(&mut events).await;
+    assert!(first.complete && first.scripts.is_empty());
+
+    write(&root, "init.js", "1");
+    let files = next_files(&mut events).await;
+    assert_eq!(files.scripts[0].id(), USER);
+    assert!(!files.complete && !files.restart);
+
+    let installed = config.path().join("builds");
+    write(&installed, "plugin.json", MANIFEST);
+    write(&installed, "init.js", "1");
+    fs::create_dir(root.join("plugins")).expect("the folder");
+    fs::rename(&installed, root.join("plugins/builds")).expect("an install");
+    let files = next_files(&mut events).await;
+    assert_eq!(files.scripts.len(), 1);
+    assert_eq!(files.scripts[0].name(), "Builds");
+
+    write(&root, "plugins/builds/init.js", "2");
+    let files = next_files(&mut events).await;
+    assert_eq!(code(&files.scripts[0]).files()["init.js"], "2");
+
+    reader.reload(Some("builds".to_owned()));
+    let files = next_files(&mut events).await;
+    assert!(files.restart && files.scripts.len() == 1);
+
+    fs::remove_dir_all(root.join("plugins")).expect("the folder goes");
+    let gone = next(&mut events).await;
+    assert!(matches!(&gone, BackendEvent::PluginRemoved(id) if id == "builds"));
+}
+
+/// A reader of `root` that calls `before` with the number of each read, from 1.
+fn start_counted(
+    root: &Path,
+    sent: mpsc::UnboundedSender<BackendEvent>,
+    before: impl Fn(usize) + Send + Sync + 'static,
+) -> (PluginReader, Arc<AtomicUsize>) {
+    let reads = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&reads);
+    let read = move |folders: &ScriptFolders| {
+        before(counted.fetch_add(1, Ordering::SeqCst) + 1);
+        folders.read()
+    };
+    let folders = ScriptFolders::new(root.to_path_buf(), Vec::new());
+    let reader = PluginReader::start_with(folders, Arc::new(Sink(sent)), Arc::new(read));
+    (reader, reads)
+}
+
+/// Waits until the reader hasn't read for longer than it waits for a burst of changes to end.
+async fn settled(reads: &AtomicUsize) -> usize {
+    loop {
+        let before = reads.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        if reads.load(Ordering::SeqCst) == before {
+            return before;
+        }
+    }
+}
+
+/// Catches a reload of one script that takes in the save of another one without a word, so that
+/// the save never applies.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reload_of_one_script_leaves_the_save_of_another_to_arrive() {
+    let config = tempfile::tempdir().expect("a folder");
+    let root = config.path().to_path_buf();
+    write(&root, "init.js", "1");
+    write(&root, "plugins/builds/plugin.json", MANIFEST);
+    write(&root, "plugins/builds/init.js", "1");
+    let (sent, mut events) = mpsc::unbounded_channel();
+    let reloads = Arc::new(AtomicBool::new(false));
+    let saves = {
+        let (root, reloads) = (root.clone(), Arc::clone(&reloads));
+        // The save lands within the read that the reload asked for, which then finds it.
+        move |_| {
+            if reloads.swap(false, Ordering::SeqCst) {
+                write(&root, "init.js", "2");
+            }
+        }
+    };
+    let (reader, reads) = start_counted(&root, sent, saves);
+    assert_eq!(next_files(&mut events).await.scripts.len(), 2);
+    settled(&reads).await;
+
+    reloads.store(true, Ordering::SeqCst);
+    reader.reload(Some("builds".to_owned()));
+    let files = next_files(&mut events).await;
+    assert!(files.restart && files.scripts.len() == 1);
+    assert_eq!(files.scripts[0].id(), "builds");
+
+    let files = next_files(&mut events).await;
+    assert!(!files.restart && files.scripts.len() == 1);
+    assert_eq!(files.scripts[0].id(), USER);
+    assert_eq!(code(&files.scripts[0]).files()["init.js"], "2");
+}
+
+/// Catches a read for each file of a build, and one for files that aren't scripts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_burst_is_read_once_and_other_files_never() {
+    let config = tempfile::tempdir().expect("a folder");
+    let root = config.path();
+    let others = [
+        "config.json",
+        "plugins/builds/node_modules/a/index.js",
+        "plugins/builds/.git/index",
+    ];
+    write(root, "plugins/builds/plugin.json", MANIFEST);
+    write(root, "plugins/builds/init.js", "0");
+    for other in others {
+        write(root, other, "0");
+    }
+    let (sent, mut events) = mpsc::unbounded_channel();
+    let (_reader, reads) = start_counted(root, sent, |_| {});
+    assert_eq!(next_files(&mut events).await.scripts.len(), 1);
+    let before = settled(&reads).await;
+
+    for round in 1..=20 {
+        for other in others {
+            fs::write(root.join(other), round.to_string()).expect("the file");
+        }
+    }
+    assert_eq!(settled(&reads).await, before);
+
+    const WRITES: usize = 40;
+    for round in 1..=WRITES {
+        write(root, "plugins/builds/init.js", &round.to_string());
+    }
+    let read = settled(&reads).await - before;
+    // A slow computer can take a break within the burst.
+    assert!((1..=WRITES / 4).contains(&read), "{read} reads");
+}
+
+/// Catches an error about a plugin whose second file the user is about to create, and a plugin that
+/// stays unknown when it never comes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_plugin_is_left_out_until_it_has_its_files() {
+    let config = tempfile::tempdir().expect("a folder");
+    let root = config.path();
+    fs::create_dir(root.join("plugins")).expect("the folder");
+    let (sent, mut events) = mpsc::unbounded_channel();
+    let folders = ScriptFolders::new(root.to_path_buf(), Vec::new());
+    let reader = PluginReader::start(folders, Arc::new(Sink(sent)));
+    assert!(next_files(&mut events).await.scripts.is_empty());
+
+    write(root, "plugins/builds/plugin.json", MANIFEST);
+    write(root, "init.js", "1");
+    let files = next_files(&mut events).await;
+    assert_eq!(files.scripts.len(), 1);
+    assert_eq!(files.scripts[0].id(), USER);
+
+    reader.reload(None);
+    let files = next_files(&mut events).await;
+    assert_eq!(files.scripts[0].id(), "builds");
+    assert_eq!(problem(&files.scripts[0]), "init.js is missing");
+
+    write(root, "plugins/builds/init.js", "1");
+    let files = next_files(&mut events).await;
+    assert_eq!(code(&files.scripts[0]).entry(), "init.js");
+}
+
+/// Catches a plugin under development whose saves need a restart of the app.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_in_a_folder_of_the_command_line_applies() {
+    let config = tempfile::tempdir().expect("a folder");
+    let work = tempfile::tempdir().expect("a folder");
+    write(work.path(), "builds/plugin.json", MANIFEST);
+    write(work.path(), "builds/init.js", "1");
+    let (sent, mut events) = mpsc::unbounded_channel();
+    let extra = vec![work.path().join("builds")];
+    let folders = ScriptFolders::new(config.path().to_path_buf(), extra);
+    let _reader = PluginReader::start(folders, Arc::new(Sink(sent)));
+    assert_eq!(next_files(&mut events).await.scripts.len(), 1);
+
+    write(work.path(), "builds/init.js", "2");
+    let files = next_files(&mut events).await;
+    assert_eq!(code(&files.scripts[0]).files()["init.js"], "2");
+}

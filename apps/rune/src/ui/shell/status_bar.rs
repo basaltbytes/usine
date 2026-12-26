@@ -5,7 +5,7 @@ mod entries;
 
 pub(crate) use entries::{can_open, connection_status, entries};
 
-use rune::{Color, Cursor, El, Icon, Tx, col, el, icon, row, text};
+use rune::{Cursor, El, Icon, Tx, col, el, icon, row, text};
 
 use crate::commands::OpensPage;
 use crate::slots::{Mark, StatusItem, Tone};
@@ -109,10 +109,10 @@ fn item(state: &AppState, id: &str, item: StatusItem, theme: &UsineTheme) -> El 
             .color(theme.colors.text_secondary),
         (Some(_), tone) => words
             .font(theme.kit.ty.small_medium)
-            .color(theme.ink(color(tone, theme))),
+            .color(theme.ink(theme.colors.tone(tone))),
         (None, tone) => words
             .font(theme.tabular_xs())
-            .color(theme.ink(color(tone, theme))),
+            .color(theme.ink(theme.colors.tone(tone))),
     };
     line.children(mark.and_then(|mark| draw_mark(mark, theme)))
         .child(words)
@@ -128,23 +128,13 @@ fn item(state: &AppState, id: &str, item: StatusItem, theme: &UsineTheme) -> El 
         .children(opens_chooser.then(|| glyph(&icons::CHEVRON_UP_DOWN, theme)))
 }
 
-fn color(tone: Tone, theme: &UsineTheme) -> Color {
-    match tone {
-        Tone::Neutral => theme.colors.text_muted,
-        Tone::Good => theme.colors.run_succeeded,
-        Tone::Waiting => theme.colors.run_waiting,
-        Tone::Attention => theme.colors.needs_you,
-        Tone::Bad => theme.colors.run_failed,
-    }
-}
-
 fn draw_mark(mark: Mark, theme: &UsineTheme) -> Option<El> {
     match mark {
         Mark::Dot(tone) => Some(
             el().size(8.0, 8.0)
                 .radius(999.0)
                 .shrink_by(0.0)
-                .fill(color(tone, theme))
+                .fill(theme.colors.tone(tone))
                 .a11y_hidden(),
         ),
         Mark::Icon(icon) => Some(glyph(icon, theme)),

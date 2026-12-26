@@ -1,0 +1,500 @@
+{
+  "version": "0.1",
+  "modules": [
+    {
+      "name": "@usine/desktop",
+      "functions": [
+        {
+          "name": "definePlugin",
+          "signature": "(plugin: Plugin): Plugin",
+          "doc": "Supplies the handlers of a plugin, one for each ID in its `plugin.json`. Export the result as the default export."
+        },
+        {
+          "name": "commands.run",
+          "signature": "(id: string, target?: string | null): Promise<RunResult>",
+          "doc": "Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something. A script runs at most 32 commands in one frame. The `show` function of an entry can't call this."
+        },
+        {
+          "name": "data.overview",
+          "signature": "(): Overview | null",
+          "doc": "What the Overview page shows. Returns `null` until the app has read it."
+        },
+        {
+          "name": "data.projects",
+          "signature": "(): Project[]",
+          "doc": "The projects that the user can see."
+        },
+        {
+          "name": "data.onChange",
+          "signature": "(view: DataView, fn: () => void): Remove",
+          "doc": "Calls `fn` after the data of `view` changes."
+        },
+        {
+          "name": "toast",
+          "signature": "(text: string, options?: { tone?: Tone }): void",
+          "doc": "Shows a notice that starts with the plugin's name. At most three show in ten seconds."
+        },
+        {
+          "name": "app.route",
+          "signature": "(): Route",
+          "doc": "The page that is open."
+        },
+        {
+          "name": "app.onRoute",
+          "signature": "(fn: (route: Route) => void): Remove",
+          "doc": "Calls `fn` after another page opens."
+        },
+        {
+          "name": "app.connection",
+          "signature": "(): Connection",
+          "doc": "The instance that the app is connected to."
+        },
+        {
+          "name": "format.relativeTime",
+          "signature": "(time: string): string",
+          "doc": "An ISO 8601 time as an age, such as `5m ago`. A status bar entry that shows one stays current."
+        },
+        {
+          "name": "format.duration",
+          "signature": "(milliseconds: number): string",
+          "doc": "A duration, such as `1 h 4 min`."
+        },
+        {
+          "name": "format.number",
+          "signature": "(value: number): string",
+          "doc": "A number with a separator between thousands, such as `12,500`."
+        }
+      ]
+    },
+    {
+      "name": "@usine/desktop/init",
+      "doc": "For `init.js` only. A plugin declares its commands and entries in `plugin.json`.",
+      "functions": [
+        {
+          "name": "addCommand",
+          "signature": "(command: InitCommand): Remove",
+          "doc": "Adds a command to the palette. The app puts `user.` before its ID. A script has at most 100 commands."
+        },
+        {
+          "name": "addEntry",
+          "signature": "(slot: SlotName, entry: InitEntry): Remove",
+          "doc": "Adds an entry to a place of the window. The app puts `user.` before its ID."
+        },
+        {
+          "name": "bindKey",
+          "signature": "(chord: string, command: string | null): Remove",
+          "doc": "Runs a command on a key chord, such as `mod+u`. `null` frees the chord."
+        }
+      ]
+    }
+  ],
+  "globals": [
+    {
+      "declaration": "function setTimeout(fn: (...args: any[]) => void, milliseconds?: number, ...args: any[]): number;",
+      "doc": "Calls `fn` once. A delay under 50 ms counts as 50 ms. A script has at most 100 timers."
+    },
+    {
+      "declaration": "function clearTimeout(id: number | undefined): void;"
+    },
+    {
+      "declaration": "function setInterval(fn: (...args: any[]) => void, milliseconds?: number, ...args: any[]): number;",
+      "doc": "Calls `fn` again and again. A delay under 50 ms counts as 50 ms. A script has at most 100 timers."
+    },
+    {
+      "declaration": "function clearInterval(id: number | undefined): void;"
+    },
+    {
+      "declaration": "const task: { spawn(fn: () => void): { cancel(): void }; defer(fn: () => void): { cancel(): void }; delay(seconds: number, fn: () => void): { cancel(): void }; wait(seconds: number): Promise<number>; cancel(task: { cancel(): void }): void };",
+      "doc": "Tasks on the app's frame clock. Times are in seconds."
+    },
+    {
+      "declaration": "const console: { log(...values: any[]): void; info(...values: any[]): void; warn(...values: any[]): void; error(...values: any[]): void; debug(...values: any[]): void };",
+      "doc": "Writes to the log in **Desktop plugins**."
+    }
+  ],
+  "shapes": [
+    {
+      "name": "Remove",
+      "type": "() => void",
+      "doc": "Removes what the call added."
+    },
+    {
+      "name": "DataView",
+      "values": ["overview", "projects"]
+    },
+    {
+      "name": "Tone",
+      "values": "tones",
+      "doc": "A color that says how things are."
+    },
+    {
+      "name": "Icon",
+      "values": "icons"
+    },
+    {
+      "name": "SlotName",
+      "values": "slots",
+      "doc": "A place of the window that scripts can add to."
+    },
+    {
+      "name": "RunState",
+      "values": [
+        "pending",
+        "queued",
+        "waiting",
+        "running",
+        "awaiting_ci",
+        "succeeded",
+        "handed_off",
+        "failed",
+        "canceled",
+        "unknown"
+      ]
+    },
+    {
+      "name": "NeedKind",
+      "values": [
+        "approval",
+        "background_wait",
+        "board_projection",
+        "check_runs_withheld",
+        "config_file",
+        "cycle_budget",
+        "effect_expansion_failure",
+        "effect_failure",
+        "github_access",
+        "github_access_check_failed",
+        "github_token",
+        "permission_request",
+        "pool_limit",
+        "provider_capacity",
+        "run_failure",
+        "source_failure",
+        "unconfigured_worker",
+        "unconfirmed_stop",
+        "unresponsive_worker",
+        "upgrade_drain",
+        "worker_gateway",
+        "worker_paused",
+        "worker_preflight",
+        "worker_quota",
+        "unknown"
+      ]
+    },
+    {
+      "name": "StallReason",
+      "values": [
+        "awaiting_approval",
+        "awaiting_poll",
+        "behind_run",
+        "closed_unchanged",
+        "configuration_held",
+        "cycle_budget_used_up",
+        "held_for_operator",
+        "loop_paused",
+        "queued_for_worker",
+        "run_failed",
+        "waiting_for_stop",
+        "waiting_for_upgrade",
+        "unknown"
+      ]
+    },
+    {
+      "name": "RunResult",
+      "fields": [
+        { "name": "ran", "type": "boolean" },
+        { "name": "reason", "type": "string | null", "doc": "Why the command didn't run." }
+      ]
+    },
+    {
+      "name": "Item",
+      "doc": "An issue or a pull request.",
+      "fields": [
+        { "name": "number", "type": "number" },
+        { "name": "title", "type": "string" },
+        { "name": "url", "type": "string" }
+      ]
+    },
+    {
+      "name": "Need",
+      "doc": "Something that waits for the operator.",
+      "fields": [
+        { "name": "id", "type": "string" },
+        { "name": "kind", "type": "NeedKind" },
+        { "name": "title", "type": "string" },
+        { "name": "summary", "type": "string" },
+        { "name": "projects", "type": "string[]" },
+        { "name": "runId", "type": "string | null" }
+      ]
+    },
+    {
+      "name": "Run",
+      "fields": [
+        { "name": "id", "type": "string" },
+        { "name": "loop", "type": "string" },
+        { "name": "agent", "type": "string" },
+        { "name": "repository", "type": "string" },
+        { "name": "project", "type": "string | null" },
+        { "name": "state", "type": "RunState" },
+        { "name": "startedAt", "type": "string" },
+        { "name": "endedAt", "type": "string | null" },
+        { "name": "item", "type": "Item | null" }
+      ]
+    },
+    {
+      "name": "Stalled",
+      "doc": "An item that doesn't move.",
+      "fields": [
+        { "name": "loop", "type": "string" },
+        { "name": "repository", "type": "string" },
+        { "name": "reason", "type": "StallReason" },
+        { "name": "item", "type": "Item | null" }
+      ]
+    },
+    {
+      "name": "Worker",
+      "fields": [
+        { "name": "name", "type": "string" },
+        { "name": "used", "type": "number" },
+        { "name": "capacity", "type": "number" },
+        { "name": "paused", "type": "boolean" }
+      ]
+    },
+    {
+      "name": "Overview",
+      "fields": [
+        { "name": "needs", "type": "Need[]" },
+        { "name": "running", "type": "Run[]" },
+        { "name": "recentRuns", "type": "Run[]" },
+        { "name": "stalled", "type": "Stalled[]" },
+        { "name": "workers", "type": "Worker[]" }
+      ]
+    },
+    {
+      "name": "Project",
+      "fields": [
+        { "name": "id", "type": "string" },
+        { "name": "name", "type": "string" },
+        { "name": "repositories", "type": "string[]" }
+      ]
+    },
+    {
+      "name": "Route",
+      "fields": [
+        { "name": "page", "type": "string" },
+        { "name": "project", "type": "string | null" }
+      ]
+    },
+    {
+      "name": "Connection",
+      "fields": [
+        { "name": "name", "type": "string" },
+        { "name": "url", "type": "string | null" }
+      ]
+    },
+    {
+      "name": "Meter",
+      "fields": [
+        { "name": "used", "type": "number" },
+        { "name": "capacity", "type": "number" }
+      ]
+    },
+    {
+      "name": "StatusItem",
+      "doc": "What a status bar entry shows. `icon`, `dot`, and `meter` go before the text, and one item shows one of them.",
+      "fields": [
+        { "name": "text", "type": "string" },
+        {
+          "name": "detail",
+          "type": "string",
+          "optional": true,
+          "doc": "Muted text after the item's own."
+        },
+        { "name": "icon", "type": "Icon", "optional": true },
+        {
+          "name": "dot",
+          "type": "boolean",
+          "optional": true,
+          "doc": "A dot in the color of `tone`."
+        },
+        {
+          "name": "meter",
+          "type": "Meter",
+          "optional": true,
+          "doc": "One bar for each unit of a small capacity."
+        },
+        { "name": "tone", "type": "Tone", "optional": true },
+        {
+          "name": "label",
+          "type": "string",
+          "optional": true,
+          "doc": "What assistive technology reads in place of the text."
+        },
+        { "name": "tooltip", "type": "string", "optional": true },
+        {
+          "name": "command",
+          "type": "string",
+          "optional": true,
+          "doc": "The command that a press runs."
+        },
+        { "name": "target", "type": "string", "optional": true, "doc": "What the command acts on." }
+      ]
+    },
+    {
+      "name": "Plugin",
+      "fields": [
+        { "name": "commands", "type": "Record<string, () => unknown>", "optional": true },
+        {
+          "name": "slots",
+          "type": "{ status_bar?: Record<string, () => StatusItem | null | undefined> }",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "InitCommand",
+      "fields": [
+        { "name": "id", "type": "string", "doc": "Lowercase letters, digits, and hyphens." },
+        { "name": "title", "type": "string" },
+        {
+          "name": "key",
+          "type": "string",
+          "optional": true,
+          "doc": "A key chord, such as `mod+shift+u`."
+        },
+        { "name": "run", "type": "() => unknown" }
+      ]
+    },
+    {
+      "name": "InitEntry",
+      "fields": [
+        { "name": "id", "type": "string", "doc": "Lowercase letters, digits, and hyphens." },
+        {
+          "name": "position",
+          "type": "number",
+          "optional": true,
+          "doc": "The app's own entries are at 10, 20, 30, 40, 50, and 70."
+        },
+        {
+          "name": "show",
+          "type": "() => StatusItem | null | undefined",
+          "doc": "Returns `null` to show nothing."
+        }
+      ]
+    }
+  ],
+  "tones": ["neutral", "good", "waiting", "attention", "bad"],
+  "icons": [
+    "alert",
+    "archive",
+    "bell",
+    "board",
+    "book",
+    "chart",
+    "check",
+    "circle",
+    "clock",
+    "code",
+    "conversations",
+    "external",
+    "eye",
+    "folder",
+    "gear",
+    "git-branch",
+    "git-commit",
+    "history",
+    "info",
+    "issue",
+    "key",
+    "layers",
+    "link",
+    "loops",
+    "overview",
+    "pause",
+    "play",
+    "plug",
+    "pull-request",
+    "refresh",
+    "robot",
+    "search",
+    "server",
+    "shield",
+    "sparkles",
+    "tag",
+    "tasks",
+    "terminal",
+    "user",
+    "users"
+  ],
+  "slots": [
+    { "name": "sidebar", "closed": "not yet" },
+    { "name": "status_bar", "shape": "status" },
+    { "name": "inspector.agent", "closed": "not yet" },
+    { "name": "inspector.worker", "closed": "not yet" },
+    { "name": "overview", "closed": "not yet" },
+    { "name": "app_settings", "closed": "not yet" },
+    { "name": "menu_bar", "closed": "not yet" }
+  ],
+  "manifest": [
+    {
+      "name": "EntryDeclaration",
+      "fields": [
+        {
+          "name": "id",
+          "type": "id",
+          "doc": "The entry's name, which the app puts after the plugin's own."
+        },
+        {
+          "name": "position",
+          "type": "position",
+          "optional": true,
+          "doc": "Where the entry shows, lowest first."
+        }
+      ]
+    },
+    {
+      "name": "SlotDeclarations",
+      "fields": [{ "name": "status_bar", "type": "EntryDeclaration[]", "optional": true }]
+    },
+    {
+      "name": "CommandDeclaration",
+      "fields": [
+        {
+          "name": "id",
+          "type": "id",
+          "doc": "The command's name, which the app puts after the plugin's own."
+        },
+        { "name": "title", "type": "text", "doc": "What the palette shows." },
+        {
+          "name": "key",
+          "type": "text",
+          "optional": true,
+          "doc": "A default key chord, such as `mod+shift+u`."
+        }
+      ]
+    },
+    {
+      "name": "Contributes",
+      "fields": [
+        { "name": "commands", "type": "CommandDeclaration[]", "optional": true },
+        { "name": "slots", "type": "SlotDeclarations", "optional": true }
+      ]
+    },
+    {
+      "name": "Manifest",
+      "doc": "What `plugin.json` holds.",
+      "fields": [
+        { "name": "$schema", "type": "text", "optional": true },
+        { "name": "id", "type": "id", "doc": "The name of the plugin's folder." },
+        { "name": "name", "type": "text", "doc": "What the app calls the plugin." },
+        { "name": "version", "type": "text" },
+        {
+          "name": "contract",
+          "type": "text",
+          "doc": "The version of the contract that the plugin is made for."
+        },
+        { "name": "contributes", "type": "Contributes", "optional": true }
+      ]
+    }
+  ]
+}

@@ -190,6 +190,7 @@ mod tests {
 
     fn load(rt: &mut Runtime<AppState>, id: &str) {
         rt.update(|state, tx| {
+            state.desktop_plugins.settle();
             state.apply_backend_event(BackendEvent::ThemeLoaded(Some(id.to_owned())), tx);
             let config = BackendEvent::OperatorConfigLoaded(Ok(OperatorConfig::default()));
             state.apply_backend_event(config, tx);

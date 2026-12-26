@@ -4,19 +4,15 @@ use rune_kit::ToastStack;
 use rune_kit::diff::DiffState;
 use rune_kit::shell::PaneState;
 use std::collections::{HashMap, HashSet};
-use std::hash::Hash;
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 use usine_rune_core::api::types::{
-    Action, ConfigurationCapabilitiesView, DeskView, NeedView, OperatorView, ProjectView,
+    Action, ConfigurationCapabilitiesView, DeskView, NeedView, ProjectView,
 };
-use usine_rune_core::commands::{
-    AppCommand, BackendEvent, BrowserAuthState, ServerSnapshot, SetupManifestState,
-};
+use usine_rune_core::commands::{AppCommand, BrowserAuthState, ServerSnapshot, SetupManifestState};
 use usine_rune_core::config::SavedConnection;
 use usine_rune_core::keychain::KeychainStatus;
-use usine_rune_core::references::ReferenceCatalog;
 use usine_rune_core::updater::{InstallSource, UpdaterSnapshot, UpdaterStatus};
 use usine_rune_core::version_gate::{
     BUILD_CHANNEL, CLIENT_VERSION, VersionGateState, default_update_channel,
@@ -171,6 +167,7 @@ impl AppState {
             tasks_repository_filter: HashMap::new(),
             tasks_pool_popover: None,
             commands: Default::default(),
+            desktop_plugins: Default::default(),
             slots: Default::default(),
             palette_open: false,
             palette_query: TextEdit::default(),
@@ -324,6 +321,7 @@ impl AppState {
         self.live_clocks.clear();
         self.sidebar_ui.account_menu_open = false;
         self.sidebar_ui.added = 0;
+        self.restart_scripts();
     }
 
     /// Returns the currently active saved connection entry, if any.
@@ -740,44 +738,6 @@ impl AppState {
             }
             _ => None,
         }
-    }
-
-    /// Builds a read-only [`ReferenceCatalog`] snapshot for resolving inline Markdown references.
-    pub fn reference_catalog(&self) -> ReferenceCatalog<'_> {
-        ReferenceCatalog {
-            overview: self.overview.as_ref(),
-            projects: &self.projects,
-            projects_full: Some(&self.projects_full),
-            desk: Some(&self.desk),
-            configuration: self.configuration.as_ref(),
-            shows_configuration: self.shows_configuration_links(),
-        }
-    }
-
-    fn shows_configuration_links(&self) -> bool {
-        self.shows_view(OperatorView::Configuration) && self.is_admin()
-    }
-
-    /// Changes the catalog's version with an event that carries a part of it.
-    pub(super) fn observe_catalog(&mut self, event: &BackendEvent) {
-        if matches!(
-            event,
-            BackendEvent::OverviewLoaded(_)
-                | BackendEvent::OverviewShellLoaded(_)
-                | BackendEvent::OverviewLoadedWithoutAttention(_)
-                | BackendEvent::DeskLoaded(_)
-                | BackendEvent::ProjectLoaded(_)
-                | BackendEvent::ProjectFullLoaded(_)
-                | BackendEvent::ConfigurationLoaded(_)
-        ) {
-            self.catalog_revision += 1;
-        }
-    }
-
-    /// Part of the version of memoized prose: it changes when a reference can resolve to something
-    /// else, such as a task that has moved on.
-    pub(crate) fn catalog_version(&self) -> impl Hash {
-        (self.catalog_revision, self.shows_configuration_links())
     }
 }
 

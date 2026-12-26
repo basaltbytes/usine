@@ -1,0 +1,273 @@
+//! What a script can use before the app stops it.
+
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use usine_rune_core::commands::EventSink;
+use usine_rune_core::config::{DesktopPaths, LaunchOptions};
+use usine_rune_core::keychain::MemorySecretStore;
+use usine_rune_core::runtime::start_runtime_at;
+
+use super::super::watchdog::Watchdog;
+use super::*;
+
+/// A command on mod+shift+u that keeps the processor busy for `milliseconds`.
+fn busy(milliseconds: u32) -> ScriptFiles {
+    user_script(&format!(
+        r#"import {{ addCommand }} from "@usine/desktop/init";
+addCommand({{ id: "work", title: "Work", key: "mod+shift+u", run: () => {{
+  const end = Date.now() + {milliseconds};
+  while (Date.now() < end) {{}}
+}} }});"#
+    ))
+}
+
+/// Catches limits that are wider than the guide says. Both scripts would end by themselves.
+#[test]
+fn a_script_stops_soon_after_a_limit() {
+    let (mut rt, _sent) = mount(vec![busy(1_000)], &[]);
+    press(&mut rt, 'U');
+    assert!(
+        rt.state
+            .has_error_toast("init.js stopped: it ran for too long")
+    );
+
+    let holds = r#"import { addCommand } from "@usine/desktop/init";
+const held = [];
+addCommand({ id: "hold", title: "Hold", key: "mod+shift+u", run: () => {
+  held.push(new Uint8Array(8 << 20));
+} });"#;
+    let (mut rt, _sent) = mount(vec![user_script(holds)], &[]);
+    for _ in 0..2 {
+        press(&mut rt, 'U');
+        assert_eq!(status(&rt, "user"), Status::On);
+    }
+    for _ in 0..6 {
+        press(&mut rt, 'U');
+    }
+    assert!(rt.state.has_error_toast("init.js stopped: out of memory"));
+}
+
+/// Catches a script that stays stopped although its last stop was long ago.
+#[test]
+fn a_second_stop_counts_only_within_five_minutes() {
+    let (mut rt, _sent) = mount(vec![busy(1_000)], &[]);
+    let stop = |rt: &mut Runtime<AppState>| {
+        press(rt, 'U');
+        assert_eq!(status(rt, "user"), Status::Error);
+        wait(rt, 2.3);
+    };
+    stop(&mut rt);
+    assert_eq!(status(&rt, "user"), Status::On);
+    rt.frame(301.0);
+    stop(&mut rt);
+    assert_eq!(status(&rt, "user"), Status::On);
+    rt.frame(200.0);
+    stop(&mut rt);
+    assert_eq!(status(&rt, "user"), Status::Error);
+}
+
+/// Catches a failed save that has the app forget the last stop, so that the same command stops the
+/// script again and again.
+#[test]
+fn a_save_that_fails_does_not_forget_a_stop() {
+    let fails_to_start = "throw new Error('not yet');";
+    for broken in ["const = 1;", fails_to_start] {
+        let (mut rt, _sent) = mount(vec![busy(1_000)], &[]);
+        press(&mut rt, 'U');
+        wait(&mut rt, 2.4);
+        assert_eq!(entry_count(&rt), 1);
+        save(&mut rt, user_script(broken));
+        assert_eq!(entry_count(&rt), 1, "the version that ran goes on");
+        press(&mut rt, 'U');
+        wait(&mut rt, 2.4);
+        assert_eq!(entry_count(&rt), 0, "{broken}");
+
+        // A version that starts has no stops yet.
+        save(&mut rt, busy(1_001));
+        press(&mut rt, 'U');
+        wait(&mut rt, 2.4);
+        assert_eq!(entry_count(&rt), 1);
+    }
+}
+
+/// How many scripts run.
+fn entry_count(rt: &Runtime<AppState>) -> usize {
+    let scripts = rt.state.desktop_plugins.scripts.iter();
+    scripts.filter(|script| script.running().is_some()).count()
+}
+
+/// Catches timers that all come due in the first frame, because the script's clock starts at zero.
+#[test]
+fn a_timer_waits_from_the_start_of_its_script() {
+    let (mut rt, _sent) = mount(Vec::new(), &[]);
+    rt.frame(60.0);
+    let init = r#"setTimeout(() => console.log("late"), 1000);
+setTimeout(() => console.log("soon"), 0);"#;
+    save(&mut rt, user_script(init));
+    // A delay under 50 ms counts as 50 ms, and the save took one frame.
+    rt.frame(FRAME);
+    assert_eq!(log(&rt, "user"), Vec::<String>::new());
+    for _ in 0..3 {
+        rt.frame(FRAME);
+    }
+    assert_eq!(log(&rt, "user"), ["soon"]);
+    for _ in 0..11 {
+        rt.frame(0.1);
+    }
+    assert_eq!(log(&rt, "user"), ["soon", "late"]);
+}
+
+/// Catches a script whose timers add up to more than a frame can hold.
+#[test]
+fn a_script_has_at_most_a_hundred_timers() {
+    let init = r#"for (let at = 0; at < 99; at += 1) setTimeout(() => {}, 100);
+setInterval(() => {}, 60000);
+const attempt = (name) => {
+  try { setTimeout(() => {}, 100); console.log(`${name} fits`); }
+  catch (error) { console.log(error.message); }
+};
+attempt("one more");
+"#;
+    let (rt, _sent) = mount(vec![user_script(init)], &[]);
+    assert_eq!(log(&rt, "user"), ["A script has at most 100 timers"]);
+}
+
+/// Catches a timer for next month that runs in every frame, because its delay doesn't fit.
+#[test]
+fn a_very_long_delay_does_not_become_none() {
+    let init = r#"setInterval(() => console.log("interval"), 30 * 24 * 3600 * 1000);
+setTimeout(() => console.log("timeout"), Infinity);
+task.delay(30 * 24 * 3600, () => console.log("task"));"#;
+    let (mut rt, _sent) = mount(vec![user_script(init)], &[]);
+    wait(&mut rt, 1.0);
+    assert_eq!(log(&rt, "user"), Vec::<String>::new());
+}
+
+/// Catches a loop that registers more than the window can hold.
+#[test]
+fn a_script_adds_at_most_a_hundred_of_each() {
+    for (adds, what) in [
+        (
+            "addCommand({ id: `a${at}`, title: 'A', run: () => {} })",
+            "commands",
+        ),
+        (
+            "addEntry('status_bar', { id: `a${at}`, show: () => null })",
+            "entries",
+        ),
+        ("bindKey('mod+u', null)", "keys"),
+    ] {
+        let init = format!(
+            r#"import {{ addCommand, addEntry, bindKey }} from "@usine/desktop/init";
+let at = 0;
+try {{ for (; at < 1000; at += 1) {adds}; }} catch (error) {{ console.log(at, error.message); }}"#
+        );
+        let (rt, _sent) = mount(vec![user_script(&init)], &[]);
+        let expected = format!("100 A script has at most 100 {what}");
+        assert_eq!(log(&rt, "user"), [expected]);
+    }
+}
+
+/// Catches a key of a command that goes past the limit for keys, and a command that is lost when
+/// its new version doesn't fit.
+#[test]
+fn the_keys_of_commands_count_as_keys() {
+    let run = |adds: &str| {
+        let init = format!(
+            r#"import {{ addCommand, bindKey }} from "@usine/desktop/init";
+const chords = ["mod", "alt", "shift+alt", "mod+alt"].flatMap((held) =>
+  Array.from("abcdefghijklmnopqrstuvwxy", (key) => `${{held}}+${{key}}`));
+const command = (id, key, says = id) =>
+  addCommand({{ id, title: "A", key, run: () => console.log(`${{says}} ran`) }});
+const attempt = (add) => {{ try {{ add(); }} catch (error) {{ console.log(error.message); }} }};
+{adds}"#
+        );
+        let (mut rt, _sent) = mount(vec![user_script(&init)], &[]);
+        press(&mut rt, 'Y');
+        log(&rt, "user")
+    };
+    let full = "A script has at most 100 keys";
+    let bound_first = r#"for (const chord of chords) bindKey(chord, null);
+attempt(() => command("extra", "mod+shift+y"));
+command("keyless");"#;
+    assert_eq!(run(bound_first), [full]);
+
+    // The new key takes the place of the old one, and a command that had none keeps its handler.
+    let commands_first = r#"chords.slice(1).forEach((chord, at) => command(`c${at}`, chord));
+bindKey(chords[0], null);
+attempt(() => bindKey("mod+shift+y", null));
+attempt(() => command("c0", "mod+shift+y", "replaced"));"#;
+    // The command `c99` would be the 100th, so there is room for it.
+    let had_none = format!(
+        "{commands_first}\ncommand(\"c99\");\nattempt(() => command(\"c99\", \"mod+shift+y\"));"
+    );
+    assert_eq!(run(commands_first), [full, "replaced ran"]);
+    assert_eq!(run(&had_none), [full, full, "replaced ran"]);
+}
+
+#[derive(Default)]
+struct Events(Mutex<Vec<BackendEvent>>);
+
+impl EventSink for Events {
+    fn emit(&self, event: BackendEvent) {
+        self.0.lock().expect("lock").push(event);
+    }
+}
+
+/// Waits until `find` returns something.
+fn eventually<T>(mut find: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(found) = find() {
+            return found;
+        }
+        assert!(Instant::now() < deadline, "it didn't happen in time");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Catches a script that blocks the window again after every launch: from its call, through the
+/// note of the watchdog, to the start of the app that reads it.
+#[test]
+fn a_script_that_blocks_the_window_is_off_after_a_relaunch() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    let paths = DesktopPaths::from_roots(
+        root.join("config"),
+        root.join("cache"),
+        root.join("data"),
+        root.join("instance"),
+    );
+    let note = paths.blocked_plugin_file.clone();
+    let (mut rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+        let watchdog = Watchdog::with_limit(note.clone(), Duration::from_millis(20));
+        state.desktop_plugins.watchdog = Some(Rc::new(watchdog));
+        state.take_plugin_files(all(vec![busy(1_000)], &[]));
+    });
+    // The time limit ends the call after 100 ms. A regular expression would go on.
+    press(&mut rt, 'U');
+    eventually(|| note.exists().then_some(()));
+
+    let events = Arc::new(Events::default());
+    let sink: Arc<dyn EventSink> = Arc::<Events>::clone(&events);
+    let store = Arc::new(MemorySecretStore::persistent());
+    let runtime = start_runtime_at(paths, LaunchOptions::default(), sink, store);
+    let told = eventually(|| {
+        let events = events.0.lock().expect("lock");
+        events.iter().find_map(|event| match event {
+            BackendEvent::PluginFilesLoaded(files) => Some(files.clone()),
+            _ => None,
+        })
+    });
+    runtime.shutdown_and_wait();
+
+    let (mut rt, _sent) = mount(Vec::new(), &[]);
+    let mut files = all(vec![busy(1_000)], &[]);
+    (files.disabled, files.blocked) = (told.disabled, told.blocked);
+    apply(&mut rt, BackendEvent::PluginFilesLoaded(files));
+    assert_eq!(status(&rt, "user"), Status::Off);
+    let words = "init.js is off because usine stopped responding while it ran";
+    assert!(rt.state.has_toast(words));
+}

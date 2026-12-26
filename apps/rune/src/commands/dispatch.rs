@@ -22,6 +22,7 @@ impl AppState {
             return false;
         };
         let acted = run(self, tx);
+        self.desktop_plugins.data_changed();
         if !acted {
             debug!(command = %call, "Command did nothing");
         }
@@ -70,6 +71,7 @@ impl AppState {
         match (&entry.page, &entry.call) {
             (Some(run), _) => {
                 run(self, tx);
+                self.desktop_plugins.data_changed();
             }
             (None, Some(call)) => {
                 self.run_command(call.clone(), tx);

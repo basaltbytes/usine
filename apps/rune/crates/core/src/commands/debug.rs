@@ -169,6 +169,18 @@ impl std::fmt::Debug for AppCommand {
             Self::ChangePresence(change) => f.debug_tuple("ChangePresence").field(change).finish(),
             Self::SetTheme(id) => f.debug_tuple("SetTheme").field(id).finish(),
             Self::ReloadConfig => f.write_str("ReloadConfig"),
+            Self::LoadDesktopPlugins { id } => f
+                .debug_struct("LoadDesktopPlugins")
+                .field("id", id)
+                .finish(),
+            Self::SetPluginEnabled { id, enabled } => f
+                .debug_struct("SetPluginEnabled")
+                .field("id", id)
+                .field("enabled", enabled)
+                .finish(),
+            Self::PreparePluginPath(reveal) => {
+                f.debug_tuple("PreparePluginPath").field(reveal).finish()
+            }
             Self::OpenLoops => f.write_str("OpenLoops"),
             Self::FetchFlowProject { project } => f
                 .debug_struct("FetchFlowProject")

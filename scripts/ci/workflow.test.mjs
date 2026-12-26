@@ -592,6 +592,7 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
     "podman",
     "macos-changes",
     "macos",
+    "rune-macos",
     "flake",
     "packed",
     "mutation",

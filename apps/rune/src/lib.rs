@@ -4,6 +4,8 @@ pub use usine_rune_core::api;
 
 pub mod commands;
 pub mod menu_bar;
+mod plugins;
+pub use plugins::trial;
 pub mod registry;
 pub mod slots;
 pub mod state;

@@ -11,7 +11,7 @@ use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
 use usine_rune::state::{AppState, UnknownTheme, scenes};
-use usine_rune::ui;
+use usine_rune::{trial, ui};
 use usine_rune_core::auth_flow::DESKTOP_URL_SCHEME;
 use usine_rune_core::commands::{AppCommand, BackendEvent, EventSink};
 use usine_rune_core::config::{
@@ -258,11 +258,20 @@ fn init_empty_state() -> AppState {
 }
 
 fn setup_app_state(state: &mut AppState, waker: Waker) {
-    state.init_avatar_cache(ImageCache::new(waker));
+    state.init_avatar_cache(ImageCache::new(waker.clone()));
+    let paths = DesktopPaths::discover().ok();
+    let blocked_file = paths.map(|paths| paths.blocked_plugin_file);
+    state.desktop_plugins.attach(waker, blocked_file);
 }
 
 fn main() -> ExitCode {
     init_tracing();
+
+    // A trial needs nothing of what follows.
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(ended) = trial::run_trial(&raw_args) {
+        return ended;
+    }
 
     if let Err(err) = wait_for_predecessor() {
         warn!(error = %err, "Failed to wait for the app that this one replaces");
@@ -270,7 +279,6 @@ fn main() -> ExitCode {
 
     // Check `--smoke-test` directly from raw args so headless live E2E smoke runs never touch
     // Rune's windowing/GPU layer or consume Rune tooling flags.
-    let raw_args: Vec<String> = std::env::args().skip(1).collect();
     if raw_args.iter().any(|arg| arg == "--smoke-test") {
         let options = match LaunchOptions::parse_args(&raw_args) {
             Ok(opts) => opts,
@@ -373,11 +381,15 @@ fn main() -> ExitCode {
     };
 
     let initial_origin = options.origin.clone();
+    let no_plugins = options.no_plugins;
     let explicit_cli_target = options.origin.is_some() || options.instance_dir.is_some();
     let color_scheme = initial_state.color_scheme();
     app.init(move || {
         let mut state = initial_state;
         state.explicit_cli_target = explicit_cli_target;
+        if no_plugins {
+            state.desktop_plugins.leave_out();
+        }
         if let Some(origin) = initial_origin {
             state.server.remote_origin = Some(display_origin_host(&origin));
             state.server.url = Some(origin);

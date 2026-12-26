@@ -18,8 +18,10 @@ use super::{
     PersistedConfig, SavedConnection, is_id_like, same_origin, write_atomically,
 };
 
+mod plugins;
+
 /// The top-level keys that the app writes.
-const APP_KEYS: [&str; 11] = [
+const APP_KEYS: [&str; 12] = [
     "instance_dir",
     "recent_instances",
     FOLDED_LANES,
@@ -28,6 +30,7 @@ const APP_KEYS: [&str; 11] = [
     ACTIVE_CONNECTION,
     "update_channel",
     "app_badge",
+    PLUGINS,
     "harnesses",
     "menu_bar",
     "theme",
@@ -35,6 +38,7 @@ const APP_KEYS: [&str; 11] = [
 const CONNECTIONS: &str = "connections";
 const FOLDED_LANES: &str = "folded_lanes";
 const ACTIVE_CONNECTION: &str = "active_connection_id";
+const PLUGINS: &str = "plugins";
 
 /// The keys of a connection that the app leaves out when they have no value.
 const OPTIONAL_CONNECTION_KEYS: [&str; 3] = ["device_token_name", "last_used_at", COMPUTER];
@@ -77,6 +81,7 @@ pub(crate) struct HandEdits {
     pub folds: bool,
     pub update_channel: bool,
     pub presence: bool,
+    pub plugins: bool,
     pub harnesses: bool,
     pub theme: bool,
     pub operator: bool,
@@ -200,6 +205,11 @@ impl ConfigFile {
         self.failure.as_ref()
     }
 
+    /// Whether the file has every change that [`Self::keep`] applied.
+    pub(crate) fn is_saved(&self) -> bool {
+        self.unsaved.is_empty()
+    }
+
     /// Returns what hand edits changed since the last call.
     pub(crate) fn take_edits(&mut self) -> HandEdits {
         std::mem::take(&mut self.edits)
@@ -306,6 +316,7 @@ impl ConfigFile {
                 || values.folded_sidebar != old.folded_sidebar;
             self.edits.update_channel |= values.update_channel != old.update_channel;
             self.edits.presence |= values.presence() != old.presence();
+            self.edits.plugins |= values.plugins != old.plugins;
             self.edits.harnesses |= values.harnesses != old.harnesses;
             self.edits.theme |= values.theme != old.theme;
             self.edits.operator |= values.operator != old.operator;
@@ -389,6 +400,14 @@ impl ConfigFile {
             {
                 let list = self.render_connections(connections, unread);
                 document.insert(key.to_owned(), Value::Array(list));
+                continue;
+            }
+            if key == PLUGINS {
+                // The app never removes an entry, so without settings the key stays as it is.
+                if let Some(Value::Object(plugins)) = value {
+                    let entries = self.render_plugins(plugins);
+                    document.insert(key.to_owned(), Value::Object(entries));
+                }
                 continue;
             }
             match unread.merge(key, value) {
@@ -521,6 +540,7 @@ fn parse(document: &Document) -> (PersistedConfig, Unread) {
         active_connection_id: reader.key(ACTIVE_CONNECTION, "a string"),
         update_channel: reader.key("update_channel", "`stable` or `next`"),
         app_badge: reader.key("app_badge", "`true` or `false`"),
+        plugins: reader.plugins(),
         harnesses: reader.key("harnesses", "an object with an agent's `path`"),
         menu_bar: reader.key("menu_bar", "`true` or `false`"),
         theme: reader.key("theme", "a string"),
@@ -597,11 +617,7 @@ impl Reader<'_> {
             if let Some(folded) = value.as_bool() {
                 values.insert(lane.clone(), folded);
             } else {
-                let place = if is_id_like(lane) {
-                    format!("\"{lane}\"")
-                } else {
-                    index.to_string()
-                };
+                let place = place(lane, index);
                 let problem = format!("{FOLDED_LANES}[{place}] (expected `true` or `false`)");
                 self.skipped.push(problem);
                 self.unread.folded_lanes.insert(lane.clone(), value.clone());
@@ -613,6 +629,15 @@ impl Reader<'_> {
     fn skip_key(&mut self, key: &'static str, expected: &str) {
         self.skipped.push(format!("{key} (expected {expected})"));
         self.unread.keys.push(key);
+    }
+}
+
+/// Names a key of an object in a report, or its index when the key can be a secret.
+fn place(key: &str, index: usize) -> String {
+    if is_id_like(key) {
+        format!("\"{key}\"")
+    } else {
+        index.to_string()
     }
 }
 

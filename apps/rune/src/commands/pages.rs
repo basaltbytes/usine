@@ -14,7 +14,13 @@ use crate::ui::shell;
 const SCOPE: CommandScope = CommandScope(());
 
 pub(super) fn commands() -> Vec<Command> {
-    let mut commands = destinations();
+    let mut commands: Vec<Command> = destinations()
+        .into_iter()
+        .map(|page| match page.id.area() {
+            "nav" => page.open_to_plugins(),
+            _ => page,
+        })
+        .collect();
     commands.extend(row_commands());
     commands.extend(settings_commands());
     commands.extend(surface_commands());
@@ -323,13 +329,14 @@ fn opens_restricted(id: CommandId, read: fn(&str) -> Option<Route>) -> Command {
 /// Commands on one row of a list.
 fn row_commands() -> Vec<Command> {
     vec![
-        opens_route(ids::TASK_OPEN, task_route),
+        opens_route(ids::TASK_OPEN, task_route).open_to_plugins(),
         opens(ids::RUN_OPEN, |s, target, tx| {
             let (project, run) = run_and_project(s, target);
             s.open_run(SCOPE, project, run, tx);
         })
         .target_form(names_run)
-        .full_target(full_run),
+        .full_target(full_run)
+        .open_to_plugins(),
         opens(ids::LOOP_OPEN, |s, name, tx| {
             let Some(project) = loop_project_target(s, name) else {
                 return false;
@@ -338,24 +345,29 @@ fn row_commands() -> Vec<Command> {
             s.open_page(SCOPE, Destination::Loop { project, name }, tx);
             true
         })
-        .target_form(has_all_parts),
+        .target_form(has_all_parts)
+        .open_to_plugins(),
         opens(ids::AGENT_OPEN, |s, agent, tx| {
             let agent = agent.to_owned();
             s.open_page(SCOPE, Route::AgentDetail { agent }, tx);
-        }),
+        })
+        .open_to_plugins(),
         opens(ids::WORKER_OPEN, |s, worker, tx| {
             let worker = worker.to_owned();
             s.open_page(SCOPE, Route::WorkerDetail { worker }, tx);
-        }),
+        })
+        .open_to_plugins(),
         opens(ids::HISTORY_OPEN, |s, target, tx| {
             if let Some(entity) = history_entity(target) {
                 s.open_history(SCOPE, entity.project, entity.kind, &entity.identifier, tx);
             }
         })
-        .target_form(|target| history_entity(target).is_some()),
+        .target_form(|target| history_entity(target).is_some())
+        .open_to_plugins(),
         opens(ids::CONVERSATION_OPEN, |s, id, tx| {
             s.open_page(SCOPE, Destination::conversation(id), tx);
-        }),
+        })
+        .open_to_plugins(),
         Command::new(
             ids::CONVERSATION_NEW_INSTANCE,
             "New conversation",

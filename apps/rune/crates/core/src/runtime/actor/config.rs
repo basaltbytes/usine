@@ -79,6 +79,7 @@ impl RuntimeActor {
 
     pub(super) fn reload_config(&mut self) {
         self.config.reload();
+        self.acknowledge_blocked_plugin();
         self.show_hand_edits();
         self.emit_operator_config();
     }
@@ -127,6 +128,7 @@ impl RuntimeActor {
     }
 
     fn after_save(&mut self, failure_before: Option<&SaveError>) {
+        self.acknowledge_blocked_plugin();
         let operator = self.show_hand_edits();
         if operator || self.config.failure() != failure_before {
             self.emit_operator_config();
@@ -157,6 +159,9 @@ impl RuntimeActor {
         }
         if edits.presence {
             self.emit_presence();
+        }
+        if edits.plugins {
+            self.emit_disabled_plugins();
         }
         if edits.harnesses {
             self.computers.mark_stale();

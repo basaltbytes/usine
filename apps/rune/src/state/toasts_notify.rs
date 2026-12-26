@@ -5,12 +5,14 @@ use std::ops::ControlFlow;
 use std::sync::mpsc;
 
 use rune::Tx;
+use rune_kit::toast_stack::{ToastEntry, VISIBLE};
 use rune_kit::{ToastEvent, ToastTimer};
 use tracing::warn;
 use usine_rune_core::api::types::NeedView;
 
 use super::attention::need_number;
 use super::{AppState, Route};
+use crate::slots::Tone;
 
 const MAX_STORED_TOASTS: usize = 8;
 pub(super) const MAX_NOTIFIED_ATTENTION_IDS: usize = 512;
@@ -25,9 +27,35 @@ pub const TOAST_ERROR_SECS: f64 = 8.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToastPayload {
     pub title: String,
-    pub is_error: bool,
+    pub tone: Tone,
     pub duration_secs: f64,
     pub(crate) clock_anchored: bool,
+    /// Whether a script of the user wrote it, and not the app.
+    pub(crate) from_script: bool,
+}
+
+impl ToastPayload {
+    fn new(title: String, tone: Tone) -> Self {
+        Self {
+            title,
+            tone,
+            duration_secs: if tone == Tone::Bad {
+                TOAST_ERROR_SECS
+            } else {
+                TOAST_INFO_SECS
+            },
+            clock_anchored: false,
+            from_script: false,
+        }
+    }
+
+    pub fn is_error(&self) -> bool {
+        self.tone == Tone::Bad
+    }
+}
+
+fn outcome(is_error: bool) -> Tone {
+    if is_error { Tone::Bad } else { Tone::Good }
 }
 
 /// Hands a notification to the system without waiting for it.
@@ -65,29 +93,36 @@ pub(super) struct Notifier {
 impl AppState {
     pub fn push_toast(&mut self, title: impl Into<String>, is_error: bool) {
         let now = self.last_clock;
-        self.push_toast_inner(title.into(), is_error, now, false);
+        self.push_toast_inner(ToastPayload::new(title.into(), outcome(is_error)), now);
     }
 
     pub fn push_toast_tx(&mut self, title: impl Into<String>, is_error: bool, tx: &mut Tx) {
+        self.push_payload_tx(ToastPayload::new(title.into(), outcome(is_error)), tx);
+    }
+
+    /// Shows what a script says. The app's own toasts go before it.
+    pub fn push_script_toast_tx(&mut self, title: impl Into<String>, tone: Tone, tx: &mut Tx) {
+        let payload = ToastPayload {
+            from_script: true,
+            ..ToastPayload::new(title.into(), tone)
+        };
+        self.push_payload_tx(payload, tx);
+    }
+
+    fn push_payload_tx(&mut self, payload: ToastPayload, tx: &mut Tx) {
         let now = tx.clock();
         self.last_clock = now;
-        self.push_toast_inner(title.into(), is_error, now, true);
+        let payload = ToastPayload {
+            clock_anchored: true,
+            ..payload
+        };
+        self.push_toast_inner(payload, now);
         crate::ui::live_clock::sync_toast_wake(self, tx);
     }
 
-    fn push_toast_inner(&mut self, title: String, is_error: bool, now: f64, clock_anchored: bool) {
-        let secs = if is_error {
-            TOAST_ERROR_SECS
-        } else {
-            TOAST_INFO_SECS
-        };
-        let key = format!("{}:{title}", if is_error { "err" } else { "info" });
-        let payload = ToastPayload {
-            title,
-            is_error,
-            duration_secs: secs,
-            clock_anchored,
-        };
+    fn push_toast_inner(&mut self, payload: ToastPayload, now: f64) {
+        let secs = payload.duration_secs;
+        let key = format!("{:?}:{}", payload.tone, payload.title);
         drop(self.toast_stack.step(ToastEvent::Shown {
             key,
             options: payload,
@@ -95,7 +130,9 @@ impl AppState {
             now,
         }));
         while self.toast_stack.entries().len() > MAX_STORED_TOASTS {
-            if let Some(oldest_id) = self.toast_stack.entries().first().map(|e| e.id) {
+            let entries = self.toast_stack.entries();
+            let of_script = entries.iter().find(|e| e.options.from_script);
+            if let Some(oldest_id) = of_script.or(entries.first()).map(|e| e.id) {
                 drop(self.toast_stack.step(ToastEvent::Dismissed {
                     id: Some(oldest_id),
                     now,
@@ -195,6 +232,16 @@ impl AppState {
         }
     }
 
+    /// The toasts that show, oldest first: the newest ones, and the app's own before those of
+    /// scripts. A script can't hide its error behind what it says.
+    pub fn visible_toasts(&self) -> Vec<&ToastEntry<ToastPayload>> {
+        let mut toasts: Vec<_> = self.toast_stack.entries().iter().rev().collect();
+        toasts.sort_by_key(|toast| toast.options.from_script);
+        toasts.truncate(VISIBLE);
+        toasts.sort_by_key(|toast| toast.id);
+        toasts
+    }
+
     /// Number of active toasts currently held in [`Self::toast_stack`].
     pub fn toast_count(&self) -> usize {
         self.toast_stack.entries().len()
@@ -213,7 +260,7 @@ impl AppState {
         self.toast_stack
             .entries()
             .iter()
-            .any(|e| e.options.is_error && e.options.title.contains(needle))
+            .any(|e| e.options.is_error() && e.options.title.contains(needle))
     }
 
     /// Collects native desktop notifications for newly arrived `NeedsYou` items.

@@ -118,6 +118,10 @@ pub struct LaunchOptions {
     pub server_entry: Option<PathBuf>,
     pub smoke_test: bool,
     pub allow_version_mismatch: bool,
+    /// Starts without `init.js` and without plugins.
+    pub no_plugins: bool,
+    /// Plugin folders to add for this launch.
+    pub plugin_dirs: Vec<PathBuf>,
     /// The ID of the theme for this launch, in place of the saved one.
     pub theme: Option<String>,
 }
@@ -132,6 +136,8 @@ impl Default for LaunchOptions {
             server_entry: None,
             smoke_test: false,
             allow_version_mismatch: false,
+            no_plugins: false,
+            plugin_dirs: Vec::new(),
             theme: None,
         }
     }
@@ -181,6 +187,10 @@ impl LaunchOptions {
                     }
                     "--allow-version-mismatch" if inline.is_none() => {
                         opts.allow_version_mismatch = true;
+                        continue;
+                    }
+                    "--no-plugins" if inline.is_none() => {
+                        opts.no_plugins = true;
                         continue;
                     }
                     f if f.starts_with("-psn_") => {
@@ -238,6 +248,16 @@ impl LaunchOptions {
                             Some("--server-entry requires a non-empty file path"),
                         )?;
                         opts.server_entry = Some(normalize_path(Path::new(&val), cwd));
+                        continue;
+                    }
+                    "--plugin-dir" => {
+                        let val = flag_val(
+                            inline,
+                            &mut iter,
+                            "--plugin-dir requires a folder",
+                            Some("--plugin-dir requires a non-empty folder"),
+                        )?;
+                        opts.plugin_dirs.push(normalize_path(Path::new(&val), cwd));
                         continue;
                     }
                     // Rune's own tooling takes `--theme`, for a light or dark system.
@@ -346,6 +366,8 @@ pub struct DesktopPaths {
     pub log_dir: PathBuf,
     pub server_log_file: PathBuf,
     pub default_instance_dir: PathBuf,
+    /// Names the script that blocks the window, while it does.
+    pub blocked_plugin_file: PathBuf,
 }
 
 impl DesktopPaths {
@@ -384,6 +406,7 @@ impl DesktopPaths {
         let updates_dir = cache_dir.join("updates");
         let log_dir = data_dir.join("logs");
         let server_log_file = log_dir.join("server.log");
+        let blocked_plugin_file = data_dir.join("plugins").join("blocked.json");
         Self {
             config_dir,
             cache_dir,
@@ -394,6 +417,7 @@ impl DesktopPaths {
             log_dir,
             server_log_file,
             default_instance_dir,
+            blocked_plugin_file,
         }
     }
 }
@@ -413,6 +437,9 @@ pub struct PersistedConfig {
     pub update_channel: Option<UpdateChannel>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_badge: Option<bool>,
+    /// The scripts that the user turned on or off, by ID.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub plugins: BTreeMap<String, PluginSettings>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub harnesses: Harnesses,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -439,6 +466,12 @@ pub struct Presence {
 pub enum PresenceChange {
     AppBadge(bool),
     MenuBar(bool),
+}
+
+/// What `config.json` holds about one plugin, or about `init.js` under `user`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct PluginSettings {
+    pub enabled: bool,
 }
 
 /// What the operator writes in `config.json` by hand. The app reads it and never edits it.
@@ -518,6 +551,16 @@ impl PersistedConfig {
             PresenceChange::AppBadge(on) => self.app_badge = Some(on),
             PresenceChange::MenuBar(on) => self.menu_bar = Some(on),
         }
+    }
+
+    pub fn set_plugin_enabled(&mut self, id: String, enabled: bool) {
+        self.plugins.insert(id, PluginSettings { enabled });
+    }
+
+    /// The scripts that don't start.
+    pub fn disabled_plugins(&self) -> BTreeSet<String> {
+        let off = self.plugins.iter().filter(|(_, plugin)| !plugin.enabled);
+        off.map(|(id, _)| id.clone()).collect()
     }
 
     /// Returns the active update channel, falling back to the build's default channel.

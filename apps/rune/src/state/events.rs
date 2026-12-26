@@ -5,6 +5,7 @@ mod config;
 mod connections;
 mod flow;
 mod incoming;
+mod plugins;
 mod run;
 mod server;
 mod task;
@@ -26,8 +27,12 @@ impl AppState {
         self.last_clock = tx.clock();
         self.observe_refresh(&event, tx);
         self.observe_catalog(&event);
+        self.desktop_plugins.data_changed();
         match event {
             BackendEvent::DetailsReset => self.clear_details(),
+            event @ (BackendEvent::PluginFilesLoaded(_)
+            | BackendEvent::PluginRemoved(_)
+            | BackendEvent::PathReady(_)) => self.on_plugin_event(event, tx),
             BackendEvent::DeskLoadFailed(_)
             | BackendEvent::AttentionLoadFailed(_)
             | BackendEvent::ConfigurationLoadFailed(_)

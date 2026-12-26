@@ -4,11 +4,11 @@ use rune::{Align, Color, Cursor, El, col, row, text};
 use rune_kit::{Placement, Popover};
 use usine_rune_core::api::types::{AgentSessionView, AttemptView, RunUsageView, SessionUsageView};
 
-use crate::state::{AppState, format_tokens};
+use crate::state::{AppState, format_int, format_tokens};
 use crate::theme::{ThemedOverlay, UsineTheme};
 use crate::ui::components::compact_empty_state;
 
-use super::{RunTarget, cost_cell_el, format_commas};
+use super::{RunTarget, cost_cell_el};
 
 const USAGE_FOOTNOTE: &str = "Tokens include uncached input and output. Costs in USD come from the harness or estimated API prices.";
 
@@ -27,7 +27,7 @@ pub fn usage_fact_el(
     let open = target.usage_open(state);
     let tip = format!(
         "Tokens: {}. Show per pool and session",
-        format_commas(usage.tokens)
+        format_int(usage.tokens)
     );
 
     let trigger = row()
@@ -111,7 +111,7 @@ pub fn usage_breakdown_el(
                     )
                     .child(
                         row().w(88.0).shrink_by(0.0).justify_end().child(
-                            text(format_commas(pool.tokens))
+                            text(format_int(pool.tokens))
                                 .align(Align::End)
                                 .font(theme.mono_sm())
                                 .color(theme.colors.text),
@@ -221,7 +221,7 @@ fn session_usage_row_el(sess: &SessionUsageView, theme: &UsineTheme) -> El {
         )
         .child(
             row().w(88.0).shrink_by(0.0).justify_end().child(
-                text(format_commas(sess.tokens))
+                text(format_int(sess.tokens))
                     .align(Align::End)
                     .font(theme.mono_sm())
                     .color(theme.colors.text),

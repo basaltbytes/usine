@@ -2,9 +2,9 @@
 
 use rune::{Edge, El, Spring, TextStyle, Transition, col, el, icon, row, text};
 use rune_kit::headless::Toast;
-use rune_kit::toast_stack::VISIBLE as MAX_VISIBLE_TOASTS;
 use rune_kit::{Kit, ToastRegion};
 
+use crate::slots::Tone;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, top_dialog};
 
@@ -33,34 +33,32 @@ pub fn mount_toasts(state: &AppState, window_width: f32, bottom: f32, overlays: 
 
 /// Dismissible toasts with auto-dismissal and zero-rebuild hover / focus-within timer pause.
 fn toast_stack(state: &AppState, width: f32, bottom: f32, theme: &UsineTheme) -> Option<El> {
-    let entries = state.toast_stack.entries();
+    let entries = state.visible_toasts();
     if entries.is_empty() {
         return None;
     }
-    let start = entries.len().saturating_sub(MAX_VISIBLE_TOASTS);
     let mut region = ToastRegion::new().pin(None, None, Some(RIGHT), Some(bottom));
-    for entry in &entries[start..] {
+    for entry in entries {
         let id = entry.id;
         let toast = &entry.options;
-        let glyph = if toast.is_error {
-            &icons::ALERT
-        } else {
-            &icons::CHECK
-        };
-        let tone = if toast.is_error {
-            theme.colors.run_failed
-        } else {
-            theme.colors.run_succeeded
+        let glyph = match toast.tone {
+            Tone::Neutral => &icons::INFO,
+            Tone::Good => &icons::CHECK,
+            Tone::Waiting => &icons::CLOCK,
+            Tone::Attention => &icons::BELL,
+            Tone::Bad => &icons::ALERT,
         };
         let content = toast_surface(
             &toast.title,
-            icon(glyph, 16.0).color(tone),
+            icon(glyph, 16.0)
+                .key(glyph.name)
+                .color(theme.colors.tone(toast.tone)),
             move |s| s.dismiss_toast(id),
             width,
             &theme.kit,
         );
         let item = Toast::new(format!("toast-{id}"))
-            .role(if toast.is_error { "alert" } else { "status" })
+            .role(if toast.is_error() { "alert" } else { "status" })
             .label(toast.title.clone())
             .content(content)
             .on_hover_change(move |s: &mut AppState, inside, tx| {

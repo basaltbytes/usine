@@ -4,7 +4,7 @@ The attempt image for tasks that build the desktop app in `apps/rune`. It adds t
 
 - Rust with Clippy, rustfmt, cargo-nextest, and cargo-deny.
 - The app's Linux libraries, and Mesa's software Vulkan driver for the headless UI tests.
-- A clone of `anomalyco/rune` at the revision in `apps/rune/Cargo.toml`. Behind the gateway, an attempt reaches only its own repository on GitHub, so a system Git rule points cargo at this clone. Other crates come from crates.io through the forward proxy.
+- Clones of `anomalyco/rune` at the revision in `apps/rune/Cargo.toml`, and of `anomalyco/psychoscript`, its JavaScript engine, at the revision in `apps/rune/Cargo.lock`. Behind the gateway, an attempt reaches only its own repository on GitHub, so system Git rules point cargo at these clones. Other crates come from crates.io through the forward proxy.
 
 CI publishes it as `ghcr.io/basaltbytes/usine-worker:desktop-<attempt image tag>-rune-<revision>-<digest>`; the run's summary shows the full tag. To use it, set the tag on the worker:
 
@@ -20,5 +20,6 @@ To build it locally:
 ```sh
 docker build -t usine-worker:desktop \
   --build-arg BASE_IMAGE="ghcr.io/basaltbytes/usine-worker:$(cat infra/worker-image/tag.txt)" \
-  --build-arg RUNE_REV=<revision> infra/desktop-worker-image
+  --build-arg RUNE_REV=<revision> \
+  --build-arg PSYCHOSCRIPT_REV=<revision> infra/desktop-worker-image
 ```

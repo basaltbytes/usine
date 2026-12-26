@@ -1,12 +1,27 @@
 use std::io::Read;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use super::*;
 use crate::api::types::{
     ATTACHMENT_LIMIT, Attachment, AttachmentUpload, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, Uploads,
 };
+use crate::runtime::actor::RuntimeActor;
 
-pub(in crate::runtime) fn read_uploads(paths: Vec<PathBuf>) -> Result<Uploads, String> {
+impl RuntimeActor {
+    pub(in crate::runtime) fn spawn_attachment_read(&self, request: u64, paths: Vec<PathBuf>) {
+        let sink = Arc::clone(&self.sink);
+        tokio::spawn(async move {
+            let result = tokio::task::spawn_blocking(move || read_uploads(paths))
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r);
+            sink.emit(BackendEvent::AttachmentsRead { request, result });
+        });
+    }
+}
+
+fn read_uploads(paths: Vec<PathBuf>) -> Result<Uploads, String> {
     if paths.len() > MAX_ATTACHMENTS {
         return Err(ATTACHMENT_LIMIT.into());
     }

@@ -143,7 +143,7 @@ fn operation_action_handles_refusal_immediate_dispatch_and_confirm_dialog() {
             .toast_stack
             .entries()
             .iter()
-            .any(|t| t.options.is_error && t.options.title == "Admin permission required.")
+            .any(|t| t.options.is_error() && t.options.title == "Admin permission required.")
     );
 
     // 2. Non-confirmed operation dispatches AppCommand::CallOperation immediately.
@@ -265,9 +265,9 @@ fn operation_action_handles_refusal_immediate_dispatch_and_confirm_dialog() {
             .toast_stack
             .entries()
             .iter()
-            .any(|t| !t.options.is_error && t.options.title == "Cursor reset for acme/core.")
+            .any(|t| !t.options.is_error() && t.options.title == "Cursor reset for acme/core.")
     );
     assert!(rt.state.toast_stack.entries().iter().any(|t| {
-        t.options.is_error && t.options.title == "Refresh source failed: upstream timeout"
+        t.options.is_error() && t.options.title == "Refresh source failed: upstream timeout"
     }));
 }

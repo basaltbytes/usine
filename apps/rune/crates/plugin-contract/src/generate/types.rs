@@ -1,0 +1,124 @@
+//! `usine.d.ts`.
+
+use super::{Content, Contract, FieldSource, FunctionSource};
+
+const HEADER: &str = "\
+// What scripts of the usine desktop app can import.
+// Generated from contract.json of usine-rune-plugin-contract.
+";
+
+pub(super) fn write(contract: &Contract) -> Result<String, String> {
+    let mut out = String::from(HEADER);
+    for global in &contract.globals {
+        out.push('\n');
+        doc(&mut out, "", global.doc.as_deref());
+        out.push_str(&format!("declare {}\n", global.declaration));
+    }
+    for (index, module) in contract.modules.iter().enumerate() {
+        out.push('\n');
+        doc(&mut out, "", module.doc.as_deref());
+        out.push_str(&format!("declare module \"{}\" {{\n", module.name));
+        if index == 0 {
+            shapes(&mut out, contract)?;
+        } else {
+            imports(
+                &mut out,
+                contract,
+                &contract.modules[0].name,
+                &module.functions,
+            );
+        }
+        functions(&mut out, &module.functions);
+        out.push_str("}\n");
+    }
+    Ok(out)
+}
+
+fn doc(out: &mut String, indent: &str, text: Option<&str>) {
+    if let Some(text) = text {
+        out.push_str(&format!("{indent}/** {text} */\n"));
+    }
+}
+
+fn shapes(out: &mut String, contract: &Contract) -> Result<(), String> {
+    for shape in &contract.shapes {
+        doc(out, "  ", shape.doc.as_deref());
+        let name = &shape.name;
+        match &shape.content {
+            Content::Type(text) => out.push_str(&format!("  export type {name} = {text};\n")),
+            Content::Values(values) => {
+                out.push_str(&format!("  export type {name} =\n"));
+                let words: Vec<String> = contract
+                    .words(values)?
+                    .iter()
+                    .map(|word| format!("    | \"{word}\""))
+                    .collect();
+                out.push_str(&words.join("\n"));
+                out.push_str(";\n");
+            }
+            Content::Fields(fields) => {
+                out.push_str(&format!("  export interface {name} {{\n"));
+                for field in fields {
+                    write_field(out, field);
+                }
+                out.push_str("  }\n");
+            }
+        }
+        out.push('\n');
+    }
+    Ok(())
+}
+
+fn write_field(out: &mut String, field: &FieldSource) {
+    doc(out, "    ", field.doc.as_deref());
+    let mark = if field.optional { "?" } else { "" };
+    out.push_str(&format!("    {}{mark}: {};\n", field.name, field.r#type));
+}
+
+/// The shapes that `functions` name, from the module that declares them.
+fn imports(out: &mut String, contract: &Contract, from: &str, functions: &[FunctionSource]) {
+    let mentions = |name: &str| {
+        functions.iter().any(|function| {
+            function
+                .signature
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|word| word == name)
+        })
+    };
+    let used: Vec<&str> = contract
+        .shapes
+        .iter()
+        .map(|shape| shape.name.as_str())
+        .filter(|name| mentions(name))
+        .collect();
+    let used = used.join(", ");
+    out.push_str(&format!("  import type {{ {used} }} from \"{from}\";\n\n"));
+}
+
+fn functions(out: &mut String, functions: &[FunctionSource]) {
+    let mut open: Option<&str> = None;
+    for function in functions {
+        let (group, name) = match function.name.split_once('.') {
+            Some((group, name)) => (Some(group), name),
+            None => (None, function.name.as_str()),
+        };
+        if open != group {
+            if open.is_some() {
+                out.push_str("  };\n");
+            }
+            if let Some(group) = group {
+                out.push_str(&format!("  export const {group}: {{\n"));
+            }
+            open = group;
+        }
+        let (indent, keyword) = match group {
+            Some(_) => ("    ", ""),
+            None => ("  ", "export function "),
+        };
+        doc(out, indent, Some(&function.doc));
+        out.push_str(&format!("{indent}{keyword}{name}{};\n", function.signature));
+    }
+    if open.is_some() {
+        out.push_str("  };\n");
+    }
+}

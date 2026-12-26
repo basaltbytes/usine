@@ -19,7 +19,8 @@ use usine_rune_core::api::types::{
 
 use crate::commands::ids;
 use crate::state::{
-    AppState, Route, duration_label_web, format_cost, format_tokens, full_time_label, relative_time,
+    AppState, Route, duration_label_web, format_cost, format_int, format_tokens, full_time_label,
+    relative_time,
 };
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
@@ -28,7 +29,7 @@ use crate::ui::components::{
     repository_mark_with_pixels, state_dot, usine_mark_running_el,
 };
 use crate::ui::live_clock::LiveClock;
-use crate::ui::run::parts::{format_commas, short_loop_name, short_prefix};
+use crate::ui::run::parts::{short_loop_name, short_prefix};
 use crate::ui::stall::resolve_harness_label;
 
 const UNTIMED_NOTE: &str = "Some attempts have no recorded timing; the real figure is higher";
@@ -540,7 +541,7 @@ fn mount_pool_popover(
                 )
                 .child(
                     row().w(88.0).shrink_by(0.0).justify_end().child(
-                        text(format_commas(pool.tokens))
+                        text(format_int(pool.tokens))
                             .align(Align::End)
                             .font(theme.mono_sm())
                             .color(theme.colors.text),

@@ -4,6 +4,7 @@ mod app;
 mod attachments;
 mod attention;
 mod board;
+mod catalog;
 mod computers;
 mod conversations;
 mod destination;
@@ -55,6 +56,7 @@ use usine_rune_core::updater::UpdaterSnapshot;
 use usine_rune_core::version_gate::VersionGateState;
 
 use crate::commands::Commands;
+use crate::plugins::PluginHost;
 use crate::slots::Slots;
 use crate::ui::shell::inspector::Inspector;
 
@@ -78,10 +80,11 @@ pub use conversations::{
     ConversationPanelView, ConversationUiState, ScopeFilter,
 };
 pub use destination::{ConversationTarget, Destination, PendingLeave};
+pub(crate) use formatting::group_digits;
 pub use formatting::{
     clock_label, clock_seconds_label, day_time_label, duration_label_web, elapsed_label,
-    format_cost, format_duration_ms, format_tokens, full_time_label, machine_provider_label,
-    relative_time,
+    format_cost, format_duration_ms, format_int, format_tokens, full_time_label,
+    machine_provider_label, relative_time,
 };
 pub use merge::{MergeCheck, MergeConfirmation, NO_HEAD, NO_METHOD, merge_refusal};
 pub use operations::{OperationCall, OperationStatus};
@@ -271,6 +274,7 @@ pub struct AppState {
     pub tasks_repository_filter: HashMap<String, String>,
     pub tasks_pool_popover: Option<String>,
     pub commands: Commands,
+    pub desktop_plugins: PluginHost,
     pub slots: Slots,
     pub palette_open: bool,
     pub palette_query: TextEdit,
@@ -289,7 +293,7 @@ pub struct AppState {
     pub is_scene_fixture: bool,
     /// Fills the window in place of the app, for a scene that isn't one of its pages.
     pub(crate) scene_page: Option<fn(&AppState) -> El>,
-    desk_loaded: bool,
+    pub(crate) desk_loaded: bool,
     window: Option<WindowHandle>,
     dock_badge: dock_badge::DockBadge,
     pub(crate) menu_bar: crate::menu_bar::MenuBar,

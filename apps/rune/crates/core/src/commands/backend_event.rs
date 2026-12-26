@@ -361,6 +361,12 @@ pub enum BackendEvent {
     ThemeLoaded(Option<String>),
     /// The operator's own settings in `config.json`, or why the file could not be read.
     OperatorConfigLoaded(Result<crate::config::OperatorConfig, String>),
+    /// Scripts of the desktop app that are new, changed, or asked for.
+    PluginFilesLoaded(crate::plugins::PluginFiles),
+    /// The files of a script of the desktop app are gone.
+    PluginRemoved(String),
+    /// A path that the app can show in the file manager.
+    PathReady(std::path::PathBuf),
     ConversationEventsLoaded {
         conversation_id: String,
         events: Vec<ConversationEventEntry>,

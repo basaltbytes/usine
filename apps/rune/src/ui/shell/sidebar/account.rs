@@ -141,6 +141,12 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         &icons::SERVER,
         ids::CONNECTIONS_OPEN,
     ));
+    menu = menu.item(item(
+        "desktop-plugins",
+        "Desktop plugins…",
+        &icons::PLUG,
+        ids::DESKTOP_PLUGINS_OPEN,
+    ));
     if app_settings::has_rows(state) {
         menu = menu.item(item(
             "settings",
