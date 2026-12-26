@@ -370,6 +370,8 @@ On a task, select **Result**, **Files**, **Issue**, or **Walkthrough** when avai
 
 Use the segmented controls to switch between **Flow** and **List** on **Loops**, choose a run drawer tab, or compare changes in **Unified** or **Split** view. In **History**, select a revision kind to filter the list. Scroll the control horizontally if the window is too narrow to show all kinds. In statistics, select **7d**, **30d**, or **all** to change the reporting period.
 
+A switch turns a setting on or off, and looks and works the same on every page. Click it, or press **Tab** to reach it and then **Space** or **Enter**. A screen reader reads the name of the setting and whether it is on.
+
 ## Manage desktop plugins
 
 [Customize the desktop app](/guides/customize-the-desktop-app/) with your own `init.js` and with plugin folders. To see them, select your account at the bottom of the sidebar and choose **Desktop plugins…**. The dialog lists `init.js` first, then the plugins by name, each with its version and state.

@@ -2,14 +2,14 @@
 //! adds.
 
 use rune::{Cursor, El, Key, KeyEvent, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Switch};
+use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant};
 
 use crate::commands::{CommandCall, REVEAL_PLUGINS, ids};
 use crate::plugins::{HostedScript, LogLevel, Status};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
-    Callout, compact_empty_state, keycaps, panel_card, surface_card, tone_pill,
+    Callout, Switch, compact_empty_state, keycaps, panel_card, surface_card, tone_pill,
 };
 use crate::ui::shell;
 
@@ -229,13 +229,11 @@ fn status_mark(status: Status, theme: &UsineTheme) -> El {
 
 fn switch(script: &HostedScript, theme: &UsineTheme) -> El {
     let id = script.id().to_owned();
-    Switch::new(script.is_on())
-        .label(script.name().to_owned())
-        .hide_label()
+    Switch::new(script.name(), script.is_on())
         .on_toggle_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(ids::DESKTOP_PLUGINS_TOGGLE.on(id.as_str()), tx);
         })
-        .build(&theme.kit)
+        .build(theme)
         .key(format!("desktop-plugin-switch-{}", script.id()))
 }
 

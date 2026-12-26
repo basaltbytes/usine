@@ -18,7 +18,7 @@ use rune::color::{over, srgb_decode};
 use rune::{Color, Shadow, TextStyle};
 use rune_kit::{
     DialogMetrics, Kit, PaletteFocus, PaletteSeed, ScrollBarStyle, SegmentedMetrics, StateColors,
-    SwitchMetrics, TextAreaMetrics, legible, legible_on_all,
+    SwitchLook, SwitchMetrics, TextAreaMetrics, legible, legible_on_all,
 };
 use usine_rune_core::flow::label_text_color_rgb;
 
@@ -295,11 +295,8 @@ impl UsineTheme {
         kit.c.border_focus = colors.accent;
         kit.c.border_active = colors.accent;
         kit.c.std_border = colors.border_subtle;
-        // Rune Kit uses the top of the knob gradient for the switch thumb border.
-        kit.c.depth_top = colors.border_strong;
-        let knob = if dark { colors.text } else { colors.canvas };
-        kit.c.knob = knob;
-        kit.c.knob_on = knob;
+        kit.c.knob = colors.text;
+        kit.c.knob_on = colors.ink_on_accent;
 
         kit.c.hover = colors.hover_subtle;
         kit.c.pressed = colors.hover_strong;
@@ -353,9 +350,16 @@ impl UsineTheme {
             ..TextAreaMetrics::kit(&kit)
         });
         let mut switches = SwitchMetrics::NS_SWITCH;
-        switches.mini.knob_height = 2.0 * kit.radius.sm;
-        switches.mini.inset = 2.0;
+        // The size that a switch has unless it asks for another one.
+        switches.mini = SwitchMetrics {
+            track_width: 36.0,
+            track_height: 20.0,
+            knob_width: 16.0,
+            knob_height: 16.0,
+            inset: 2.0,
+        };
         kit.metrics.switch = Some(switches);
+        kit.metrics.switch_look = Some(SwitchLook::flat(&kit));
         kit.metrics.dialog = Some(DialogMetrics {
             radius: kit.radius.lg,
             title: Some(kit.ty.ui_medium),
@@ -459,7 +463,7 @@ impl UsineTheme {
     }
 
     /// The kit for a control that draws details in `text_faint`, such as the line numbers of a code
-    /// editor or the label beside a switch.
+    /// editor or the visible label of a switch.
     pub fn detail_kit(&self) -> Kit {
         let mut kit = self.kit.clone();
         kit.c.text_faint = self.detail_ink;

@@ -709,9 +709,14 @@ fn the_keyboard_reaches_every_part_of_the_dialog() {
     press_key(&mut rt, Key::Text(" ".to_owned()));
     assert_eq!(status(&rt, "builds"), Status::Off);
     let switch = accessibility_node(&rt, "desktop-plugin-switch-builds");
-    assert_ne!(switch["toggled"], json!(true), "{switch}");
+    assert_eq!(switch["name"], "Builds", "{switch}");
+    let states = switch["states"].as_array().expect("a switch has a state");
+    assert!(states.contains(&json!("unchecked")), "{switch}");
     press_key(&mut rt, Key::Text(" ".to_owned()));
     assert_ne!(status(&rt, "builds"), Status::Off);
+    let switch = accessibility_node(&rt, "desktop-plugin-switch-builds");
+    let states = switch["states"].as_array().expect("a switch has a state");
+    assert!(states.contains(&json!("checked")), "{switch}");
 
     press_key(&mut rt, Key::Enter);
     assert_eq!(rt.state.desktop_plugins.detail.as_deref(), Some("builds"));
