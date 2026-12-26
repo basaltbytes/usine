@@ -182,13 +182,14 @@ export const sqliteConversationStoreLayer = Layer.effect(
       );
     const replaceTurn = (from: Turn, to: Turn) =>
       Effect.gen(function* () {
-        const stored = isRunning(to) ? yield* loadTurn(from.id) : undefined;
-        const next = isRunning(to) && stored !== undefined ? keepCancel(stored, to) : to;
+        const stored = yield* loadTurn(from.id);
+        const next = stored === undefined ? to : keepCancel(stored, to);
         const value = yield* encode(TurnJson)(next);
         const updated =
-          yield* sql`UPDATE usine_conversation_turns SET ${sql.update({ state: to.state._tag, value })} WHERE id = ${from.id} AND state = ${from.state._tag} RETURNING id`;
+          yield* sql`UPDATE usine_conversation_turns SET ${sql.update({ state: next.state._tag, value })} WHERE id = ${from.id} AND state = ${from.state._tag} RETURNING id`;
         if (updated.length === 0)
           return yield* TurnConflict.make({ turn: from.id, expected: from.state._tag });
+        return next;
       });
     const loadConversation = (id: ConversationId) =>
       sql`SELECT value FROM usine_conversations WHERE id = ${id}`.pipe(
@@ -457,7 +458,7 @@ export const sqliteConversationStoreLayer = Layer.effect(
       }),
       transition: Effect.fn("ConversationStore.transition")(function* (from, to) {
         yield* Effect.annotateCurrentSpan({ turn: from.id, from: from.state._tag });
-        yield* replaceTurn(from, to).pipe(
+        return yield* replaceTurn(from, to).pipe(
           transaction,
           Effect.catchTag(["SqlError", "SchemaError"], failure("change a turn's state")),
         );
@@ -479,11 +480,12 @@ export const sqliteConversationStoreLayer = Layer.effect(
       answer: Effect.fn("ConversationStore.answer")(function* (from, to, reply) {
         yield* Effect.annotateCurrentSpan({ turn: from.id });
         return yield* Effect.gen(function* () {
-          yield* replaceTurn(from, to);
-          const sequence = yield* nextMessage(to.conversation);
-          const message = replied(to, reply, sequence);
-          yield* insertMessage(message);
-          return message;
+          const stored = yield* replaceTurn(from, to);
+          if (stored.state._tag === "Succeeded") {
+            const sequence = yield* nextMessage(to.conversation);
+            yield* insertMessage(replied(to, reply, sequence));
+          }
+          return stored;
         }).pipe(
           transaction,
           Effect.catchTag(["SqlError", "SchemaError"], failure("store a turn's answer")),

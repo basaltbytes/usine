@@ -46,6 +46,27 @@ const changing = (
       }),
     ),
   ).pipe(Layer.provideMerge(store));
+/** `store`, whose cancellations return only after `signal`, once they are committed. */
+const holdingCancel = (
+  store: Effect.Success<typeof sqliteStore>,
+  committed: Deferred.Deferred<void>,
+  signal: Deferred.Deferred<void>,
+) =>
+  Layer.effect(
+    ConversationStore,
+    Effect.map(ConversationStore, (stored) =>
+      ConversationStore.of({
+        ...stored,
+        cancel: (turn, by) =>
+          stored
+            .cancel(turn, by)
+            .pipe(
+              Effect.tap(Deferred.succeed(committed, undefined)),
+              Effect.tap(Deferred.await(signal)),
+            ),
+      }),
+    ),
+  ).pipe(Layer.provideMerge(store));
 const asOperator = Effect.provideService(RequestPermissions, operator);
 
 describe("conversations across a restart", () => {
@@ -235,6 +256,76 @@ describe("conversations across a restart", () => {
       );
       assert.lengthOf(after.starts, 1, "only the queued turn opens a session");
       assert.include(after.observed[0]?.message, "Queued question");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live.each([
+    { end: "answers", dies: false },
+    { end: "fails", dies: true },
+  ])("cancels a turn that $end between the stored cancellation and its signal", ({ dies }) =>
+    Effect.gen(function* () {
+      const store = yield* sqliteStore;
+      const committed = yield* Deferred.make<void>();
+      const signal = yield* Deferred.make<void>();
+      const reply = yield* Deferred.make<void>();
+      const { layer } = yield* conversations(holdingCancel(store, committed, signal), {
+        scripts: [{ ...script("late", Option.some(reply)), dies }, script("answered next")],
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation, turns } = yield* service.start(request("Long question"), as(ada));
+        yield* eventsStored(conversation.id, 3);
+        const [running] = turns;
+        if (running === undefined) return assert.fail("The conversation has no turn");
+        yield* service.post(conversation.id, message("Queued question"), as(ada));
+        const caller = yield* service
+          .cancel(conversation.id, running.id, grace.login)
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(committed);
+        yield* Deferred.succeed(reply, undefined);
+        const done = yield* until(conversation.id, (all) => all[1]?.state._tag === "Succeeded");
+        yield* Deferred.succeed(signal, undefined);
+        const { state } = yield* Fiber.join(caller);
+        if (state._tag !== "Canceled") return assert.fail(state._tag);
+        assert.strictEqual(state.by, grace.login);
+        assert.strictEqual(Number(Option.getOrThrow(state.usage).totalTokens), 40);
+        assert.deepStrictEqual(states(done.turns), ["Canceled", "Succeeded"]);
+        assert.deepStrictEqual<ReadonlyArray<unknown>>(
+          done.messages.map(({ body }) => body),
+          ["Long question", "Queued question", "answered next"],
+          "the canceled turn stores no reply",
+        );
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("stops the turn when the caller is interrupted before the signal", () =>
+    Effect.gen(function* () {
+      const store = yield* sqliteStore;
+      const committed = yield* Deferred.make<void>();
+      const signal = yield* Deferred.make<void>();
+      const never = yield* Deferred.make<void>();
+      const { layer } = yield* conversations(holdingCancel(store, committed, signal), {
+        scripts: [script("lost", Option.some(never))],
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation, turns } = yield* service.start(request("Long question"), as(ada));
+        yield* eventsStored(conversation.id, 3);
+        const [running] = turns;
+        if (running === undefined) return assert.fail("The conversation has no turn");
+        const caller = yield* service
+          .cancel(conversation.id, running.id, grace.login)
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(committed);
+        const interrupted = yield* Fiber.interrupt(caller).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Deferred.succeed(signal, undefined);
+        yield* Fiber.join(interrupted);
+        // The runtime stays open, so no recovery ends the turn.
+        yield* until(conversation.id, (all) => all[0]?.state._tag === "Canceled");
+      }).pipe(asOperator, Effect.provide(layer));
     }).pipe(Effect.scoped),
   );
 

@@ -14,7 +14,6 @@ import {
   type Reply,
   type RunningTurn,
   type SucceededTurn,
-  SupervisorMessage,
   Turn,
   TurnEvent,
   TurnId,
@@ -143,13 +142,14 @@ export class ConversationStore extends Context.Service<
       member: GitHubUserId,
     ) => Effect.Effect<void, ConversationStoreError>;
     /**
-     * Replaces the stored `from` with `to`, which must have the same ID. A turn that stays running
-     * keeps the cancellation that is stored.
+     * Replaces the stored `from` with `to`, which must have the same ID, and returns the turn as
+     * stored. A cancellation that is stored holds: a turn that stays running keeps it, and one that
+     * succeeded or failed is stored as canceled.
      */
     readonly transition: (
       from: PendingTurn | RunningTurn,
       to: PendingTurn | RunningTurn | EndedTurn,
-    ) => Effect.Effect<void, ConversationStoreError | TurnConflict>;
+    ) => Effect.Effect<Turn, ConversationStoreError | TurnConflict>;
     /**
      * Records that `by` canceled the running `turn`, unless another member did first, and returns
      * the stored turn, which still runs.
@@ -158,12 +158,15 @@ export class ConversationStore extends Context.Service<
       turn: Pick<Turn, "conversation" | "id">,
       by: OperatorLogin,
     ) => Effect.Effect<RunningTurn, ConversationStoreError | TurnConflict>;
-    /** Replaces the stored `from` with the succeeded `to` and appends `reply` in one write. */
+    /**
+     * Replaces the stored `from` with the succeeded `to` and appends `reply` in one write. Returns
+     * the turn as stored: a turn with a stored cancellation ends as canceled, without the reply.
+     */
     readonly answer: (
       from: RunningTurn,
       to: SucceededTurn,
       reply: Reply,
-    ) => Effect.Effect<SupervisorMessage, ConversationStoreError | TurnConflict>;
+    ) => Effect.Effect<Turn, ConversationStoreError | TurnConflict>;
     /** Appends the session events of `turn`, numbered after the conversation's last event. */
     readonly append: (
       turn: Turn,

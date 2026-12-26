@@ -43,6 +43,7 @@ import {
   startTurn,
   succeedTurn,
   type Turn,
+  TurnError,
   PostedWithSession,
   TurnId,
   TurnMember,
@@ -424,6 +425,56 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
       ),
     );
 
+    it.effect.each(["answer", "failure"] as const)(
+      "ends a canceled turn as canceled when its %s arrives after the cancellation",
+      (end) =>
+        Effect.gen(function* () {
+          const { open } = yield* adapter.fixture;
+          const conversation = conversationOf("c1", 1);
+          const saved = HarnessSession.make({
+            id: HarnessSessionId.make("saved-conversation"),
+            cwd: "/conversation",
+          });
+          const canceled = yield* Effect.gen(function* () {
+            const store = yield* ConversationStore;
+            const post = postTo(conversation, "t1", 1, "first");
+            const queued = yield* queuedOf((yield* store.create(conversation, post, [])).turns[0]);
+            const running = startTurn(queued, at(2), onInstance);
+            yield* store.transition(queued, running);
+            yield* store.cancel(running, other.login);
+            const failure = TurnError.make({ message: "The model is gone" });
+            const late =
+              end === "answer"
+                ? store.answer(
+                    running,
+                    succeedTurn(running, at(3), saved, spent(120)),
+                    Reply.make({ body: MessageBody.make("late"), at: at(3) }),
+                  )
+                : store.transition(running, failTurn(running, at(3), failure, spent(120)));
+            const stored = yield* late;
+            assert.deepStrictEqual(
+              stored,
+              cancelTurn(running, at(3), other.login, spent(120)),
+              "the member and the usage stay",
+            );
+            const again = yield* late.pipe(Effect.flip);
+            assert.strictEqual(again._tag, "TurnConflict", "the turn ends once");
+            return stored;
+          }).pipe(Effect.provide(open));
+          const record = yield* Effect.service(ConversationStore).pipe(
+            Effect.flatMap((store) => store.get(conversation.id)),
+            Effect.provide(open),
+          );
+          assert(Option.isSome(record));
+          assert.deepStrictEqual(record.value.turns, [canceled]);
+          assert.deepStrictEqual<ReadonlyArray<unknown>>(
+            record.value.messages.map(({ body }) => body),
+            ["first"],
+            "no late reply",
+          );
+        }).pipe(Effect.scoped),
+    );
+
     it.effect("changes turn states only from the stored state and stores the answer", () =>
       withStore((store) =>
         Effect.gen(function* () {
@@ -464,8 +515,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
               sources: [source],
             }),
           );
-          assert.strictEqual(answer.sequence, 3);
-          assert.strictEqual(answer.turn, running.id);
+          assert.strictEqual(answer.state._tag, "Succeeded");
           const repeated = yield* store
             .answer(
               running,
@@ -474,6 +524,8 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             )
             .pipe(Effect.flip);
           assert.strictEqual(repeated._tag, "TurnConflict");
+          const tooLate = yield* store.cancel(running, member.login).pipe(Effect.flip);
+          assert.strictEqual(tooLate._tag, "TurnConflict", "the answer came first");
           const nextQueued = yield* queuedOf(second.turn);
           yield* store.transition(
             nextQueued,
@@ -486,7 +538,9 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
               messages: messages.map((message) => [
                 message.role,
                 message.body,
-                ...(message.role === "supervisor" ? [message.sources] : []),
+                ...(message.role === "supervisor"
+                  ? [message.sequence, message.turn, message.sources]
+                  : []),
               ]),
             })),
             Option.some({
@@ -494,7 +548,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
               messages: [
                 ["member", "first"],
                 ["member", "second"],
-                ["supervisor", "Nothing needs you.", [source]],
+                ["supervisor", "Nothing needs you.", 3, running.id, [source]],
               ],
             }),
           );

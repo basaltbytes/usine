@@ -391,8 +391,17 @@ it.effect("stores the member who canceled a running turn first, until the turn e
     assert.deepStrictEqual(canceling.state.startedAt, running("t1", 1).state.startedAt);
     const replayed = restartTurn(running("t1", 1), "replayed");
     const kept = keepCancel(canceling, replayed);
+    assert(kept.state._tag === "Running");
     assert.deepStrictEqual([kept.state.canceledBy, kept.restarted], [ada, "replayed"]);
     assert.deepStrictEqual(keepCancel(running("t1", 1), replayed), replayed);
+    const failure = TurnError.make({ message: "The model is gone" });
+    const failed = failTurn(replayed, at(4), failure, usage(10));
+    assert.deepStrictEqual(
+      keepCancel(canceling, failed),
+      cancelTurn(replayed, at(4), ada, usage(10)),
+      "a late end becomes the canceled one",
+    );
+    assert.deepStrictEqual(keepCancel(replayed, failed), failed);
   }),
 );
 

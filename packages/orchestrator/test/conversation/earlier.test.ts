@@ -267,8 +267,8 @@ describe("the earlier messages of a restarted session", () => {
       const held = recording(store, (restarted, write) =>
         restarted === "starting"
           ? write.pipe(
-              Effect.andThen(Deferred.succeed(stored, undefined)),
-              Effect.andThen(Deferred.await(release)),
+              Effect.tap(Deferred.succeed(stored, undefined)),
+              Effect.tap(Deferred.await(release)),
             )
           : write,
       );

@@ -409,14 +409,23 @@ export const conversationsLayer = Layer.effect(
         Effect.as(true),
         Effect.catchTag("TurnConflict", () => Effect.succeed(false)),
       );
+    /** Stores with `write` that `running` ended as `next`, and returns the stored end. */
     const ended = Effect.fn("Conversations.ended")(function* (
       conversation: Conversation,
       running: RunningTurn,
       next: EndedTurn,
+      write: ReturnType<typeof store.transition> = store.transition(running, next),
     ) {
-      yield* store.transition(running, next);
+      const stored = yield* write;
       yield* notify(conversation);
-      return next;
+      if (stored.state._tag === "Canceled" && next.state._tag !== "Canceled")
+        yield* Effect.logInfo("The supervisor turn ended after its cancellation; it is canceled", {
+          conversation: conversation.id,
+          turn: next.id,
+          by: stored.state.by,
+          end: next.state._tag,
+        });
+      return stored;
     });
     const fail = (
       conversation: Conversation,
@@ -577,14 +586,15 @@ export const conversationsLayer = Layer.effect(
         );
       const at = yield* now;
       const succeeded = succeedTurn(running, at, reply.saved, total(reply.usage));
-      yield* store.answer(running, succeeded, Reply.make({ body: body.value, at, sources }));
-      yield* notify(conversation);
-      yield* Effect.logInfo("Supervisor turn answered", {
-        conversation: conversation.id,
-        turn: running.id,
-        events: yield* Ref.get(storedEvents),
-      });
-      return succeeded;
+      const write = store.answer(running, succeeded, Reply.make({ body: body.value, at, sources }));
+      const end = yield* ended(conversation, running, succeeded, write);
+      if (end.state._tag === "Succeeded")
+        yield* Effect.logInfo("Supervisor turn answered", {
+          conversation: conversation.id,
+          turn: running.id,
+          events: yield* Ref.get(storedEvents),
+        });
+      return end;
     }, Effect.scoped);
 
     /**

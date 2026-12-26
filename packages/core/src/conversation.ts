@@ -547,12 +547,6 @@ export const restartTurn = (turn: RunningTurn, restarted: SessionRestart): Runni
 export const requestCancel = (turn: RunningTurn, by: OperatorLogin): RunningTurn =>
   withState(turn, Running.make({ ...turn.state, canceledBy: turn.state.canceledBy ?? by }));
 
-/** Returns `next` with the cancellation of `stored`, which a write that began earlier lacks. */
-export const keepCancel = (stored: Turn, next: RunningTurn): RunningTurn =>
-  isRunning(stored) && stored.state.canceledBy !== undefined
-    ? requestCancel(next, stored.state.canceledBy)
-    : next;
-
 export const succeedTurn = (
   turn: RunningTurn,
   at: DateTime.Utc,
@@ -590,6 +584,20 @@ export const cancelTurn = (
       usage: spent,
     }),
   );
+
+/**
+ * Returns `next` with the cancellation of `stored`, which a write that began earlier lacks: a turn
+ * that runs keeps it, and an answer or a failure becomes the canceled end.
+ */
+export const keepCancel = (stored: Turn, next: Turn): Turn => {
+  if (!isRunning(stored) || stored.state.canceledBy === undefined) return next;
+  const { canceledBy } = stored.state;
+  if (isRunning(next)) return requestCancel(next, canceledBy);
+  const { state } = next;
+  return state._tag === "Succeeded" || state._tag === "Failed"
+    ? cancelTurn(withState(next, stored.state), state.endedAt, canceledBy, state.usage)
+    : next;
+};
 
 /**
  * Returns where a turn of `member` runs in a conversation at `place`: on the computer only when it
