@@ -1,12 +1,9 @@
 import { readFileSync } from "node:fs";
+import { rustCode } from "./rust-code.mjs";
 import { workingFiles } from "./working-files.mjs";
 
 for (const file of workingFiles(":(glob)apps/rune/src/ui/**/*.rs")) {
-  const source = readFileSync(file, "utf8");
-  const code = source.replace(
-    /\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\\n])'|r(#*)"[\s\S]*?"\1|"(?:\\.|[^"\\])*"/gu,
-    (match) => match.replace(/[^\n]/gu, " "),
-  );
+  const code = rustCode(readFileSync(file, "utf8"));
   for (const call of code.matchAll(/\.\s*(?:radius|corners)\s*\(/gu)) {
     let end = call.index + call[0].length;
     let depth = 1;

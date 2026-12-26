@@ -599,6 +599,7 @@ impl std::fmt::Debug for AppCommand {
                 .finish(),
             Self::CancelUpdateChannelSwitch => f.write_str("CancelUpdateChannelSwitch"),
             Self::ConfirmUpdateChannelSwitch => f.write_str("ConfirmUpdateChannelSwitch"),
+            Self::ToggleUpdateChannel => f.write_str("ToggleUpdateChannel"),
             Self::Shutdown => f.write_str("Shutdown"),
         }
     }

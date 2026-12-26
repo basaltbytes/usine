@@ -6,8 +6,9 @@ use usine_rune_core::api::types::PluginManifestView;
 use super::detail::ensure_plugin_object;
 use crate::state::AppState;
 use crate::theme::UsineTheme;
+use crate::ui::components::Switch;
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::editor::{choice_pills, field_block, field_problem, toggle_switch};
+use crate::ui::settings::editor::{choice_pills, field_block, field_problem};
 
 fn resolve<'a>(schema: &'a Value, node: &'a Value) -> &'a Value {
     node["$ref"]
@@ -32,9 +33,25 @@ fn field_type<'a>(schema: &'a Value, node: &'a Value) -> &'a Value {
         .unwrap_or(node)
 }
 
+/// Whether `text` can name a setting: it isn't blank, and isn't only a state of a switch.
+fn names_setting(text: &str) -> bool {
+    !text.is_empty() && !["on", "off"].iter().any(|s| text.eq_ignore_ascii_case(s))
+}
+
+/// The title of a field, or its key when the title doesn't name the setting. When neither does, the
+/// name of the plugin and the quoted key.
+fn field_title(plugin: &str, key: &str, node: &Value) -> String {
+    [node["title"].as_str().unwrap_or_default(), key]
+        .into_iter()
+        .map(str::trim)
+        .find(|text| names_setting(text))
+        .map_or_else(|| format!("{plugin} setting \"{key}\""), ToOwned::to_owned)
+}
+
 pub(super) fn append(
     mut body: El,
     state: &AppState,
+    plugin: &str,
     manifest: &PluginManifestView,
     theme: &UsineTheme,
 ) -> El {
@@ -48,7 +65,7 @@ pub(super) fn append(
             }
             let node = resolve(schema, node);
             let shape = field_type(schema, node);
-            let mut label = node["title"].as_str().unwrap_or(key).to_owned();
+            let mut label = field_title(plugin, key, node);
             if root["required"]
                 .as_array()
                 .is_some_and(|keys| keys.iter().any(|k| k == key))
@@ -88,16 +105,16 @@ pub(super) fn append(
                     .or_else(|| node.get("default"))
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                toggle_switch(
-                    &id,
-                    checked,
-                    ed.is_writing(),
-                    move |s| {
+                Switch::new(label.as_str(), checked)
+                    .disabled(ed.is_writing())
+                    .on_toggle(move |s| {
                         ensure_plugin_object(s).insert(name.clone(), (!checked).into());
                         s.entity_editor.changed();
-                    },
-                    theme,
-                )
+                    })
+                    .build(theme)
+                    .key(id.clone())
+                    // The field is a column, which stretches what it holds.
+                    .self_start()
             } else {
                 let kind = shape["type"].as_str().unwrap_or("string");
                 if matches!(kind, "object" | "array") {

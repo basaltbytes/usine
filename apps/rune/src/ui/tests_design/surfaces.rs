@@ -1,10 +1,10 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use rune::color::srgb_decode;
 use rune::render::{Instance, KIND_GLYPH};
-use rune::{Color, ElementInfo, Key, KeyEvent, Runtime};
+use rune::{Color, ElementInfo, Key, KeyEvent, Runtime, TextStyle};
 
-use super::{SIZES, ancestors, keyed, mount_scene};
+use super::{SIZES, ancestors, keyed, mount_scene, switches};
 use crate::state::{AppState, Route, scenes};
 use crate::theme::{TEXT_CONTRAST, UsineTheme, contrast, first_party, painted, raised_shadow};
 
@@ -18,7 +18,7 @@ pub(super) fn check_surfaces(
     let context = format!("{scene} {size:?}");
     let overlay = match scene {
         "connections" => Some("connections-modal-dialog"),
-        "desktop-updates" => Some("updates-modal-dialog"),
+        "desktop-updates" | "desktop-updates-pre-release" => Some("updates-modal-dialog"),
         "need-details" => Some("need-details-dialog-dialog"),
         "notification-tray" => Some("notification-tray-content"),
         "loops-menu" => Some("drawer-actions-popover-content"),
@@ -102,7 +102,7 @@ fn drawn_color(inst: &Instance) -> Color {
 }
 
 /// The color that `el` draws its text on.
-fn ground(rt: &Runtime<AppState>, elements: &[ElementInfo], el: &ElementInfo) -> Color {
+pub(super) fn ground(rt: &Runtime<AppState>, elements: &[ElementInfo], el: &ElementInfo) -> Color {
     let mut fills = vec![lit_fill(rt, el)];
     fills.extend(ancestors(elements, el).map(|i| lit_fill(rt, &elements[i])));
     let canvas = rt.state.theme.colors.canvas;
@@ -141,6 +141,102 @@ fn check_lit_inks(rt: &mut Runtime<AppState>, context: &str, seen: &mut HashSet<
         }
     }
     rt.pointer_leave();
+}
+
+#[test]
+fn scene_surfaces_and_text_use_the_desktop_theme() {
+    let theme = UsineTheme::mocha();
+    let ty = &theme.kit.ty;
+    let styles = [
+        ty.ui,
+        ty.ui_medium,
+        ty.ui_compact,
+        ty.small,
+        ty.small_medium,
+        theme.body(),
+        theme.document_text(),
+        ty.body_medium,
+        ty.mono,
+        theme.mono_sm(),
+        theme.mono_md(),
+        theme.mono_table(),
+        theme.heading_lg(),
+        theme.heading_xl(),
+        // A tab of Rune Kit.
+        TextStyle {
+            size: 13.0,
+            line_height: 16.0,
+            tracking: 0.0,
+            ..ty.ui_medium
+        },
+        // The key beside an entry of a Rune Kit menu.
+        TextStyle {
+            line_height: 11.0,
+            ..ty.small_medium
+        },
+    ];
+    let mut violations = BTreeMap::new();
+    for size in SIZES {
+        for &(name, _) in scenes() {
+            let (rt, _rx) = mount_scene(name, size, |_| {});
+            let elements = rt.elements();
+            check_surfaces(&rt, &elements, name, size, &theme);
+            for el in &elements {
+                // Rune Kit gives its menus and selects a scroll bar that the theme can't style.
+                let in_list = |key| el.path.contains(key) && el.path.contains("/scroll-bar/");
+                let kit_scroll_bar = ["-menu/", "app-theme-content/"].into_iter().any(in_list);
+                let kit_tab_line = el.path.contains("/tabs-list/") && el.path.ends_with("/line");
+                if (el.fill.a > 0.0 || el.border_color.is_some())
+                    && !kit_scroll_bar
+                    && !kit_tab_line
+                    // A pill or a circle has at least half of its shorter side.
+                    && el.radius < el.rect[2].min(el.rect[3]) / 2.0
+                    && ![0.0, 2.0, 4.0, 6.0, 8.0, 12.0].contains(&el.radius)
+                {
+                    violations
+                        .entry(format!("radius {}", el.radius))
+                        .or_insert_with(|| format!("{name} {size:?} {}", el.path));
+                }
+                let Some(style) = &el.text_style else {
+                    continue;
+                };
+                let is_graphic = std::iter::once(el)
+                    .chain(ancestors(&elements, el).map(|i| &elements[i]))
+                    .filter_map(|node| node.key.as_deref())
+                    .any(|key| {
+                        matches!(
+                            key,
+                            "diagram"
+                                | "stats-tasks-scatter"
+                                | "stats-tasks-weekly"
+                                | "stats-throughput-chart"
+                                | "stats-attention-chart"
+                                | "stats-spark-ftr"
+                                | "stats-spark-actions"
+                                | "stats-spark-readout"
+                        )
+                    });
+                if style.size < 11.5
+                    || (!is_graphic
+                        && !styles.iter().any(|s| {
+                            (s.size, s.weight, s.line_height, s.tracking, s.italic)
+                                == (
+                                    style.size,
+                                    style.weight,
+                                    style.line_height,
+                                    style.tracking,
+                                    style.italic,
+                                )
+                        }))
+                {
+                    violations
+                        .entry(format!("{style:?}"))
+                        .or_insert_with(|| format!("{name} {size:?} {}", el.path));
+                }
+            }
+        }
+    }
+    assert!(violations.is_empty(), "{violations:#?}");
 }
 
 #[test]
@@ -197,6 +293,7 @@ fn conversation_panel_uses_the_floating_surface() {
 /// on light or dark, or are in content that isn't built again when the operator chooses a theme.
 /// Also catches text that is hard to read on its page, pill, or row, also under the pointer: a state
 /// in the color of its dot, a time in the color of a separator, or a row whose light is too strong.
+/// Also catches a switch whose knob doesn't show on its track.
 #[test]
 fn all_scenes_take_every_theme() {
     // The dark and the light theme with the least room between text and page.
@@ -213,6 +310,7 @@ fn all_scenes_take_every_theme() {
             let elements = rt.elements();
             assert!(!elements.is_empty(), "{context}");
             check_surfaces(&rt, &elements, &context, SIZES[0], &rt.state.theme);
+            switches::check_knobs(&rt, &elements, &context);
             for el in &elements {
                 check_ink(&rt, &elements, el, &context);
             }

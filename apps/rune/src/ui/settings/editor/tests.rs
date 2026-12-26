@@ -11,9 +11,10 @@ use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 
 use super::{
     DiffLineKind, EditorLayout, EntityEditorConfig, choice_pills, compute_line_diff,
-    create_entity_panel, entity_editor_shell, field_problem, generate_save_token, toggle_switch,
+    create_entity_panel, entity_editor_shell, field_problem, generate_save_token,
 };
 use crate::state::{AppState, CreateEntityStep, EditorSlot, Route};
+use crate::ui::components::Switch;
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -332,13 +333,14 @@ fn create_entity_panel_probes_name_and_primitives_toggle_and_select() {
             .h(600.0)
             .padding(16.0)
             .gap(12.0)
-            .child(toggle_switch(
-                "test-switch",
-                state.entity_editor.persona_preview,
-                false,
-                |s| s.entity_editor.persona_preview = !s.entity_editor.persona_preview,
-                theme,
-            ))
+            .child(
+                Switch::new("Preview", state.entity_editor.persona_preview)
+                    .on_toggle(|s| {
+                        s.entity_editor.persona_preview = !s.entity_editor.persona_preview
+                    })
+                    .build(theme)
+                    .key("test-switch"),
+            )
             .child(choice_pills(
                 "test-pills",
                 &opts,

@@ -2,6 +2,7 @@
 
 use rune::{Chord, ChordKey, ChordMod, Tx};
 use usine_rune_core::commands::AppCommand;
+use usine_rune_core::version_gate::UpdateChannel;
 
 use super::{
     Command, CommandId, CommandScope, PageTarget, Section, Target, diff, ids, pages, tabs,
@@ -126,6 +127,17 @@ fn actions() -> Vec<Command> {
             updates::open_updates_modal(s);
         })
         .when(no_surface_over_page),
+        Command::new(ids::UPDATE_CHANNEL_TOGGLE, "", |s, _| {
+            updates::toggle_channel(s);
+        })
+        .titled(|s| {
+            let title = match s.updater.active_channel {
+                UpdateChannel::Stable => updates::PRE_RELEASE_LABEL,
+                UpdateChannel::Next => "Stop getting pre-release versions",
+            };
+            title.into()
+        })
+        .available(|s| s.updater.supports_channel_switch()),
         Command::new(ids::ACCOUNT_SIGN_OUT, "Sign out", |s, _| {
             s.sidebar_ui.account_menu_open = false;
             s.app_settings_open = false;

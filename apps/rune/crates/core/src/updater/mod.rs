@@ -6,11 +6,11 @@ pub mod platform;
 pub mod policy;
 pub mod protocol;
 pub mod service;
+pub mod snapshot;
 pub mod verify;
 
 pub use machine::{
-    Attempt, AvailableUpdate, DownloadStagePlan, MachineState, UpdaterEffect, UpdaterEvent,
-    UpdaterSnapshot, UpdaterStatus, step,
+    Attempt, AvailableUpdate, DownloadStagePlan, MachineState, UpdaterEffect, UpdaterEvent, step,
 };
 pub use platform::macos::{APPLY_UPDATE_FLAG, ApplyUpdateArgs, run_apply_update};
 pub use platform::{
@@ -32,6 +32,7 @@ pub use service::{
     UpdaterConfig, UpdaterError, UpdaterService, UpdaterStageBackend, is_actionable_status,
     load_or_create_rollout_bucket,
 };
+pub use snapshot::{UpdaterSnapshot, UpdaterStatus};
 pub use verify::{
     LINUX_SIGNATURE_DOMAIN, MACOS_BUNDLE_ID, StreamingHasher, VerifyError, sha256_hex,
     verify_file_sha256, verify_linux_ed25519, verify_macos_bundle, verify_windows_authenticode,

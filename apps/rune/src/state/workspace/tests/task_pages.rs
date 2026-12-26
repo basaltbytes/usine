@@ -186,7 +186,7 @@ fn do_work(rt: &mut Runtime<AppState>, name: &str, by: f32) -> Work {
     review::comment(&mut rt.state, line, Destination::Supervisor, &text);
     settle(rt);
     click(rt, "df0.n117/gutter/plus");
-    rt.paste(&format!("Draft {name}"));
+    rt.paste(format!("Draft {name}"));
     settle(rt);
     // Over a line, because the header of the file covers the top of the diff.
     wheel_over(rt, "df0.n116", by);
