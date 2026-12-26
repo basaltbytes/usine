@@ -16,11 +16,9 @@ use super::serialize::{
 };
 use crate::state::AppState;
 use crate::theme::UsineTheme;
-use crate::ui::components::Switch;
+use crate::ui::components::{SegmentedControl, Switch};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::editor::{
-    FormSection, choice_pills, fact_row, field_block, field_problem, field_row,
-};
+use crate::ui::settings::editor::{FormSection, fact_row, field_block, field_problem, field_row};
 
 /// The form for a new worker, which has no inspector yet.
 pub(super) fn worker_form_body(state: &AppState, worker_name: &str, theme: &UsineTheme) -> El {
@@ -59,28 +57,28 @@ pub(super) fn worker_form_sections(
         .and_then(Value::as_bool)
         .unwrap_or(false);
 
-    let kind_opts = vec![
-        ("local".to_owned(), "Local".to_owned()),
-        ("ssh".to_owned(), "SSH".to_owned()),
-        ("cloudflare".to_owned(), "Cloudflare".to_owned()),
-    ];
     let w_kind = worker_name.to_owned();
-    let kind_pills = choice_pills(
-        &format!("worker-kind-{safe_w}"),
-        &kind_opts,
+    let kind_pills = SegmentedControl::new(
+        format!("worker-kind-{safe_w}"),
+        "Kind",
+        [
+            ("local", "Local"),
+            ("ssh", "SSH"),
+            ("cloudflare", "Cloudflare"),
+        ],
         current_kind,
-        busy,
-        move |s: &mut AppState, next_kind: String| {
-            let worker = ensure_worker_object(s, &w_kind);
-            if worker.get("kind").and_then(Value::as_str) == Some(&next_kind) {
-                return;
-            }
-            set_worker_kind(worker, &next_kind);
-            s.entity_editor.form_inputs.clear();
-            s.entity_editor.changed();
-        },
-        theme,
-    );
+    )
+    .disabled(busy)
+    .on_pick(move |s, next_kind, _| {
+        let worker = ensure_worker_object(s, &w_kind);
+        if worker.get("kind").and_then(Value::as_str) == Some(next_kind) {
+            return;
+        }
+        set_worker_kind(worker, next_kind);
+        s.entity_editor.form_inputs.clear();
+        s.entity_editor.changed();
+    })
+    .build(theme);
 
     let w_pause = worker_name.to_owned();
     let mut core = Vec::new();
@@ -144,50 +142,50 @@ pub(super) fn worker_form_sections(
 
     if current_kind == "ssh" {
         let prov_mode = get_path_str(&ed.form_value, &["provisioner", "provider"]);
-        let mode_opts = vec![
-            (String::new(), "Existing machine".to_owned()),
-            ("hetzner".to_owned(), "Hetzner".to_owned()),
-            ("boat".to_owned(), "Boat".to_owned()),
-            ("boxd".to_owned(), "boxd".to_owned()),
-        ];
         let w_mode = worker_name.to_owned();
-        let mode_pills = choice_pills(
-            &format!("worker-ssh-mode-{safe_w}"),
-            &mode_opts,
-            &prov_mode,
-            busy,
-            move |s: &mut AppState, val: String| {
-                let obj = ensure_worker_object(s, &w_mode);
-                if obj
-                    .get("provisioner")
-                    .and_then(|p| p.get("provider"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    == val
-                {
-                    return;
-                }
-                if val.is_empty() {
-                    obj.remove("provisioner");
-                    obj.entry("destination".to_owned())
-                        .or_insert_with(|| Value::String(String::new()));
-                } else {
-                    obj.remove("destination");
-                    obj.remove("port");
-                    obj.remove("tailnet");
-                    obj.insert("provisioner".to_owned(), json!({ "provider": val }));
-                }
-                s.entity_editor.form_inputs.retain(|k, _| {
-                    !k.starts_with("worker.provisioner.")
-                        && !k.starts_with("worker.prov.")
-                        && !k.starts_with("worker.hetzner.")
-                        && k != "worker.destination"
-                        && k != "worker.port"
-                });
-                s.entity_editor.changed();
-            },
-            theme,
-        );
+        let mode_pills = SegmentedControl::new(
+            format!("worker-ssh-mode-{safe_w}"),
+            "Machine",
+            [
+                ("", "Existing machine"),
+                ("hetzner", "Hetzner"),
+                ("boat", "Boat"),
+                ("boxd", "boxd"),
+            ],
+            prov_mode.as_str(),
+        )
+        .disabled(busy)
+        .on_pick(move |s, val, _| {
+            let obj = ensure_worker_object(s, &w_mode);
+            if obj
+                .get("provisioner")
+                .and_then(|p| p.get("provider"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                == val
+            {
+                return;
+            }
+            if val.is_empty() {
+                obj.remove("provisioner");
+                obj.entry("destination".to_owned())
+                    .or_insert_with(|| Value::String(String::new()));
+            } else {
+                obj.remove("destination");
+                obj.remove("port");
+                obj.remove("tailnet");
+                obj.insert("provisioner".to_owned(), json!({ "provider": val }));
+            }
+            s.entity_editor.form_inputs.retain(|k, _| {
+                !k.starts_with("worker.provisioner.")
+                    && !k.starts_with("worker.prov.")
+                    && !k.starts_with("worker.hetzner.")
+                    && k != "worker.destination"
+                    && k != "worker.port"
+            });
+            s.entity_editor.changed();
+        })
+        .build(theme);
 
         let mut ssh = vec![field_block(
                 "Machine provider",

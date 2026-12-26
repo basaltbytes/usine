@@ -3,8 +3,7 @@
 
 use rune::{El, TextEdit, col, row, text};
 use rune_kit::{
-    Checkbox, NumberField, NumberFieldState, SegmentedControl, Select, SelectAppearance,
-    SelectOption, TextInput,
+    Checkbox, NumberField, NumberFieldState, Select, SelectAppearance, SelectOption, TextInput,
 };
 use serde_json::Value;
 use usine_rune_core::api::types::ConfigProblem;
@@ -15,13 +14,14 @@ use usine_rune_core::flow::{
 
 use crate::state::AppState;
 use crate::theme::UsineTheme;
-use crate::ui::components::{Switch, reveal_current_option};
+use crate::ui::components::{SegmentedControl, Switch, reveal_current_option};
 use crate::ui::loops::drawer::triggers::{field_problems, problems_list_el, streams};
 use crate::ui::loops::fields::{
     field_button, payload_field_picker, picker_shortcut, priority_value,
 };
 use crate::ui::loops::state::{
-    FlowSceneData, PayloadPickerTarget, edit_loop_field_and_check, edit_loop_full_and_check,
+    ApprovalMode, FlowSceneData, PayloadPickerTarget, edit_loop_field_and_check,
+    edit_loop_full_and_check,
 };
 
 pub(in crate::ui::loops) fn item_access(
@@ -29,7 +29,11 @@ pub(in crate::ui::loops) fn item_access(
     on_change: impl Fn(&mut AppState, &str) + Clone + 'static,
     theme: &UsineTheme,
 ) -> El {
-    let selected = usize::from(current == Some("shared"));
+    let selected = if current == Some("shared") {
+        "shared"
+    } else {
+        "exclusive"
+    };
     col()
         .w_full()
         .gap(4.0)
@@ -39,14 +43,15 @@ pub(in crate::ui::loops) fn item_access(
                 .color(theme.colors.text_secondary),
         )
         .child(
-            SegmentedControl::new(&["Exclusive", "Shared"], Some(selected))
-                .label("Item access")
-                .width(None)
-                .on_pick(move |s: &mut AppState, idx, _| {
-                    on_change(s, if idx == 1 { "shared" } else { "exclusive" });
-                })
-                .build(&theme.segmented_kit())
-                .key("loop-item-access"),
+            SegmentedControl::new(
+                "loop-item-access",
+                "Item access",
+                [("exclusive", "Exclusive"), ("shared", "Shared")],
+                selected,
+            )
+            .fill()
+            .on_pick(move |s, access, _| on_change(s, access))
+            .build(theme),
         )
         .child(
             text("Exclusive loops run alone. Shared loops can run together and leave the branch unchanged.")
@@ -87,44 +92,36 @@ pub fn settings_section(
     }
 
     // 1. Approval (mode is stored explicitly so typing "none"/"required" inside CEL never unmounts)
-    let approval_idx = match state.loops_ui.approval_mode {
-        crate::ui::loops::state::ApprovalMode::None => 0,
-        crate::ui::loops::state::ApprovalMode::Required => 1,
-        crate::ui::loops::state::ApprovalMode::Condition => 2,
-    };
     let loop_id_app = flow.id.clone();
     let approval_seg = SegmentedControl::new(
-        &["Not required", "Always required", "Condition"],
-        Some(approval_idx),
+        "drawer-approval-seg",
+        "Approval",
+        [
+            (ApprovalMode::None, "Not required"),
+            (ApprovalMode::Required, "Always required"),
+            (ApprovalMode::Condition, "Condition"),
+        ],
+        state.loops_ui.approval_mode,
     )
-    .label("Approval")
-    .width(None)
-    .on_pick(move |s: &mut AppState, idx, _| {
-        let (mode, next) = match idx {
-            0 => (
-                crate::ui::loops::state::ApprovalMode::None,
-                "none".to_owned(),
-            ),
-            1 => (
-                crate::ui::loops::state::ApprovalMode::Required,
-                "required".to_owned(),
-            ),
-            _ => {
+    .fill()
+    .on_pick(move |s, mode, _| {
+        let next = match mode {
+            ApprovalMode::None => "none".to_owned(),
+            ApprovalMode::Required => "required".to_owned(),
+            ApprovalMode::Condition => {
                 let existing = s.loops_ui.approval_cel_edit.text.trim().to_owned();
-                let val = if existing.is_empty() {
+                if existing.is_empty() {
                     s.loops_ui.approval_cel_edit = TextEdit::new("true");
                     "true".to_owned()
                 } else {
                     existing
-                };
-                (crate::ui::loops::state::ApprovalMode::Condition, val)
+                }
             }
         };
         s.loops_ui.approval_mode = mode;
         edit_loop_field_and_check(s, &loop_id_app, "approval", Some(Value::String(next)));
     })
-    .build(&theme.segmented_kit())
-    .key("drawer-approval-seg");
+    .build(theme);
 
     let mut approval_block = col()
         .w_full()
@@ -136,7 +133,7 @@ pub fn settings_section(
         )
         .child(approval_seg);
 
-    if approval_idx == 2 {
+    if state.loops_ui.approval_mode == ApprovalMode::Condition {
         let loop_id_cel = flow.id.clone();
         let picker_open = state.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Approval);
         let cel_input = TextInput::new(&state.loops_ui.approval_cel_edit)
@@ -330,22 +327,28 @@ pub fn settings_section(
         .build(&theme.kit)
         .key("drawer-max-cycles");
 
-    let perm_idx = if flow.permissions == "read" { 1 } else { 0 };
+    let permissions = if flow.permissions == "read" {
+        "read"
+    } else {
+        "write"
+    };
     let loop_id_perm = flow.id.clone();
-    let perm_seg = SegmentedControl::new(&["Write", "Read"], Some(perm_idx))
-        .label("Permissions")
-        .width(None)
-        .on_pick(move |s: &mut AppState, idx, _| {
-            let next = if idx == 1 { "read" } else { "write" };
-            edit_loop_field_and_check(
-                s,
-                &loop_id_perm,
-                "permissions",
-                Some(Value::String(next.to_owned())),
-            );
-        })
-        .build(&theme.segmented_kit())
-        .key("drawer-permissions-seg");
+    let perm_seg = SegmentedControl::new(
+        "drawer-permissions-seg",
+        "Permissions",
+        [("write", "Write"), ("read", "Read")],
+        permissions,
+    )
+    .fill()
+    .on_pick(move |s, next, _| {
+        edit_loop_field_and_check(
+            s,
+            &loop_id_perm,
+            "permissions",
+            Some(Value::String(next.to_owned())),
+        );
+    })
+    .build(theme);
 
     sec = sec.child(
         row()

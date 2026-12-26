@@ -26,6 +26,23 @@ ${view}:6 builds its own tab. Use page_tab from ui::components.
   );
 });
 
+test("names the shared component of each role", (t) => {
+  const { write, run } = repository(t, "rune-controls");
+  write(
+    view,
+    `el().role("radiogroup");
+el().role("radio");`,
+  );
+  const result = run();
+  assert.equal(result.status, 1);
+  assert.equal(
+    result.stderr,
+    `${view}:1 builds its own radiogroup. Use SegmentedControl from ui::components.
+${view}:2 builds its own radio. Use SegmentedControl from ui::components.
+`,
+  );
+});
+
 test("a continued string, a raw literal or an escaped character cannot hide a role", (t) => {
   const { write, run } = repository(t, "rune-controls");
   write(

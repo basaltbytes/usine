@@ -109,26 +109,7 @@ const fn difference(
     }
 }
 
-/// Each group that `choice_pills` draws in a scene. Don't add one: a new group uses
-/// `SegmentedControl`.
-const CHOICE_PILLS: &[&str] = &[
-    "agent-effort-coding-agent",
-    "controls-choices",
-    "controls-choices-disabled",
-    "entity-view-agent-coding-agent",
-    "entity-view-worker-eu-hetzner-1",
-    "instance-supervisor-effort",
-    "instance-supervisor-harness",
-    "instance-upgrade-channel",
-    "instance-upgrade-mode",
-    "instance-web-pages",
-    "stats-breakdown-tab",
-    "worker-kind-eu-hetzner-1",
-    "worker-ssh-mode-eu-hetzner-1",
-];
-const HARNESS_PICKER: &[&str] = &["agent-harness-picker-coding-agent"];
-
-/// Controls that a view, or `choice_pills`, draws differently from the shared control of the role.
+/// Controls that a view draws differently from the shared control of the role.
 const KNOWN_DIFFERENCES: &[Difference] = &[
     difference(
         "checkbox",
@@ -137,10 +118,6 @@ const KNOWN_DIFFERENCES: &[Difference] = &[
         1986,
     ),
     difference("checkbox", &["create-plugin-op-*"], [50.0, 6.0], 1986),
-    difference("radio", HARNESS_PICKER, [28.0, 4.0], 1986),
-    difference("radiogroup", HARNESS_PICKER, [32.0, 6.0], 1986),
-    difference("radio", CHOICE_PILLS, [24.0, 4.0], 1986),
-    difference("radiogroup", CHOICE_PILLS, [28.0, 6.0], 1986),
 ];
 
 const STATES: &[&str] = &["off", "on", "disabled", "focused"];
@@ -180,21 +157,34 @@ const SAMPLES: &[(&str, &str, &str, &[&str])] = &[
         &["disabled"],
     ),
     ("controls-checkbox-*", "checkbox", "default", STATES),
-    ("controls-segments", "radiogroup", "segments", &["off"]),
-    ("controls-segments/segment0", "radio", "segment", &["off"]),
-    ("controls-segments/segment1", "radio", "segment", &["on"]),
+    ("controls-segments", "radiogroup", "segments", &["focused"]),
     (
-        "controls-segments-states/segment0",
+        "controls-segments/segment0",
         "radio",
         "segment",
         &["focused"],
     ),
+    ("controls-segments/segment2", "radio", "segment", &["off"]),
+    ("controls-segments/segment1", "radio", "segment", &["on"]),
     (
-        "controls-segments-states/segment2",
+        "controls-segments-disabled/segment0",
         "radio",
         "segment",
         &["disabled"],
     ),
+    (
+        "controls-segments-disabled/segment1",
+        "radio",
+        "segment",
+        &["disabled"],
+    ),
+    (
+        "controls-segments-marks/segment1",
+        "radio",
+        "segment",
+        &["on"],
+    ),
+    ("controls-segments-wrap", "radiogroup", "segments", &["off"]),
     (
         "controls-segments-tabs/segment0",
         "tab",
@@ -202,27 +192,6 @@ const SAMPLES: &[(&str, &str, &str, &[&str])] = &[
         &["off"],
     ),
     ("controls-segments-tabs/segment1", "tab", "segment", &["on"]),
-    ("controls-choices-Off", "radio", DIFFERS, &["focused"]),
-    ("controls-choices-On", "radio", DIFFERS, &["on"]),
-    ("controls-choices-Other", "radio", DIFFERS, &["off"]),
-    (
-        "controls-choices-disabled-Off",
-        "radio",
-        DIFFERS,
-        &["disabled"],
-    ),
-    (
-        "controls-choices-disabled-On",
-        "radio",
-        DIFFERS,
-        &["disabled"],
-    ),
-    (
-        "controls-choices-disabled-Other",
-        "radio",
-        DIFFERS,
-        &["disabled"],
-    ),
     (
         "controls-select-*-trigger",
         "combobox",
@@ -365,7 +334,15 @@ fn control(elements: &[ElementInfo], index: usize) -> Option<Control<'_>> {
             }
             kind
         }
-        role @ ("radio" | "radiogroup" | "tab" | "combobox") => role,
+        "radiogroup" => {
+            // The segments wrap to more rows, each as high as a segment.
+            let radios = elements.iter().filter(|e| e.role == "radio");
+            let radios = radios.filter(|e| e.path.starts_with(&format!("{}/", el.path)));
+            let rows: BTreeSet<_> = radios.map(|e| e.rect[1].round() as i32).collect();
+            drawn[0] /= rows.len().max(1) as f32;
+            "radiogroup"
+        }
+        role @ ("radio" | "tab" | "combobox") => role,
         _ => return None,
     };
     Some(Control {
@@ -535,12 +512,12 @@ fn changed_controls(state: &AppState) -> El {
             .border(1.0, theme.colors.border_input)
     };
     let field = |text| TextInput::new(&TextEdit::new(text)).width(Some(200.0));
-    let choice = row()
-        .key("new-other")
-        .role("radio")
-        .h(24.0)
-        .radius(theme.kit.radius.xs)
-        .child(text("Other"));
+    // The views can't write these roles in a call to `role`: `scripts/ci/rune-controls.mjs`.
+    let custom = |key: &str, role: &'static str, height, radius| {
+        row().key(key).role(role).h(height).radius(radius)
+    };
+    let corners = &theme.kit.radius;
+    let choice = custom("new-other", "radio", 24.0, corners.xs).child(text("Other"));
     col()
         .child(field("30").height(56.0).build(&theme.kit).key("tall-input"))
         .child(
@@ -558,30 +535,16 @@ fn changed_controls(state: &AppState) -> El {
                 .border(0.0, Color::TRANSPARENT)
                 .key("bare-input"),
         )
-        .child(
-            row()
-                .key("new-options")
-                .role("radiogroup")
-                .h(28.0)
-                .radius(theme.kit.radius.sm)
-                .child(choice),
-        )
-        .child(
-            // The name and the look of a group of `choice_pills`, with another role.
-            row()
-                .key("instance-web-pages")
-                .role("checkbox")
-                .h(28.0)
-                .radius(theme.kit.radius.sm),
-        )
+        .child(custom("new-options", "radiogroup", 28.0, corners.sm).child(choice))
+        .child(custom("new-checkbox", "checkbox", 28.0, corners.sm))
         .child(zoom("flow-zoom-in", 0.0))
         .child(zoom("flow-zoom-out", theme.kit.radius.sm))
 }
 
 /// Catches a check that finds the kind of a control in its size, or that lets a new control use the
 /// entry of another: a field for one line that is as tall as a text area, a field that loses its
-/// fill or its box, a group that looks like `choice_pills`, a checkbox with the name and the look of
-/// such a group, and one of several like buttons that loses its round corners.
+/// fill or its box, a choice and a checkbox that a view draws by itself, and one of several like
+/// buttons that loses its round corners.
 #[test]
 fn a_changed_control_matches_no_other_entry() {
     let (rt, _rx) = mount_scene("controls", SIZES[0], |state| {
@@ -600,7 +563,7 @@ fn a_changed_control_matches_no_other_entry() {
             "bare-input",
             "new-options",
             "new-other",
-            "instance-web-pages",
+            "new-checkbox",
             "flow-zoom-in"
         ],
         "{unlisted:#?}"

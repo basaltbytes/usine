@@ -3,14 +3,14 @@
 use rune::{Align, Chord, ChordKey, ChordMod, El, TextEdit, col, row, text};
 use rune_kit::{
     Button, ButtonVariant, Checkbox, ControlSize, IconButton, IconButtonVariant, NumberField,
-    NumberFieldState, SegmentedControl, Select, SelectAppearance, State, TextArea, TextInput,
+    NumberFieldState, Select, SelectAppearance, State, TextArea, TextInput,
 };
 
 use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Callout, Column, Pill, Switch, SwitchRow, choice_pills, compact_empty_state, count_pill,
+    Callout, Column, Pill, SegmentedControl, Switch, SwitchRow, compact_empty_state, count_pill,
     data_table, described_label_chip, dialog_footer, external_pill, fact_row, field_block,
     field_divider, field_row, filter_field, floating_pill, gate_target_row, item_mark_el,
     jump_pill, key_legend, keycaps, loading_skeleton_row, mono_chip, nested_standard_card,
@@ -50,7 +50,7 @@ fn view(state: &AppState) -> El {
         .h_full()
         .fill(theme.colors.canvas)
         // A forced state can't show the focus of one choice in a group.
-        .on_mount(|_: &mut AppState, tx| tx.focus("controls-choices-Off", true))
+        .on_mount(|_: &mut AppState, tx| tx.focus("segment0", true))
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         })
@@ -345,18 +345,23 @@ fn switches(theme: &UsineTheme) -> El {
 }
 
 fn choices(theme: &UsineTheme) -> El {
-    let options = ["Off", "On", "Other"].map(|name| (name.to_owned(), name.to_owned()));
-    let pills = |key, disabled| choice_pills(key, &options, "On", disabled, |_, _| {}, theme);
-    let segments = || {
-        SegmentedControl::new(&["Off", "On", "Other"], Some(1))
-            .label("Segments")
-            .fit()
-            .on_pick(|_: &mut AppState, _, _| {})
+    let segments = |key| {
+        SegmentedControl::new(
+            key,
+            "Segments",
+            [("off", "Off"), ("on", "On"), ("other", "Other")],
+            "on",
+        )
+        .on_pick(|_, _, _| {})
     };
-    let kit = theme.segmented_kit();
-    let states = segments()
-        .segment_state(0, State::Focus)
-        .segment_state(2, State::Disabled);
+    let mark = || row().size(8.0, 8.0).radius(999.0).fill(theme.colors.accent);
+    let long = ["Existing machine", "Hetzner", "Cloudflare", "A computer"];
+    let wraps = SegmentedControl::new(
+        "controls-segments-wrap",
+        "Segments, in two rows",
+        long.map(|label| (label, label)),
+        "Cloudflare",
+    );
     let select = |key, state| {
         Select::new(key, &["Select", "Other"])
             .appearance(SelectAppearance::Field)
@@ -371,27 +376,22 @@ fn choices(theme: &UsineTheme) -> El {
         line(
             "Segments",
             [
-                segments().build(&kit).key("controls-segments"),
-                states.build(&kit).key("controls-segments-states"),
+                segments("controls-segments").build(theme),
+                segments("controls-segments-disabled")
+                    .disabled(true)
+                    .build(theme),
+                segments("controls-segments-marks")
+                    .marks(|value| (*value != "off").then(mark))
+                    .build(theme),
             ],
             theme,
         ),
         line(
             "As tabs",
-            [segments()
-                .as_tabs()
-                .build(&kit)
-                .key("controls-segments-tabs")],
+            [segments("controls-segments-tabs").as_tabs().build(theme)],
             theme,
         ),
-        line(
-            "Choice pills",
-            [
-                pills("controls-choices", false),
-                pills("controls-choices-disabled", true),
-            ],
-            theme,
-        ),
+        line("In rows", [wraps.on_pick(|_, _, _| {}).build(theme)], theme),
         line(
             "Select",
             [

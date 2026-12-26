@@ -662,7 +662,7 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.tokens_ui.editing_id.as_deref(), Some("tok-1"));
 
-        rt.click("token-edit-ops-mode-tok-1-clear");
+        rt.click("token-edit-ops-mode-tok-1/segment1");
         rt.frame(1.0 / 60.0);
         assert_eq!(
             rt.state.tokens_ui.edit_operations_mode,
@@ -787,7 +787,7 @@ mod tests {
         );
 
         // Select explicit Replace mode -> stays active even after losing focus and clicking a scope checkbox.
-        rt.click("token-edit-ops-mode-tok-1-replace");
+        rt.click("token-edit-ops-mode-tok-1/segment2");
         rt.frame(1.0 / 60.0);
         assert_eq!(
             rt.state.tokens_ui.edit_operations_mode,

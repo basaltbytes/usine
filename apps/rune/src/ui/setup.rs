@@ -823,13 +823,13 @@ mod tests {
         click(&mut rt, "instance-supervisor-enabled");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        rt.click("instance-supervisor-harness-remote");
+        rt.click("instance-supervisor-harness/segment1");
         rt.frame(1.0 / 60.0);
         assert_eq!(
             rt.state.entity_editor.form_value["settings"]["supervisor"]["harness"],
             "remote"
         );
-        click(&mut rt, "instance-supervisor-effort-high");
+        click(&mut rt, "instance-supervisor-effort/segment1");
         assert_eq!(
             rt.state.entity_editor.form_value["settings"]["supervisor"]["effort"],
             "high"

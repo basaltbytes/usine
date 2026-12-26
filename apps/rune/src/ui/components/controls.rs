@@ -1,12 +1,11 @@
-use super::{Switch, field_row, surface_card};
+use super::{Switch, field_row};
 use crate::commands::CommandId;
 use crate::state::AppState;
 use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
-use rune::{Cursor, El, Tx, row, text};
+use rune::{Cursor, El, Tx, row};
 use rune_kit::headless::{content_key, select_option_key};
 use rune_kit::{Button, ButtonVariant, ControlSize};
-use std::rc::Rc;
 /// Reusable two-step destructive action control (`Idle -> Confirm / Cancel`) for Delete, Remove,
 /// Revoke, and Revert flows.
 #[allow(clippy::too_many_arguments)]
@@ -113,82 +112,6 @@ impl<'a> SwitchRow<'a> {
             .focusable(false)
             .a11y_actions(&[])
     }
-}
-
-type ChoiceSelectHandler = Rc<dyn Fn(&mut AppState, String)>;
-
-/// Clean segmented pill selector for small enums (`7d/30d/all`, `local/ssh/cloudflare`,
-/// `off/deliveries/endpoint`, `all/essential`, `latest/next`, `viewer/operator/maintainer`, etc.).
-pub fn choice_pills(
-    key: &str,
-    options: &[(String, String)],
-    selected: &str,
-    disabled: bool,
-    on_select: impl Fn(&mut AppState, String) + 'static,
-    theme: &UsineTheme,
-) -> El {
-    let safe_key = sanitize_key_segment(key);
-    let handler: ChoiceSelectHandler = Rc::new(on_select);
-
-    let mut group = surface_card(row(), theme)
-        .key(safe_key.clone())
-        .role("radiogroup")
-        .shrink_by(0.0)
-        .padding(2.0)
-        .gap(2.0)
-        .center_y()
-        .flex_wrap();
-
-    for (value, label) in options {
-        let active = value == selected;
-        let opt_key = format!("{safe_key}-{}", sanitize_key_segment(value));
-        let mut pill = row()
-            .key(opt_key)
-            .role("radio")
-            .label(label.clone())
-            .checked(active)
-            .h(24.0)
-            .px(8.0)
-            .center()
-            .radius(theme.kit.radius.xs)
-            .child(
-                text(label.clone())
-                    .font(if active {
-                        theme.kit.ty.small_medium
-                    } else {
-                        theme.kit.ty.small
-                    })
-                    .color(if active {
-                        theme.colors.text
-                    } else {
-                        theme.colors.text_muted
-                    })
-                    .nowrap(),
-            );
-
-        if active {
-            pill = pill
-                .fill(theme.colors.surface)
-                .border(1.0, theme.colors.border_input);
-        } else if !disabled {
-            pill = pill.hover_fill(theme.colors.hover_subtle);
-        }
-
-        if disabled {
-            pill = pill.opacity(0.50).disabled(true);
-        } else {
-            let cb = Rc::clone(&handler);
-            let val = value.clone();
-            pill = pill
-                .cursor(Cursor::Pointer)
-                .focusable(true)
-                .on_press(move |s: &mut AppState| cb(s, val.clone()));
-        }
-
-        group = group.child(pill);
-    }
-
-    group
 }
 
 /// Shows option `current` whole when the list of select `key` opens. Call it once the select has

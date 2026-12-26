@@ -288,7 +288,7 @@ fn save_tailnet_worker_after_click(control: &str) -> Value {
 #[test]
 fn switching_from_ssh_to_local_keeps_shared_fields_and_drops_ssh_configuration() {
     assert_eq!(
-        save_tailnet_worker_after_click("worker-kind-runner-local"),
+        save_tailnet_worker_after_click("worker-kind-runner/segment0"),
         json!({
             "name": "runner", "kind": "local", "max_concurrent_attempts": 3, "paused": true
         })
@@ -305,7 +305,7 @@ fn disabling_gateway_drops_worker_tailnet_and_keeps_ssh_destination() {
 
 #[test]
 fn choosing_provisioner_drops_worker_tailnet_and_keeps_gateway() {
-    let saved = save_tailnet_worker_after_click("worker-ssh-mode-runner-boat");
+    let saved = save_tailnet_worker_after_click("worker-ssh-mode-runner/segment2");
     assert_eq!(saved["provisioner"]["provider"], "boat");
     assert_eq!(saved["gateway"]["domain"], "gw.internal");
     assert!(saved.get("tailnet").is_none());
@@ -799,7 +799,7 @@ fn worker_detail_edit_switches_to_cloudflare_and_suggests_dynamic_providers() {
     rt.settle_all();
 
     // Switch worker kind from Local to Cloudflare
-    rt.click("worker-kind-cf-sandbox-cloudflare");
+    rt.click("worker-kind-cf-sandbox/segment2");
     rt.frame(1.0 / 60.0);
     assert_eq!(
         rt.state.entity_editor.form_value["kind"],
@@ -948,7 +948,7 @@ fn workers_toggles_prune_stale_form_inputs_and_invalid_numeric_blocks_save() {
     );
 
     // M3: Switching provisioner provider prunes `worker.provisioner.*` from form_inputs.
-    rt.click("worker-ssh-mode-ssh-box-hetzner");
+    rt.click("worker-ssh-mode-ssh-box/segment1");
     rt.frame(1.0 / 60.0);
     assert!(
         !rt.state
@@ -959,7 +959,7 @@ fn workers_toggles_prune_stale_form_inputs_and_invalid_numeric_blocks_save() {
     );
 
     // m1: Switch to existing-machine SSH and verify invalid numeric text is preserved & blocks Save.
-    rt.click("worker-ssh-mode-ssh-box-");
+    rt.click("worker-ssh-mode-ssh-box/segment0");
     rt.frame(1.0 / 60.0);
     rt.state.entity_editor.form_value["max_concurrent_attempts"] = json!("not-a-number");
     rt.state.entity_editor.form_value["port"] = json!("abc");

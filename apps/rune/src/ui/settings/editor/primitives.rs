@@ -2,7 +2,7 @@
 use crate::state::AppState;
 use crate::theme::UsineTheme;
 pub use crate::ui::components::{
-    choice_pills, fact_row, field_block, field_divider, field_row, titled_card as settings_card,
+    fact_row, field_block, field_divider, field_row, titled_card as settings_card,
     tone_pill as status_pill, two_step_danger_button,
 };
 use crate::ui::components::{page_header, page_scroll};

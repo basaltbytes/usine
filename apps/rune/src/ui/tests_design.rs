@@ -825,38 +825,22 @@ fn tasks_scroll_horizontally_inside_the_card_only_in_narrow_windows() {
 #[test]
 fn page_tabs_and_view_switches_keep_their_height_and_label_style() {
     let theme = UsineTheme::mocha();
+    let mut segments = 0;
     for size in SIZES {
         for &(name, _) in scenes() {
             let (rt, _rx) = mount_scene(name, size, |_| {});
             let elements = rt.elements();
-            let switch = match name {
-                "loops" | "loops-list" => Some("loops-view-switch"),
-                "run-drawer" => Some("run-drawer-tabs"),
-                "history" => Some("history-kind-instance"),
-                "overview-stats" => Some("stats-window"),
-                "task-files" => Some("diff-mode-switch-188"),
-                _ => None,
-            };
-            if let Some(key) = switch {
-                let control = keyed(&elements, key);
-                assert_eq!(control.rect[3], 28.0, "{name} {size:?} {key}");
-                assert!(
-                    matches!(control.role, "radiogroup" | "tablist"),
-                    "{name} {key} {}",
-                    control.role
-                );
-                for label in elements
-                    .iter()
-                    .filter(|el| el.text_style.is_some() && el.path.starts_with(&control.path))
-                {
-                    assert!(!label.text_cut, "{name} {size:?} {}", label.path);
-                }
-            }
             for (index, el) in elements.iter().enumerate() {
                 let key = el.key.as_deref().unwrap_or_default();
-                if key == "segment0" {
-                    let control = &elements[el.parent.expect("segment group")];
-                    assert_eq!(control.rect[3], 28.0, "{name} {size:?} {}", control.path);
+                if key.starts_with("segment") && matches!(el.role, "radio" | "tab") {
+                    assert_eq!(el.rect[3], 28.0, "{name} {size:?} {}", el.path);
+                    let seen = el.visible[2];
+                    assert!(
+                        seen == 0.0 || el.rect[2] - seen < 0.5,
+                        "{name} {size:?}: {} is cut",
+                        el.path
+                    );
+                    segments += 1;
                 }
                 if !matches!(key, "instance-settings-tabs" | "task-page-tabs")
                     && !key.starts_with("project-settings-tabs-")
@@ -894,6 +878,7 @@ fn page_tabs_and_view_switches_keep_their_height_and_label_style() {
             }
         }
     }
+    assert!(segments > 0);
 }
 
 #[test]

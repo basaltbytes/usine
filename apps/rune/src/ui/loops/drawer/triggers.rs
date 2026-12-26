@@ -149,7 +149,7 @@ pub fn triggers_section(
                 .w_full()
                 .gap(4.0)
                 .child(
-                    text("Runs on")
+                    text(streams::RUNS_ON)
                         .font(theme.kit.ty.small_medium)
                         .color(theme.colors.text_secondary),
                 )

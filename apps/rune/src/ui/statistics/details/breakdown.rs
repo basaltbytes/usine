@@ -1,9 +1,10 @@
 use super::{detail_card, median_label, outcome_total};
 use crate::state::{AppState, StatisticsBreakdownTab, format_cost, format_tokens};
 use crate::theme::UsineTheme;
-use crate::ui::components::{Column, brand_mark_el, compact_empty_state, data_table};
+use crate::ui::components::{
+    Column, SegmentedControl, brand_mark_el, compact_empty_state, data_table,
+};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::editor::choice_pills;
 use crate::ui::statistics::models::harness_display_label;
 use crate::ui::statistics::right_cell;
 use crate::ui::statistics::{format_int, percent_label, window_phrase};
@@ -26,30 +27,18 @@ pub(super) fn render_breakdown_card(
     theme: &UsineTheme,
 ) -> El {
     let tab = state.statistics.breakdown_tab;
-    let selected = match tab {
-        StatisticsBreakdownTab::Loop => "loop",
-        StatisticsBreakdownTab::Agent => "agent",
-        StatisticsBreakdownTab::Model => "model",
-    };
-    let tab_options = vec![
-        ("loop".to_owned(), "Loop".to_owned()),
-        ("agent".to_owned(), "Agent".to_owned()),
-        ("model".to_owned(), "Model".to_owned()),
-    ];
-    let tabs_el = choice_pills(
+    let switch = SegmentedControl::new(
         "stats-breakdown-tab",
-        &tab_options,
-        selected,
-        false,
-        |s: &mut AppState, val: String| {
-            s.statistics.breakdown_tab = match val.as_str() {
-                "agent" => StatisticsBreakdownTab::Agent,
-                "model" => StatisticsBreakdownTab::Model,
-                _ => StatisticsBreakdownTab::Loop,
-            };
-        },
-        theme,
-    );
+        "Break down by",
+        [
+            (StatisticsBreakdownTab::Loop, "Loop"),
+            (StatisticsBreakdownTab::Agent, "Agent"),
+            (StatisticsBreakdownTab::Model, "Model"),
+        ],
+        tab,
+    )
+    .on_pick(|s, tab, _| s.statistics.breakdown_tab = tab)
+    .build(theme);
 
     let (title, count_col_label, entries): (&str, &str, Vec<BreakdownEntry<'_>>) = match tab {
         StatisticsBreakdownTab::Loop => (
@@ -163,7 +152,7 @@ pub(super) fn render_breakdown_card(
             let safe_name = sanitize_key_segment(&entry.name);
             let r = table.row(
                 row()
-                    .key(format!("stats-breakdown-row-{selected}-{idx}-{safe_name}"))
+                    .key(format!("stats-breakdown-row-{idx}-{safe_name}"))
                     .py(8.0)
                     .center_y(),
                 [
@@ -201,5 +190,5 @@ pub(super) fn render_breakdown_card(
         table.build(rows, theme)
     };
 
-    detail_card(title, Some(tabs_el), body, theme)
+    detail_card(title, Some(switch), body, theme)
 }

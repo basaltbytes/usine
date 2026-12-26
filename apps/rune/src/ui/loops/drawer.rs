@@ -10,7 +10,6 @@ pub mod triggers;
 use rune::{Cursor, El, ScrollSpec, col, el, icon, row, text};
 use rune_kit::{
     Button, ButtonVariant, CodeEditor, ControlSize, IconButton, IconButtonVariant, ScrollBar,
-    SegmentedControl,
 };
 use serde_json::Value;
 use usine_rune_core::commands::AppCommand;
@@ -19,7 +18,7 @@ use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_pl
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::code_lines::syntax_theme;
-use crate::ui::components::{Callout, Pill, overlay_surface, status_badge};
+use crate::ui::components::{Callout, Pill, SegmentedControl, overlay_surface, status_badge};
 use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
@@ -230,10 +229,6 @@ fn drawer_header(
     theme: &UsineTheme,
 ) -> El {
     let loop_id_preview = flow.id.clone();
-    let mode_idx = match state.loops_ui.drawer_mode {
-        DrawerEditorMode::Form => 0,
-        DrawerEditorMode::Yaml => 1,
-    };
 
     let configured = state
         .configuration
@@ -278,26 +273,17 @@ fn drawer_header(
         .child(pause_resume_btn)
         .child(close_btn);
 
-    let mode_seg = SegmentedControl::new(&["Form", "YAML"], Some(mode_idx))
-        .label("Editor mode")
-        .fit()
-        .on_pick(move |s: &mut AppState, idx, _| {
-            let next_mode = if idx == 1 {
-                DrawerEditorMode::Yaml
-            } else {
-                DrawerEditorMode::Form
-            };
-            if s.loops_ui.drawer_mode == next_mode {
-                return;
-            }
-            if next_mode == DrawerEditorMode::Form && s.loops_ui.is_yaml_dirty() {
-                // Keep unsaved YAML buffer untouched if returning via Discard/Save; allow switch
-                // cleanly only after warning or reset.
-            }
-            s.loops_ui.drawer_mode = next_mode;
-        })
-        .build(&theme.segmented_kit())
-        .key("drawer-mode-seg");
+    let mode_seg = SegmentedControl::new(
+        "drawer-mode-seg",
+        "Editor mode",
+        [
+            (DrawerEditorMode::Form, "Form"),
+            (DrawerEditorMode::Yaml, "YAML"),
+        ],
+        state.loops_ui.drawer_mode,
+    )
+    .on_pick(|s, mode, _| s.loops_ui.drawer_mode = mode)
+    .build(theme);
 
     let actions_row = row()
         .w_full()

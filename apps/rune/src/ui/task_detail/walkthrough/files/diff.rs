@@ -1,11 +1,12 @@
 use super::rows::{render_split_diff, render_unified_row};
 use crate::state::{AppState, WalkthroughDiffMode, compute_cached_file_diff};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::SegmentedControl;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::task_detail::outputs;
 use crate::ui::task_detail::walkthrough::WalkthroughCtx;
 use rune::{El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use std::collections::HashMap;
 use usine_rune_core::walkthrough::{
     FileContentResolution, OmissionReason, WalkthroughFile, WalkthroughFileDiff,
@@ -195,27 +196,28 @@ fn render_mode_toolbar(
     active_mode: WalkthroughDiffMode,
 ) -> El {
     let theme = ctx.theme;
-    let modes = [WalkthroughDiffMode::Unified, WalkthroughDiffMode::Split];
     let fkey = file_key.to_owned();
     let seg = SegmentedControl::new(
-        &[ctx.strings.unified(), ctx.strings.split()],
-        modes.iter().position(|&mode| mode == active_mode),
+        format!("{}-mode", sanitize_key_segment(file_key)),
+        "Diff mode",
+        [
+            (WalkthroughDiffMode::Unified, ctx.strings.unified()),
+            (WalkthroughDiffMode::Split, ctx.strings.split()),
+        ],
+        active_mode,
     )
-    .label("Diff mode")
-    .fit()
-    .on_pick(move |s: &mut AppState, index, _| {
+    .on_pick(move |s, mode, _| {
         if let Some(active) = s.active_task.as_mut() {
             active
                 .walkthrough
                 .file_diff_modes
-                .insert(fkey.clone(), modes[index]);
+                .insert(fkey.clone(), mode);
             if !active.walkthrough.file_diff_cache.contains_key(&fkey) {
                 active.recompute_open_file_diffs(&s.theme);
             }
         }
     })
-    .build(&theme.segmented_kit())
-    .key(format!("{}-mode", sanitize_key_segment(file_key)));
+    .build(theme);
 
     row()
         .w_full()

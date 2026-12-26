@@ -870,7 +870,7 @@ fn discard_restores_the_new_rule_template_and_renaming_keeps_edits() {
 #[test]
 fn new_rule_saves_paused_with_project_scope_and_typed_filters() {
     let (mut rt, mut rx) = new_rule_draft();
-    rt.click("rule-scope-core");
+    rt.click("rule-scope/segment1");
     rt.click("rule-field-max_cycles");
     rt.paste("6");
     rt.click("rule-field-selector.repos");
@@ -967,7 +967,7 @@ fn back_keeps_unsaved_rule_edits_and_stay_allows_saving_the_draft() {
         ],
     );
     rt.click("rule-paused");
-    rt.click("rule-scope-");
+    rt.click("rule-scope/segment0");
     rt.click("rule-back");
     assert_eq!(
         rt.state.entity_editor.leave_guard,

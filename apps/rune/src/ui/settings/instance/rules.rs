@@ -9,11 +9,11 @@ use usine_rune_core::flow::{field_value, with_field};
 use crate::commands::{history_target, ids, rule_target};
 use crate::state::{AppState, CreateEntityStep, EditorSlot, Route};
 use crate::theme::UsineTheme;
-use crate::ui::components::Switch;
+use crate::ui::components::{SegmentedControl, Switch};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::access::scope_value;
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, choice_pills, create_entity_panel, dispatch_entity_save,
+    EditorLayout, EntityEditorConfig, create_entity_panel, dispatch_entity_save,
     entity_editor_shell, field_block, field_divider, field_problem, field_row, settings_card,
     settings_page, status_pill,
 };
@@ -239,12 +239,9 @@ fn rule_form(state: &AppState, disabled: bool, theme: &UsineTheme) -> El {
             "Scope",
             None,
             field_problem(state, "scope"),
-            choice_pills(
-                "rule-scope",
-                &scopes,
-                selected,
-                disabled,
-                |s, project| {
+            SegmentedControl::new("rule-scope", "Scope", scopes, selected)
+                .disabled(disabled)
+                .on_pick(|s, project, _| {
                     let scope = if project.is_empty() {
                         PermissionScope::Instance
                     } else {
@@ -252,9 +249,8 @@ fn rule_form(state: &AppState, disabled: bool, theme: &UsineTheme) -> El {
                     };
                     let value = scope_value(&s.entity_editor.form_value["scope"], scope);
                     update(s, "scope", Some(value));
-                },
-                theme,
-            ),
+                })
+                .build(theme),
             theme,
         ));
     for (path, label, hint) in [

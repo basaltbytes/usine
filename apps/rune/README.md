@@ -164,8 +164,7 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | Switch | `Switch`. Pass the text of its label as the name for screen readers. | `controls` |
 | Setting in a dialog, moved by a command | `SwitchRow` | `controls`, `app-settings` |
 | Checkbox | `rune_kit::Checkbox` | `controls`, `loops-drawer` |
-| Switch between views, or one of a few options | `rune_kit::SegmentedControl`, built with `theme.segmented_kit()` | `controls`, `loops` |
-| One of a few options in a form | `choice_pills` | `controls`, `agent-detail` |
+| Switch between views, or one of a few options | `SegmentedControl`. The segments wrap to more rows where they don't fit in one. | `controls`, `loops`, `agent-detail` |
 | One of many options | `rune_kit::Select` | `controls`, `app-settings-themes` |
 | Tabs of a page | `page_tabs`, `page_tab` | `controls`, `instance-settings` |
 | Menu | `rune_kit::Menu` | `loops-menu` |
@@ -195,8 +194,8 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 
 Three checks keep one look for each control:
 
-- Clippy rejects `rune_kit::Switch` in a view.
-- `scripts/ci/rune-controls.mjs` rejects a view that sets the role `switch`, `tab`, or `tablist` itself.
+- Clippy rejects `rune_kit::SegmentedControl` and `rune_kit::Switch` in a view.
+- `scripts/ci/rune-controls.mjs` rejects a view that sets the role `radio`, `radiogroup`, `switch`, `tab`, or `tablist` itself.
 - `src/ui/tests_design/controls.rs` compares the height and the corner radius of each button, checkbox, radio, tab, select, and text field in every scene with the sizes in `DECLARED`. To add a size, list it there, show it in `src/ui/scenes/controls.rs`, and add its key to `SAMPLES`, which lists the sizes and states that the scene must show.
 
 The last check has three lists of controls with another look:

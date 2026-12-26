@@ -3,7 +3,13 @@ import { rustCode } from "./rust-code.mjs";
 import { workingFiles } from "./working-files.mjs";
 
 const components = "apps/rune/src/ui/components/";
-const owners = { switch: "Switch", tab: "page_tab", tablist: "page_tabs" };
+const owners = {
+  radio: "SegmentedControl",
+  radiogroup: "SegmentedControl",
+  switch: "Switch",
+  tab: "page_tab",
+  tablist: "page_tabs",
+};
 
 for (const file of workingFiles(":(glob)apps/rune/src/ui/**/*.rs")) {
   if (file.startsWith(components)) continue;
