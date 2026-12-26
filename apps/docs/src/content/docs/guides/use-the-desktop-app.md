@@ -168,9 +168,9 @@ Select the arrow beside **Running**, **Conversations**, a project, **Agents**, o
 
 Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Desktop plugins…**, **Settings…**, **Updates…**, or **Sign out**.
 
-The path at the top of a page, such as **Core › Tasks**, stays in place while the page scrolls. Select an entry to open that page.
+The path in the top bar, such as **Core › Tasks**, shows where the page is. Select an entry to open that page.
 
-The window shows one page, and a page you open replaces it. If the page on screen has unsaved changes, the app asks before it discards them. When you restart the app or return to a saved connection, the page you had open comes back with its scroll position. To keep several pages open, [turn on tabs](#work-in-tabs).
+The window shows one page, and a page you open replaces it. If the page on screen has unsaved changes, or the name of an entity that you haven't created yet, the app asks before it discards them. When you restart the app or return to a saved connection, the page you had open comes back with its scroll position. To keep several pages open, [turn on tabs](#work-in-tabs).
 
 ### Work in tabs
 
@@ -186,7 +186,7 @@ When you turn tabs off, the page of the selected tab stays and the other tabs cl
 
 While tabs are off, a click with **Command** or **Ctrl** and a click with the middle mouse button open a page as any click does. The [`tab` commands](#change-keyboard-shortcuts) don't run, and the app doesn't use their default shortcuts.
 
-The rest of this section describes the app with tabs on. The app opens pages in tabs at the top of the window. A page you open replaces the page in the current tab. If a tab already shows that page, the app selects the tab instead. If a tab shows the task of a pull request, opening that pull request selects the tab. A pull request that you open before its task keeps its own tab, and the two tabs can then show the same task. **Loops**, **Conversations**, and the settings and administration pages use one tab each, whichever project, conversation, or entity you open in them.
+The rest of this section describes the app with tabs on. The app opens pages in tabs at the top of the window, and the path moves to the first row of the page. A page you open replaces the page in the current tab. If a tab already shows that page, the app selects the tab instead. If a tab shows the task of a pull request, opening that pull request selects the tab. A pull request that you open before its task keeps its own tab, and the two tabs can then show the same task. **Loops**, **Conversations**, and the settings and administration pages use one tab each, whichever project, conversation, or entity you open in them.
 
 - To open a page in a new tab and stay on the current page, hold **Command** on macOS or **Ctrl** on Windows and Linux while you select a link, or select it with the middle mouse button. A run you open this way opens on its own page, not in the drawer. If a tab already shows the page, that tab flashes.
 - To open a conversation in a new tab, you can also right-click it and select **Open in new tab**.
@@ -320,7 +320,7 @@ If you see **No project access**, ask an instance admin to grant you a role. You
 
 Rest the pointer on a board card, task row, or run entry for 150 milliseconds to start loading its details. If you open it while it loads, the app uses the same request. The heading shows information from the list while the rest of the page loads.
 
-The app keeps the eight most recent tasks and four most recent runs in memory. When you return to one, you can read the saved copy while the app checks for changes. A run keeps up to 1,500 transcript events. Expand the drawer to continue reading on the run page.
+The app keeps the eight most recent tasks and four most recent runs in memory. It also keeps every task and run with text that you haven't sent, such as a message, a prompt, or an open comment box, until you restart the app. When you return to one, you can read the saved copy while the app checks for changes. A run keeps up to 1,500 transcript events. Expand the drawer to continue reading on the run page.
 
 Switching connections, restarting the app, or receiving a reset from the server clears these copies. While live updates stay connected, returning to **Overview**, **Board**, or **Tasks** reuses list data until the server reports a relevant change.
 
