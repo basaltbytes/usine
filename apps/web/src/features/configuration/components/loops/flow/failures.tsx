@@ -1,4 +1,6 @@
 import { WarningCircleIcon } from "@phosphor-icons/react";
+import type { LoopName } from "@usine/core/loop";
+import type { ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import type { LabelDrafts, LanesDraft } from "~/features/configuration/lib/flow/label/drafts";
 import type { DraftFailure } from "~/features/configuration/lib/flow/save";
@@ -19,6 +21,46 @@ const reason = (failure: DraftFailure): string => {
       return failure.message;
   }
 };
+
+type UnsavedAlertProps = {
+  readonly children: ReactNode;
+  /** The label of the button that drops the change. */
+  readonly action: string;
+  readonly drop: () => void;
+  /** Whether a save runs, so that the button waits for it. */
+  readonly saving: boolean;
+};
+
+const UnsavedAlert = ({ children, action, drop, saving }: UnsavedAlertProps) => (
+  <div role="alert" className="flex items-start gap-1.5 text-sm text-destructive">
+    <WarningCircleIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+    <div className="flex min-w-0 flex-col items-start gap-2">
+      <p className="wrap-anywhere">{children}</p>
+      <Button variant="outline" size="sm" disabled={saving} onClick={drop}>
+        {action}
+      </Button>
+    </div>
+  </div>
+);
+
+type DeletedLoopsProps = {
+  readonly loops: ReadonlyArray<LoopName>;
+  readonly discard: (loop: LoopName) => void;
+  readonly saving: boolean;
+};
+
+/** The loops with unsaved changes that another member deleted, which no node shows anymore. */
+export const DeletedLoops = ({ loops, discard, saving }: DeletedLoopsProps) =>
+  loops.map((loop) => (
+    <UnsavedAlert
+      key={loop}
+      action={flowCopy.deleted.discard}
+      drop={() => discard(loop)}
+      saving={saving}
+    >
+      {flowCopy.deleted.message(loop)}
+    </UnsavedAlert>
+  ));
 
 type DraftFailuresProps = {
   readonly labels: LabelDrafts;
@@ -67,16 +109,8 @@ export const DraftFailures = ({
         ]),
   ];
   return failures.map(({ key, title, failure, reload, action }) => (
-    <div key={key} role="alert" className="flex items-start gap-1.5 text-sm text-destructive">
-      <WarningCircleIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-      <div className="flex min-w-0 flex-col items-start gap-2">
-        <p className="wrap-anywhere">
-          {title} {reason(failure)}
-        </p>
-        <Button variant="outline" size="sm" disabled={saving} onClick={reload}>
-          {action}
-        </Button>
-      </div>
-    </div>
+    <UnsavedAlert key={key} action={action} drop={reload} saving={saving}>
+      {title} {reason(failure)}
+    </UnsavedAlert>
   ));
 };

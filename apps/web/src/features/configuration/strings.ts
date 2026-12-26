@@ -759,6 +759,11 @@ export const flowCopy = {
     stay: "Keep editing",
     discard: "Discard",
   },
+  deleted: {
+    message: (loop: string) =>
+      `Loop ${loop} was deleted. Your unsaved changes to it can't be saved.`,
+    discard: "Discard changes",
+  },
   saveSummary: (saved: FlowCounts, failed: FlowCounts) =>
     [
       ...(flowTotal(saved) > 0 ? [`Saved ${flowList(saved)}.`] : []),

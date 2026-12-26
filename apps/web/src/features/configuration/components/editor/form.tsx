@@ -12,6 +12,7 @@ import { ErrorAlert } from "~/components/error-alert";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { EntityFields, hasEntityFields } from "~/features/configuration/components/forms/entity";
+import { LeaveGuard } from "~/features/configuration/components/loops/leave";
 import {
   type EditorDraft,
   draftPayload,
@@ -69,6 +70,8 @@ type ConfigurationEditorFormProps = {
    * Discard changes, which needs one too.
    */
   readonly requireChange?: boolean;
+  /** Asks before another page drops a changed draft. */
+  readonly guardLeave?: boolean;
   /** Called at each change to the draft. */
   readonly onEdit?: () => void;
   readonly onSaved: () => void;
@@ -93,6 +96,7 @@ const EditorForm = ({
   entity,
   initial,
   requireChange = false,
+  guardLeave = false,
   onEdit,
   onSaved,
   cancel,
@@ -165,6 +169,12 @@ const EditorForm = ({
         write.mutate({ action: "save", key: entity, payload }, { onSuccess: onSaved });
       }}
     >
+      {guardLeave && (
+        <LeaveGuard
+          unsaved={changed}
+          drops={({ current, next }) => current.pathname !== next.pathname}
+        />
+      )}
       {hasForm && (
         <CommandButton
           command={editor.mode === "form" ? formCopy.text : formCopy.form}

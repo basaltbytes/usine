@@ -1,4 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
+import type { ShouldBlockFn } from "@tanstack/react-router";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { Project } from "@usine/core/project";
 import type { ConfigurationView } from "@usine/api/configuration";
@@ -32,14 +33,27 @@ import { navigationCopy } from "~/lib/configuration/strings";
 import { rejectionMessage } from "~/lib/api";
 import { streamNamed, useStreams } from "~/lib/configuration/capabilities";
 import { LoopsViewSwitch } from "~/features/configuration/components/loops/view-switch";
+import { LeaveGuard } from "~/features/configuration/components/loops/leave";
 import type { PauseLoop } from "~/features/configuration/components/loops/list";
 import { stringValue } from "~/features/configuration/lib/forms";
 import { objectValue } from "~/lib/configuration/json";
 import type { FlowAgent, LabelEditor, ShownLoop } from "./context";
-import { DraftFailures } from "./failures";
-import { LeaveGuard } from "./leave";
+import { DeletedLoops, DraftFailures } from "./failures";
 import { QuarantinedStrip, ScheduleStrip, type QuarantinedNode } from "./strips";
 import { FlowWorkspace } from "./workspace";
+
+/** The route of the Loops page, which the Flow view is on. */
+const loopsRoute = "/projects/$project/loops/";
+
+/**
+ * Returns whether a navigation drops the Flow view's drafts: to another page, the List view, or
+ * another project. One that stays on the view, such as one that opens a run, keeps them.
+ */
+const leavesFlow: ShouldBlockFn = ({ current, next }) =>
+  current.routeId !== loopsRoute ||
+  next.routeId !== loopsRoute ||
+  current.search.view !== next.search.view ||
+  current.params.project !== next.params.project;
 
 type LoopsFlowProps = {
   readonly configuration: ConfigurationView;
@@ -55,7 +69,7 @@ type LoopsFlowProps = {
  * Save writes entity by entity.
  */
 export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => {
-  const drafts = useLoopDrafts(project.id);
+  const drafts = useLoopDrafts(project.id, configuration);
   const streams = useStreams();
   const inProject = projectLoops(configuration, project);
   const subject = (stream: string) => streamNamed(streams, stream)?.subject;
@@ -173,7 +187,11 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
           )}
           {canEdit && changes > 0 && (
             <>
-              <CommandButton command={flowCopy.save} disabled={drafts.saving} onClick={drafts.save}>
+              <CommandButton
+                command={flowCopy.save}
+                disabled={!drafts.canSave}
+                onClick={drafts.save}
+              >
                 {drafts.saving ? flowCopy.saving : flowCopy.save}
               </CommandButton>
               <CommandButton
@@ -190,6 +208,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
         </>
       }
     >
+      <DeletedLoops loops={drafts.deleted} discard={drafts.discardLoop} saving={drafts.saving} />
       <DraftFailures
         labels={drafts.labels}
         lanes={drafts.lanes}
@@ -197,7 +216,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
         reloadLanes={drafts.reloadLanes}
         saving={drafts.saving}
       />
-      <LeaveGuard unsaved={changes > 0} />
+      <LeaveGuard unsaved={changes > 0} drops={leavesFlow} />
       {projectRead.isError && <ErrorAlert message={rejectionMessage(projectRead.error)} />}
       {drafts.error !== null && <ErrorAlert message={rejectionMessage(drafts.error)} />}
       {empty ? (

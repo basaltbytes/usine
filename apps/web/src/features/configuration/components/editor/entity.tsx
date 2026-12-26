@@ -143,6 +143,7 @@ export const EntityEditor = ({
         <ConfigurationEditorForm
           entity={entity}
           initial={storedBase(mode.initial)}
+          guardLeave={entity.kind === "loop"}
           onSaved={() => {
             setMode({ _tag: "read" });
             setSaved(true);

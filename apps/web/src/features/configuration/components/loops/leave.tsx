@@ -1,4 +1,4 @@
-import { useBlocker } from "@tanstack/react-router";
+import { type ShouldBlockFn, useBlocker } from "@tanstack/react-router";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,28 +13,20 @@ import { flowCopy } from "~/features/configuration/strings";
 
 const copy = flowCopy.leave;
 
-/** The route of the Loops page, which the Flow view is on. */
-const loopsRoute = "/projects/$project/loops/";
-
 type LeaveGuardProps = {
-  /** Whether the Flow view has drafts that leaving would drop. */
+  /** Whether the page has changes that leaving would drop. */
   readonly unsaved: boolean;
+  /** Returns whether a navigation drops them. */
+  readonly drops: ShouldBlockFn;
 };
 
 /**
- * Asks before a navigation that drops the Flow view's drafts: another page, the List view, or
- * another project. The browser asks in its own words before it closes or reloads the tab. A
- * navigation that stays on the view, such as one that opens a run, isn't stopped.
+ * Asks before a navigation that drops unsaved changes. The browser asks in its own words before it
+ * closes or reloads the tab.
  */
-export const LeaveGuard = ({ unsaved }: LeaveGuardProps) => {
+export const LeaveGuard = ({ unsaved, drops }: LeaveGuardProps) => {
   const blocker = useBlocker({
-    shouldBlockFn: ({ current, next }) => {
-      if (!unsaved) return false;
-      if (current.routeId !== loopsRoute || next.routeId !== loopsRoute) return true;
-      return (
-        current.search.view !== next.search.view || current.params.project !== next.params.project
-      );
-    },
+    shouldBlockFn: (navigation) => unsaved && drops(navigation),
     enableBeforeUnload: unsaved,
     withResolver: true,
   });
