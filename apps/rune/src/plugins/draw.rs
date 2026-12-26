@@ -4,6 +4,7 @@ use rune::Icon;
 use rune_psychoscript::Data;
 use usine_rune_core::plugins::{contract, one_line};
 
+use super::api::read_call;
 use super::snapshots::{Snapshots, View};
 use crate::commands::{CommandCall, ids};
 use crate::slots::{Mark, StatusItem, Tone};
@@ -18,6 +19,8 @@ const MAX_WORDS: usize = 200;
 pub(super) struct Drawn {
     /// What to show, or why the script can't say.
     pub item: Result<Option<StatusItem>, String>,
+    /// See [`Decoded::press`].
+    pub press: Option<Result<CommandCall, String>>,
     /// Why a press on the item does nothing, when the script can't run its command.
     pub refused: Option<String>,
     pub version: u64,
@@ -51,8 +54,8 @@ impl AppState {
         match &drawn.item {
             Ok(item) => {
                 let mut item = item.clone()?;
-                if drawn.refused.is_some() {
-                    item.press = None;
+                if drawn.refused.is_none() {
+                    item.press = drawn.press.clone().and_then(Result::ok);
                 }
                 Some(item)
             }
@@ -71,6 +74,8 @@ impl AppState {
 #[derive(Debug, Default)]
 pub(super) struct Decoded {
     pub item: Option<StatusItem>,
+    /// The command of the item, or why the app doesn't read its ID. `item` leaves it out.
+    pub press: Option<Result<CommandCall, String>>,
     pub unknown: Vec<String>,
 }
 
@@ -109,16 +114,15 @@ pub(super) fn decode(data: &Data) -> Result<Decoded, String> {
         get("meter").map(meter).transpose()?
     };
     // The whole ID, because a shorter one can be another command.
+    let mut press = None;
     if let Some(command) = get("command") {
         let command = command
             .as_str()
             .ok_or("command must be the ID of a command")?;
-        let mut call = CommandCall::from(command);
-        if let Some(target) = get("target") {
-            let target = target.as_str().ok_or("target must be text")?;
-            call.target = Some(target.to_owned());
-        }
-        item = item.on_press(call);
+        let target = get("target")
+            .map(|target| target.as_str().ok_or("target must be text"))
+            .transpose()?;
+        press = Some(read_call(command, target.map(str::to_owned)));
     }
 
     let shape = contract::shape("StatusItem");
@@ -128,6 +132,7 @@ pub(super) fn decode(data: &Data) -> Result<Decoded, String> {
     Ok(Decoded {
         unknown: unknown.cloned().collect(),
         item: Some(item),
+        press,
     })
 }
 
@@ -239,10 +244,7 @@ mod tests {
         let item = decoded.item.expect("an item");
         assert!(item.text.starts_with("two lines word") && item.text.ends_with('…'));
         assert!(matches!(item.mark, Some(Mark::Dot(Tone::Bad))));
-        assert_eq!(
-            item.press.map(|call| call.to_string()).as_deref(),
-            Some("task.open:core#12")
-        );
+        assert_eq!(decoded.press, Some(Ok(ids::TASK_OPEN.on("core#12"))));
         assert_eq!(decoded.unknown, ["colour"]);
 
         assert!(decode(&Data::Nil).expect("nothing").item.is_none());

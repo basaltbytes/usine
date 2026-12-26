@@ -12,7 +12,7 @@ use rune_psychoscript::{Completer, Data, Host, HostCtx, JsError, JsFn, JsResult,
 use serde_json::Value;
 use usine_rune_core::config::is_id_like;
 use usine_rune_core::plugins::contract::{self, SlotUse};
-use usine_rune_core::plugins::{ScriptId, is_script_id};
+use usine_rune_core::plugins::{ScriptId, is_script_id, one_line};
 
 use super::faults::HOST_FILE;
 use super::snapshots::{Snapshots, View};
@@ -24,11 +24,22 @@ use crate::state::{duration_label_web, group_digits, relative_time};
 const MAX_REQUESTS: usize = 32;
 pub(super) const TOO_MANY_REQUESTS: &str =
     "Requests left out: a script has at most 32 at the same time";
+/// The longest command ID that the app reads from a script, with the target after its colon.
+const MAX_COMMAND_BYTES: usize = 512;
+/// How much of a longer ID its refusal shows, in characters.
+const SHOWN_COMMAND: usize = 60;
 
 /// What a script asks of the app. The host serves it once the script has returned.
 pub(super) enum Request {
-    Run { call: CommandCall, done: Completer },
-    Toast { text: String, tone: String },
+    Run {
+        /// The error says why the app doesn't read the command ID.
+        call: Result<CommandCall, String>,
+        done: Completer,
+    },
+    Toast {
+        text: String,
+        tone: String,
+    },
 }
 
 /// A command of the script that threw, at once or in its promise.
@@ -44,6 +55,23 @@ pub(super) fn answer(refusal: Option<String>) -> Data {
     let ran = Data::Bool(refusal.is_none());
     let reason = refusal.map_or(Data::Nil, Data::String);
     Data::Map([("ran".to_owned(), ran), ("reason".to_owned(), reason)].into())
+}
+
+/// Reads a command ID that a script gave. `target` replaces the one in the ID. The error says that
+/// the ID is too long.
+pub(super) fn read_call(id: &str, target: Option<String>) -> Result<CommandCall, String> {
+    if id.len() > MAX_COMMAND_BYTES {
+        return Err(format!(
+            "The command ID \"{}\" has {} bytes. Use at most {MAX_COMMAND_BYTES}.",
+            one_line(id, SHOWN_COMMAND),
+            id.len()
+        ));
+    }
+    let mut call = CommandCall::from(id);
+    if target.is_some() {
+        call.target = target;
+    }
+    Ok(call)
 }
 
 /// What a script read while it drew an entry.
@@ -231,10 +259,7 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
     let queue = Rc::clone(shared);
     let run = host.async_function("run", move |ctx, args, done| {
         let argument = |at: usize| args.get(at).and_then(|value| ctx.as_str(*value));
-        let mut call = CommandCall::from(argument(0).unwrap_or_default().as_str());
-        if let Some(target) = argument(1) {
-            call.target = Some(target);
-        }
+        let call = read_call(&argument(0).unwrap_or_default(), argument(1));
         queue.ask(Request::Run { call, done });
         Ok(())
     })?;
@@ -380,8 +405,11 @@ fn problem(ctx: &HostCtx<'_>, kind: &str, value: Val) -> Option<String> {
             (!fits).then(|| format!("There is no key {}. Write it as mod+shift+u.", shown()))
         }
         "command" => {
-            let fits = name.is_some_and(|call| {
-                let call = CommandCall::from(call);
+            let call = match name.map(|id| read_call(id, None)).transpose() {
+                Ok(call) => call,
+                Err(refusal) => return Some(refusal),
+            };
+            let fits = call.is_some_and(|call| {
                 is_id_like(&call.id.to_string()) && call.target.as_deref() != Some("")
             });
             (!fits).then(|| format!("{} isn't the ID of a command", shown()))

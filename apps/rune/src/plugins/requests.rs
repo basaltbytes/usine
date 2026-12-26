@@ -6,12 +6,12 @@ use rune::Tx;
 use rune_psychoscript::LogLevel;
 use tracing::warn;
 
-use super::api::{Failure, Request, TOO_MANY_REQUESTS, answer};
+use super::api::{Failure, Request, TOO_MANY_REQUESTS, answer, read_call};
 use super::draw;
 use super::engine::{Cause, Engine, TIME_LIMIT};
 use super::faults::{Limit, describe, log_line, notice};
 use super::{HostedScript, ScriptState, Wanted};
-use crate::commands::{CommandCall, ids};
+use crate::commands::{CommandCall, CommandId, ids};
 use crate::state::AppState;
 
 /// How many commands of scripts can run inside one another.
@@ -129,7 +129,7 @@ impl AppState {
                 }
                 match request {
                     Request::Run { call, done } => {
-                        let refusal = self.run_for_script(id, &call, tx).err();
+                        let refusal = self.run_for_script(id, call, tx).err();
                         done.complete(answer(refusal));
                     }
                     Request::Toast { text, tone } => self.toast_for_script(id, &text, &tone, tx),
@@ -166,7 +166,12 @@ impl AppState {
     }
 
     /// Runs a command that a script asked for. The error says why it didn't run.
-    fn run_for_script(&mut self, id: &str, call: &CommandCall, tx: &mut Tx) -> Result<(), String> {
+    fn run_for_script(
+        &mut self,
+        id: &str,
+        call: Result<CommandCall, String>,
+        tx: &mut Tx,
+    ) -> Result<(), String> {
         if let Some(script) = self.desktop_plugins.get_mut(id) {
             script.spent.runs += 1;
             if script.spent.runs > MAX_RUNS {
@@ -178,6 +183,7 @@ impl AppState {
                 return Err(reason);
             }
         }
+        let call = &call.inspect_err(|refusal| self.note_refusal(id, refusal))?;
         let host = &self.desktop_plugins;
         let refusal = if let Some(refusal) = self.refuses_script(id, call) {
             Some(refusal)
@@ -213,19 +219,34 @@ impl AppState {
     /// Why the script `id` can never run `call`, or `None` when it can. `init.js` runs every
     /// command, and a plugin its own and those that only open or arrange something.
     pub(super) fn refuses_script(&self, id: &str, call: &CommandCall) -> Option<String> {
-        if [ids::TAB_OPEN, ids::TAB_OPEN_BEHIND].contains(&call.id)
+        // These run the command in their target, which the script names too.
+        let opens_tab = [ids::TAB_OPEN, ids::TAB_OPEN_BEHIND];
+        if opens_tab.contains(&call.id)
             && let Some(page) = call.target.as_deref()
         {
-            // These run the command in their target.
-            let refusal = self.refuses_script(id, &CommandCall::from(page));
+            let page = match read_call(page, None) {
+                Ok(page) => page.id,
+                Err(refusal) => return Some(refusal),
+            };
+            if opens_tab.contains(&page) {
+                return Some(format!(
+                    "{} can't run {page}: name a command that opens a page",
+                    call.id
+                ));
+            }
+            let refusal = self.refuses_command(id, &page);
             if refusal.is_some() {
                 return refusal;
             }
         }
-        match self.commands.is_open_to_plugins(&call.id) {
-            None => Some(format!("There is no command {}", call.id)),
-            Some(open) if open || self.is_users(id) || call.id.area() == id => None,
-            Some(_) => Some(format!("A plugin can't run {}", call.id)),
+        self.refuses_command(id, &call.id)
+    }
+
+    fn refuses_command(&self, id: &str, command: &CommandId) -> Option<String> {
+        match self.commands.is_open_to_plugins(command) {
+            None => Some(format!("There is no command {command}")),
+            Some(open) if open || self.is_users(id) || command.area() == id => None,
+            Some(_) => Some(format!("A plugin can't run {command}")),
         }
     }
 
