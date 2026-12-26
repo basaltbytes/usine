@@ -29,8 +29,8 @@ const TEXTAREA_AGENT: &str = "entity-source-textarea-agent-coding-agent";
 const NOTE: &str = "entity-commit-message-loop-core_implement";
 const NOTE_AGENT: &str = "entity-commit-message-agent-coding-agent";
 const ERROR_CARD: &str = "entity-invalid-card-loop-core_implement";
-const STAY: &str = "entity-leave-guard-stay-btn";
-const DISCARD: &str = "entity-leave-guard-discard-btn";
+const STAY: &str = "leave-guard-stay-btn";
+const DISCARD: &str = "leave-guard-discard-btn";
 
 fn edit(ed: &mut EntityEditorState, text: &str) {
     ed.source_input = TextEdit::new(text);
@@ -241,9 +241,10 @@ fn a_refused_save_keeps_the_text_and_shows_the_error_in_the_source() {
     assert!(rt.state.entity_editor.write_error.is_none());
 }
 
-/// Catches a source that closes before the server answers its save, or that changes meanwhile.
+/// Catches a source that changes while the server has its save, that loses a refused save because
+/// another page is on screen, and a save that pulls the operator back.
 #[test]
-fn leaving_during_a_save_waits_for_the_server() {
+fn a_save_ends_in_its_tab_while_another_page_shows() {
     let leave_during_save = || {
         let (mut rt, mut rx) = build_loops_runtime("loops-source");
         paste(&mut rt, TEXTAREA, LOOP_EDIT);
@@ -253,15 +254,16 @@ fn leaving_during_a_save_waits_for_the_server() {
         let loops = rt.state.route.clone();
         rt.update(|s, _| open_page(s, Route::Overview));
         rt.frame(0.1);
-        assert_eq!(rt.state.route, loops);
-        assert!(rt.find(STAY).is_some());
+        assert_eq!(rt.state.route, Route::Overview);
+        assert!(rt.find(STAY).is_none());
         (rt, rx, loops, sent)
     };
 
     let (mut rt, mut rx, loops, sent) = leave_during_save();
     apply(&mut rt, refused("loop", LOOP, &sent));
-    assert_eq!(rt.state.route, loops);
-    click_key(&mut rt, STAY);
+    assert_eq!(rt.state.route, Route::Overview);
+    rt.update(|s, _| open_page(s, loops));
+    rt.frame(0.1);
     rt.settle_all();
     assert!(rt.find(ERROR_CARD).is_some());
     let (.., retry) = save(&mut rt, &mut rx, SAVE);
@@ -270,7 +272,6 @@ fn leaving_during_a_save_waits_for_the_server() {
     let (mut rt, _rx, _, sent) = leave_during_save();
     apply(&mut rt, saved("loop", LOOP, &sent));
     assert_eq!(rt.state.route, Route::Overview);
-    assert!(rt.state.held_editor().is_none());
     assert!(is_closed(&rt.state.loops_ui.source));
 }
 
@@ -303,12 +304,14 @@ fn leaving_a_settings_page_doesnt_wait_for_its_save() {
     assert_eq!(rt.state.route, Route::Overview);
 }
 
-/// Leaves **Loops** and discards the edits, then opens the source of the loop again.
+/// Opens another page and closes the tab of **Loops** without its edits, then opens the source of
+/// the loop again.
 fn leave_and_reopen(rt: &mut Runtime<AppState>) {
     let loops = rt.state.route.clone();
     rt.update(|s, _| open_page(s, Route::Overview));
-    rt.frame(0.1);
-    if rt.find(DISCARD).is_some() {
+    if rt.state.workspace.len() > 1 {
+        rt.update(|s, _| run(s, "tab.close:1"));
+        rt.frame(0.1);
         click_key(rt, DISCARD);
     }
     assert_eq!(rt.state.route, Route::Overview);
@@ -327,7 +330,7 @@ fn keeps_next_edit(rt: &Runtime<AppState>) {
     assert_eq!(rt.state.loops_ui.source.source_input.text, NEXT_EDIT);
 }
 
-/// Catches the result of an earlier save that closes a draft made since then, opens the page that
+/// Catches the result of an earlier save that closes a draft made since then, opens the loop that
 /// the draft holds back, or ends the save of the draft.
 #[test]
 fn a_late_save_keeps_the_next_draft() {
@@ -346,12 +349,11 @@ fn a_late_save_keeps_the_next_draft() {
         keeps_next_edit(&rt);
 
         let (mut rt, _rx, old) = reopened();
-        rt.update(|s, _| open_page(s, Route::Overview));
+        rt.update(|s, _| run(s, "loop.open:core/review"));
         rt.frame(0.1);
         apply(&mut rt, result("loop", LOOP, &old));
         keeps_next_edit(&rt);
         assert!(rt.find(STAY).is_some());
-        assert!(rt.state.held_editor().is_some());
 
         let (mut rt, mut rx, old) = reopened();
         let (.., next) = save(&mut rt, &mut rx, SAVE);
@@ -417,12 +419,12 @@ fn a_late_deletion_keeps_the_next_draft() {
         let old = delete(&mut rt, &mut rx);
         leave_and_reopen(&mut rt);
         paste(&mut rt, TEXTAREA, NEXT_EDIT);
-        rt.update(|s, _| open_page(s, Route::Overview));
+        rt.update(|s, _| run(s, "loop.open:core/review"));
         rt.frame(0.1);
         apply(&mut rt, deleted(&old, refused));
         keeps_next_edit(&rt);
         assert!(rt.state.loops_ui.source.write_error.is_none());
-        assert!(rt.state.held_editor().is_some());
+        assert!(rt.state.leave_guard.is_some());
     }
 
     let (mut rt, mut rx) = build_loops_runtime("loops-source");
@@ -459,13 +461,13 @@ fn back_asks_before_it_closes_an_edited_source() {
     rt.frame(0.1);
     let back = |rt: &mut Runtime<AppState>| {
         click_key(rt, "loop-source-back");
-        assert!(rt.state.held_editor().is_some());
+        assert!(rt.state.leave_guard.is_some());
         assert!(rt.find(STAY).is_some());
     };
     let kept = |rt: &mut Runtime<AppState>| {
         rt.frame(0.1);
         rt.settle_all();
-        assert!(rt.state.held_editor().is_none());
+        assert!(rt.state.leave_guard.is_none());
         assert!(rt.find(TEXTAREA).is_some());
         assert_eq!(rt.state.loops_ui.source.source_input.text, LOOP_EDIT);
     };
@@ -492,7 +494,7 @@ fn back_asks_before_it_closes_an_edited_source() {
     assert!(rt.find("flow-loop-node-core/implement").is_some());
 }
 
-/// Catches a source that stays open after the operator leaves **Loops**, opens it again, or
+/// Catches a source that stays open after the operator opens **Loops** again, closes its tab, or
 /// switches to another instance.
 #[test]
 fn a_source_closes_with_its_page() {
@@ -506,16 +508,15 @@ fn a_source_closes_with_its_page() {
         edit(&mut s.loops_ui.source, LOOP_EDIT);
         open_page(s, Route::Overview);
     });
+    rt.update(|s, _| run(s, "tab.close:1"));
     rt.frame(0.1);
-    assert_eq!(rt.state.route, loops);
     click_key(&mut rt, DISCARD);
     assert_eq!(rt.state.route, Route::Overview);
     assert!(is_closed(&rt.state.loops_ui.source));
 
     let (mut rt, _rx) = both_edited();
-    rt.update(|s, _| {
-        s.request_connection_switch(PendingConnectionSwitch::SwitchInstance("/tmp/other".into()));
-    });
+    let switch = PendingConnectionSwitch::SwitchInstance("/tmp/other".into());
+    rt.update(|s, tx| s.request_connection_switch(switch, tx));
     rt.frame(0.1);
     assert_eq!(rt.state.loops_ui.source.source_input.text, LOOP_EDIT);
     click_key(&mut rt, DISCARD);

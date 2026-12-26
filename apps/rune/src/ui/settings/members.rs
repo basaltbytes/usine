@@ -10,7 +10,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::commands::page::{self, PageButton, Takes};
-use crate::commands::{binding_target, ids};
+use crate::commands::{OpensPage, binding_target, ids};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
@@ -82,7 +82,7 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
         .child(add_member_card(state, theme))
         .child(members_table_card(state, theme));
 
-    settings_page("members-scroll", body, theme)
+    settings_page(state, "members-scroll", body, theme)
 }
 
 fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
@@ -207,6 +207,7 @@ fn binding_chip(state: &AppState, binding: &RoleBindingView, theme: &UsineTheme)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .help(label)
+        .opens_page(command.clone())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(command.clone(), tx);
         });
@@ -266,14 +267,18 @@ fn member_row(
         chips
     };
 
-    let add_binding_login = member_login.clone();
+    let add_binding = ids::BINDING_NEW.on(member_login.as_str());
     let add_binding_btn = Button::new("Add binding")
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Regular)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            s.follow_link(ids::BINDING_NEW.on(add_binding_login.as_str()), tx);
+        .on_press_tx({
+            let add_binding = add_binding.clone();
+            move |s: &mut AppState, tx: &mut Tx| {
+                s.follow_link(add_binding.clone(), tx);
+            }
         })
         .build(&theme.kit)
+        .opens_page(add_binding)
         .key(format!("member-add-binding-{member_id}"));
 
     let remove_ctrl = two_step_danger_button(
@@ -387,7 +392,7 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
                 .collect();
             member_row(state, member, &member_bindings, is_last_member, theme)
         });
-        body = body.child(MEMBERS.build(rows, theme));
+        body = body.child(MEMBERS.build(rows, state, theme));
     }
 
     settings_card("Enrolled members", None, Some(count_pill), body, theme)

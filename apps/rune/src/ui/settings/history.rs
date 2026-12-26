@@ -13,7 +13,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, clock_label, full_time_label, relative_time};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    Callout, compact_empty_state, empty_state, loading_skeleton_panel, standard_card,
+    Callout, compact_empty_state, empty_state, keep_scroll, loading_skeleton_panel, standard_card,
     usine_mark_running_el,
 };
 use crate::ui::markdown::sanitize_key_segment;
@@ -573,9 +573,18 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         );
     }
 
+    let kinds_area = format!("history-kinds-x-scroll-{scope_slug}");
     let filter_bar = standard_card(theme)
         .key(format!("history-filters-{scope_slug}"))
-        .child(row().w_full().scroll_x().child(kind_switch.shrink_by(0.0)))
+        .child(keep_scroll(
+            row()
+                .key(kinds_area.clone())
+                .w_full()
+                .scroll_x()
+                .child(kind_switch.shrink_by(0.0)),
+            &kinds_area,
+            state,
+        ))
         .child(
             row()
                 .w_full()
@@ -701,7 +710,7 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         }
     }
 
-    settings_page(&format!("history-scroll-{scope_slug}"), body, theme)
+    settings_page(state, &format!("history-scroll-{scope_slug}"), body, theme)
 }
 
 /// Renders `Route::ProjectHistory`.

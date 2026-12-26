@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{
     UpgradeView, WorkerPreflightView, WorkersResponse,
 };
 
-use crate::state::{AppState, Route, SetupRead};
+use crate::state::{AppState, Route, SetupRead, TabKey};
 use usine_rune_core::api::types::{ProviderStatusView, SetupStateView};
 use usine_rune_core::commands::{AppCommand, SetupManifestState};
 
@@ -58,7 +58,7 @@ impl AppState {
         providers: Option<ProviderStatusView>,
         runtime_running: Option<bool>,
     ) {
-        if self.route == Route::Setup
+        if self.page_in_tab(&TabKey::Settings) == Some(&Route::Setup)
             && setup.can_activate()
             && self.entity_editor.kind != "settings"
         {

@@ -12,7 +12,7 @@ use super::{AppState, EditorSlot, Route};
 const REFRESH_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_5246);
 const MINUTE: f64 = 60.0;
 
-#[derive(PartialEq)]
+#[derive(Debug, PartialEq)]
 enum Source {
     Overview,
     Desk,
@@ -42,11 +42,48 @@ enum Source {
     Tokens,
 }
 
+#[derive(Debug)]
 struct Failure {
     source: Source,
     message: String,
     warn_at: f64,
     visible: bool,
+}
+
+/// The failed reads of a page, most recent last. A successful sibling read doesn't end another
+/// read's outage.
+#[derive(Debug, Default)]
+struct Failures(Vec<Failure>);
+
+impl Failures {
+    fn record(&mut self, source: Source, error: Option<&str>, now: f64) {
+        let previous = self
+            .0
+            .iter()
+            .position(|f| f.source == source)
+            .map(|i| self.0.remove(i));
+        if let Some(message) = error {
+            let warn_at = previous.map_or(now + MINUTE, |f| f.warn_at);
+            self.0.push(Failure {
+                source,
+                message: message.to_owned(),
+                warn_at,
+                visible: now >= warn_at,
+            });
+        }
+    }
+
+    /// A full overview includes the attention list. A navigation shell doesn't.
+    fn observe_overview(&mut self) {
+        self.0.retain(|f| f.source != Source::Attention);
+    }
+}
+
+/// The failed reads of a page whose tab isn't selected.
+#[derive(Debug, Default)]
+pub(super) struct PageReads {
+    failures: Failures,
+    pub(super) project_error: Option<ReadError>,
 }
 
 #[derive(Default)]
@@ -58,8 +95,8 @@ pub struct RefreshStatus {
     pub tasks_updated: HashMap<String, String>,
     overview_updated: Option<String>,
     configuration_updated: Option<String>,
-    // Most recent last. A successful sibling read doesn't end another read's outage.
-    failures: Vec<Failure>,
+    /// Of the page on screen.
+    failures: Failures,
     next_poll: Option<f64>,
 }
 
@@ -87,37 +124,22 @@ impl RefreshStatus {
             _ if shows_configuration(route) => self.configuration_updated.clone(),
             _ => None,
         };
-        self.failures.clear();
+        self.failures = Failures::default();
     }
 
     pub fn warning(&self) -> Option<&str> {
         self.failures
+            .0
             .iter()
             .rev()
             .find(|f| f.visible)
             .map(|f| f.message.as_str())
     }
 
-    fn record(&mut self, source: Source, error: Option<&str>, now: f64) {
-        let previous = self
-            .failures
-            .iter()
-            .position(|f| f.source == source)
-            .map(|i| self.failures.remove(i));
-        if let Some(message) = error {
-            let warn_at = previous.map_or(now + MINUTE, |f| f.warn_at);
-            self.failures.push(Failure {
-                source,
-                message: message.to_owned(),
-                warn_at,
-                visible: now >= warn_at,
-            });
-        }
-    }
-
-    fn schedule(&self, tx: &mut Tx) {
+    pub(super) fn schedule(&self, tx: &mut Tx) {
         let deadline = self
             .failures
+            .0
             .iter()
             .filter(|f| !f.visible)
             .map(|f| f.warn_at)
@@ -152,7 +174,7 @@ impl AppState {
 
     pub fn poll_refresh(&mut self, now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
-        for failure in &mut self.refresh.failures {
+        for failure in &mut self.refresh.failures.0 {
             if !failure.visible && now >= failure.warn_at {
                 failure.visible = true;
                 changed = true;
@@ -190,29 +212,53 @@ impl AppState {
             }
             BackendEvent::OverviewLoaded(_) => {
                 self.refresh.overview_updated = Some(time.clone());
-                // A full overview includes the attention list. A navigation shell doesn't.
-                self.refresh
-                    .failures
-                    .retain(|f| f.source != Source::Attention);
+                self.refresh.failures.observe_overview();
+                self.workspace
+                    .parked_reads()
+                    .for_each(|reads| reads.failures.observe_overview());
             }
             _ => {}
         }
-        if let Some((source, error)) = self.page_read(event) {
-            self.refresh.record(source, error, tx.clock());
+        let tabs: Vec<_> = self.workspace.parked_pages().collect();
+        for (id, route) in tabs {
+            if let Some((source, error)) = self.page_read(&route, event)
+                && let Some(reads) = self.workspace.reads_of(id)
+            {
+                reads.failures.record(source, error, tx.clock());
+            }
+        }
+        if let Some((source, error)) = self.page_read(&self.route, event) {
+            self.refresh.failures.record(source, error, tx.clock());
             if error.is_none() {
                 self.refresh.last_updated = Some(time.clone());
             }
         }
     }
 
-    fn page_read<'a>(&self, event: &'a BackendEvent) -> Option<(Source, Option<&'a str>)> {
+    /// Takes the failed reads of the page on screen, for its tab to keep.
+    pub(super) fn take_page_reads(&mut self) -> PageReads {
+        PageReads {
+            failures: std::mem::take(&mut self.refresh.failures),
+            project_error: self.project_error.take(),
+        }
+    }
+
+    /// Shows the failed reads that the tab of the page on screen kept.
+    pub(super) fn show_page_reads(&mut self, reads: PageReads) {
+        self.refresh.failures = reads.failures;
+        self.project_error = reads.project_error;
+    }
+
+    /// The read of the page `route` that `event` finishes, and its error.
+    fn page_read<'a>(
+        &self,
+        route: &Route,
+        event: &'a BackendEvent,
+    ) -> Option<(Source, Option<&'a str>)> {
         use BackendEvent as Event;
-        let route = &self.route;
         let config = shows_configuration(route);
-        let task = |key: &TaskKey| {
-            matches!(route, Route::TaskDetail { repository, number, .. }
-                if repository == &key.repository && *number == key.number)
-        };
+        let page = route.task_key();
+        let task = |key: &TaskKey| page.as_ref().is_some_and(|page| page.same_as(key));
         let run = |id: &str| matches!(route, Route::RunDetail { run_id, .. } if run_id == id);
         let overview = *route == Route::Overview;
         let desk = overview || matches!(route, Route::Board { .. } | Route::Tasks { .. });
@@ -227,7 +273,11 @@ impl AppState {
             _ => EditorSlot::Settings,
         });
         let result = match event {
-            Event::OverviewLoaded(_) | Event::OverviewShellLoaded(_) if overview => {
+            Event::OverviewLoaded(_)
+            | Event::OverviewShellLoaded(_)
+            | Event::OverviewLoadedWithoutAttention(_)
+                if overview =>
+            {
                 (Source::Overview, None)
             }
             Event::ErrorBanner(Some(error)) if overview => (Source::Overview, Some(error.as_str())),

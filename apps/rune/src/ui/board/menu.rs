@@ -2,7 +2,7 @@
 //! submenu, and Cancel-run confirmation dialog matching
 //! `apps/web/src/features/projects/components/card/menu.tsx`.
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::ui::components::read::DetailPrefetch;
 use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{
@@ -111,11 +111,15 @@ pub fn mount_card_menu(
                     theme.colors.text,
                     None,
                     theme,
-                    move |s: &mut AppState, tx: &mut Tx| {
-                        close_menu(s);
-                        s.follow_link(open_run.clone(), tx);
+                    {
+                        let open_run = open_run.clone();
+                        move |s: &mut AppState, tx: &mut Tx| {
+                            close_menu(s);
+                            s.follow_link(open_run.clone(), tx);
+                        }
                     },
                 )
+                .opens_page(open_run)
                 .prefetch_run(&current.id),
                 chord,
                 theme,
@@ -460,6 +464,7 @@ fn run_history_section(
                     .hover(theme.colors.surface)
                     .cursor(Cursor::Pointer)
                     .prefetch_run(&r.id)
+                    .opens_page(open_run.clone())
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         close_menu(s);
                         s.follow_link(open_run.clone(), tx);

@@ -12,11 +12,11 @@ impl FetchCtx {
                 self.emit(BackendEvent::ErrorBanner(None));
                 let loaded = BackendEvent::OverviewLoaded(overview.clone());
                 if !self.emit_read(start, "Overview", loaded) {
-                    // The app keeps its own entries when it merges a shell, but takes those of the
-                    // first one.
-                    let mut shell = overview.clone();
-                    shell.set_attention(Vec::new(), Vec::new());
-                    self.emit(BackendEvent::OverviewShellLoaded(shell));
+                    // The app keeps its own entries when it merges this read, but takes those of
+                    // the first one.
+                    let mut rest = overview.clone();
+                    rest.set_attention(Vec::new(), Vec::new());
+                    self.emit(BackendEvent::OverviewLoadedWithoutAttention(rest));
                 }
                 if is_ready && upgrade_member_if_ready {
                     let _ = self.ensure_member_session().await;

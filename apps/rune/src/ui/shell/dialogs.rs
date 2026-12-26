@@ -1,4 +1,4 @@
-//! Shell-level confirmation dialogs: entity leave guard, plugin operations, sign-out, and quitting.
+//! Shell-level confirmation dialogs: unsaved edits, plugin operations, sign-out, and quitting.
 
 use rune::{El, Tx, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
@@ -11,37 +11,47 @@ use crate::theme::UsineTheme;
 use crate::ui::components::{dialog_footer, mono_chip};
 use crate::ui::connections;
 
-pub(super) fn mount_entity_leave_guard_dialog(
+/// The one dialog about unsaved edits, over every page.
+pub(crate) fn mount_leave_guard_dialog(
     state: &AppState,
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) {
-    let Some(slot) = state.held_editor() else {
+    if state.leave_guard.is_none() {
         return;
+    }
+    let keep = |s: &mut AppState, tx: &mut Tx| {
+        s.keep_editing();
+        s.sync_workspace(tx);
+        tx.instant();
     };
 
     let footer = dialog_footer(vec![
-        Button::new("Stay")
+        Button::new("Keep editing")
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Regular)
-            .on_press(move |s: &mut AppState| s.editor_mut(slot).leave_guard = None)
+            .on_press_tx(keep)
             .build(&theme.kit)
-            .key("entity-leave-guard-stay-btn"),
-        Button::new("Discard & leave")
+            .key("leave-guard-stay-btn"),
+        Button::new("Discard")
             .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Regular)
-            .on_press(AppState::discard_and_leave)
+            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                s.discard_and_leave();
+                s.sync_workspace(tx);
+                tx.instant();
+            })
             .build(&theme.kit)
-            .key("entity-leave-guard-discard-btn"),
+            .key("leave-guard-discard-btn"),
     ]);
 
-    Dialog::new("entity-leave-guard-dialog", "Unsaved changes")
+    Dialog::new("leave-guard-dialog", "Discard unsaved changes?")
         .open(true)
         .fit()
         .body_padded(true)
-        .on_close(move |s: &mut AppState| s.editor_mut(slot).leave_guard = None)
+        .on_close(|s: &mut AppState| s.keep_editing())
         .child(
-            text("You have unsaved configuration changes. Leaving this page will discard them.")
+            text("Unsaved changes will be lost.")
                 .font(theme.kit.ty.ui)
                 .color(theme.colors.text_muted)
                 .wrap(),

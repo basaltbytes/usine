@@ -28,6 +28,8 @@ const DECLARED: &[(&str, &str, Look)] = &[
     ("radiogroup", "segments", [28.0, 8.0]),
     ("tab", "page", [38.0, 0.0]),
     ("tab", "segment", [28.0, 8.0]),
+    ("window tab", "off", [28.0, 6.0]),
+    ("window tab", "on", [28.0, 0.0]),
     ("combobox", "default", [28.0, 8.0]),
     ("text field", "default", [28.0, 8.0]),
     ("growing text area", "two lines", GROWS_FROM),
@@ -230,6 +232,8 @@ const SAMPLES: &[(&str, &str, &str, &[&str])] = &[
         &["off", "disabled", "focused"],
     ),
     ("controls-tab-*", "tab", "page", &["off", "on", "focused"]),
+    ("controls-window-tabs/t-off", "window tab", "off", &["off"]),
+    ("controls-window-tabs/t-on", "window tab", "on", &["on"]),
     (
         "controls-input-*",
         "text field",
@@ -365,6 +369,7 @@ fn control(elements: &[ElementInfo], index: usize) -> Option<Control<'_>> {
             }
             kind
         }
+        "tab" if el.path.contains("/tabs-list/") => "window tab",
         role @ ("radio" | "radiogroup" | "tab" | "combobox") => role,
         _ => return None,
     };

@@ -3,8 +3,10 @@ mod editor;
 mod following;
 mod identity;
 mod sending;
+mod two_pages;
 
 use super::*;
+use crate::state::PrFilesKey;
 use crate::state::review::comments::{CommentState, Destination, DiffComment};
 use crate::state::review::{DraftTarget, Quote};
 use crate::ui::scenes::review::{
@@ -16,13 +18,19 @@ use usine_rune_core::api::types::{
     FileChangesScope, FileChangesView, InterventionTarget, RunStateView, RunSummaryView,
     TaskItemView, TaskView,
 };
-use usine_rune_core::commands::{InterveneKind, ReviewOutcome, ServerPhase};
+use usine_rune_core::commands::{FileComparison, InterveneKind, ReviewOutcome, ServerPhase};
 use usine_rune_core::config::ReviewComments;
 
 type Commands = mpsc::UnboundedReceiver<AppCommand>;
 
 const REDUCER: usize = 0;
 const TEST: usize = 1;
+
+/// The comparison of the whole pull request `number`.
+fn whole(number: u64, changes: &FileChangesView) -> PrFilesKey {
+    let scope = FileChangesScope::PullRequestFiles;
+    (number, scope, changes.base.clone(), changes.head.clone())
+}
 
 fn settle(rt: &mut Runtime<AppState>) {
     rt.invalidate();
@@ -125,6 +133,7 @@ fn restarted(saved: Option<ReviewComments>) -> (Runtime<AppState>, Commands) {
             folded_lanes: Default::default(),
             folded_sidebar: Default::default(),
             reader: Default::default(),
+            workspace: Default::default(),
             review_comments: saved,
         },
     );
@@ -176,11 +185,14 @@ fn load_files(
     files: FileChangesView,
 ) {
     let loaded = BackendEvent::PullRequestFilesLoaded {
-        repository: "acme/core".into(),
-        pull_number,
-        scope,
-        base: files.base.clone(),
-        head: files.head.clone(),
+        comparison: FileComparison {
+            task: rt.state.active_task.as_ref().unwrap().key.clone(),
+            repository: "acme/core".into(),
+            pull_number,
+            scope,
+            base: files.base.clone(),
+            head: files.head.clone(),
+        },
         result: Ok(files),
         stale_head: false,
     };
@@ -763,7 +775,7 @@ fn files_restores_stacked_questions_and_hides_both_after_a_line_changes() {
     {
         *text = text.replace("extend(incoming)", "extend(more)");
     }
-    task.sync_pr_diff_state(188, &changes);
+    task.sync_pr_diff_state(whole(188, &changes), &changes);
     rt.state.place_comments();
     settle(&mut rt);
     assert!(rt.find("review-note-1-0").is_none());
@@ -777,7 +789,7 @@ fn identical_lines_in_another_pull_request_do_not_inherit_the_note() {
     let (mut rt, _) = build_scene_runtime("task-files-note");
     let task = rt.state.active_task.as_mut().unwrap();
     let changes = task.pr_files.values().next().unwrap().data.clone().unwrap();
-    task.sync_pr_diff_state(189, &changes);
+    task.sync_pr_diff_state(whole(189, &changes), &changes);
     assert_eq!(task.pr_diff_states[&188].annotations().len(), 1);
     assert!(task.pr_diff_states[&189].annotations().is_empty());
 }
@@ -792,7 +804,7 @@ fn a_late_files_lookup_cannot_route_the_next_tasks_question_to_the_previous_thre
         panic!("first lookup")
     };
     let previous = rt.state.active_task.as_ref().unwrap();
-    let changes = previous.pr_files.clone();
+    let files = changes(&rt.state);
     let mut next = previous.task.clone().unwrap();
     next.number = 143;
     next.current = "acme/core#143".into();
@@ -837,9 +849,7 @@ fn a_late_files_lookup_cannot_route_the_next_tasks_question_to_the_previous_thre
             tx,
         );
     });
-    let task = rt.state.active_task.as_mut().unwrap();
-    task.pr_files = changes;
-    push(&mut rt.state, str::to_owned);
+    load_files(&mut rt, 188, FileChangesScope::PullRequestFiles, files);
     comment(&mut rt.state, (REDUCER, 115, 115), supervisor(), "Why?");
     assert!(rt.state.send_comments());
     assert!(sent(&mut rx).is_empty());

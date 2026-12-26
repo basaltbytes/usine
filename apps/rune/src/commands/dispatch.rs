@@ -1,16 +1,22 @@
 //! Runs commands: from a control by ID, and from a key through the keymap.
 
-use rune::{El, KeyEvent, Tx};
+use rune::{El, KeyEvent, PointerButton, Tx};
 use tracing::debug;
 
-use super::{CommandCall, CommandId, Entry};
+use super::{CommandCall, CommandId, Entry, ids};
 use crate::state::AppState;
+use crate::ui::shell::PAGE;
 
 impl AppState {
     /// Runs a command, for example `state.run_command(ids::PALETTE_OPEN, tx)`. Returns whether it
     /// was available and did something.
     pub fn run_command(&mut self, call: impl Into<CommandCall>, tx: &mut Tx) -> bool {
         let call = call.into();
+        let call = if self.opens_behind(&call, tx) {
+            ids::TAB_OPEN_BEHIND.on(call.to_string())
+        } else {
+            call
+        };
         let Some(run) = self.commands.handler(&call, self) else {
             debug!(command = %call, "Command unavailable");
             return false;
@@ -19,7 +25,41 @@ impl AppState {
         if !acted {
             debug!(command = %call, "Command did nothing");
         }
+        self.sync_workspace(tx);
         acted
+    }
+
+    /// Whether the press that runs `call` asks for a tab. Without a pointer, the modifiers belong
+    /// to a shortcut.
+    fn opens_behind(&self, call: &CommandCall, tx: &Tx) -> bool {
+        tx.press_point().is_some() && asks_for_tab(tx) && self.can_open_tab(call)
+    }
+
+    fn can_open_tab(&self, call: &CommandCall) -> bool {
+        self.workspace.open_in.is_none()
+            && self.can_read_overview()
+            && self.can_add_tabs()
+            && self.commands.opens_page(call)
+    }
+
+    /// Like [`AppState::follow_link`], for a link in text and for a drag that ends as a press. Rune
+    /// gives them no press point, so [`AppState::run_command`] would take them for a key.
+    pub(crate) fn follow_pressed(&mut self, link: impl Into<CommandCall>, tx: &mut Tx) -> bool {
+        let call = link.into();
+        if asks_for_tab(tx) && self.can_open_tab(&call) {
+            return self.run_command(ids::TAB_OPEN_BEHIND.on(call.to_string()), tx);
+        }
+        self.follow_link(call, tx)
+    }
+
+    /// Opens the page of a link in place of the panel and the drawer that cover the page. They stay
+    /// when the page opens in a tab behind. Returns whether the command was available.
+    pub(crate) fn follow_from_cover(&mut self, link: impl Into<CommandCall>, tx: &mut Tx) -> bool {
+        if !asks_for_tab(tx) {
+            self.close_conversation_panel();
+            self.close_run_drawer();
+        }
+        self.follow_pressed(link, tx)
     }
 
     /// Runs a row of the palette. A page's row keeps the handler of its own control.
@@ -37,6 +77,11 @@ impl AppState {
             (None, None) => {}
         }
     }
+}
+
+/// Whether a press asks for its page in a tab behind the current one.
+pub(crate) fn asks_for_tab(tx: &Tx) -> bool {
+    tx.mods().cmd || tx.button() == PointerButton::Middle
 }
 
 /// The presses that a call of [`dispatch`] looks at.
@@ -57,22 +102,23 @@ pub(crate) fn dispatch(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx, press: 
     run_key(state, ev, tx, press, None)
 }
 
-/// Lets the chord of `id` through before a text field inside `el` takes it, as a text area takes
-/// ⌘Enter for a new line. The field keeps the chord while it runs another command.
-pub(crate) fn before_fields(el: El, id: CommandId) -> El {
+/// Lets the chords of `ids` through before a text field inside `el` takes them, as a text area takes
+/// ⌘Enter for a new line. The field keeps a chord while it runs another command. An element holds
+/// one such list: a second call replaces the first.
+pub(crate) fn before_fields<const N: usize>(el: El, ids: [CommandId; N]) -> El {
     el.on_key_preview(move |state: &mut AppState, ev, tx| {
-        run_key(state, ev, tx, Press::Shortcut, Some(&id))
+        run_key(state, ev, tx, Press::Shortcut, Some(&ids))
     })
 }
 
-/// Does the work of [`dispatch`]. With `only`, leaves the key alone when it belongs to another
-/// command.
+/// Does the work of [`dispatch`]. With `only`, leaves the key alone when it belongs to a
+/// command that isn't in the list.
 fn run_key(
     state: &mut AppState,
     ev: &KeyEvent,
     tx: &mut Tx,
     press: Press,
-    only: Option<&CommandId>,
+    only: Option<&[CommandId]>,
 ) -> bool {
     let Some((chord, calls)) = state.commands.resolve(ev, tx) else {
         return false;
@@ -86,14 +132,19 @@ fn run_key(
         command.is_some_and(|command| (command.when)(state, tx))
             && state.commands.can_run(call, state)
     };
+    let keeps = |call: &&CommandCall| {
+        let command = state.commands.get(&call.id);
+        command.is_some_and(|command| (command.keeps_key)(state))
+    };
     let picked = calls.iter().find(applies).cloned();
+    let keeper = calls.iter().find(keeps).cloned();
     if !tx.key_repeat() {
         state.commands.ran = None;
     }
     let ran = state.commands.ran.as_ref();
     let held = ran.and_then(|(held, call)| (*held == chord).then_some(call));
-    let owner = held.or(picked.as_ref());
-    if only.is_some_and(|id| owner.is_some_and(|call| call.id != *id)) {
+    let owner = held.or(picked.as_ref()).or(keeper.as_ref());
+    if only.is_some_and(|ids| owner.is_some_and(|call| !ids.contains(&call.id))) {
         return false;
     }
     if tx.key_repeat() {
@@ -106,13 +157,36 @@ fn run_key(
             return held.is_some_and(|call| picked.is_some() || !repeats(call));
         }
     }
-    let Some(call) = picked else {
+    if picked.is_none() {
         debug!(chord = %chord.label(), "No command of the key can run");
-        return false;
-    };
-    let ran = state.run_command(call.clone(), tx);
-    if ran {
+    }
+    let tab = state.workspace.selected();
+    let ran = picked.filter(|call| state.run_command(call.clone(), tx));
+    let field_beside_page = tx.text_focused() && !tx.focus_within(PAGE);
+    if state.workspace.selected() != tab && !field_beside_page {
+        // The control that had focus is on the page before, or on its tab.
+        tx.blur();
+    }
+    let taken_by = ran.or(keeper);
+    let taken = taken_by.is_some();
+    if let Some(call) = taken_by {
         state.commands.ran = Some((chord, call));
     }
-    ran
+    taken
+}
+
+/// A control that opens a page.
+pub(crate) trait OpensPage {
+    /// Lets a middle press open the page of `call` in a tab behind the current one. A press with
+    /// Command does the same through [`AppState::run_command`].
+    fn opens_page(self, call: impl Into<CommandCall>) -> El;
+}
+
+impl OpensPage for El {
+    fn opens_page(self, call: impl Into<CommandCall>) -> El {
+        let call = ids::TAB_OPEN_BEHIND.on(call.into().to_string());
+        self.on_middle_press(move |state: &mut AppState, tx: &mut Tx| {
+            state.run_command(call.clone(), tx);
+        })
+    }
 }

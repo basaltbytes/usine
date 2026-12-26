@@ -18,7 +18,7 @@ use rune_kit::ScrollBar;
 use rune_kit::shell::Sidebar;
 
 use self::row::TreeRow;
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::usine_mark_el;
@@ -83,6 +83,7 @@ fn brand_row(state: &AppState, theme: &UsineTheme) -> El {
         .center_y()
         .justify_between()
         .radius(theme.kit.radius.md)
+        .opens_page(ids::NAV_OVERVIEW)
         .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
             s.run_command(ids::NAV_OVERVIEW, tx);
         })

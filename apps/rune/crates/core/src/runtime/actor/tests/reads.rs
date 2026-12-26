@@ -113,6 +113,7 @@ async fn missing_task_and_unavailable_description_report_different_failures() {
             number,
         };
         actor.handle_command(open(1), &mut commands).await;
+        finish_reads(&mut actor, &mut internal).await;
         assert!(matches!(
             events.recv().await,
             Some(BackendEvent::TaskLoadFailed { key, error: ReadError::NotFound })
@@ -694,6 +695,70 @@ async fn prefetch_never_sends_the_open_task_validator_or_run_cursor_to_a_differe
             .iter()
             .any(|r| r.target == "/api/views/runs/second")
     );
+}
+
+/// Catches a read that is lost because the operator selected another tab before the reply, and
+/// linked reads for a task that is not open.
+#[tokio::test]
+async fn a_task_reply_reaches_its_tab_after_another_one_was_selected() {
+    let (url, requests) = spawn_mock_http(|_| MockResponse::json(200, &task_body())).await;
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, mut internal) = test_actor(sink.clone());
+    actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+    let mut commands = mpsc::unbounded_channel().1;
+    let open = AppCommand::OpenTask {
+        repository: "acme/core".into(),
+        number: 1,
+        validator: None,
+    };
+    actor.handle_command(open, &mut commands).await;
+    actor
+        .handle_command(AppCommand::CloseTask, &mut commands)
+        .await;
+    finish_reads(&mut actor, &mut internal).await;
+
+    let loaded: Vec<_> = sink
+        .snapshot()
+        .into_iter()
+        .filter_map(|event| match event {
+            BackendEvent::TaskLoaded { key, .. } => Some(key.number),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(loaded, [1]);
+    assert_eq!(actor.active_view.task, None);
+    let requests = requests.lock().unwrap();
+    let targets: Vec<_> = requests.iter().map(|r| r.target.as_str()).collect();
+    assert_eq!(targets, ["/api/views/tasks/acme/core/1"]);
+}
+
+/// Catches a task without its description, because it opened again between its reply and the end
+/// of that read.
+#[tokio::test]
+async fn a_task_that_opens_again_as_its_read_ends_loads_its_description() {
+    let (url, requests) = spawn_mock_http(|_| MockResponse::json(200, &task_body())).await;
+    let (mut actor, mut internal) = test_actor(Arc::new(RecordingSink::new()));
+    actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+    connect(&mut actor).await;
+    let mut commands = mpsc::unbounded_channel().1;
+    let key = TaskKey {
+        repository: "acme/core".into(),
+        number: 1,
+    };
+    actor.open_task(key.clone(), None);
+    actor
+        .handle_command(AppCommand::CloseTask, &mut commands)
+        .await;
+    let reply = tokio::time::timeout(Duration::from_secs(8), internal.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    actor.handle_internal(reply, &mut commands).await;
+    actor.open_task(key, None);
+    finish_reads(&mut actor, &mut internal).await;
+    let requests = requests.lock().unwrap();
+    let mut targets = requests.iter().map(|r| r.target.as_str());
+    assert!(targets.any(|target| target == "/api/projects/acme/core/items/1"));
 }
 
 #[tokio::test]

@@ -2,7 +2,7 @@
 //! `CiHandoffLine`, `FailureNote`, `StallNote`, `StallAction`, and `RetryButton` matching
 //! `apps/web/src/features/projects/components/card/`.
 
-use crate::commands::task_target;
+use crate::commands::{OpensPage, task_target};
 use crate::ui::components::read::DetailPrefetch;
 mod status;
 
@@ -214,7 +214,10 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
     }
 
     let orig_num = origin_number(item);
-    frame = frame.prefetch_task(&item.repository, orig_num);
+    let command = task_target(&pid, &item.repository, orig_num);
+    frame = frame
+        .prefetch_task(&item.repository, orig_num)
+        .opens_page(command.clone());
     if draggable {
         let project_id = pid;
         let source_lane_id = lane.id().to_owned();
@@ -231,7 +234,6 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
             );
         });
     } else {
-        let command = task_target(&pid, &item.repository, orig_num);
         frame = frame.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(command.clone(), tx);
         });
@@ -403,7 +405,7 @@ fn handle_card_drag(
                     || d.h <= 0.0
                     || (d.x >= 0.0 && d.x <= d.w && d.y >= 0.0 && d.y <= d.h);
                 if !d.cancelled() && inside_card {
-                    s.follow_link(task_target(project_id, &item.repository, orig_num), tx);
+                    s.follow_pressed(task_target(project_id, &item.repository, orig_num), tx);
                 } else {
                     tx.live_only();
                 }

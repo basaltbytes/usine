@@ -6,7 +6,7 @@ use super::RuntimeActor;
 use crate::commands::{AppCommand, BackendEvent};
 use crate::config::{
     ConfigFile, PersistedConfig, PresenceChange, ReaderMemory, ReviewComments, SaveError,
-    lane_fold_key,
+    WorkspaceMemory, lane_fold_key,
 };
 use crate::runtime::connections::ActiveTarget;
 
@@ -46,6 +46,7 @@ impl RuntimeActor {
         }
         self.sink.emit(BackendEvent::PreferencesLoaded {
             reader: ReaderMemory::load(&self.paths.data_dir),
+            workspace: WorkspaceMemory::load(&self.paths.data_dir),
             review_comments,
             folded_lanes: config.folded_lanes.clone(),
             folded_sidebar: config.folded_sidebar.clone(),

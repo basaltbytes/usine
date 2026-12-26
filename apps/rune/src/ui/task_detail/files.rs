@@ -8,10 +8,10 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
     FileChangesScope, TaskAttemptChangesView, TaskItemView, TaskView,
 };
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::commands::{AppCommand, FileComparison};
 
 use crate::state::review::ReviewPlan;
-use crate::state::{AppState, PrCompareChoice, TaskState};
+use crate::state::{AppState, Pending, PrCompareChoice, TaskState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Pill, empty_state, item_mark_el, tone_pill};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
@@ -38,7 +38,7 @@ pub fn resolve_pr_compare(
 }
 
 /// Dispatches `AppCommand::LoadPullRequestFiles` if not already loaded (or when `force` is true),
-/// marking the cache slot as `loading = true`. When cached data is already present for the target
+/// noting that the page waits for them. When cached data is already present for the target
 /// compare range, syncs the PR's [`rune_kit::diff::DiffState`] immediately.
 #[allow(clippy::too_many_arguments)]
 pub fn dispatch_pr_files(
@@ -52,37 +52,37 @@ pub fn dispatch_pr_files(
     force: bool,
 ) {
     let key = (pull_number, scope, base.clone(), head.clone());
-    let should_fetch = if let Some(active) = state.active_task.as_mut() {
+    let asked_by = if let Some(active) = state.active_task.as_mut() {
+        let asked = Pending::Files(key.clone());
         let cached_ready = active
             .pr_files
             .get(&key)
-            .filter(|e| !e.loading && !force && !e.stale_head)
+            .filter(|e| !active.waits_for(&asked) && !force && !e.stale_head)
             .and_then(|e| e.data.clone());
         if let Some(data) = cached_ready {
-            active.sync_pr_diff_state(pull_number, &data);
+            active.sync_pr_diff_state(key, &data);
             state.place_comments();
-            false
+            None
         } else {
-            let entry = active.pr_files.entry(key).or_default();
-            if entry.loading {
-                false
-            } else {
-                entry.loading = true;
-                entry.error = None;
-                true
-            }
+            active.ask(asked).then(|| {
+                active.pr_files.entry(key).or_default().error = None;
+                active.key.clone()
+            })
         }
     } else {
-        false
+        None
     };
-    if should_fetch {
+    if let Some(task) = asked_by {
         state.send(AppCommand::LoadPullRequestFiles {
             project: project.to_owned(),
-            repository: repository.to_owned(),
-            pull_number,
-            scope,
-            base,
-            head,
+            comparison: FileComparison {
+                task,
+                repository: repository.to_owned(),
+                pull_number,
+                scope,
+                base,
+                head,
+            },
         });
     }
 }
@@ -107,6 +107,11 @@ pub fn review_state_label(state: Option<&str>) -> &'static str {
     }
 }
 
+fn pull_requests(task: &TaskView) -> Vec<&TaskItemView> {
+    let items = task.items.iter();
+    items.filter(|item| item.is_pull_request()).collect()
+}
+
 /// The pull request that the **Files** tab shows: the one picked there, the last one whose changes
 /// are open elsewhere on the page, or the last of the task.
 pub fn shown_pull<'a>(task: &'a TaskView, state: &TaskState) -> Option<&'a TaskItemView> {
@@ -118,6 +123,26 @@ pub fn shown_pull<'a>(task: &'a TaskView, state: &TaskState) -> Option<&'a TaskI
         .or_else(|| pulls().next_back())
 }
 
+/// The key of the diff that a pull request shows. The whole pull request keeps its key when its
+/// head changes, and each range of an attempt has a key of its own.
+pub fn diff_key(task_state: &TaskState, pull_number: u64) -> String {
+    match task_state.pr_compare.get(&pull_number) {
+        Some(PrCompareChoice::Attempt { base, head, .. }) => {
+            format!("pr-diff-view-{pull_number}-{base}-{head}")
+        }
+        _ => format!("pr-diff-view-{pull_number}"),
+    }
+}
+
+/// The key of the diff on the tab, or `None` while the tab shows something else in its place.
+pub fn shown_diff_key(task: &TaskView, task_state: &TaskState) -> Option<String> {
+    let pull = shown_pull(task, task_state)?;
+    let meta = pull.pull_request.as_ref()?;
+    let (scope, base, head) = resolve_pr_compare(task_state, pull.number, meta);
+    task_state.ready_files(&(pull.number, scope, base, head))?;
+    Some(diff_key(task_state, pull.number))
+}
+
 /// Renders the full-height bounded `Files` tab for pull requests linked to `task`.
 pub fn view(
     state: &AppState,
@@ -127,11 +152,7 @@ pub fn view(
     plan: Rc<ReviewPlan>,
     theme: &UsineTheme,
 ) -> El {
-    let prs: Vec<&TaskItemView> = task
-        .items
-        .iter()
-        .filter(|item| item.is_pull_request())
-        .collect();
+    let prs = pull_requests(task);
 
     let Some(active_pr) = shown_pull(task, task_state) else {
         return col()
@@ -226,7 +247,18 @@ pub fn view(
         );
         let cache = task_state.pr_files.get(&cache_key);
 
-        if cache.is_some_and(|c| c.stale_head) {
+        if let Some(data) = task_state.ready_files(&cache_key) {
+            diff::file_changes_view(
+                state,
+                data,
+                &task.repository,
+                pr_num,
+                active_scope,
+                task_state,
+                plan,
+                theme,
+            )
+        } else if cache.is_some_and(|c| c.stale_head) {
             let proj = project_id.to_owned();
             let repo = task.repository.clone();
             let base = active_base.clone();
@@ -257,7 +289,7 @@ pub fn view(
             )
         } else {
             match cache {
-                Some(c) if c.loading => row()
+                _ if task_state.waits_for(&Pending::Files(cache_key)) => row()
                     .key(format!("pr-files-loading-{pr_num}"))
                     .w_full()
                     .padding(24.0)
@@ -301,22 +333,6 @@ pub fn view(
                             .build(&theme.kit)
                             .key(format!("pr-files-error-{pr_num}")),
                     )
-                }
-                Some(c) if c.data.is_some() => {
-                    if let Some(data) = &c.data {
-                        diff::file_changes_view(
-                            state,
-                            data,
-                            &task.repository,
-                            pr_num,
-                            active_scope,
-                            task_state,
-                            plan,
-                            theme,
-                        )
-                    } else {
-                        col()
-                    }
                 }
                 _ => {
                     let proj = project_id.to_owned();

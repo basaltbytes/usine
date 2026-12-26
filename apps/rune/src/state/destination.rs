@@ -1,10 +1,12 @@
-//! Where a navigation goes, and the confirmation that holds it back while edits are unsaved.
+//! Where a navigation goes, and the confirmation that holds it back while it would lose edits.
 
 use rune::Tx;
 
-use super::{AppState, ConversationPanelView, EditorSlot, PendingConnectionSwitch, Route};
+use super::{
+    AppState, ConversationPanelView, OpenIn, PendingConnectionSwitch, Route, TabId, TabKey,
+};
 use crate::commands::{CommandCall, CommandScope};
-use crate::ui::loops::{self, PendingLeave};
+use crate::ui::loops::{self, LoopsViewMode};
 
 /// What the Conversations page opens on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,7 +19,7 @@ pub enum ConversationTarget {
     },
 }
 
-/// What opens when the operator leaves a page.
+/// What opens, or what closes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Destination {
     Route(Route),
@@ -31,14 +33,40 @@ pub enum Destination {
     NewBinding {
         login: Option<String>,
     },
+    /// The changes to one kind of entity, or to one entity, in `project` or in the instance.
+    History {
+        project: Option<String>,
+        kind: Option<String>,
+        identifier: String,
+    },
     Conversation(ConversationTarget),
     ConnectionSwitch(PendingConnectionSwitch),
+    CloseTabs(Vec<TabId>),
 }
 
 impl Destination {
     /// The Conversations page on a conversation.
     pub fn conversation(id: &str) -> Self {
         Self::Conversation(ConversationTarget::Existing(id.to_owned()))
+    }
+
+    /// The page that opens, if one does.
+    pub(super) fn route(&self) -> Option<Route> {
+        Some(match self {
+            Self::Route(route) => route.clone(),
+            Self::Loop { project, .. } => Route::Loops {
+                project: project.clone(),
+            },
+            Self::NewBinding { .. } => Route::InstanceAccess,
+            Self::History { project, .. } => match project {
+                Some(project) => Route::ProjectHistory {
+                    project: project.clone(),
+                },
+                None => Route::InstanceHistory,
+            },
+            Self::Conversation(_) => Route::Conversations,
+            Self::ConnectionSwitch(_) | Self::CloseTabs(_) => return None,
+        })
     }
 }
 
@@ -48,10 +76,21 @@ impl From<Route> for Destination {
     }
 }
 
+/// What waits until the operator discards the unsaved edits that it would lose.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PendingLeave {
+    To(Destination),
+    /// The source of a loop, in the place of the loops.
+    LoopSource(String),
+    /// The loops, in the place of the source.
+    CloseSource,
+    ViewMode(LoopsViewMode),
+}
+
 /// How commands open pages. A control runs a command instead: see [`AppState::follow_link`].
 impl AppState {
-    /// Opens `destination`, after a confirmation when the page to leave has unsaved edits. The
-    /// pages swap at once.
+    /// Opens `destination` in the tab that shows it already, or else where the command says. Asks
+    /// first when that would lose unsaved edits. The pages swap at once.
     pub(crate) fn open_page(
         &mut self,
         _: CommandScope,
@@ -59,40 +98,57 @@ impl AppState {
         tx: &mut Tx,
     ) {
         let destination = destination.into();
+        let open_in = self.workspace.open_in.unwrap_or(OpenIn::Current);
         let on_conversation = matches!(destination, Destination::Conversation(_));
-        let before = self.route.clone();
-        if self.request_destination(destination) && (on_conversation || self.route != before) {
+        let before = self.page_on_screen();
+        let opened = self.request_destination(destination, open_in);
+        if opened && (on_conversation || self.page_on_screen() != before) {
             tx.instant();
         }
     }
 
-    /// Opens a run in the drawer, or on its page when the page of a run is open.
+    /// Opens a run in the drawer, or on its page when the page of a run is open or the command
+    /// asks for a tab.
     pub(crate) fn open_run(
         &mut self,
-        _: CommandScope,
+        scope: CommandScope,
         project: Option<String>,
         run: String,
         tx: &mut Tx,
     ) {
-        self.swap_pages(tx, |s| s.open_project_run(run, project));
+        let here = self
+            .workspace
+            .open_in
+            .is_none_or(|to| to == OpenIn::Current);
+        if here && !matches!(self.route, Route::RunDetail { .. }) {
+            self.open_project_run(run, project);
+        } else {
+            if here {
+                self.close_conversation_panel();
+            }
+            let page = Route::RunDetail {
+                project,
+                run_id: run,
+            };
+            self.open_page(scope, page, tx);
+        }
     }
 
     /// Opens the history of one entity, in `project` or in the whole instance.
     pub(crate) fn open_history(
         &mut self,
-        _: CommandScope,
+        scope: CommandScope,
         project: Option<&str>,
         kind: &str,
         identifier: &str,
         tx: &mut Tx,
     ) {
-        let route = match project {
-            Some(project) => Route::ProjectHistory {
-                project: project.to_owned(),
-            },
-            None => Route::InstanceHistory,
+        let history = Destination::History {
+            project: project.map(str::to_owned),
+            kind: Some(kind.to_owned()),
+            identifier: identifier.to_owned(),
         };
-        self.swap_pages(tx, |s| s.open_entity_history(route, kind, identifier));
+        self.open_page(scope, history, tx);
     }
 
     /// Opens the supervisor panel on a conversation.
@@ -100,12 +156,9 @@ impl AppState {
         self.open_conversation_panel(ConversationPanelView::Thread(conversation.to_owned()));
     }
 
-    fn swap_pages(&mut self, tx: &mut Tx, open: impl FnOnce(&mut Self)) {
-        let before = self.route.clone();
-        open(self);
-        if self.route != before {
-            tx.instant();
-        }
+    /// The selected tab and its page, to tell whether a command changed either.
+    pub(crate) fn page_on_screen(&self) -> (TabId, Route) {
+        (self.workspace.selected(), self.route.clone())
     }
 }
 
@@ -115,91 +168,173 @@ impl AppState {
         self.navigate(self.route.clone());
     }
 
-    /// Drops the unsaved edits that the open dialog asks about, and opens what it held back.
-    pub fn discard_and_leave(&mut self) {
-        if let Some(PendingLeave::To(destination)) = self
-            .loops_ui
-            .leave_guard
-            .take_if(|pending| matches!(pending, PendingLeave::To(_)))
-        {
-            loops::discard_flow_changes(self);
-            self.open_destination(destination);
-        } else if let Some(slot) = self.held_editor()
-            && let Some(destination) = self.editor_mut(slot).leave_guard.take()
-        {
-            self.editor_mut(slot).dirty = false;
-            self.open_destination(destination);
+    /// Returns whether `destination` has to wait for an answer about unsaved edits. When nothing
+    /// holds it back, it opens.
+    pub(in crate::state) fn request_destination(
+        &mut self,
+        destination: Destination,
+        open_in: OpenIn,
+    ) -> bool {
+        if open_in == OpenIn::Behind && destination.route().is_some() && self.can_add_tabs() {
+            self.open_behind(destination);
+            return false;
         }
-    }
-
-    /// Opens `destination`, after a confirmation when the page to leave has unsaved edits.
-    /// Returns whether it opened.
-    pub(in crate::state) fn request_destination(&mut self, destination: Destination) -> bool {
         let opens = !self.guard_leave(&destination);
         if opens {
-            self.open_destination(destination);
+            self.workspace.page_opened |= destination.route().is_some();
+            self.open_destination(destination, open_in);
         }
         opens
     }
 
     /// Opens `destination` without checking for unsaved edits.
-    pub(super) fn open_destination(&mut self, destination: Destination) {
+    pub(crate) fn open_destination(&mut self, destination: Destination, open_in: OpenIn) {
         match destination {
-            Destination::Route(route) => self.navigate(route),
+            Destination::Route(route) => {
+                self.show_page(route, open_in);
+                if self.route == Route::Conversations {
+                    self.resume_conversation();
+                }
+            }
             Destination::Loop { project, name } => {
-                self.navigate(Route::Loops { project });
+                self.show_page(Route::Loops { project }, open_in);
                 loops::show_loop_drawer(self, &name);
             }
             Destination::NewBinding { login } => {
-                self.navigate(Route::InstanceAccess);
+                self.show_page(Route::InstanceAccess, open_in);
                 self.entity_editor.start_create("binding", None, login);
             }
-            Destination::Conversation(target) => self.open_conversation(target),
+            Destination::History {
+                project,
+                kind,
+                identifier,
+            } => self.show_history(project, kind, identifier, open_in),
+            Destination::Conversation(target) => {
+                self.show_page(Route::Conversations, open_in);
+                self.open_conversation(target);
+            }
             Destination::ConnectionSwitch(switch) => self.execute_connection_switch(switch),
+            Destination::CloseTabs(tabs) => self.close_tabs(&tabs),
         }
     }
 
-    /// Returns whether unsaved edits hold `destination` back. The guard then opens it once the
-    /// operator discards the edits.
-    pub(super) fn guard_leave(&mut self, destination: &Destination) -> bool {
-        let edited = EditorSlot::ALL
-            .into_iter()
-            .find(|slot| self.leaving_loses_edits(*slot));
-        let leaves = match destination {
-            Destination::Route(route) => self.route != *route,
+    /// Whether `destination` would lose the unsaved edits of the page in tab `id`.
+    fn loses_edits(&self, id: TabId, destination: &Destination) -> bool {
+        let Some(route) = self.tab_route(id).filter(|_| self.tab_unsaved(id)) else {
+            return false;
+        };
+        let key = route.tab_key();
+        let aside = self.workspace.is_set_aside(id);
+        // Every settings page that is set aside has an editor of its own.
+        let editor_kept = aside && key == TabKey::Settings;
+        match destination {
+            Destination::CloseTabs(closing) => closing.contains(&id),
+            Destination::ConnectionSwitch(_) => true,
+            Destination::NewBinding { .. } if key == TabKey::Settings => !editor_kept,
             // The editor of a loop's source covers the drawer, and the drawer of another loop
             // replaces the text in this one. The page keeps its other drafts.
-            Destination::Loop { project, name } => {
-                !matches!(&self.route, Route::Loops { project: open } if open == project)
-                    || edited.is_some()
+            Destination::Loop { project, name } if matches!(route, Route::Loops { project: open } if open == project) => {
+                self.loops_ui.source.dirty
                     || self.loops_ui.is_yaml_dirty()
                         && self.loops_ui.drawer_loop.as_ref() != Some(name)
             }
-            Destination::NewBinding { .. } => true,
-            Destination::Conversation(_) if self.route == Route::Conversations => return false,
-            Destination::Conversation(_) | Destination::ConnectionSwitch(_) => true,
-        };
-        let loops = matches!(self.route, Route::Loops { .. })
-            && leaves
-            && self.loops_ui.has_unsaved_changes();
-        if !loops && edited.is_none() {
-            return false;
+            _ => destination.route().is_some_and(|next| {
+                let replaces = if next.tab_key() == key {
+                    !editor_kept
+                } else {
+                    // The only tab of the setup shows every page that opens.
+                    !aside && !self.can_add_tabs() && !self.stays_set_aside(route)
+                };
+                replaces && next != *route
+            }),
         }
+    }
+
+    /// The tabs whose unsaved edits `destination` would lose.
+    fn tabs_at_risk(&self, destination: &Destination) -> impl Iterator<Item = TabId> {
+        let tabs = self.workspace.with_set_aside().map(|tab| tab.id);
+        tabs.filter(|id| self.loses_edits(*id, destination))
+    }
+
+    fn tab_at_risk(&self, destination: &Destination) -> Option<TabId> {
+        self.tabs_at_risk(destination).next()
+    }
+
+    /// Returns whether unsaved edits hold `destination` back. The dialog then opens it once the
+    /// operator discards the edits.
+    fn guard_leave(&mut self, destination: &Destination) -> bool {
+        let Some(tab) = self.tab_at_risk(destination) else {
+            return false;
+        };
+        tracing::info!(?destination, %tab, "Unsaved edits hold the change back");
+        self.hold(PendingLeave::To(destination.clone()));
+        true
+    }
+
+    /// Asks whether to discard the unsaved edits that `pending` would lose.
+    pub(crate) fn hold(&mut self, pending: PendingLeave) {
         self.palette_open = false;
         self.close_menus();
         self.notification_tray_open = false;
         self.tray_confirm_cancel = None;
-        if loops {
-            self.loops_ui.leave_guard = Some(PendingLeave::To(destination.clone()));
-        } else if leaves && let Some(slot) = edited {
-            self.editor_mut(slot).leave_guard = Some(destination.clone());
-        }
-        true
+        self.leave_guard = Some(pending);
     }
 
-    /// Navigates to `route`, after a confirmation when the page to leave has unsaved edits.
+    /// Closes the dialog and shows the edits that it asked about.
+    pub fn keep_editing(&mut self) {
+        if let Some(PendingLeave::To(destination)) = self.leave_guard.take()
+            && let Some(tab) = self.tab_at_risk(&destination)
+        {
+            self.select_tab(tab);
+        }
+    }
+
+    /// Drops the unsaved edits that the dialog asks about, and opens what it held back.
+    pub fn discard_and_leave(&mut self) {
+        match self.leave_guard.take() {
+            Some(PendingLeave::To(destination)) => {
+                for tab in self.tabs_at_risk(&destination).collect::<Vec<_>>() {
+                    self.discard_edits(tab);
+                }
+                self.open_destination(destination, OpenIn::Current);
+            }
+            Some(PendingLeave::LoopSource(name)) => {
+                loops::discard_flow_changes(self);
+                loops::open_source(self, &name);
+            }
+            Some(PendingLeave::CloseSource) => self.loops_ui.source.reset(),
+            Some(PendingLeave::ViewMode(mode)) => {
+                loops::discard_flow_changes(self);
+                loops::set_view_mode(self, mode);
+            }
+            None => {}
+        }
+    }
+
+    fn discard_edits(&mut self, tab: TabId) {
+        if matches!(self.tab_route(tab), Some(Route::Loops { .. })) {
+            loops::discard_flow_changes(self);
+            self.loops_ui.source.reset();
+        } else {
+            self.editor_mut(self.editor_slot(tab)).dirty = false;
+        }
+    }
+
+    /// Opens what the dialog holds back once nothing is lost by it, as after a save.
+    pub(super) fn release_held(&mut self) {
+        let released = match &self.leave_guard {
+            Some(PendingLeave::To(destination)) => self.tab_at_risk(destination).is_none(),
+            Some(PendingLeave::CloseSource) => !self.loops_ui.source.dirty,
+            _ => false,
+        };
+        if released {
+            self.discard_and_leave();
+        }
+    }
+
+    /// Navigates to `route`, after a confirmation when that loses unsaved edits.
     pub(in crate::state) fn request_navigate(&mut self, route: Route) {
-        self.request_destination(Destination::Route(route));
+        self.request_destination(Destination::Route(route), OpenIn::Current);
     }
 
     /// Runs the command of a link in a page's content. The next page fades in, where the same
@@ -223,7 +358,6 @@ impl AppState {
     }
 
     fn open_conversation(&mut self, target: ConversationTarget) {
-        self.enter(Route::Conversations);
         match target {
             ConversationTarget::Existing(id) => self.open_conversation_thread(id, false),
             ConversationTarget::New { scope } => {

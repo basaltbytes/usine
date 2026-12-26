@@ -430,5 +430,6 @@ impl AppState {
         self.palette_open = false;
         tx.instant();
         self.request_navigate(page);
+        self.sync_workspace(tx);
     }
 }

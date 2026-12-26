@@ -125,6 +125,8 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
 
 A control that opens a page runs a command, so a key and a script can do the same. The palette lists the commands of the pages in the navigation, and of the run or conversation that a drawer or panel shows. It leaves out commands on one item, such as `repository.open`, and those marked `unlisted`, such as `rule.new`. `page_call` in `src/commands/pages.rs` gives the command of each `Route`. In a page, run it with `AppState::follow_link`, which fades to the next page. The state methods that open a page take a `CommandScope`, which only `crate::commands` can create. `src/commands/tests/controls.rs` lists controls with the command that each one runs. Add a row there for a new control. A control in memoized content or in a virtual row can't supply a command of the page, because it isn't built in every render.
 
+A control that opens a page also opens it behind the current tab on a middle click: add `.opens_page(call)` from `OpensPage`. `AppState::follow_link` reads the modifier of a click.
+
 ### Themes
 
 A theme is a set of `UsineColors` under a stable ID. To add one, copy the file of a theme in `src/theme/palettes/`, declare its module in `src/theme/palettes.rs`, and list its `preset()` in `first_party`. The theme then shows in **Settings…** and in the command palette. The tests in `palettes.rs` check its contrast, and `src/ui/tests_design/surfaces.rs` renders every scene in it. A script adds a theme with `AppState::register_theme`.
@@ -134,6 +136,12 @@ In a view, use the tokens of `theme.colors`. A color literal, or a branch on `th
 The tokens for the accent and the states are for dots, bars, borders, and icons. Give text in one of these colors `theme.ink(color)`, the shade of the color that reads in the theme. `Pill` and `Callout` do so themselves.
 
 Give a detail that the operator reads, such as a time, a count, or a line number, `theme.detail_ink`. `text_faint` is too weak for text: use it for placeholders, disabled text, separators, and icons. Light a row under the pointer with `hover_subtle`, on which `text_muted` and `detail_ink` still read. On the fill of a selected row, use `theme.row_detail_ink(true)`, and in a box with the fill `surface`, `theme.control_ink(color)`.
+
+### Tabs
+
+[Work in tabs](../docs/src/content/docs/guides/use-the-desktop-app.md#work-in-tabs) describes how pages open and close. `AppState::route` is the page on screen, and `Workspace` (`src/state/workspace/`) holds the route of every other tab. `Route::tab_key` says which routes share a tab. The app saves the tabs of the 20 connections used last in `workspace.json`.
+
+Rune forgets the position of a scrolling area that leaves the screen. `page_scroll` keeps it with the tab. Pass any other scrolling area of a page to `keep_scroll` before you add its scroll bar, and add it to `every_scrolling_area_of_a_page_comes_back_in_place` in `src/state/workspace/tests/scrolling.rs`. The diff on **Files** reports no offset, so the tab keeps the row at its top instead, one for each pull request and each attempt you compare, and saves them as `rows`. Inspect the strip with `--scene tabs`, `tabs-many`, `tabs-menu`, or `tabs-unsaved`, and the breadcrumbs with `tabs-breadcrumbs`.
 
 ### Page layout
 
@@ -168,6 +176,7 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | One of a few options in a form | `choice_pills` | `controls`, `agent-detail` |
 | One of many options | `rune_kit::Select` | `controls`, `app-settings-themes` |
 | Tabs of a page | `page_tabs`, `page_tab` | `controls`, `instance-settings` |
+| Tabs of the window | `rune_kit::shell::TabStrip`, in `src/ui/shell/tabs.rs` | `controls`, `tabs`, `tabs-many` |
 | Menu | `rune_kit::Menu` | `loops-menu` |
 | Filter, choice, or suggestion to press | `Pill::choice` | `controls`, `agent-detail` |
 | Link to another site | `external_pill`, `item_mark_el` | `controls`, `task` |

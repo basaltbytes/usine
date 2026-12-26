@@ -309,9 +309,7 @@ impl AppState {
     ) {
         self.request_project_avatars(&project);
         let id = project.project_id().into_owned();
-        if self.route.shows_project_read(&id, full) {
-            self.project_error = None;
-        }
+        self.set_project_error(&id, full, None);
         if full {
             self.projects_full.insert(id.clone(), project.clone());
             // Preserve paginated lane totals from an existing board projection.
@@ -331,8 +329,23 @@ impl AppState {
         } else {
             self.refresh.board_updated.contains_key(project)
         };
-        if !loaded && self.route.shows_project_read(project, full) {
-            self.project_error = Some(error);
+        if !loaded {
+            self.set_project_error(project, full, Some(&error));
+        }
+    }
+
+    /// Changes the error on every page that shows this read of `project`.
+    fn set_project_error(&mut self, project: &str, full: bool, error: Option<&ReadError>) {
+        if self.route.shows_project_read(project, full) {
+            self.project_error = error.cloned();
+        }
+        let tabs: Vec<_> = self.workspace.parked_pages().collect();
+        for (id, route) in tabs {
+            if route.shows_project_read(project, full)
+                && let Some(reads) = self.workspace.reads_of(id)
+            {
+                reads.project_error = error.cloned();
+            }
         }
     }
 }

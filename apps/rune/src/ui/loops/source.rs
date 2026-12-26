@@ -3,14 +3,14 @@ use rune_kit::Button;
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::AppCommand;
 
-use crate::state::{AppState, Destination, EditorSlot, Route};
+use crate::state::{AppState, EditorSlot, PendingLeave, Route};
 use crate::theme::{UsineTheme, icons};
 
-use super::{DrawerEditorMode, LoopsViewMode, PendingLeave};
+use super::{DrawerEditorMode, LoopsViewMode};
 
-pub(super) fn open(state: &mut AppState, identifier: &str) {
+pub(crate) fn open(state: &mut AppState, identifier: &str) {
     if state.loops_ui.has_unsaved_changes() {
-        state.loops_ui.leave_guard = Some(PendingLeave::LoopSource(identifier.into()));
+        state.hold(PendingLeave::LoopSource(identifier.into()));
         return;
     }
     state.loops_ui.drawer_mode = DrawerEditorMode::Form;
@@ -62,11 +62,10 @@ pub(super) fn view(state: &AppState, project: &str, theme: &UsineTheme) -> El {
     .icon(&icons::ARROW_LEFT)
     .disabled(ed.is_writing())
     .on_press(|s: &mut AppState| {
-        let ed = &mut s.loops_ui.source;
-        if ed.dirty {
-            ed.leave_guard = Some(Destination::Route(s.route.clone()));
+        if s.loops_ui.source.dirty {
+            s.hold(PendingLeave::CloseSource);
         } else {
-            ed.reset();
+            s.loops_ui.source.reset();
         }
     })
     .build(&theme.kit)
@@ -83,5 +82,5 @@ pub(super) fn view(state: &AppState, project: &str, theme: &UsineTheme) -> El {
         |_| {},
         theme,
     );
-    settings_page("loop-source", editor, theme)
+    settings_page(state, "loop-source", editor, theme)
 }

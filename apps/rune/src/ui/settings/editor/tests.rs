@@ -362,6 +362,7 @@ fn create_entity_panel_probes_name_and_primitives_toggle_and_select() {
                     .color(theme.colors.text),
                 |_| {},
                 |_, _| {},
+                None,
                 theme,
             ))
     }
