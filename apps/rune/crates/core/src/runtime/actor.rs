@@ -337,6 +337,7 @@ pub(crate) async fn run_actor(
     actor.emit_saved_state();
     actor.emit_presence();
     actor.emit_theme();
+    actor.emit_experimental();
     actor.emit_operator_config();
     actor.start_plugins();
     actor.start_updater();

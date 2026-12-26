@@ -134,6 +134,7 @@ impl RuntimeActor {
             }
             AppCommand::ChangePresence(change) => self.persist_presence(change),
             AppCommand::SetTheme(id) => self.persist_theme(id),
+            AppCommand::SetExperimental { flag, on } => self.persist_experimental(flag, on),
             AppCommand::ReloadConfig => self.reload_config(),
             cmd @ (AppCommand::LoadDesktopPlugins { .. }
             | AppCommand::SetPluginEnabled { .. }
