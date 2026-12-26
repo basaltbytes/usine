@@ -213,12 +213,8 @@ fn retry_in_the_menu_of_a_step_shows_its_key_in_the_row_and_the_tooltip() {
     let mut elements = rt.elements().into_iter();
     let item = elements.find(|e| e.key.as_deref() == Some(row.as_str()));
     let help = item.and_then(|item| item.help).expect("tooltip");
-    let keys = if cfg!(target_os = "macos") {
-        "⌘ J"
-    } else {
-        "Ctrl J"
-    };
-    assert_eq!(help, format!("{sentence} {keys}"));
+    let keys = chord("mod+j").label();
+    assert_eq!(help, format!("{sentence} ({keys})"));
 }
 
 /// Catches controls of one item that show different keys, or a key that is shown first because of

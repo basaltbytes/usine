@@ -79,6 +79,26 @@ pub(crate) fn accessibility_node(rt: &Runtime<AppState>, key: &str) -> Value {
     node.clone()
 }
 
+/// Checks that the text `label` is on screen right above the field `key`.
+pub(crate) fn assert_label_above(rt: &Runtime<AppState>, key: &str, label: &str) {
+    let elements = rt.elements();
+    let mut fields = elements.iter().filter(|e| e.key.as_deref() == Some(key));
+    let [x, y, ..] = fields
+        .next()
+        .unwrap_or_else(|| panic!("missing {key}"))
+        .rect;
+    let mut texts = elements
+        .iter()
+        .filter(|e| e.text.as_deref() == Some(label) && e.visible[2] > 0.0 && e.visible[3] > 0.0);
+    assert!(
+        texts.any(|e| {
+            let gap = y - (e.rect[1] + e.rect[3]);
+            (0.0..=8.0).contains(&gap) && (e.rect[0] - x).abs() < 1.0
+        }),
+        "no label {label:?} above {key}"
+    );
+}
+
 fn collect_unlabeled_interactive(node: &Value, path: &mut Vec<String>, out: &mut Vec<String>) {
     let role = node.get("role").and_then(Value::as_str).unwrap_or("");
     let key = node.get("key").and_then(Value::as_str).unwrap_or("");

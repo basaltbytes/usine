@@ -1,14 +1,14 @@
 //! Per-agent model comparison table and comparative summary shared by Overview Statistics and
 //! `Route::AgentDetail`.
 
-use rune::{Cursor, El, Tx, col, el, memo, row, text};
+use rune::{Cursor, El, Tx, col, memo, row, text};
 use usine_rune_core::api::types::{AgentModelsView, ModelOutcomeView, OperatorView};
 
 use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, format_cost, format_tokens};
 use crate::theme::UsineTheme;
 use crate::ui::components::{
-    Column, brand_mark_el, compact_empty_state, data_table, standard_card,
+    Column, ProgressBar, brand_mark_el, compact_empty_state, data_table, standard_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::status_pill;
@@ -205,19 +205,12 @@ pub(crate) fn model_comparison_table(
             .justify_end()
             .center_y()
             .child(
-                row()
+                ProgressBar::new("First time right", Some(ftr_ratio))
+                    .value(ftr_pct.clone())
+                    .tone(theme.colors.run_succeeded)
+                    .build(theme)
                     .w(48.0)
-                    .h(5.0)
-                    .shrink_by(0.0)
-                    .radius(999.0)
-                    .fill(theme.colors.surface)
-                    .clip_soft(0.0)
-                    .child(
-                        el().w((48.0 * ftr_ratio).max(if ftr_ratio > 0.0 { 2.0 } else { 0.0 }))
-                            .h_full()
-                            .radius(999.0)
-                            .fill(theme.colors.run_succeeded),
-                    ),
+                    .shrink_by(0.0),
             )
             .child(
                 text(ftr_pct)

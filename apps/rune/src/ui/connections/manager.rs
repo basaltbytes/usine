@@ -9,11 +9,10 @@ use usine_rune_core::config::SavedConnection;
 use crate::commands::ids;
 use crate::state::{AppState, PendingConnectionSwitch};
 use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
-use crate::ui::components::{Callout, compact_empty_state, standard_card, tone_pill};
+use crate::ui::components::{Callout, compact_empty_state, field_block, standard_card, tone_pill};
 
 use super::{
-    base_row, format_token_expiry, keychain_notice_callout, labeled_input, pick_instance_folder,
-    signs_out,
+    base_row, format_token_expiry, keychain_notice_callout, pick_instance_folder, signs_out,
 };
 
 /// Mounts the Connections manager modal dialog whenever `state.connections_modal_open` is `true`.
@@ -448,8 +447,14 @@ fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
                 .font(theme.kit.ty.small_medium)
                 .color(theme.colors.text),
         )
-        .child(labeled_input("Origin URL", origin_input, theme))
-        .child(labeled_input("Display name (optional)", name_input, theme));
+        .child(field_block("Origin URL", None, None, origin_input, theme))
+        .child(field_block(
+            "Display name (optional)",
+            None,
+            None,
+            name_input,
+            theme,
+        ));
 
     if let Some(err) = &state.add_remote_error {
         form = form.child(

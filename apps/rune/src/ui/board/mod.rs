@@ -287,7 +287,6 @@ pub fn mount_overlays(
         menu::mount_card_menu(
             state,
             project,
-            lane,
             item,
             &writable_targets,
             read_only,

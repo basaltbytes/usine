@@ -7,11 +7,12 @@ use super::{
 use crate::state::{AppState, TokenOperationsEditMode};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    Callout, compact_empty_state, empty_state, loading_skeleton_panel, nested_standard_card,
+    Callout, SegmentedControl, compact_empty_state, empty_state, loading_skeleton_panel,
+    nested_standard_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    choice_pills, field_block, field_divider, settings_card, status_pill, two_step_danger_button,
+    field_block, field_divider, settings_card, status_pill, two_step_danger_button,
 };
 use rune::{El, TextEdit, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
@@ -30,41 +31,31 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
         .as_deref()
         .map(|ops| ops.join(", "))
         .unwrap_or_default();
-    let ops_mode = match ui.edit_operations_mode {
-        TokenOperationsEditMode::Keep => "keep",
-        TokenOperationsEditMode::Clear => "clear",
-        TokenOperationsEditMode::Replace => "replace",
-    };
 
     let initial_for_mode = initial_ops.clone();
-    let mode_pills = choice_pills(
-        &format!("token-edit-ops-mode-{safe_id}"),
-        &[
-            ("keep".to_owned(), "Keep existing ceiling".to_owned()),
-            ("clear".to_owned(), "Remove ceiling".to_owned()),
-            ("replace".to_owned(), "Replace operations".to_owned()),
+    let mode_pills = SegmentedControl::new(
+        format!("token-edit-ops-mode-{safe_id}"),
+        "Operations",
+        [
+            (TokenOperationsEditMode::Keep, "Keep existing ceiling"),
+            (TokenOperationsEditMode::Clear, "Remove ceiling"),
+            (TokenOperationsEditMode::Replace, "Replace operations"),
         ],
-        ops_mode,
-        ui.updating,
-        move |s: &mut AppState, next: String| {
-            match next.as_str() {
-                "clear" => {
-                    s.tokens_ui.edit_operations_mode = TokenOperationsEditMode::Clear;
-                    s.tokens_ui.edit_operations.focused = false;
-                }
-                "replace" => {
-                    s.tokens_ui.edit_operations_mode = TokenOperationsEditMode::Replace;
-                    s.tokens_ui.edit_operations.focused = true;
-                }
-                _ => {
-                    s.tokens_ui.edit_operations_mode = TokenOperationsEditMode::Keep;
-                    s.tokens_ui.edit_operations = TextEdit::new(initial_for_mode.clone());
-                }
+        ui.edit_operations_mode,
+    )
+    .disabled(ui.updating)
+    .on_pick(move |s, next, _| {
+        s.tokens_ui.edit_operations_mode = next;
+        match next {
+            TokenOperationsEditMode::Clear => s.tokens_ui.edit_operations.focused = false,
+            TokenOperationsEditMode::Replace => s.tokens_ui.edit_operations.focused = true,
+            TokenOperationsEditMode::Keep => {
+                s.tokens_ui.edit_operations = TextEdit::new(initial_for_mode.clone());
             }
-            s.tokens_ui.update_error = None;
-        },
-        theme,
-    );
+        }
+        s.tokens_ui.update_error = None;
+    })
+    .build(theme);
 
     let mut editor = nested_standard_card(theme)
         .key(format!("token-inline-editor-{safe_id}"))

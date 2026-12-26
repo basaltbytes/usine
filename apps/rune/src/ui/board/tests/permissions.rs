@@ -71,7 +71,8 @@ fn a_card_whose_move_is_refused_does_not_start_a_drag() {
 /// Opens the menu of the card `number`, and returns whether it has **Move to**.
 fn menu_offers_move(rt: &mut Runtime<AppState>, number: u64) -> bool {
     click_key(rt, &format!("card-menu-btn-acme/core#{number}"));
-    assert!(rt.find("board-card-menu-body").is_some());
+    let menu = format!("card-menu-acme/core#{number}-menu");
+    assert!(rt.find(&menu).is_some());
     let offered = rt.find("card-menu-move-to").is_some();
     rt.state.board_ui.open_menu_item = None;
     rt.invalidate();
@@ -93,13 +94,13 @@ fn the_menu_of_a_card_whose_move_is_refused_shows_move_to_disabled_with_the_reas
     let mut nodes = tree.nodes.iter().map(|(_, node)| node);
     let announced = nodes
         .find(|node| {
-            node.role() == rune::accesskit::Role::Button && node.label() == Some("Move to")
+            node.role() == rune::accesskit::Role::MenuItem && node.label() == Some("Move to")
         })
-        .expect("Move to button");
+        .expect("Move to item");
     assert!(announced.is_disabled());
 
     click_key(&mut rt, "card-menu-move-to");
-    assert!(rt.find("card-menu-move-to-list").is_none());
+    assert!(rt.find("card-menu-move-to-sub-menu").is_none());
     assert_eq!(moves(&mut rx), 0);
 }
 

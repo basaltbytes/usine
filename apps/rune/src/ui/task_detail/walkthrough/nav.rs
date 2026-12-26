@@ -1,6 +1,6 @@
 //! Right-hand `268px` walkthrough outline & review progress rail (`Walkthrough.Nav`).
 
-use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::walkthrough::{
     FileStatus, NavNode, is_section_reviewed, next_unreviewed_section, section_file_progress,
@@ -9,7 +9,7 @@ use usine_rune_core::walkthrough::{
 
 use crate::state::AppState;
 use crate::theme::icons;
-use crate::ui::components::panel_card;
+use crate::ui::components::{ProgressBar, panel_card};
 use crate::ui::task_detail::file_mark::file_mark;
 use crate::ui::task_detail::walkthrough::{
     WalkthroughCtx, jump_to_section, sanitize_section_key, toggle_section_reviewed,
@@ -33,34 +33,22 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
         next_unreviewed_section(ctx.payload, ctx.review, active_id).map(ToOwned::to_owned);
 
     // Progress card.
-    let progress_fill = if complete {
-        theme.colors.run_succeeded
+    let part = if total == 0 {
+        0.0
     } else {
-        theme.colors.accent
+        done as f32 / total as f32
     };
-    let progress_bar = if total == 0 || done == 0 {
-        el().w_full()
-            .h(3.0)
-            .radius(crate::theme::RADIUS_XXS)
-            .fill(theme.colors.surface)
-    } else if done >= total {
-        el().w_full()
-            .h(3.0)
-            .radius(crate::theme::RADIUS_XXS)
-            .fill(progress_fill)
-    } else {
-        row()
-            .w_full()
-            .h(3.0)
-            .radius(crate::theme::RADIUS_XXS)
-            .clip_rounded(crate::theme::RADIUS_XXS)
-            .fill(theme.colors.surface)
-            .child(el().h(3.0).grow(done as f32).fill(progress_fill))
-            .child(el().h(3.0).grow((total - done) as f32))
-    };
+    let reviewed = ctx.strings.reviewed_progress(done, total);
+    let progress_bar = ProgressBar::new(reviewed.clone(), Some(part))
+        .tone(if complete {
+            theme.colors.run_succeeded
+        } else {
+            theme.colors.accent
+        })
+        .build(theme);
 
     let mut progress_header = row().w_full().center_y().justify_between().gap(8.0).child(
-        text(ctx.strings.reviewed_progress(done, total))
+        text(reviewed)
             .key("walkthrough-nav-progress-label")
             .font(theme.tabular_sm())
             .color(if complete {

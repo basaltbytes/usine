@@ -316,10 +316,10 @@ fn drawer_switches_to_schedule_and_edits_a_registered_plugin_stream() {
     });
     rt.invalidate();
     rt.frame(0.1);
-    click_key(&mut rt, "drawer-stream-schedule");
+    click_key(&mut rt, "drawer-stream/segment2");
     assert!(rt.find("drawer-trigger-cron").is_some());
     assert!(rt.find("drawer-trigger-tz").is_some());
-    click_key(&mut rt, "drawer-stream-alerts.event");
+    click_key(&mut rt, "drawer-stream/segment3");
     click_key(&mut rt, "drawer-backfill/segment1");
     let Some(id) = rt.state.loops_ui.drawer_loop.clone() else {
         panic!("missing drawer")
@@ -337,7 +337,7 @@ fn drawer_switches_to_schedule_and_edits_a_registered_plugin_stream() {
     assert_eq!(value["trigger"]["backfill"], true);
     assert!(value["trigger"].get("cron").is_none());
 
-    click_key(&mut rt, "drawer-stream-alerts.tick");
+    click_key(&mut rt, "drawer-stream/segment4");
     let value = &rt.state.loops_ui.drafts.loops[&id].value;
     assert_eq!(value["trigger"]["on"], "alerts.tick");
     assert!(value.get("item").is_none());
@@ -469,7 +469,7 @@ fn condition_picker_waits_for_capabilities_and_inserts_a_filtered_plugin_field()
     .expect("alerts stream");
     rt.invalidate();
     rt.frame(0.1);
-    click_key(&mut rt, "drawer-stream-alerts.event");
+    click_key(&mut rt, "drawer-stream/segment3");
     rt.state.loops_ui.condition_edit = rune::TextEdit::new("item.res");
     rt.state.loops_ui.condition_edit.set_caret(8);
     click_key(&mut rt, "drawer-condition-fields-btn");

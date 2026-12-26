@@ -502,7 +502,7 @@ mod tests {
         serialize_binding_value,
     };
     use crate::state::{AppState, Route};
-    use crate::ui::tests_layout::accessibility_node;
+    use crate::ui::tests_layout::{accessibility_node, find_node};
 
     fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
         let mut out = Vec::new();
@@ -517,11 +517,11 @@ mod tests {
         out
     }
 
-    fn is_checked(rt: &Runtime<AppState>, key: &str) -> bool {
-        let states = &accessibility_node(rt, key)["states"];
-        states
-            .as_array()
-            .is_some_and(|s| s.contains(&json!("checked")))
+    fn is_picked(rt: &Runtime<AppState>, group: &str, segment: &str) -> bool {
+        let group = accessibility_node(rt, group);
+        let segment = find_node(&group, segment).expect(segment);
+        let states = segment["states"].as_array();
+        states.is_some_and(|states| states.contains(&json!("checked")))
     }
 
     fn make_access_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
@@ -811,10 +811,10 @@ mod tests {
         brt.frame(0.0);
         brt.settle_all();
 
-        assert!(is_checked(&brt, "binding-member-choice-7"));
-        assert!(!is_checked(&brt, "binding-member-choice-42"));
+        assert!(is_picked(&brt, "binding-member", "segment0"));
+        assert!(!is_picked(&brt, "binding-member", "segment1"));
 
-        brt.click("binding-scope-project_core");
+        brt.click("binding-scope/segment1");
         brt.frame(1.0 / 60.0);
         assert_eq!(brt.state.entity_editor.form_value["role"], json!("viewer"));
         assert_eq!(
@@ -822,7 +822,7 @@ mod tests {
             json!({ "_tag": "Project", "project": "core", "region": "eu" })
         );
 
-        brt.click("binding-role-operator");
+        brt.click("binding-role/segment1");
         brt.frame(1.0 / 60.0);
         brt.click("entity-save-binding-ada-admin");
         brt.frame(1.0 / 60.0);

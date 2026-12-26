@@ -1,22 +1,22 @@
+use std::rc::Rc;
+
 use crate::commands::page::{self, PageControl};
-use crate::commands::{CommandId, OpensPage, ids, run_page_target};
+use crate::commands::{CommandCall, CommandId, ids, run_page_target};
 use crate::state::{AppState, RunEditFormState, RunEditIntent, TaskState};
-use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
-use crate::ui::components::{
-    MENU_MAX_WIDTH, reveal_current_option, surface_card, with_menu_shortcut, with_shortcut_help,
-};
+use crate::ui::components::{MenuItemExt, mount_with_pages, reveal_current_option, surface_card};
 use crate::ui::run::parts::short_prefix;
 use crate::ui::stall::retry_description;
-use rune::{Chord, Color, Cursor, El, TextEdit, Tx, col, el, row, text};
+use rune::{El, TextEdit, Tx, col, row, text};
 use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Placement, Popover, Select,
-    SelectAppearance, SelectOption, SelectState, TextArea,
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Menu, MenuItem, Placement,
+    Select, SelectAppearance, SelectOption, SelectState, TextArea,
 };
 use usine_rune_core::api::types::{AttemptOutcomeView, FailureView, RunSummaryView};
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
-pub(super) fn step_menu_trigger_and_popover(
+pub(super) fn step_menu(
     state: &AppState,
     task_state: &TaskState,
     run: &RunSummaryView,
@@ -24,9 +24,7 @@ pub(super) fn step_menu_trigger_and_popover(
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) -> El {
-    let trigger_key = format!("task-step-menu-btn-{}", run.id);
     let open = task_state.step_menu_run.as_deref() == Some(run.id.as_str());
-    let rid_toggle = run.id.clone();
 
     let newest = task_state
         .task
@@ -44,246 +42,80 @@ pub(super) fn step_menu_trigger_and_popover(
             .is_some_and(|(id, form)| id == &run.id && form.submitting);
     // While the drawer is open, the keys mean its run.
     let keys_in_reach = state.run_drawer.is_none();
-    let command = |id: CommandId| {
-        let chord = keys_in_reach.then(|| state.chord(id.clone()));
-        (id, chord.flatten())
-    };
+    let menu_key = format!("task-step-menu-{}", run.id);
+    let item_key = |slug: &str| format!("step-menu-{slug}-{}", run.id);
+    let item = |slug: &str, label: &str| MenuItem::new(label).key(item_key(slug));
     if open || supplied {
-        let mut menu = col()
-            .key(format!("task-step-menu-{}", run.id))
-            .w_full()
-            .gap(2.0);
-
         let open_run = ids::RUN_OPEN.on(run.id.as_str());
-        let chord = state.chord(open_run.clone());
-        menu = menu.child(with_menu_shortcut(
-            step_menu_item(
-                None,
-                &format!("step-menu-open-{}", run.id),
-                "Open run",
-                theme.colors.text,
-                None,
-                theme,
-                {
-                    let open_run = open_run.clone();
-                    move |s: &mut AppState, tx: &mut Tx| {
-                        close_step_menu(s);
-                        s.follow_link(open_run.clone(), tx);
-                    }
-                },
-            )
-            .opens_page(open_run)
-            .prefetch_run(&run.id),
-            chord,
-            theme,
-        ));
-
         let run_page = run_page_target(Some(project_id), &run.id);
-        let chord = state.chord(run_page.clone());
-        menu = menu.child(with_menu_shortcut(
-            step_menu_item(
-                None,
-                &format!("step-menu-page-{}", run.id),
-                "Open run page",
-                theme.colors.text,
-                None,
-                theme,
-                {
-                    let run_page = run_page.clone();
-                    move |s: &mut AppState, tx: &mut Tx| {
-                        close_step_menu(s);
-                        s.follow_link(run_page.clone(), tx);
-                    }
-                },
-            )
-            .opens_page(run_page)
-            .prefetch_run(&run.id),
-            chord,
-            theme,
-        ));
-
-        let has_actions = !busy
-            && (run.can.approve.allowed
-                || run.can.retry.allowed
-                || run.can.edit_and_retry.allowed
-                || run.can.run_again.allowed
-                || run.can.resolve_failure.allowed
-                || run.can.cancel.allowed);
-
-        if has_actions {
-            menu = menu.child(
-                el().w_full()
-                    .h(1.0)
-                    .my(2.0)
-                    .fill(theme.colors.border_subtle)
-                    .a11y_hidden(),
-            );
-        }
-
-        if !busy && run.can.approve.allowed {
-            let rid = run.id.clone();
-            menu = menu.child(step_menu_item(
-                supplied.then(|| command(ids::RUN_APPROVE)),
-                &format!("step-menu-approve-{}", run.id),
-                "Approve",
-                theme.colors.text,
-                None,
-                theme,
-                move |s: &mut AppState, _: &mut Tx| {
+        let pages = [("open", &open_run), ("page", &run_page)]
+            .map(|(slug, page)| (item_key(slug), page.clone()));
+        let link = |slug: &str, label: &str, call: CommandCall| {
+            item(slug, label)
+                .chord(state.chord(call.clone()))
+                .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
                     close_step_menu(s);
-                    s.start_run_action(&rid, RunActionKind::Approve, "Approving…");
-                },
-            ));
+                    s.follow_link(call.clone(), tx);
+                })
+        };
+        let mut menu = Menu::new(menu_key.clone())
+            .label("Run actions")
+            .placement(Placement::BottomEnd)
+            .gutter(4.0)
+            .min_width(184.0)
+            .open(open)
+            .on_close(close_step_menu)
+            .item(link("open", "Open run", open_run))
+            .item(link("page", "Open run page", run_page));
+        let actions = if busy {
+            Vec::new()
+        } else {
+            step_actions(state, run, project_id)
+        };
+        if !actions.is_empty() {
+            menu = menu.separator();
         }
-
-        if !busy && run.can.retry.allowed {
-            let rid = run.id.clone();
-            let tip = retry_description(&run.agent_brain, state);
-            menu = menu.child(step_menu_item(
-                supplied.then(|| command(ids::RUN_RETRY)),
-                &format!("step-menu-retry-{}", run.id),
-                "Retry",
-                theme.colors.text,
-                Some(tip),
-                theme,
-                move |s: &mut AppState, _: &mut Tx| {
-                    close_step_menu(s);
-                    s.start_run_action(&rid, RunActionKind::Retry, "Retrying…");
-                },
-            ));
+        for action in actions {
+            let chord = (supplied && keys_in_reach).then(|| state.chord(action.command.clone()));
+            let entry = item(action.slug, action.label).danger(action.slug == "cancel");
+            let entry = match action.tip {
+                Some(tip) => entry.tip(tip, chord.flatten()),
+                None => entry.chord(chord.flatten()),
+            };
+            let run = action.run;
+            let pick = move |s: &mut AppState, _: &mut Tx| {
+                close_step_menu(s);
+                run(s);
+            };
+            menu = menu.item(if supplied {
+                entry.page_press(action.command, action.label, pick)
+            } else {
+                entry.on_select_tx(pick)
+            });
         }
-
-        if !busy && run.can.edit_and_retry.allowed {
-            let rid_edit = run.id.clone();
-            let agent = run.agent.clone();
-            menu = menu.child(step_menu_item(
-                supplied.then(|| command(ids::RUN_EDIT_AND_RETRY)),
-                &format!("step-menu-edit-retry-{}", run.id),
-                "Edit and retry",
-                theme.colors.text,
-                None,
-                theme,
-                move |s: &mut AppState, _: &mut Tx| {
-                    close_step_menu(s);
-                    edit_step(s, RunEditIntent::Retry, &rid_edit, agent.clone());
-                },
-            ));
-        }
-
-        if !busy && run.can.run_again.allowed {
-            let rid = run.id.clone();
-            let project = project_id.to_owned();
-            menu = menu.child(step_menu_item(
-                supplied.then(|| command(ids::RUN_AGAIN)),
-                &format!("step-menu-run-again-{}", run.id),
-                "Run again",
-                theme.colors.text,
-                None,
-                theme,
-                move |s: &mut AppState, _: &mut Tx| {
-                    close_step_menu(s);
-                    s.run_again_unchanged(&rid, Some(&project), None);
-                },
-            ));
-
-            let rid_edit = run.id.clone();
-            let agent = run.agent.clone();
-            menu = menu.child(step_menu_item(
-                supplied.then(|| command(ids::RUN_EDIT_AND_RUN_AGAIN)),
-                &format!("step-menu-edit-run-again-{}", run.id),
-                "Edit and run again",
-                theme.colors.text,
-                None,
-                theme,
-                move |s: &mut AppState, _: &mut Tx| {
-                    close_step_menu(s);
-                    edit_step(s, RunEditIntent::RunAgain, &rid_edit, agent.clone());
-                },
-            ));
-        }
-
-        if !busy
-            && run.can.resolve_failure.allowed
-            && let Some(latest) = run.attempts.last()
-        {
-            let is_question = latest
-                .outcome
-                .as_ref()
-                .and_then(AttemptOutcomeView::failure)
-                .is_some_and(FailureView::is_question);
-            let rid = run.id.clone();
-            let aid = latest.id.clone();
-            menu = menu.child(step_menu_item(
-                supplied.then(|| command(ids::RUN_RESOLVE)),
-                &format!("step-menu-resolve-{}", run.id),
-                if is_question {
-                    "Mark answered"
-                } else {
-                    "Mark resolved"
-                },
-                theme.colors.text,
-                None,
-                theme,
-                move |s: &mut AppState, _: &mut Tx| {
-                    close_step_menu(s);
-                    let action = RunActionKind::ResolveFailure {
-                        attempt_id: aid.clone(),
-                    };
-                    s.start_run_action(&rid, action, "Marking resolved…");
-                },
-            ));
-        }
-
-        if !busy && run.can.cancel.allowed {
-            let rid = run.id.clone();
-            menu = menu.child(step_menu_item(
-                supplied.then(|| command(ids::RUN_CANCEL)),
-                &format!("step-menu-cancel-{}", run.id),
-                "Cancel run",
-                theme.ink(theme.colors.run_failed),
-                None,
-                theme,
-                move |s: &mut AppState, _: &mut Tx| {
-                    close_step_menu(s);
-                    if let Some(active) = s.active_task.as_mut() {
-                        active.step_editing = None;
-                        active.step_confirm_cancel = Some(rid.clone());
-                    }
-                },
-            ));
-        }
-
-        if open {
-            Popover::new(format!("task-step-menu-popover-{}", run.id))
-                .anchor_key(trigger_key.clone())
-                .placement(Placement::BottomEnd)
-                .gutter(4.0)
-                .padding(4.0)
-                .min_width(184.0)
-                .max_width(MENU_MAX_WIDTH)
-                .open(true)
-                .on_close(|s: &mut AppState| close_step_menu(s))
-                .child(menu)
-                .mount(theme, overlays);
-        }
+        mount_with_pages(menu, pages, close_step_menu, theme, overlays);
     }
 
-    IconButton::new(&icons::DOTS_THREE)
+    let id = run.id.clone();
+    let button = IconButton::new(&icons::DOTS_THREE)
         .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
         .label(format!("Actions for run {}", short_prefix(&run.id, 8)))
         .help("Run actions")
+        .expanded(open)
         .on_press(move |s: &mut AppState| {
             if let Some(active) = s.active_task.as_mut() {
-                if active.step_menu_run.as_deref() == Some(rid_toggle.as_str()) {
-                    active.step_menu_run = None;
-                } else {
-                    active.step_menu_run = Some(rid_toggle.clone());
-                }
+                active.step_menu_run = Some(id.clone());
             }
         })
         .build(&theme.kit)
-        .key(trigger_key)
+        .key(format!("task-step-menu-btn-{}", run.id));
+    Menu::new(menu_key)
+        .trigger(button)
+        .open(open)
+        .build_trigger(&theme.kit)
+        .shrink_by(0.0)
+        .prefetch_run(&run.id)
 }
 
 fn close_step_menu(state: &mut AppState) {
@@ -292,67 +124,147 @@ fn close_step_menu(state: &mut AppState) {
     }
 }
 
-/// Opens the form that edits the prompt of a run on the page, and reads that prompt.
-fn edit_step(state: &mut AppState, intent: RunEditIntent, run_id: &str, agent: String) {
-    let Some(active) = state.active_task.as_mut() else {
-        return;
-    };
-    active.step_confirm_cancel = None;
-    let form = RunEditFormState {
-        intent,
-        task_edit: TextEdit::default(),
-        agent,
-        agent_select: SelectState::default(),
-        submitting: false,
-        error: None,
-    };
-    active.step_editing = Some((run_id.to_owned(), form));
-    let task = active.key.clone();
-    state.send(AppCommand::LoadRunText {
-        task,
-        run_id: run_id.to_owned(),
-        part: "task".to_owned(),
-    });
+/// What the operator can do with a run of the history.
+struct StepAction {
+    command: CommandId,
+    slug: &'static str,
+    label: &'static str,
+    tip: Option<String>,
+    run: Rc<dyn Fn(&mut AppState)>,
 }
 
-/// An item of the menu, which also supplies `command` and shows the key that runs it.
-fn step_menu_item(
-    command: Option<(CommandId, Option<Chord>)>,
-    key: &str,
-    label: &str,
-    ink: Color,
-    tip: Option<String>,
-    theme: &UsineTheme,
-    on_press: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
-) -> El {
-    let mut item = row()
-        .key(key)
-        .w_full()
-        .h(28.0)
-        .px(8.0)
-        .center_y()
-        .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface_hover.alpha(0.75))
-        .cursor(Cursor::Pointer)
-        .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.small_medium)
-                .color(ink)
-                .nowrap()
-                .shrink_by(0.0),
-        );
-    let chord = command.as_ref().and_then(|(_, chord)| *chord);
-    item = match command {
-        Some((command, chord)) => {
-            let item = item.page_press(command, label, on_press);
-            with_menu_shortcut(item, chord, theme)
+impl StepAction {
+    fn new(
+        command: CommandId,
+        slug: &'static str,
+        label: &'static str,
+        run: impl Fn(&mut AppState) + 'static,
+    ) -> Self {
+        Self {
+            command,
+            slug,
+            label,
+            tip: None,
+            run: Rc::new(run),
         }
-        None => item.on_press_tx(on_press),
-    };
-    if let Some(help) = tip {
-        item = with_shortcut_help(item.help(help), chord);
     }
-    item
+}
+
+fn step_actions(state: &AppState, run: &RunSummaryView, project_id: &str) -> Vec<StepAction> {
+    let mut actions = Vec::new();
+    let id = || run.id.clone();
+    if run.can.approve.allowed {
+        let id = id();
+        actions.push(StepAction::new(
+            ids::RUN_APPROVE,
+            "approve",
+            "Approve",
+            move |s| {
+                s.start_run_action(&id, RunActionKind::Approve, "Approving…");
+            },
+        ));
+    }
+    if run.can.retry.allowed {
+        let id = id();
+        actions.push(StepAction {
+            tip: Some(retry_description(&run.agent_brain, state)),
+            ..StepAction::new(ids::RUN_RETRY, "retry", "Retry", move |s| {
+                s.start_run_action(&id, RunActionKind::Retry, "Retrying…");
+            })
+        });
+    }
+    if run.can.edit_and_retry.allowed {
+        actions.push(StepAction::new(
+            ids::RUN_EDIT_AND_RETRY,
+            "edit-retry",
+            "Edit and retry",
+            edit(run, RunEditIntent::Retry),
+        ));
+    }
+    if run.can.run_again.allowed {
+        let id = id();
+        let project = project_id.to_owned();
+        actions.push(StepAction::new(
+            ids::RUN_AGAIN,
+            "run-again",
+            "Run again",
+            move |s| s.run_again_unchanged(&id, Some(&project), None),
+        ));
+        actions.push(StepAction::new(
+            ids::RUN_EDIT_AND_RUN_AGAIN,
+            "edit-run-again",
+            "Edit and run again",
+            edit(run, RunEditIntent::RunAgain),
+        ));
+    }
+    if run.can.resolve_failure.allowed
+        && let Some(latest) = run.attempts.last()
+    {
+        let is_question = latest
+            .outcome
+            .as_ref()
+            .and_then(AttemptOutcomeView::failure)
+            .is_some_and(FailureView::is_question);
+        let id = id();
+        let attempt_id = latest.id.clone();
+        actions.push(StepAction::new(
+            ids::RUN_RESOLVE,
+            "resolve",
+            if is_question {
+                "Mark answered"
+            } else {
+                "Mark resolved"
+            },
+            move |s| {
+                let action = RunActionKind::ResolveFailure {
+                    attempt_id: attempt_id.clone(),
+                };
+                s.start_run_action(&id, action, "Marking resolved…");
+            },
+        ));
+    }
+    if run.can.cancel.allowed {
+        let id = id();
+        actions.push(StepAction::new(
+            ids::RUN_CANCEL,
+            "cancel",
+            "Cancel run",
+            move |s| {
+                if let Some(active) = s.active_task.as_mut() {
+                    active.step_editing = None;
+                    active.step_confirm_cancel = Some(id.clone());
+                }
+            },
+        ));
+    }
+    actions
+}
+
+/// Opens the form that changes the task and the agent of `run` first, and reads that task.
+fn edit(run: &RunSummaryView, intent: RunEditIntent) -> impl Fn(&mut AppState) + use<> {
+    let id = run.id.clone();
+    let agent = run.agent.clone();
+    move |s: &mut AppState| {
+        let Some(active) = s.active_task.as_mut() else {
+            return;
+        };
+        active.step_confirm_cancel = None;
+        let form = RunEditFormState {
+            intent,
+            task_edit: TextEdit::default(),
+            agent: agent.clone(),
+            agent_select: SelectState::default(),
+            submitting: false,
+            error: None,
+        };
+        active.step_editing = Some((id.clone(), form));
+        let task = active.key.clone();
+        s.send(AppCommand::LoadRunText {
+            task,
+            run_id: id.clone(),
+            part: "task".to_owned(),
+        });
+    }
 }
 
 pub(super) fn step_edit_form(

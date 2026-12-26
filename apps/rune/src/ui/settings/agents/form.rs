@@ -3,9 +3,9 @@ use super::{
     form_str, suggested_models_for_harness,
 };
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    INSPECTOR_PILL_MAX_W, Pill, brand_mark_el, compact_empty_state, surface_card,
+    INSPECTOR_PILL_MAX_W, Pill, SegmentedControl, brand_mark_el, compact_empty_state, surface_card,
 };
 use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
 use crate::ui::settings::editor::{FormSection, field_block, field_problem, settings_card};
@@ -31,7 +31,6 @@ fn harness_selector(
     disabled: bool,
     theme: &UsineTheme,
 ) -> El {
-    let safe_agent = sanitize_key_segment(agent_name);
     let mut options = available_harnesses(&state.capabilities);
     if !selected.trim().is_empty() && !options.iter().any(|(id, _)| id == selected) {
         options.push((selected.to_owned(), selected.to_owned()));
@@ -41,82 +40,19 @@ fn harness_selector(
         return compact_empty_state("No harnesses reported by server capabilities yet.", theme);
     }
 
-    let mut group = surface_card(row(), theme)
-        .key(format!("agent-harness-picker-{safe_agent}"))
-        .role("radiogroup")
-        .shrink_by(0.0)
-        .padding(2.0)
-        .gap(2.0)
-        .center_y()
-        .flex_wrap();
-
-    for (id, label) in options {
-        let active = id == selected;
-        let opt_key = format!(
-            "agent-harness-opt-{safe_agent}-{}",
-            sanitize_key_segment(&id)
-        );
-        let mark = state
-            .capabilities
-            .harness(&id)
-            .and_then(|h| h.mark.as_ref());
-
-        let mut pill = row()
-            .key(opt_key)
-            .role("radio")
-            .label(label.clone())
-            .checked(active)
-            .h(28.0)
-            .px(8.0)
-            .gap(6.0)
-            .center_y()
-            .radius(theme.kit.radius.xs);
-
-        if let Some(m) = mark {
-            pill = pill.child(brand_mark_el(m, theme));
-        }
-        pill = pill.child(
-            text(label)
-                .font(if active {
-                    theme.kit.ty.small_medium
-                } else {
-                    theme.kit.ty.small
-                })
-                .color(if active {
-                    theme.colors.text
-                } else {
-                    theme.colors.text_muted
-                })
-                .nowrap(),
-        );
-
-        if active {
-            pill = pill
-                .fill(theme.colors.surface)
-                .border(1.0, tone_border(theme.colors.accent));
-        } else if !disabled {
-            pill = pill.hover_fill(theme.colors.hover_subtle);
-        }
-
-        if disabled {
-            pill = pill.opacity(0.5);
-        } else {
-            let next_id = id.clone();
-            let name_owned = agent_name.to_owned();
-            pill =
-                pill.cursor(Cursor::Pointer)
-                    .focusable(true)
-                    .on_press(move |s: &mut AppState| {
-                        let obj = ensure_agent_object(s, &name_owned);
-                        obj.insert("harness".to_owned(), Value::String(next_id.clone()));
-                        s.entity_editor.changed();
-                    });
-        }
-
-        group = group.child(pill);
-    }
-
-    group
+    let name = agent_name.to_owned();
+    let key = format!("agent-harness-picker-{}", sanitize_key_segment(agent_name));
+    SegmentedControl::new(key, "Harness", options, selected)
+        .marks(|id| {
+            let mark = state.capabilities.harness(id)?.mark.as_ref()?;
+            Some(brand_mark_el(mark, theme))
+        })
+        .disabled(disabled)
+        .on_pick(move |s, id, _| {
+            ensure_agent_object(s, &name).insert("harness".to_owned(), Value::String(id));
+            s.entity_editor.changed();
+        })
+        .build(theme)
 }
 
 pub(super) fn execution_section(

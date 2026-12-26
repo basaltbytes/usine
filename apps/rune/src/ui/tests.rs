@@ -119,12 +119,14 @@ fn overview_refresh_keeps_first_seen_times_pending_spinners_and_refusals() {
     rt.settle_all();
     let elements = rt.elements();
     assert!(
-        elements.iter().any(|el| el.role == "progressbar"
-            && el
-                .path
-                .split('/')
-                .any(|key| key == "need-notice-action-delivery-0")),
-        "the pending Send again button should contain a spinner"
+        elements
+            .iter()
+            .any(|el| el.key.as_deref() == Some("usine-tile-0")
+                && el
+                    .path
+                    .split('/')
+                    .any(|key| key == "need-notice-action-delivery-0")),
+        "the pending Send again button should contain the busy mark"
     );
     let refusal = "You need write access to this repository.";
     let has = |shows: fn(&rune::ElementInfo) -> Option<&str>, expected| {

@@ -13,8 +13,6 @@ const SMALL: (f32, f32) = (960.0, 620.0);
 
 const THREAD: &str = "page-conv-scroll-conv-1";
 
-const NARROW: (f32, f32) = (760.0, 620.0);
-
 fn as_seeded(_: &mut AppState) {}
 
 fn on_repository(state: &mut AppState) {
@@ -88,7 +86,7 @@ fn every_scrolling_area_of_a_page_comes_back_in_place() {
         (f32, f32),
         fn(&mut AppState),
     );
-    let cases: [Case; 21] = [
+    let cases: [Case; 20] = [
         (
             "overview",
             "overview-scroll",
@@ -183,13 +181,6 @@ fn every_scrolling_area_of_a_page_comes_back_in_place() {
             "inspector-scroll-agent-coding-agent",
             [0.0, 40.0],
             WINDOW,
-            as_seeded,
-        ),
-        (
-            "history",
-            "history-kinds-x-scroll-instance",
-            [100.0, 0.0],
-            NARROW,
             as_seeded,
         ),
         (

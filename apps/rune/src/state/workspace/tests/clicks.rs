@@ -42,6 +42,44 @@ fn a_middle_click_in_the_menu_of_a_conversation_opens_it_behind() {
     }
 }
 
+/// Catches an entry of a menu or of its submenu that ignores a middle click, one that opens another
+/// page, and a menu that stays open after the click.
+#[test]
+fn a_middle_click_in_a_menu_opens_the_page_of_the_entry_behind() {
+    let run = |id: &str| Route::RunDetail {
+        project: Some("core".into()),
+        run_id: id.into(),
+    };
+    let history = Route::ProjectHistory {
+        project: "core".into(),
+    };
+    let cases = [
+        ("board-menu-runs", "card-menu-open-run", run("run-142")),
+        (
+            "board-menu-runs",
+            "card-menu-history-run-run-oldest",
+            run("run-oldest"),
+        ),
+        ("task-menu-run", "step-menu-open-run-142", run("run-142")),
+        ("task-menu-run", "step-menu-page-run-142", run("run-142")),
+        ("loops-menu", "drawer-actions-menu-item-history", history),
+        (
+            "sidebar-account-menu",
+            "sidebar-account-menu-item-tokens",
+            Route::Tokens,
+        ),
+    ];
+    for (scene, entry, page) in cases {
+        let (mut rt, _rx) = open(scene, 860.0, |_| {});
+        let on_screen = rt.state.route.clone();
+        middle_click(&mut rt, entry);
+
+        assert_eq!(pages(&rt.state), [on_screen.clone(), page], "{entry}");
+        assert_eq!(rt.state.route, on_screen, "{entry}");
+        assert!(rt.find(entry).is_none(), "{entry} closes its menu");
+    }
+}
+
 /// Catches a **Cancel** that empties the form, though the form stays on screen.
 #[test]
 fn cancel_opens_overview_behind_the_new_project_and_keeps_its_name() {

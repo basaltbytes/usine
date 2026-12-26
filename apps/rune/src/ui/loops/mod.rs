@@ -15,7 +15,7 @@ mod source;
 pub mod state;
 
 use rune::{Cx, El, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{LoopCan, LoopFileView, QuarantinedLoopView};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{EntitySaveStatus, project_loops, project_quarantined, short_name};
@@ -24,7 +24,7 @@ use crate::commands::ids;
 use crate::commands::page::{self, PageButton};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{Callout, empty_state, page_frame, page_header};
+use crate::ui::components::{Callout, SegmentedControl, empty_state, page_frame, page_header};
 use crate::ui::loops::state::{
     DrawerOverlay, FlowSceneData, open_new_loop_modal, request_view_mode,
 };
@@ -195,23 +195,14 @@ fn loop_summary(state: &AppState, project_id: &str) -> String {
 }
 
 fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
-    let mode_idx = match state.loops_ui.view_mode {
-        LoopsViewMode::Flow => 0,
-        LoopsViewMode::List => 1,
-    };
-    let mode_switch = SegmentedControl::new(&["Flow", "List"], Some(mode_idx))
-        .label("Loops view")
-        .fit()
-        .on_pick(|s: &mut AppState, idx, _| {
-            let target = if idx == 1 {
-                LoopsViewMode::List
-            } else {
-                LoopsViewMode::Flow
-            };
-            request_view_mode(s, target);
-        })
-        .build(&theme.segmented_kit())
-        .key("loops-view-switch");
+    let mode_switch = SegmentedControl::new(
+        "loops-view-switch",
+        "Loops view",
+        [(LoopsViewMode::Flow, "Flow"), (LoopsViewMode::List, "List")],
+        state.loops_ui.view_mode,
+    )
+    .on_pick(|s, mode, _| request_view_mode(s, mode))
+    .build(theme);
 
     let dirty = state.loops_ui.has_unsaved_changes();
     let dirty_total =

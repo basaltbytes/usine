@@ -3,6 +3,7 @@ mod badges;
 mod brand;
 mod callout;
 mod cards;
+mod checkbox;
 pub(crate) mod code_lines;
 mod controls;
 mod forms;
@@ -11,9 +12,13 @@ mod header;
 mod keycap;
 mod labels;
 mod link_routing;
+mod menu;
+mod option_list;
 mod page;
 mod pill;
+mod progress;
 pub(crate) mod read;
+mod segmented;
 mod switch;
 mod table;
 mod tabs;
@@ -36,21 +41,26 @@ pub use cards::{
     loading_skeleton_row, nested_standard_card, overlay_surface, panel_card, standard_card,
     surface_card, titled_card, with_raised_shadow,
 };
+pub use checkbox::Checkbox;
 pub(crate) use controls::SwitchRow;
-pub use controls::{choice_pills, reveal_current_option, two_step_danger_button};
+pub use controls::{reveal_current_option, two_step_danger_button};
 pub use forms::{dialog_footer, fact_row, field_block, field_divider, field_row, filter_field};
 pub use gate::{gate_card, gate_header, gate_screen, gate_target_row};
 pub use header::page_heading;
 pub use keycap::{
-    MENU_MAX_WIDTH, key_legend, keycaps, keycaps_on, keycaps_on_accent, keycaps_width,
-    tooltip_look, with_menu_shortcut, with_shortcut_help,
+    key_legend, keycaps, keycaps_on, keycaps_on_accent, keycaps_width, tooltip_look,
+    with_shortcut_help,
 };
 pub use labels::{described_label_chip, github_label_chip, label_pill, project_label_chip};
+pub use menu::{MenuItemExt, mount_with_pages};
+pub use option_list::OptionList;
 pub use page::{keep_scroll, page_frame, page_header, page_scroll, section_heading};
 pub use pill::{
     INSPECTOR_PILL_MAX_W, PILL_GAP, Pill, PillSize, dot_mark, external_pill, floating_pill,
     jump_pill, state_mark,
 };
+pub use progress::ProgressBar;
+pub use segmented::SegmentedControl;
 pub use switch::Switch;
 pub(crate) use table::{Column, DataTable, data_table};
 pub(crate) use tabs::{page_tab, page_tabs};

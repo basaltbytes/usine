@@ -1,8 +1,8 @@
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{Pill, Switch, surface_card};
+use crate::theme::UsineTheme;
+use crate::ui::components::{Checkbox, Switch, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
-use rune::{Cursor, El, col, icon, row, text};
+use rune::{El, col, row, text};
 use usine_rune_core::api::types::{PermissionGrant, PermissionScope, PluginOperationView};
 
 pub(super) fn scope_label(grant: &PermissionGrant) -> String {
@@ -86,34 +86,6 @@ fn permission_short_label(permission: &str) -> &str {
 // Interactive Scope Matrix (shared by Create & Edit forms)
 // ---------------------------------------------------------------------------
 
-fn scope_toggle_pill(
-    key: String,
-    label: &str,
-    checked: bool,
-    disabled: bool,
-    on_toggle: impl Fn(&mut AppState) + 'static,
-    theme: &UsineTheme,
-) -> El {
-    let mut pill = Pill::choice(label, checked, theme);
-    if checked {
-        pill = pill.icon(&icons::CHECK, theme.colors.accent);
-    }
-    let mut pill = pill
-        .build(theme)
-        .key(key)
-        .role("checkbox")
-        .label(label.to_owned());
-    if disabled {
-        pill = pill.opacity(0.50);
-    } else {
-        pill = pill
-            .cursor(Cursor::Pointer)
-            .focusable(true)
-            .on_press(on_toggle);
-    }
-    pill
-}
-
 pub(super) fn scope_matrix_el(
     state: &AppState,
     key_prefix: &str,
@@ -186,7 +158,7 @@ pub(super) fn scope_matrix_el(
 
             for (idx, (proj_id, proj_name)) in projects.iter().enumerate() {
                 let safe_proj = sanitize_key_segment(proj_id);
-                let mut perms_row = row().gap(6.0).center_y().flex_wrap().shrink_by(0.0);
+                let mut perms_row = row().gap(16.0).center_y().flex_wrap().shrink_by(0.0);
                 for (perm_key, perm_label) in [
                     ("read", "Read"),
                     ("operate", "Operate"),
@@ -199,21 +171,20 @@ pub(super) fn scope_matrix_el(
                         },
                     };
                     let checked = selected.iter().any(|g| g == &grant);
-                    perms_row = perms_row.child(scope_toggle_pill(
-                        format!("{safe_prefix}-scope-{safe_proj}-{perm_key}"),
-                        perm_label,
-                        checked,
-                        disabled,
-                        move |s: &mut AppState| {
-                            let target = if for_edit {
-                                &mut s.tokens_ui.edit_scopes
-                            } else {
-                                &mut s.tokens_ui.create_scopes
-                            };
-                            toggle_grant_in(target, grant.clone());
-                        },
-                        theme,
-                    ));
+                    perms_row = perms_row.child(
+                        Checkbox::new(perm_label, checked)
+                            .disabled(disabled)
+                            .on_toggle(move |s| {
+                                let target = if for_edit {
+                                    &mut s.tokens_ui.edit_scopes
+                                } else {
+                                    &mut s.tokens_ui.create_scopes
+                                };
+                                toggle_grant_in(target, grant.clone());
+                            })
+                            .build(theme)
+                            .key(format!("{safe_prefix}-scope-{safe_proj}-{perm_key}")),
+                    );
                 }
 
                 let mut prow = row()
@@ -270,135 +241,43 @@ pub(super) fn scope_matrix_el(
             .color(theme.colors.text_muted);
     }
 
-    let mut pills = row()
+    let mut grants = row()
         .key(format!("{safe_prefix}-own-grants"))
         .w_full()
-        .gap(8.0)
+        .gap(16.0)
         .flex_wrap()
         .center_y();
     for (idx, grant) in own_grants.into_iter().enumerate() {
         let checked = selected.iter().any(|g| g == &grant);
-        let label = scope_label(&grant);
-        pills = pills.child(scope_toggle_pill(
-            format!("{safe_prefix}-own-grant-{idx}"),
-            &label,
-            checked,
-            disabled,
-            move |s: &mut AppState| {
+        let checkbox = Checkbox::new(scope_label(&grant), checked)
+            .disabled(disabled)
+            .on_toggle(move |s| {
                 let target = if for_edit {
                     &mut s.tokens_ui.edit_scopes
                 } else {
                     &mut s.tokens_ui.create_scopes
                 };
                 toggle_grant_in(target, grant.clone());
-            },
-            theme,
-        ));
+            });
+        grants = grants.child(
+            checkbox
+                .build(theme)
+                .key(format!("{safe_prefix}-own-grant-{idx}")),
+        );
     }
-    pills
+    grants
 }
 
-struct PluginOpCheckbox<'a> {
-    key: String,
-    a11y_label: String,
-    title: String,
-    code_name: String,
-    meta: String,
-    checked: bool,
-    disabled: bool,
-    theme: &'a UsineTheme,
-}
-
-fn plugin_operation_checkbox(
-    spec: PluginOpCheckbox<'_>,
-    on_toggle: impl Fn(&mut AppState) + 'static,
-) -> El {
-    let theme = spec.theme;
-    let checked = spec.checked;
-    let mut box_row = row()
-        .key(spec.key)
-        .role("checkbox")
-        .label(spec.a11y_label)
-        .w_full()
-        .px(8.0)
-        .py(8.0)
-        .gap(12.0)
-        .center_y()
-        .radius(theme.kit.radius.sm)
-        .fill(if checked {
-            theme.colors.accent.alpha(0.14)
+fn toggle_operation(name: &str, for_edit: bool) -> impl Fn(&mut AppState) + 'static {
+    let name = name.to_owned();
+    move |s| {
+        let target = if for_edit {
+            &mut s.tokens_ui.edit_plugin_operations
         } else {
-            theme.colors.sunken.alpha(0.55)
-        })
-        .border(
-            1.0,
-            if checked {
-                tone_border(theme.colors.accent)
-            } else {
-                theme.colors.border_subtle
-            },
-        );
-
-    let indicator = row()
-        .size(16.0, 16.0)
-        .shrink_by(0.0)
-        .center()
-        .radius(theme.kit.radius.xs)
-        .fill(if checked {
-            theme.colors.accent
-        } else {
-            theme.colors.surface
-        })
-        .border(
-            1.0,
-            if checked {
-                tone_border(theme.colors.accent)
-            } else {
-                theme.colors.border_input
-            },
-        )
-        .a11y_hidden()
-        .children(checked.then(|| icon(&icons::CHECK, 11.0).color(theme.colors.ink_on_accent)));
-
-    let mut label_row = row().gap(8.0).center_y().flex_wrap().child(
-        text(spec.title)
-            .font(theme.kit.ty.small_medium)
-            .color(theme.colors.text),
-    );
-    if !spec.code_name.is_empty() {
-        label_row = label_row.child(
-            text(spec.code_name)
-                .font(theme.mono_sm())
-                .color(theme.colors.text_muted),
-        );
+            &mut s.tokens_ui.create_plugin_operations
+        };
+        toggle_string_in(target, name.clone());
     }
-
-    let mut info = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .gap(2.0)
-        .child(label_row);
-    if !spec.meta.is_empty() {
-        info = info.child(
-            text(spec.meta)
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
-                .wrap(),
-        );
-    }
-
-    box_row = box_row.child(indicator).child(info);
-    if spec.disabled {
-        box_row = box_row.opacity(0.50);
-    } else {
-        box_row = box_row
-            .cursor(Cursor::Pointer)
-            .focusable(true)
-            .hover_fill(theme.colors.hover_subtle)
-            .on_press(on_toggle);
-    }
-    box_row
 }
 
 pub(super) fn plugin_operations_selector_el(
@@ -420,7 +299,7 @@ pub(super) fn plugin_operations_selector_el(
     let mut list = col()
         .key(format!("{safe_prefix}-plugin-ops-list"))
         .w_full()
-        .gap(6.0);
+        .gap(10.0);
 
     for op in &state.plugin_operations {
         let checked = selected.iter().any(|entry| entry == &op.name);
@@ -436,57 +315,32 @@ pub(super) fn plugin_operations_selector_el(
         if !op.permission.trim().is_empty() {
             meta_parts.push(permission_short_label(&op.permission).to_owned());
         }
-        let meta = meta_parts.join(" · ");
-        let a11y_label = if meta.is_empty() {
-            format!("{title} ({})", op.name)
-        } else {
-            format!("{title} ({}, {meta})", op.name)
-        };
-        let op_name = op.name.clone();
-        list = list.child(plugin_operation_checkbox(
-            PluginOpCheckbox {
-                key: format!("{safe_prefix}-plugin-op-{}", sanitize_key_segment(&op.name)),
-                a11y_label,
-                title,
-                code_name: op.name.clone(),
-                meta,
-                checked,
-                disabled,
-                theme,
-            },
-            move |s: &mut AppState| {
-                let target = if for_edit {
-                    &mut s.tokens_ui.edit_plugin_operations
-                } else {
-                    &mut s.tokens_ui.create_plugin_operations
-                };
-                toggle_string_in(target, op_name.clone());
-            },
-        ));
+        list = list.child(
+            Checkbox::new(title, checked)
+                .code(op.name.clone())
+                .detail(meta_parts.join(" · "))
+                .disabled(disabled)
+                .on_toggle(toggle_operation(&op.name, for_edit))
+                .build(theme)
+                .key(format!(
+                    "{safe_prefix}-plugin-op-{}",
+                    sanitize_key_segment(&op.name)
+                )),
+        );
     }
 
     for name in unloaded {
-        let op_name = name.clone();
-        list = list.child(plugin_operation_checkbox(
-            PluginOpCheckbox {
-                key: format!("{safe_prefix}-plugin-op-{}", sanitize_key_segment(name)),
-                a11y_label: format!("{name} (no loaded plugin declares it)"),
-                title: name.clone(),
-                code_name: String::new(),
-                meta: "No loaded plugin declares this operation.".to_owned(),
-                checked: true,
-                disabled,
-                theme,
-            },
-            move |s: &mut AppState| {
-                let target = if for_edit {
-                    &mut s.tokens_ui.edit_plugin_operations
-                } else {
-                    &mut s.tokens_ui.create_plugin_operations
-                };
-                toggle_string_in(target, op_name.clone());
-            },
-        ));
+        list = list.child(
+            Checkbox::new(name.clone(), true)
+                .detail("No loaded plugin declares this operation.")
+                .disabled(disabled)
+                .on_toggle(toggle_operation(name, for_edit))
+                .build(theme)
+                .key(format!(
+                    "{safe_prefix}-plugin-op-{}",
+                    sanitize_key_segment(name)
+                )),
+        );
     }
 
     Some(list)

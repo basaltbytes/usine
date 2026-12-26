@@ -348,10 +348,6 @@ fn handle_view_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         if let Some(drawer) = state.run_drawer.as_mut() {
-            if drawer.actions_more_open {
-                drawer.actions_more_open = false;
-                return true;
-            }
             if drawer.usage_open {
                 drawer.usage_open = false;
                 return true;
@@ -378,20 +374,11 @@ fn handle_view_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             state.board_ui.confirm_cancel = None;
             return true;
         }
-        if state.board_ui.open_menu_item.is_some() {
-            state.board_ui.open_menu_item = None;
-            state.board_ui.open_menu_sub = None;
-            return true;
-        }
         if matches!(state.route, Route::RunDetail { .. })
             && let Some(rs) = state.active_run.as_mut()
         {
             if rs.resume_popover_session.is_some() {
                 rs.resume_popover_session = None;
-                return true;
-            }
-            if rs.actions_more_open {
-                rs.actions_more_open = false;
                 return true;
             }
             if rs.usage_open {
@@ -423,18 +410,6 @@ fn handle_view_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         {
             if ts.confirm_merge_pr.is_some() {
                 ts.confirm_merge_pr = None;
-                return true;
-            }
-            if ts.move_menu_open {
-                ts.move_menu_open = false;
-                return true;
-            }
-            if ts.walkthrough.picker_open {
-                ts.walkthrough.picker_open = false;
-                return true;
-            }
-            if ts.step_menu_run.is_some() {
-                ts.step_menu_run = None;
                 return true;
             }
             if ts.step_confirm_cancel.is_some() {

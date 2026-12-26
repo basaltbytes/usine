@@ -88,66 +88,8 @@ const WITHOUT_BOX: &[&str] = &[
     "palette-search",
 ];
 
-struct Difference {
-    role: &'static str,
-    /// The [names](is_named) of the controls, or of the groups that their radios are in.
-    names: &'static [&'static str],
-    look: Look,
-    /// The issue that removes the difference.
-    issue: u32,
-}
-
-const fn difference(
-    role: &'static str,
-    names: &'static [&'static str],
-    look: Look,
-    issue: u32,
-) -> Difference {
-    Difference {
-        role,
-        names,
-        look,
-        issue,
-    }
-}
-
-/// Each group that `choice_pills` draws in a scene. Don't add one: a new group uses
-/// `SegmentedControl`.
-const CHOICE_PILLS: &[&str] = &[
-    "agent-effort-coding-agent",
-    "controls-choices",
-    "controls-choices-disabled",
-    "entity-view-agent-coding-agent",
-    "entity-view-worker-eu-hetzner-1",
-    "instance-supervisor-effort",
-    "instance-supervisor-harness",
-    "instance-upgrade-channel",
-    "instance-upgrade-mode",
-    "instance-web-pages",
-    "stats-breakdown-tab",
-    "worker-kind-eu-hetzner-1",
-    "worker-ssh-mode-eu-hetzner-1",
-];
-const HARNESS_PICKER: &[&str] = &["agent-harness-picker-coding-agent"];
-
-/// Controls that a view, or `choice_pills`, draws differently from the shared control of the role.
-const KNOWN_DIFFERENCES: &[Difference] = &[
-    difference(
-        "checkbox",
-        &["create-scope-core-*", "project-lane-state-core-*"],
-        [26.0, 13.0],
-        1986,
-    ),
-    difference("checkbox", &["create-plugin-op-*"], [50.0, 6.0], 1986),
-    difference("radio", HARNESS_PICKER, [28.0, 4.0], 1986),
-    difference("radiogroup", HARNESS_PICKER, [32.0, 6.0], 1986),
-    difference("radio", CHOICE_PILLS, [24.0, 4.0], 1986),
-    difference("radiogroup", CHOICE_PILLS, [28.0, 6.0], 1986),
-];
-
 const STATES: &[&str] = &["off", "on", "disabled", "focused"];
 const SWITCHES: &str = "`every_switch_is_the_same_control` checks the size";
-const DIFFERS: &str = "a known difference";
 
 /// What the scene `controls` must show: the path of keys to a control, its kind and its size in
 /// [`DECLARED`], and its states. A `*` in the path stands for each state.
@@ -182,21 +124,34 @@ const SAMPLES: &[(&str, &str, &str, &[&str])] = &[
         &["disabled"],
     ),
     ("controls-checkbox-*", "checkbox", "default", STATES),
-    ("controls-segments", "radiogroup", "segments", &["off"]),
-    ("controls-segments/segment0", "radio", "segment", &["off"]),
-    ("controls-segments/segment1", "radio", "segment", &["on"]),
+    ("controls-segments", "radiogroup", "segments", &["focused"]),
     (
-        "controls-segments-states/segment0",
+        "controls-segments/segment0",
         "radio",
         "segment",
         &["focused"],
     ),
+    ("controls-segments/segment2", "radio", "segment", &["off"]),
+    ("controls-segments/segment1", "radio", "segment", &["on"]),
     (
-        "controls-segments-states/segment2",
+        "controls-segments-disabled/segment0",
         "radio",
         "segment",
         &["disabled"],
     ),
+    (
+        "controls-segments-disabled/segment1",
+        "radio",
+        "segment",
+        &["disabled"],
+    ),
+    (
+        "controls-segments-marks/segment1",
+        "radio",
+        "segment",
+        &["on"],
+    ),
+    ("controls-segments-wrap", "radiogroup", "segments", &["off"]),
     (
         "controls-segments-tabs/segment0",
         "tab",
@@ -204,27 +159,6 @@ const SAMPLES: &[(&str, &str, &str, &[&str])] = &[
         &["off"],
     ),
     ("controls-segments-tabs/segment1", "tab", "segment", &["on"]),
-    ("controls-choices-Off", "radio", DIFFERS, &["focused"]),
-    ("controls-choices-On", "radio", DIFFERS, &["on"]),
-    ("controls-choices-Other", "radio", DIFFERS, &["off"]),
-    (
-        "controls-choices-disabled-Off",
-        "radio",
-        DIFFERS,
-        &["disabled"],
-    ),
-    (
-        "controls-choices-disabled-On",
-        "radio",
-        DIFFERS,
-        &["disabled"],
-    ),
-    (
-        "controls-choices-disabled-Other",
-        "radio",
-        DIFFERS,
-        &["disabled"],
-    ),
     (
         "controls-select-*-trigger",
         "combobox",
@@ -306,7 +240,6 @@ enum Listed {
     Size(usize),
     OfOneView(usize),
     WithoutBox(usize),
-    Difference(usize, &'static str),
 }
 
 /// Whether `pattern` is `name`. A `*` stands for the part of a name that comes from the data.
@@ -370,7 +303,15 @@ fn control(elements: &[ElementInfo], index: usize) -> Option<Control<'_>> {
             kind
         }
         "tab" if el.path.contains("/tabs-list/") => "window tab",
-        role @ ("radio" | "radiogroup" | "tab" | "combobox") => role,
+        "radiogroup" => {
+            // The segments wrap to more rows, each as high as a segment.
+            let radios = elements.iter().filter(|e| e.role == "radio");
+            let radios = radios.filter(|e| e.path.starts_with(&format!("{}/", el.path)));
+            let rows: BTreeSet<_> = radios.map(|e| e.rect[1].round() as i32).collect();
+            drawn[0] /= rows.len().max(1) as f32;
+            "radiogroup"
+        }
+        role @ ("radio" | "tab" | "combobox") => role,
         _ => return None,
     };
     Some(Control {
@@ -455,17 +396,7 @@ fn listed(control: &Control<'_>) -> Option<Listed> {
     }
     let square = kind != "icon button" || el.rect[2] == el.rect[3];
     let size = |size: &(&str, &str, Look)| square && size.0 == kind && size.2 == look;
-    if let Some(size) = DECLARED.iter().position(size) {
-        return Some(Listed::Size(size));
-    }
-    KNOWN_DIFFERENCES.iter().enumerate().find_map(|(index, d)| {
-        let mut names = d
-            .names
-            .iter()
-            .filter(|_| d.role == el.role && d.look == look);
-        let name = names.find(|pattern| is_named(pattern, name))?;
-        Some(Listed::Difference(index, name))
-    })
+    DECLARED.iter().position(size).map(Listed::Size)
 }
 
 /// Adds the entries that the controls of `rt` use to `seen`, and returns the controls that no entry
@@ -514,17 +445,6 @@ fn every_control_has_one_look_for_each_size() {
             "remove {field}: no scene has it without a box"
         );
     }
-    for (index, d) in KNOWN_DIFFERENCES.iter().enumerate() {
-        for name in d.names {
-            assert!(
-                seen.contains(&Listed::Difference(index, name)),
-                "remove the {} {name} {:?} of #{}: no scene has it",
-                d.role,
-                d.look,
-                d.issue
-            );
-        }
-    }
 }
 
 /// Controls that `every_control_has_one_look_for_each_size` must report, and `flow-zoom-out`, which
@@ -540,12 +460,12 @@ fn changed_controls(state: &AppState) -> El {
             .border(1.0, theme.colors.border_input)
     };
     let field = |text| TextInput::new(&TextEdit::new(text)).width(Some(200.0));
-    let choice = row()
-        .key("new-other")
-        .role("radio")
-        .h(24.0)
-        .radius(theme.kit.radius.xs)
-        .child(text("Other"));
+    // The views can't write these roles in a call to `role`: `scripts/ci/rune-controls.mjs`.
+    let custom = |key: &str, role: &'static str, height, radius| {
+        row().key(key).role(role).h(height).radius(radius)
+    };
+    let corners = &theme.kit.radius;
+    let choice = custom("new-other", "radio", 24.0, corners.xs).child(text("Other"));
     col()
         .child(field("30").height(56.0).build(&theme.kit).key("tall-input"))
         .child(
@@ -563,30 +483,16 @@ fn changed_controls(state: &AppState) -> El {
                 .border(0.0, Color::TRANSPARENT)
                 .key("bare-input"),
         )
-        .child(
-            row()
-                .key("new-options")
-                .role("radiogroup")
-                .h(28.0)
-                .radius(theme.kit.radius.sm)
-                .child(choice),
-        )
-        .child(
-            // The name and the look of a group of `choice_pills`, with another role.
-            row()
-                .key("instance-web-pages")
-                .role("checkbox")
-                .h(28.0)
-                .radius(theme.kit.radius.sm),
-        )
+        .child(custom("new-options", "radiogroup", 28.0, corners.sm).child(choice))
+        .child(custom("new-checkbox", "checkbox", 28.0, corners.sm))
         .child(zoom("flow-zoom-in", 0.0))
         .child(zoom("flow-zoom-out", theme.kit.radius.sm))
 }
 
 /// Catches a check that finds the kind of a control in its size, or that lets a new control use the
 /// entry of another: a field for one line that is as tall as a text area, a field that loses its
-/// fill or its box, a group that looks like `choice_pills`, a checkbox with the name and the look of
-/// such a group, and one of several like buttons that loses its round corners.
+/// fill or its box, a choice and a checkbox that a view draws by itself, and one of several like
+/// buttons that loses its round corners.
 #[test]
 fn a_changed_control_matches_no_other_entry() {
     let (rt, _rx) = mount_scene("controls", SIZES[0], |state| {
@@ -605,7 +511,7 @@ fn a_changed_control_matches_no_other_entry() {
             "bare-input",
             "new-options",
             "new-other",
-            "instance-web-pages",
+            "new-checkbox",
             "flow-zoom-in"
         ],
         "{unlisted:#?}"
@@ -714,7 +620,6 @@ fn the_scene_controls_shows_each_size_and_state() {
                     shown.insert(index);
                     (of, name) == (kind, size)
                 }
-                Some(Listed::Difference(..)) => size == DIFFERS && el.role == kind,
                 Some(Listed::OfOneView(_) | Listed::WithoutBox(_)) => false,
                 None => size == SWITCHES && el.role == kind,
             };

@@ -13,13 +13,13 @@ use crate::state::review::ReviewPlan;
 use crate::state::{AppState, TaskState};
 use crate::theme::{UsineTheme, icons, painted, tone_border};
 use crate::ui::components::code_lines::syntax_theme;
-use crate::ui::components::compact_empty_state;
+use crate::ui::components::{SegmentedControl, compact_empty_state};
 use header::render_file_header;
 use rune::{Cursor, El, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::diff::{
     DiffLabel, DiffLook, DiffMode, DiffState, DiffView, FileDiff, FoldRow, parse,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
     ChangedFileView, FileChangesScope, FileChangesView, FilePatchView,
 };
@@ -483,16 +483,14 @@ pub fn file_changes_view(
 }
 
 fn render_mode_segmented(pull_number: u64, active: DiffMode, theme: &UsineTheme) -> El {
-    let modes = [DiffMode::Unified, DiffMode::Split];
     SegmentedControl::new(
-        &["Unified", "Split"],
-        modes.iter().position(|&mode| mode == active),
+        format!("diff-mode-switch-{pull_number}"),
+        "Diff mode",
+        [(DiffMode::Unified, "Unified"), (DiffMode::Split, "Split")],
+        active,
     )
-    .label("Diff mode")
-    .fit()
-    .on_pick(move |s: &mut AppState, index, tx| {
+    .on_pick(|s, mode, tx| {
         if let Some(task) = s.active_task.as_mut() {
-            let mode = modes[index];
             task.diff_mode = mode;
             for diff in task.pr_diff_states.values_mut() {
                 diff.set_mode(mode);
@@ -500,8 +498,7 @@ fn render_mode_segmented(pull_number: u64, active: DiffMode, theme: &UsineTheme)
             tx.animated();
         }
     })
-    .build(&theme.segmented_kit())
-    .key(format!("diff-mode-switch-{pull_number}"))
+    .build(theme)
 }
 
 fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {

@@ -6,7 +6,9 @@ use super::{
 };
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{Pill, compact_empty_state, item_state_icon, label_pill, surface_card};
+use crate::ui::components::{
+    Checkbox, Pill, compact_empty_state, item_state_icon, label_pill, surface_card,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{field_divider, field_problem, settings_card};
 use rune::{Cursor, El, TextEdit, col, row, text};
@@ -377,8 +379,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                 }
             }
 
-            // Quick state selector pills
-            let mut state_pills = row().w_full().gap(4.0).flex_wrap().center_y().child(
+            let mut states = row().w_full().gap(16.0).flex_wrap().center_y().child(
                 text("States:")
                     .font(theme.kit.ty.small_medium)
                     .color(theme.colors.text_muted),
@@ -390,36 +391,30 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                     .any(|s| matches!(s, FlowLaneSource::State { state: cur, .. } if cur == st));
                 let id_toggle_st = project_id.to_owned();
                 let st_owned = st.to_owned();
-                let mut pill = Pill::choice(st, active, theme)
-                    .build(theme)
-                    .key(format!("project-lane-state-{safe_id}-{idx}-{st}"))
-                    .role("checkbox")
-                    .label(st.to_owned());
-                if busy {
-                    pill = pill.opacity(0.5);
-                } else {
-                    pill = pill
-                        .cursor(Cursor::Pointer)
-                        .focusable(true)
-                        .on_press(move |s: &mut AppState| {
-                            let mut next = form_project_lanes(&s.entity_editor.form_value);
-                            if let Some(l) = next.get_mut(idx) {
-                                if let Some(pos) = l
-                                    .sources
-                                    .iter()
-                                    .position(|src| matches!(src, FlowLaneSource::State { state: cur, .. } if cur == &st_owned))
-                                {
-                                    l.sources.remove(pos);
-                                } else {
-                                    l.sources.push(FlowLaneSource::state(st_owned.clone()));
-                                }
-                                let obj = ensure_project_object(s, &id_toggle_st);
-                                obj.insert("lanes".to_owned(), lanes_array_json(&next));
-                                s.entity_editor.changed();
-                            }
-                        });
-                }
-                state_pills = state_pills.child(pill);
+                let checkbox = Checkbox::new(st, active)
+                    .disabled(busy)
+                    .on_toggle(move |s| {
+                        let mut next = form_project_lanes(&s.entity_editor.form_value);
+                        let Some(lane) = next.get_mut(idx) else {
+                            return;
+                        };
+                        let is_same = |source: &FlowLaneSource| {
+                            matches!(source, FlowLaneSource::State { state, .. } if *state == st_owned)
+                        };
+                        if let Some(pos) = lane.sources.iter().position(is_same) {
+                            lane.sources.remove(pos);
+                        } else {
+                            lane.sources.push(FlowLaneSource::state(st_owned.clone()));
+                        }
+                        let obj = ensure_project_object(s, &id_toggle_st);
+                        obj.insert("lanes".to_owned(), lanes_array_json(&next));
+                        s.entity_editor.changed();
+                    });
+                states = states.child(
+                    checkbox
+                        .build(theme)
+                        .key(format!("project-lane-state-{safe_id}-{idx}-{st}")),
+                );
             }
 
             // Inline label input + Add button
@@ -518,7 +513,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
 
             lane_card = lane_card
                 .child(field_divider(theme))
-                .child(state_pills)
+                .child(states)
                 .child(label_input_row);
 
             // Clickable label suggestions from `config_catalog.repo_labels` & declared labels

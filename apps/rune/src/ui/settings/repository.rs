@@ -13,13 +13,13 @@ use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, rgb};
 use crate::ui::components::{
-    Pill, compact_empty_state, github_label_chip, keep_scroll, mono_chip,
+    Pill, SegmentedControl, compact_empty_state, github_label_chip, keep_scroll, mono_chip,
     repository_mark_with_pixels, surface_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, choice_pills, dispatch_entity_save, entity_editor_shell,
-    fact_row, field_block, field_divider, field_problem, settings_card, settings_page, status_pill,
+    EditorLayout, EntityEditorConfig, dispatch_entity_save, entity_editor_shell, fact_row,
+    field_block, field_divider, field_problem, settings_card, settings_page, status_pill,
 };
 use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
 
@@ -199,30 +199,30 @@ fn repository_form_card(state: &AppState, repository: &str, theme: &UsineTheme) 
         tags_control = tags_control.child(preview);
     }
 
-    let merge_options = vec![
-        (String::new(), "Default".to_owned()),
-        ("merge".to_owned(), "merge".to_owned()),
-        ("squash".to_owned(), "squash".to_owned()),
-        ("rebase".to_owned(), "rebase".to_owned()),
-    ];
     let selected_method = form_merge_method(&ed.form_value);
     let repo_for_method = repository.to_owned();
-    let merge_pills = choice_pills(
-        &format!("repo-merge-method-{safe_repo}"),
-        &merge_options,
-        &selected_method,
-        busy,
-        move |s: &mut AppState, val: String| {
-            let obj = ensure_repo_object(s, &repo_for_method);
-            if val.is_empty() {
-                obj.remove("merge_method");
-            } else {
-                obj.insert("merge_method".to_owned(), Value::String(val));
-            }
-            s.entity_editor.changed();
-        },
-        theme,
-    );
+    let merge_pills = SegmentedControl::new(
+        format!("repo-merge-method-{safe_repo}"),
+        "Merge method",
+        [
+            ("", "Default"),
+            ("merge", "merge"),
+            ("squash", "squash"),
+            ("rebase", "rebase"),
+        ],
+        selected_method,
+    )
+    .disabled(busy)
+    .on_pick(move |s, val, _| {
+        let obj = ensure_repo_object(s, &repo_for_method);
+        if val.is_empty() {
+            obj.remove("merge_method");
+        } else {
+            obj.insert("merge_method".to_owned(), val.into());
+        }
+        s.entity_editor.changed();
+    })
+    .build(theme);
 
     let body = col()
         .w_full()
@@ -853,7 +853,7 @@ mod tests {
         assert!(texts.iter().any(|t| t.contains("#0e8a16")));
         assert!(texts.iter().any(|t| t.contains("On GitHub")));
 
-        rt.click("repo-merge-method-acme_web-rebase");
+        rt.click("repo-merge-method-acme_web/segment3");
         rt.frame(1.0 / 60.0);
         assert_eq!(
             rt.state.entity_editor.form_value["merge_method"],

@@ -172,7 +172,7 @@ fn a_task_returns_without_its_menus_and_its_confirmation() {
     };
     for (button, menu) in [
         ("task-move-to-btn", "task-move-to-menu"),
-        (STEP, "task-step-menu-run-142"),
+        (STEP, "task-step-menu-run-142-menu"),
     ] {
         click(&mut rt, button);
         assert!(rt.find(menu).is_some(), "{menu}");

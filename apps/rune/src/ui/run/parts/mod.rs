@@ -206,11 +206,6 @@ impl RunTarget {
         }
     }
 
-    pub fn toggle_actions_more_open(self, state: &mut AppState) {
-        let next = !self.actions_more_open(state);
-        self.set_actions_more_open(state, next);
-    }
-
     /// Sends an action on the run of this part, and tells whether it did. It sends none while the
     /// run is busy.
     pub fn start_action(

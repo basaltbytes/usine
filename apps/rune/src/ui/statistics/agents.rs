@@ -19,6 +19,7 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
     let agent_data = stats.data_for(stats.agent_window);
     let toggle = window_switch(
         stats.agent_window,
+        format!("agent-stats-window-{safe_agent}"),
         |s, next| {
             if s.statistics.agent_window == next
                 && s.statistics.data_for(next).is_some()
@@ -32,8 +33,7 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
             s.send(AppCommand::LoadStatistics { window: next });
         },
         theme,
-    )
-    .key(format!("agent-stats-window-{safe_agent}"));
+    );
 
     let configured_pair = state
         .configuration

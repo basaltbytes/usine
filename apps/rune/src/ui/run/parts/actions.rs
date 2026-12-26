@@ -1,8 +1,8 @@
 //! Contextual Run actions (`ActionPlan`, `PlannedAction`, primary/secondary/overflow bar).
 
-use rune::{Chord, Cursor, El, TextEdit, Tx, col, row, text};
+use rune::{Chord, El, TextEdit, Tx, col, row, text};
 use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Placement, Popover,
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Menu, MenuItem, Placement,
     SelectState,
 };
 use usine_rune_core::api::types::{
@@ -14,7 +14,7 @@ use crate::commands::page::{self, PageButton, Takes};
 use crate::commands::{CommandCall, CommandId, ids};
 use crate::state::{AppState, RunEditFormState, RunEditIntent};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::{MENU_MAX_WIDTH, with_menu_shortcut, with_shortcut_help};
+use crate::ui::components::{MenuItemExt, with_shortcut_help};
 
 use super::{RUN_AGAIN_BLOCKED_NOTE, RunTarget, harness_label_for, inline_error_el};
 
@@ -250,7 +250,7 @@ pub fn contextual_actions_el(
     target: RunTarget,
     state: &AppState,
     theme: &UsineTheme,
-    overlays: Option<&mut Vec<El>>,
+    overlays: &mut Vec<El>,
 ) -> Option<RunActions> {
     let run = &detail.run;
     let plan = action_plan(detail);
@@ -282,7 +282,6 @@ pub fn contextual_actions_el(
     }
 
     let prefix = target.key_prefix();
-    let has_overlays = overlays.is_some();
     let busy = state.run_busy(&run.id);
     let confirm_cancel = target.confirm_cancel(state);
     if !busy && !confirm_cancel && page::collecting() {
@@ -382,40 +381,37 @@ pub fn contextual_actions_el(
             ));
         }
         if !plan.more.is_empty() {
-            let more_key = format!("{prefix}-actions-more");
-            bar = bar.child(
-                IconButton::new(&icons::DOTS_THREE)
-                    .variant(IconButtonVariant::GhostMuted)
-                    .control_size(target.action_size())
-                    .label("More actions")
-                    .help("More actions")
-                    .disabled(busy)
-                    .on_press(move |s: &mut AppState| target.toggle_actions_more_open(s))
-                    .build(&theme.kit)
-                    .key(more_key.clone()),
-            );
+            let menu_key = format!("{prefix}-actions-menu");
+            let button = IconButton::new(&icons::DOTS_THREE)
+                .variant(IconButtonVariant::GhostMuted)
+                .control_size(target.action_size())
+                .label("More actions")
+                .help("More actions")
+                .expanded(more_open)
+                .disabled(busy)
+                .on_press(move |s: &mut AppState| target.set_actions_more_open(s, true))
+                .build(&theme.kit)
+                .key(format!("{prefix}-actions-more"));
 
-            if let Some(layer) = overlays
-                && more_open
-            {
-                let mut menu = col().w_full().gap(2.0);
-                for action in &plan.more {
-                    menu = menu.child(build_overflow_menu_item(
-                        action, run, target, busy, state, theme,
-                    ));
-                }
-                Popover::new(format!("{prefix}-actions-more-popover"))
-                    .anchor_key(more_key)
-                    .placement(Placement::BottomEnd)
-                    .gutter(4.0)
-                    .min_width(184.0)
-                    .max_width(MENU_MAX_WIDTH)
-                    .padding(4.0)
-                    .open(true)
-                    .on_close(move |s: &mut AppState| target.set_actions_more_open(s, false))
-                    .child(menu)
-                    .mount(theme, layer);
-            }
+            bar = bar.child(
+                Menu::new(menu_key.clone())
+                    .trigger(button)
+                    .open(more_open)
+                    .build_trigger(&theme.kit)
+                    .shrink_by(0.0),
+            );
+            let menu = Menu::new(menu_key)
+                .label("More actions")
+                .placement(Placement::BottomEnd)
+                .gutter(4.0)
+                .min_width(184.0)
+                .open(more_open)
+                .on_close(move |s: &mut AppState| target.set_actions_more_open(s, false));
+            let items = plan
+                .more
+                .iter()
+                .map(|action| overflow_item(action, run, target, busy, state));
+            items.fold(menu, Menu::item).mount(theme, overlays);
         }
     }
 
@@ -425,30 +421,6 @@ pub fn contextual_actions_el(
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text_muted),
         );
-    }
-
-    // Inline overflow menu fallback when rendered without a root overlay layer (RunDetail).
-    if !confirm_cancel && more_open && !has_overlays && !plan.more.is_empty() {
-        let mut inline_menu = row()
-            .key(format!("{prefix}-actions-more-inline"))
-            .w_full()
-            .gap(6.0)
-            .flex_wrap()
-            .padding(8.0)
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.surface)
-            .border(1.0, theme.colors.border_subtle);
-        for action in &plan.more {
-            let variant = if matches!(action, PlannedAction::Cancel) {
-                ButtonVariant::Danger
-            } else {
-                ButtonVariant::GhostMuted
-            };
-            inline_menu = inline_menu.child(build_planned_button(
-                action, variant, run, target, busy, theme,
-            ));
-        }
-        details.push(inline_menu);
     }
 
     // Pickable outcomes row when a run report didn't name a declared outcome.
@@ -559,55 +531,23 @@ fn build_planned_button(
     btn.build(&theme.kit).key(key)
 }
 
-fn build_overflow_menu_item(
+fn overflow_item(
     action: &PlannedAction,
     run: &RunView,
     target: RunTarget,
     busy: bool,
     state: &AppState,
-    theme: &UsineTheme,
-) -> El {
-    let prefix = target.key_prefix();
-    let key = format!("{prefix}-more-{}", action.key_slug());
-    let refused = busy || !page::runs(&action.command().into());
-    let is_danger = matches!(action, PlannedAction::Cancel);
-    let ink = if is_danger {
-        theme.ink(theme.colors.run_failed)
-    } else {
-        theme.colors.text
-    };
-    let hover_bg = if is_danger {
-        theme.colors.run_failed.alpha(0.14)
-    } else {
-        theme.colors.surface
-    };
-
-    let mut item = row()
-        .key(key)
-        .w_full()
-        .px(8.0)
-        .py(6.0)
-        .center_y()
-        .radius(theme.kit.radius.sm)
-        .hover(hover_bg)
-        .cursor(if refused {
-            Cursor::Default
-        } else {
-            Cursor::Pointer
-        })
-        .child(
-            text(action.label())
-                .font(theme.kit.ty.small_medium)
-                .color(ink)
-                .nowrap()
-                .shrink_by(0.0),
-        );
-
-    if !refused {
-        item = item.on_press_tx(planned_press(action, run, target));
-    }
-    let chord = target.run_chord(state, action.command());
-    with_menu_shortcut(item, chord, theme)
+) -> MenuItem {
+    MenuItem::new(action.label())
+        .key(format!(
+            "{}-more-{}",
+            target.key_prefix(),
+            action.key_slug()
+        ))
+        .danger(matches!(action, PlannedAction::Cancel))
+        .disabled(busy || !page::runs(&action.command().into()))
+        .chord(target.run_chord(state, action.command()))
+        .on_select_tx(planned_press(action, run, target))
 }
 
 fn planned_press(

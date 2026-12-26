@@ -18,7 +18,8 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::code_lines::syntax_theme;
 use crate::ui::components::{
-    choice_pills, keep_scroll, keycaps_on_accent, keycaps_width, loading_skeleton_row, tone_pill,
+    SegmentedControl, keep_scroll, keycaps_on_accent, keycaps_width, loading_skeleton_row,
+    tone_pill,
 };
 use crate::ui::shell::inspector;
 
@@ -346,22 +347,20 @@ fn view_switch(
     let slot = config.slot;
     let ed = state.editor(slot);
     let busy = ed.is_writing() || matches!(ed.draft_check, DraftCheck::Switching(_));
-    let (shown, other) = (("view", view_label), ("source", "Source"));
-    let options = [shown, other].map(|(value, label)| (value.to_owned(), label.to_owned()));
-    let selected = if ed.text_mode { other.0 } else { shown.0 };
-    choice_pills(
-        &format!("entity-view-{}", config.safe_id()),
-        &options,
+    let selected = if ed.text_mode { "source" } else { "view" };
+    SegmentedControl::new(
+        format!("entity-view-{}", config.safe_id()),
+        "View",
+        [("view", view_label), ("source", "Source")],
         selected,
-        busy,
-        move |s: &mut AppState, value| {
-            if (value == "source") != s.editor(slot).text_mode {
-                draft::toggle(s, slot);
-            }
-        },
-        theme,
     )
-    .label("View")
+    .disabled(busy)
+    .on_pick(move |s, value, _| {
+        if (value == "source") != s.editor(slot).text_mode {
+            draft::toggle(s, slot);
+        }
+    })
+    .build(theme)
 }
 
 fn source_editor(state: &AppState, config: &EntityEditorConfig, theme: &UsineTheme) -> El {

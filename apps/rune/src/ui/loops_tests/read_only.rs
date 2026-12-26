@@ -22,7 +22,7 @@ const REVIEW: &str = "core/review";
 
 /// The controls that change a loop in the drawer of `core/implement`.
 const DRAWER_CONTROLS: [&str; 12] = [
-    "drawer-stream-pr",
+    "drawer-stream",
     "drawer-trig-start-add-btn",
     "drawer-condition-input",
     "drawer-agent-select-trigger",
@@ -797,7 +797,7 @@ fn losing_access_after_a_second_save_shows_the_latest_yaml() {
             apply(&mut rt, saved);
             text
         } else {
-            click_key(&mut rt, "drawer-stream-pr");
+            click_key(&mut rt, "drawer-stream/segment1");
             assert!(rt.state.loops_ui.drafts.loops.contains_key(ID));
             apply(&mut rt, form_saved(second));
             last.text

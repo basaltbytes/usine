@@ -2,7 +2,7 @@
 //! supervisor `Steer` footer).
 
 use rune::{Cursor, El, ScrollSpec, Spring, SpringPair, Transition, Tx, col, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar, SegmentedControl, TextArea};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar, TextArea};
 use usine_rune_core::api::types::{ConversationAnchorPayload, RunDetailView};
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 
@@ -12,7 +12,7 @@ use crate::state::{
 };
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    item_mark_el, loading_skeleton_panel, overlay_surface, with_shortcut_help,
+    SegmentedControl, item_mark_el, loading_skeleton_panel, overlay_surface, with_shortcut_help,
 };
 use crate::ui::run::parts::{
     ResolvedTaskHeading, RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
@@ -209,13 +209,9 @@ fn loaded_drawer_card(
         );
     }
 
-    if let Some(actions) = contextual_actions_el(
-        detail,
-        RunTarget::Drawer,
-        state,
-        theme,
-        Some(drawer_overlays),
-    ) {
+    if let Some(actions) =
+        contextual_actions_el(detail, RunTarget::Drawer, state, theme, drawer_overlays)
+    {
         header = header.child(
             col()
                 .key("run-drawer-actions")
@@ -342,32 +338,31 @@ fn clickable_task_heading(task: &ResolvedTaskHeading, state: &AppState, theme: &
 }
 
 fn drawer_tabs_bar(active: RunDrawerTab, theme: &UsineTheme) -> El {
-    let tabs = [
-        RunDrawerTab::Result,
-        RunDrawerTab::Transcript,
-        RunDrawerTab::Prompt,
-        RunDrawerTab::Trigger,
-    ];
     let strip = SegmentedControl::new(
-        &["Result", "Transcript", "Prompt", "Trigger"],
-        tabs.iter().position(|&tab| tab == active),
+        "run-drawer-tabs",
+        "Run details",
+        [
+            (RunDrawerTab::Result, "Result"),
+            (RunDrawerTab::Transcript, "Transcript"),
+            (RunDrawerTab::Prompt, "Prompt"),
+            (RunDrawerTab::Trigger, "Trigger"),
+        ],
+        active,
     )
     .as_tabs()
-    .label("Run details")
-    .width(None)
-    .on_pick(move |s: &mut AppState, index, _| {
+    .fill()
+    .on_pick(|s, tab, _| {
         if let Some(drawer) = s.run_drawer.as_mut() {
             if drawer.tab == RunDrawerTab::Transcript
-                && tabs[index] != drawer.tab
+                && tab != drawer.tab
                 && let Some(run) = &mut s.active_run
             {
                 run.reader.pause_transcript();
             }
-            drawer.tab = tabs[index];
+            drawer.tab = tab;
         }
     })
-    .build(&theme.segmented_kit())
-    .key("run-drawer-tabs");
+    .build(theme);
 
     col()
         .w_full()

@@ -6,13 +6,15 @@ use std::collections::HashSet;
 
 use rune::{Color, Cursor, El, Span, Tx, col, icon, rich, row, text};
 use rune_kit::syntax::lang_for_path;
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar, SegmentedControl};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::walkthrough::{CodeBlock, CodeView, build_code_excerpt_unified, sha256_hex};
 
 use crate::state::AppState;
 use crate::theme::icons;
 use crate::ui::components::code_lines::{line_spans, syntax_theme};
-use crate::ui::components::{inset_header_corners, open_external_url, panel_card};
+use crate::ui::components::{
+    SegmentedControl, inset_header_corners, open_external_url, panel_card,
+};
 use crate::ui::task_detail::walkthrough::WalkthroughCtx;
 
 /// Renders a single pinned [`CodeBlock`] excerpt card.
@@ -111,28 +113,27 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
     }
 
     let (lbl_plain, lbl_change, lbl_diff) = ctx.strings.code_view_labels();
-    let modes = [CodeView::Plain, CodeView::Change, CodeView::Diff];
     let bkey = block_key.to_owned();
     let switcher = SegmentedControl::new(
-        &[lbl_plain, lbl_change, lbl_diff],
-        modes.iter().position(|&mode| mode == active_view),
+        format!("{block_key}-view"),
+        "Code view",
+        [
+            (CodeView::Plain, lbl_plain),
+            (CodeView::Change, lbl_change),
+            (CodeView::Diff, lbl_diff),
+        ],
+        active_view,
     )
-    .label("Code view")
-    .fit()
-    .on_pick(move |s: &mut AppState, index, _| {
+    .on_pick(move |s, view, _| {
         if let Some(active) = s.active_task.as_mut() {
-            active
-                .walkthrough
-                .code_views
-                .insert(bkey.clone(), modes[index]);
+            active.walkthrough.code_views.insert(bkey.clone(), view);
             active
                 .walkthrough
                 .code_collapsed
                 .insert(bkey.clone(), false);
         }
     })
-    .build(&theme.segmented_kit())
-    .key(format!("{block_key}-view"));
+    .build(theme);
 
     let header = row()
         .w_full()

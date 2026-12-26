@@ -595,7 +595,7 @@ mod tests {
         let (mut rt, _rx) = build_scene_runtime("agent-detail");
         rt.update(|s, _| s.entity_editor.form_value = saved.clone());
         rt.frame(0.1);
-        assert!(rt.find("agent-effort-coding-agent-high").is_some());
+        assert!(rt.find("agent-effort-coding-agent/segment4").is_some());
         assert!(collect_texts(&rt).iter().any(|text| text == "persistent"));
 
         let (mut rt, _rx) = build_scene_runtime("agents");

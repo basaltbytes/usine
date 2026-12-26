@@ -272,10 +272,9 @@ fn workspace_header(
         ));
     }
 
-    let (actions, details) =
-        contextual_actions_el(detail, RunTarget::Page, state, theme, Some(overlays))
-            .map(|actions| (Some(actions.bar), actions.details))
-            .unwrap_or_default();
+    let (actions, details) = contextual_actions_el(detail, RunTarget::Page, state, theme, overlays)
+        .map(|actions| (Some(actions.bar), actions.details))
+        .unwrap_or_default();
     let mut header = page_frame(col().key(HEADER_SCROLL), theme)
         .shrink()
         .min_h(0.0)
