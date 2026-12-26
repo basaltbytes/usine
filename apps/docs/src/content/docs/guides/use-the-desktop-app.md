@@ -240,7 +240,7 @@ If someone else approved or ended the run first, the entry leaves the menu witho
 
 While the icon shows, closing the window only hides it. The app, its live updates, and the local server that it manages keep running. To bring the window back, select **Open usine** in the menu, or start usine again. On macOS, you can also select the Dock icon.
 
-To quit, select **Quit usine** in the menu, or press **Command+Q** on macOS or **Ctrl+Q** on Windows and Linux. If the app manages a local server with runs or a conversation in progress, it asks first. They continue when you open usine again. It also asks while a conversation runs [on this computer for a remote instance](#run-conversations-on-this-computer). Quitting stops that conversation, and you can run it again later.
+To quit, select **Quit usine** in the menu, or press **Command+Q** on macOS or **Ctrl+Q** on Windows and Linux. If the app manages a local server with runs or a conversation in progress, it asks first. They continue when you open usine again. It also asks while a conversation runs [on this computer for a remote instance](#run-conversations-on-this-computer). Quitting stops that conversation, and you can run it again later. **Restart to update** asks the same question.
 
 Before the local server stops, it [finishes the short steps](/guides/upgrade-an-instance/#what-happens-to-running-attempts) of its runs, for five minutes at most, and its running conversations, for two. If that takes longer than a moment, a dialog says how many runs are in a short step, and the app quits once the server stopped. To interrupt the steps in progress instead, select **Quit now**. When you switch connections, the same dialog offers **Stop now**. When the system ends your session, the app interrupts the steps in progress, and quits within a few seconds.
 
@@ -730,14 +730,14 @@ The first time you start a conversation with a signed-in agent while the switch 
 
 **Supervisor** also has these settings:
 
-- **Name** is what the instance and your other apps call this computer.
+- **Name** is what the instance and your other apps call this computer. It follows a rename in the web UI or in another app.
 - **Path** is the program to run for an agent. Leave it empty to use the one that your login shell finds, which the empty field shows. If a path that you enter has no program, the app says so. The app never runs another program instead.
 - **Agent**, **Model**, and **Effort** are the defaults for new conversations. The models come from the agent's own list.
 - **Computers** lists all of your computers on this instance, with the agent and sign-in that a connected one uses, such as **Connected · Claude Code · Claude Max**, or the time that it was last seen. **Remove** takes a computer off the list and stops its connection. If you remove this computer, its switch turns off too.
 
 If you remove this computer in the web UI or in another app, the switch turns off, and **Supervisor** says that the instance removed it. The computer returns only when you turn the switch on again. It then has a new ID on that connection, and conversations that ran on it wait until you choose another place for them.
 
-The app keeps the ID of this computer in `computer-id` in its data folder, and the new IDs in `computer-ids.json` beside it. If it can't use one of these files, or can't save a new ID, it doesn't connect this computer, and **Supervisor** shows the path of the file. Make sure that you can read and write the file and its folder, or restore the file from a backup, and select **Check again**. If the file is damaged, delete it. This computer then gets a new ID.
+The app keeps the ID of this computer in `computer-id` in its data folder, and the new IDs in `computer-ids.json` beside it. If it can't use one of these files, or can't save a new ID, it doesn't connect this computer, and **Supervisor** shows the path of the file. Make sure that you can read and write the file and its folder, or restore the file from a backup, and select **Check again**. If the file is damaged, delete it and select **Check again**. The switch stays on, and this computer gets a new ID. After you delete `computer-ids.json`, it gets a new ID on every connection. Conversations that ran on this computer under the old ID wait until you choose another place for them.
 
 If you give a connection another `id` in `config.json` while the app can't read or save `computer-ids.json`, your keychain keeps the change, and the app saves it later, also after a restart. If the file has a different ID for the connection by then, the app doesn't change that ID, and doesn't connect this computer on the connection, even if you change the `id` back. To use the ID that the connection had, remove the entries of its old and new `id` from the file, and select **Check again**. To use the ID in the file, disconnect, and sign in again. If another connection got the old `id`, it waits until you do one of these, and then keeps its own ID.
 
@@ -749,7 +749,7 @@ The app saves the switch, the name, and the defaults for each connection as `com
 
 Select **Runs on** below the message box, and choose **Instance**, **This computer**, or another of your computers. The line under each place names the agent and sign-in that it uses, or says why it can't run your message, such as **Not connected**. On a computer, you can also choose the agent, model, and effort.
 
-A new conversation starts on **This computer** when the switch is on and an agent can run, also while the computer connects, and otherwise on **Instance**. After a start, the send button waits until the app has checked the agents. The first time that you turn on the switch, it also waits until this computer connects to the instance. To send sooner, choose another place. A conversation keeps its place until you choose another one. If you removed its computer, or if the instance can't run it, choose another place under **Runs on**.
+A new conversation starts on **This computer** when the switch is on and an agent can run, also while the computer connects, and otherwise on **Instance**. After a start, the send button waits until the app has checked the agents, and the message box says **Checking this computer's agents…**. The first time that you turn on the switch, it also waits until this computer connects to the instance. To send sooner, choose another place. A conversation keeps its place until you choose another one. If you removed its computer, or if the instance can't run it, choose another place under **Runs on**.
 
 Under each answer, a line says where it ran, such as **Ran on MacBook Pro · Claude Max** or **Ran on the instance**. When an answer can't run or doesn't finish, the conversation says why:
 
@@ -788,7 +788,7 @@ Packaged desktop builds check for updates automatically in the background:
 
 Select your account at the bottom of the sidebar and choose **Updates…** to view your installed version, check for updates manually, switch channels, or apply a staged update. A pre-release build has a **Pre-release** badge beside its version.
 
-The app checks the download size and SHA-256 digest against the channel manifest. On macOS, it verifies the Apple Developer ID signature, Team ID, bundle identifier `dev.usine.desktop`, Hardened Runtime, and notarization. On Linux, it checks the Ed25519 signature. On Windows, it extracts the ZIP and checks the Authenticode signature and publisher of `usine-rune.exe`. Select **Restart to update** to launch the verified version.
+The app checks the download size and SHA-256 digest against the channel manifest. On macOS, it verifies the Apple Developer ID signature, Team ID, bundle identifier `dev.usine.desktop`, Hardened Runtime, and notarization. On Linux, it checks the Ed25519 signature. On Windows, it extracts the ZIP and checks the Authenticode signature and publisher of `usine-rune.exe`. Select **Restart to update** to launch the verified version. If a run or a conversation is in progress on this computer, the app [asks first](#close-the-window-or-quit): **Restart** goes on with the update, and **Keep running** or **Cancel** returns to the app.
 
 ### Get pre-release versions
 
