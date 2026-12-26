@@ -72,6 +72,7 @@ export const run = (
     | "invalid-retention"
     | "bad-api"
     | "bad-install"
+    | "killed-after-install"
     | "unchanged-install"
     | "unchanged-unhealthy"
     | "previous-rollback"
@@ -239,6 +240,7 @@ if [ "$5" = @usine/server@1.0.0 ]; then
 fi
 echo "$5" > "$folder/installed"
 printf '{"version":"%s"}' "\${5#@usine/server@}" > "$manifest"
+if [ "$scenario" = killed-after-install ]; then kill -KILL "$(cat "$folder/helper.pid")"; fi
 if [ "$scenario" = previous-rollback ] && [ "$5" = @usine/server@1.0.0 ]; then exit 1; fi`,
     );
     command(
@@ -412,6 +414,7 @@ runtime.close();`,
       `folder='${folder}'\nprevious=1.0.0\ntarget=2.0.0\nprefix='${prefix}'\nunit=${manager === "launchd" ? "gui/501/dev.usine" : "usine.service"}\nport=7331
 unset SECONDS
 SECONDS=0
+echo "$$" > "$folder/helper.pid"
 sleep() { echo "sleep $*" >> "$folder/commands"; SECONDS=$((SECONDS+$1)); }
 ${shutdown.startsWith("bootout-") ? liveServer : ""}
 service_manager=${manager}
@@ -549,6 +552,10 @@ ${helper}`,
       record: Schema.decodeSync(Schema.fromJsonString(UpgradeRecord))(
         readFileSync(join(folder, "result.json"), "utf8"),
       ),
+      /** The version that a start must not run before the helper accepted it. */
+      unaccepted: existsSync(join(folder, "unaccepted"))
+        ? readFileSync(join(folder, "unaccepted"), "utf8").trim()
+        : undefined,
       commands: readFileSync(join(folder, "commands"), "utf8"),
       hookLog: existsSync(join(folder, "hook.log"))
         ? readFileSync(join(folder, "hook.log"), "utf8").trim()

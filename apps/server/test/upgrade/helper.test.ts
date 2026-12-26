@@ -373,6 +373,23 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     },
   );
 
+  it("leaves the target marked as unaccepted when it is killed before a result", slowCli, () => {
+    const result = run("killed-after-install");
+    expect(result.failed, result.output).toBe(true);
+    expect(result.record.status).toBe("installing");
+    expect(result.unaccepted).toBe("2.0.0");
+  });
+
+  it.each([
+    { scenario: "good", status: "good" },
+    { scenario: "bad-api", status: "rolled-back" },
+    { scenario: "bad-rollback", status: "failed" },
+  ] as const)("removes the mark once it records $status", slowCli, ({ scenario, status }) => {
+    const result = run(scenario);
+    expect(result.record.status).toBe(status);
+    expect(result.unaccepted, "a later start of the target is the operator's").toBeUndefined();
+  });
+
   it.each(["bad-install"] as const)(
     "reinstalls and starts the previous version after %s",
     slowCli,

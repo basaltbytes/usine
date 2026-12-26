@@ -68,7 +68,9 @@ export const readUnfinished = Effect.fn("Instance.readUnfinished")(function* (
   yield* Effect.annotateCurrentSpan({ pid, path });
   const fileSystem = yield* FileSystem.FileSystem;
   return yield* fileSystem.readFileString(path).pipe(
-    Effect.flatMap(Schema.decodeEffect(LeftAttempts)),
+    Effect.flatMap((contents) =>
+      Schema.decodeEffect(LeftAttempts)(contents, { onExcessProperty: "error" }),
+    ),
     Effect.map((left) => (left.pid === pid ? Option.some(left.runs) : Option.none())),
     Effect.catch((error) =>
       Effect.logInfo("The stopped process left no readable count of its unfinished attempts", {

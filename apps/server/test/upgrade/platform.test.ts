@@ -18,6 +18,7 @@ import { InstanceLaunch, InstanceRecord, ProcessId } from "../../src/instance/re
 import { LaunchdService } from "../../src/instance/launchd.ts";
 import { SystemdUnit } from "../../src/instance/systemd.ts";
 import { makeUpgrades, UpgradeError } from "../../src/upgrade/control.ts";
+import { upgradeHold } from "../../src/upgrade/hold.ts";
 import { systemUpgradePlatform } from "../../src/upgrade/platform.ts";
 
 const platformAt = (folder: string, manager: "systemd" | "launchd" = "systemd") =>
@@ -237,6 +238,15 @@ esac`,
         const outcome = yield* platform.value.outcome;
         assert(Option.isSome(outcome));
         expect(outcome.value.status).toBe("failed");
+        const unmarked = yield* platform.value.unaccepted;
+        assert.isTrue(Option.isNone(unmarked), "the helper marks the version, not its request");
+        writeFileSync(join(folder, ".usine/upgrade/unaccepted"), "1.1.0\n");
+        // The helper was killed: only the mark still says that nothing accepted the version.
+        const held = yield* upgradeHold("1.1.0", platform);
+        assert.isTrue(Option.isSome(held));
+        yield* platform.value.recover;
+        const recovered = yield* upgradeHold("1.1.0", platform);
+        assert.isTrue(Option.isNone(recovered));
         executable("launchctl", 'echo "Operation not permitted" >&2; exit 1');
         const error = yield* platform.value.preflight.pipe(Effect.flip);
         expect(error.message).toContain("Operation not permitted");

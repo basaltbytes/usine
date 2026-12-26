@@ -19,6 +19,10 @@ record() {
       "$previous" "$target" "$1" "$message" > "$folder/result.tmp"
   fi
   mv "$folder/result.tmp" "$folder/result.json"
+  # A mark of an earlier upgrade, or of this one: the result says now what a start may do.
+  if ! rm -f -- "$folder/unaccepted"; then
+    printf 'upgrade record file=%s status=not-removed\n' "$folder/unaccepted" >&2
+  fi
   printf 'upgrade previous=%s target=%s status=%s reason=%s\n' "$previous" "$target" "$1" "$message"
 }
 
@@ -298,6 +302,13 @@ final_backup() {
   mv -f "$copy" "$snapshot/runtime.sqlite" || return 1
 }
 
+# Marks the target before it is installed. A start of it touches no attempt while the mark is there,
+# also when this script was killed before it recorded a result.
+mark_unaccepted() {
+  printf '%s\n' "$target" > "$folder/unaccepted.tmp" || return 1
+  mv -f "$folder/unaccepted.tmp" "$folder/unaccepted"
+}
+
 # The time of the server's handover and of the shutdown after it.
 handover_seconds=390
 # A server that the helper didn't accept touched no attempt, so it has nothing to hand over.
@@ -334,7 +345,7 @@ if ! final_backup; then
 fi
 reason='The package could not be installed.'
 failure_stage=install
-if install_version "$target" --prefer-offline --no-audit; then
+if mark_unaccepted && install_version "$target" --prefer-offline --no-audit; then
   failure_stage=health-check
   if start_server; then
     if healthy "$target" ready; then

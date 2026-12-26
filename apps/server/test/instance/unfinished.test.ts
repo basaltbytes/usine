@@ -68,6 +68,21 @@ it.live("leaves the runs whose attempt is open once the server's work ended", ()
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
 );
 
+it.live("reads no count from a file with an unknown key", () =>
+  Effect.gen(function* () {
+    const { files, fileSystem } = yield* temporaryInstance;
+    yield* fileSystem.writeFileString(files.unfinished, `{"pid":${pid},"runs":["open"]}`);
+    const known = yield* readUnfinished(files, pid);
+    assert.deepStrictEqual(known, Option.some([RunId.make("open")]));
+    yield* fileSystem.writeFileString(
+      files.unfinished,
+      `{"pid":${pid},"runs":["open"],"stale":true}`,
+    );
+    const unknown = yield* readUnfinished(files, pid);
+    assert.isTrue(Option.isNone(unknown));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.live("leaves no count when the store can't be read", () =>
   Effect.gen(function* () {
     const { directory, files } = yield* temporaryInstance;

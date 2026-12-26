@@ -106,7 +106,11 @@ it.live(
       yield* listener.started;
       const held = yield* heldRuntime(
         target,
-        Option.some({ outcome: Ref.get(outcome).pipe(Effect.asSome) }),
+        Option.some({
+          outcome: Ref.get(outcome).pipe(Effect.asSome),
+          unaccepted: Effect.succeedSome(target),
+          recover: Effect.void,
+        }),
         runtime,
       );
       const auth = yield* authFixture();

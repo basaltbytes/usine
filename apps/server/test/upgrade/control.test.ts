@@ -20,7 +20,6 @@ import {
   Schema,
 } from "effect";
 import { RunId } from "@usine/core/run";
-import { restartEffects, upgradeEffect } from "../../src/upgrade/effect.ts";
 import { TestClock } from "effect/testing";
 import { expect, it } from "@effect/vitest";
 import { makeUpgrades, UpgradeError, type UpgradePlatform } from "../../src/upgrade/control.ts";
@@ -735,7 +734,26 @@ it.live("starts no attempt after a request, says what it does to each, and allow
   ),
 );
 
-it.each([
+/** What the status says about an upgrade while attempts are in `phases`, each of a run named after its place. */
+const statusDuring = Effect.fn("test.statusDuring")(function* (
+  phases: ReadonlyArray<AttemptPhase>,
+) {
+  const f = yield* fixture;
+  const upgrades = yield* makeUpgrades({
+    running: previous,
+    settings: Effect.succeed({ upgradeChannel: "next", upgradeMode: "propose" }),
+    platform: Result.succeed(f.platform),
+    ...engine,
+    drain: () => Deferred.await(f.drained),
+    resume: Effect.void,
+    attempts: Effect.succeedSome(
+      new Map(phases.map((phase, index) => [RunId.make(`run-${index}`), phase])),
+    ),
+  });
+  return yield* upgrades.status;
+});
+
+it.live.each([
   [
     ["running", "running", "running", "running", "running", "running", "running"],
     "7 attempts stop their current command and resume.",
@@ -752,31 +770,29 @@ it.each([
     "The upgrade waits until 2 attempts finish, which can take hours, and no other attempt starts until then.",
   ],
   [[], "No attempt is running.", "No attempt is running, so the upgrade starts at once."],
-] as const)("says what an upgrade does to attempts that are %s", (phases, now, idle) => {
-  const running: ReadonlyArray<AttemptPhase> = phases;
-  const effects = restartEffects(
-    new Map(running.map((phase, index) => [RunId.make(`run-${index}`), phase])),
-  );
-  const effect = upgradeEffect(effects);
-  expect(effect.now).toBe(now);
-  expect(effect.idle).toBe(idle);
-});
+] as const)("the status says what an upgrade does to attempts that are %s", ([phases, now, idle]) =>
+  Effect.gen(function* () {
+    const { effect } = yield* statusDuring(phases);
+    expect(effect).toEqual({ now, idle });
+  }).pipe(Effect.scoped),
+);
 
-it("says why a restart resumes or waits for an attempt in each phase", () => {
-  const phases: ReadonlyArray<AttemptPhase> = ["preparing", "reattaching", "running", "finishing"];
-  const effects = restartEffects(new Map(phases.map((phase) => [RunId.make(phase), phase])));
-  expect(effects.map(({ run, effect, reason }) => [run, effect, reason])).toEqual([
-    ["preparing", "waits", "It prepares its checkout, and the restart waits until its agent runs."],
-    [
-      "reattaching",
-      "waits",
-      "It resumes after an earlier restart, and this restart waits until it has resumed.",
-    ],
-    [
-      "running",
-      "resumes",
-      "Its agent runs, so its command in progress stops and it resumes after the restart.",
-    ],
-    ["finishing", "waits", "It stores its results, and the restart waits until they are stored."],
-  ]);
-});
+it.live("the status says why a restart resumes or waits for an attempt in each phase", () =>
+  Effect.gen(function* () {
+    const { attempts } = yield* statusDuring(["preparing", "reattaching", "running", "finishing"]);
+    expect(attempts.map(({ run, effect, reason }) => [run, effect, reason])).toEqual([
+      ["run-0", "waits", "It prepares its checkout, and the restart waits until its agent runs."],
+      [
+        "run-1",
+        "waits",
+        "It resumes after an earlier restart, and this restart waits until it has resumed.",
+      ],
+      [
+        "run-2",
+        "resumes",
+        "Its agent runs, so its command in progress stops and it resumes after the restart.",
+      ],
+      ["run-3", "waits", "It stores its results, and the restart waits until they are stored."],
+    ]);
+  }).pipe(Effect.scoped),
+);

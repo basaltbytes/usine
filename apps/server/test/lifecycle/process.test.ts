@@ -48,15 +48,21 @@ import { freePort } from "../support/port.ts";
 
 registerLifecycleCleanup();
 
-/** Waits until the instance recorded its first signal, while its handover is held. */
-const handingOver = (directory: InstanceDirectory) =>
-  probeInstance(directory).pipe(
+/**
+ * Waits until the instance recorded its first signal, while its handover is held. Fails after 20
+ * seconds, before the scenario's own timeout.
+ */
+const handingOver = Effect.fn("test.handingOver")(function* (directory: InstanceDirectory) {
+  const state = yield* probeInstance(directory).pipe(
     Effect.repeat({
-      schedule: Schedule.spaced("50 millis"),
-      until: (state) => state._tag === "Running" && state.record.stoppingSince !== undefined,
+      schedule: Schedule.spaced("50 millis").pipe(Schedule.upTo({ duration: "20 seconds" })),
+      until: (current) => current._tag === "Running" && current.record.stoppingSince !== undefined,
     }),
     Effect.provide(services),
   );
+  assert(state._tag === "Running", "the instance stopped without waiting for its handover");
+  assert(state.record.stoppingSince !== undefined, "the instance recorded no signal");
+});
 
 describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
   it.live(
