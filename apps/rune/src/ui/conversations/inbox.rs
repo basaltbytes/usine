@@ -271,7 +271,7 @@ fn inbox_row(
 
     let bg = if selected {
         theme.colors.surface
-    } else if kb_focused || menu::row_menu_open(state, &entry.conversation.id) {
+    } else if kb_focused || state.row_menu_open(&menu::row_item(entry)) {
         // As under the pointer, also while the row's menu is open.
         theme.colors.hover_subtle
     } else {
@@ -311,7 +311,7 @@ fn inbox_row(
         row_el = row_el.border(1.0, tone_border(theme.colors.accent));
     }
 
-    menu::with_menu(row_el, entry, theme)
+    menu::with_menu(row_el, entry)
 }
 
 fn last_turn_badge(entry: &ConversationListEntry, theme: &UsineTheme) -> Option<El> {

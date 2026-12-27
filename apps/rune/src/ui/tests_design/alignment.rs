@@ -26,6 +26,7 @@ fn is_document(scene: &str) -> bool {
             | "agent-detail-unsaved"
             | "agent-detail-effort"
             | "worker-detail"
+            | "worker-run-menu"
             | "editor-9"
             | "editor-99"
             | "editor-1000"
@@ -105,6 +106,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                 scene,
                 "conversations"
                     | "conversations-read-only"
+                    | "conversations-chip-menu"
                     | "conversations-restarted"
                     | "conversations-waiting-computer"
                     | "conversations-turn-waiting"

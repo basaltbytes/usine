@@ -12,10 +12,7 @@ const PLACES: [(&str, &[&str]); 4] = [
     ("overview", &["need-notice-action-need-142-0"]),
     ("run-approval", &["run-page-action-approve"]),
     ("run-drawer", &["run-drawer-action-approve"]),
-    (
-        "board",
-        &["card-menu-btn-acme/core#142", "card-menu-approve"],
-    ),
+    ("board", &["card-menu-btn-acme/core#142", "approve"]),
 ];
 
 fn mount(scene: &str) -> (Runtime<AppState>, Sent) {
@@ -155,7 +152,7 @@ fn a_place_that_shows_the_run_waits_for_the_approval_from_the_menu() {
 
         let refused = answered(&approval, Some("The branch is gone"));
         rt.update(|s, tx| {
-            s.board_ui.clear_transient();
+            s.row_menu = None;
             s.apply_backend_event(refused, tx);
         });
         rt.settle_all();
@@ -217,7 +214,7 @@ fn enabled(rt: &Runtime<AppState>, control: &str) -> bool {
 /// way, the same in the opposite order, and a control that stays locked after a refusal.
 #[test]
 fn a_card_and_the_drawer_beside_it_run_a_run_again_once() {
-    const CARD: [&str; 2] = ["card-menu-btn-acme/core#139", "card-menu-run-again"];
+    const CARD: [&str; 2] = ["card-menu-btn-acme/core#139", "run-again"];
     const DRAWER: &str = "run-drawer-action-run-again";
     for first in [&CARD[..], &[DRAWER]] {
         let (mut rt, mut sent) = mount_scene("run-drawer", (2240.0, 1400.0), |state| {
@@ -241,7 +238,7 @@ fn a_card_and_the_drawer_beside_it_run_a_run_again_once() {
         assert!(!enabled(&rt, DRAWER), "{first:?}");
         press(&mut rt, &CARD[..1]);
         assert!(
-            rt.find("card-menu-acme/core#139-menu").is_some(),
+            rt.find("task-menu-acme/core#139-menu").is_some(),
             "{first:?}"
         );
         assert!(rt.find(CARD[1]).is_none(), "{first:?}");
@@ -251,7 +248,7 @@ fn a_card_and_the_drawer_beside_it_run_a_run_again_once() {
             .run_again_unchanged("run-139", Some("core"), item());
         assert!(run_commands(&mut sent).is_empty(), "{first:?}");
 
-        rt.state.board_ui.clear_transient();
+        rt.state.row_menu = None;
         let refused = Err("Unavailable".to_owned());
         apply(&mut rt, ran_again(139, first == CARD, refused));
         assert!(enabled(&rt, DRAWER), "{first:?}");

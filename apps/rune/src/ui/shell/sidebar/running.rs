@@ -4,8 +4,8 @@ use rune::{Align, El, text};
 use usine_rune_core::api::types::{BoardItemLink, FailureView, NeedView, RunningAttemptView};
 
 use super::row::{Section, TreeRow, detail, sub_label};
-use crate::commands::{CommandCall, ids, run_target, task_target};
-use crate::state::{AppState, RUNNING, Route};
+use crate::commands::{ids, run_target, task_target};
+use crate::state::{AppState, RUNNING, Route, RowItem, RunList, TaskList};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::state_dot;
@@ -84,6 +84,27 @@ pub(super) fn section(state: &AppState) -> El {
     Running::collect(state).section(state, &state.theme)
 }
 
+fn lists(state: &AppState, is_it: impl Fn(&Target) -> bool) -> bool {
+    let items = Running::collect(state).items;
+    items.iter().any(|item| is_it(&item.target))
+}
+
+/// Whether the section has a row for this run.
+pub(crate) fn lists_run(state: &AppState, run: &str) -> bool {
+    lists(
+        state,
+        |target| matches!(target, Target::Run(id) if id == run),
+    )
+}
+
+/// Whether the section has a row for this task, which has no run.
+pub(crate) fn lists_task(state: &AppState, item_key: &str) -> bool {
+    lists(
+        state,
+        |target| matches!(target, Target::Task { repository, number } if format!("{repository}#{number}") == item_key),
+    )
+}
+
 /// Returns whether the section shows the run of the open run page.
 pub(super) fn lists_open_run(state: &AppState) -> bool {
     matches!(state.route, Route::RunDetail { .. })
@@ -146,15 +167,26 @@ fn item_row(item: &Item, state: &AppState, theme: &UsineTheme) -> El {
                 .description("Running")
         }
     };
-    let command: CommandCall = match (&item.target, item.project.as_deref()) {
-        (Target::Run(id), project) => run_target(project, id),
+    let row = match (&item.target, item.project.as_deref()) {
+        (Target::Run(id), project) => {
+            let of = RowItem::Run {
+                id: id.clone(),
+                list: RunList::Sidebar,
+            };
+            row.build_item(key, state, run_target(project, id), of)
+        }
         (Target::Task { repository, number }, Some(project)) => {
-            task_target(project, repository, *number)
+            let of = RowItem::Task {
+                project: project.to_owned(),
+                item_key: format!("{repository}#{number}"),
+                list: TaskList::Sidebar,
+            };
+            let command = task_target(project, repository, *number);
+            row.build_item(key, state, command, of)
         }
         // Only a project has task pages. Overview lists every need.
-        (Target::Task { .. }, None) => ids::NAV_OVERVIEW.into(),
+        (Target::Task { .. }, None) => row.build(key, theme, ids::NAV_OVERVIEW),
     };
-    let row = row.build(key, theme, command);
     match &item.target {
         Target::Run(id) => row.prefetch_run(id),
         Target::Task { repository, number } => row.prefetch_task(repository, *number),
@@ -164,7 +196,7 @@ fn item_row(item: &Item, state: &AppState, theme: &UsineTheme) -> El {
 fn attempt_item(state: &AppState, entry: &RunningAttemptView) -> Item {
     let run = &entry.run;
     Item {
-        project: project_of(state, Some(&run.loop_name), Some(&run.repository)),
+        project: state.project_of_run(run),
         target: Target::Run(run.id.clone()),
         title: title(
             state,
@@ -199,8 +231,8 @@ fn need_item(state: &AppState, need: &NeedView) -> Option<Item> {
     let project = need
         .projects()
         .into_iter()
-        .find(|id| is_listed(state, id))
-        .or_else(|| project_of(state, loop_name, repository.as_deref()));
+        .find(|id| state.lists_project(id))
+        .or_else(|| state.project_of(loop_name, repository.as_deref()));
     let reason = match need.tag() {
         "ApprovalNeed" => "Approval",
         "RunFailureNeed"
@@ -227,27 +259,6 @@ fn need_item(state: &AppState, need: &NeedView) -> Option<Item> {
         ),
         progress: Progress::Waits(reason),
     })
-}
-
-/// Returns whether the section can show the heading of `project`: one that was removed stays
-/// cached for a while.
-fn is_listed(state: &AppState, project: &str) -> bool {
-    let projects = state.ordered_projects();
-    projects.iter().any(|listed| listed.project_id() == project)
-}
-
-/// A loop's name starts with its project. The repository decides only when that project is gone.
-fn project_of(
-    state: &AppState,
-    loop_name: Option<&str>,
-    repository: Option<&str>,
-) -> Option<String> {
-    loop_name
-        .and_then(|name| name.split_once('/'))
-        .map(|(project, _)| project)
-        .filter(|project| is_listed(state, project))
-        .map(ToOwned::to_owned)
-        .or_else(|| state.project_for_repository(repository?))
 }
 
 /// Titles an item by the issue it started from, as Overview does. A scheduled run has no item,

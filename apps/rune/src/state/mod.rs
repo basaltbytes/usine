@@ -22,6 +22,7 @@ mod recent;
 mod refresh;
 pub(crate) mod review;
 mod route;
+mod row_menu;
 mod run;
 mod settings;
 mod sidebar;
@@ -70,15 +71,14 @@ pub use attachments::{Composer, DraftFiles};
 pub use attention::{NeedAction, NeedStatus};
 pub(crate) use attention::{may_approve, need_key, need_number};
 pub use board::{
-    BoardCancelConfirm, BoardDragState, BoardMenuSub, BoardMovePhase, BoardUiState,
-    FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, LanePage, TaskRunHistoryCache,
-    TrackedBoardMove,
+    BoardDragState, BoardMovePhase, BoardUiState, FoldedLaneState, IssueDraft, IssueMenu,
+    IssuePhase, LanePage, TaskRunHistoryCache, TrackedBoardMove,
 };
 pub(crate) use computers::AGENTS;
 pub use computers::{AgentHelp, ComputersState, ControlHost, PlaceControl, PlaceId, PlaceOption};
 pub use conversations::{
-    ConversationFilter, ConversationList, ConversationMenu, ConversationPanelState,
-    ConversationPanelView, ConversationUiState, ScopeFilter,
+    ConversationFilter, ConversationList, ConversationPanelState, ConversationPanelView,
+    ConversationUiState, ScopeFilter,
 };
 pub use destination::{ConversationTarget, Destination, PendingLeave, SwitchedIn};
 pub(crate) use formatting::group_digits;
@@ -91,6 +91,7 @@ pub use merge::{MergeCheck, MergeConfirmation, NO_HEAD, NO_METHOD, merge_refusal
 pub use operations::{OperationCall, OperationStatus};
 pub use preview::TaskPreview;
 pub use route::{Route, TabKey};
+pub use row_menu::{CancelRunConfirm, MenuAnchor, RowItem, RowMenu, RowSubmenu, RunList, TaskList};
 pub use run::{
     AttemptCacheFingerprint, DisclosureState, OutlineSelection, ReaderDocumentCacheKey,
     RunDrawerState, RunDrawerTab, RunEditFormState, RunEditIntent, RunState,
@@ -226,6 +227,8 @@ pub struct AppState {
     approval_refusals: HashMap<String, String>,
     pub tray_confirm_cancel: Option<String>,
     pub overview_confirm_cancel: Option<String>,
+    pub row_menu: Option<RowMenu>,
+    pub cancel_run_confirm: Option<CancelRunConfirm>,
     pub configuration: Option<ConfigurationView>,
     pub capabilities: ConfigurationCapabilitiesView,
     pub capabilities_revision: u64,

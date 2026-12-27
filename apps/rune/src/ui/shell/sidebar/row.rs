@@ -3,9 +3,9 @@
 use rune::{Anim, Chord, Color, El, Icon, Key, KeyEvent, Tx, col, el, icon, row, text};
 
 use crate::commands::{CommandCall, OpensPage, ids};
-use crate::state::AppState;
+use crate::state::{AppState, RowItem};
 use crate::theme::{UsineTheme, icons, painted};
-use crate::ui::components::{keycaps, keycaps_on};
+use crate::ui::components::{HasRowMenu, keycaps, keycaps_on};
 
 const ROW_HEIGHT: f32 = 28.0;
 const SUB_LABEL_HEIGHT: f32 = 22.0;
@@ -167,6 +167,35 @@ impl TreeRow {
             s.run_command(command.clone(), tx);
         })
         .opens_page(page)
+    }
+
+    /// [`Self::build`] for a page of the app, whose row has the menu of a page.
+    pub(super) fn build_page(
+        self,
+        key: impl Into<String>,
+        state: &AppState,
+        command: impl Into<CommandCall>,
+    ) -> El {
+        let row = key.into();
+        let page = command.into();
+        let of = RowItem::Page {
+            row: row.clone(),
+            page: page.clone(),
+        };
+        self.build_item(row, state, page, of)
+    }
+
+    /// [`Self::build`] for a row with the menu of `of`.
+    pub(super) fn build_item(
+        self,
+        key: String,
+        state: &AppState,
+        command: CommandCall,
+        of: RowItem,
+    ) -> El {
+        self.lit(state.row_menu_open(&of))
+            .build(key, &state.theme, command)
+            .row_menu(of)
     }
 
     pub(super) fn build_with(

@@ -58,6 +58,65 @@ pub use model::{
     row_place, task_counts, task_duration_ms,
 };
 
+/// The tasks that the page of `project` lists under its filters.
+fn listed_rows<'a>(
+    state: &'a AppState,
+    project: &'a ProjectView,
+) -> Vec<(TaskRow<'a>, TaskLocation)> {
+    let pid = project.project_id();
+    let mut rows = collect_located_task_rows(state, project);
+    if let Some(repo) = selected_repository(state, &pid) {
+        rows.retain(|(r, _)| r.task.repository.eq_ignore_ascii_case(repo));
+    }
+    let query = filter_query(state, &pid);
+    if query.is_empty() {
+        return rows;
+    }
+    rows.retain(|(r, _)| {
+        let status = status_display(r, state);
+        let num = format!("#{}", r.task.number);
+        let origin_num = r
+            .task
+            .origin_item()
+            .map(|m| format!("#{}", m.number))
+            .unwrap_or_default();
+        r.task.title.to_ascii_lowercase().contains(&query)
+            || num.contains(&query)
+            || origin_num.contains(&query)
+            || r.task.repository.to_ascii_lowercase().contains(&query)
+            || r.lane_name.to_ascii_lowercase().contains(&query)
+            || status.words.to_ascii_lowercase().contains(&query)
+            || r.task
+                .labels
+                .iter()
+                .any(|l| l.to_ascii_lowercase().contains(&query))
+    });
+    rows
+}
+
+fn selected_repository<'a>(state: &'a AppState, project: &str) -> Option<&'a str> {
+    let selected = state.tasks_repository_filter.get(project)?;
+    (!selected.is_empty()).then_some(selected.as_str())
+}
+
+fn filter_query(state: &AppState, project: &str) -> String {
+    let filter = state.tasks_filter.get(project);
+    filter.map_or_else(String::new, |filter| {
+        filter.text.trim().to_ascii_lowercase()
+    })
+}
+
+/// The task of the row that the page of `project` has for `item_key`.
+pub(crate) fn listed_task<'a>(
+    state: &'a AppState,
+    project: &str,
+    item_key: &str,
+) -> Option<&'a BoardTaskView> {
+    let rows = listed_rows(state, state.project_tasks_by_id(project)?);
+    let mut tasks = rows.into_iter().map(|(row, _)| row.task);
+    tasks.find(|task| task.item_key == item_key)
+}
+
 /// Renders the project's Tasks list page.
 pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
     if let Some(error) = &state.project_error {
@@ -75,52 +134,13 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
 
     let pid = project.project_id().into_owned();
     let show_repository = project.repositories.len() > 1;
-    let selected_repo = state
-        .tasks_repository_filter
-        .get(&pid)
-        .map(String::as_str)
-        .filter(|r| !r.is_empty());
-
-    let all_rows = collect_located_task_rows(state, project);
-    let repo_rows: Vec<(TaskRow<'_>, TaskLocation)> = match selected_repo {
-        Some(repo) => all_rows
-            .into_iter()
-            .filter(|(r, _)| r.task.repository.eq_ignore_ascii_case(repo))
-            .collect(),
-        None => all_rows,
-    };
+    let selected_repo = selected_repository(state, &pid);
 
     let filter = state.tasks_filter.get(&*pid).cloned().unwrap_or_default();
     let edited = pid.to_string();
-    let query = filter.text.trim().to_ascii_lowercase();
-    let filtered_located: Vec<(TaskRow<'_>, TaskLocation)> = if query.is_empty() {
-        repo_rows
-    } else {
-        repo_rows
-            .into_iter()
-            .filter(|(r, _)| {
-                let status = status_display(r, state);
-                let num = format!("#{}", r.task.number);
-                let origin_num = r
-                    .task
-                    .origin_item()
-                    .map(|m| format!("#{}", m.number))
-                    .unwrap_or_default();
-                r.task.title.to_ascii_lowercase().contains(&query)
-                    || num.contains(&query)
-                    || origin_num.contains(&query)
-                    || r.task.repository.to_ascii_lowercase().contains(&query)
-                    || r.lane_name.to_ascii_lowercase().contains(&query)
-                    || status.words.to_ascii_lowercase().contains(&query)
-                    || r.task
-                        .labels
-                        .iter()
-                        .any(|l| l.to_ascii_lowercase().contains(&query))
-            })
-            .collect()
-    };
+    let query = filter_query(state, &pid);
     let (filtered, filtered_locs): (Vec<TaskRow<'_>>, Vec<TaskLocation>) =
-        filtered_located.into_iter().unzip();
+        listed_rows(state, project).into_iter().unzip();
 
     let now_ms = state
         .deterministic_now_ms
@@ -295,7 +315,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                     row_now_ms,
                     s,
                 );
-                let memo_id = format!("tasks-memo-{pid_for_build}-{}", task_row.task.item_key);
+                let memo_id = cells::row_key(&pid_for_build, &task_row.task.item_key);
                 let content = memo(memo_id, row_rev, || {
                     render_task_row(
                         &task_row,

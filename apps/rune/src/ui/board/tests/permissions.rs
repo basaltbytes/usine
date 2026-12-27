@@ -71,37 +71,22 @@ fn a_card_whose_move_is_refused_does_not_start_a_drag() {
 /// Opens the menu of the card `number`, and returns whether it has **Move to**.
 fn menu_offers_move(rt: &mut Runtime<AppState>, number: u64) -> bool {
     click_key(rt, &format!("card-menu-btn-acme/core#{number}"));
-    let menu = format!("card-menu-acme/core#{number}-menu");
+    let menu = format!("task-menu-acme/core#{number}-menu");
     assert!(rt.find(&menu).is_some());
-    let offered = rt.find("card-menu-move-to").is_some();
-    rt.state.board_ui.open_menu_item = None;
+    let offered = rt.find("move-to").is_some();
+    rt.state.row_menu = None;
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     offered
 }
 
-/// Catches a card menu that offers the lanes to a member who can't move the card, one that gives no
-/// reason, and one that doesn't tell assistive technology that **Move to** is disabled.
+/// Catches a card menu that has **Move to** for a member who can't move the card.
 #[test]
-fn the_menu_of_a_card_whose_move_is_refused_shows_move_to_disabled_with_the_reason() {
-    let (mut rt, mut rx) = build_board_runtime();
+fn the_menu_of_a_card_whose_move_is_refused_has_no_move_to() {
+    let (mut rt, _rx) = build_board_runtime();
     refuse_move(&mut rt);
-    click_key(&mut rt, "card-menu-btn-acme/core#148");
-    let elements = rt.elements();
-    let move_to = keyed(&elements, "card-menu-move-to");
-    assert_eq!(move_to.help.as_deref(), Some(REASON));
-    let tree = rt.accessibility_tree();
-    let mut nodes = tree.nodes.iter().map(|(_, node)| node);
-    let announced = nodes
-        .find(|node| {
-            node.role() == rune::accesskit::Role::MenuItem && node.label() == Some("Move to")
-        })
-        .expect("Move to item");
-    assert!(announced.is_disabled());
-
-    click_key(&mut rt, "card-menu-move-to");
-    assert!(rt.find("card-menu-move-to-sub-menu").is_none());
-    assert_eq!(moves(&mut rx), 0);
+    assert!(!menu_offers_move(&mut rt, 148));
+    assert!(menu_offers_move(&mut rt, 142));
 }
 
 /// Catches a menu that refuses every card that has a `can.move`, though the server allows it.
@@ -110,15 +95,20 @@ fn the_menu_of_a_card_whose_move_is_allowed_moves_it() {
     let (mut rt, mut rx) = build_board_runtime();
     refuse_move(&mut rt);
     click_key(&mut rt, "card-menu-btn-acme/core#142");
-    click_key(&mut rt, "card-menu-move-to");
+    click_key(&mut rt, "move-to");
     drain_commands(&mut rx);
-    click_key(&mut rt, "card-menu-move-lane-ready");
+    click_key(&mut rt, "move-lane-ready");
     let sent = drain_commands(&mut rx);
+    // The pointer is then over the card under the menu, which loads its task.
+    let mut writes = sent
+        .iter()
+        .filter(|command| !matches!(command, AppCommand::HoverDetail { .. }));
     assert!(
-        matches!(sent.as_slice(), [AppCommand::MoveItemLane { item_key, to_lane, .. }]
+        matches!(writes.next(), Some(AppCommand::MoveItemLane { item_key, to_lane, .. })
             if item_key == "acme/core#142" && to_lane == "ready"),
         "{sent:?}"
     );
+    assert!(writes.next().is_none(), "{sent:?}");
 }
 
 /// Catches a card that the member can move while the server still saves another move, a moved card

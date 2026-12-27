@@ -29,11 +29,13 @@ pub struct SidebarUiState {
 }
 
 impl AppState {
-    /// Closes the menus that open from the sidebar, the inbox, a tab, or a composer.
+    /// Closes the menus of the items, and those that open from the sidebar, the inbox, a tab, or a
+    /// composer.
     pub fn close_menus(&mut self) {
+        self.row_menu = None;
         self.workspace.menu = None;
         self.sidebar_ui.account_menu_open = false;
-        self.conversation_ui.menu = None;
+        self.conversation_ui.filter_menu = None;
         self.computers.menu = None;
     }
 

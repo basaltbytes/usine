@@ -270,20 +270,8 @@ fn a_stalled_card_and_its_menu_send_an_action_once() {
     type Reason = fn(RunSummaryView) -> StallReasonView;
     let unchanged: Reason = |run| StallReasonView::ClosedUnchanged { run };
     for (number, label, operation, menu_key, reason) in [
-        (
-            139,
-            "Run again",
-            "usine.run_again",
-            "card-menu-run-again",
-            unchanged,
-        ),
-        (
-            135,
-            "Retry",
-            "usine.retry",
-            "card-menu-retry",
-            failed as Reason,
-        ),
+        (139, "Run again", "usine.run_again", "run-again", unchanged),
+        (135, "Retry", "usine.retry", "retry", failed as Reason),
     ] {
         let menu = format!("card-menu-btn-acme/core#{number}");
         let button = format!("card-stall-action-acme/core#{number}-core/implement");
@@ -299,7 +287,7 @@ fn a_stalled_card_and_its_menu_send_an_action_once() {
             } else {
                 click_key(&mut rt, &button);
                 click_key(&mut rt, &menu);
-                let open = format!("card-menu-acme/core#{number}-menu");
+                let open = format!("task-menu-acme/core#{number}-menu");
                 assert!(rt.find(&open).is_some());
                 assert!(rt.find(menu_key).is_none(), "{label}: still in the menu");
             }
@@ -380,8 +368,8 @@ fn a_refused_action_can_be_sent_again_from_its_card() {
     };
     for (menu, action, refused) in [
         (None, "card-retry-btn-run-135", &retried),
-        (Some("acme/core#135"), "card-menu-retry", &retried),
-        (Some("acme/core#139"), "card-menu-run-again", &ran_again),
+        (Some("acme/core#135"), "retry", &retried),
+        (Some("acme/core#139"), "run-again", &ran_again),
     ] {
         let (mut rt, mut rx) = build_board_runtime();
         let show = |rt: &mut Runtime<AppState>| {
@@ -397,7 +385,7 @@ fn a_refused_action_can_be_sent_again_from_its_card() {
 
             show(&mut rt);
             assert!(rt.find(action).is_none(), "{action} while it is pending");
-            rt.state.board_ui.open_menu_item = None;
+            rt.state.row_menu = None;
             apply_event(&mut rt, refused.clone());
         }
     }

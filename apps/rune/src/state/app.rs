@@ -120,6 +120,8 @@ impl AppState {
             approval_refusals: HashMap::new(),
             tray_confirm_cancel: None,
             overview_confirm_cancel: None,
+            row_menu: None,
+            cancel_run_confirm: None,
             configuration: None,
             capabilities: ConfigurationCapabilitiesView::default(),
             capabilities_revision: 0,
@@ -261,6 +263,8 @@ impl AppState {
         self.approval_refusals.clear();
         self.tray_confirm_cancel = None;
         self.overview_confirm_cancel = None;
+        self.row_menu = None;
+        self.cancel_run_confirm = None;
         self.configuration = None;
         self.capabilities = ConfigurationCapabilitiesView::default();
         self.capabilities_revision = self.capabilities_revision.wrapping_add(1);

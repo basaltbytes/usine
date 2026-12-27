@@ -6,7 +6,7 @@ mod entries;
 mod instance;
 mod projects;
 mod row;
-mod running;
+pub(crate) mod running;
 #[cfg(test)]
 mod tests;
 

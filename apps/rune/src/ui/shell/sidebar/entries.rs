@@ -56,12 +56,12 @@ fn overview(state: &AppState) -> El {
     row.icon(&icons::OVERVIEW)
         .selected(state.route == Route::Overview)
         .description(format!("{needs} need attention"))
-        .build("nav-overview", theme, ids::NAV_OVERVIEW)
+        .build_page("nav-overview", state, ids::NAV_OVERVIEW)
 }
 
 fn setup(state: &AppState) -> El {
     TreeRow::new("Setup")
         .icon(&icons::SPARKLES)
         .selected(state.route == Route::Setup)
-        .build("nav-setup", &state.theme, ids::NAV_SETUP)
+        .build_page("nav-setup", state, ids::NAV_SETUP)
 }

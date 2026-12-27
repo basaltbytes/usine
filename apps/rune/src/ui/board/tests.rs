@@ -575,20 +575,20 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
 
     // 1. Open menu on #142 (Running, can_cancel, run_count = 2 -> past_count = 1).
     click_key(&mut rt, "card-menu-btn-acme/core#142");
-    assert!(rt.find("card-menu-acme/core#142-menu").is_some());
-    assert!(rt.find("card-menu-github-acme/core#142").is_some());
-    assert!(rt.find("card-menu-open-run").is_some());
-    assert!(rt.find("card-menu-run-history").is_some());
-    assert!(rt.find("card-menu-cancel").is_some());
-    assert!(rt.find("card-menu-move-to").is_some());
+    assert!(rt.find("task-menu-acme/core#142-menu").is_some());
+    assert!(rt.find("github-acme/core#142").is_some());
+    assert!(rt.find("open-run").is_some());
+    assert!(rt.find("run-history").is_some());
+    assert!(rt.find("cancel-run").is_some());
+    assert!(rt.find("move-to").is_some());
 
     // Open run -> opens RunDrawer and closes menu.
-    click_key(&mut rt, "card-menu-open-run");
+    click_key(&mut rt, "open-run");
     assert_eq!(
         rt.state.run_drawer.as_ref().map(|d| d.run_id.as_str()),
         Some("run-142")
     );
-    assert!(rt.state.board_ui.open_menu_item.is_none());
+    assert!(rt.state.row_menu.is_none());
     rt.state.close_run_drawer();
     rt.invalidate();
     rt.frame(1.0 / 60.0);
@@ -596,7 +596,7 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
 
     // 2. Lazy Run history submenu dispatches LoadTaskRunHistory and renders past runs.
     click_key(&mut rt, "card-menu-btn-acme/core#142");
-    click_key(&mut rt, "card-menu-run-history");
+    click_key(&mut rt, "run-history");
     let cmds = drain_commands(&mut rx);
     assert!(cmds.iter().any(|c| matches!(
         c,
@@ -622,10 +622,10 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
         },
     );
     assert!(
-        rt.find("card-menu-history-run-run-142").is_none(),
+        rt.find("history-run-run-142").is_none(),
         "currently displayed run must be filtered from Run history"
     );
-    click_key(&mut rt, "card-menu-history-run-run-142-older");
+    click_key(&mut rt, "history-run-run-142-older");
     assert_eq!(
         rt.state.run_drawer.as_ref().map(|d| d.run_id.as_str()),
         Some("run-142-older")
@@ -637,11 +637,11 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
 
     // 3. Cancel run opens confirmation dialog -> Keep running cancels, Confirm cancel dispatches.
     click_key(&mut rt, "card-menu-btn-acme/core#142");
-    click_key(&mut rt, "card-menu-cancel");
-    assert!(rt.find("board-cancel-keep-btn").is_some());
-    assert!(rt.find("board-cancel-confirm-btn").is_some());
-    click_key(&mut rt, "board-cancel-keep-btn");
-    assert!(rt.state.board_ui.confirm_cancel.is_none());
+    click_key(&mut rt, "cancel-run");
+    assert!(rt.find("cancel-run-keep-btn").is_some());
+    assert!(rt.find("cancel-run-confirm-btn").is_some());
+    click_key(&mut rt, "cancel-run-keep-btn");
+    assert!(rt.state.cancel_run_confirm.is_none());
     let sent = drain_commands(&mut rx);
     assert!(
         sent.iter()
@@ -650,9 +650,9 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
     );
 
     click_key(&mut rt, "card-menu-btn-acme/core#142");
-    click_key(&mut rt, "card-menu-cancel");
-    click_key(&mut rt, "board-cancel-confirm-btn");
-    assert!(rt.state.board_ui.confirm_cancel.is_none());
+    click_key(&mut rt, "cancel-run");
+    click_key(&mut rt, "cancel-run-confirm-btn");
+    assert!(rt.state.cancel_run_confirm.is_none());
     let cancel_cmds = drain_commands(&mut rx);
     assert!(cancel_cmds.iter().any(|c| matches!(
         c,
@@ -661,7 +661,7 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
 
     // 4. Run again on succeeded #139 + CycleBlocked notice.
     click_key(&mut rt, "card-menu-btn-acme/core#139");
-    click_key(&mut rt, "card-menu-run-again");
+    click_key(&mut rt, "run-again");
     let again_cmds = drain_commands(&mut rx);
     assert!(again_cmds.iter().any(|c| matches!(
         c,
@@ -691,8 +691,8 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
 
     // 5. Move to submenu commits optimistic move.
     click_key(&mut rt, "card-menu-btn-acme/core#148");
-    click_key(&mut rt, "card-menu-move-to");
-    click_key(&mut rt, "card-menu-move-lane-working");
+    click_key(&mut rt, "move-to");
+    click_key(&mut rt, "move-lane-working");
     let move_cmds = drain_commands(&mut rx);
     assert!(move_cmds.iter().any(|c| matches!(
         c,

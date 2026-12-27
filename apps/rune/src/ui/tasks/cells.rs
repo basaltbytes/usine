@@ -7,8 +7,22 @@ use super::{
     usine_mark_running_el,
 };
 use crate::commands::{OpensPage, ids, task_target};
+use crate::state::{RowItem, TaskList};
 use crate::ui::components::read::DetailPrefetch;
-use crate::ui::components::with_shortcut_help;
+use crate::ui::components::{HasRowMenu, lit_row, with_shortcut_help};
+
+/// The ID of a row's memo, which is the key of the row too.
+pub(super) fn row_key(project_id: &str, item_key: &str) -> String {
+    format!("tasks-memo-{project_id}-{item_key}")
+}
+
+fn menu_item(task: &BoardTaskView, project_id: &str) -> RowItem {
+    RowItem::Task {
+        project: project_id.to_owned(),
+        item_key: task.item_key.clone(),
+        list: TaskList::Tasks,
+    }
+}
 
 pub(super) fn task_row_memo_version(
     task_row: &TaskRow<'_>,
@@ -29,6 +43,8 @@ pub(super) fn task_row_memo_version(
     state.keys_revision().hash(&mut hasher);
 
     t.item_key.hash(&mut hasher);
+    let lit = state.row_menu_open(&menu_item(t, project_id));
+    lit.hash(&mut hasher);
     t.kind.hash(&mut hasher);
     t.state.hash(&mut hasher);
     t.number.hash(&mut hasher);
@@ -201,15 +217,18 @@ pub(super) fn render_task_row(
     let cost_col = cost_cell(t, state, theme);
 
     let command = task_target(project_id, &t.repository, origin_number);
+    let of = menu_item(t, project_id);
 
     TASKS.row(
-        row()
+        lit_row(state.row_menu_open(&of), theme)
+            .key(row_key(project_id, &t.item_key))
             .prefetch_task(&t.repository, origin_number)
             .py(12.0)
             .items_start()
             .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .opens_page(command.clone())
+            .row_menu(of)
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(command.clone(), tx);
             }),

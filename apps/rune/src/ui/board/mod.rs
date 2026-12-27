@@ -7,7 +7,6 @@ pub(crate) mod card;
 pub(crate) mod column;
 pub(crate) mod flow;
 mod issue;
-pub(crate) mod menu;
 pub(crate) mod uncarded;
 
 #[cfg(test)]
@@ -33,8 +32,7 @@ use crate::ui::components::{
     repository_mark_with_pixels, status_badge,
 };
 
-/// Renders the project's Kanban Board and mounts any active board overlays (card menu, cancel
-/// confirmation dialog, floating `DraggedCard`).
+/// Renders the project's Kanban Board.
 pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
     if let Some(error) = &state.project_error {
         return crate::ui::components::read::project_error(state, project_id, error, theme);
@@ -51,20 +49,10 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
 
     let pid_cow = project.project_id();
     let pid = pid_cow.as_ref();
-    let read_only = state
-        .overview
-        .as_ref()
-        .is_some_and(FactoryOverview::is_needs_setup);
+    let read_only = state.in_setup();
 
-    let merged_lanes = merge_loaded_lanes(state, project);
-    let ordered_lanes = order_board_lanes(&merged_lanes);
-    let active_moves: &[TrackedBoardMove] = state
-        .board_ui
-        .moves
-        .get(pid)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-    let lanes = apply_moves(ordered_lanes, active_moves);
+    let active_moves = active_moves(state, pid);
+    let lanes = shown_lanes(state, project);
     let project_saving = active_moves
         .iter()
         .any(|mv| mv.phase == BoardMovePhase::Saving);
@@ -219,8 +207,8 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         page = page.child(body_scroll);
     }
 
-    // Board overlays (card menu, cancel confirmation dialog, floating DraggedCard) are mounted
-    // via `mount_overlays` from `shell.rs` AFTER `RunDrawer` so they never paint behind it.
+    // Board overlays (issue dialog, floating DraggedCard) are mounted via `mount_overlays` from
+    // `shell.rs` AFTER `RunDrawer` so they never paint behind it.
     let _ = (active_moves, project_saving, read_only, overlays);
     page
 }
@@ -230,13 +218,66 @@ pub fn dialog_open(state: &AppState) -> bool {
     let Route::Board { project } = &state.route else {
         return false;
     };
-    state.project_by_id(project).is_some_and(|project| {
-        state.board_ui.confirm_cancel.is_some() || issue::open_draft(state, project).is_some()
-    })
+    let project = state.project_by_id(project);
+    project.is_some_and(|project| issue::open_draft(state, project).is_some())
 }
 
-/// Mounts active Board overlays (card `⋯` menu, cancel confirmation dialog, floating `DraggedCard`)
-/// above the non-modal `RunDrawer` so interactive board menus, dialogs, and drags stay on top.
+/// The moves of `project` that GitHub hasn't shown yet.
+fn active_moves<'a>(state: &'a AppState, project: &str) -> &'a [TrackedBoardMove] {
+    let moves = state.board_ui.moves.get(project);
+    moves.map_or(&[], Vec::as_slice)
+}
+
+/// The lanes of `project` with the cards that the board shows in them.
+fn shown_lanes(state: &AppState, project: &ProjectView) -> Vec<BoardLaneView> {
+    let lanes = merge_loaded_lanes(state, project);
+    apply_moves(
+        order_board_lanes(&lanes),
+        active_moves(state, &project.project_id()),
+    )
+}
+
+/// The card of an item: its own, or the one of a task that the item belongs to.
+pub(crate) fn card_of(state: &AppState, project: &str, item_key: &str) -> Option<BoardTaskView> {
+    let lanes = shown_lanes(state, state.project_by_id(project)?);
+    let cards = || lanes.iter().flat_map(BoardLaneView::items);
+    let member = |card: &&BoardTaskView| card.items.iter().any(|item| item.item_key == item_key);
+    cards()
+        .find(|card| card.item_key == item_key)
+        .or_else(|| cards().find(member))
+        .cloned()
+}
+
+/// The lanes that the operator can move `item` to now.
+pub(crate) fn move_targets(
+    state: &AppState,
+    project: &str,
+    item: &BoardTaskView,
+) -> Vec<BoardLaneView> {
+    let moves = active_moves(state, project);
+    let busy = moves
+        .iter()
+        .any(|mv| mv.phase == BoardMovePhase::Saving || mv.item_key == item.item_key);
+    let denied = item.can.as_ref().is_some_and(|can| !can.move_lane.allowed);
+    if state.in_setup() || busy || denied {
+        return Vec::new();
+    }
+    let Some(project) = state.project_by_id(project) else {
+        return Vec::new();
+    };
+    let lanes = shown_lanes(state, project);
+    let Some((lane, _)) = find_item_in_lanes(&lanes, &item.item_key) else {
+        return Vec::new();
+    };
+    let others = lanes.iter().filter(|other| other.id() != lane.id());
+    others
+        .filter(|other| other.is_writable())
+        .cloned()
+        .collect()
+}
+
+/// Mounts active Board overlays (the issue dialog, the floating `DraggedCard`) above the non-modal
+/// `RunDrawer` so interactive board dialogs and drags stay on top.
 pub fn mount_overlays(
     state: &AppState,
     project_id: &str,
@@ -246,24 +287,14 @@ pub fn mount_overlays(
     let Some(project) = state.project_by_id(project_id) else {
         return;
     };
-    let pid_cow = project.project_id();
-    let pid = pid_cow.as_ref();
-    let read_only = state
-        .overview
-        .as_ref()
-        .is_some_and(FactoryOverview::is_needs_setup);
-    let merged_lanes = merge_loaded_lanes(state, project);
-    let ordered_lanes = order_board_lanes(&merged_lanes);
-    let active_moves: &[TrackedBoardMove] = state
-        .board_ui
-        .moves
-        .get(pid)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-    let lanes = apply_moves(ordered_lanes, active_moves);
-    let project_saving = active_moves
-        .iter()
-        .any(|mv| mv.phase == BoardMovePhase::Saving);
+    issue::mount_dialog(state, project, theme, overlays);
+
+    let pid = project.project_id();
+    let drag = state.board_ui.drag.as_ref();
+    let Some(drag) = drag.filter(|drag| drag.active && drag.project == *pid) else {
+        return;
+    };
+    let lanes = shown_lanes(state, project);
     let project_labels: HashMap<&str, &LabelView> = project
         .labels
         .as_deref()
@@ -271,44 +302,8 @@ pub fn mount_overlays(
         .iter()
         .map(|l| (l.name.as_str(), l))
         .collect();
-
-    if let Some(open_key) = state.board_ui.open_menu_item.as_deref()
-        && let Some((lane, item)) = find_item_in_lanes(&lanes, open_key)
-    {
-        let writable_targets: Vec<&BoardLaneView> = lanes
-            .iter()
-            .filter(|other| other.is_writable() && other.id() != lane.id())
-            .collect();
-        let phase = active_moves
-            .iter()
-            .find(|mv| mv.item_key == item.item_key)
-            .map(|mv| mv.phase);
-        let move_disabled = read_only || project_saving || phase.is_some();
-        menu::mount_card_menu(
-            state,
-            project,
-            item,
-            &writable_targets,
-            read_only,
-            move_disabled,
-            theme,
-            overlays,
-        );
-    }
-
-    issue::mount_dialog(state, project, theme, overlays);
-
-    if let Some(confirm) = &state.board_ui.confirm_cancel {
-        menu::mount_cancel_dialog(confirm, theme, overlays);
-    }
-
-    if let Some(drag) = state
-        .board_ui
-        .drag
-        .as_ref()
-        .filter(|d| d.active && d.project == pid)
-        && let Some((lane, item)) = find_item_in_lanes(&lanes, &drag.item_key)
-            .or_else(|| find_item_in_lanes(&project.board.lanes, &drag.item_key))
+    if let Some((lane, item)) = find_item_in_lanes(&lanes, &drag.item_key)
+        .or_else(|| find_item_in_lanes(&project.board.lanes, &drag.item_key))
     {
         let stall = task_stall(&state.desk.not_moving, item);
         overlays.push(card::dragged_card_overlay(

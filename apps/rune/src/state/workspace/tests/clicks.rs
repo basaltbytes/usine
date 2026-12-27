@@ -34,11 +34,11 @@ fn a_middle_click_in_the_menu_of_a_conversation_opens_it_behind() {
         let (mut rt, _rx) = open("sidebar-conversation-menu", 860.0, |_| {});
         middle_click(&mut rt, "archive");
         assert_eq!(pages(&rt.state), [Route::Overview]);
-        assert!(rt.state.conversation_ui.menu.is_some());
+        assert!(rt.state.row_menu.is_some());
 
         middle_click(&mut rt, entry);
         conversations_behind_overview(&rt);
-        assert!(rt.state.conversation_ui.menu.is_none());
+        assert!(rt.state.row_menu.is_none());
     }
 }
 
@@ -54,14 +54,14 @@ fn a_middle_click_in_a_menu_opens_the_page_of_the_entry_behind() {
         project: "core".into(),
     };
     let cases = [
-        ("board-menu-runs", "card-menu-open-run", run("run-142")),
+        ("board-menu-runs", "open-run", run("run-142")),
         (
             "board-menu-runs",
-            "card-menu-history-run-run-oldest",
+            "history-run-run-oldest",
             run("run-oldest"),
         ),
-        ("task-menu-run", "step-menu-open-run-142", run("run-142")),
-        ("task-menu-run", "step-menu-page-run-142", run("run-142")),
+        ("task-menu-run", "open", run("run-142")),
+        ("task-menu-run", "open-run-page", run("run-142")),
         ("loops-menu", "drawer-actions-menu-item-history", history),
         (
             "sidebar-account-menu",

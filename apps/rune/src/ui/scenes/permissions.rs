@@ -3,7 +3,9 @@ use usine_rune_core::api::types::{
     PermissionScope, PullRequestMergeCheckView,
 };
 
-use super::{attention, reads, scene_conversations, scene_run, scene_run_drawer, scene_task};
+use super::{
+    attention, menus, reads, scene_conversations, scene_run, scene_run_drawer, scene_task,
+};
 use crate::state::{AppState, MergeCheck};
 
 fn reader(state: &mut AppState) {
@@ -53,7 +55,7 @@ pub(super) fn board_menu(state: &mut AppState) {
     reads::board(state);
     reader(state);
     refuse_moves(state);
-    state.board_ui.open_menu_item = Some("acme/core#142".into());
+    menus::card(state);
 }
 
 /// The page of a task with an open pull request that a reader can't merge.

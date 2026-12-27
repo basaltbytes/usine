@@ -7,9 +7,9 @@ use usine_rune_core::api::types::{OperatorView, ProjectView};
 use super::row::{TreeRow, fold_command, labelled_section, set_open};
 use super::running;
 use crate::commands::{CommandId, OpensPage, ids};
-use crate::state::{AppState, Route};
+use crate::state::{AppState, Route, RowItem};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{repository_mark_with_pixels, with_shortcut_help};
+use crate::ui::components::{HasRowMenu, repository_mark_with_pixels, with_shortcut_help};
 
 fn can_create(state: &AppState) -> bool {
     !state.in_setup() && state.shows_view(OperatorView::Configuration) && state.is_admin()
@@ -58,6 +58,7 @@ fn project_rows(
     let on_run = matches!(state.route, Route::RunDetail { .. });
     let selected = current && if on_run { !run_listed } else { !open };
 
+    let of = RowItem::Project(pid.clone());
     let mut head = TreeRow::new(project.display_name())
         .fold(fold_key.clone(), open)
         .mark(repository_mark_with_pixels(
@@ -66,7 +67,8 @@ fn project_rows(
             state.owner_avatar_pixels(&project.repository),
             theme,
         ))
-        .selected(selected);
+        .selected(selected)
+        .lit(state.row_menu_open(&of));
     let needs = state.project_needs_count(&pid);
     if needs > 0 {
         let count = text(needs.to_string())
@@ -85,6 +87,7 @@ fn project_rows(
     let head = head.build_with(format!("nav-project-{pid}"), theme, move |s, tx| {
         set_open(s, &fold_key, !open, tx);
     });
+    let head = head.row_menu(of);
     let mut rows = vec![with_shortcut_help(head, state.chord(fold))];
     if !open {
         return rows;
@@ -98,7 +101,7 @@ fn project_rows(
         matches!(&state.route, Route::Board { project } if owns(project)),
         ids::NAV_BOARD,
         &pid,
-        theme,
+        state,
     ));
     rows.push(page_row(
         "Tasks",
@@ -110,7 +113,7 @@ fn project_rows(
         ),
         ids::NAV_TASKS,
         &pid,
-        theme,
+        state,
     ));
     rows.push(page_row(
         "Loops",
@@ -119,7 +122,7 @@ fn project_rows(
         matches!(&state.route, Route::Loops { project } if owns(project)),
         ids::NAV_LOOPS,
         &pid,
-        theme,
+        state,
     ));
     if state.shows_view(OperatorView::ProjectConfiguration) {
         rows.push(page_row(
@@ -137,7 +140,7 @@ fn project_rows(
             ),
             ids::NAV_PROJECT_SETTINGS,
             &pid,
-            theme,
+            state,
         ));
     }
     rows
@@ -150,11 +153,11 @@ fn page_row(
     selected: bool,
     page: CommandId,
     project: &str,
-    theme: &UsineTheme,
+    state: &AppState,
 ) -> El {
     TreeRow::new(label)
         .nested(1)
         .icon(glyph)
         .selected(selected)
-        .build(key, theme, page.on(project))
+        .build_page(key, state, page.on(project))
 }

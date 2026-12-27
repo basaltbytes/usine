@@ -7,9 +7,10 @@ mod chips;
 mod inline;
 mod structure;
 
-use crate::state::AppState;
+use crate::state::{AppState, MenuAnchor};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::code_lines::syntax_theme;
+use crate::ui::components::row_menu::link_item;
 use crate::ui::components::{inset_header_corners, open_markdown_link};
 use blocks::render_blocks;
 use rune::{Color, El, TextStyle, Tx, col, row, text};
@@ -181,7 +182,11 @@ pub fn plain_markdown_el(
                 )
         })
         .code_frame_key((muted, theme.colors))
-        .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_markdown_link(s, url, tx));
+        .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_markdown_link(s, url, tx))
+        .on_link_secondary(|s: &mut AppState, url, at, _: &mut Tx| {
+            let of = link_item(s, url);
+            s.open_row_menu(of, MenuAnchor::Row { at, row: None });
+        });
     if streaming {
         md = md.reveal(0.16);
     }

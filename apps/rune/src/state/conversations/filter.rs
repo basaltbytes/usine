@@ -3,7 +3,6 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use rune::PointerPress;
 use usine_rune_core::api::types::ConversationListEntry;
 use usine_rune_core::commands::AppCommand;
 
@@ -149,13 +148,6 @@ impl PendingArchive {
 pub enum ConversationList {
     Sidebar,
     Inbox,
-}
-
-/// The open menu of a list of conversations.
-#[derive(Clone, Debug, PartialEq)]
-pub enum ConversationMenu {
-    Filter(ConversationList),
-    Row { id: String, at: PointerPress },
 }
 
 impl AppState {

@@ -14,12 +14,12 @@ use usine_rune_core::api::types::{
     is_settled_item_state,
 };
 
-use crate::state::{AppState, BoardDragState, BoardMovePhase, full_time_label};
+use crate::state::{AppState, BoardDragState, BoardMovePhase, RowItem, TaskList, full_time_label};
 use crate::theme::{UsineTheme, tone_border};
-use crate::ui::board::{commit_board_move, menu::card_menu_trigger};
+use crate::ui::board::commit_board_move;
 use crate::ui::components::{
-    Pill, item_mark_el, panel_card, project_label_chip, repository_mark_with_pixels,
-    with_raised_shadow,
+    HasRowMenu, Pill, item_mark_el, item_subject, menu_button, panel_card, project_label_chip,
+    repository_mark_with_pixels, with_raised_shadow,
 };
 use crate::ui::stall;
 use status::{
@@ -188,7 +188,11 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
         .drag
         .as_ref()
         .is_some_and(|d| d.active && d.project == pid && d.item_key == item.item_key);
-    let menu_open = state.board_ui.open_menu_item.as_deref() == Some(item.item_key.as_str());
+    let of = RowItem::Task {
+        project: pid.clone(),
+        item_key: item.item_key.clone(),
+        list: TaskList::Board,
+    };
 
     let face = card_face(CardFaceParams {
         state,
@@ -207,6 +211,11 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
         .key(format!("board-card-{}", item.item_key))
         .child(face);
 
+    // As under the pointer, which leaves the border of a card that needs attention.
+    if state.row_menu_open(&of) && !item.needs_you {
+        frame = frame.border(1.0, theme.colors.border_strong);
+    }
+
     if is_dragging {
         frame = frame.opacity(0.40).cursor(Cursor::Grabbing);
     } else {
@@ -217,7 +226,8 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
     let command = task_target(&pid, &item.repository, orig_num);
     frame = frame
         .prefetch_task(&item.repository, orig_num)
-        .opens_page(command.clone());
+        .opens_page(command.clone())
+        .row_menu(of.clone());
     if draggable {
         let project_id = pid;
         let source_lane_id = lane.id().to_owned();
@@ -239,9 +249,19 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
         });
     }
 
+    let menu_btn = menu_button(
+        state,
+        of,
+        format!("card-menu-btn-{}", item.item_key),
+        format!("Actions for {}", item_subject(&item.kind, item.number)),
+        None,
+    );
     let menu_btn = el()
         .pin(None, Some(6.0), Some(6.0), None)
-        .child(card_menu_trigger(item, menu_open, theme));
+        .child(match current_run(item) {
+            Some(run) => menu_btn.prefetch_run(&run.id),
+            None => menu_btn,
+        });
 
     el().key(format!("board-card-wrap-{}", item.item_key))
         .w_full()
@@ -379,8 +399,7 @@ fn handle_card_drag(
                     drag.live_pos
                         .set([wx - drag.grab_offset[0], wy - drag.grab_offset[1]]);
                 }
-                s.board_ui.open_menu_item = None;
-                s.board_ui.open_menu_sub = None;
+                s.row_menu = None;
                 // Deliberately rebuild view so DraggedCard mounts and source card dims.
                 return;
             }

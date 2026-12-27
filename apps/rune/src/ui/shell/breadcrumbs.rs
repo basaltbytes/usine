@@ -7,9 +7,9 @@ use rune::{Cursor, El, MotionIntent, Span, Tx, icon, row, text};
 use usine_rune_core::api::types::{FactoryOverview, is_pr_kind, repository_project_slug};
 
 use crate::commands::{CommandCall, OpensPage, ids, task_target};
-use crate::state::{AppState, Route};
+use crate::state::{AppState, Route, RowItem};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::repository_mark_with_pixels;
+use crate::ui::components::{HasRowMenu, repository_mark_with_pixels};
 use crate::ui::{run::parts, task_detail};
 
 const LINK_PADDING: f32 = 4.0;
@@ -30,7 +30,18 @@ fn breadcrumb_parent(page: CommandCall, state: &AppState) -> El {
     if !state.commands.can_run(&page, state) {
         return crumb;
     }
+    let row = format!("crumb-{page}");
+    let of = RowItem::Page {
+        row: row.clone(),
+        page: page.clone(),
+    };
+    let crumb = match state.row_menu_open(&of) {
+        true => crumb.fill(theme.colors.hover_subtle),
+        false => crumb,
+    };
     crumb
+        .key(row)
+        .row_menu(of)
         .role("button")
         .radius(theme.kit.radius.xs)
         .hover(theme.colors.hover_subtle)

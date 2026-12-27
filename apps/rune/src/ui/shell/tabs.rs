@@ -7,6 +7,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, MenuItem, context_men
 use crate::commands::{CommandId, ids, tab_target};
 use crate::state::{AppState, Tab, TabId};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::row_menu::MENU_WIDTH;
 use crate::ui::components::with_shortcut_help;
 
 pub(crate) const STRIP: &str = "tabs";
@@ -167,5 +168,3 @@ fn close_menu(state: &mut AppState, id: TabId, tx: &mut Tx) {
     // Without the ring, a tab wouldn't take the focus after a press: see `keyboard_focus_only`.
     tx.return_focus(tab_key(id), true);
 }
-
-const MENU_WIDTH: f32 = 208.0;

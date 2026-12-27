@@ -171,7 +171,7 @@ fn a_number_selects_its_own_tab_or_one_that_shows_its_task() {
 pub(super) fn type_prompt(rt: &mut Runtime<AppState>, prompt: &str) {
     click(rt, "task-tab-result");
     click(rt, "task-step-menu-btn-run-142");
-    click(rt, "step-menu-edit-retry-run-142");
+    click(rt, "edit-and-retry");
     wheel_over(rt, "task-detail-scroll", 400.0);
     click(rt, "task-step-edit-prompt-run-142");
     rt.paste(prompt);

@@ -92,7 +92,7 @@ fn claimed() -> BackendEvent {
 fn step_menu(rt: &mut Runtime<AppState>, item: &str) {
     click(rt, "task-tab-result");
     click(rt, "task-step-menu-btn-run-142");
-    click(rt, &format!("step-menu-{item}-run-142"));
+    click(rt, item);
 }
 
 /// Catches a **Retry** on the page of a task that clears the prompt typed on the page of the run,

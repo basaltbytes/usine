@@ -132,7 +132,7 @@ fn history_cancel_hides_commands_until_confirmation() {
     let (mut rt, mut rx) = build_scene_runtime("task");
     *newest_run(&mut rt) = sample_run_summary("run-142", "core/implement", "Running");
     run(&mut rt, "Cancel run");
-    assert!(rt.find("task-step-cancel-confirm-run-142").is_some());
+    assert!(rt.find("cancel-run-confirm-btn").is_some());
     assert!(commands(&mut rt, "Cancel run").is_empty());
     assert!(rx.try_recv().is_err());
 }

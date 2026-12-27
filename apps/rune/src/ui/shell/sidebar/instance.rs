@@ -5,9 +5,9 @@ use usine_rune_core::api::types::OperatorView;
 
 use super::row::{TreeRow, labelled_section, set_open};
 use crate::commands::{CommandCall, CommandId, OpensPage, ids};
-use crate::state::{AppState, Route};
+use crate::state::{AppState, Route, RowItem};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{brand_mark_el, tone_dot};
+use crate::ui::components::{HasRowMenu, brand_mark_el, tone_dot};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::run::parts::harness_label_for;
 use crate::ui::settings::workers::WorkerStatus;
@@ -39,7 +39,7 @@ pub(super) fn section(state: &AppState) -> El {
             "nav-plugins",
             matches!(state.route, Route::Plugins | Route::PluginDetail { .. }),
             ids::NAV_PLUGINS,
-            theme,
+            state,
         ));
     }
     if shows_members(state) {
@@ -49,7 +49,7 @@ pub(super) fn section(state: &AppState) -> El {
             "nav-members",
             state.route == Route::Members,
             ids::NAV_MEMBERS,
-            theme,
+            state,
         ));
     }
     if shows_configuration(state) {
@@ -72,7 +72,7 @@ pub(super) fn section(state: &AppState) -> El {
             } else {
                 ids::NAV_ACCESS
             },
-            theme,
+            state,
         ));
     }
     labelled_section("instance", "Instance", None, rows, theme)
@@ -200,7 +200,12 @@ fn group(
     let open = state.sidebar_open(fold_key);
     let on_list = state.route == list;
     let count = entities.len().to_string();
+    let of = RowItem::Group {
+        fold_key,
+        page: open_list.clone().into(),
+    };
     let head = TreeRow::new(label)
+        .lit(state.row_menu_open(&of))
         .icon(glyph)
         .fold_with_chevron(fold_key, open)
         .selected(on_list || (entity_open && !open))
@@ -219,7 +224,8 @@ fn group(
                 }
             }
         })
-        .opens_page(open_list);
+        .opens_page(open_list)
+        .row_menu(of);
     let mut rows = vec![head];
     if open {
         rows.extend(entities);
@@ -243,11 +249,11 @@ fn page_row(
     key: &str,
     selected: bool,
     open: CommandId,
-    theme: &UsineTheme,
+    state: &AppState,
 ) -> El {
     TreeRow::new(label)
         .nested(0)
         .icon(glyph)
         .selected(selected)
-        .build(key, theme, open)
+        .build_page(key, state, open)
 }

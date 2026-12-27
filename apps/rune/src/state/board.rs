@@ -41,28 +41,12 @@ pub struct BoardDragState {
     pub live_pos: Live<[f32; 2]>,
 }
 
-/// Submenu open inside a Board card's `⋯` contextual menu.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BoardMenuSub {
-    MoveTo,
-    RunHistory,
-}
-
-/// Cached lazy-loaded task run history for `CardMenu` -> `Run history`.
+/// Cached lazy-loaded task run history for **Run history** in the menu of a task.
 #[derive(Clone, Debug, Default)]
 pub struct TaskRunHistoryCache {
     pub loading: bool,
     pub runs: Option<Vec<RunSummaryView>>,
     pub error: Option<String>,
-}
-
-/// Pending cancel-run confirmation dialog state launched from a Board card's `⋯` menu.
-#[derive(Clone, Debug)]
-pub struct BoardCancelConfirm {
-    pub run_id: String,
-    pub loop_name: String,
-    pub item_kind: String,
-    pub item_number: u64,
 }
 
 /// Paginated items fetched for a folded history lane on the Kanban Board.
@@ -156,9 +140,6 @@ pub struct BoardUiState {
     pub moves: HashMap<String, Vec<TrackedBoardMove>>,
     pub move_errors: HashMap<String, String>,
     pub fold_overrides: HashMap<String, bool>,
-    pub open_menu_item: Option<String>,
-    pub open_menu_sub: Option<BoardMenuSub>,
-    pub confirm_cancel: Option<BoardCancelConfirm>,
     pub run_history: HashMap<(String, u64), TaskRunHistoryCache>,
     pub pending_run_actions: HashMap<String, String>,
     pub card_errors: HashMap<String, String>,
@@ -171,9 +152,6 @@ impl BoardUiState {
         self.drag = None;
         self.viewport_rect = None;
         self.lane_rects.clear();
-        self.open_menu_item = None;
-        self.open_menu_sub = None;
-        self.confirm_cancel = None;
     }
 
     pub fn is_lane_folded(&self, project_id: &str, lane: &BoardLaneView) -> bool {
@@ -311,6 +289,8 @@ impl AppState {
         let id = project.project_id().into_owned();
         self.set_project_error(&id, full, None);
         if full {
+            // A task can also move from the Tasks page, which reads only this.
+            self.board_ui.reconcile_moves(&project, &self.folded_lanes);
             self.projects_full.insert(id.clone(), project.clone());
             // Preserve paginated lane totals from an existing board projection.
             self.projects.entry(id).or_insert(project);

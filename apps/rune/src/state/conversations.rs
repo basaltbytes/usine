@@ -12,9 +12,7 @@ use usine_rune_core::conversations::PendingMessage;
 use super::{AppState, ConversationTarget, Destination, DisclosureState, OpenIn, Route};
 
 mod filter;
-pub use filter::{
-    ConversationFilter, ConversationList, ConversationMenu, PendingListChanges, ScopeFilter,
-};
+pub use filter::{ConversationFilter, ConversationList, PendingListChanges, ScopeFilter};
 
 /// Active screen inside the slide-over `ConversationPanel`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,7 +52,8 @@ pub struct ConversationUiState {
     /// Place in [`AppState::listed_conversations`].
     pub inbox_focused_index: Option<usize>,
     pub filter: ConversationFilter,
-    pub menu: Option<ConversationMenu>,
+    /// The list whose filters are open.
+    pub filter_menu: Option<ConversationList>,
     pub pending: PendingListChanges,
     /// What the panel showed when the palette opened and closed the panel.
     pub palette_panel: Option<ConversationPanelView>,
@@ -98,7 +97,7 @@ impl Default for ConversationUiState {
             selected_scope: None,
             inbox_focused_index: None,
             filter: Default::default(),
-            menu: None,
+            filter_menu: None,
             pending: Default::default(),
             palette_panel: None,
             new_files: Default::default(),
@@ -288,8 +287,7 @@ impl AppState {
         self.tray_confirm_cancel = None;
         self.palette_open = false;
         self.close_run_drawer();
-        self.board_ui.open_menu_item = None;
-        self.board_ui.open_menu_sub = None;
+        self.row_menu = None;
         self.conversation_panel.open = true;
         self.conversation_panel.view = view.clone();
         if self.conversations.is_empty() && !self.conversation_ui.inbox_loaded {
@@ -316,7 +314,8 @@ impl AppState {
             self.conversation_ui.selected_conversation_id = None;
         }
         self.conversation_panel.open = false;
-        self.conversation_ui.menu = None;
+        self.conversation_ui.filter_menu = None;
+        self.row_menu = None;
         self.conversation_ui.confirm_cancel_turn = None;
     }
 

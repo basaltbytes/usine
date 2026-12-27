@@ -15,7 +15,7 @@ use usine_rune_core::commands::{AppCommand, ServerPhase, TokenView};
 use usine_rune_core::updater::{InstallSource, UpdaterStatus};
 use usine_rune_core::version_gate::{UpdateChannel, VersionGateState};
 
-use crate::state::{AppState, scenes};
+use crate::state::{AppState, MenuAnchor, scenes};
 use crate::ui::live_clock::poll_live_timers;
 use crate::ui::{on_key, view};
 
@@ -512,6 +512,11 @@ fn all_debug_scenes_fit_without_overflow_at_standard_and_narrow_viewports() {
     for &(scene_name, _) in list {
         for &(vw, vh) in VIEWPORTS {
             let (rt, _rx) = mount_scene(scene_name, (vw, vh), |_| {});
+            // No pointer opens a menu on a row that is below the edge of the window.
+            let menu = rt.state.row_menu.as_ref().map(|menu| &menu.at);
+            if matches!(menu, Some(MenuAnchor::Row { at, .. }) if at.y > vh) {
+                continue;
+            }
             assert_layout_invariants(&rt, vw, vh, &format!("{scene_name}@{vw}x{vh}"));
         }
     }

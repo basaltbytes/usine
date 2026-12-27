@@ -3,7 +3,7 @@
 
 use rune::{El, Tx, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::commands::ids;
 use crate::menu_bar::QuitTo;
@@ -12,6 +12,55 @@ use crate::theme::ThemedOverlay;
 use crate::theme::UsineTheme;
 use crate::ui::components::{dialog_footer, mono_chip};
 use crate::ui::connections;
+
+/// Asks before a run is canceled, for the menu of every row that has a run.
+pub(super) fn mount_cancel_run_dialog(
+    state: &AppState,
+    theme: &UsineTheme,
+    overlays: &mut Vec<El>,
+) {
+    let Some(confirm) = &state.cancel_run_confirm else {
+        return;
+    };
+    let run_id = confirm.run_id.clone();
+    let run = match &confirm.subject {
+        Some(subject) => format!("The run on {subject}"),
+        None => "The run".to_owned(),
+    };
+    let footer = dialog_footer(vec![
+        Button::new("Keep running")
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Regular)
+            .on_press(|s: &mut AppState| s.cancel_run_confirm = None)
+            .build(&theme.kit)
+            .key("cancel-run-keep-btn"),
+        Button::new("Confirm cancel")
+            .variant(ButtonVariant::Danger)
+            .control_size(ControlSize::Regular)
+            .on_press(move |s: &mut AppState| {
+                s.cancel_run_confirm = None;
+                s.start_run_action(&run_id, RunActionKind::Cancel, "Canceling…");
+            })
+            .build(&theme.kit)
+            .key("cancel-run-confirm-btn"),
+    ]);
+    Dialog::new(
+        "cancel-run-dialog",
+        format!("Cancel {}?", confirm.loop_name),
+    )
+    .open(true)
+    .fit()
+    .body_padded(true)
+    .on_close(|s: &mut AppState| s.cancel_run_confirm = None)
+    .child(
+        text(format!("{run} stops, including any attempt in progress."))
+            .font(theme.kit.ty.ui)
+            .color(theme.colors.text_muted)
+            .wrap(),
+    )
+    .footer(footer)
+    .mount(theme, overlays);
+}
 
 /// The one dialog about unsaved edits, over every page.
 pub(crate) fn mount_leave_guard_dialog(
