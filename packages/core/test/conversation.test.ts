@@ -62,6 +62,7 @@ import {
   requeueTurn,
   restartTurn,
   resumePoint,
+  signInTurn,
   startTurn,
   StoredAttachment,
   succeedTurn,
@@ -468,14 +469,15 @@ it.effect("stores what a turn waits for, where it ran, and the limit that ended 
         place: "computer",
         computer: Option.some(laptop.name),
         member: OperatorLogin.make("ada"),
-        signIn: Option.some(SignInLabel.make("Claude Max")),
+        signIn: Option.none(),
       }),
     );
+    const signedIn = signInTurn(started, SignInLabel.make("Claude Max"));
     const limit = LimitReached.make({
       message: "You've hit your session limit",
       resetsAt: Option.some(at(30)),
     });
-    const limited = failTurn(started, at(4), limit, usage(10));
+    const limited = failTurn(signedIn, at(4), limit, usage(10));
     const waitingState = yield* encodeState(waiting.state);
     assert.deepStrictEqual(waitingState, {
       _tag: "Waiting",
