@@ -40,7 +40,7 @@ describe("stored approval decisions", () => {
           labels: [{ label: "ready-for-agent", actor: null, actorType: null }],
         },
       ] as const) {
-        const decision = yield* Schema.decodeUnknownEffect(ApprovalDecision)(stored);
+        const decision = yield* Schema.decodeEffect(ApprovalDecision)(stored);
         const encoded = yield* Schema.encodeEffect(ApprovalDecision)(decision);
         assert.deepStrictEqual(encoded, stored);
       }
