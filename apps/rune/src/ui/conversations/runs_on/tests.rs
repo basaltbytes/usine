@@ -1,7 +1,9 @@
 use rune::{Key, KeyEvent, Runtime};
 use serde_json::{Value, json};
 use usine_rune_core::api::types::{BrainSpec, Effort, Place, PlaceChoice};
-use usine_rune_core::commands::{AppCommand, BackendEvent, ComputerCommand, LinkState, ReadError};
+use usine_rune_core::commands::{
+    AppCommand, BackendEvent, CommandFailure, ComputerCommand, LinkState, ReadError,
+};
 use usine_rune_core::config::OperatorConfig;
 use usine_rune_core::conversations::computers::TurnAction;
 use usine_rune_core::server::LinkEndReason;
@@ -392,7 +394,7 @@ fn created(rx: &mut Sent) -> Option<Option<PlaceChoice>> {
 /// Catches a conversation that starts on the instance, or that the instance refuses, although the
 /// member turned this computer on: while its agents are checked, whatever the instance has from an
 /// earlier connection, and before the computer connects for the first time. Also catches a composer
-/// that doesn't say why it waits.
+/// that doesn't say why it waits, and one that waits for a check that failed.
 #[test]
 fn a_new_conversation_waits_for_this_computer_to_be_known() {
     let (mut rt, mut rx) = mount_scene("conversations-new", SIZE, |state| {
@@ -468,6 +470,27 @@ fn a_new_conversation_waits_for_this_computer_to_be_known() {
         message: String::new(),
     };
     assert_eq!(rt.state.default_place(), Some(PlaceChoice::Instance));
+
+    // The first check failed, so nothing is left to wait for, and the instance knows the agents.
+    let mut this = rt.state.computers.this.clone();
+    this.link = LinkState::Connected;
+    this.check.reports = None;
+    rt.state.computers.listed = vec![computer("laptop", "MacBook Pro", true, vec![claude()])];
+    rt.state.conversation_ui.creating_pending = None;
+    for error in [None, Some(CommandFailure::Ended)] {
+        this.check.running = error.is_none();
+        this.check.error = error;
+        let (this, checks) = (this.clone(), this.check.running);
+        rt.update(|state, tx| {
+            state.apply_backend_event(BackendEvent::ThisComputerChanged(this), tx);
+        });
+        frame(&mut rt);
+        assert_eq!(rt.find("conv-place-notice").is_some(), checks);
+        send(&mut rt, "After the check");
+        let place = created(&mut rx).flatten();
+        let computer = place.as_ref().and_then(PlaceChoice::computer);
+        assert_eq!(computer, (!checks).then_some("laptop"));
+    }
 }
 
 /// Catches a computer with the ID `instance` whose choice sends the message to the instance.
