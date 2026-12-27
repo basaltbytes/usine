@@ -268,6 +268,13 @@ impl App {
         panic!("the app never showed {what}, but {last:?}");
     }
 
+    /// Sends `command`, which checks the agents, and returns what the app shows after the check.
+    fn checked(&self, command: ComputerCommand) -> ThisComputer {
+        self.send(command);
+        self.wait("a check", |computer| computer.check.running);
+        self.wait("its end", |computer| !computer.check.running)
+    }
+
     fn write(&self, name: &str, text: &str) {
         fs::write(self.folder.path().join(name), text).expect("write");
     }
@@ -330,6 +337,8 @@ struct Instance {
     origin: String,
     requests: Arc<Mutex<Vec<RecordedReq>>>,
     streams: Arc<Semaphore>,
+    /// Whether the instance can't have a computer checked now.
+    refuses_checks: Arc<AtomicBool>,
 }
 
 impl Instance {
@@ -337,9 +346,22 @@ impl Instance {
         let state = default_remote_state(INSTANCE_VERSION, token);
         let streams = Arc::new(Semaphore::new(1));
         let waiting = streams.clone();
+        let refuses_checks = Arc::new(AtomicBool::new(false));
+        let refuses = refuses_checks.clone();
         let handler = move |request: RecordedReq| {
             let (state, waiting) = (state.clone(), waiting.clone());
+            let refuses = refuses.load(Ordering::SeqCst);
             async move {
+                if request.method == "POST" && request.target.starts_with("/api/computers/") {
+                    let computer = json!({
+                        "id": "laptop", "name": "Studio", "connected": true, "available": true,
+                        "lastSeen": "2026-12-08T09:12:00Z", "line": "A line",
+                    });
+                    return MockReply::Json {
+                        status: if refuses { 503 } else { 200 },
+                        body: computer,
+                    };
+                }
                 let mut reply = handle_remote_request(&state, &request);
                 if let MockReply::Sse { keep_open, .. } = &mut reply {
                     waiting.acquire().await.expect("a stream").forget();
@@ -353,6 +375,7 @@ impl Instance {
             origin,
             requests,
             streams,
+            refuses_checks,
         }
     }
 
@@ -860,30 +883,30 @@ async fn the_instance_learns_of_changed_agents_and_of_a_removal() {
     // The app has its session, so it can ask.
     instance.wait_for("/api/changes", 1);
 
-    let check = || {
-        app.send(ComputerCommand::Check { again: true });
-        app.wait("a check", |computer| computer.check.running);
-    };
+    // Turning the switch on checks the agents too.
+    let check = || app.checked(ComputerCommand::SetEnabled(true));
     check();
-    app.wait("the same agents", signed_out);
     app.write("signed-in", "");
-    check();
-    app.wait("the changed agents", ThisComputer::is_signed_in);
+    assert!(check().is_signed_in());
     let computers = "/api/computers/";
     let checked = format!("POST /api/computers/{id}/check");
+    instance.wait_for(computers, 1);
+    app.write("browser", "ok");
+    app.checked(ComputerCommand::SignIn {
+        harness: "codex".to_owned(),
+    });
+    app.checked(ComputerCommand::Check { again: true });
     assert_eq!(
-        instance.wait_for(computers, 1),
-        std::slice::from_ref(&checked)
+        instance.wait_for(computers, 2),
+        [checked.clone(), checked.clone()],
+        "one for the change, and one for the member who asked"
     );
 
     app.send(ComputerCommand::Remove {
         id: "studio".to_owned(),
     });
     let other = "DELETE /api/computers/studio".to_owned();
-    assert_eq!(
-        instance.wait_for(computers, 2),
-        [checked.clone(), other.clone()]
-    );
+    assert_eq!(instance.wait_for(computers, 3)[2], other);
     assert!(is_alive(&pid));
     app.send(ComputerCommand::Remove { id: id.clone() });
     app.wait("the switch off", |computer| {
@@ -891,5 +914,107 @@ async fn the_instance_learns_of_changed_agents_and_of_a_removal() {
     });
     wait_for_end(&pid);
     let own = format!("DELETE /api/computers/{id}");
-    assert_eq!(instance.wait_for(computers, 3), [checked, other, own]);
+    assert_eq!(instance.wait_for(computers, 4)[2..], [other, own]);
+}
+
+/// Catches an instance that keeps an old report because its connection isn't the open one, or
+/// because the app already knew the result when the member opened it.
+#[tokio::test(flavor = "multi_thread")]
+async fn check_again_reaches_the_instance_of_every_connection() {
+    let work = Instance::start("tok-work").await;
+    let home = Instance::start("tok-home").await;
+    let launch = Launch {
+        connections: json!([
+            connection("work", &work.origin, true),
+            connection("home", &home.origin, true),
+        ]),
+        ..Launch::default()
+    };
+    let app = App::launch(TempDir::new().expect("temp dir"), launch);
+    app.wait("the first check", |computer| {
+        computer.check.reports.is_some() && computer.link == LinkState::Connected
+    });
+    app.pid(&home.origin);
+    app.write("signed-in", "");
+    let again = || app.checked(ComputerCommand::Check { again: true });
+    assert!(again().is_signed_in());
+    let check = "/api/computers/";
+    assert_eq!(work.wait_for(check, 1).len(), 1);
+    assert_eq!(home.wait_for(check, 1).len(), 1);
+
+    let open = AppCommand::SelectConnection {
+        id: "home".to_owned(),
+    };
+    assert!(app.handle.send(open));
+    app.wait("the other connection", |computer| {
+        computer.connection_id.as_deref() == Some("home") && computer.link == LinkState::Connected
+    });
+    again();
+    assert_eq!(home.wait_for(check, 2).len(), 2, "the result is the same");
+    assert_eq!(work.wait_for(check, 2).len(), 2);
+}
+
+/// Catches an instance that keeps the report of its link when the app's own check failed at first.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_result_after_a_failed_check_reaches_the_instance() {
+    for command in [
+        ComputerCommand::Check { again: true },
+        ComputerCommand::Check { again: false },
+    ] {
+        let instance = Instance::start("tok-work").await;
+        let folder = TempDir::new().expect("temp dir");
+        fs::write(folder.path().join("check-fails"), "").expect("write");
+        let app = App::launch(folder, on(&instance));
+        app.wait("the failed check", |computer| {
+            computer.check.error.is_some() && computer.link == LinkState::Connected
+        });
+        app.forget("check-fails");
+        app.write("signed-in", "");
+        assert!(app.checked(command).is_signed_in());
+        assert_eq!(instance.wait_for("/api/computers/", 1).len(), 1);
+    }
+}
+
+/// Catches a result that is lost because the computer wasn't connected when the member asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn check_again_reaches_the_instance_once_the_link_connects() {
+    let instance = Instance::start("tok-work").await;
+    let folder = TempDir::new().expect("temp dir");
+    fs::write(folder.path().join("fails"), "").expect("write");
+    let restart = Duration::from_millis(500);
+    let launch = Launch {
+        restart: Restart {
+            first: restart,
+            most: restart,
+        },
+        ..on(&instance)
+    };
+    let app = App::launch(folder, launch);
+    app.wait("the failed link", |computer| {
+        !computer.check.running && computer.link == LinkState::Failed(CommandFailure::Ended)
+    });
+    app.checked(ComputerCommand::Check { again: true });
+    assert!(instance.asked("/api/computers/").is_empty());
+    app.forget("fails");
+    app.wait("the link", |computer| computer.link == LinkState::Connected);
+    assert_eq!(instance.wait_for("/api/computers/", 1).len(), 1);
+}
+
+/// Catches an instance that keeps an old report because the app couldn't reach it once.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_instance_that_did_not_take_a_check_is_asked_after_the_next_one() {
+    let instance = Instance::start("tok-work").await;
+    instance.refuses_checks.store(true, Ordering::SeqCst);
+    let app = App::launch(TempDir::new().expect("temp dir"), on(&instance));
+    app.wait("the first check", |computer| {
+        computer.check.reports.is_some() && computer.link == LinkState::Connected
+    });
+    app.checked(ComputerCommand::Check { again: true });
+    let check = "/api/computers/";
+    instance.wait_for(check, 1);
+    instance.refuses_checks.store(false, Ordering::SeqCst);
+    eventually("the next request", || {
+        app.checked(ComputerCommand::SetEnabled(true));
+        (instance.asked(check).len() == 2).then_some(())
+    });
 }

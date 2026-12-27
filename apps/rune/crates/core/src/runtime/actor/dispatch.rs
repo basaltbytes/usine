@@ -30,9 +30,7 @@ fn mutation_family(command: &AppCommand) -> &'static str {
         | AppCommand::MoveTurnToInstance { .. }
         | AppCommand::RunTurnAgain { .. }
         | AppCommand::SetConversationArchived { .. } => "conversation",
-        AppCommand::RemoveComputer { .. }
-        | AppCommand::RenameComputer { .. }
-        | AppCommand::ReportComputer { .. } => "computer",
+        AppCommand::RemoveComputer { .. } | AppCommand::RenameComputer { .. } => "computer",
         AppCommand::SaveSetupIdentity { .. }
         | AppCommand::RestoreSetup { .. }
         | AppCommand::ReplaceSetupApp
