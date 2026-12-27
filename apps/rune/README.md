@@ -32,6 +32,8 @@ The board loads more cards when a lane has 400 pixels or less left to scroll. Us
 
 [Reopen tasks and runs](../docs/src/content/docs/guides/use-the-desktop-app.md#reopen-tasks-and-runs) describes the in-memory limits and hover behavior. Use `--scene task-from-card` to inspect the header before the task response arrives. The UI keeps each task validator and run cursor with the retained detail. The actor shares in-flight reads between hover and navigation and tracks list freshness across change notices.
 
+A right click on a row opens the [menu of its item](../docs/src/content/docs/guides/use-the-desktop-app.md#right-click-a-row). Give the row `.row_menu(of)` after its key, where `of` is a `RowItem`, and add its entries to `entries` in `src/ui/components/row_menu.rs`. The **⋯** button of a card or a run opens the same list, through `menu_button`. The shell mounts the one open menu, and `AppState::row_menu_open` tells a row to stay lit under it. Leave out an entry that the item doesn't offer: the menu dims nothing. `link.copy:<command>` copies the address that a command of a page gets from `Command::address`. Inspect the menus with `--scene tasks-row-menu`, `board-row-menu`, `board-uncarded-menu`, `task-row-menu`, `overview-running-menu`, `overview-recent-menu`, `worker-run-menu`, `sidebar-page-menu`, `sidebar-project-menu`, `sidebar-agents-menu`, `sidebar-run-menu`, `sidebar-conversation-menu`, `conversations-chip-menu`, and `breadcrumb-menu`.
+
 ## Task details
 
 On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages. Use `task-merge-check-failed` for a merge check that failed.
@@ -77,7 +79,7 @@ On **Overview** and in the notification tray, a pending action disables the othe
 
 Without [project access](../docs/src/content/docs/guides/use-the-desktop-app.md#visible-pages-and-essential-mode), the sidebar offers **Tokens** and **Connections…**. The app checks posting access for each conversation scope and intervention access for each live run. If permissions block every run action, the action bar shows the server's explanation.
 
-A member who can't move a card can't drag it, and **Move to** in its menu gives the server's reason. A member who can't merge sees **Merge** disabled with the reason.
+A member who can't move a card can't drag it, and its menu has no **Move to**. A member who can't merge sees **Merge** disabled with the reason.
 
 The **Loops** page is read-only unless the last read of the project's configuration entity allows `can.replaceConfigurationEntity`, and **New loop** needs the project's `can.createEntity.loop`. The drawer then shows each field as a fact and doesn't ask the server to check the loop. A failed reload of that entity, such as with **Reload lanes**, also ends edit access.
 
@@ -91,7 +93,7 @@ On a remote connection, [conversations can run on this computer](../docs/src/con
 
 A turn's `notice` from the server shows as a line above the turn. Inspect it with `--scene conversations-restarted`.
 
-A conversation row has a context menu that archives the conversation for the signed-in member. The sidebar and the inbox share one filter, which `AppState::listed_conversations` applies. Inspect the menus with `--scene sidebar-conversation-menu` and `--scene sidebar-conversations-filtered`.
+The sidebar and the inbox share one filter, which `AppState::listed_conversations` applies. Inspect its menu with `--scene sidebar-conversations-filtered`.
 
 The Flow editor lists the selected stream's expression fields from the connected server. Search by path to insert a field in a condition or prompt. You can also copy paths from the repository selector and the project label form.
 
@@ -193,6 +195,7 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | Tabs of a page | `page_tabs`, `page_tab` | `controls`, `instance-settings` |
 | Tabs of the window | `rune_kit::shell::TabStrip`, in `src/ui/shell/tabs.rs` | `controls`, `tabs`, `tabs-many` |
 | Menu | `rune_kit::Menu`. `build_trigger` wraps the button that opens it, and `ThemedOverlay::mount` shows it. If an item opens a page, use `mount_with_pages`, so that a middle click opens it in a tab behind. `MenuItemExt::chord` shows the key of an item. | `board-menu-lanes`, `loops-menu`, `task-menu-run` |
+| Menu of a row | `El::row_menu`, in `src/ui/components/row_menu.rs` | `tasks-row-menu`, `inbox-menu` |
 | Filter, choice, or suggestion to press | `Pill::choice` | `controls`, `agent-detail` |
 | Link to another site | `external_pill`, `item_mark_el` | `controls`, `task` |
 | Return to the end of a transcript | `jump_pill`, `floating_pill` | `controls`, `run-long-output` |
