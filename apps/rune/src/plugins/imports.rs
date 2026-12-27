@@ -1,0 +1,190 @@
+//! Which files a script reaches through its imports.
+//!
+//! RUNE-PIN: the engine compiles every file that it gets, and can't say which ones a script
+//! imports. This module parses with the engine's own parser and looks a module up in the order of
+//! the engine's `require`, so check both when you bump the pin. The parser can end its process:
+//! see [`trial`](super::trial).
+
+use std::collections::BTreeSet;
+
+use oxc_allocator::Allocator;
+use oxc_ast::ast::{
+    CallExpression, ExportAllDeclaration, ExportFromDeclaration, ExportSpecifier,
+    ImportDeclaration, ImportDeclarationSpecifier, ImportOrExportKind, StringLiteral,
+};
+use oxc_ast_visit::{Visit, walk};
+use oxc_parser::{ParseOptions, Parser};
+use oxc_span::SourceType;
+use serde::{Deserialize, Serialize};
+use usine_rune_core::plugins::ScriptCode;
+
+/// Every path that the imports of a script lead to, from its first file on. It also has the paths
+/// that no file is at, because the script changes when a file appears there.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Reach(BTreeSet<String>);
+
+impl Reach {
+    /// Follows the imports of `code`. Calls `before` with the path and the text of each file of
+    /// code that it is about to parse.
+    pub(super) fn of(code: &ScriptCode, mut before: impl FnMut(&str, &str)) -> Self {
+        let entry = code.entry().to_owned();
+        let mut reach = Self([entry.clone()].into());
+        let mut waiting = vec![entry];
+        while let Some(path) = waiting.pop() {
+            let Some(text) = code.files().get(&path).filter(|_| !path.ends_with(".json")) else {
+                continue;
+            };
+            before(&path, text);
+            for specifier in specifiers(&path, text) {
+                for candidate in candidates(&path, &specifier) {
+                    let found = code.files().contains_key(&candidate);
+                    let new = reach.0.insert(candidate.clone());
+                    if found {
+                        waiting.extend(new.then_some(candidate));
+                        break;
+                    }
+                }
+            }
+        }
+        reach
+    }
+
+    pub(super) fn paths(&self) -> &BTreeSet<String> {
+        &self.0
+    }
+}
+
+/// What the file `path` imports while it runs, as it writes that.
+fn specifiers(path: &str, text: &str) -> Vec<String> {
+    let source_type = if path.ends_with(".tsx") {
+        SourceType::tsx()
+    } else if path.ends_with(".jsx") {
+        SourceType::unambiguous().with_jsx(true)
+    } else if path.ends_with(".ts") {
+        SourceType::ts()
+    } else {
+        SourceType::unambiguous()
+    };
+    let allocator = Allocator::default();
+    let options = ParseOptions {
+        allow_return_outside_function: true,
+        ..ParseOptions::default()
+    };
+    // The compiler names what is wrong with a file.
+    let parsed = Parser::new(&allocator, text, source_type)
+        .with_options(options)
+        .parse();
+    let mut imports = Imports(Vec::new());
+    imports.visit_program(&parsed.program);
+    imports.0
+}
+
+struct Imports(Vec<String>);
+
+/// Whether an import or an export is of types only, which the engine erases. `names` says of each
+/// name whether it is a type.
+fn is_erased(kind: ImportOrExportKind, names: impl Iterator<Item = bool>) -> bool {
+    kind == ImportOrExportKind::Type || names.reduce(|a, b| a && b).unwrap_or(false)
+}
+
+impl Imports {
+    fn add(&mut self, specifier: &StringLiteral) {
+        self.0.push(specifier.value.display().to_string());
+    }
+}
+
+impl<'a> Visit<'a> for Imports {
+    fn visit_import_declaration(&mut self, import: &ImportDeclaration<'a>) {
+        let names = import.specifiers.iter().flatten();
+        let is_type = |name: &ImportDeclarationSpecifier| {
+            matches!(name, ImportDeclarationSpecifier::ImportSpecifier(name)
+                if name.import_kind == ImportOrExportKind::Type)
+        };
+        if !is_erased(import.import_kind, names.map(is_type)) {
+            self.add(&import.source);
+        }
+    }
+
+    fn visit_export_from_declaration(&mut self, export: &ExportFromDeclaration<'a>) {
+        let is_type = |name: &ExportSpecifier| name.export_kind == ImportOrExportKind::Type;
+        if !is_erased(export.export_kind, export.specifiers.iter().map(is_type)) {
+            self.add(&export.source);
+        }
+    }
+
+    fn visit_export_all_declaration(&mut self, export: &ExportAllDeclaration<'a>) {
+        if export.export_kind != ImportOrExportKind::Type {
+            self.add(&export.source);
+        }
+    }
+
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        if let Some(specifier) = call.common_js_require() {
+            self.add(specifier);
+        }
+        walk::walk_call_expression(self, call);
+    }
+}
+
+/// The paths at which the engine looks for `specifier` when the file `from` imports it, the first
+/// one first. A module of the app has none.
+fn candidates(from: &str, specifier: &str) -> Vec<String> {
+    let base = if let Some(path) = specifier.strip_prefix("@self/") {
+        resolve("", path)
+    } else if specifier.starts_with("./") || specifier.starts_with("../") {
+        resolve(
+            from.rsplit_once('/').map_or("", |(folder, _)| folder),
+            specifier,
+        )
+    } else {
+        None
+    };
+    let Some(base) = base else {
+        return Vec::new();
+    };
+    let (stem, endings): (&str, &[&str]) = if let Some(stem) = base.strip_suffix(".js") {
+        (stem, &[".ts", ".tsx", ".jsx"])
+    } else if let Some(stem) = base.strip_suffix(".jsx") {
+        (stem, &[".tsx"])
+    } else if [".ts", ".tsx", ".json"]
+        .iter()
+        .any(|end| base.ends_with(end))
+    {
+        (&base, &[])
+    } else {
+        (
+            &base,
+            &[
+                ".js",
+                ".ts",
+                ".tsx",
+                ".jsx",
+                "/index.js",
+                "/index.ts",
+                "/index.tsx",
+                "/index.jsx",
+                "/init.js",
+                "/init.ts",
+                "/init.tsx",
+                "/init.jsx",
+                ".json",
+            ],
+        )
+    };
+    let others = endings.iter().map(|ending| format!("{stem}{ending}"));
+    std::iter::once(base.clone()).chain(others).collect()
+}
+
+/// Returns `None` for a path that leads out of the script's folder.
+fn resolve(folder: &str, path: &str) -> Option<String> {
+    let mut names: Vec<&str> = folder.split('/').filter(|name| !name.is_empty()).collect();
+    for name in path.split('/') {
+        match name {
+            "" | "." => {}
+            ".." => drop(names.pop()?),
+            name => names.push(name),
+        }
+    }
+    (!names.is_empty()).then(|| names.join("/"))
+}

@@ -15,6 +15,7 @@ use usine_rune_core::plugins::ScriptCode;
 use super::api::{self, Calls, Reading, Shared};
 use super::draw::Drawn;
 use super::faults::Limit;
+use super::imports::Reach;
 use super::log::ScriptLog;
 use super::snapshots::{Snapshots, View};
 use super::trial::try_script;
@@ -59,8 +60,8 @@ pub(super) enum Compiler {
 
 pub(super) type Work = Box<dyn FnOnce() + Send>;
 
-/// Says why code would end the process that compiles it.
-pub(super) type Trial = fn(&ScriptCode) -> Result<(), String>;
+/// Returns what a script reaches, or says why its code would end the process that compiles it.
+pub(super) type Trial = fn(&ScriptCode) -> Result<Reach, String>;
 
 impl Default for Compiler {
     fn default() -> Self {
@@ -80,6 +81,8 @@ pub(super) struct Ready {
 /// What the compiler made of the job `job`.
 pub(super) struct Built {
     pub job: u64,
+    /// `None` when the code didn't get as far as the compiler.
+    pub reach: Option<Reach>,
     pub result: Result<Ready, ScriptError>,
 }
 
@@ -94,37 +97,49 @@ impl Job {
         let job = self.id;
         let finish = {
             let (results, waker) = (results.clone(), waker.cloned());
-            move |result| {
+            move |reach, result| {
                 // Without a window, nobody waits for the result.
-                results.send(Built { job, result }).ok();
+                results.send(Built { job, reach, result }).ok();
                 if let Some(waker) = waker {
                     waker();
                 }
             }
         };
         match compiler {
-            Compiler::InFrame => finish(compile(self.version.code())),
+            Compiler::InFrame => {
+                let code = self.version.code();
+                let reach = Reach::of(code, |_, _| {});
+                let result = compile(code, &reach);
+                finish(Some(reach), result);
+            }
             Compiler::Beside { spawn, trial } => {
                 let (script, compiled) = (Arc::clone(self.version.script()), finish.clone());
                 let trial = *trial;
-                let work = move || {
-                    let refused = |problem| ScriptError::new(ErrorKind::Syntax, problem);
-                    let tried = trial(script.code()).map_err(refused);
-                    compiled(tried.and_then(|()| compile(script.code())));
+                let work = move || match trial(script.code()) {
+                    Ok(reach) => {
+                        let result = compile(script.code(), &reach);
+                        compiled(Some(reach), result);
+                    }
+                    Err(problem) => {
+                        compiled(None, Err(ScriptError::new(ErrorKind::Syntax, problem)));
+                    }
                 };
                 if let Err(error) = spawn(Box::new(work)) {
                     let problem = format!("The script can't be compiled now: {error}");
-                    finish(Err(ScriptError::new(ErrorKind::Missing, problem)));
+                    finish(None, Err(ScriptError::new(ErrorKind::Missing, problem)));
                 }
             }
         }
     }
 }
 
-fn compile(code: &ScriptCode) -> Result<Ready, ScriptError> {
+/// Compiles the files of `code` that it reaches, so that an error in another one stops nothing.
+fn compile(code: &ScriptCode, reach: &Reach) -> Result<Ready, ScriptError> {
     let mut sources = Sources::new();
-    for (path, text) in code.files() {
-        sources.insert(path, text.as_str());
+    for path in reach.paths() {
+        if let Some(text) = code.files().get(path) {
+            sources.insert(path, text.as_str());
+        }
     }
     let sources = sources.entry(code.entry());
     let compiled = sources.compile_parallel()?;

@@ -1,0 +1,219 @@
+//! What a save does, from the file on disk, through the watcher, to the window.
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use usine_rune_core::commands::EventSink;
+use usine_rune_core::config::{DesktopPaths, LaunchOptions};
+use usine_rune_core::keychain::MemorySecretStore;
+use usine_rune_core::runtime::{RuntimeHandle, start_isolated_runtime};
+
+use super::*;
+
+#[derive(Default)]
+pub(super) struct Events(Mutex<Vec<BackendEvent>>);
+
+impl EventSink for Events {
+    fn emit(&self, event: BackendEvent) {
+        self.0.lock().expect("lock").push(event);
+    }
+}
+
+impl Events {
+    pub(super) fn take(&self) -> Vec<BackendEvent> {
+        std::mem::take(&mut self.0.lock().expect("lock"))
+    }
+}
+
+/// Waits until `find` returns something.
+pub(super) fn eventually<T>(mut find: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(found) = find() {
+            return found;
+        }
+        assert!(Instant::now() < deadline, "it didn't happen in time");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// A window whose scripts are in a folder that the app watches.
+struct Watched {
+    rt: Runtime<AppState>,
+    app: Option<RuntimeHandle>,
+    events: Arc<Events>,
+    scripts: PathBuf,
+    _folder: tempfile::TempDir,
+}
+
+impl Drop for Watched {
+    fn drop(&mut self) {
+        if let Some(app) = self.app.take() {
+            app.shutdown_and_wait();
+        }
+    }
+}
+
+impl Watched {
+    /// Starts the app with `files`, each the path in the configuration folder and its text.
+    fn start(files: &[(&str, &str)]) -> Self {
+        let folder = tempfile::tempdir().expect("a folder");
+        let root = folder.path();
+        let paths = DesktopPaths::from_roots(
+            root.join("config"),
+            root.join("cache"),
+            root.join("data"),
+            root.join("instance"),
+        );
+        let events = Arc::new(Events::default());
+        let mut watched = Self {
+            rt: mount_scene("overview", (1360.0, 860.0), |_| {}).0,
+            app: None,
+            events: Arc::clone(&events),
+            scripts: paths.config_dir.clone(),
+            _folder: folder,
+        };
+        for (path, text) in files {
+            watched.write(path, text);
+        }
+        let store = Arc::new(MemorySecretStore::persistent());
+        let sink: Arc<dyn EventSink> = events;
+        let app = start_isolated_runtime(LaunchOptions::default(), sink, store, paths);
+        watched.app = Some(app);
+        // The launch tells which scripts are off, and then which ones there are.
+        while !watched.rt.state.desktop_plugins.is_loaded() {
+            watched.read();
+        }
+        watched
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let file = self.scripts.join(path);
+        fs::create_dir_all(file.parent().expect("a folder")).expect("the folder");
+        fs::write(file, text).expect("the file");
+    }
+
+    /// Saves `text` at `path`, and waits until the window has it.
+    fn save(&mut self, path: &str, text: &str) {
+        self.write(path, text);
+        let in_plugin = path
+            .strip_prefix("plugins/")
+            .and_then(|path| path.split_once('/'));
+        let path = in_plugin.map_or(path, |(_, path)| path);
+        let has = |script: &ScriptFiles| {
+            let files = script.version().map(|version| version.code().files());
+            files.is_ok_and(|files| files.get(path).is_some_and(|read| read == text))
+        };
+        while !self.read().iter().any(has) {}
+    }
+
+    /// Waits until the app has read scripts, gives them to the window, and returns them.
+    fn read(&mut self) -> Vec<ScriptFiles> {
+        let events = &self.events;
+        let read = eventually(|| {
+            let read = events.take().into_iter().filter_map(|event| match event {
+                BackendEvent::PluginFilesLoaded(files) => Some(files),
+                _ => None,
+            });
+            Some(read.collect::<Vec<_>>()).filter(|read| !read.is_empty())
+        });
+        let mut scripts = Vec::new();
+        for files in read {
+            scripts.extend(files.scripts.clone());
+            apply(&mut self.rt, BackendEvent::PluginFilesLoaded(files));
+        }
+        scripts
+    }
+
+    /// Runs the first command of `builds`, which says how often it ran since the start.
+    fn count(&mut self) -> Vec<String> {
+        press(&mut self.rt, 'Y');
+        log(&self.rt, "builds")
+    }
+}
+
+const MANIFEST: &str = r#"{
+  "id": "builds", "name": "Builds", "version": "0.1.0", "contract": "0.1",
+  "contributes": { "commands": [{ "id": "open", "title": "Open", "key": "mod+shift+y" }] }
+}"#;
+
+/// A plugin without entries, which keeps a count for as long as it runs.
+const COUNTS: &str = r#"import { definePlugin } from "@usine/desktop";
+import { step } from "./lib/step";
+let runs = 0;
+export default definePlugin({ commands: { open: () => console.log(`run ${(runs += step)}`) } });"#;
+
+const PLUGIN: &[(&str, &str)] = &[
+    ("plugins/builds/plugin.json", MANIFEST),
+    ("plugins/builds/init.js", COUNTS),
+    (
+        "plugins/builds/lib/step.ts",
+        "export const step: number = 1;",
+    ),
+];
+
+/// Catches a draft or a test that nothing imports and that stops a script, from its save on and at
+/// the next launch, and an import of the draft that hides its error.
+#[test]
+fn a_broken_file_that_nothing_imports_stops_no_script() {
+    let draft = "export const a = {";
+    let mut app = Watched::start(&[("init.js", COUNTS_FAILED)]);
+    app.save("lib/draft.js", draft);
+    assert_eq!(status(&app.rt, "user"), Status::On);
+    assert!(!app.rt.state.has_toast("Couldn't reload"));
+
+    app.save(
+        "init.js",
+        &format!("import \"./lib/draft.js\";\n{COUNTS_FAILED}"),
+    );
+    let words = "Couldn't reload init.js: lib/draft.js:";
+    assert!(
+        app.rt.state.has_error_toast(words),
+        "{:?}",
+        log(&app.rt, "user")
+    );
+
+    let test = ("plugins/builds/test/init.test.ts", "enum Kind { A }");
+    let files = [
+        &[("init.js", COUNTS_FAILED), ("lib/draft.js", draft), test],
+        PLUGIN,
+    ]
+    .concat();
+    let mut app = Watched::start(&files);
+    assert!(entry(&app.rt, "user.failed").is_some());
+    assert_eq!(app.count(), ["run 1"]);
+}
+
+/// Catches a plugin that loses what it holds because of a file that it doesn't use, and one that
+/// goes on with an old version of a file that it does.
+#[test]
+fn only_a_file_that_a_script_uses_restarts_it() {
+    let mut app = Watched::start(PLUGIN);
+    assert_eq!(app.count(), ["run 1"]);
+    app.save("plugins/builds/package.json", "{}");
+    app.save("plugins/builds/lib/other.ts", "export const other = 1;");
+    assert_eq!(app.count(), ["run 1", "run 2"]);
+
+    app.save("plugins/builds/lib/step.ts", "export const step = 10;");
+    assert_eq!(app.count().last().map(String::as_str), Some("run 10"));
+    app.save(
+        "plugins/builds/plugin.json",
+        &MANIFEST.replace("0.1.0", "0.2.0"),
+    );
+    assert_eq!(app.count().last().map(String::as_str), Some("run 10"));
+    // The engine takes this one before `lib/step.ts`.
+    app.save("plugins/builds/lib/step.js", "export const step = 100;");
+    assert_eq!(app.count().last().map(String::as_str), Some("run 100"));
+}
+
+/// Catches a script that stays broken after the user creates the file that it lacks.
+#[test]
+fn a_script_starts_when_the_file_that_it_imports_appears() {
+    let init = format!("import \"./lib/late.js\";\n{COUNTS_FAILED}");
+    let mut app = Watched::start(&[("init.js", &init)]);
+    assert_eq!(status(&app.rt, "user"), Status::Error);
+    app.save("lib/late.js", "");
+    assert_eq!(status(&app.rt, "user"), Status::On);
+}

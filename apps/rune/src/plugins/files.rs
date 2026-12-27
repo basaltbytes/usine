@@ -52,7 +52,10 @@ impl AppState {
         for script in files.scripts {
             let id = script.id().to_owned();
             match host.get_mut(&id) {
-                Some(known) if known.files == script && !files.restart => continue,
+                Some(known) if !files.restart && known.is_same_in(&script) => {
+                    info!(plugin = %id, "Script not restarted: no file that it uses changed");
+                    continue;
+                }
                 Some(known) => known.set_files(script),
                 None => host.scripts.push(HostedScript::new(script)),
             }
@@ -389,13 +392,16 @@ impl PluginHost {
     /// Takes what the compiler finished. Returns the jobs that failed.
     pub(super) fn take_built(&mut self) -> Vec<(String, Job, ScriptError)> {
         let mut failed = Vec::new();
-        while let Ok(Built { job, result }) = self.built.1.try_recv() {
+        while let Ok(Built { job, reach, result }) = self.built.1.try_recv() {
             let mut scripts = self.scripts.iter_mut();
             // A newer version of the files can have replaced the job.
             let script = scripts.find(|s| s.next.as_ref().is_some_and(|next| next.id == job));
             let Some(script) = script else {
                 continue;
             };
+            if let (Some(next), Some(reach)) = (&script.next, reach) {
+                next.version.set_reach(reach);
+            }
             match (result, &mut script.next) {
                 (Ok(ready), Some(next)) => next.ready = Some(ready),
                 (Err(error), next) => {

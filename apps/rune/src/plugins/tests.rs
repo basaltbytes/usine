@@ -3,6 +3,7 @@
 mod limits;
 mod requests;
 mod versions;
+mod watch;
 
 use rune::{Key, KeyEvent, Runtime, TextEdit};
 use serde_json::{Value, json};

@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use super::super::engine::{Compiler, Trial, Work};
+use super::super::imports::Reach;
 use super::*;
 
 /// What was handed to the compiler and waits.
@@ -34,7 +35,7 @@ pub(super) fn mount_held(scripts: Vec<ScriptFiles>) -> (Mounted, Held) {
 fn beside(spawn: impl Fn(Work) -> io::Result<()> + 'static) -> Compiler {
     Compiler::Beside {
         spawn: Rc::new(spawn),
-        trial: |_| Ok(()),
+        trial: |code| Ok(Reach::of(code, |_, _| {})),
     }
 }
 
@@ -505,6 +506,77 @@ setTimeout(() => addCommand({ id: "late", title: "Late", run: () => {} }), 100);
     save(&mut rt, user_script(&init.replace("faild", "fail")));
     let last = log(&rt, "user").split_off(2);
     assert!(last[0].contains("user.fail,"), "{last:?}");
+}
+
+/// Catches a way to import a file that runs without it, and an import that the engine erases and
+/// that brings in the error of its file.
+#[test]
+fn every_import_brings_in_its_file_and_a_type_brings_in_none() {
+    let plugin = |init: &str| {
+        let manifest = json!({
+            "id": "builds",
+            "name": "Builds",
+            "version": "0.1.0",
+            "contract": "0.1",
+            "contributes": { "slots": { "status_bar": [{ "id": "item" }] } },
+        });
+        let init = format!(
+            r#"import {{ definePlugin }} from "@usine/desktop";
+{init}
+export default definePlugin({{ slots: {{ status_bar: {{ item: () => ({{ text }}) }} }} }});"#
+        );
+        let place = Place::Plugin {
+            folder: "builds".to_owned(),
+            source: PluginSource::Installed,
+        };
+        let files = [
+            ("plugin.json", manifest.to_string()),
+            ("init.tsx", init),
+            ("lib/text.ts", "export const text = 'here';".to_owned()),
+            (
+                "lib/default.jsx",
+                "export { text as default } from '../lib/text.js';".to_owned(),
+            ),
+            ("lib/index.js", "export * from './text';".to_owned()),
+            (
+                "lib/common.js",
+                "exports.text = require('@self/lib/text').text;".to_owned(),
+            ),
+            (
+                "lib/runs.js",
+                "// Nothing takes a name from this.".to_owned(),
+            ),
+            ("data.json", r#"{ "text": "here" }"#.to_owned()),
+            (
+                "broken.ts",
+                "export type Text = string; const = 1;".to_owned(),
+            ),
+        ];
+        let files = files.each_ref().map(|(path, text)| (*path, text.as_str()));
+        script(place, &files)
+    };
+    for init in [
+        "import { text } from './lib/text';",
+        "import { text } from './lib/text.js';",
+        "import text from './lib/default.jsx';",
+        "import { text } from './lib';",
+        "import * as lib from './lib/common'; const { text } = lib;",
+        "import './lib/runs.js'; const text = 'here';",
+        "import { text } from './data.json';",
+        "const { text } = require('./data');",
+        "import type { Text } from './broken'; const text: Text = 'here';",
+        "import { type Text } from './broken'; const text: Text = 'here';",
+        "export type { Text } from './broken'; const text = 'here';",
+    ] {
+        let (rt, _sent) = mount(vec![plugin(init)], &[]);
+        let shown = entry(&rt, "builds.item");
+        assert_eq!(
+            shown.as_deref(),
+            Some("here"),
+            "{init}: {:?}",
+            log(&rt, "builds")
+        );
+    }
 }
 
 /// Catches a typo in a field that whoever writes the plugin only finds by luck, and one that takes

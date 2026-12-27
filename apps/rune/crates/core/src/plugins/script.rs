@@ -1,6 +1,6 @@
 //! A script as the app found it, and a version of it that the app can run.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -332,6 +332,17 @@ impl ScriptVersion {
 
     pub fn code(&self) -> &ScriptCode {
         &self.code
+    }
+
+    /// Whether `other` starts with the same file, and has the same `plugin.json` and the same
+    /// files at `paths`. A path without a file counts too.
+    pub fn is_same_at(&self, other: &Self, paths: &BTreeSet<String>) -> bool {
+        let same = |path: &str| self.code.files.get(path) == other.code.files.get(path);
+        self.id == other.id
+            && self.declares == other.declares
+            && self.code.entry == other.code.entry
+            && same(MANIFEST)
+            && paths.iter().all(|path| same(path))
     }
 
     /// What `plugin.json` declares, or `None` for `init.js`.

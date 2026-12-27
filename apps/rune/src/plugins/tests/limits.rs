@@ -1,8 +1,8 @@
 //! What a script can use before the app stops it.
 
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
 use usine_rune_core::commands::EventSink;
 use usine_rune_core::config::{DesktopPaths, LaunchOptions};
@@ -10,6 +10,7 @@ use usine_rune_core::keychain::MemorySecretStore;
 use usine_rune_core::runtime::start_isolated_runtime;
 
 use super::super::watchdog::Watchdog;
+use super::watch::{Events, eventually};
 use super::*;
 
 /// A command on mod+shift+u that keeps the processor busy for `milliseconds`.
@@ -248,27 +249,6 @@ attempt(() => command("c0", "mod+shift+y", "replaced"));"#;
     assert_eq!(run(&had_none), [full, full, "replaced ran"]);
 }
 
-#[derive(Default)]
-struct Events(Mutex<Vec<BackendEvent>>);
-
-impl EventSink for Events {
-    fn emit(&self, event: BackendEvent) {
-        self.0.lock().expect("lock").push(event);
-    }
-}
-
-/// Waits until `find` returns something.
-fn eventually<T>(mut find: impl FnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        if let Some(found) = find() {
-            return found;
-        }
-        assert!(Instant::now() < deadline, "it didn't happen in time");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
 /// Catches a script that blocks the window again after every launch: from its call, through the
 /// note of the watchdog, to the start of the app that reads it.
 #[test]
@@ -296,9 +276,8 @@ fn a_script_that_blocks_the_window_is_off_after_a_relaunch() {
     let store = Arc::new(MemorySecretStore::persistent());
     let runtime = start_isolated_runtime(LaunchOptions::default(), sink, store, paths);
     let told = eventually(|| {
-        let events = events.0.lock().expect("lock");
-        events.iter().find_map(|event| match event {
-            BackendEvent::PluginFilesLoaded(files) => Some(files.clone()),
+        events.take().into_iter().find_map(|event| match event {
+            BackendEvent::PluginFilesLoaded(files) => Some(files),
             _ => None,
         })
     });

@@ -11,6 +11,7 @@ mod engine;
 mod faults;
 mod files;
 mod frame;
+mod imports;
 mod log;
 mod register;
 mod requests;
@@ -213,6 +214,12 @@ impl HostedScript {
     fn set_files(&mut self, files: ScriptFiles) {
         self.on_disk = Accepted::new(&files);
         self.files = files;
+    }
+
+    /// Whether `files` are the ones that the app knows, but for files that the script doesn't use.
+    fn is_same_in(&self, files: &ScriptFiles) -> bool {
+        let on_disk = self.on_disk.as_ref();
+        self.files == *files || on_disk.is_ok_and(|version| version.is_same_in(files))
     }
 
     pub(crate) fn id(&self) -> &str {
