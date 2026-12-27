@@ -288,6 +288,7 @@ fn item_row(item: &Item, state: &AppState, theme: &UsineTheme) -> El {
         .pr(TRAIL)
         .gap(GAP)
         .on_hover_change(move |s: &mut AppState, inside, tx: &mut Tx| {
+            // `HoverCards` calls `live_only` unless the open card changes.
             s.hover_detail(&detail_key, inside);
             if inside {
                 s.hover_cards.enter(CardKind::RunningRow, &entered, tx);

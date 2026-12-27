@@ -115,6 +115,7 @@ impl RunHeader<'_> {
             .focusable(true)
             .focus_ring(2.0, 0.0, theme.kit.c.border_focus)
             .on_hover_change(move |s: &mut AppState, inside, tx: &mut Tx| {
+                // `HoverCards` calls `live_only` unless the open card changes.
                 let cards = &mut s.hover_cards;
                 if inside {
                     cards.enter(CardKind::RunState, &hovered, tx);
