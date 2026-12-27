@@ -12,6 +12,7 @@ import {
   WorkerCapabilityError,
   type WorkerCapability,
 } from "../executor.ts";
+import { withinCheckLimit } from "../check-limit.ts";
 import {
   type FinishedChecks,
   type HarnessProbe,
@@ -90,7 +91,7 @@ const containerLogins = Effect.fn("SshExecutor.containerLogins")(function* (
 });
 
 /**
- * Verifies an SSH Worker's machine: SSH connects, the root is a writable directory, Git runs,
+ * Verifies an SSH Worker's machine: SSH connects within the limit of a check, the root is a writable directory, Git runs,
  * memory is enough for the concurrent Attempts, the Gateway (if any) responds and is reachable,
  * the container runtime and attempt image work when installed, the root and the image storage
  * have the free disk space of the Worker's threshold, programs run from the storage of the
@@ -124,18 +125,17 @@ export const sshMachinePreflightFor = (
     const host = machine.shell.destination;
     const root = machine.address.root;
     yield* Effect.annotateCurrentSpan({ worker, host, maxConcurrentAttempts, image });
-    const connected = yield* commands
-      .inspect("preflight", machine.shell, "true", [])
-      .pipe(
-        Effect.mapError((cause) =>
-          capabilityError(
-            worker,
-            "machine",
-            `Can't connect to SSH worker "${worker}" at ${host}`,
-            cause,
-          ),
+    const connected = yield* commands.inspect("preflight", machine.shell, "true", []).pipe(
+      Effect.mapError((cause) =>
+        capabilityError(
+          worker,
+          "machine",
+          `Can't connect to SSH worker "${worker}" at ${host}`,
+          cause,
         ),
-      );
+      ),
+      withinCheckLimit,
+    );
     if (connected.exitCode !== 0)
       return yield* capabilityError(
         worker,

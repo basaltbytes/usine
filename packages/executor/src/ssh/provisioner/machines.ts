@@ -42,7 +42,7 @@ import {
 import { CheckoutGone } from "../../reattachment.ts";
 import type { RemoteCommands } from "../../remote/commands.ts";
 import { earlierMachinesFor } from "./earlier.ts";
-import { locateError, machineTimedOut, operationError } from "./errors.ts";
+import { locateError, machineTimedOut, operationError, retryUnanswered } from "./errors.ts";
 import {
   machineReuseOf,
   type MachineGateway,
@@ -869,6 +869,7 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
 
   /**
    * Verifies a provisioned Worker without a machine: the provider token, image, key, and limits,
+   * which it tries again for a moment while the provider doesn't answer,
    * the Gateway's admin API, and that every harness has a credential no machine has to keep.
    * The machine checks run at the configured interval.
    */
@@ -881,8 +882,13 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
     const provisioner = provisionerOf(entry);
     if (Option.isNone(provisioner))
       return yield* Effect.die(new Error(`SSH worker "${worker}" isn't provisioned`));
-    const driver = yield* drivers.forPreflight(entry);
-    const report = yield* driver.verify(worker, maxConcurrentAttempts);
+    const { driver, report } = yield* retryUnanswered(
+      worker,
+      Effect.gen(function* () {
+        const driver = yield* drivers.forPreflight(entry);
+        return { driver, report: yield* driver.verify(worker, maxConcurrentAttempts) };
+      }),
+    );
     yield* Effect.forEach(
       report.warnings,
       (warning) => Effect.logWarning(warning, { worker, provider: driver.provider }),
