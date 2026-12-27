@@ -17,7 +17,10 @@ export class ReleaseLimitPassed extends Schema.TaggedError<
 interface ReleaseLimitService {
   /** Starts the limit. Does nothing when it already started. */
   readonly start: Effect.Effect<void>;
-  /** Fails once the limit passed. Waits forever while it hasn't started. */
+  /**
+   * Fails once the limit passed, without yielding if it already did. Waits forever while the limit
+   * hasn't started.
+   */
   readonly passed: Effect.Effect<never, ReleaseLimitPassed>;
 }
 
@@ -53,7 +56,8 @@ export const releaseLimitFor = Effect.fn("Executor.releaseLimitFor")(function* (
     passed: Effect.gen(function* () {
       const end = yield* Deferred.await(deadline);
       const now = yield* DateTime.now;
-      yield* Effect.sleep(Duration.max(DateTime.distance(now, end), Duration.zero));
+      // A sleep of zero yields, which would let the command that races this one start.
+      if (DateTime.isLessThan(now, end)) yield* Effect.sleep(DateTime.distance(now, end));
       return yield* ReleaseLimitPassed.make({
         message: `The release of the kept checkout reached its limit of ${Duration.format(KEPT_RELEASE_LIMIT)}`,
       });
