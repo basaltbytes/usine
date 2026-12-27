@@ -142,12 +142,17 @@ impl AppState {
                 let version = Rc::clone(version);
                 script.not_reloaded = None;
                 // A plugin starts when it is needed.
-                let idle = matches!(
-                    script.state,
-                    ScriptState::Off | ScriptState::Refused(_) | ScriptState::Waiting(..)
-                );
+                let idle = match &script.state {
+                    ScriptState::Off | ScriptState::Refused(_) | ScriptState::Waiting(..) => true,
+                    ScriptState::Stopped(stop) => stop.unneeded,
+                    ScriptState::Starting | ScriptState::Running(_) => false,
+                };
                 if idle && !script.is_users() {
-                    script.state = ScriptState::Waiting(version, cause);
+                    script.next = None;
+                    script.state = ScriptState::Waiting(Rc::clone(&version), cause);
+                    if cause == Cause::Saved {
+                        host.begin(id, version, Cause::Checked, &compiler);
+                    }
                 } else {
                     host.begin(id, version, cause, &compiler);
                 }
@@ -282,11 +287,12 @@ impl AppState {
                     version: Rc::clone(&job.version),
                     error: problem.clone(),
                     again: None,
+                    unneeded: job.cause == Cause::Checked,
                 });
             }
             self.register_scripts();
         }
-        if job.cause == Cause::Saved {
+        if matches!(job.cause, Cause::Saved | Cause::Checked) {
             let words = format!("Couldn't reload {}: {problem}", job.version.name());
             self.push_toast_tx(notice(&words), true, tx);
         } else if let Some(command) = wanted.first() {
@@ -323,6 +329,7 @@ impl AppState {
             version: Rc::clone(version),
             error: format!("Stopped: {reason}"),
             again,
+            unneeded: false,
         });
         let words = format!("{} stopped: {reason}", version.name());
         self.push_toast_tx(notice(&words), true, tx);
@@ -344,7 +351,7 @@ impl PluginHost {
         }
     }
 
-    /// Compiles `version`, which starts once it is ready.
+    /// Compiles `version`, which starts once it is ready, unless it is only checked.
     pub(super) fn begin(
         &mut self,
         id: &str,
@@ -365,7 +372,7 @@ impl PluginHost {
         };
         script.next = Some(job);
         // In a pause, the version that ran keeps its time to start again, should this one fail.
-        if !script.goes_on() {
+        if cause != Cause::Checked && !script.goes_on() {
             script.state = ScriptState::Starting;
         }
     }
@@ -403,6 +410,10 @@ impl PluginHost {
                 next.version.set_reach(reach);
             }
             match (result, &mut script.next) {
+                (Ok(_), next) if next.as_ref().is_some_and(|n| n.cause == Cause::Checked) => {
+                    info!(plugin = %script.files.id(), "Script checked: it starts when it is needed");
+                    *next = None;
+                }
                 (Ok(ready), Some(next)) => next.ready = Some(ready),
                 (Err(error), next) => {
                     script

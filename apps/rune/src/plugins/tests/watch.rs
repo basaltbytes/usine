@@ -127,6 +127,13 @@ impl Watched {
         scripts
     }
 
+    fn reload(&mut self, id: &str) {
+        let id = Some(id.to_owned());
+        let app = self.app.as_ref().expect("the app");
+        app.send(AppCommand::LoadDesktopPlugins { id });
+        self.read();
+    }
+
     /// Runs the first command of `builds`, which says how often it ran since the start.
     fn count(&mut self) -> Vec<String> {
         press(&mut self.rt, 'Y');
@@ -216,4 +223,44 @@ fn a_script_starts_when_the_file_that_it_imports_appears() {
     assert_eq!(status(&app.rt, "user"), Status::Error);
     app.save("lib/late.js", "");
     assert_eq!(status(&app.rt, "user"), Status::On);
+}
+
+/// Catches a plugin that waits for its first command and doesn't say that its new version is
+/// broken, and one that starts only because the user saved it.
+#[test]
+fn a_plugin_that_waits_says_why_a_save_or_a_reload_does_not_compile() {
+    let mut app = Watched::start(&[
+        ("plugins/builds/plugin.json", MANIFEST),
+        ("plugins/builds/init.js", "const = 1;"),
+    ]);
+    let broken = |app: &Watched, line: usize| {
+        let words = format!("Couldn't reload Builds: init.js:{line}: ");
+        assert!(app.rt.state.has_error_toast(&words));
+        assert_eq!(status(&app.rt, "builds"), Status::Error);
+        let log = log(&app.rt, "builds");
+        assert!(
+            log.last().is_some_and(|line| line.starts_with("init.js")),
+            "{log:?}"
+        );
+    };
+    let waits = |app: &Watched| {
+        let script = app.rt.state.desktop_plugins.get("builds").expect("script");
+        assert_eq!(script.status(), Status::On);
+        assert!(matches!(script.state, ScriptState::Waiting(..)));
+    };
+    waits(&app);
+    app.reload("builds");
+    broken(&app, 1);
+
+    app.save(
+        "plugins/builds/lib/step.ts",
+        "export const step: number = 1;",
+    );
+    app.save("plugins/builds/init.js", COUNTS);
+    waits(&app);
+    app.save("plugins/builds/init.js", "\nconst = 1;");
+    broken(&app, 2);
+    app.save("plugins/builds/init.js", COUNTS);
+    waits(&app);
+    assert_eq!(app.count().last().map(String::as_str), Some("run 1"));
 }

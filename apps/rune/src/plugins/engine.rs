@@ -26,7 +26,7 @@ use super::watchdog::{Entered, Watchdog};
 pub(super) const TIME_LIMIT: Duration = Duration::from_millis(100);
 const MEMORY_LIMIT: usize = 32 << 20;
 
-/// A version of a script on its way to start.
+/// A version of a script that gets compiled, most often to start.
 pub(super) struct Job {
     pub id: u64,
     pub version: Rc<Accepted>,
@@ -35,13 +35,16 @@ pub(super) struct Job {
     pub ready: Option<Ready>,
 }
 
-/// Why a version starts.
+/// Why a version gets compiled, and starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Cause {
     /// The app needs it: it is `init.js`, or one of its entries shows or its commands runs.
     Needed,
     /// The user saved it or asked for a reload, so a toast says why it doesn't start.
     Saved,
+    /// The user saved it or asked for a reload, but nothing needs it yet. It doesn't start, and a
+    /// toast says why it doesn't compile.
+    Checked,
     /// It ran before, and a limit, a newer version that failed, or another connection ended it.
     Again,
 }

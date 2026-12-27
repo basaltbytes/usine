@@ -119,7 +119,8 @@ pub(crate) struct HostedScript {
     /// The version that `files` are, or why the app can't run them.
     on_disk: Result<Rc<Accepted>, Refusal>,
     state: ScriptState,
-    /// The version that starts next. A script that runs goes on until then.
+    /// The version that gets compiled, and starts next unless it is only checked. A script that
+    /// runs goes on until then.
     next: Option<Job>,
     /// The version that ran last. It starts again after a pause, for another connection, and when
     /// a newer one fails.
@@ -170,6 +171,8 @@ pub(crate) struct Stop {
     error: String,
     /// The clock at which the version starts again by itself.
     again: Option<f64>,
+    /// Whether nothing needed the script yet when it failed, so that the next version waits too.
+    unneeded: bool,
 }
 
 /// The state of a script in **Desktop plugins**.
