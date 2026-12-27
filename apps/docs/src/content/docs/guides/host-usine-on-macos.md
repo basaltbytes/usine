@@ -148,4 +148,4 @@ tail -n 80 "$HOME/factory/.usine/usine.log"
 tail -n 80 "$HOME/factory/.usine/upgrade/helper.log"
 ```
 
-Confirm that `/api/ready` returns `{"ok":true}` after startup recovery. Test `usine stop`, `usine up --detach`, and `usine restart` to verify that the PID updates in `launchctl print` and `usine status`, and configure log rotation for both log files.
+Confirm that `/api/ready` returns `{"ok":true}`. Test `usine stop`, `usine up --detach`, and `usine restart` to verify that the PID updates in `launchctl print` and `usine status`, and configure log rotation for both log files.

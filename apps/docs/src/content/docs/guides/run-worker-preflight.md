@@ -20,6 +20,16 @@ Recheck a worker's tools, credentials, and container runtime after fixing a host
 
 A passing preflight clears scheduling blocks and updates the last-checked timestamp. A failing check blocks new attempts on that worker and appears in **Needs attention** while other workers continue accepting work. Non-blocking gaps (such as missing kernel journal access for OOM diagnostics) appear under **Preflight findings**.
 
+## Checks at startup
+
+When usine starts, it checks every worker in the background, for up to 60 seconds each. The attempts on a worker resume as soon as that worker's check passes. The server also starts when no worker passes its check.
+
+A worker whose check fails or doesn't answer in time takes no attempts. `usine up` prints the reason, such as `Worker build is unavailable: The check didn't answer within 60 seconds.`, and **Needs attention** shows it. usine checks the worker again after 1, 2, 5, and 10 minutes, then every 10 minutes, and the worker takes attempts once a check passes. To check it sooner, select **Run preflight**.
+
+A startup check can end before the worker has pulled a large attempt image. The check one minute later has no time limit, and completes the pull.
+
+## What preflight checks
+
 Preflight verifies the harnesses used by saved agents and pulls missing SSH attempt images (saving a worker configuration checks whether the image exists in the registry without blocking to pull it; a follow-up preflight pulls it before admitting work). Preflight never installs harnesses automatically, and provisioned workers run host and harness checks once a machine is created. See [Workers](/reference/configuration/workers/) for all capability checks and limits.
 
 Preflight also reads the models that Claude Code, Codex, and OpenCode offer on the worker. If no worker offers an agent's model, the agent gets a [model warning](/reference/configuration/agents/#model-warnings), and the preflight still passes.
