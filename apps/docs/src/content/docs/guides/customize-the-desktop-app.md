@@ -61,6 +61,8 @@ The app adds `user.` before each of your IDs, so the ID `failed` becomes `user.f
 
 To split your code, put modules in the `lib` folder beside `init.js` and import them, as in `import { failed } from "./lib/runs.js"`. You can also write TypeScript: when there is no `init.js`, the app runs `init.ts`.
 
+Only the files that your script imports count, directly or through another file. An error in a file that nothing imports, such as a draft or a test, doesn't stop the script. The app restarts the script only when `init.js` or a file that it imports changes. Write the path of an import as text in quotes, because the app doesn't find a path that your code puts together.
+
 ## Make a plugin
 
 A plugin is a folder that you can copy to another computer. It declares its commands and entries in `plugin.json`, so the app lists them before the plugin's code runs. The code starts when one of its entries is on screen or one of its commands runs.
@@ -98,6 +100,8 @@ A plugin is a folder that you can copy to another computer. It declares its comm
    ```
 
 5. Save the files. The full IDs are `builds.open` and `builds.failed`.
+
+As for `init.js`, only the files that the plugin imports count. The plugin also restarts when `plugin.json` changes, but not when you save another file in its folder, such as `package.json`.
 
 The app leaves out a new folder that lacks `plugin.json` or `init.js`, so you can create one after the other. If your plugin isn't in **Desktop plugins**, run **Reload plugins** in the command palette to see what's missing.
 
@@ -142,7 +146,7 @@ The function of a status bar entry returns `null` to show nothing, or an object 
 
 This function can't call `commands.run`. To run a command from an entry, use `command`.
 
-A command ID in a script has at most 512 bytes, with the target after its colon. A command that `tab.open` or `tab.open-behind` runs can't be one of these two. If `commands.run` or an entry names a command that can't run, the script's log says why.
+A command ID in a script has at most 512 bytes, with the target after its colon. A command that `tab.open` or `tab.open-behind` runs can't be one of these two. If `commands.run` or an entry names a command that can't run, or `bindKey` names one that doesn't exist, the script's log says so.
 
 `setTimeout`, `setInterval`, and `console` work as in a browser. A delay of less than 50 ms counts as 50 ms, and a script has at most 100 timers. Scripts can't read files or make requests.
 
@@ -152,10 +156,13 @@ A command ID in a script has at most 512 bytes, with the target after its colon.
 
 If a version that you save has an error, the version before it keeps running, and a message names the file, the line, and the error. Correct the file and save it again.
 
-To see what a script does, open **Desktop plugins…** from the account menu at the bottom of the sidebar and select the script. The details show its error, its commands and entries with their full IDs, and its log, which has what the script writes with `console.log`.
+When you save or reload a plugin that hasn't started, the app checks that its code compiles, but doesn't start it. If the code has an error, the same message shows, and the plugin's state is **Error** until you correct the file.
+
+To see what a script does, open **Desktop plugins…** from the account menu at the bottom of the sidebar and select the script. The details show its error, its commands and entries with their full IDs, and its log, which has what the script writes with `console.log`. An entry that repeats shows once, with the number of times and the time of the last one, such as `×89, last at 14:05:09`.
 
 - If a script fails at its first start, the app applies nothing of it.
 - If the function of a status bar entry fails, the entry shows the script's name in red. Select it to open the details.
+- If a timer fails, its error is in the log, and the script stays on.
 - If a script uses more than 100 ms of processor time in one go, if the commands that it runs from code take that long in one frame, or if it uses more than 32 MiB of memory, the app stops it and starts it again after two seconds. If this happens twice within five minutes, the script stays stopped until you save it or select **Reload**.
 - If a script blocks the window for more than five seconds, the app turns it off at the next launch. Correct the script, then turn it on in **Desktop plugins**.
 
