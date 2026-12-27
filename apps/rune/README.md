@@ -300,7 +300,7 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --smoke-test "$SMOKE_DIR"
 rm -rf "$SMOKE_DIR"
 ```
 
-On macOS, `cargo test -p usine-rune --test macos_relaunch` runs the real update helper against a test app in a temporary folder, and checks that ten updates in a row each start the new version. A small window opens and closes during the test. The `rune-macos` CI job runs it on pull requests that change the updater.
+On macOS, `cargo test --locked --manifest-path apps/rune/Cargo.toml -p usine-rune --test macos_relaunch` runs the real update helper against a test app in a temporary folder, and checks that ten updates in a row each start the new version. A small window opens and closes during the test. The `rune-macos` CI job runs it on pull requests that change the updater.
 
 ## Packaging and releasing
 

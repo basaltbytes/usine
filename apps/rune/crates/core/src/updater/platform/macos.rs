@@ -1,5 +1,7 @@
 //! macOS `.app` bundle detection, sibling staging, launch cleanup, and detached `--apply-update` swap.
 
+mod relaunch;
+
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
@@ -10,11 +12,12 @@ use chrono::Utc;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
-use crate::updater::platform::helper::{ApplyHelper, RELAUNCH_ATTEMPTS};
+use crate::updater::platform::helper::ApplyHelper;
+use crate::updater::platform::macos::relaunch::{BundleProcesses, open_macos_bundle};
 use crate::updater::platform::predecessor::wait_for_app_exit;
 use crate::updater::platform::{
     PlatformError, StageRequest, StagedUpdate, clear_staged_receipt, is_dir_writable,
-    load_staged_receipt,
+    load_staged_receipt, remove_dir_if_exists,
 };
 use crate::updater::policy::InstallSource;
 use crate::updater::protocol::is_version_name;
@@ -550,13 +553,7 @@ where
 pub(super) fn run_apply_update(args: &ApplyUpdateArgs, helper: &ApplyHelper) -> Result<(), String> {
     wait_for_app_exit(args.parent_pid, helper)?;
 
-    // The processes of the old bundle, such as this one, have the same path as those of the new one.
-    let app = BundleProcesses::new(&args.installed_path);
-    let mut earlier = app.list(helper).unwrap_or_else(|err| {
-        helper.log(&format!("Can't list the running apps: {err}"));
-        Vec::new()
-    });
-    earlier.push(std::process::id());
+    let app = BundleProcesses::before_swap(&args.installed_path, helper);
 
     let staging_parent = args.staged_path.parent().map(Path::to_path_buf);
     let backup = swap_bundles_atomically(&args.installed_path, &args.staged_path)?;
@@ -583,9 +580,7 @@ pub(super) fn run_apply_update(args: &ApplyUpdateArgs, helper: &ApplyHelper) -> 
     }
 
     let relaunched = if args.relaunch {
-        helper.relaunch(|attempt| {
-            open_macos_bundle(&args.installed_path, attempt, &app, &earlier, helper)
-        })
+        helper.relaunch(|attempt| open_macos_bundle(&args.installed_path, attempt, &app, helper))
     } else {
         Ok(())
     };
@@ -600,81 +595,6 @@ pub(super) fn run_apply_update(args: &ApplyUpdateArgs, helper: &ApplyHelper) -> 
 
     helper.remove_dir(&backup);
     relaunched
-}
-
-/// Finds the processes that run the executables of a bundle.
-struct BundleProcesses {
-    executable_dirs: [PathBuf; 2],
-}
-
-impl BundleProcesses {
-    fn new(bundle: &Path) -> Self {
-        // LaunchServices starts an app from its path without symbolic links.
-        let resolved = fs::canonicalize(bundle).unwrap_or_else(|_| bundle.to_path_buf());
-        Self {
-            executable_dirs: [bundle, &resolved].map(|path| path.join("Contents").join("MacOS")),
-        }
-    }
-
-    /// Returns the process IDs that belong to this user.
-    fn list(&self, helper: &ApplyHelper) -> Result<Vec<u32>, String> {
-        // `-ww` keeps `ps` from cutting long paths.
-        let processes =
-            helper.run(Command::new("/bin/ps").args(["-x", "-ww", "-o", "pid=", "-o", "comm="]))?;
-        Ok(processes
-            .lines()
-            .filter_map(|line| {
-                let (pid, executable) = line.trim().split_once(' ')?;
-                let executable = Path::new(executable.trim_start());
-                self.executable_dirs
-                    .iter()
-                    .any(|dir| executable.starts_with(dir))
-                    .then(|| pid.parse().ok())?
-            })
-            .collect())
-    }
-}
-
-/// Opens `bundle` and checks that a process of `app` runs that isn't in `earlier`.
-fn open_macos_bundle(
-    bundle: &Path,
-    attempt: u32,
-    app: &BundleProcesses,
-    earlier: &[u32],
-    helper: &ApplyHelper,
-) -> Result<(), String> {
-    let is_running = || -> Result<bool, String> {
-        Ok(app.list(helper)?.iter().any(|pid| !earlier.contains(pid)))
-    };
-    // An app that took longer than the last attempt watched for would run twice after `open -n`.
-    if attempt > 1 && is_running() == Ok(true) {
-        return Ok(());
-    }
-
-    let mut open = Command::new("/usr/bin/open");
-    // Without `-n`, LaunchServices reuses the Dock registration. But it can take the app that quit
-    // for a running one, and then starts nothing.
-    if attempt + 1 >= RELAUNCH_ATTEMPTS {
-        open.arg("-n");
-    }
-    let opened = helper.run(open.arg("-a").arg(bundle));
-    if let Err(err) = &opened {
-        helper.log(err);
-    }
-
-    let shown = helper.watch(|| match is_running() {
-        Ok(false) => None,
-        Ok(true) => Some(Ok(())),
-        Err(err) => Some(Err(err)),
-    });
-    match shown {
-        Some(Ok(())) => Ok(()),
-        Some(Err(err)) => {
-            helper.log(&format!("Can't list the running apps: {err}"));
-            opened.map(drop)
-        }
-        None => Err("no process of the app shows".to_owned()),
-    }
 }
 
 /// Spawns the detached `--apply-update` helper process so the running app can exit cleanly.
@@ -723,9 +643,7 @@ pub fn handoff_apply_macos(staged: &StagedUpdate, relaunch: bool) -> Result<(), 
 }
 
 fn remove_dir_best_effort(path: &Path) {
-    if let Err(err) = fs::remove_dir_all(path)
-        && err.kind() != io::ErrorKind::NotFound
-    {
+    if let Err(err) = remove_dir_if_exists(path) {
         warn!(
             path = %path.display(),
             error = %err,
@@ -744,7 +662,16 @@ mod tests {
 
     use super::*;
 
-    fn create_fake_bundle(root: &Path, name: &str, version: &str) -> PathBuf {
+    /// Creates a bundle with an identifier that no installed app has.
+    pub(in crate::updater::platform::macos) fn create_fake_bundle(
+        root: &Path,
+        name: &str,
+        version: &str,
+    ) -> PathBuf {
+        create_bundle(root, name, "dev.usine.desktop-unit-test", version)
+    }
+
+    fn create_bundle(root: &Path, name: &str, bundle_id: &str, version: &str) -> PathBuf {
         let bundle = root.join(name);
         let macos = bundle.join("Contents").join("MacOS");
         fs::create_dir_all(&macos).expect("create MacOS dir");
@@ -757,7 +684,7 @@ mod tests {
   <key>CFBundleExecutable</key>
   <string>usine-rune</string>
   <key>CFBundleIdentifier</key>
-  <string>{MACOS_BUNDLE_ID}</string>
+  <string>{bundle_id}</string>
   <key>CFBundleShortVersionString</key>
   <string>{version}</string>
 </dict>
@@ -867,179 +794,6 @@ mod tests {
         );
     }
 
-    /// What the commands of a helper did, and what `open` and `ps` answer.
-    #[cfg(unix)]
-    #[derive(Default)]
-    struct FakeMac {
-        /// How many calls of `open` fail before one succeeds.
-        failing_opens: usize,
-        /// The call of `open` that starts the app, if one does.
-        starts_at: Option<usize>,
-        commands: Vec<Vec<String>>,
-    }
-
-    #[cfg(unix)]
-    impl FakeMac {
-        /// The arguments of each call of `program`.
-        fn calls(&self, program: &str) -> Vec<&[String]> {
-            self.commands
-                .iter()
-                .filter(|command| command[0] == program)
-                .map(|command| &command[1..])
-                .collect()
-        }
-
-        fn run(&mut self, command: &Command, bundle: &Path) -> std::process::Output {
-            use std::os::unix::process::ExitStatusExt as _;
-
-            self.commands.push(
-                std::iter::once(command.get_program())
-                    .chain(command.get_args())
-                    .map(|arg| arg.to_string_lossy().into_owned())
-                    .collect(),
-            );
-            let opens = self.calls("/usr/bin/open").len();
-            let (code, stdout, stderr) = match self.commands[self.commands.len() - 1][0].as_str() {
-                // The app that the update replaces is gone.
-                "/bin/kill" => (1, String::new(), "No such process"),
-                "/usr/bin/open" if opens <= self.failing_opens => {
-                    (1, String::new(), "application isn't running (-600)")
-                }
-                "/bin/ps" => {
-                    let executable = bundle.join("Contents/MacOS/usine-rune");
-                    // Process 41 runs from the old bundle during the whole update.
-                    let mut list = format!("   41 {}\n   42 /bin/zsh\n", executable.display());
-                    if self.starts_at.is_some_and(|start| opens >= start) {
-                        list += &format!(" 4343 {}\n", executable.display());
-                    }
-                    (0, list, "")
-                }
-                _ => (0, String::new(), ""),
-            };
-            std::process::Output {
-                status: std::process::ExitStatus::from_raw(code << 8),
-                stdout: stdout.into_bytes(),
-                stderr: stderr.as_bytes().to_vec(),
-            }
-        }
-    }
-
-    /// The end of an update that ran on a [`FakeMac`].
-    #[cfg(unix)]
-    struct AppliedUpdate {
-        result: Result<(), String>,
-        mac: FakeMac,
-        log: String,
-        /// What the folder of the app holds.
-        siblings: Vec<String>,
-    }
-
-    #[cfg(unix)]
-    fn apply_update_on(mac: FakeMac) -> AppliedUpdate {
-        use std::cell::RefCell;
-        use std::rc::Rc;
-        use std::time::Duration;
-
-        use crate::updater::platform::helper::{Pace, tests::helper};
-
-        let tmp = TempDir::new().expect("temp dir");
-        let apps = tmp.path().join("Applications");
-        let installed = create_fake_bundle(&apps, "Usine.app", "0.10.0");
-        let staged = create_fake_bundle(&apps.join(".usine-update-0.11.0"), "Usine.app", "0.11.0");
-        let log_file = tmp.path().join("apply.log");
-        let mac = Rc::new(RefCell::new(mac));
-        let pace = Pace {
-            watch: Duration::ZERO,
-            pause: Duration::ZERO,
-        };
-        let helper = helper(&log_file, pace, {
-            let (mac, installed) = (Rc::clone(&mac), installed.clone());
-            move |command| Ok(mac.borrow_mut().run(command, &installed))
-        });
-        let result = run_apply_update(
-            &ApplyUpdateArgs {
-                parent_pid: 40,
-                installed_path: installed.clone(),
-                staged_path: staged,
-                relaunch: true,
-            },
-            &helper,
-        );
-        assert_eq!(
-            fs::read_to_string(installed.join("Contents/MacOS/usine-rune")).expect("installed"),
-            "binary-0.11.0"
-        );
-        AppliedUpdate {
-            result,
-            mac: mac.take(),
-            log: fs::read_to_string(log_file).expect("read the log"),
-            siblings: fs::read_dir(apps)
-                .expect("list the apps")
-                .map(|entry| {
-                    entry
-                        .expect("entry")
-                        .file_name()
-                        .into_string()
-                        .expect("name")
-                })
-                .collect(),
-        }
-    }
-
-    /// Catches an update that leaves the user without an app after one error of LaunchServices.
-    #[cfg(unix)]
-    #[test]
-    fn an_update_opens_the_app_again_after_open_fails() {
-        let update = apply_update_on(FakeMac {
-            failing_opens: 2,
-            starts_at: Some(3),
-            ..FakeMac::default()
-        });
-
-        assert_eq!(update.result, Ok(()));
-        assert_eq!(update.mac.calls("/usr/bin/open").len(), 3);
-        assert_eq!(update.log.matches("Starting the app, attempt").count(), 3);
-        assert_eq!(update.log.matches("(-600)").count(), 2, "{}", update.log);
-        assert!(update.mac.calls("/usr/bin/osascript").is_empty());
-        assert_eq!(update.siblings, ["Usine.app"]);
-    }
-
-    /// Catches an update that trusts `open`, or that takes a process of the old bundle for the
-    /// new app.
-    #[cfg(unix)]
-    #[test]
-    fn an_update_opens_the_app_again_when_no_process_shows() {
-        let update = apply_update_on(FakeMac {
-            starts_at: Some(2),
-            ..FakeMac::default()
-        });
-
-        assert_eq!(update.result, Ok(()));
-        assert_eq!(update.mac.calls("/usr/bin/open").len(), 2);
-    }
-
-    /// Catches an update that ends without telling the user where the app is, or that leaves the
-    /// old bundle behind.
-    #[cfg(unix)]
-    #[test]
-    fn an_update_that_cannot_start_the_app_notifies_the_user() {
-        let update = apply_update_on(FakeMac::default());
-
-        assert!(update.result.is_err());
-        let new_instances: Vec<bool> = update
-            .mac
-            .calls("/usr/bin/open")
-            .iter()
-            .map(|args| args[0] == "-n")
-            .collect();
-        assert_eq!(new_instances, [false, false, false, true, true]);
-        let notifications = update.mac.calls("/usr/bin/osascript");
-        assert_eq!(notifications.len(), 1);
-        assert!(notifications[0][1].contains("Usine was updated. Open it from Applications."));
-        assert!(update.log.contains("no process of the app shows"));
-        assert_eq!(update.siblings, ["Usine.app"]);
-    }
-
     #[test]
     fn sweeps_superseded_staging_folders_and_cleans_up_on_launch() {
         let tmp = TempDir::new().expect("temp dir");
@@ -1095,7 +849,7 @@ mod tests {
 
         // Build a real ad-hoc signed bundle for 0.11.0 and zip it with ditto.
         let build_root = tmp.path().join("build");
-        let new_app = create_fake_bundle(&build_root, "Usine.app", "0.11.0");
+        let new_app = create_bundle(&build_root, "Usine.app", MACOS_BUNDLE_ID, "0.11.0");
         fs::copy("/usr/bin/true", new_app.join("Contents/MacOS/usine-rune"))
             .expect("copy executable");
         let sign = Command::new("/usr/bin/codesign")

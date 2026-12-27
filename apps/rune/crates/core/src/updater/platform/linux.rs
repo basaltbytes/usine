@@ -2,7 +2,7 @@
 
 use std::ffi::OsStr;
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::Read;
 #[cfg(unix)]
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ use crate::updater::platform::helper::ApplyHelper;
 use crate::updater::platform::predecessor::wait_for_app_exit;
 use crate::updater::platform::{
     PlatformError, StageRequest, StagedUpdate, clear_staged_receipt, is_cargo_target_exe,
-    is_dir_writable, load_staged_receipt,
+    is_dir_writable, load_staged_receipt, remove_dir_if_exists,
 };
 use crate::updater::policy::InstallSource;
 use crate::updater::protocol::is_version_name;
@@ -624,21 +624,18 @@ pub(super) fn run_apply_linux_update(
 
 /// Starts `binary` and checks that it keeps running.
 fn start_linux_app(binary: &Path, helper: &ApplyHelper) -> Result<(), String> {
-    let mut app = Command::new(binary)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
+    let mut poll_exit = helper
+        .start(&mut Command::new(binary))
         .map_err(|err| format!("{} didn't run: {err}", binary.display()))?;
-    match helper.watch(|| app.try_wait().transpose()) {
-        None => Ok(()),
+    match helper.watch(|| poll_exit().map_err(|err| err.to_string())) {
+        Ok(None) => Ok(()),
         // The app ends this way after it brings the window of a running one forward.
-        Some(Ok(status)) if status.success() => {
+        Ok(Some(status)) if status.success() => {
             helper.log("The app ended without an error, because another one already runs");
             Ok(())
         }
-        Some(Ok(status)) => Err(format!("{} ended with {status}", binary.display())),
-        Some(Err(err)) => Err(format!("can't check {}: {err}", binary.display())),
+        Ok(Some(status)) => Err(format!("{} ended with {status}", binary.display())),
+        Err(err) => Err(format!("can't check {}: {err}", binary.display())),
     }
 }
 
@@ -696,9 +693,7 @@ pub fn handoff_apply_linux(
 }
 
 fn remove_dir_best_effort(path: &Path) {
-    if let Err(err) = fs::remove_dir_all(path)
-        && err.kind() != io::ErrorKind::NotFound
-    {
+    if let Err(err) = remove_dir_if_exists(path) {
         warn!(path = %path.display(), error = %err, "Failed to clean up Linux staging directory");
     }
 }
@@ -922,51 +917,50 @@ mod tests {
         assert!(LinuxApplyUpdateArgs::parse(&bad_args).is_err());
     }
 
-    /// Relaunches a shell script with `body` in place of the app. The script finds the number of
-    /// its run in `$run`. Returns the result and how often the script ran.
+    /// Catches an update that takes an app that ends during its start for a running one.
     #[cfg(unix)]
-    fn relaunch_script(body: &str) -> (Result<(), String>, usize) {
+    #[test]
+    fn an_update_watches_the_started_app_for_three_seconds() {
         use std::time::Duration;
 
-        use crate::updater::platform::helper::{Pace, tests::helper};
+        use crate::updater::platform::helper::tests::{Answer, FakeSystem};
 
         let tmp = TempDir::new().expect("temp dir");
-        let app = tmp.path().join(LINUX_BINARY_NAME);
-        let runs = tmp.path().join("runs");
-        let script = format!(
-            "#!/bin/sh\necho >> '{runs}'\nrun=$(wc -l < '{runs}')\n{body}\n",
-            runs = runs.display()
+        let data_dir = tmp.path().join("data");
+        let version_dir = data_dir.join("versions/0.11.0");
+        fs::create_dir_all(&version_dir).expect("create the version folder");
+        fs::write(version_dir.join(LINUX_BINARY_NAME), b"elf").expect("write the app");
+        let app = data_dir.join("current").join(LINUX_BINARY_NAME);
+        let app = app.to_str().expect("path").to_owned();
+        let system = FakeSystem::new({
+            let app = app.clone();
+            move |system, _| Answer {
+                code: 1,
+                runs_for: match system.calls(&app).len() {
+                    1 => Duration::from_millis(2900),
+                    2 => Duration::from_secs(60),
+                    // The app that the update replaces is gone.
+                    _ => Duration::ZERO,
+                },
+                ..Answer::default()
+            }
+        });
+
+        let result = run_apply_linux_update(
+            &LinuxApplyUpdateArgs {
+                parent_pid: 40,
+                data_dir,
+                version: "0.11.0".to_owned(),
+                channel: "stable".to_owned(),
+                sha256: "a".repeat(64),
+                relaunch: true,
+            },
+            &system.helper(&tmp.path().join("apply.log")),
         );
-        fs::write(&app, script).expect("write the app");
-        fs::set_permissions(&app, fs::Permissions::from_mode(0o755)).expect("chmod the app");
-        let pace = Pace {
-            watch: Duration::from_secs(5),
-            pause: Duration::ZERO,
-        };
-        let helper = helper(&tmp.path().join("apply.log"), pace, Command::output);
 
-        let result = helper.relaunch(|_| start_linux_app(&app, &helper));
-        let runs = fs::read_to_string(runs).expect("read the runs");
-        (result, runs.lines().count())
-    }
-
-    /// Catches an update that takes an app that ended at once for a running one.
-    #[cfg(unix)]
-    #[test]
-    fn an_update_starts_the_app_again_until_it_keeps_running() {
-        let (result, runs) = relaunch_script("[ $run -lt 3 ] && exit 1\nexec sleep 10");
-        assert_eq!((result, runs), (Ok(()), 3));
-
-        let (result, runs) = relaunch_script("exit 1");
-        assert!(result.is_err());
-        assert_eq!(runs, 5);
-    }
-
-    /// Catches an update that brings the window forward again and again when the user already
-    /// opened the app.
-    #[cfg(unix)]
-    #[test]
-    fn an_update_leaves_an_app_alone_that_already_runs() {
-        assert_eq!(relaunch_script("exit 0"), (Ok(()), 1));
+        assert_eq!(result, Ok(()));
+        assert_eq!(system.calls(&app).len(), 2);
+        // The first attempt, the pause, and the second attempt.
+        assert_eq!(system.elapsed(), Duration::from_millis(2900 + 1000 + 3000));
     }
 }

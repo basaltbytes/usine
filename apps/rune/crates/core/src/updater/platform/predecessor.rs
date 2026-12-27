@@ -2,8 +2,7 @@
 
 use std::io;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::env::{SUCCESSOR_ENV, is_successor};
 use crate::runtime::QUIT_LIMIT;
@@ -11,21 +10,18 @@ use crate::updater::platform::helper::ApplyHelper;
 
 /// How long an update waits at most for the app to quit.
 const EXIT_WAIT: Duration = QUIT_LIMIT.saturating_add(Duration::from_secs(25));
-const PID_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Waits for the app with the process ID `pid` to end.
 pub(super) fn wait_for_app_exit(pid: u32, helper: &ApplyHelper) -> Result<(), String> {
     helper.log(&format!("Waiting for the app, process {pid}, to quit"));
-    let deadline = Instant::now() + EXIT_WAIT;
-    while is_process_alive(pid, helper) {
-        if Instant::now() >= deadline {
-            return Err(format!(
+    helper
+        .poll(EXIT_WAIT, || (!is_process_alive(pid, helper)).then_some(()))
+        .ok_or_else(|| {
+            format!(
                 "timed out after {}s waiting for parent pid {pid} to exit",
                 EXIT_WAIT.as_secs()
-            ));
-        }
-        thread::sleep(PID_POLL_INTERVAL);
-    }
+            )
+        })?;
     helper.log("The app quit");
     Ok(())
 }
@@ -81,5 +77,32 @@ mod tests {
     fn an_update_outwaits_the_longest_quit() {
         assert!(QUIT_LIMIT > StopGrace::HANDOVER.total());
         assert!(EXIT_WAIT > QUIT_LIMIT);
+    }
+
+    /// Waits for an app that quits after `runs_for`. Returns the result and how long it waited.
+    #[cfg(unix)]
+    fn wait_for_app_that_runs_for(runs_for: Duration) -> (Result<(), String>, Duration) {
+        use crate::updater::platform::helper::tests::{Answer, FakeSystem};
+
+        let tmp = tempfile::TempDir::new().expect("temp dir");
+        let system = FakeSystem::new(move |system, _| Answer {
+            code: i32::from(system.elapsed() >= runs_for),
+            ..Answer::default()
+        });
+        let result = wait_for_app_exit(40, &system.helper(&tmp.path().join("apply.log")));
+        (result, system.elapsed())
+    }
+
+    /// Catches an update that replaces an app which still runs, or that waits forever for one that
+    /// hangs.
+    #[cfg(unix)]
+    #[test]
+    fn an_update_waits_for_the_app_to_quit_until_the_limit() {
+        let quit = Duration::from_secs(20);
+        assert_eq!(wait_for_app_that_runs_for(quit), (Ok(()), quit));
+
+        let (result, waited) = wait_for_app_that_runs_for(Duration::MAX);
+        assert!(result.is_err_and(|err| err.contains("timed out")));
+        assert_eq!(waited, EXIT_WAIT);
     }
 }

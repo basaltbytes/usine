@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, ExitStatus, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -13,37 +13,57 @@ use chrono::{SecondsFormat, Utc};
 use tracing::{info, warn};
 
 use crate::config::{DesktopPaths, atomic_write};
+use crate::updater::platform::remove_dir_if_exists;
 
 /// Filename of the helper's log inside `DesktopPaths::updates_dir`.
 const APPLY_LOG_FILE: &str = "apply.log";
 const APPLY_LOG_LINES: usize = 200;
 
 pub(super) const RELAUNCH_ATTEMPTS: u32 = 5;
+/// How long an attempt watches the app.
+const ATTEMPT_WATCH: Duration = Duration::from_secs(3);
+/// How long the helper waits after a failed attempt.
+const ATTEMPT_PAUSE: Duration = Duration::from_secs(1);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
-type RunCommand = Box<dyn Fn(&mut Command) -> io::Result<Output>>;
+/// Returns the exit status of a started process once it has ended.
+pub(super) type PollExit = Box<dyn FnMut() -> io::Result<Option<ExitStatus>>>;
 
-/// How the helper spaces its attempts to start the app.
-pub(super) struct Pace {
-    /// How long an attempt watches for the app.
-    pub(super) watch: Duration,
-    /// How long the helper waits after a failed attempt.
-    pub(super) pause: Duration,
+/// The commands and the clock of an [`ApplyHelper`]. Tests replace them.
+pub(super) trait System {
+    /// Runs `command` to its end.
+    fn output(&self, command: &mut Command) -> io::Result<Output>;
+    /// Starts `command`, which keeps running after the helper ends.
+    fn start(&self, command: &mut Command) -> io::Result<PollExit>;
+    fn now(&self) -> Instant;
+    fn sleep(&self, time: Duration);
 }
 
-impl Pace {
-    /// Five attempts take about 20 seconds.
-    const DEFAULT: Self = Self {
-        watch: Duration::from_secs(3),
-        pause: Duration::from_secs(1),
-    };
+struct HostSystem;
+
+impl System for HostSystem {
+    fn output(&self, command: &mut Command) -> io::Result<Output> {
+        command.output()
+    }
+
+    fn start(&self, command: &mut Command) -> io::Result<PollExit> {
+        let mut child = command.spawn()?;
+        Ok(Box::new(move || child.try_wait()))
+    }
+
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn sleep(&self, time: Duration) {
+        thread::sleep(time);
+    }
 }
 
 /// The process that installs an update while the app is closed.
 pub(super) struct ApplyHelper {
     log_file: Option<PathBuf>,
-    run: RunCommand,
-    pace: Pace,
+    system: Box<dyn System>,
 }
 
 impl ApplyHelper {
@@ -58,8 +78,7 @@ impl ApplyHelper {
         };
         Self {
             log_file,
-            run: Box::new(Command::output),
-            pace: Pace::DEFAULT,
+            system: Box::new(HostSystem),
         }
     }
 
@@ -76,7 +95,17 @@ impl ApplyHelper {
 
     /// Runs `command` to its end.
     pub(super) fn output(&self, command: &mut Command) -> io::Result<Output> {
-        (self.run)(command.stdin(Stdio::null()))
+        self.system.output(command.stdin(Stdio::null()))
+    }
+
+    /// Starts `command` without waiting for its end.
+    pub(super) fn start(&self, command: &mut Command) -> io::Result<PollExit> {
+        self.system.start(
+            command
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+        )
     }
 
     /// Runs `command` and returns what it printed. An exit status other than zero is an error.
@@ -97,9 +126,7 @@ impl ApplyHelper {
     }
 
     pub(super) fn remove_dir(&self, path: &Path) {
-        if let Err(err) = fs::remove_dir_all(path)
-            && err.kind() != io::ErrorKind::NotFound
-        {
+        if let Err(err) = remove_dir_if_exists(path) {
             self.log(&format!("Failed to remove {}: {err}", path.display()));
         }
     }
@@ -124,19 +151,43 @@ impl ApplyHelper {
                 return Err(format!("the updated app didn't start: {err}"));
             }
             number += 1;
-            thread::sleep(self.pace.pause);
+            self.system.sleep(ATTEMPT_PAUSE);
         }
     }
 
-    /// Polls `check` until it returns a value or the time of one attempt is over.
-    pub(super) fn watch<T>(&self, mut check: impl FnMut() -> Option<T>) -> Option<T> {
-        let deadline = Instant::now() + self.pace.watch;
+    /// Polls `check` until it finds a value or the time of one attempt is over. Returns the result
+    /// of the last check, so a failed check is never taken for one that found nothing.
+    pub(super) fn watch<T>(
+        &self,
+        mut check: impl FnMut() -> Result<Option<T>, String>,
+    ) -> Result<Option<T>, String> {
+        let mut last = Ok(None);
+        self.poll(ATTEMPT_WATCH, || {
+            let result = check();
+            if let Err(err) = &result
+                && last.as_ref().err() != Some(err)
+            {
+                self.log(&format!("Failed to check the app: {err}"));
+            }
+            last = result;
+            matches!(last, Ok(Some(_))).then_some(())
+        });
+        last
+    }
+
+    /// Polls `check` until it returns a value or `limit` is over.
+    pub(super) fn poll<T>(
+        &self,
+        limit: Duration,
+        mut check: impl FnMut() -> Option<T>,
+    ) -> Option<T> {
+        let deadline = self.system.now() + limit;
         loop {
             let found = check();
-            if found.is_some() || Instant::now() >= deadline {
+            if found.is_some() || self.system.now() >= deadline {
                 return found;
             }
-            thread::sleep(POLL_INTERVAL);
+            self.system.sleep(POLL_INTERVAL);
         }
     }
 }
@@ -167,20 +218,121 @@ fn append_line(path: &Path, message: &str) -> io::Result<()> {
 
 #[cfg(test)]
 pub(super) mod tests {
+    #[cfg(unix)]
+    use std::cell::{Cell, RefCell};
+    #[cfg(unix)]
+    use std::rc::Rc;
+
     use tempfile::TempDir;
 
     use super::*;
 
-    /// A helper that logs to `log_file` and runs its commands through `run`.
-    pub(in crate::updater::platform) fn helper(
-        log_file: &Path,
-        pace: Pace,
-        run: impl Fn(&mut Command) -> io::Result<Output> + 'static,
-    ) -> ApplyHelper {
-        ApplyHelper {
-            log_file: Some(log_file.to_owned()),
-            run: Box::new(run),
-            pace,
+    /// What a command of a [`FakeSystem`] prints, and how it ends.
+    #[cfg(unix)]
+    #[derive(Default)]
+    pub(in crate::updater::platform) struct Answer {
+        pub(in crate::updater::platform) code: i32,
+        pub(in crate::updater::platform) stdout: String,
+        pub(in crate::updater::platform) stderr: &'static str,
+        /// How long a started command runs.
+        pub(in crate::updater::platform) runs_for: Duration,
+    }
+
+    #[cfg(unix)]
+    type Respond = Box<dyn Fn(&FakeSystem, &str) -> Answer>;
+
+    /// A system that starts no process, and whose clock moves only while the helper sleeps.
+    #[cfg(unix)]
+    pub(in crate::updater::platform) struct FakeSystem {
+        started: Instant,
+        elapsed: Rc<Cell<Duration>>,
+        commands: RefCell<Vec<Vec<String>>>,
+        respond: Respond,
+    }
+
+    #[cfg(unix)]
+    impl FakeSystem {
+        /// Creates a system where `respond` answers each command, given its program.
+        pub(in crate::updater::platform) fn new(
+            respond: impl Fn(&Self, &str) -> Answer + 'static,
+        ) -> Rc<Self> {
+            Rc::new(Self {
+                started: Instant::now(),
+                elapsed: Rc::default(),
+                commands: RefCell::default(),
+                respond: Box::new(respond),
+            })
+        }
+
+        /// Creates the helper that runs on this system and logs to `log_file`.
+        pub(in crate::updater::platform) fn helper(
+            self: &Rc<Self>,
+            log_file: &Path,
+        ) -> ApplyHelper {
+            ApplyHelper {
+                log_file: Some(log_file.to_owned()),
+                system: Box::new(Rc::clone(self)),
+            }
+        }
+
+        pub(in crate::updater::platform) fn elapsed(&self) -> Duration {
+            self.elapsed.get()
+        }
+
+        /// Returns the arguments of each call of `program`.
+        pub(in crate::updater::platform) fn calls(&self, program: &str) -> Vec<Vec<String>> {
+            self.commands
+                .borrow()
+                .iter()
+                .filter(|command| command[0] == program)
+                .map(|command| command[1..].to_vec())
+                .collect()
+        }
+
+        fn answer(&self, command: &Command) -> Answer {
+            let command: Vec<String> = std::iter::once(command.get_program())
+                .chain(command.get_args())
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            let program = command[0].clone();
+            self.commands.borrow_mut().push(command);
+            (self.respond)(self, &program)
+        }
+    }
+
+    #[cfg(unix)]
+    fn exit_status(code: i32) -> ExitStatus {
+        use std::os::unix::process::ExitStatusExt as _;
+
+        ExitStatus::from_raw(code << 8)
+    }
+
+    #[cfg(unix)]
+    impl System for Rc<FakeSystem> {
+        fn output(&self, command: &mut Command) -> io::Result<Output> {
+            let answer = self.answer(command);
+            Ok(Output {
+                status: exit_status(answer.code),
+                stdout: answer.stdout.into_bytes(),
+                stderr: answer.stderr.as_bytes().to_vec(),
+            })
+        }
+
+        fn start(&self, command: &mut Command) -> io::Result<PollExit> {
+            let answer = self.answer(command);
+            let elapsed = Rc::clone(&self.elapsed);
+            let end = elapsed.get().saturating_add(answer.runs_for);
+            Ok(Box::new(move || {
+                Ok((elapsed.get() >= end).then(|| exit_status(answer.code)))
+            }))
+        }
+
+        fn now(&self) -> Instant {
+            self.started + self.elapsed.get()
+        }
+
+        fn sleep(&self, time: Duration) {
+            self.elapsed.set(self.elapsed.get() + time);
         }
     }
 
@@ -189,7 +341,10 @@ pub(super) mod tests {
     fn the_log_keeps_its_last_200_lines() {
         let tmp = TempDir::new().expect("temp dir");
         let log_file = tmp.path().join("updates").join(APPLY_LOG_FILE);
-        let helper = helper(&log_file, Pace::DEFAULT, Command::output);
+        let helper = ApplyHelper {
+            log_file: Some(log_file.clone()),
+            system: Box::new(HostSystem),
+        };
 
         for number in 1..=203 {
             helper.log(&format!("step {number}\nof the update"));

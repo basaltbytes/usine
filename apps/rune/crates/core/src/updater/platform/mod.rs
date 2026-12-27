@@ -398,6 +398,14 @@ pub fn run_apply_update_cli(args: &[String]) -> Option<Result<(), String>> {
     Some(result)
 }
 
+/// Removes `dir` and its content. A folder that doesn't exist isn't an error.
+fn remove_dir_if_exists(dir: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(dir) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
 /// Checks whether `dir` is writable by creating and immediately removing a unique probe file.
 ///
 /// Uses safe Rust file operations rather than `libc::access` so `#![forbid(unsafe_code)]` holds.
