@@ -23,7 +23,10 @@ pub struct TrackedBoardMove {
     pub item_key: String,
     pub to_lane: String,
     pub phase: BoardMovePhase,
-    pub before: CardPlaces,
+    /// Where the row or the page that started the move had the card.
+    pub from: CardPlace,
+    /// The last place in each read that doesn't show the move.
+    pub seen: CardPlaces,
     pub all_lane_labels: Vec<String>,
 }
 
@@ -57,13 +60,20 @@ pub struct CardPlaces {
 }
 
 impl CardPlaces {
-    /// Whether a read shows that the card moved since `before`. A read that is behind the other one
-    /// and catches up with it shows no move, and neither does one that never had the card.
-    fn moved_since(&self, before: &Self) -> bool {
-        let moved = |now: &Option<CardPlace>, then: &Option<CardPlace>| {
-            now != then && (now.is_none() || (*now != before.board && *now != before.full))
+    /// Takes in where the reads have the card `now`, and returns whether one of them shows that it
+    /// left `from`. A read that was behind and catches up with `from` shows no move yet, but any
+    /// other place in it does from then on. A read that never had the card shows none either.
+    fn show_move(&mut self, now: Self, from: &CardPlace) -> bool {
+        let shows = |seen: &mut Option<CardPlace>, now: Option<CardPlace>| {
+            if now.as_ref() == Some(from) {
+                *seen = now;
+                return false;
+            }
+            now != *seen
         };
-        moved(&self.board, &before.board) || moved(&self.full, &before.full)
+        let board = shows(&mut self.board, now.board);
+        let full = shows(&mut self.full, now.full);
+        board || full
     }
 }
 
@@ -297,9 +307,10 @@ impl AppState {
         let Some(mut moves) = self.board_ui.moves.remove(project) else {
             return;
         };
-        moves.retain(|mv| {
-            let now = || self.card_places(project, &mv.item_key, &mv.all_lane_labels);
-            mv.phase == BoardMovePhase::Saving || !now().moved_since(&mv.before)
+        moves.retain_mut(|mv| {
+            let now = self.card_places(project, &mv.item_key, &mv.all_lane_labels);
+            let moved = mv.seen.show_move(now, &mv.from);
+            mv.phase == BoardMovePhase::Saving || !moved
         });
         if !moves.is_empty() {
             self.board_ui.moves.insert(project.to_owned(), moves);

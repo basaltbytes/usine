@@ -14,7 +14,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::commands::page::{self, PageControl};
 use crate::commands::{OpensPage, ids};
-use crate::state::{AppState, BoardMovePhase, CardPlace, CardPlaces, TaskState};
+use crate::state::{AppState, BoardMovePhase, CardPlace, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
     MenuItemExt, Pill, external_pill, item_mark_el, item_mark_width, open_external_url,
@@ -356,18 +356,16 @@ fn move_to_dropdown(
                             let (state, labels) = current.map_or(("issue-open", &[][..]), |c| {
                                 (c.state.as_str(), c.labels.as_slice())
                             });
-                            let before = CardPlaces {
-                                // The read of the task can be newer than that of the board.
-                                board: Some(CardPlace::new(state, labels, &all_lane_labels)),
-                                ..s.card_places(&pid, &item_key, &all_lane_labels)
-                            };
+                            let from = CardPlace::new(state, labels, &all_lane_labels);
+                            let seen = s.card_places(&pid, &item_key, &all_lane_labels);
                             s.board_ui.move_errors.remove(&pid);
                             s.board_ui.moves.entry(pid.clone()).or_default().push(
                                 crate::state::TrackedBoardMove {
                                     item_key: item_key.clone(),
                                     to_lane: to_lane.clone(),
                                     phase: BoardMovePhase::Saving,
-                                    before,
+                                    from,
+                                    seen,
                                     all_lane_labels,
                                 },
                             );

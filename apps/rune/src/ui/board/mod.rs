@@ -23,7 +23,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 
-use crate::state::{AppState, BoardMovePhase, Route, TaskList, TrackedBoardMove};
+use crate::state::{AppState, BoardMovePhase, CardPlace, Route, TaskList, TrackedBoardMove};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::board::card::task_stall;
 use crate::ui::board::column::{BoardColumnParams, board_column};
@@ -601,7 +601,8 @@ pub(crate) fn commit_board_move(
     let item_number = source_item.number;
     let repository = source_item.repository.clone();
     let item_key = source_item.item_key.clone();
-    let before = state.card_places(project_id, &item_key, &all_lane_labels);
+    let from = CardPlace::new(&source_item.state, &source_item.labels, &all_lane_labels);
+    let seen = state.card_places(project_id, &item_key, &all_lane_labels);
 
     state.board_ui.move_errors.remove(project_id);
     state
@@ -613,7 +614,8 @@ pub(crate) fn commit_board_move(
             item_key: item_key.clone(),
             to_lane: to_lane_id.to_owned(),
             phase: BoardMovePhase::Saving,
-            before,
+            from,
+            seen,
             all_lane_labels,
         });
 

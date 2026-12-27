@@ -28,6 +28,10 @@ pub(crate) fn need_number(need: &NeedView) -> Option<u64> {
     })
 }
 
+fn last_attempt(run: &RunSummaryView) -> Option<u64> {
+    run.attempts.last().map(|attempt| attempt.number)
+}
+
 /// Whether the member may do what an entry has a button of its own for. `can` is what the entry
 /// allows, and its notice can refuse the same as `operation`.
 fn permission(can: Option<Can>, notice: &[Action], operation: &str) -> Can {
@@ -383,14 +387,19 @@ impl AppState {
     /// The run after its end, if the desk has it. `run` can be from an older read, which shows it
     /// in progress. A read with a later attempt is newer than the desk.
     fn ended_on_desk(&self, run: &RunSummaryView) -> Option<&RunSummaryView> {
-        let last = |run: &RunSummaryView| run.attempts.last().map(|attempt| attempt.number);
         let mut ended = self.desk.last_outcomes.iter().map(|entry| &entry.run);
-        ended.find(|ended| ended.id == run.id && last(ended) >= last(run))
+        ended.find(|ended| ended.id == run.id && last_attempt(ended) >= last_attempt(run))
     }
 
     /// Whether the member can still cancel `run`, which can be from an older read than the desk.
     pub(crate) fn can_cancel(&self, run: &RunSummaryView) -> bool {
-        run.can.cancel.allowed && self.ended_on_desk(run).is_none()
+        let mut running = self.desk.running.iter().map(|entry| &entry.run);
+        let refused = running.any(|running| {
+            running.id == run.id
+                && last_attempt(running) >= last_attempt(run)
+                && !running.can.cancel.allowed
+        });
+        run.can.cancel.allowed && !refused && self.ended_on_desk(run).is_none()
     }
 
     pub(crate) fn need_time<'a>(

@@ -342,6 +342,35 @@ fn the_question_of_a_task_follows_the_read_of_tasks() {
     assert!(rt.find("cancel-run-confirm-btn").is_none());
 }
 
+/// Catches **Cancel run…** of a task, and its question, that follow the read of **Tasks** after the
+/// desk refused to cancel the same attempt, and a refusal that outlives a retry.
+#[test]
+fn cancel_run_of_a_task_follows_the_desk_until_the_run_starts_again() {
+    const ROW: &str = "tasks-memo-core-acme/core#142";
+    let (mut rt, mut sent) = mount("tasks", |_| {});
+    right_click(&mut rt, ROW);
+    click(&mut rt, "cancel-run");
+    assert!(rt.find("cancel-run-confirm-btn").is_some());
+    let denied = desk_without_cancel(&rt.state);
+    apply(&mut rt, BackendEvent::DeskLoaded(denied));
+    let mut full = rt.state.projects_full["core"].clone();
+    assert!(run_142(&mut full).can.cancel.allowed);
+    assert!(rt.find("cancel-run-confirm-btn").is_none());
+    assert!(run_actions(&mut sent).is_empty());
+    right_click(&mut rt, ROW);
+    assert!(rt.find("open").is_some());
+    assert!(rt.find("cancel-run").is_none());
+
+    let run = run_142(&mut full);
+    let last = run.attempts.last().expect("an attempt");
+    let mut next = last.clone();
+    next.number += 1;
+    next.id = format!("{}-next", last.id);
+    run.attempts.push(next);
+    apply(&mut rt, BackendEvent::ProjectFullLoaded(full));
+    assert!(rt.find("cancel-run").is_some());
+}
+
 /// Catches a question that closes because the run left the list, though it can still be canceled: a
 /// run that waits between two attempts isn't on the desk.
 #[test]
@@ -377,19 +406,24 @@ fn a_row_of_an_attempt_offers_what_the_desk_allows() {
 }
 
 /// `project` with the third task in the lane `to`, which has a label of the same name.
-fn third_in(mut project: ProjectView, to: &str) -> ProjectView {
-    let mut third = None;
+fn third_in(project: ProjectView, to: &str) -> ProjectView {
+    task_in(project, 135, to)
+}
+
+/// `project` with the task `number` in the lane `to`, which has a label of the same name.
+fn task_in(mut project: ProjectView, number: u64, to: &str) -> ProjectView {
+    let mut task = None;
     for lane in &mut project.board.lanes {
         let cards = cards(lane);
-        if let Some(at) = cards.iter().position(|card| card.number == 135) {
-            third = Some(cards.remove(at));
+        if let Some(at) = cards.iter().position(|card| card.number == number) {
+            task = Some(cards.remove(at));
         }
     }
-    let mut third = third.expect("the third task");
-    third.labels = vec![to.to_owned()];
+    let mut task = task.expect("the task");
+    task.labels = vec![to.to_owned()];
     let mut lanes = project.board.lanes.iter_mut();
     let lane = lanes.find(|lane| lane.id() == to).expect("the lane");
-    cards(lane).push(third);
+    cards(lane).push(task);
     project
 }
 
@@ -405,9 +439,16 @@ fn navigation(project: &ProjectView) -> FactoryOverview {
 
 /// The lanes that **Move to** offers for the third task.
 fn lanes_for_third(rt: &mut Runtime<AppState>) -> Vec<&'static str> {
-    right_click(rt, THIRD);
+    lanes_for(rt, THIRD)
+}
+
+/// The lanes that **Move to** offers for the task of `row`.
+fn lanes_for(rt: &mut Runtime<AppState>, row: &str) -> Vec<&'static str> {
+    right_click(rt, row);
     assert!(rt.find("open").is_some());
     if rt.find("move-to").is_none() {
+        rt.key(KeyEvent::from(Key::Escape));
+        settle(rt);
         return Vec::new();
     }
     click(rt, "move-to");
@@ -489,6 +530,67 @@ fn a_task_moves_from_tasks_once_and_again_after_a_read_shows_it() {
     }
 }
 
+/// Catches a task that stays locked after it moved to the lane in which the read of the other page
+/// already had it, and one that unlocks when that read only catches up.
+#[test]
+fn a_task_that_moved_to_where_the_other_read_had_it_can_move_again() {
+    type Read = fn(ProjectView) -> BackendEvent;
+    let board: Read = BackendEvent::ProjectLoaded;
+    let full: Read = BackendEvent::ProjectFullLoaded;
+    for (scene, row, number, from, to, own, other) in [
+        (
+            "board",
+            "board-card-acme/core#142",
+            142,
+            "working",
+            "ready",
+            board,
+            full,
+        ),
+        (
+            "tasks",
+            THIRD,
+            135,
+            "changes-requested",
+            "working",
+            full,
+            board,
+        ),
+    ] {
+        for catches_up in [false, true] {
+            let case = format!("{scene}, catches up: {catches_up}");
+            let (mut rt, _sent) = mount(scene, |_| {});
+            let project = rt.state.projects["core"].clone();
+            let before = task_in(project.clone(), number, from);
+            let after = task_in(project, number, to);
+            apply(&mut rt, other(after.clone()));
+            apply(&mut rt, own(before.clone()));
+            assert!(lanes_for(&mut rt, row).contains(&to), "{case}");
+            click(&mut rt, &format!("move-lane-{to}"));
+            if catches_up {
+                apply(&mut rt, other(before.clone()));
+            }
+            let finished = BackendEvent::BoardMoveFinished {
+                project: "core".to_owned(),
+                item_key: format!("acme/core#{number}"),
+                error: None,
+            };
+            apply(&mut rt, finished);
+            assert!(lanes_for(&mut rt, row).is_empty(), "{case}");
+            // Once the other read had the card in its old lane, the new one there is news too.
+            let (shows_nothing, shows) = if catches_up {
+                (own(before), other(after))
+            } else {
+                (other(after.clone()), own(after))
+            };
+            apply(&mut rt, shows_nothing);
+            assert!(lanes_for(&mut rt, row).is_empty(), "{case}");
+            apply(&mut rt, shows);
+            assert!(!lanes_for(&mut rt, row).is_empty(), "{case}");
+        }
+    }
+}
+
 /// Catches a menu that stays after the operator's layout takes its row away, with entries that act
 /// on what is no longer on screen.
 #[test]
@@ -520,18 +622,21 @@ fn the_menu_closes_when_the_layout_leaves_out_its_row() {
     }
 }
 
-/// Catches the menu of a run that stays on screen after a key folds the section of its row.
+/// Catches the menu of a run that stays on screen after a key folds the section of its row, and one
+/// that comes back when a key unfolds it.
 #[test]
 fn the_menu_of_a_running_row_closes_when_its_section_folds() {
     let (mut rt, _sent) = mount("sidebar", |_| {});
     right_click(&mut rt, "nav-run-run-142");
     assert!(rt.find("copy-run-id").is_some());
-    rt.update(|state, tx| {
-        state.run_command(ids::SIDEBAR_FOLD.on("running"), tx);
-    });
-    settle(&mut rt);
-    assert!(rt.find("nav-run-run-142").is_none());
-    assert!(rt.find("copy-run-id").is_none());
+    for (command, listed) in [(ids::SIDEBAR_FOLD, false), (ids::SIDEBAR_UNFOLD, true)] {
+        rt.update(|state, tx| {
+            state.run_command(command.on("running"), tx);
+        });
+        settle(&mut rt);
+        assert_eq!(rt.find("nav-run-run-142").is_some(), listed);
+        assert!(rt.find("copy-run-id").is_none());
+    }
 }
 
 /// Catches a menu that stays for a run that is no longer in its list, and one that comes back with

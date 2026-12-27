@@ -6,6 +6,7 @@ use usine_rune_core::config::{Experimental, TABS};
 
 use super::{CommandCall, CommandId, Entry, ids};
 use crate::state::AppState;
+use crate::ui::components::row_menu::close_without_row;
 use crate::ui::shell::PAGE;
 
 impl AppState {
@@ -31,6 +32,7 @@ impl AppState {
             debug!(command = %call, "Command did nothing");
         }
         self.sync_workspace(tx);
+        close_without_row(self);
         acted
     }
 

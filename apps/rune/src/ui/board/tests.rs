@@ -22,7 +22,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, BackendEvent, RunActionKind};
 
 use crate::state::{
-    AppState, BoardMovePhase, CardPlaces, Route, TaskList, TrackedBoardMove, scenes,
+    AppState, BoardMovePhase, CardPlace, CardPlaces, Route, TaskList, TrackedBoardMove, scenes,
 };
 use crate::ui::board::flow::{FlowTone, lane_flows};
 use crate::ui::board::{apply_move, card};
@@ -342,7 +342,8 @@ fn board_optimistic_dnd_move_and_rollback_with_zero_live_only_warnings() {
             item_key: "acme/core#148".to_owned(),
             to_lane: "working".to_owned(),
             phase: BoardMovePhase::Saving,
-            before: CardPlaces::default(),
+            from: CardPlace::new("issue-open", &[], &[]),
+            seen: CardPlaces::default(),
             all_lane_labels: vec!["ready".to_owned(), "working".to_owned()],
         },
     );
