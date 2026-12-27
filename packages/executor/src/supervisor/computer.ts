@@ -271,6 +271,9 @@ export const makeComputerSeats = Effect.fn("SupervisorComputer.make")(function* 
     yield* readAgain;
     // A refusal from before the member installed or signed in to a harness must not outlive this.
     yield* forgetChecks;
+    yield* Effect.logInfo("Forgot the preflights of the harnesses: a new check of them starts", {
+      worker: COMPUTER_WORKER,
+    });
     const reports = yield* Effect.forEach(harnesses.catalog.ids, inspectOne, {
       concurrency: "unbounded",
     });

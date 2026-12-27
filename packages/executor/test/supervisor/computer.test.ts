@@ -48,9 +48,13 @@ const billed = {
 
 /**
  * A Claude Code runtime that records each target it checks, and prepares its environment with
- * `prepare`. Its sessions are never opened.
+ * `prepare`. Its preflight fails with `refusal`, if there is one. Its sessions are never opened.
  */
-const checking = (targets: Array<ProbeTarget>, prepare?: HarnessRuntime["computerEnvironment"]) => {
+const checking = (
+  targets: Array<ProbeTarget>,
+  prepare?: HarnessRuntime["computerEnvironment"],
+  refusal: Effect.Effect<Option.Option<string>> = Effect.succeedNone,
+) => {
   const unused = () => Effect.die("The seat opens no session");
   const runtime: HarnessRuntime = {
     id: claude,
@@ -59,9 +63,15 @@ const checking = (targets: Array<ProbeTarget>, prepare?: HarnessRuntime["compute
     stop: unused,
     computerEnvironment: prepare,
     preflight: (_brain, target) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         targets.push(target);
-        return HarnessReady.make({ harness: claude });
+        const message = yield* refusal;
+        if (Option.isNone(message)) return HarnessReady.make({ harness: claude });
+        return HarnessUnavailableError.make({
+          harness: claude,
+          capability: "login",
+          message: message.value,
+        });
       }),
     inspect: (target) =>
       Effect.sync(() => {
@@ -103,10 +113,11 @@ const seatsWith = (
   targets: Array<ProbeTarget>,
   binaries: ReadonlyMap<Harness, string> = new Map(),
   prepare?: HarnessRuntime["computerEnvironment"],
+  refusal?: Effect.Effect<Option.Option<string>>,
 ) =>
   makeComputerSeats({ root, binaries }).pipe(
     Effect.provide([
-      checking(targets, prepare),
+      checking(targets, prepare, refusal),
       ConfigProvider.layer(ConfigProvider.fromEnv({ env })),
     ]),
   );
@@ -265,6 +276,34 @@ describe("the supervisor on a member's computer", () => {
       yield* seats.inspect;
       const kept = yield* turnPath;
       assert.strictEqual(kept, changed, "a shell that doesn't answer once loses no agent");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // Catches a turn that a refusal from before the member's sign-in stops after **Check again**.
+  it.live("takes a turn right after an inspection, when the harness refused the one before", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "computer-" });
+      const refusal = yield* Ref.make(Option.some("Not signed in"));
+      const seats = yield* seatsWith(
+        root,
+        { HOME: "/home/ada", SHELL: `${root}/missing-shell`, PATH: "/usr/bin:/bin" },
+        [],
+        new Map(),
+        undefined,
+        Ref.get(refusal),
+      );
+      const reason = seats
+        .brainUnavailable(brain)
+        .pipe(Effect.map(Option.map(({ message }) => message)));
+      const before = yield* reason;
+      assert.deepStrictEqual(before, Option.some("Not signed in"));
+      yield* Ref.set(refusal, Option.none());
+      const cached = yield* reason;
+      assert.deepStrictEqual(cached, before, "a refusal holds until it expires or a check");
+      yield* seats.inspect;
+      const after = yield* reason;
+      assert.deepStrictEqual(after, Option.none());
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

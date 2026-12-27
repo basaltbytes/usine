@@ -9,7 +9,7 @@ import {
   LINK_SILENCE_MILLIS,
 } from "@usine/api/computer/link";
 import { type ComputerId, type ComputerName, MAX_COMPUTERS } from "@usine/core/computer";
-import { Clock, Duration, Effect, Option, Queue, Random, Redacted, Ref } from "effect";
+import { Clock, Duration, Effect, Equal, Option, Queue, Random, Redacted, Ref } from "effect";
 import { Socket } from "effect/socket";
 import type { ServerOrigin } from "../deployment.ts";
 import type { Instance } from "./instance.ts";
@@ -59,7 +59,7 @@ const ending = (message: InstanceMessage) => {
  * Checks the agents of `place`, and keeps the last report, so that retries while the instance can't
  * be reached don't start each harness again.
  */
-const agentReports = Effect.fnUntraced(function* (place: TurnPlace) {
+const agentReports = Effect.fnUntraced(function* (place: TurnPlace, computer: ComputerId) {
   const last = yield* Ref.make(
     Option.none<{
       readonly harnesses: Effect.Success<TurnPlace["seats"]["inspect"]>;
@@ -75,15 +75,19 @@ const agentReports = Effect.fnUntraced(function* (place: TurnPlace) {
   /** The last report, or a new one when that is too old. `reused` tells which. */
   const recent = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    const kept = yield* Effect.map(
-      Ref.get(last),
-      Option.filter(({ at }) => now - at < REPORT_MILLIS),
-    );
-    if (Option.isNone(kept)) return { harnesses: yield* check, reused: false };
-    yield* Effect.logInfo("Connecting with the last report of the agents", {
-      seconds: Math.round((now - kept.value.at) / 1000),
+    const kept = yield* Ref.get(last);
+    if (Option.isSome(kept) && now - kept.value.at < REPORT_MILLIS) {
+      yield* Effect.logInfo("Connecting with the last report of the agents", {
+        computer,
+        seconds: Math.round((now - kept.value.at) / 1000),
+      });
+      return { harnesses: kept.value.harnesses, reused: true };
+    }
+    yield* Effect.logInfo("Checking the agents before connecting", {
+      computer,
+      reason: Option.isNone(kept) ? "no report yet" : "the last report is too old",
     });
-    return { harnesses: kept.value.harnesses, reused: true };
+    return { harnesses: yield* check, reused: false };
   });
   return { check, recent };
 });
@@ -130,10 +134,45 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
   });
   const turns = yield* linkTurns(place, send, (open) => report({ _tag: "Turns", open }));
   // Requests that arrive during a check share the next one, so checks never add up.
-  const checks = yield* Queue.sliding<void>(1);
+  const checks = yield* Queue.sliding<"reconnected" | "requested">(1);
+  const answer = Effect.fn("ComputerLink.checkAgents")(function* () {
+    yield* Effect.annotateCurrentSpan({ computer: options.id });
+    yield* Effect.logInfo("Checking the agents again", {
+      computer: options.id,
+      reason: "the instance asked",
+    });
+    yield* send({ _tag: "HarnessesChecked", harnesses: yield* agents.check });
+  });
+  /** Reports what changed since the report that `Hello` had. */
+  const refresh = Effect.fn("ComputerLink.refreshAgents")(function* () {
+    yield* Effect.annotateCurrentSpan({ computer: options.id });
+    yield* Effect.logInfo("Checking the agents again", {
+      computer: options.id,
+      reason: "the computer connected with an earlier report",
+    });
+    const checked = yield* agents.check;
+    if (Equal.equals(checked, harnesses))
+      return yield* Effect.logInfo("Sending no new report: the agents didn't change", {
+        computer: options.id,
+      });
+    yield* send({ _tag: "HarnessesChecked", harnesses: checked });
+  });
+  // The instance takes the next report as the answer to its request, so a check that started before
+  // the request must not send one.
+  const refreshUntilAsked = Effect.raceFirst(
+    Effect.as(refresh(), false),
+    Effect.as(Queue.peek(checks), true),
+  ).pipe(
+    Effect.flatMap((asked) =>
+      asked
+        ? Effect.logInfo("Stopped a check of the agents: the instance asked for a newer one", {
+            computer: options.id,
+          })
+        : Effect.void,
+    ),
+  );
   yield* Queue.take(checks).pipe(
-    Effect.andThen(agents.check),
-    Effect.flatMap((checked) => send({ _tag: "HarnessesChecked", harnesses: checked })),
+    Effect.flatMap((reason) => (reason === "requested" ? answer() : refreshUntilAsked)),
     Effect.forever,
     Effect.forkScoped,
   );
@@ -155,9 +194,9 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
       yield* report({ _tag: "Connected", name: message.name });
       yield* welcomed;
       // The member can have installed or signed in to an agent since the report that `Hello` had.
-      if (reused) yield* Queue.offer(checks, undefined);
+      if (reused) yield* Queue.offer(checks, "reconnected");
     }
-    if (message._tag === "CheckHarnesses") yield* Queue.offer(checks, undefined);
+    if (message._tag === "CheckHarnesses") yield* Queue.offer(checks, "requested");
   });
   const incoming = Effect.forever(
     Effect.gen(function* () {
@@ -196,7 +235,7 @@ export const keepLinked = Effect.fnUntraced(function* (
   report: WriteReport = () => Effect.void,
 ) {
   const attempts = yield* Ref.make(0);
-  const agents = yield* agentReports(place);
+  const agents = yield* agentReports(place, options.id);
   while (true) {
     yield* converse(options, place, agents, Ref.set(attempts, 0), report).pipe(
       Effect.catchTags({

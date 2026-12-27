@@ -20,7 +20,7 @@ import {
   type TurnRequest,
 } from "@usine/api/computer/link";
 import { AgentSessionId } from "@usine/core/agent/session";
-import { ComputerName, HarnessReport, SignInLabel } from "@usine/core/computer";
+import { ComputerName, HarnessReport, OfferedModel, SignInLabel } from "@usine/core/computer";
 import {
   Attachment,
   AttachmentId,
@@ -30,6 +30,9 @@ import {
 } from "@usine/core/conversation";
 import { WorkerName } from "@usine/core/worker";
 import {
+  Array as Arr,
+  Clock,
+  Deferred,
   Duration,
   Effect,
   Fiber,
@@ -49,7 +52,8 @@ import { instanceAt } from "../../src/computer/instance.ts";
 import { keepLinked } from "../../src/computer/link.ts";
 import { linkTurns, type TurnPlace } from "../../src/computer/turns.ts";
 import { ServerOrigin } from "../../src/deployment.ts";
-import { brain, laptopId, localServer, repository, revision } from "./fixture.ts";
+import { alice } from "../auth/fixture.ts";
+import { brain, connected, laptopId, localServer, repository, revision, serve } from "./fixture.ts";
 
 const platform = Effect.provide([
   NodeServices.layer,
@@ -58,6 +62,7 @@ const platform = Effect.provide([
   Layer.mock(Harnesses)({ catalog }),
 ]);
 const token = Redacted.make("the-token");
+const TIMEOUT = 60_000;
 
 /** Answers each request with `handler` on a local port, and returns the server's origin. */
 const listen = Effect.fn(function* (
@@ -340,7 +345,7 @@ describe("the agents that a computer reports", () => {
       signedIn,
       signIn: signedIn ? Option.some(SignInLabel.make("ChatGPT Plus")) : Option.none(),
       problem: Option.none(),
-      models: [],
+      models: signedIn ? [OfferedModel.make({ id: brain.model, label: "GPT-6 Astra" })] : [],
     });
   const link = (origin: ServerOrigin) => ({
     origin,
@@ -350,73 +355,180 @@ describe("the agents that a computer reports", () => {
     version: "0.0.0-test",
   });
 
-  // Catches a retry that starts every harness again.
-  it.effect("are checked at most every 10 minutes while the instance can't be reached", () =>
+  // Catches a retry that starts every harness again, and one that sends a report of any age.
+  it.effect("are checked every 10 minutes while the instance can't be reached", () =>
     Effect.gen(function* () {
       const origin = ServerOrigin.make("http://127.0.0.1:9");
-      const checks = yield* Ref.make(0);
+      const checks = yield* Ref.make<ReadonlyArray<number>>([]);
       const tries = yield* Ref.make(0);
-      yield* keepLinked(
-        link(origin),
-        waitingPlace(Ref.update(checks, (count) => count + 1).pipe(Effect.as([]))),
-        { refusal: Ref.update(tries, (count) => count + 1).pipe(Effect.as(Option.none())) },
-      ).pipe(Effect.forkScoped);
+      const inspect = Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        Ref.update(checks, (times) => [...times, now]),
+      ).pipe(Effect.as([]));
+      yield* keepLinked(link(origin), waitingPlace(inspect), {
+        refusal: Ref.update(tries, (count) => count + 1).pipe(Effect.as(Option.none())),
+      }).pipe(Effect.forkScoped);
       yield* TestClock.adjust("5 seconds").pipe(
         Effect.andThen(TestClock.withLive(Effect.sleep("4 millis"))),
         Effect.repeat({ times: 719 }),
       );
       const tried = yield* Ref.get(tries);
       assert.isAbove(tried, 60, "the computer goes on trying");
-      const checked = yield* Ref.get(checks);
-      assert.isAtLeast(checked, 2);
-      assert.isAtMost(checked, 7);
+      const times = yield* Ref.get(checks);
+      const minutes = Arr.zipWith(times.slice(1), times, (next, last) => (next - last) / 60_000);
+      assert.isAtLeast(minutes.length, 3);
+      for (const waited of minutes) {
+        assert.isAtLeast(waited, 10);
+        assert.isBelow(waited, 15, "the first retry after 10 minutes checks them");
+      }
     }).pipe(Effect.scoped, platform),
   );
 
-  // Catches an instance that keeps the report from before the computer was out of reach.
-  it.live("are checked again once the link opens after a failure", () =>
-    Effect.gen(function* () {
-      const heard = yield* Queue.unbounded<ComputerMessage>();
-      const signedIn = yield* Ref.make(false);
-      const refused = yield* Ref.make(false);
-      const origin = yield* listen(
-        Effect.gen(function* () {
-          const request = yield* HttpServerRequest.HttpServerRequest;
-          if (request.headers["upgrade"] === undefined)
-            return HttpServerResponse.empty({ status: 426 });
-          if (!(yield* Ref.getAndSet(refused, true))) {
-            yield* Ref.set(signedIn, true);
-            return HttpServerResponse.empty({ status: 503 });
+  /**
+   * An instance that welcomes the computer, after it refused the first `refusals` connections.
+   * `heard` has what the computer says, and `refused` runs on each refusal.
+   */
+  const welcoming = Effect.fn(function* (
+    refusals: number,
+    refused: Effect.Effect<unknown> = Effect.void,
+  ) {
+    const heard = yield* Queue.unbounded<ComputerMessage>();
+    const left = yield* Ref.make(refusals);
+    const origin = yield* listen(
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        if (request.headers["upgrade"] === undefined)
+          return HttpServerResponse.empty({ status: 426 });
+        if ((yield* Ref.getAndUpdate(left, (count) => count - 1)) > 0) {
+          yield* refused;
+          return HttpServerResponse.empty({ status: 503 });
+        }
+        const socket = yield* Effect.orDie(request.upgrade);
+        const pull = yield* Socket.readerString(socket);
+        const { write } = yield* socket.writer;
+        const read = Effect.gen(function* () {
+          for (const frame of yield* pull) {
+            const message = yield* decodeComputerFrame(frame);
+            yield* Queue.offer(heard, message);
+            if (message._tag !== "Hello") continue;
+            const name = ComputerName.make("Laptop");
+            const welcome = yield* encodeInstanceFrame({ _tag: "Welcome", name });
+            yield* write(welcome);
           }
-          const socket = yield* Effect.orDie(request.upgrade);
-          const pull = yield* Socket.readerString(socket);
-          const { write } = yield* socket.writer;
-          const read = Effect.gen(function* () {
-            for (const frame of yield* pull) {
-              const message = yield* decodeComputerFrame(frame);
-              yield* Queue.offer(heard, message);
-              if (message._tag !== "Hello") continue;
-              const name = ComputerName.make("Laptop");
-              const welcome = yield* encodeInstanceFrame({ _tag: "Welcome", name });
-              yield* write(welcome);
-            }
-          });
-          return yield* Effect.forever(read);
-        }).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty())),
-      );
-      const instance = yield* instanceAt(origin, token);
-      const inspect = Effect.map(Ref.get(signedIn), (now) => [report(now)]);
-      yield* keepLinked(link(origin), waitingPlace(inspect), instance).pipe(Effect.forkScoped);
-      const hello = yield* Queue.take(heard);
-      assert(hello._tag === "Hello");
-      assert.deepStrictEqual(hello.harnesses, [report(false)], "the last report comes at once");
-      const checked = yield* Queue.take(heard).pipe(
-        Effect.repeat({ until: ({ _tag }) => _tag === "HarnessesChecked" }),
+        });
+        return yield* Effect.forever(read);
+      }).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty())),
+    );
+    const instance = yield* instanceAt(origin, token);
+    /** The next message from the computer with `tag`. */
+    const next = (tag: ComputerMessage["_tag"]) =>
+      Queue.take(heard).pipe(
+        Effect.repeat({ until: ({ _tag }) => _tag === tag }),
         Effect.timeout("10 seconds"),
       );
-      assert(checked._tag === "HarnessesChecked");
-      assert.deepStrictEqual(checked.harnesses, [report(true)]);
-    }).pipe(Effect.scoped, platform),
+    return { origin, instance, heard, next };
+  });
+
+  // Catches an instance that keeps the report from before the computer was out of reach.
+  it.live(
+    "are checked again once the link opens after a failure",
+    () =>
+      Effect.gen(function* () {
+        const signedIn = yield* Ref.make(false);
+        const { origin, instance, next } = yield* welcoming(1, Ref.set(signedIn, true));
+        const inspect = Effect.map(Ref.get(signedIn), (now) => [report(now)]);
+        yield* keepLinked(link(origin), waitingPlace(inspect), instance).pipe(Effect.forkScoped);
+        const hello = yield* next("Hello");
+        assert(hello._tag === "Hello");
+        assert.deepStrictEqual(hello.harnesses, [report(false)], "the last report comes at once");
+        const checked = yield* next("HarnessesChecked");
+        assert(checked._tag === "HarnessesChecked");
+        assert.deepStrictEqual(checked.harnesses, [report(true)]);
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  // Catches a first connection that starts each harness twice, and a report without news, which
+  // the instance could take as the answer to a check that it just asked for.
+  it.live(
+    "are checked once for a first connection, and reported again only when they changed",
+    () =>
+      Effect.gen(function* () {
+        for (const refusals of [0, 1]) {
+          const checks = yield* Ref.make(0);
+          const { origin, instance, heard, next } = yield* welcoming(refusals);
+          const welcomed = yield* Deferred.make<void>();
+          const inspect = Ref.update(checks, (count) => count + 1).pipe(Effect.as([report(true)]));
+          const linked = yield* keepLinked(
+            link(origin),
+            waitingPlace(inspect),
+            instance,
+            ({ _tag }) =>
+              _tag === "Connected"
+                ? Effect.asVoid(Deferred.succeed(welcomed, undefined))
+                : Effect.void,
+          ).pipe(Effect.forkScoped);
+          yield* next("Hello");
+          yield* Deferred.await(welcomed).pipe(Effect.timeout("10 seconds"));
+          yield* Effect.sleep("200 millis");
+          const checked = yield* Ref.get(checks);
+          assert.strictEqual(checked, 1 + refusals);
+          const said = yield* Queue.clear(heard);
+          assert.notInclude(
+            said.map(({ _tag }) => _tag),
+            "HarnessesChecked",
+          );
+          yield* Fiber.interrupt(linked);
+        }
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  // Catches a **Check again** that the instance answers with a check from before it, and whose own
+  // result the instance then ignores.
+  it.live(
+    "are those of the check that the member asked for during the one after a failure",
+    () =>
+      Effect.gen(function* () {
+        const { origin, signIn } = yield* serve;
+        const { client, token: device } = yield* signIn(alice);
+        const checks = yield* Ref.make(0);
+        const refreshing = yield* Deferred.make<void>();
+        const outdated = HarnessReport.make({ ...report(false), version: Option.some("0.178.0") });
+        const inspect = Effect.gen(function* () {
+          const check = yield* Ref.updateAndGet(checks, (count) => count + 1);
+          if (check === 1) return [report(false)];
+          if (check > 2) return [report(true)];
+          yield* Deferred.succeed(refreshing, undefined);
+          yield* Effect.sleep("1 second");
+          return [outdated];
+        });
+        const dial = yield* Socket.WebSocketConstructor;
+        const dials = yield* Ref.make(0);
+        yield* keepLinked(
+          { ...link(ServerOrigin.make(origin)), token: device },
+          waitingPlace(inspect),
+          { refusal: Ref.update(dials, (count) => count + 1).pipe(Effect.as(Option.none())) },
+        ).pipe(
+          // Nothing listens at the address that the first connection gets.
+          Effect.provideService(Socket.WebSocketConstructor, (url, options) =>
+            dial(Ref.getUnsafe(dials) === 0 ? "ws://127.0.0.1:9" : url, options),
+          ),
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(refreshing).pipe(Effect.timeout("10 seconds"));
+        const answered = yield* client.computer.checkComputer({ params: { computer: laptopId } });
+        const linesOf = ({
+          harnesses,
+        }: {
+          readonly harnesses: ReadonlyArray<{ readonly line: string }>;
+        }) => harnesses.map(({ line }) => line);
+        assert.deepStrictEqual(linesOf(answered), ["Codex · ChatGPT Plus"]);
+        // Longer than the check that the request stopped had left.
+        yield* Effect.sleep("1500 millis");
+        const kept = yield* connected(client);
+        assert.deepStrictEqual(linesOf(kept), linesOf(answered));
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
   );
 });
 
