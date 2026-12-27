@@ -1,15 +1,15 @@
 //! The Projects rows, always listed: each project and its pages.
 
-use rune::{El, Icon, Tx, text};
+use rune::{El, Tx, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{OperatorView, ProjectView};
 
-use super::row::{TreeRow, fold_command, labelled_section, set_open};
+use super::row::{PageRow, TreeRow, fold_command, labelled_section, set_open};
 use super::running;
-use crate::commands::{CommandId, OpensPage, ids};
-use crate::state::{AppState, Route};
+use crate::commands::{CommandCall, CommandId, OpensPage, ids};
+use crate::state::{AppState, Route, RowItem};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{repository_mark_with_pixels, with_shortcut_help};
+use crate::ui::components::{HasRowMenu, repository_mark_with_pixels, with_shortcut_help};
 
 fn can_create(state: &AppState) -> bool {
     !state.in_setup() && state.shows_view(OperatorView::Configuration) && state.is_admin()
@@ -58,6 +58,7 @@ fn project_rows(
     let on_run = matches!(state.route, Route::RunDetail { .. });
     let selected = current && if on_run { !run_listed } else { !open };
 
+    let of = RowItem::Project(pid.clone());
     let mut head = TreeRow::new(project.display_name())
         .fold(fold_key.clone(), open)
         .mark(repository_mark_with_pixels(
@@ -66,7 +67,8 @@ fn project_rows(
             state.owner_avatar_pixels(&project.repository),
             theme,
         ))
-        .selected(selected);
+        .selected(selected)
+        .lit(state.row_menu_open(&of));
     let needs = state.project_needs_count(&pid);
     if needs > 0 {
         let count = text(needs.to_string())
@@ -85,76 +87,64 @@ fn project_rows(
     let head = head.build_with(format!("nav-project-{pid}"), theme, move |s, tx| {
         set_open(s, &fold_key, !open, tx);
     });
+    let head = head.row_menu(of);
     let mut rows = vec![with_shortcut_help(head, state.chord(fold))];
     if !open {
         return rows;
     }
 
-    let owns = |project: &str| project == pid;
-    rows.push(page_row(
-        "Board",
-        &icons::BOARD,
-        format!("nav-board-{pid}"),
-        matches!(&state.route, Route::Board { project } if owns(project)),
-        ids::NAV_BOARD,
-        &pid,
-        theme,
-    ));
-    rows.push(page_row(
-        "Tasks",
-        &icons::TASKS,
-        format!("nav-tasks-{pid}"),
-        matches!(
-            &state.route,
-            Route::Tasks { project } | Route::TaskDetail { project, .. } if owns(project)
-        ),
-        ids::NAV_TASKS,
-        &pid,
-        theme,
-    ));
-    rows.push(page_row(
-        "Loops",
-        &icons::LOOPS,
-        format!("nav-loops-{pid}"),
-        matches!(&state.route, Route::Loops { project } if owns(project)),
-        ids::NAV_LOOPS,
-        &pid,
-        theme,
-    ));
-    if state.shows_view(OperatorView::ProjectConfiguration) {
-        rows.push(page_row(
-            "Settings",
-            &icons::GEAR,
-            format!("nav-project-settings-{pid}"),
-            matches!(
-                &state.route,
-                Route::ProjectSettings { project }
-                    | Route::ProjectRepository { project, .. }
-                    | Route::ProjectAccess { project }
-                    | Route::ProjectBinding { project, .. }
-                    | Route::ProjectHistory { project }
-                    if owns(project)
-            ),
-            ids::NAV_PROJECT_SETTINGS,
-            &pid,
-            theme,
-        ));
-    }
+    rows.extend(pages(state, &pid).map(|page| page.build(1, state)));
     rows
 }
 
-fn page_row(
-    label: &str,
-    glyph: &'static Icon,
-    key: String,
-    selected: bool,
-    page: CommandId,
-    project: &str,
-    theme: &UsineTheme,
-) -> El {
-    TreeRow::new(label)
-        .nested(1)
-        .icon(glyph)
-        .selected(selected)
-        .build(key, theme, page.on(project))
+/// The rows of a project's pages, while it isn't folded.
+fn pages(state: &AppState, pid: &str) -> impl Iterator<Item = PageRow> {
+    let owns = |project: &str| project == pid;
+    let row = |label, glyph, key: &str, selected, page: CommandId| PageRow {
+        label,
+        glyph,
+        key: format!("nav-{key}-{pid}"),
+        selected,
+        page: page.on(pid),
+    };
+    let route = &state.route;
+    let board = matches!(route, Route::Board { project } if owns(project));
+    let tasks = matches!(
+        route,
+        Route::Tasks { project } | Route::TaskDetail { project, .. } if owns(project)
+    );
+    let loops = matches!(route, Route::Loops { project } if owns(project));
+    let settings = matches!(
+        route,
+        Route::ProjectSettings { project }
+            | Route::ProjectRepository { project, .. }
+            | Route::ProjectAccess { project }
+            | Route::ProjectBinding { project, .. }
+            | Route::ProjectHistory { project }
+            if owns(project)
+    );
+    let settings = row(
+        "Settings",
+        &icons::GEAR,
+        "project-settings",
+        settings,
+        ids::NAV_PROJECT_SETTINGS,
+    );
+    let shows_settings = state.shows_view(OperatorView::ProjectConfiguration);
+    [
+        row("Board", &icons::BOARD, "board", board, ids::NAV_BOARD),
+        row("Tasks", &icons::TASKS, "tasks", tasks, ids::NAV_TASKS),
+        row("Loops", &icons::LOOPS, "loops", loops, ids::NAV_LOOPS),
+    ]
+    .into_iter()
+    .chain(shows_settings.then_some(settings))
+}
+
+/// Whether an open project has a row for `page`.
+pub(super) fn lists_page(state: &AppState, page: &CommandCall) -> bool {
+    state.ordered_projects().into_iter().any(|project| {
+        let pid = project.project_id();
+        state.sidebar_open(&format!("project:{pid}"))
+            && pages(state, &pid).any(|row| row.page == *page)
+    })
 }

@@ -228,8 +228,7 @@ impl AppState {
         self.tray_confirm_cancel = None;
         self.hover_cards.close();
         self.palette_open = false;
-        self.board_ui.open_menu_item = None;
-        self.board_ui.open_menu_sub = None;
+        self.row_menu = None;
 
         if matches!(self.route, Route::RunDetail { .. }) {
             self.navigate(Route::RunDetail { project, run_id });

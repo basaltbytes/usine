@@ -6,7 +6,7 @@ use usine_rune_core::config::Flag;
 use usine_rune_core::version_gate::UpdateChannel;
 
 use super::{
-    Command, CommandId, CommandScope, PageTarget, Section, Target, diff, ids, pages, tabs,
+    Command, CommandId, CommandScope, PageTarget, Section, Target, diff, ids, links, pages, tabs,
 };
 use crate::menu_bar::PLACE;
 use crate::state::{AppState, ConversationFilter, ScopeFilter};
@@ -31,7 +31,9 @@ pub(super) fn commands() -> Vec<Command> {
     commands.extend(loop_commands());
     commands.extend(page_commands());
     commands.extend(diff::commands());
+    let link = links::copies(&commands);
     let tabs = tabs::commands(&commands);
+    commands.push(link);
     commands.extend(tabs);
     commands
 }
@@ -229,7 +231,7 @@ fn row_commands() -> Vec<Command> {
         .default_target(AppState::commanded_conversation_listed)
         .titled(|_| "Copy link".into())
         .section(Section::Page)
-        .available(|s| s.shows_conversations() && s.server.url.is_some()),
+        .available(|s| s.shows_conversations() && s.web_url().is_some()),
         Command::new(ids::CONVERSATION_CLEAR_FILTERS, "Clear filters", |s, _| {
             s.clear_conversation_filters();
         })

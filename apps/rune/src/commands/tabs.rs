@@ -4,7 +4,8 @@ use rune::{Chord, ChordKey, ChordMod, Tx};
 use usine_rune_core::config::TABS;
 
 use super::first_party::{no_surface_over_page, primary, shows_toolbar};
-use super::{Command, CommandCall, CommandId, Outcome, Section, Target, TargetForm, ids};
+use super::links::calls_one_of;
+use super::{Command, CommandId, Outcome, Section, Target, TargetForm, ids};
 use crate::state::{AppState, OpenIn, Side, TabId};
 use crate::ui::{palette, shell};
 
@@ -21,6 +22,7 @@ pub(super) fn commands(others: &[Command]) -> Vec<Command> {
             .with(ChordMod::Shift)
     };
     let arrow = |key| Chord::new(key).with(ChordMod::Primary).with(ChordMod::Alt);
+    let page_command = calls_one_of(others, |command| command.opens_page);
     let commands = vec![
         selects(),
         tab_command(ids::TAB_NEW, "New tab", |s, _| {
@@ -82,8 +84,8 @@ pub(super) fn commands(others: &[Command]) -> Vec<Command> {
         .default_target(|s| {
             selected(s).filter(|_| s.workspace.selected_position() + 1 < s.workspace.len())
         }),
-        opens_in(ids::TAB_OPEN, OpenIn::NewTab, page_commands(others)),
-        opens_in(ids::TAB_OPEN_BEHIND, OpenIn::Behind, page_commands(others)),
+        opens_in(ids::TAB_OPEN, OpenIn::NewTab, page_command.clone()),
+        opens_in(ids::TAB_OPEN_BEHIND, OpenIn::Behind, page_command),
     ];
     let commands = commands.into_iter();
     commands.map(|c| c.experimental(TABS, OFF)).collect()
@@ -211,17 +213,4 @@ fn opens_in(id: CommandId, open_in: OpenIn, page_command: TargetForm) -> Command
     .when(no_surface_over_page);
     command.target_form = Some(page_command);
     command
-}
-
-/// Tells the call of a command that opens a page, with the target that it needs.
-fn page_commands(commands: &[Command]) -> TargetForm {
-    let openers = commands.iter().filter(|command| command.opens_page);
-    let openers: Vec<Command> = openers.cloned().collect();
-    std::rc::Rc::new(move |call| {
-        let call = CommandCall::from(call);
-        openers
-            .iter()
-            .filter(|command| command.id == call.id)
-            .any(|command| command.check_target(call.target.as_deref()).is_ok())
-    })
 }

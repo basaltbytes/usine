@@ -50,14 +50,11 @@ pub(crate) fn toggle(state: &mut AppState) {
     state.conversation_ui.palette_panel = panel.open.then(|| panel.view.clone());
     state.close_conversation_panel();
     state.tasks_pool_popover = None;
-    state.board_ui.open_menu_item = None;
-    state.board_ui.open_menu_sub = None;
     if let Some(rs) = state.active_run.as_mut() {
         rs.resume_popover_session = None;
     }
     if let Some(ts) = state.active_task.as_mut() {
         ts.move_menu_open = false;
-        ts.step_menu_run = None;
         ts.walkthrough.picker_open = false;
     }
     state.palette_query = rune::TextEdit::default();

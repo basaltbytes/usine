@@ -4,6 +4,7 @@ mod access;
 mod document;
 mod palette;
 mod review;
+mod row_menus;
 mod run_edits;
 mod stacking;
 

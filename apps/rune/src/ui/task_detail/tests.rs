@@ -4,6 +4,7 @@
 //! lazy `Details` + `Load more runs`, and `Outputs` / `Walkthrough`.
 
 mod merge;
+mod moves;
 
 use std::path::PathBuf;
 

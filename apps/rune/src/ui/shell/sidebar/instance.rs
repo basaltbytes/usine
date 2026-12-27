@@ -3,11 +3,11 @@
 use rune::{El, Icon, text};
 use usine_rune_core::api::types::OperatorView;
 
-use super::row::{TreeRow, labelled_section, set_open};
+use super::row::{PageRow, TreeRow, labelled_section, set_open};
 use crate::commands::{CommandCall, CommandId, OpensPage, ids};
-use crate::state::{AppState, Route};
+use crate::state::{AppState, Route, RowItem};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{brand_mark_el, tone_dot};
+use crate::ui::components::{HasRowMenu, brand_mark_el, tone_dot};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::run::parts::harness_label_for;
 use crate::ui::settings::workers::WorkerStatus;
@@ -30,34 +30,46 @@ pub(super) fn shows(state: &AppState) -> bool {
 pub(super) fn section(state: &AppState) -> El {
     let theme = &state.theme;
     let mut rows = Vec::new();
-    if shows_configuration(state) && state.is_admin() {
+    if lists_groups(state) {
         rows.extend(agents(state, theme));
         rows.extend(workers(state, theme));
-        rows.push(page_row(
-            "Plugins",
-            &icons::PLUG,
-            "nav-plugins",
-            matches!(state.route, Route::Plugins | Route::PluginDetail { .. }),
-            ids::NAV_PLUGINS,
-            theme,
-        ));
+    }
+    rows.extend(pages(state).into_iter().map(|page| page.build(0, state)));
+    labelled_section("instance", "Instance", None, rows, theme)
+}
+
+/// Whether the agents and the workers have their rows.
+pub(super) fn lists_groups(state: &AppState) -> bool {
+    shows_configuration(state) && state.is_admin()
+}
+
+/// The rows after the agents and the workers.
+fn pages(state: &AppState) -> Vec<PageRow> {
+    let mut rows = Vec::new();
+    if lists_groups(state) {
+        rows.push(PageRow {
+            label: "Plugins",
+            glyph: &icons::PLUG,
+            key: "nav-plugins".to_owned(),
+            selected: matches!(state.route, Route::Plugins | Route::PluginDetail { .. }),
+            page: ids::NAV_PLUGINS.into(),
+        });
     }
     if shows_members(state) {
-        rows.push(page_row(
-            "Members",
-            &icons::USERS,
-            "nav-members",
-            state.route == Route::Members,
-            ids::NAV_MEMBERS,
-            theme,
-        ));
+        rows.push(PageRow {
+            label: "Members",
+            glyph: &icons::USERS,
+            key: "nav-members".to_owned(),
+            selected: state.route == Route::Members,
+            page: ids::NAV_MEMBERS.into(),
+        });
     }
     if shows_configuration(state) {
-        rows.push(page_row(
-            "Settings",
-            &icons::GEAR,
-            "nav-instance-settings",
-            matches!(
+        rows.push(PageRow {
+            label: "Settings",
+            glyph: &icons::GEAR,
+            key: "nav-instance-settings".to_owned(),
+            selected: matches!(
                 state.route,
                 Route::InstanceSettings
                     | Route::NewInstanceRule
@@ -67,15 +79,17 @@ pub(super) fn section(state: &AppState) -> El {
                     | Route::InstanceBinding { .. }
                     | Route::InstanceHistory
             ),
-            if state.is_admin() {
-                ids::NAV_SETTINGS
-            } else {
-                ids::NAV_ACCESS
+            page: match state.is_admin() {
+                true => ids::NAV_SETTINGS.into(),
+                false => ids::NAV_ACCESS.into(),
             },
-            theme,
-        ));
+        });
     }
-    labelled_section("instance", "Instance", None, rows, theme)
+    rows
+}
+
+pub(super) fn lists_page(state: &AppState, page: &CommandCall) -> bool {
+    pages(state).iter().any(|row| row.page == *page)
 }
 
 fn agents(state: &AppState, theme: &UsineTheme) -> Vec<El> {
@@ -201,7 +215,12 @@ fn group(
     let open = state.sidebar_open(fold_key);
     let on_list = state.route == list;
     let count = entities.len().to_string();
+    let of = RowItem::Group {
+        fold_key,
+        page: open_list.clone().into(),
+    };
     let head = TreeRow::new(label)
+        .lit(state.row_menu_open(&of))
         .icon(glyph)
         .fold_with_chevron(fold_key, open)
         .selected(on_list || (entity_open && !open))
@@ -216,7 +235,8 @@ fn group(
                 s.run_command(open_list.clone(), tx);
             }
         })
-        .opens_page(open_list);
+        .opens_page(open_list)
+        .row_menu(of);
     let mut rows = vec![head];
     if open {
         rows.extend(entities);
@@ -232,19 +252,4 @@ fn entity_row(
     theme: &UsineTheme,
 ) -> El {
     row.nested(1).selected(selected).build(key, theme, open)
-}
-
-fn page_row(
-    label: &str,
-    glyph: &'static Icon,
-    key: &str,
-    selected: bool,
-    open: CommandId,
-    theme: &UsineTheme,
-) -> El {
-    TreeRow::new(label)
-        .nested(0)
-        .icon(glyph)
-        .selected(selected)
-        .build(key, theme, open)
 }

@@ -1,11 +1,14 @@
 use super::chips::{CHIP_HEIGHT, build_label_chip, build_run_chip, build_task_chip};
 use super::{RenderCtx, collect_inline_replacements};
 use crate::commands::{CommandCall, CommandId, ids};
-use crate::state::AppState;
+use crate::state::{AppState, MenuAnchor, RowItem};
+use crate::ui::components::row_menu::{link_item, page_link};
 use crate::ui::components::{
     in_app_link, is_http_or_https_url, is_root_relative_link, open_external_url, open_markdown_link,
 };
-use rune::{Color, El, InlineAlign, InlineBox, Link, LinkPaint, Span, TextStyle, Tx, rich};
+use rune::{
+    Color, El, InlineAlign, InlineBox, Link, LinkPaint, PointerPress, Span, TextStyle, Tx, rich,
+};
 use rune_kit::markdown::{Inline, Style};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -344,6 +347,22 @@ pub(super) fn render_inline_el(
     }
     if !link_actions.is_empty() {
         let actions = Rc::new(link_actions);
+        let targets = actions.clone();
+        elem = elem.on_link_secondary(
+            move |s: &mut AppState, id: &str, at: PointerPress, _: &mut Tx| {
+                let Some(action) = targets.get(id) else {
+                    return;
+                };
+                let of = match action {
+                    LinkAction::MarkdownUrl(url) => link_item(s, url),
+                    LinkAction::ExternalUrl(url) => RowItem::Address(url.clone()),
+                    LinkAction::Loop(name) => page_link(ids::LOOP_OPEN.on(name.as_str())),
+                    LinkAction::Agent(name) => page_link(ids::AGENT_OPEN.on(name.as_str())),
+                    LinkAction::Worker(name) => page_link(ids::WORKER_OPEN.on(name.as_str())),
+                };
+                s.open_row_menu(of, MenuAnchor::Row { at, row: None });
+            },
+        );
         elem = elem.on_link(move |s: &mut AppState, id: &str, tx: &mut Tx| {
             let Some(action) = actions.get(id) else {
                 return;

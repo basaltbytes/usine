@@ -10,9 +10,11 @@ use usine_rune_core::commands::{DetailKey, TaskKey};
 
 use super::row::{Section, detail, full_width_row};
 use crate::commands::{CommandCall, ids, run_page_target, task_target};
-use crate::state::{AppState, CardKind, RUNNING, Route, Subject};
+use crate::state::{AppState, CardKind, RUNNING, Route, RowItem, RunList, Subject, TaskList};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{item_state_icon, repository_mark_with_pixels, usine_mark_running_el};
+use crate::ui::components::{
+    HasRowMenu, item_state_icon, repository_mark_with_pixels, usine_mark_running_el,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::overview_needs::need_kind_label;
 use crate::ui::run::parts::harness_brand_mark;
@@ -117,15 +119,39 @@ pub(super) fn section(state: &AppState) -> El {
     Running::collect(state).section(state, &state.theme)
 }
 
+/// The items that have a row now: none while the section is folded or left out of the sidebar.
+fn listed_items(state: &AppState) -> Vec<Item> {
+    if !super::shows(state, RUNNING) || !state.sidebar_open(RUNNING) {
+        return Vec::new();
+    }
+    Running::collect(state).items
+}
+
+/// The row of a run in the section.
+pub(crate) struct RunRow {
+    pub(crate) project: Option<String>,
+}
+
+pub(crate) fn run_row(state: &AppState, run: &str) -> Option<RunRow> {
+    let mut items = listed_items(state).into_iter();
+    let item = items.find(|item| matches!(&item.target, Target::Run(id) if id == run))?;
+    Some(RunRow {
+        project: item.project,
+    })
+}
+
+/// Whether the section has a row for this task, which has no run.
+pub(crate) fn lists_task(state: &AppState, item_key: &str) -> bool {
+    listed_items(state).iter().any(|item| {
+        matches!(&item.target, Target::Task { repository, number }
+            if format!("{repository}#{number}") == item_key)
+    })
+}
+
 /// Returns whether the section shows the run of the open run page.
 pub(super) fn lists_open_run(state: &AppState) -> bool {
     matches!(state.route, Route::RunDetail { .. })
-        && state.slots.sidebar.lists(RUNNING)
-        && state.sidebar_open(RUNNING)
-        && Running::collect(state)
-            .items
-            .iter()
-            .any(|item| is_open(item, state))
+        && listed_items(state).iter().any(|item| is_open(item, state))
 }
 
 fn push_unseen(items: &mut Vec<Item>, item: Item) {
@@ -235,13 +261,24 @@ fn item_row(item: &Item, state: &AppState, theme: &UsineTheme) -> El {
             )
         }
     };
-    let command: CommandCall = match (&item.target, item.project.as_deref()) {
-        (Target::Run(id), project) => run_page_target(project, id),
+    let (command, of): (CommandCall, _) = match (&item.target, item.project.as_deref()) {
+        (Target::Run(id), project) => {
+            let of = RowItem::Run {
+                id: id.clone(),
+                list: RunList::Sidebar,
+            };
+            (run_page_target(project, id), Some(of))
+        }
         (Target::Task { repository, number }, Some(project)) => {
-            task_target(project, repository, *number)
+            let of = RowItem::Task {
+                project: project.to_owned(),
+                item_key: format!("{repository}#{number}"),
+                list: TaskList::Sidebar,
+            };
+            (task_target(project, repository, *number), Some(of))
         }
         // Only a project has task pages. Overview lists every need.
-        (Target::Task { .. }, None) => ids::NAV_OVERVIEW.into(),
+        (Target::Task { .. }, None) => (ids::NAV_OVERVIEW.into(), None),
     };
     let detail_key = match &item.target {
         Target::Run(id) => DetailKey::Run(id.clone()),
@@ -282,8 +319,13 @@ fn item_row(item: &Item, state: &AppState, theme: &UsineTheme) -> El {
             .size(1.0, 1.0)
             .a11y_hidden()
     });
-    full_width_row(key, label, selected, theme, command)
-        .description(word)
+    let lit = of.as_ref().is_some_and(|of| state.row_menu_open(of));
+    let row = full_width_row(key, label, selected, lit, theme, command);
+    let row = match of {
+        Some(of) => row.row_menu(of),
+        None => row,
+    };
+    row.description(word)
         .pl(LEAD)
         .pr(TRAIL)
         .gap(GAP)
@@ -334,7 +376,7 @@ fn attempt_item(state: &AppState, entry: &RunningAttemptView) -> Item {
     let run = &entry.run;
     let attempt = &entry.attempt;
     Item {
-        project: project_of(state, Some(&run.loop_name), Some(&run.repository)),
+        project: state.project_of_run(run),
         target: Target::Run(run.id.clone()),
         subject: state.running_subject(entry),
         progress: Progress::Since {
@@ -368,8 +410,8 @@ fn need_item(state: &AppState, need: &NeedView) -> Option<Item> {
     let project = need
         .projects()
         .into_iter()
-        .find(|id| is_listed(state, id))
-        .or_else(|| project_of(state, loop_name, repository.as_deref()));
+        .find(|id| state.lists_project(id))
+        .or_else(|| state.project_of(loop_name, repository.as_deref()));
     let (word, reason) = waits(need);
     Some(Item {
         project,
@@ -415,25 +457,4 @@ fn waits(need: &NeedView) -> (&'static str, Option<String>) {
         "BackgroundWaitNeed" => ("Waiting", sentence()),
         tag => (need_kind_label(tag), sentence()),
     }
-}
-
-/// Returns whether the section can show the heading of `project`: one that was removed stays
-/// cached for a while.
-fn is_listed(state: &AppState, project: &str) -> bool {
-    let projects = state.ordered_projects();
-    projects.iter().any(|listed| listed.project_id() == project)
-}
-
-/// A loop's name starts with its project. The repository decides only when that project is gone.
-fn project_of(
-    state: &AppState,
-    loop_name: Option<&str>,
-    repository: Option<&str>,
-) -> Option<String> {
-    loop_name
-        .and_then(|name| name.split_once('/'))
-        .map(|(project, _)| project)
-        .filter(|project| is_listed(state, project))
-        .map(ToOwned::to_owned)
-        .or_else(|| state.project_for_repository(repository?))
 }

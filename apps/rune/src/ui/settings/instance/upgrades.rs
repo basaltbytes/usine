@@ -11,7 +11,7 @@ use crate::commands::page::{self, PageButton, Takes};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Callout, loading_skeleton_panel, open_external_url, usine_mark_running_el,
+    Callout, loading_skeleton_panel, open_external_url, percent_encode, usine_mark_running_el,
 };
 use crate::ui::settings::editor::{fact_row, field_divider, settings_card, status_pill};
 
@@ -33,21 +33,9 @@ pub(crate) fn release_ref(version: &str) -> String {
     format!("@usine/server@{version}")
 }
 
-fn percent_encode_component(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for byte in input.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
-
 pub(crate) fn upgrade_compare_url(running: &str, available: &str) -> String {
-    let from = percent_encode_component(&release_ref(running));
-    let to = percent_encode_component(&release_ref(available));
+    let from = percent_encode(&release_ref(running));
+    let to = percent_encode(&release_ref(available));
     format!("https://github.com/basaltbytes/usine/compare/{from}...{to}")
 }
 

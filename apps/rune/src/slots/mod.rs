@@ -134,6 +134,11 @@ impl<T> Slot<T> {
         self.shown(state).next().is_some()
     }
 
+    /// Whether the slot draws the entry `id` now.
+    pub(crate) fn shows(&self, id: &str, state: &AppState) -> bool {
+        self.shown(state).any(|entry| entry.id == id)
+    }
+
     fn shown<'a>(&'a self, state: &'a AppState) -> impl Iterator<Item = &'a Entry<T>> + 'a {
         let entries = self.arranged().into_iter();
         entries.filter(|entry| (entry.visible)(state))

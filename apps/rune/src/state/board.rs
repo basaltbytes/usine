@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use super::{AppState, AskedFrom, Route};
 use rune::{Live, TextEdit};
 use usine_rune_core::api::types::{
-    BoardLaneView, BoardTaskView, CreatedIssue, ProjectView, RunSummaryView,
+    BoardLaneView, BoardTaskView, CreatedIssue, ProjectView, RunSummaryView, TaskView,
 };
 use usine_rune_core::commands::{AppCommand, ReadError};
 use usine_rune_core::config::lane_fold_key;
@@ -23,9 +23,60 @@ pub struct TrackedBoardMove {
     pub item_key: String,
     pub to_lane: String,
     pub phase: BoardMovePhase,
-    pub source_state: String,
-    pub source_lane_labels: Vec<String>,
+    /// Where the row or the page that started the move had the card.
+    pub from: CardPlace,
+    /// The last place in each read that doesn't show the move.
+    pub seen: CardPlaces,
+    /// Where the last read of the task has the card. `None` if a row started the move.
+    pub on_task_page: Option<CardPlace>,
     pub all_lane_labels: Vec<String>,
+}
+
+/// What places a card in a lane: its state, and those of its labels that belong to lanes. The names
+/// of the labels are in lowercase, because GitHub and the server ignore their case.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CardPlace {
+    state: String,
+    lane_labels: Vec<String>,
+}
+
+impl CardPlace {
+    pub fn new(state: &str, labels: &[String], all_lane_labels: &[String]) -> Self {
+        let of_lanes: HashSet<String> = all_lane_labels.iter().map(|l| l.to_lowercase()).collect();
+        let mut lane_labels: Vec<String> = labels.iter().map(|l| l.to_lowercase()).collect();
+        lane_labels.retain(|label| of_lanes.contains(label));
+        lane_labels.sort_unstable();
+        Self {
+            state: state.to_owned(),
+            lane_labels,
+        }
+    }
+}
+
+/// Where each read of a project has a card. `None` if the read has no such card. The read of the
+/// board leaves out the cards of a counted lane, and has no card before the board loads.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CardPlaces {
+    pub board: Option<CardPlace>,
+    pub full: Option<CardPlace>,
+}
+
+impl CardPlaces {
+    /// Takes in where the reads have the card `now`, and returns whether one of them shows that it
+    /// left `from`. A read that was behind and catches up with `from` shows no move yet, but any
+    /// other place in it does from then on. A read that never had the card shows none either.
+    fn show_move(&mut self, now: Self, from: &CardPlace) -> bool {
+        let shows = |seen: &mut Option<CardPlace>, now: Option<CardPlace>| {
+            if now.as_ref() == Some(from) {
+                *seen = now;
+                return false;
+            }
+            now != *seen
+        };
+        let board = shows(&mut self.board, now.board);
+        let full = shows(&mut self.full, now.full);
+        board || full
+    }
 }
 
 /// Active pointer drag gesture on the Kanban Board.
@@ -41,28 +92,12 @@ pub struct BoardDragState {
     pub live_pos: Live<[f32; 2]>,
 }
 
-/// Submenu open inside a Board card's `⋯` contextual menu.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BoardMenuSub {
-    MoveTo,
-    RunHistory,
-}
-
-/// Cached lazy-loaded task run history for `CardMenu` -> `Run history`.
+/// Cached lazy-loaded task run history for **Run history** in the menu of a task.
 #[derive(Clone, Debug, Default)]
 pub struct TaskRunHistoryCache {
     pub loading: bool,
     pub runs: Option<Vec<RunSummaryView>>,
     pub error: Option<String>,
-}
-
-/// Pending cancel-run confirmation dialog state launched from a Board card's `⋯` menu.
-#[derive(Clone, Debug)]
-pub struct BoardCancelConfirm {
-    pub run_id: String,
-    pub loop_name: String,
-    pub item_kind: String,
-    pub item_number: u64,
 }
 
 /// Paginated items fetched for a folded history lane on the Kanban Board.
@@ -156,9 +191,6 @@ pub struct BoardUiState {
     pub moves: HashMap<String, Vec<TrackedBoardMove>>,
     pub move_errors: HashMap<String, String>,
     pub fold_overrides: HashMap<String, bool>,
-    pub open_menu_item: Option<String>,
-    pub open_menu_sub: Option<BoardMenuSub>,
-    pub confirm_cancel: Option<BoardCancelConfirm>,
     pub run_history: HashMap<(String, u64), TaskRunHistoryCache>,
     pub pending_run_actions: HashMap<String, String>,
     /// Where **Run again** was selected, by the run it repeats, until the server answers.
@@ -173,9 +205,6 @@ impl BoardUiState {
         self.drag = None;
         self.viewport_rect = None;
         self.lane_rects.clear();
-        self.open_menu_item = None;
-        self.open_menu_sub = None;
-        self.confirm_cancel = None;
     }
 
     pub fn is_lane_folded(&self, project_id: &str, lane: &BoardLaneView) -> bool {
@@ -187,58 +216,6 @@ impl BoardUiState {
             .get(&key)
             .copied()
             .unwrap_or_else(|| lane.folds_by_default())
-    }
-
-    /// Reconciles `Syncing` optimistic moves against a freshly fetched `ProjectView` and any
-    /// loaded paginated/folded lane snapshots.
-    pub fn reconcile_moves(
-        &mut self,
-        project: &ProjectView,
-        folded_lanes: &HashMap<(String, String), FoldedLaneState>,
-    ) {
-        let pid = project.project_id();
-        let Some(list) = self.moves.get_mut(pid.as_ref()) else {
-            return;
-        };
-        list.retain(|mv| {
-            if mv.phase == BoardMovePhase::Saving {
-                return true;
-            }
-            let current = project
-                .board
-                .lanes
-                .iter()
-                .flat_map(|lane| {
-                    if lane.total_items().is_some()
-                        && let Some(loaded) =
-                            folded_lanes.get(&(pid.as_ref().to_owned(), lane.id().to_owned()))
-                    {
-                        loaded.items.as_slice()
-                    } else {
-                        lane.items()
-                    }
-                })
-                .find(|item| item.item_key == mv.item_key);
-            let Some(item) = current else {
-                return false;
-            };
-            if item.state != mv.source_state {
-                return false;
-            }
-            let mut now_lane_labels: Vec<&str> = item
-                .labels
-                .iter()
-                .filter(|lbl| mv.all_lane_labels.iter().any(|l| l == *lbl))
-                .map(String::as_str)
-                .collect();
-            now_lane_labels.sort_unstable();
-            let mut src: Vec<&str> = mv.source_lane_labels.iter().map(String::as_str).collect();
-            src.sort_unstable();
-            now_lane_labels == src
-        });
-        if list.is_empty() {
-            self.moves.remove(pid.as_ref());
-        }
     }
 }
 
@@ -298,8 +275,69 @@ impl AppState {
             }
             _ => next_offset.map_or(LanePage::Complete, LanePage::Next),
         };
-        if let Some(proj) = self.projects.get(&project) {
-            self.board_ui.reconcile_moves(proj, &self.folded_lanes);
+        self.settle_moves(&project);
+    }
+
+    /// Where the reads of `project` have the card of `item_key` now.
+    pub(crate) fn card_places(
+        &self,
+        project: &str,
+        item_key: &str,
+        all_lane_labels: &[String],
+    ) -> CardPlaces {
+        let place = |card: &BoardTaskView| {
+            (card.item_key == item_key)
+                .then(|| CardPlace::new(&card.state, &card.labels, all_lane_labels))
+        };
+        let shown = |lane: &BoardLaneView| {
+            let key = (project.to_owned(), lane.id().to_owned());
+            let loaded = lane.total_items().and(self.folded_lanes.get(&key));
+            let cards = loaded.map_or(lane.items(), |loaded| loaded.items.as_slice());
+            cards.iter().find_map(place)
+        };
+        let board = self.projects.get(project);
+        let full = self.projects_full.get(project);
+        CardPlaces {
+            board: board.and_then(|read| read.board.lanes.iter().find_map(shown)),
+            full: full.and_then(|read| {
+                let mut cards = read.board.lanes.iter().flat_map(BoardLaneView::items);
+                cards.find_map(place)
+            }),
+        }
+    }
+
+    /// Forgets the saved moves of `project` that a read shows.
+    pub(super) fn settle_moves(&mut self, project: &str) {
+        let Some(mut moves) = self.board_ui.moves.remove(project) else {
+            return;
+        };
+        moves.retain_mut(|mv| {
+            let now = self.card_places(project, &mv.item_key, &mv.all_lane_labels);
+            let left_on_page = mv.on_task_page.as_ref().is_some_and(|now| *now != mv.from);
+            let moved = mv.seen.show_move(now, &mv.from) || left_on_page;
+            mv.phase == BoardMovePhase::Saving || !moved
+        });
+        if !moves.is_empty() {
+            self.board_ui.moves.insert(project.to_owned(), moves);
+        }
+    }
+
+    /// Takes in where a new read of `task` has the cards that moved from its page, and forgets the
+    /// saved moves that it shows.
+    pub(super) fn settle_moves_of_task(&mut self, task: &TaskView) {
+        let mut projects = Vec::new();
+        for (project, moves) in &mut self.board_ui.moves {
+            for mv in moves {
+                let mut items = task.items.iter();
+                let item = items.find(|item| item.item_key == mv.item_key);
+                if let (Some(place), Some(item)) = (&mut mv.on_task_page, item) {
+                    *place = CardPlace::new(&item.state, &item.labels, &mv.all_lane_labels);
+                    projects.push(project.clone());
+                }
+            }
+        }
+        for project in projects {
+            self.settle_moves(&project);
         }
     }
 
@@ -315,14 +353,14 @@ impl AppState {
         if full {
             self.projects_full.insert(id.clone(), project.clone());
             // Preserve paginated lane totals from an existing board projection.
-            self.projects.entry(id).or_insert(project);
+            self.projects.entry(id.clone()).or_insert(project);
         } else {
             if self.projects.is_empty() || self.overview.is_none() {
                 tx.instant();
             }
-            self.board_ui.reconcile_moves(&project, &self.folded_lanes);
-            self.projects.insert(id, project);
+            self.projects.insert(id.clone(), project);
         }
+        self.settle_moves(&id);
     }
 
     pub(super) fn on_project_failed(&mut self, project: &str, full: bool, error: ReadError) {

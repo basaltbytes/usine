@@ -122,10 +122,9 @@ impl AppState {
             rs.confirm_cancel = None;
             rs.action_error = error.clone();
         }
-        for active in self.all_tasks() {
-            if active.step_confirm_cancel.as_deref() == Some(run_id.as_str()) {
-                active.step_confirm_cancel = None;
-            }
+        let asked = self.cancel_run_confirm.as_ref();
+        if asked.is_some_and(|confirm| confirm.run_id == run_id) {
+            self.cancel_run_confirm = None;
         }
         match error {
             Some(msg) => {

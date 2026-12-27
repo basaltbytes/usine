@@ -6,7 +6,7 @@ mod entries;
 mod instance;
 mod projects;
 mod row;
-mod running;
+pub(crate) mod running;
 #[cfg(test)]
 mod tests;
 
@@ -18,7 +18,7 @@ use rune_kit::ScrollBar;
 use rune_kit::shell::Sidebar;
 
 use self::row::TreeRow;
-use crate::commands::{OpensPage, ids};
+use crate::commands::{CommandCall, OpensPage, ids};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::usine_mark_el;
@@ -82,6 +82,33 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
 
 pub(super) fn mount_run_card(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
     running::mount_card(state, theme, overlays);
+}
+
+/// Whether the sidebar has a row for `page`. The app can still open a page that has none, such as one
+/// of a project that is gone.
+pub(crate) fn lists_page(state: &AppState, page: &CommandCall) -> bool {
+    if page.id == ids::NAV_OVERVIEW {
+        shows(state, "overview")
+    } else if page.id == ids::NAV_SETUP {
+        shows(state, "setup")
+    } else {
+        shows(state, "projects") && projects::lists_page(state, page)
+            || shows(state, "instance") && instance::lists_page(state, page)
+    }
+}
+
+/// Whether the sidebar has a row for the project `id`.
+pub(crate) fn lists_project(state: &AppState, id: &str) -> bool {
+    shows(state, "projects") && state.lists_project(id)
+}
+
+/// Whether the sidebar has the rows of the agents and the workers.
+pub(crate) fn lists_groups(state: &AppState) -> bool {
+    shows(state, "instance") && instance::lists_groups(state)
+}
+
+fn shows(state: &AppState, entry: &str) -> bool {
+    state.can_read_overview() && state.slots.sidebar.shows(entry, state)
 }
 
 pub(super) fn mount_account_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {

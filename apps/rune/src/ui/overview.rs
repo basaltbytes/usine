@@ -19,7 +19,7 @@ use usine_rune_core::api::types::{
 };
 
 use crate::commands::{OpensPage, task_target};
-use crate::state::{AppState, full_time_label};
+use crate::state::{AppState, Route, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{item_mark_el, page_header, page_scroll};
 use crate::ui::live_clock::LiveClockKind;
@@ -117,6 +117,11 @@ fn now(state: &AppState) -> DateTime<Utc> {
         .deterministic_now_ms
         .and_then(DateTime::from_timestamp_millis)
         .unwrap_or_else(Utc::now)
+}
+
+/// Whether the page is on screen with the section `id`.
+pub(crate) fn shows_section(state: &AppState, id: &str) -> bool {
+    state.route == Route::Overview && state.slots.overview.shows(id, state)
 }
 
 /// Renders the Overview screen: its header, then the sections that the `overview` slot holds.

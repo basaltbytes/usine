@@ -1,5 +1,5 @@
 use super::StepParams;
-use super::menu::{step_edit_form, step_menu};
+use super::menu::{menu_item, step_edit_form, step_menu};
 use crate::commands::{OpensPage, ids};
 use crate::state::{
     AppState, Pending, PrCompareChoice, TaskTab, day_time_label, duration_label_web,
@@ -8,8 +8,8 @@ use crate::state::{
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{
-    Callout, Pill, external_pill, item_mark_el, open_external_url, panel_card, state_dot,
-    with_shortcut_help,
+    Callout, HasRowMenu, Pill, external_pill, item_mark_el, open_external_url, panel_card,
+    state_dot, with_shortcut_help,
 };
 use crate::ui::run::parts::{run_verdict_el, run_who_el, short_loop_name, short_prefix};
 use crate::ui::stall::resolve_harness_label;
@@ -22,7 +22,7 @@ use usine_rune_core::api::types::{
     AttemptOutcomeView, FailureView, FileChangesScope, RunSummaryView, TaskAttemptChangesView,
     TaskCommentView, TaskView, result_parts, run_verdict_view,
 };
-use usine_rune_core::commands::{AppCommand, RunActionKind};
+use usine_rune_core::commands::AppCommand;
 
 pub(super) fn render_step(params: StepParams<'_>) -> El {
     let StepParams {
@@ -111,7 +111,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
 
     header_left = header_left.child(run_who_el(&run.agent, latest_brain, state, theme));
 
-    let menu_btn = step_menu(state, task_state, run, project_id, theme, overlays);
+    let menu_btn = step_menu(state, run, project_id);
 
     let header_right = row()
         .gap(8.0)
@@ -140,21 +140,29 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         )
         .child(menu_btn);
 
+    let of = menu_item(run);
+    let lit = state.row_menu_open(&of);
+    // Only the header has the menu. The text under it keeps its own, which copies it.
+    let mut header = row()
+        .key(format!("task-step-header-{}", run.id))
+        .w_full()
+        .gap(12.0)
+        .center_y()
+        .justify_between()
+        .flex_wrap()
+        .radius(theme.kit.radius.sm)
+        .row_menu(of);
+    if lit {
+        header = header.fill(theme.colors.hover_subtle);
+    }
+    let header = header.child(header_left).child(header_right);
+
     let mut card = panel_card(col(), theme)
         .w_full()
         .key(format!("task-step-{}", run.id))
         .padding(12.0)
         .gap(8.0)
-        .child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .center_y()
-                .justify_between()
-                .flex_wrap()
-                .child(header_left)
-                .child(header_right),
-        );
+        .child(header);
 
     // Failure line when the run failed.
     if run.state == "Failed"
@@ -359,51 +367,6 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         card = card.child(run_effects_row(
             task, project_id, &pushes, &comments, opened_pr, theme,
         ));
-    }
-
-    // Inline Cancel confirmation for this step.
-    if task_state.step_confirm_cancel.as_deref() == Some(run.id.as_str()) {
-        let rid_confirm = run.id.clone();
-        card = card.child(
-            row()
-                .key(format!("task-step-cancel-confirm-{}", run.id))
-                .w_full()
-                .pt(6.0)
-                .gap(8.0)
-                .center_y()
-                .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-                .child(
-                    text("Stop this run and any active attempt?")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_muted),
-                )
-                .child(
-                    Button::new("Confirm cancel")
-                        .icon(&icons::CLOSE)
-                        .variant(ButtonVariant::Danger)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| {
-                            if let Some(active) = s.active_task.as_mut() {
-                                active.step_confirm_cancel = None;
-                            }
-                            s.start_run_action(&rid_confirm, RunActionKind::Cancel, "Canceling…");
-                        })
-                        .build(&theme.kit)
-                        .key(format!("task-step-confirm-cancel-btn-{}", run.id)),
-                )
-                .child(
-                    Button::new("Keep running")
-                        .variant(ButtonVariant::GhostMuted)
-                        .control_size(ControlSize::Small)
-                        .on_press(|s: &mut AppState| {
-                            if let Some(active) = s.active_task.as_mut() {
-                                active.step_confirm_cancel = None;
-                            }
-                        })
-                        .build(&theme.kit)
-                        .key(format!("task-step-keep-running-btn-{}", run.id)),
-                ),
-        );
     }
 
     // Inline Edit and retry / Edit and run again form for this step.

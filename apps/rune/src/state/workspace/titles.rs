@@ -139,7 +139,7 @@ impl AppState {
             .map(|conversation| conversation.title.as_str())
     }
 
-    fn task_kind(&self, project: &str, repository: &str, number: u64) -> Option<String> {
+    pub(crate) fn task_kind(&self, project: &str, repository: &str, number: u64) -> Option<String> {
         let key = task_key(repository, number);
         if let Some(task) = self.loaded_task(&key) {
             return task_item(task).map(|item| item.kind.clone());

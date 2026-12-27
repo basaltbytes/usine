@@ -3,7 +3,19 @@
 use usine_rune_core::api::types::{Can, TaskOutputView};
 
 use super::{reads, run, sample_run_summary, scene_task, scene_task_walkthrough};
-use crate::state::{AppState, BoardMenuSub, TaskRunHistoryCache, TaskState};
+use crate::state::{
+    AppState, MenuAnchor, RowItem, RowSubmenu, RunList, TaskList, TaskRunHistoryCache, TaskState,
+};
+
+/// The menu under the `⋯` button of the card of issue 142.
+pub(super) fn card(state: &mut AppState) {
+    let of = RowItem::Task {
+        project: "core".to_owned(),
+        item_key: "acme/core#142".to_owned(),
+        list: TaskList::Board,
+    };
+    state.open_row_menu(of, MenuAnchor::Button);
+}
 
 /// The menu of a card on the board, with its earlier runs.
 pub(super) fn board_runs(state: &mut AppState) {
@@ -19,18 +31,16 @@ pub(super) fn board_runs(state: &mut AppState) {
         ),
         ..Default::default()
     };
-    let board = &mut state.board_ui;
-    board
-        .run_history
-        .insert(("acme/core".to_owned(), 142), history);
-    board.open_menu_item = Some("acme/core#142".to_owned());
-    board.open_menu_sub = Some(BoardMenuSub::RunHistory);
+    let histories = &mut state.board_ui.run_history;
+    histories.insert(("acme/core".to_owned(), 142), history);
+    card(state);
+    state.set_row_submenu(Some(RowSubmenu::RunHistory));
 }
 
 /// The menu of a card on the board, with the lanes that the card can move to.
 pub(super) fn board_lanes(state: &mut AppState) {
     board_runs(state);
-    state.board_ui.open_menu_sub = Some(BoardMenuSub::MoveTo);
+    state.set_row_submenu(Some(RowSubmenu::MoveTo));
 }
 
 fn page(state: &mut AppState, open: impl FnOnce(&mut TaskState)) {
@@ -48,8 +58,12 @@ pub(super) fn task_lanes(state: &mut AppState) {
 /// window.
 pub(super) fn task_run(state: &mut AppState) {
     scene_task(state);
+    let of = RowItem::Run {
+        id: "run-142".to_owned(),
+        list: RunList::History,
+    };
+    state.open_row_menu(of, MenuAnchor::Button);
     page(state, |page| {
-        page.step_menu_run = Some("run-142".to_owned());
         for entry in page.pr_item.iter_mut().flat_map(|item| &mut item.entries) {
             entry.text = "Resumes the transcript from the last event.".to_owned();
         }

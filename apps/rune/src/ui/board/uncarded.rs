@@ -9,9 +9,11 @@ use rune::{Cursor, El, Tx, col, el, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{ProjectView, RunSummaryView};
 
-use crate::state::AppState;
+use crate::state::{AppState, RowItem, RunList};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{keep_scroll, section_heading, standard_card, status_badge};
+use crate::ui::components::{
+    HasRowMenu, keep_scroll, lit_row, section_heading, standard_card, status_badge,
+};
 
 /// Returns the project's runs whose `item_key` is not represented by any card on the board.
 pub fn runs_without_card(project: &ProjectView) -> Vec<&RunSummaryView> {
@@ -87,8 +89,13 @@ pub fn view(runs: &[&RunSummaryView], state: &AppState, theme: &UsineTheme) -> E
     for (idx, run) in runs.iter().enumerate() {
         let run_id_row = run.id.clone();
         let open_run = ids::RUN_OPEN.on(run.id.as_str());
-        let mut r = row()
+        let of = RowItem::Run {
+            id: run.id.clone(),
+            list: RunList::Uncarded,
+        };
+        let mut r = lit_row(state.row_menu_open(&of), theme)
             .key(format!("uncarded-run-row-{}", run.id))
+            .row_menu(of)
             .w_full()
             .px(8.0)
             .py(8.0)

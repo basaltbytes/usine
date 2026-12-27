@@ -13,6 +13,7 @@ mod hints;
 mod id;
 pub mod ids;
 mod keymap;
+mod links;
 pub(crate) mod page;
 mod pages;
 mod tabs;
@@ -50,6 +51,8 @@ type Shared<T> = Rc<dyn Fn(&AppState) -> T>;
 type TargetHandler = Rc<dyn Fn(&mut AppState, &str, &mut Tx) -> bool>;
 type TargetForm = Rc<dyn Fn(&str) -> bool>;
 type FullTarget = Rc<dyn Fn(&AppState, &str) -> String>;
+/// The path of a page in the web UI.
+type Address = Rc<dyn Fn(&AppState, &str) -> Option<String>>;
 /// Whether a command runs for a target, or without one.
 type Accepts = Rc<dyn Fn(Option<&str>) -> bool>;
 type KeyContext = Rc<dyn Fn(&AppState, &Tx) -> bool>;
@@ -181,6 +184,8 @@ pub struct Command {
     open_to_plugins: bool,
     /// Whether a call can name a tab to open the page in.
     opens_page: bool,
+    /// See [`Command::address`].
+    address: Option<Address>,
     /// The feature that the command belongs to, and why it is refused while that is off.
     experimental: Option<(Flag, &'static str)>,
     keeps_key: Shared<bool>,
@@ -205,6 +210,7 @@ impl Command {
             when: Rc::new(|state, _| !state.palette_open),
             open_to_plugins: false,
             opens_page: false,
+            address: None,
             experimental: None,
             keeps_key: Rc::new(|_| false),
             run,
@@ -333,6 +339,12 @@ impl Command {
     /// middle press, and `tab.open` then open that page in a tab of its own.
     pub(crate) fn opens_page(mut self) -> Self {
         self.opens_page = true;
+        self
+    }
+
+    /// Tells where the web UI has the page that the command opens. `link.copy` then copies its link.
+    fn address(mut self, path: impl Fn(&AppState, &str) -> Option<String> + 'static) -> Self {
+        self.address = Some(Rc::new(path));
         self
     }
 
@@ -495,6 +507,12 @@ impl Commands {
     /// Whether `call` opens a page, so that it can name a tab to open it in.
     pub(crate) fn opens_page(&self, call: &CommandCall) -> bool {
         self.get(&call.id).is_some_and(|command| command.opens_page)
+    }
+
+    /// Where the web UI has the page of `call`, from the root of the instance.
+    fn address(&self, call: &CommandCall, state: &AppState) -> Option<String> {
+        let address = self.get(&call.id)?.address.as_ref()?;
+        address(state, call.target.as_deref().unwrap_or_default())
     }
 
     /// The registered command that covers the page's own under `id`.

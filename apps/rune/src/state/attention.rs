@@ -29,6 +29,10 @@ pub(crate) fn need_number(need: &NeedView) -> Option<u64> {
     })
 }
 
+fn last_attempt(run: &RunSummaryView) -> Option<u64> {
+    run.attempts.last().map(|attempt| attempt.number)
+}
+
 /// Whether the member may do what an entry has a button of its own for. `can` is what the entry
 /// allows, and its notice can refuse the same as `operation`.
 fn permission(can: Option<Can>, notice: &[Action], operation: &str) -> Can {
@@ -369,6 +373,53 @@ impl AppState {
                     .filter_map(|entry| entry.stall_run()),
             )
             .find(|run| run.id == id)
+    }
+
+    /// The project of a loop. Its name starts with the project, and the repository decides only when
+    /// that project is gone.
+    pub(crate) fn project_of(
+        &self,
+        loop_name: Option<&str>,
+        repository: Option<&str>,
+    ) -> Option<String> {
+        loop_name
+            .and_then(|name| name.split_once('/'))
+            .map(|(project, _)| project)
+            .filter(|project| self.lists_project(project))
+            .map(ToOwned::to_owned)
+            .or_else(|| self.project_for_repository(repository?))
+    }
+
+    pub(crate) fn project_of_run(&self, run: &RunSummaryView) -> Option<String> {
+        self.project_of(Some(&run.loop_name), Some(&run.repository))
+    }
+
+    /// Finds a run as [`Self::run_summary`] does, but in the desk first, which other reads can be
+    /// behind.
+    pub(crate) fn current_run(&self, id: &str) -> Option<&RunSummaryView> {
+        let mut running = self.desk.running.iter().map(|entry| &entry.run);
+        running.find(|run| run.id == id).or_else(|| {
+            let run = self.run_summary(id)?;
+            Some(self.ended_on_desk(run).unwrap_or(run))
+        })
+    }
+
+    /// The run after its end, if the desk has it. `run` can be from an older read, which shows it
+    /// in progress. A read with a later attempt is newer than the desk.
+    fn ended_on_desk(&self, run: &RunSummaryView) -> Option<&RunSummaryView> {
+        let mut ended = self.desk.last_outcomes.iter().map(|entry| &entry.run);
+        ended.find(|ended| ended.id == run.id && last_attempt(ended) >= last_attempt(run))
+    }
+
+    /// Whether the member can still cancel `run`, which can be from an older read than the desk.
+    pub(crate) fn can_cancel(&self, run: &RunSummaryView) -> bool {
+        let mut running = self.desk.running.iter().map(|entry| &entry.run);
+        let refused = running.any(|running| {
+            running.id == run.id
+                && last_attempt(running) >= last_attempt(run)
+                && !running.can.cancel.allowed
+        });
+        run.can.cancel.allowed && !refused && self.ended_on_desk(run).is_none()
     }
 
     pub(crate) fn need_time<'a>(
