@@ -9,7 +9,18 @@ import {
   LINK_SILENCE_MILLIS,
 } from "@usine/api/computer/link";
 import { type ComputerId, type ComputerName, MAX_COMPUTERS } from "@usine/core/computer";
-import { Clock, Duration, Effect, Equal, Option, Queue, Random, Redacted, Ref } from "effect";
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Equal,
+  Option,
+  Queue,
+  Random,
+  Redacted,
+  Ref,
+} from "effect";
 import { Socket } from "effect/socket";
 import type { ServerOrigin } from "../deployment.ts";
 import type { Instance } from "./instance.ts";
@@ -134,7 +145,17 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
       harnesses: reports,
     });
   yield* greet(harnesses);
-  const turns = yield* linkTurns(place, send, (open) => report({ _tag: "Turns", open }));
+  // The instance records the sign-in of a turn from the last report before its seat opens.
+  const current = yield* Deferred.make<void>();
+  if (!reused) yield* Deferred.succeed(current, undefined);
+  const reported = Effect.gen(function* () {
+    if (yield* Deferred.isDone(current)) return;
+    yield* Effect.logInfo("A turn waits: the agents are checked again first", {
+      computer: options.id,
+    });
+    yield* Deferred.await(current);
+  });
+  const turns = yield* linkTurns(place, send, (open) => report({ _tag: "Turns", open }), reported);
   // Requests that arrive during a check share the next one, so checks never add up.
   const checks = yield* Queue.sliding<"reconnected" | "requested">(1);
   const answer = Effect.fn("ComputerLink.checkAgents")(function* () {
@@ -144,6 +165,7 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
       reason: "the instance asked",
     });
     yield* send({ _tag: "HarnessesChecked", harnesses: yield* agents.check });
+    yield* Deferred.succeed(current, undefined);
   });
   /**
    * Says `Hello` again when something changed since the first one. The instance takes any
@@ -173,7 +195,7 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
         ? Effect.logInfo("Stopped a check of the agents: the instance asked for a newer one", {
             computer: options.id,
           })
-        : Effect.void,
+        : Deferred.succeed(current, undefined),
     ),
   );
   yield* Queue.take(checks).pipe(

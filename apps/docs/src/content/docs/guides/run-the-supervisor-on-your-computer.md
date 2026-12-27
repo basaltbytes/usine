@@ -78,7 +78,7 @@ Only your turns run on your computer. When another member posts in the same conv
 
 Before it sends a turn, the instance checks your computer's last report of the harness. If the harness is missing, outdated, or signed out there, your computer checks it again, and the turn fails with the reason if it still can't run.
 
-Each turn records where it ran in `ranOn`: the place, the computer's name, the member, and the kind of sign-in.
+Each turn records where it ran in `ranOn`: the place, the computer's name, the member, and the kind of sign-in. The sign-in is there once your computer has started the turn. A turn that arrives while your computer checks its harnesses after a lost connection starts when that check ends.
 
 ## If your computer isn't connected
 

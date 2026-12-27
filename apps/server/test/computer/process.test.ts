@@ -3,7 +3,7 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { LocalProcess } from "@usine/agents/child-host";
 import { catalog } from "@usine/agents/harness";
-import type { HarnessRuntime } from "@usine/agents/harness/node";
+import { harnessesLive, type HarnessRuntime } from "@usine/agents/harness/node";
 import { Harnesses } from "@usine/agents/harness/registry";
 import { WorkingDirectory } from "@usine/agents/runtime";
 import { SupervisorSeat } from "@usine/agents/supervisor";
@@ -29,13 +29,18 @@ import {
   TurnId,
 } from "@usine/core/conversation";
 import { WorkerName } from "@usine/core/worker";
+import { hostLoginLockLayer } from "@usine/executor/host-login-lock";
+import { makeComputerSeats, makeSourceDownloads } from "@usine/executor/supervisor";
 import {
   Array as Arr,
+  ByteSize,
   Clock,
+  ConfigProvider,
   Deferred,
   Duration,
   Effect,
   Fiber,
+  FileSystem,
   Layer,
   Option,
   Queue,
@@ -53,7 +58,21 @@ import { keepLinked } from "../../src/computer/link.ts";
 import { linkTurns, type TurnPlace } from "../../src/computer/turns.ts";
 import { ServerOrigin } from "../../src/deployment.ts";
 import { alice } from "../auth/fixture.ts";
-import { brain, connected, laptopId, localServer, repository, revision, serve } from "./fixture.ts";
+import {
+  alpha,
+  brain,
+  CODEX,
+  connected,
+  laptopId,
+  localServer,
+  onLaptop,
+  repository,
+  revision,
+  serve,
+  text,
+  until,
+  untilState,
+} from "./fixture.ts";
 
 const platform = Effect.provide([
   NodeServices.layer,
@@ -584,6 +603,104 @@ describe("the agents that a computer reports", () => {
           const kept = yield* connected(client);
           assert.deepStrictEqual(linesOf(kept), linesOf(answered));
         }).pipe(Effect.scoped, platform),
+      TIMEOUT,
+    );
+
+  // Catches a turn that records the sign-in from before the computer was out of reach, and one that
+  // waits for a check that a newer request stopped.
+  for (const { when, asks } of [
+    { when: "after a failure", asks: false },
+    { when: "after a failure, and once more by the member", asks: true },
+  ])
+    it.live(
+      `are checked again ${when}, before a turn records its sign-in`,
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: "usine-plans-" });
+          const codex = `${home}/codex`;
+          yield* fs.writeFileString(
+            codex,
+            `#!/bin/sh\nexec "${process.execPath}" "${CODEX}" "$@"\n`,
+          );
+          yield* fs.chmod(codex, 0o755);
+          const plan = (name: string) => fs.writeFileString(`${home}/plan`, name);
+          yield* plan("pro");
+          const { origin, signIn } = yield* serve;
+          const { client, token: device } = yield* signIn(alice);
+          const seats = yield* makeComputerSeats({
+            root: `${home}/data`,
+            binaries: new Map([[brain.harness, codex]]),
+          }).pipe(
+            Effect.provideService(
+              ConfigProvider.ConfigProvider,
+              ConfigProvider.fromUnknown({ HOME: home, PATH: "/usr/bin:/bin" }),
+            ),
+          );
+          const instance = yield* instanceAt(ServerOrigin.make(origin), device);
+          const downloads = yield* makeSourceDownloads(
+            `${home}/sources`,
+            instance.sources(laptopId),
+            { archive: ByteSize.mebibytes(1), tree: ByteSize.mebibytes(1), concurrency: 1 },
+          );
+          const failures = yield* Ref.make(0);
+          const checks = yield* Ref.make(0);
+          const arrived = yield* Deferred.make<void>();
+          const inspect = Effect.gen(function* () {
+            const check = yield* Ref.updateAndGet(checks, (count) => count + 1);
+            // The check after the failure goes on until the turn has arrived.
+            if (check === 2) yield* Deferred.await(arrived);
+            return yield* seats.inspect;
+          });
+          const dial = yield* Socket.WebSocketConstructor;
+          yield* keepLinked(
+            { ...link(ServerOrigin.make(origin)), token: device },
+            { seats: { ...seats, inspect }, downloads, instance },
+            {
+              refusal: Effect.gen(function* () {
+                yield* Effect.orDie(plan("plus"));
+                yield* Ref.update(failures, (count) => count + 1);
+                return Option.none();
+              }),
+            },
+          ).pipe(
+            // Nothing listens at the address that the first connection gets.
+            Effect.provideService(Socket.WebSocketConstructor, (url, options) =>
+              dial(Ref.getUnsafe(failures) === 0 ? "ws://127.0.0.1:9" : url, options),
+            ),
+            Effect.forkScoped,
+          );
+          const before = yield* connected(client);
+          const linesBefore = before.harnesses.map(({ line }) => line);
+          assert.include(linesBefore, "Codex · ChatGPT Pro", "the link opens with the last report");
+          const { conversation } = yield* client.conversation.startConversation({
+            payload: { scope: alpha, message: { ...text("Hello"), place: onLaptop } },
+          });
+          yield* until(client, conversation.id, ({ turns }) =>
+            turns.every(({ state }) => state._tag !== "Queued"),
+          );
+          // A turn that doesn't wait has opened its seat by then.
+          yield* Effect.sleep("300 millis");
+          if (asks) yield* client.computer.checkComputer({ params: { computer: laptopId } });
+          else yield* Deferred.succeed(arrived, undefined);
+          const { turns } = yield* untilState(client, conversation.id, "Succeeded");
+          const { events } = yield* client.conversation.conversationEvents({
+            params: { conversation: conversation.id },
+            query: {},
+          });
+          const recorded = [
+            ...turns.map(({ ranOn }) => Option.fromNullOr(ranOn)),
+            ...events.flatMap(({ event }) =>
+              event._tag === "SessionTokensUpdated" ? [event.ranOn] : [],
+            ),
+          ].map((ranOn) => Option.getOrNull(Option.flatMap(ranOn, ({ signIn }) => signIn)));
+          const now = SignInLabel.make("ChatGPT Plus");
+          assert.deepStrictEqual(recorded, [now, now], "the turn and its usage");
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(harnessesLive.pipe(Layer.provideMerge(hostLoginLockLayer))),
+          platform,
+        ),
       TIMEOUT,
     );
 });

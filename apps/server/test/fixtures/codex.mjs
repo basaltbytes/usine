@@ -1,4 +1,5 @@
-// A stand-in for the Codex CLI on a member's computer, signed in with a ChatGPT plan. It speaks the
+// A stand-in for the Codex CLI on a member's computer, signed in with a ChatGPT plan: the one in the
+// file `plan` in its home folder, or else `plus`. It speaks the
 // app-server protocol, and appends each start, thread, turn, and tool result to `codex.log` in its
 // home folder. A message asks for what it does: `CALL <tool> <json>` calls a tool, `READ <file>`
 // answers with a file of the working directory, `ATTACHED` with the turn's attachment, `WAIT` never answers, and `LIMIT` reaches the
@@ -108,11 +109,16 @@ const runTurn = async (threadId, turnId, prompt) => {
   complete({ status: "completed" });
 };
 
+const planType = () => {
+  const file = join(process.env.HOME, "plan");
+  return existsSync(file) ? readFileSync(file, "utf8") : "plus";
+};
+
 const respond = (method, params) => {
   switch (method) {
     case "account/read":
       return {
-        account: { type: "chatgpt", planType: "plus", email: "ada@example.com" },
+        account: { type: "chatgpt", planType: planType(), email: "ada@example.com" },
         requiresOpenaiAuth: true,
       };
     case "model/list":

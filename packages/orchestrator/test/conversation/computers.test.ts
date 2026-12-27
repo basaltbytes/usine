@@ -1,9 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
+import { LINK_PROTOCOL } from "@usine/api/computer/link";
 import { InstanceScope, PermissionGrant, permits, RequestPermissions } from "@usine/core/access";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
 import { type SupervisorPlacementService, SupervisorUnavailable } from "@usine/agents/supervisor";
-import { HarnessReport, instancePlace } from "@usine/core/computer";
+import { ComputerName, HarnessReport, instancePlace, type RanOn } from "@usine/core/computer";
 import { DateTime, Deferred, Effect, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { Computers } from "../../src/computers/computers.ts";
@@ -487,6 +488,51 @@ describe("a turn that can't run on its computer", () => {
         const answered = yield* lastState(conversation.id, "Succeeded");
         const ranOn = Option.getOrThrow(answered.turns[1]?.ranOn ?? Option.none());
         assert.strictEqual(Option.getOrNull(ranOn.signIn), "Claude Pro");
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  // Catches a turn and a usage with the sign-in from before the computer was out of reach.
+  it.live("records the sign-in that its computer reports last before the seat opens", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const { layer } = yield* conversations(store, { scripts: [] });
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const computer = yield* connect(ada);
+        const { conversation } = yield* service.start(
+          { ...request("Hello"), message: { ...message("Hello"), ...onLaptop } },
+          as(ada),
+        );
+        const seat = yield* computer.take("OpenSeat");
+        const signInOf = (ranOn: Option.Option<RanOn>) =>
+          Option.getOrNull(Option.flatMap(ranOn, ({ signIn }) => signIn));
+        const opening = yield* service.read(conversation.id);
+        assert.strictEqual(signInOf(opening.turns[0]?.ranOn ?? Option.none()), null);
+        yield* computer.say({
+          _tag: "Hello",
+          protocol: LINK_PROTOCOL,
+          version: "0.10.0",
+          computer: laptop,
+          name: ComputerName.make("ada-laptop"),
+          harnesses: [reportOf("Claude Pro")],
+        });
+        yield* computer.accept(seat);
+        const running = yield* service.read(conversation.id);
+        assert.strictEqual(signInOf(running.turns[0]?.ranOn ?? Option.none()), "Claude Pro");
+        yield* computer.reply(seat, "Hi", 10);
+        const { turns } = yield* lastState(conversation.id, "Succeeded");
+        const [turn] = turns;
+        assert(turn?.state._tag === "Succeeded");
+        const usage = Option.getOrThrow(turn.state.usage);
+        const events = yield* service.events(conversation.id, 0, 100);
+        const reported = events.flatMap(({ event }) =>
+          event._tag === "SessionTokensUpdated" ? [event.ranOn] : [],
+        );
+        const recorded = [turn.ranOn, usage.ranOn, ...reported].map((ranOn) =>
+          String(signInOf(ranOn)),
+        );
+        assert.deepStrictEqual(recorded, ["Claude Pro", "Claude Pro", "Claude Pro"]);
       }).pipe(asOperator, Effect.provide(layer));
     }).pipe(Effect.scoped),
   );
