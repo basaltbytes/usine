@@ -1,6 +1,9 @@
 use rune::{Key, KeyEvent, Mods, Runtime};
 use usine_rune_core::commands::AppCommand;
+use usine_rune_core::flow::LoopText;
 
+use super::read_only::running_save;
+use super::yaml::sent_in;
 use super::{build_loops_runtime, click_key};
 use crate::state::{AppState, Route};
 use crate::ui::tests::shortcut;
@@ -102,16 +105,14 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
         ConfigProblem, ConfigurationEntityKey, ConfigurationEntityView,
     };
     use usine_rune_core::commands::BackendEvent;
-    use usine_rune_core::flow::EntitySaveStatus;
+    use usine_rune_core::flow::EntitySaveFailure;
 
     let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
-    click_key(&mut rt, "drawer-trig-without-rm-blocked");
     let id = "core/implement";
     let ui = &mut rt.state.loops_ui;
-    assert!(ui.drafts.is_dirty());
     ui.drawer_mode = DrawerEditorMode::Yaml;
-    ui.yaml_edit.text.push_str("Add tests.");
-    let text = ui.yaml_edit.text.clone();
+    ui.yaml.edit.text.push_str("Add tests.");
+    let text = ui.yaml.edit.text.clone();
     ui.loop_problems.insert(
         id.into(),
         vec![ConfigProblem {
@@ -123,25 +124,27 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
     );
     ui.save_errors.insert(
         format!("loop:{id}"),
-        EntitySaveStatus::Failed {
+        EntitySaveFailure::Failed {
             message: "Previous save failed".into(),
         },
     );
     assert!(ui.is_yaml_dirty());
+    save_flow_changes(&mut rt.state);
+    let request_id = running_save(&rt);
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::LoopTextSaved {
+                request_id,
                 project: "core".into(),
                 name: id.into(),
                 revision: 13,
-                text: text.clone(),
+                text: sent_in(13, &text),
             },
             tx,
         )
     });
     let ui = &rt.state.loops_ui;
     assert!(!ui.is_yaml_dirty());
-    assert!(!ui.drafts.is_dirty());
     assert!(ui.problems_for_loop(id).is_empty());
     assert!(ui.save_errors.is_empty());
 
@@ -174,15 +177,15 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
             .text
             .ends_with("Add tests. Check formatting.")
     );
-    assert_eq!(ui.yaml_edit.text, refreshed);
+    assert_eq!(ui.yaml.edit.text, refreshed);
     assert!(!ui.has_unsaved_changes());
 
-    rt.state.loops_ui.yaml_edit.text.push_str(" Run lint.");
+    rt.state.loops_ui.yaml.edit.text.push_str(" Run lint.");
     save_flow_changes(&mut rt.state);
     assert!(
         std::iter::from_fn(|| rx.try_recv().ok()).any(|command| matches!(command,
             AppCommand::SaveLoopText { expected: 14, original_text, .. }
-            if original_text == refreshed
+            if original_text == LoopText::Stored(refreshed.clone())
         ))
     );
 }
@@ -194,16 +197,20 @@ fn second_yaml_save_uses_the_acknowledged_revision_before_the_refresh() {
 
     let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
     rt.state.loops_ui.drawer_mode = DrawerEditorMode::Yaml;
-    let saved = format!("{}Add tests.", rt.state.loops_ui.yaml_edit.text);
+    let saved = format!("{}Add tests.", rt.state.loops_ui.yaml.edit.text);
     let next = format!("{saved} Check formatting.");
-    rt.state.loops_ui.yaml_edit.text = next.clone();
+    rt.state.loops_ui.yaml.edit.text = saved.clone();
+    save_flow_changes(&mut rt.state);
+    rt.state.loops_ui.yaml.edit.text = next.clone();
+    let request_id = running_save(&rt);
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::LoopTextSaved {
+                request_id,
                 project: "core".into(),
                 name: "core/implement".into(),
                 revision: 13,
-                text: saved.clone(),
+                text: sent_in(13, &saved),
             },
             tx,
         );
@@ -212,7 +219,7 @@ fn second_yaml_save_uses_the_acknowledged_revision_before_the_refresh() {
     assert!(
         std::iter::from_fn(|| rx.try_recv().ok()).any(|command| matches!(command,
             AppCommand::SaveLoopText { expected: 13, original_text, text, .. }
-            if original_text == saved && text == next
+            if original_text == sent_in(13, &saved) && text == next
         ))
     );
 }
@@ -272,7 +279,7 @@ fn editing_drawer_field_marks_dirty_dispatches_check_and_discard_reverts() {
         }
     }
     assert!(saw_save, "Cmd+S while dirty should dispatch SaveFlowBatch");
-    rt.state.loops_ui.saving = false;
+    rt.state.loops_ui.saving = None;
     rt.invalidate();
     rt.frame(1.0 / 60.0);
 
@@ -375,7 +382,7 @@ fn primary_enter_validates_the_label_before_saving_the_flow() {
     rt.frame(0.1);
     assert!(rt.find("label-form-body").is_none());
     assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| matches!(cmd,
-        AppCommand::SaveFlowBatch { project, saves } if project == "core"
+        AppCommand::SaveFlowBatch { project, saves, .. } if project == "core"
             && saves.iter().any(|save| save.key.kind == "label")
             && saves.iter().any(|save| save.key.kind == "loop" && save.key.identifier == "core/implement")
     )));

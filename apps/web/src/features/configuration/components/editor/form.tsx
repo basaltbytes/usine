@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ShouldBlockFn } from "@tanstack/react-router";
 import type {
   ConfigurationEntityKey,
   ConfigurationRevisionNumber,
@@ -12,6 +13,7 @@ import { ErrorAlert } from "~/components/error-alert";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { EntityFields, hasEntityFields } from "~/features/configuration/components/forms/entity";
+import { LeaveGuard } from "~/features/configuration/components/leave-guard";
 import {
   type EditorDraft,
   draftPayload,
@@ -69,6 +71,8 @@ type ConfigurationEditorFormProps = {
    * Discard changes, which needs one too.
    */
   readonly requireChange?: boolean;
+  /** Returns whether a navigation drops the draft. The editor then asks first if it changed. */
+  readonly dropsDraft?: ShouldBlockFn | undefined;
   /** Called at each change to the draft. */
   readonly onEdit?: () => void;
   readonly onSaved: () => void;
@@ -93,6 +97,7 @@ const EditorForm = ({
   entity,
   initial,
   requireChange = false,
+  dropsDraft,
   onEdit,
   onSaved,
   cancel,
@@ -165,6 +170,7 @@ const EditorForm = ({
         write.mutate({ action: "save", key: entity, payload }, { onSuccess: onSaved });
       }}
     >
+      {dropsDraft !== undefined && <LeaveGuard unsaved={changed} drops={dropsDraft} />}
       {hasForm && (
         <CommandButton
           command={editor.mode === "form" ? formCopy.text : formCopy.form}

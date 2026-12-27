@@ -40,6 +40,8 @@ export type LoopFlowStore = {
     /** Waits for `releaseLabelDrafts` before answering. */
     readonly hold?: boolean;
   }>;
+  /** Whether each save of a loop waits for `releaseLoopSaves`. */
+  readonly holdSaves?: boolean;
   /**
    * Validation problems that the store returns for a save of a loop, by loop name. A problem names
    * the saved loop unless it names another loop in `loop`.
@@ -65,14 +67,27 @@ export type EntityWrite = {
 };
 
 const writes = new WeakMap<Page, Array<EntityWrite>>();
-const labelDraftReleases = new WeakMap<Page, () => void>();
 
-export const releaseLabelDrafts = ({ page }: { readonly page: Page }) => {
-  const release = labelDraftReleases.get(page);
-  if (release === undefined) throw new Error("No label draft responses configured");
-  release();
-  labelDraftReleases.delete(page);
+/** Returns how a test holds the responses to its page's `requests` back, and how it releases them. */
+const heldResponses = (requests: string) => {
+  const releases = new WeakMap<Page, () => void>();
+  return {
+    /** Returns a promise that settles once the test releases the responses of `page`. */
+    hold: (page: Page) => new Promise<void>((resolve) => releases.set(page, resolve)),
+    release: ({ page }: { readonly page: Page }) => {
+      const release = releases.get(page);
+      if (release === undefined) throw new Error(`No ${requests} responses configured`);
+      release();
+      releases.delete(page);
+    },
+  };
 };
+
+const labelDrafts = heldResponses("label draft");
+const loopSaves = heldResponses("loop save");
+
+export const releaseLabelDrafts = labelDrafts.release;
+export const releaseLoopSaves = loopSaves.release;
 
 const Replacement = Schema.Struct({ value: Schema.Unknown, expected: Schema.Finite });
 const Deletion = Schema.Struct({ expected: Schema.Finite });
@@ -274,9 +289,7 @@ export const loopFlowResponses = async (
   );
   await entityRoutes("label", labels);
   await entityRoutes("project", projects);
-  const draftsReleased = new Promise<void>((resolve) => {
-    labelDraftReleases.set(page, resolve);
-  });
+  const draftsReleased = labelDrafts.hold(page);
   // A label draft is a dry run: it answers with the test's answer for the draft, and saves nothing.
   await page.route("**/api/configuration/entities/label/*/draft", async (route) => {
     const request = route.request();
@@ -312,6 +325,7 @@ export const loopFlowResponses = async (
       // The page cancels the request of a draft that changed since.
       .catch(() => undefined);
   });
+  const savesReleased = loopSaves.hold(page);
   // The loop check is a dry run: it answers with the test's problems for the loop and saves nothing.
   await page.route("**/api/configuration/loops/check", (route) => {
     const { name } = Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String }))(
@@ -329,6 +343,7 @@ export const loopFlowResponses = async (
     }
     const { value, expected } = Schema.decodeUnknownSync(Replacement)(request.postDataJSON());
     log.push({ kind: "loop", identifier: loop, value, expected });
+    if (store.holdSaves === true) await savesReleased;
     const before = values.get(loop);
     if (pending.delete(loop) && before !== undefined) {
       values.set(loop, {

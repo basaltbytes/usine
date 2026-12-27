@@ -710,6 +710,13 @@ const loopList = (loops: ReadonlyArray<string>) =>
     ? loops.join(" and ")
     : `${loops.slice(0, -1).join(", ")}, and ${loops.at(-1) ?? ""}`;
 
+export const leaveCopy = {
+  title: "Discard unsaved changes?",
+  description: "Leaving this page drops the changes that you haven't saved.",
+  stay: "Keep editing",
+  discard: "Discard",
+};
+
 export const flowCopy = {
   views: { label: "Loops view", list: "List", flow: "Flow" },
   canvas: "Label changes of the project's loops",
@@ -753,11 +760,10 @@ export const flowCopy = {
   save: "Save",
   saving: "Saving…",
   discard: "Discard",
-  leave: {
-    title: "Discard unsaved changes?",
-    description: "Leaving this page drops the changes that you haven't saved.",
-    stay: "Keep editing",
-    discard: "Discard",
+  deleted: {
+    message: (loop: string) =>
+      `Loop ${loop} was deleted. Your unsaved changes to it can't be saved.`,
+    discard: "Discard changes",
   },
   saveSummary: (saved: FlowCounts, failed: FlowCounts) =>
     [

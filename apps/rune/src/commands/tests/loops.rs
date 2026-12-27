@@ -32,18 +32,18 @@ fn unsaved_yaml_holds_back_the_drawer_of_another_loop() {
     click(&mut rt, "drawer-yaml-editor");
     rt.paste("# Mine");
     frame(&mut rt);
-    let text = rt.state.loops_ui.yaml_edit.text.clone();
+    let text = rt.state.loops_ui.yaml.edit.text.clone();
     assert!(text.contains("# Mine"));
 
     // The loop that is open already keeps its text without a question.
     call(&mut rt, IMPLEMENT);
     assert!(rt.find("leave-guard-discard-btn").is_none());
-    assert_eq!(rt.state.loops_ui.yaml_edit.text, text);
+    assert_eq!(rt.state.loops_ui.yaml.edit.text, text);
 
     call(&mut rt, REVIEW);
     click(&mut rt, "leave-guard-stay-btn");
     assert_eq!(drawer(&rt), Some("core/implement"));
-    assert_eq!(rt.state.loops_ui.yaml_edit.text, text);
+    assert_eq!(rt.state.loops_ui.yaml.edit.text, text);
     assert!(rt.state.loops_ui.is_yaml_dirty());
 
     call(&mut rt, REVIEW);
@@ -131,6 +131,7 @@ fn a_flow_saves_once_until_the_server_answers() {
     assert_eq!(saves.count(), 1);
 
     let refused = BackendEvent::FlowSaveFinished {
+        request_id: rt.state.loops_ui.saving.expect("a running save"),
         project: "core".to_owned(),
         results: Vec::new(),
         summary: "Nothing was saved".to_owned(),

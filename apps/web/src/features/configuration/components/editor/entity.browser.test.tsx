@@ -357,9 +357,7 @@ it("keeps a loop draft when a refresh removes the loop", async () => {
     configurationQuery().queryKey,
     ConfigurationView.make({ ...configurationFixture(), loops: [] }),
   );
-  await expect
-    .element(page.getByText("loops/start-dev.md", { exact: true }))
-    .not.toBeInTheDocument();
+  await expect.element(page.getByText("Loop not found", { exact: true })).toBeVisible();
   await expect.element(source).toHaveValue("keep this loop draft");
   await button("Cancel").click();
   await expect.element(page.getByText("Loop not found", { exact: true })).toBeVisible();
