@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { LINK_PROTOCOL } from "@usine/api/computer/link";
 import type { GitHubUserId } from "@usine/core/access";
 import { changeBusLayer } from "@usine/core/changes";
 import { ComputerId, ComputerName } from "@usine/core/computer";
@@ -260,6 +261,44 @@ describe("a member's computers", () => {
       yield* TestClock.adjust("10 seconds");
       yield* say("API key");
       yield* expectReport("API key");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        computersLayer.pipe(Layer.provide(Layer.merge(memoryComputerStoreLayer, changeBusLayer))),
+      ),
+    ),
+  );
+
+  // Catches a report from before a check that answers it, one that the instance drops, and one that
+  // names another computer.
+  it.effect("stores a repeated hello of the computer, which answers no check", () =>
+    Effect.gen(function* () {
+      const computers = yield* Computers;
+      const computer = yield* connect(ada);
+      const greet = (id: ComputerId, signIn: string) =>
+        computer.say({
+          _tag: "Hello",
+          protocol: LINK_PROTOCOL,
+          version: "0.10.0",
+          computer: id,
+          name: ComputerName.make("ada-laptop"),
+          harnesses: [reportOf(signIn)],
+        });
+      const expectReport = Effect.fn(function* (signIn: string) {
+        const { computer: stored } = yield* computers.get(ada.id, laptop);
+        assert.deepStrictEqual(stored.harnesses, [reportOf(signIn)]);
+      });
+      yield* greet(ComputerId.make("another"), "API key");
+      yield* expectReport("Claude Max");
+      const checking = yield* computers.check(ada.id, laptop).pipe(Effect.forkScoped);
+      yield* computer.take("CheckHarnesses");
+      yield* greet(laptop, "API key");
+      yield* expectReport("API key");
+      yield* TestClock.adjust("1 second");
+      assert.isUndefined(checking.pollUnsafe(), "the check waits for its own report");
+      yield* computer.say({ _tag: "HarnessesChecked", harnesses: [reportOf("Claude Pro")] });
+      const checked = yield* Fiber.join(checking);
+      assert.deepStrictEqual(checked.computer.harnesses, [reportOf("Claude Pro")]);
     }).pipe(
       Effect.scoped,
       Effect.provide(

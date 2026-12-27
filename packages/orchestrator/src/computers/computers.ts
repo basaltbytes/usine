@@ -228,9 +228,11 @@ export const computersLayer = Layer.effect(
       return yield* store.see({ member: link.member, id: link.id, name, harnesses, at });
     });
 
+    /** Stores a report of `link`. Only one that is `requested` answers the checks that wait. */
     const report = Effect.fn("Computers.report")(function* (
       link: ComputerLink,
       harnesses: ReadonlyArray<HarnessReport>,
+      requested: boolean,
     ) {
       yield* Effect.annotateCurrentSpan({ member: link.member, computer: link.id });
       if (!link.isOpen())
@@ -245,21 +247,39 @@ export const computersLayer = Layer.effect(
           Effect.logError("Computer report not stored", { computer: link.id, operation }),
         ),
         Effect.matchEffect({
-          onSuccess: () => answerChecks(link, Effect.void),
-          onFailure: (error) => answerChecks(link, Effect.fail(error)),
+          onSuccess: () => (requested ? answerChecks(link, Effect.void) : Effect.void),
+          onFailure: (error) => (requested ? answerChecks(link, Effect.fail(error)) : Effect.void),
         }),
       );
       yield* notify(link.member);
     }, changes.withPermit);
 
-    /** Whether to take a report that arrives now: one that a check asked for, or a late enough one. */
-    const takesReport = Effect.fnUntraced(function* (link: ComputerLink) {
+    /**
+     * Whether to take a report that arrives now: one that a check asked for, or a late enough one. A
+     * repeated `Hello` isn't an `answer`, so the checks still wait for theirs.
+     */
+    const takesReport = Effect.fnUntraced(function* (link: ComputerLink, answer: boolean) {
       const now = yield* Clock.currentTimeMillis;
-      return yield* Ref.modify(link.reporting, ({ asked, lastAt }): readonly [boolean, Reporting] =>
-        asked === 0 && Option.exists(lastAt, (at) => now - at < REPORT_INTERVAL)
-          ? [false, { asked, lastAt }]
-          : [true, { asked: Math.max(0, asked - 1), lastAt: Option.some(now) }],
+      return yield* Ref.modify(
+        link.reporting,
+        ({ asked, lastAt }): readonly [boolean, Reporting] => {
+          const answers = answer && asked > 0;
+          return !answers && Option.exists(lastAt, (at) => now - at < REPORT_INTERVAL)
+            ? [false, { asked, lastAt }]
+            : [true, { asked: answers ? asked - 1 : asked, lastAt: Option.some(now) }];
+        },
       );
+    });
+    const receiveReport = Effect.fnUntraced(function* (
+      link: ComputerLink,
+      harnesses: ReadonlyArray<HarnessReport>,
+      answer: boolean,
+    ) {
+      if (yield* takesReport(link, answer)) return yield* report(link, harnesses, answer);
+      yield* Effect.logWarning("Ignored a report that followed another one too soon", {
+        member: link.member,
+        computer: link.id,
+      });
     });
 
     const receive = (link: ComputerLink) => (message: ComputerMessage, bytes: number) => {
@@ -267,18 +287,15 @@ export const computersLayer = Layer.effect(
         case "Ping":
           return Effect.void;
         case "Hello":
-          return Effect.logWarning("Ignored a second hello on a computer link", {
-            computer: link.id,
-          });
+          return message.computer === link.id
+            ? receiveReport(link, message.harnesses, false)
+            : Effect.logWarning("Ignored the hello of another computer on a computer link", {
+                member: link.member,
+                computer: link.id,
+                other: message.computer,
+              });
         case "HarnessesChecked":
-          return Effect.flatMap(takesReport(link), (takes) =>
-            takes
-              ? report(link, message.harnesses)
-              : Effect.logWarning("Ignored a report that followed another one too soon", {
-                  member: link.member,
-                  computer: link.id,
-                }),
-          );
+          return receiveReport(link, message.harnesses, true);
         default: {
           const turn = link.turns.get(message.turn);
           return turn === undefined

@@ -124,14 +124,16 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
         }),
       ),
     );
-  yield* send({
-    _tag: "Hello",
-    protocol: LINK_PROTOCOL,
-    version: options.version,
-    computer: options.id,
-    name: options.name,
-    harnesses,
-  });
+  const greet = (reports: typeof harnesses) =>
+    send({
+      _tag: "Hello",
+      protocol: LINK_PROTOCOL,
+      version: options.version,
+      computer: options.id,
+      name: options.name,
+      harnesses: reports,
+    });
+  yield* greet(harnesses);
   const turns = yield* linkTurns(place, send, (open) => report({ _tag: "Turns", open }));
   // Requests that arrive during a check share the next one, so checks never add up.
   const checks = yield* Queue.sliding<"reconnected" | "requested">(1);
@@ -143,7 +145,10 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
     });
     yield* send({ _tag: "HarnessesChecked", harnesses: yield* agents.check });
   });
-  /** Reports what changed since the report that `Hello` had. */
+  /**
+   * Says `Hello` again when something changed since the first one. The instance takes any
+   * `HarnessesChecked` as the answer to a request, which can cross this report on the network.
+   */
   const refresh = Effect.fn("ComputerLink.refreshAgents")(function* () {
     yield* Effect.annotateCurrentSpan({ computer: options.id });
     yield* Effect.logInfo("Checking the agents again", {
@@ -155,10 +160,10 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
       return yield* Effect.logInfo("Sending no new report: the agents didn't change", {
         computer: options.id,
       });
-    yield* send({ _tag: "HarnessesChecked", harnesses: checked });
+    yield* Effect.logInfo("Sending a new report: the agents changed", { computer: options.id });
+    yield* greet(checked);
   });
-  // The instance takes the next report as the answer to its request, so a check that started before
-  // the request must not send one.
+  // The check that answers a request is newer, so the member doesn't wait for this one first.
   const refreshUntilAsked = Effect.raceFirst(
     Effect.as(refresh(), false),
     Effect.as(Queue.peek(checks), true),
