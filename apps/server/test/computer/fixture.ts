@@ -320,7 +320,9 @@ const CODEX = fileURLToPath(new URL("../fixtures/codex.mjs", import.meta.url));
 export const computer = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-computer-" });
+  const made = yield* fs.makeTempDirectoryScoped({ prefix: "usine-computer-" });
+  // On macOS, the temporary folder is behind a link, which gives the home folder a third path.
+  const root = yield* fs.realPath(made);
   const home = `${root}/home`;
   const linkedHome = `${root}/link`;
   yield* fs.makeDirectory(home);
