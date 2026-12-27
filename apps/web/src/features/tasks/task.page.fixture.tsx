@@ -5,8 +5,11 @@ import { rawItemRef, PullRequestNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { allowed, type Can } from "@usine/core/can";
 import { MergeMethod } from "@usine/core/merge";
-import { CommitSha } from "@usine/core/repository";
+import { CommitSha, RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
+import { RunAgainResult } from "@usine/core/run/again";
+import { EventId } from "@usine/core/event";
+import { Claimed } from "@usine/core/run/submission";
 import { ChangedFile, FileChanges } from "@usine/core/files";
 import { AttemptView, RunDetailView, RunTextPageView, RunView } from "@usine/api/run";
 import type { FactoryOverview } from "@usine/api/overview";
@@ -29,7 +32,13 @@ import { afterEach, beforeEach } from "vitest";
 import { page } from "vitest/browser";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { overviewQuery } from "~/lib/overview";
-import { fullTask, quietTask, taskOverview, taskRepository } from "~/lib/tasks/fixture";
+import {
+  fullTask,
+  quietTask,
+  taskOverview,
+  taskRepository,
+  withRunAgain,
+} from "~/lib/tasks/fixture";
 import {
   encodeProject,
   encodeProjectBoard,
@@ -48,12 +57,17 @@ interface Sent {
 /** What the fake operator server answers, and the requests that it records. */
 interface FakeServer {
   sent: Array<Sent>;
+  /** The Tasks of `taskRepository`, by number. */
   tasks: Map<string, TaskView>;
+  /** The Tasks of the other repositories. */
+  otherTasks: Array<TaskView>;
   /** Whether every task read fails, as when the runtime store fails. */
   taskUnavailable: boolean;
   /** Holds every task read until it resolves. */
   taskDelay: Promise<void> | undefined;
   taskRequests: Array<string>;
+  /** Holds the answer to every Run again until it resolves. */
+  runAgainDelay: Promise<void> | undefined;
   overview: FactoryOverview;
   fileRequests: Array<string>;
   fileFailure: boolean;
@@ -84,9 +98,11 @@ const initialServer = (): FakeServer => ({
     ["40", fullTask()],
     ["12", quietTask()],
   ]),
+  otherTasks: [],
   taskUnavailable: false,
   taskDelay: undefined,
   taskRequests: [],
+  runAgainDelay: undefined,
   overview: taskOverview(),
   fileRequests: [],
   fileFailure: false,
@@ -206,6 +222,16 @@ export const taskWithChanges = () => {
       }),
     ],
   });
+};
+
+const taskOf = (repository: RepositoryName, number: string) => {
+  const name = canonicalRepositoryName(repository);
+  return name === canonicalRepositoryName(taskRepository)
+    ? fake.tasks.get(number)
+    : fake.otherTasks.find(
+        (task) =>
+          canonicalRepositoryName(task.repository) === name && String(task.number) === number,
+      );
 };
 
 const json = (body: string, status = 200) =>
@@ -408,9 +434,10 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
       }),
     );
   }
-  const taskRead = /^\/api\/views\/tasks\/[^/]+\/[^/]+\/(\d+)(\/history)?$/u.exec(url.pathname);
-  const number = taskRead?.[1];
+  const taskRead = /^\/api\/views\/tasks\/([^/]+\/[^/]+)\/(\d+)(\/history)?$/u.exec(url.pathname);
+  const number = taskRead?.[2];
   if (number !== undefined) {
+    const repository = RepositoryName.make(taskRead?.[1] ?? "");
     fake.taskRequests.push(number);
     await fake.taskDelay;
     if (fake.taskUnavailable)
@@ -422,23 +449,36 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
         }),
         500,
       );
-    const task = fake.tasks.get(number);
+    const task = taskOf(repository, number);
     return task === undefined
       ? json(
           JSON.stringify({
             code: "usine.item_not_found",
-            data: { repository: taskRepository, item: Number(number) },
-            message: `Item ${taskRepository}#${number} isn't on the board.`,
+            data: { repository, item: Number(number) },
+            message: `Item ${repository}#${number} isn't on the board.`,
           }),
           404,
         )
       : json(
           JSON.stringify(
-            taskRead?.[2] === undefined ? encodeTaskPage(task) : Schema.encodeSync(TaskView)(task),
+            taskRead?.[3] === undefined ? encodeTaskPage(task) : Schema.encodeSync(TaskView)(task),
           ),
         );
   }
   fake.sent.push({ method, path: url.pathname });
+  const repeated = /^\/api\/runs\/([^/]+)\/run-again$/u.exec(url.pathname)?.[1];
+  if (repeated !== undefined) {
+    await fake.runAgainDelay;
+    const claimed = Claimed.make({
+      eventId: EventId.make("event-new"),
+      runId: RunId.make("run-new"),
+    });
+    for (const [key, task] of fake.tasks) {
+      const from = task.runs.find(({ id }) => id === repeated);
+      if (from !== undefined) fake.tasks.set(key, withRunAgain(task, from, claimed.runId));
+    }
+    return json(JSON.stringify(Schema.encodeSync(RunAgainResult)(claimed)));
+  }
   return json('{"ok":true}');
 };
 

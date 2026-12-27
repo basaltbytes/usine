@@ -6,7 +6,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use rune::{App, AppHandle, AppSpec, Chrome, FontSmoothing, ImageCache, QuitCleanup, Tx, Waker};
+use rune::{
+    App, AppHandle, AppSpec, Chrome, FontSmoothing, ImageCache, KeyboardDispatch, QuitCleanup, Tx,
+    Waker,
+};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
@@ -405,6 +408,11 @@ fn main() -> ExitCode {
     .on_quit_request_with_reason(AppState::on_quit_request)
     .on_focus(AppState::on_window_focus)
     .on_key_up_capture(ui::on_key_up)
+    // Rune picks the target of a press when the press arrives. The view that a key asked for is
+    // there by then, also when no frame was drawn in between.
+    .keyboard_dispatch(KeyboardDispatch::Immediate)
+    // `on_key` also gets Ctrl or Command before a click with it.
+    .modifier_keys()
     .on_open_url(handle_open_url)
     .ambient_fps(30.0)
     .unfocused_fps(12.0)
@@ -413,6 +421,7 @@ fn main() -> ExitCode {
     .font_smoothing(FontSmoothing::Off)
     .standard_menus()
     .recover_panics(true)
+    .on_frame_drawn(ui::on_frame_drawn)
     .on_ready(move |window| {
         if started.replace(true) {
             return;

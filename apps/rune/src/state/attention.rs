@@ -5,6 +5,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, AttentionTarget, InterveneKind, RunActionKind};
 
+use super::run::repeated_run;
 use super::{AppState, OperationCall};
 use crate::ui::overview_needs::asks_to_cancel_run_of;
 
@@ -499,6 +500,7 @@ impl AppState {
             } => (Some(run_id.clone()), item_key.clone()),
             _ => (None, None),
         };
+        let repeated = repeated_run(&command).map(str::to_owned);
         if !self
             .cmd_tx
             .as_ref()
@@ -506,6 +508,10 @@ impl AppState {
         {
             self.push_toast(DISCONNECTED, true);
             return false;
+        }
+        if let Some(run) = repeated {
+            let asked = self.asked_from();
+            self.board_ui.run_again_from.insert(run, asked);
         }
         for key in run_id.into_iter().chain(item_key) {
             self.board_ui.pending_run_actions.insert(key, label.into());

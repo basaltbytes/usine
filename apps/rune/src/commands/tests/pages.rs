@@ -430,15 +430,50 @@ fn run_again_keeps_its_project_after_the_drawer_closes() {
     assert_eq!(rt.state.route, run_page("billing", "run-new"));
 }
 
-/// Catches a new run that takes the project of another run, whose drawer opened before the reply.
+/// Catches a new run that takes the place of another run, whose drawer opened before the reply.
 #[test]
-fn run_again_keeps_its_project_when_another_drawer_opens() {
+fn a_new_run_leaves_the_drawer_of_another_run_open() {
     let (mut rt, mut sent) = board_beside_a_run_of_billing();
     click(&mut rt, "card-menu-btn-acme/core#139");
     click(&mut rt, "card-menu-run-again");
     run(&mut rt.state, "run.open:billing/run-31");
     rt.invalidate();
     frame(&mut rt);
+    claim(&mut rt, &mut sent, "run-139");
+    pick_in_palette(&mut rt, "Open run page");
+    assert_eq!(rt.state.route, run_page("billing", "run-31"));
+}
+
+/// Catches a new run that stays closed, because the drawer of the run that it repeats opened before
+/// the reply.
+#[test]
+fn a_new_run_replaces_the_drawer_of_the_run_that_it_repeats() {
+    let (mut rt, mut sent) = board_beside_a_run_of_billing();
+    click(&mut rt, "card-menu-btn-acme/core#139");
+    click(&mut rt, "card-menu-run-again");
+    run(&mut rt.state, ids::RUN_OPEN.on("core/run-139"));
+    rt.invalidate();
+    frame(&mut rt);
+    claim(&mut rt, &mut sent, "run-139");
+    pick_in_palette(&mut rt, "Open run page");
+    assert_eq!(rt.state.route, run_page("core", "run-new"));
+}
+
+/// Catches a new run that stays closed, because the drawer of another run was open already when a
+/// card beside it ran its run again.
+#[test]
+fn a_new_run_replaces_the_drawer_that_was_open_beside_its_card() {
+    let (mut rt, mut sent) = board_beside_a_run_of_billing();
+    // Wide enough for a card beside the drawer.
+    rt.set_viewport((2240.0, 1400.0), 1.0);
+    // A row of the sidebar opens the page of its run, which would hide the board.
+    run(&mut rt.state, "run.open:billing/run-31");
+    rt.invalidate();
+    frame(&mut rt);
+    click(&mut rt, "card-menu-btn-acme/core#139");
+    click(&mut rt, "card-menu-run-again");
+    let drawer = rt.state.run_drawer.as_ref();
+    assert_eq!(drawer.map(|drawer| drawer.run_id.as_str()), Some("run-31"));
     claim(&mut rt, &mut sent, "run-139");
     pick_in_palette(&mut rt, "Open run page");
     assert_eq!(rt.state.route, run_page("core", "run-new"));

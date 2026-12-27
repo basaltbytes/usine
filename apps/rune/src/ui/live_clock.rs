@@ -615,6 +615,7 @@ pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         state.frame_remembered = true;
     }
 
+    let press_ended = state.poll_second_press(now, tx);
     let refresh_changed = state.poll_refresh(now, tx);
     // Scripts can show a toast, so the timers of the toasts come after them.
     let scripts_changed = state.poll_scripts(now, tx);
@@ -622,14 +623,12 @@ pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let image_decoded = state.poll_decodes();
     let card_changed = state.hover_cards.poll(now, tx);
     let feedback_changed = state.poll_copied(now, tx) || card_changed;
+    let changed =
+        press_ended || refresh_changed || scripts_changed || image_decoded || feedback_changed;
 
     if state.deterministic_now_ms.is_some() {
         tx.cancel_wake(LIVE_CLOCK_WAKE);
-        return toast_changed
-            || refresh_changed
-            || scripts_changed
-            || image_decoded
-            || feedback_changed;
+        return toast_changed || changed;
     }
 
     let now_ms = Utc::now().timestamp_millis();
@@ -676,12 +675,7 @@ pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         None => tx.cancel_wake(LIVE_CLOCK_WAKE),
     }
 
-    toast_changed
-        || refresh_changed
-        || scripts_changed
-        || image_decoded
-        || feedback_changed
-        || outgrown
+    toast_changed || changed || outgrown
 }
 
 #[cfg(test)]

@@ -305,6 +305,51 @@ export const quietTask = () =>
     comments: [],
   });
 
+/** Returns issue #40 of `repository`, another Task than the one of `fullTask`, with no Run. */
+export const namesakeTask = (repository: RepositoryName) => {
+  const namesake = TaskItemView.make({
+    ...quiet,
+    itemKey: sourceItemKey(PluginName.make("github"), [
+      repository.toLowerCase(),
+      PullRequestNumber.make(40),
+    ]),
+    number: PullRequestNumber.make(40),
+    title: "Rotate the signing keys",
+    url: `https://github.com/${repository}/issues/40`,
+  });
+  return taskView({
+    ...quietTask(),
+    repository,
+    number: namesake.number,
+    title: namesake.title,
+    current: namesake.itemKey,
+    items: [namesake],
+  });
+};
+
+/** Returns `task` with a queued Run `id` that runs its Run `from` again. */
+export const withRunAgain = (task: TaskView, from: RunSummaryView, id: RunId) =>
+  TaskView.make({
+    ...task,
+    runs: [
+      RunSummaryView.make({
+        ...from,
+        id,
+        state: runState("Queued"),
+        openedAt: "2026-10-06T09:30:00.000Z",
+        closedAt: null,
+        attempts: [],
+        runAgain: RunAgain.make({
+          from: from.id,
+          requestedBy: Option.some(OperatorLogin.make("PhilDL")),
+        }),
+        can: runCan({ cancel: true }),
+      }),
+      ...task.runs,
+    ],
+    runsTotal: task.runsTotal + 1,
+  });
+
 const card = (task: TaskView) => {
   const current = task.items.find(({ itemKey }) => itemKey === task.current) ?? task.items[0];
   const items = task.items.map(({ itemKey, kind, number, title, url, state }) =>

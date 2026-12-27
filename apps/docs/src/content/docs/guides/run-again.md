@@ -19,4 +19,4 @@ Repeat a loop on the same saved item state without changing GitHub labels.
 
 ## Check the result
 
-Confirm that a new run opens linked to the original run, recording your login and timestamp while leaving the original run unchanged. The new run follows the loop's current approval condition and cycle budget; if the loop is paused, the run stays held until you resume the loop.
+Confirm that a new run opens linked to the original run, recording your login and timestamp while leaving the original run unchanged. If you opened another page or another run before the server answered, that stays on screen. Find the new run under **History** on the task page. The new run follows the loop's current approval condition and cycle budget; if the loop is paused, the run stays held until you resume the loop.

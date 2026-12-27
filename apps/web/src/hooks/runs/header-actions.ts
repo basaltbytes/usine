@@ -25,7 +25,7 @@ type HeaderActionsOptions = {
 export const useHeaderActions = ({ detail, onEdit, openRun }: HeaderActionsOptions) => {
   const { run } = detail;
   const mutation = useRunAction();
-  const again = useRunAgain();
+  const again = useRunAgain({ openRun });
   const pending = usePendingRunAction(run.id);
   const act = (request: RunActionRequest) => mutation.mutate({ runId: run.id, request });
   const select = (action: RunAction) =>
@@ -34,12 +34,7 @@ export const useHeaderActions = ({ detail, onEdit, openRun }: HeaderActionsOptio
       Retry: () => act({ action: "retry" }),
       RetryCurrentAgent: () => act({ action: "retryWithCurrentAgent" }),
       EditRetry: () => onEdit("retry"),
-      RunAgain: () =>
-        again.mutate(unchangedRunAgain(run), {
-          onSuccess: (result) => {
-            if (result._tag === "Claimed") openRun(result.runId);
-          },
-        }),
+      RunAgain: () => again.mutate(unchangedRunAgain(run)),
       EditRunAgain: () => onEdit("runAgain"),
       Resolve: ({ attemptId }) => act({ action: "resolveFailure", attemptId }),
     });

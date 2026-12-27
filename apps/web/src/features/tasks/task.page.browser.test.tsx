@@ -15,7 +15,7 @@ import { tooltipText } from "~/lib/testing/tooltip";
 import { taskQuery } from "~/lib/tasks/queries";
 import { overviewQuery } from "~/lib/overview";
 import { navigationView, taskPageView } from "~/lib/testing/views";
-import { fullTask, taskOverview, taskRepository } from "~/lib/tasks/fixture";
+import { fullTask, namesakeTask, taskOverview, taskRepository } from "~/lib/tasks/fixture";
 import {
   app,
   attemptId,
@@ -220,6 +220,78 @@ it("offers only the actions that apply to each Run, and never a disabled button"
   await expect
     .poll(() => fake.sent)
     .toContainEqual({ method: "POST", path: "/api/runs/run-approve/approve" });
+});
+
+const primaryRepository = RepositoryName.make("basaltbytes/primary");
+// Catches a new Run that opens over the same number of another repository, whose Task has the same
+// path, and one that stays closed on the Task that asked for it, also under another address of it.
+it.each([
+  {
+    name: "stays closed over the Task of another repository",
+    repositories: [taskRepository, primaryRepository],
+    search: { repository: primaryRepository },
+    title: "Rotate the signing keys",
+    opens: false,
+  },
+  {
+    name: "opens over the Task that asked for it",
+    repositories: [taskRepository, primaryRepository],
+    search: { repository: taskRepository },
+    title: "Rework the conversation reader",
+    opens: true,
+  },
+  {
+    name: "opens over the same Task when its address names no repository",
+    repositories: [taskRepository],
+    search: {},
+    title: "Rework the conversation reader",
+    opens: true,
+  },
+  {
+    name: "opens over the same Task when its address has other casing",
+    repositories: [taskRepository, primaryRepository],
+    search: { repository: RepositoryName.make("BasaltBytes/USINE") },
+    title: "Rework the conversation reader",
+    opens: true,
+  },
+])("a late new Run $name", async ({ repositories, search, title, opens }) => {
+  fake.overview = ReadyOverview.make({
+    ...taskOverview(),
+    projects: taskOverview().projects.map((project) =>
+      ProjectView.make({ ...project, repositories }),
+    ),
+  });
+  app.queryClient.setQueryData(overviewQuery().queryKey, navigationView(fake.overview));
+  fake.otherTasks = [namesakeTask(primaryRepository)];
+  let answer = () => {};
+  fake.runAgainDelay = new Promise((resolve) => {
+    answer = resolve;
+  });
+  await mount(40);
+  await app.router.navigate({ to: ".", search: { repository: taskRepository } });
+  await stepOf("plan")
+    .getByRole("button", { name: /^Actions for/u })
+    .click();
+  await page.getByRole("menuitem", { name: "Run again", exact: true }).click();
+  await expect
+    .poll(() => fake.sent)
+    .toContainEqual({ method: "POST", path: "/api/runs/run-plan/run-again" });
+  const { pathname } = app.router.state.location;
+  await app.router.navigate({ to: ".", search });
+  expect(app.router.state.location.pathname).toBe(pathname);
+  expect(app.router.state.location.search.repository).toBe(search.repository);
+  const heading = page.getByRole("heading", { level: 1 });
+  await expect.element(heading).toMatchTextContent(title);
+
+  answer();
+  await expect.poll(() => app.queryClient.isMutating()).toBe(0);
+  const newRun = page.getByRole("dialog").filter({ hasText: "Run run-new of plan" });
+  if (opens) await expect.element(newRun).toBeVisible();
+  else {
+    expect(app.router.state.location.search.run).toBeUndefined();
+    await expect.element(newRun).not.toBeInTheDocument();
+    await expect.element(heading).toMatchTextContent(title);
+  }
 });
 
 it("links each Run to the comments it posted, and lists the pull requests with their state under Files", async () => {

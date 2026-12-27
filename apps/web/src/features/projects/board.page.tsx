@@ -36,6 +36,7 @@ import {
   orderLanes,
   runsWithoutCard,
 } from "~/features/projects/lib/board";
+import { useKeptScroll } from "~/hooks/use-kept-scroll";
 import { useBoardMoves } from "~/hooks/projects/moves";
 import { type LabelCatalog } from "~/lib/projects/card";
 import { taskStall } from "~/lib/tasks/model";
@@ -60,6 +61,7 @@ type ProjectBoardProps = {
 export const ProjectBoard = ({ project, loops, stalled, disabled, openRun }: ProjectBoardProps) => {
   const [active, setActive] = useState<DragSource | null>(null);
   const [over, setOver] = useState<BoardLaneId | null>(null);
+  const { keep } = useKeptScroll("board");
   const id = projectId(project);
   const history = useQueries({
     queries: project.board.lanes.map((lane) => loadedLaneItemsQuery(id, lane.id)),
@@ -150,6 +152,7 @@ export const ProjectBoard = ({ project, loops, stalled, disabled, openRun }: Pro
         onDragCancel={endDrag}
       >
         <div
+          ref={keep}
           className="min-h-0 flex-1 overflow-auto overscroll-contain [container-type:size]"
           aria-label={`${projectName(project)} project board`}
         >

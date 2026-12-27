@@ -184,7 +184,8 @@ fn workers(state: &AppState, theme: &UsineTheme) -> Vec<El> {
     )
 }
 
-/// A foldable group row and, while it is open, its entities. The row opens the list page.
+/// A foldable group row and, while it is open, its entities. The row opens the list page, and
+/// unfolds the group. Only the arrow folds it.
 #[allow(clippy::too_many_arguments)]
 fn group(
     state: &AppState,
@@ -209,14 +210,10 @@ fn group(
         .build_with(format!("nav-{fold_key}"), theme, {
             let open_list = open_list.clone();
             move |s, tx| {
-                if s.asks_for_tab(tx) {
-                    s.run_command(open_list.clone(), tx);
-                } else if s.route == list {
-                    set_open(s, fold_key, !open, tx);
-                } else {
+                if !s.asks_for_tab(tx) {
                     set_open(s, fold_key, true, tx);
-                    s.run_command(open_list.clone(), tx);
                 }
+                s.run_command(open_list.clone(), tx);
             }
         })
         .opens_page(open_list);

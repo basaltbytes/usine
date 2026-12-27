@@ -15,7 +15,7 @@ const SWITCH: &str = "experimental-tabs";
 const ASKS: &str = "Discard unsaved changes?";
 
 /// The window as it is without anything in `config.json`.
-fn open_off(scene: &str, height: f32, mutate: impl FnOnce(&mut AppState)) -> Window {
+pub(super) fn open_off(scene: &str, height: f32, mutate: impl FnOnce(&mut AppState)) -> Window {
     mount_scene(scene, (1360.0, height), mutate)
 }
 

@@ -164,13 +164,15 @@ The sidebar lists the connected instance as a tree:
 - **Projects** lists **Board**, **Tasks**, **Loops**, and **Settings** for each project.
 - **Instance** lists **Agents**, **Workers**, **Plugins**, **Members**, and **Settings**. Each agent shows its harness, and each worker shows its status and slots. Select **Agents** or **Workers** to open the full list.
 
-Select the arrow beside **Running**, **Conversations**, a project, **Agents**, or **Workers** to fold or unfold it. With the keyboard, press **Tab** to reach a row, **Left arrow** to fold it, and **Right arrow** to unfold it. The app saves what you folded in `usine-rune/config.json`.
+Select the arrow beside **Running**, **Conversations**, a project, **Agents**, or **Workers** to fold or unfold it. Selecting the name of **Agents** or **Workers** opens the page and never folds the group. With the keyboard, press **Tab** to reach a row, **Left arrow** to fold it, and **Right arrow** to unfold it. The app saves what you folded in `usine-rune/config.json`.
 
 Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Desktop plugins…**, **Settings…**, **Updates…**, or **Sign out**.
 
 The path in the top bar, such as **Core › Tasks**, shows where the page is. Select an entry to open that page.
 
 The window shows one page, and a page you open replaces it. If the page on screen has unsaved changes, or the name of an entity that you haven't created yet, the app asks before it discards them. When you restart the app or return to a saved connection, the page you had open comes back with its scroll position. To keep several pages open, [turn on tabs](#work-in-tabs).
+
+When you open an item from a list and go back to the list, it shows the same place. This applies to **Overview**, **Board** and each of its lanes, **Tasks**, **Loops**, and the settings and administration lists. The app keeps these positions until you quit it or switch connections.
 
 ### Work in tabs
 
@@ -207,7 +209,7 @@ Every task and run that has a tab stays in memory, in addition to the [recent on
 
 To take a conversation out of your lists, hover over it in the sidebar or the supervisor inbox and select the archive button, or right-click it and select **Archive**. The conversation leaves the lists at once, and returns with an error if the server refuses. It is archived only for you and marked read. When someone posts a message or a later turn fails, it returns to your lists. To return it yourself, turn on the **Archived** filter, hover over the conversation, and select the unarchive button, or right-click it and select **Unarchive**.
 
-The same menu has **Open** and **Copy link**, which copies the conversation's address in the web UI. With [tabs](#work-in-tabs) on, it also has **Open in new tab**. While the menu is open, press the letter beside an entry to select it. If you set a shortcut for an entry of that conversation, the menu shows it before the letter, for example `Ctrl+J or O`. On the open conversation, the menu also shows a shortcut that you set without a conversation ID. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry. The filter menu shows only shortcuts with **Command**, **Ctrl**, or **Alt**, because it can use any other key itself, for example to move the highlight. If an entry has several shortcuts, the menu shows the first one with such a modifier.
+The same menu has **Open** and **Copy link**, which copies the conversation's address in the web UI. When you select that address in a message in the app, the app opens the conversation. With [tabs](#work-in-tabs) on, it also has **Open in new tab**. While the menu is open, press the letter beside an entry to select it. If you set a shortcut for an entry of that conversation, the menu shows it before the letter, for example `Ctrl+J or O`. On the open conversation, the menu also shows a shortcut that you set without a conversation ID. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry. The filter menu shows only shortcuts with **Command**, **Ctrl**, or **Alt**, because it can use any other key itself, for example to move the highlight. If an entry has several shortcuts, the menu shows the first one with such a modifier.
 
 To filter the conversations, select the filter button beside **Conversations** in the sidebar or in the supervisor inbox:
 

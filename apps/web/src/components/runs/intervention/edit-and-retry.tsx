@@ -69,7 +69,7 @@ export const EditAndRetry = ({ run, intent, close, openRun, className }: EditAnd
   const copy = editCopy[intent];
   const roster = useQuery(agentsQuery());
   const retry = useRetryWith(run, close);
-  const again = useRunAgain();
+  const again = useRunAgain({ openRun });
   const mutation = intent === "retry" ? retry : again;
   const valid = task.trim().length > 0 && roster.data?.some((name) => name === agent) === true;
   const submit = () => {
@@ -78,15 +78,7 @@ export const EditAndRetry = ({ run, intent, close, openRun, className }: EditAnd
       agent: AgentName.make(agent),
     });
     if (intent === "retry") retry.mutate(amendment);
-    else
-      again.mutate(
-        { runId: run.id, amendment },
-        {
-          onSuccess: (result) => {
-            if (result._tag === "Claimed") openRun(result.runId);
-          },
-        },
-      );
+    else again.mutate({ runId: run.id, amendment });
   };
   return (
     <form

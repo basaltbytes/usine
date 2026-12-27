@@ -179,6 +179,7 @@ impl AppState {
             config_error: None,
             toast_stack: ToastStack::default(),
             last_clock: 0.0,
+            second_press: Default::default(),
             toast_wake_dirty: false,
             toast_hovered_ids: HashSet::new(),
             toast_focused_ids: HashSet::new(),

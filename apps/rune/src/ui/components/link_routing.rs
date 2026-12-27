@@ -5,7 +5,7 @@ use std::net::Ipv6Addr;
 use rune::Tx;
 use usine_rune_core::api::types::{FactoryOverview, ProjectView};
 
-use crate::commands::{CommandCall, page_call};
+use crate::commands::{CommandCall, ids, page_call};
 use crate::state::{AppState, Route};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -202,13 +202,28 @@ fn fallback_project_repository(project: &ProjectView) -> Option<String> {
     (!primary.is_empty()).then(|| primary.to_owned())
 }
 
+/// What the app shows for an address of the web app.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InAppPage {
+    Route(Route),
+    /// The ID of a conversation.
+    Conversation(String),
+}
+
+/// The conversation that the web app shows over the page, for `?conversation=<id>`.
+fn linked_conversation(raw_query: Option<&str>) -> Option<String> {
+    let id = query_param(raw_query, "conversation")?;
+    // These two stand for the list and for the form that starts a conversation.
+    (!matches!(id.as_str(), "" | "inbox" | "new")).then_some(id)
+}
+
 /// Resolves a root-relative path (`/runs/...`) or an absolute URL matching `ui_url`'s origin into
-/// an in-app desktop [`Route`].
+/// a page of the desktop app.
 pub fn resolve_in_app_route(
     url: &str,
     ui_url: Option<&str>,
     projects: &[ProjectView],
-) -> Option<Route> {
+) -> Option<InAppPage> {
     let (raw_path, raw_query) = extract_path_and_query(url, ui_url)?;
     if raw_path.contains('\\') {
         return None;
@@ -219,7 +234,10 @@ pub fn resolve_in_app_route(
         .unwrap_or(raw_path)
         .trim_end_matches('/');
     if trimmed.is_empty() {
-        return Some(Route::Overview);
+        return Some(match linked_conversation(raw_query) {
+            Some(id) => InAppPage::Conversation(id),
+            None => InAppPage::Route(Route::Overview),
+        });
     }
 
     let mut segments = Vec::new();
@@ -235,7 +253,11 @@ pub fn resolve_in_app_route(
     }
 
     let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
-    match refs.as_slice() {
+    route_at(refs.as_slice(), raw_query, projects).map(InAppPage::Route)
+}
+
+fn route_at(segments: &[&str], raw_query: Option<&str>, projects: &[ProjectView]) -> Option<Route> {
+    match segments {
         ["projects", project] | ["projects", project, "board"] => Some(Route::Board {
             project: (*project).to_owned(),
         }),
@@ -305,8 +327,13 @@ pub(crate) fn in_app_link(state: &AppState, url: &str) -> Option<CommandCall> {
         .overview
         .as_ref()
         .map_or(&[][..], FactoryOverview::projects);
-    let route = resolve_in_app_route(url, state.ui_url(), projects)?;
-    Some(page_call(&route))
+    let resolve = |origin| resolve_in_app_route(url, origin, projects);
+    // A copied link has the address that the app connects to, which can differ from the public one.
+    let page = resolve(state.ui_url()).or_else(|| resolve(state.server.url.as_deref()))?;
+    Some(match page {
+        InAppPage::Route(route) => page_call(&route),
+        InAppPage::Conversation(id) => ids::CONVERSATION_OPEN.on(id),
+    })
 }
 
 /// Routes a Markdown link in-place when it targets an in-app route (root-relative or matching the
@@ -340,7 +367,7 @@ mod tests {
     use rune::{Cx, El, Env, Runtime, col};
     use usine_rune_core::api::types::{AuthInfoView, BoardView, ProjectView};
 
-    use super::{open_external_url, open_markdown_link, resolve_in_app_route};
+    use super::{InAppPage, open_external_url, open_markdown_link};
     use crate::state::{AppState, Route};
 
     fn project(id: &str, repository: &str) -> ProjectView {
@@ -360,6 +387,17 @@ mod tests {
 
     fn empty_view(_: &AppState, _cx: &mut Cx<AppState>) -> El {
         col().w(320.0).h(200.0)
+    }
+
+    fn resolve_in_app_route(
+        url: &str,
+        ui_url: Option<&str>,
+        projects: &[ProjectView],
+    ) -> Option<Route> {
+        match super::resolve_in_app_route(url, ui_url, projects)? {
+            InAppPage::Route(route) => Some(route),
+            InAppPage::Conversation(id) => panic!("{url} opens the conversation {id}"),
+        }
     }
 
     #[test]

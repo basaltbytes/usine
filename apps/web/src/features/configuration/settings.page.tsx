@@ -261,7 +261,7 @@ const entity = entityKey("settings", "instance");
 export const SettingsPage = ({ configuration, children }: SettingsPageProps) => {
   const editable = useCanEditEntity(entity);
   return (
-    <ConfigurationPage entity={entity} title="Settings" direct>
+    <ConfigurationPage entity={entity} title="Settings" direct list>
       <div className="flex max-w-4xl flex-col gap-8 pt-2">
         {editable ? (
           <>

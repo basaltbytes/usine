@@ -24,6 +24,7 @@ mod refresh;
 pub(crate) mod review;
 mod route;
 mod run;
+mod second_press;
 mod settings;
 mod sidebar;
 mod task;
@@ -96,10 +97,12 @@ pub use route::{Route, TabKey};
 use run::Copied;
 pub(crate) use run::Subject;
 pub use run::{
-    AttemptCacheFingerprint, CancelQuestion, DisclosureState, OutlineSelection,
+    AskedFrom, AttemptCacheFingerprint, CancelQuestion, DisclosureState, OutlineSelection,
     ReaderDocumentCacheKey, RunDrawerState, RunDrawerTab, RunEditFormState, RunEditIntent,
     RunState,
 };
+pub(crate) use second_press::REACH;
+pub use second_press::SecondPress;
 pub use settings::{
     AccessUiState, ConfigCatalogState, CreateEntityStep, EditorSlot, EntityEditorState,
     HistoryUiState, MembersUiState, PendingConnectionSwitch, StatisticsBreakdownTab,
@@ -295,6 +298,7 @@ pub struct AppState {
     pub config_error: Option<String>,
     pub toast_stack: ToastStack<ToastPayload>,
     pub last_clock: f64,
+    pub second_press: SecondPress,
     pub toast_wake_dirty: bool,
     toast_hovered_ids: HashSet<u64>,
     toast_focused_ids: HashSet<u64>,

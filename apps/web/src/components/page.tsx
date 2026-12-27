@@ -2,6 +2,7 @@ import { RefreshStatus } from "~/components/refresh/status";
 import { TextTooltip } from "~/components/text-tooltip";
 import type { Icon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
+import { useKeptScroll } from "~/hooks/use-kept-scroll";
 import { cn } from "~/lib/utils";
 
 type PageHeadingProps = {
@@ -59,13 +60,23 @@ type PageWidth = "prose" | "full";
 type PageProps = {
   readonly children: ReactNode;
   readonly width?: PageWidth;
+  /** Opens the page at its last scroll position, for a list whose rows open other pages. */
+  readonly list?: boolean;
 };
 
-export const Page = ({ children, width = "prose" }: PageProps) => (
-  <main className="px-4 pt-5 pb-6 md:px-5">
-    <div className={cn("flex flex-col gap-4", width === "prose" && "max-w-3xl")}>{children}</div>
-  </main>
-);
+export const Page = ({ children, width = "prose", list = false }: PageProps) => {
+  const { keep } = useKeptScroll("page");
+  return (
+    <main
+      ref={
+        list ? (node) => keep(node?.closest<HTMLElement>("[data-scroll-root]") ?? null) : undefined
+      }
+      className="px-4 pt-5 pb-6 md:px-5"
+    >
+      <div className={cn("flex flex-col gap-4", width === "prose" && "max-w-3xl")}>{children}</div>
+    </main>
+  );
+};
 
 const beside = {
   lg: "lg:flex-row lg:items-start lg:justify-between lg:gap-6",

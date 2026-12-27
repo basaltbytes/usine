@@ -56,6 +56,7 @@ pub(crate) fn mount_scene(
     let mut rt = Runtime::new(state, view, size, Env::new(true, 1.0));
     rt.set_paint_keep_strict(true);
     rt.on_key = Some(on_key);
+    rt.set_modifier_keys(true);
     rt.poll = Some(poll_live_timers);
     rt.frame(0.0);
     rt.settle_all();
