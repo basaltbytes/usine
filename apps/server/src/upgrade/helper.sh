@@ -1,8 +1,8 @@
 set -eu
 umask 077
 
-# Records the status $1 with the reason $2. If it can't be saved, prints it and returns 1.
-record() {
+# Saves the status $1 with the reason $2. If it can't be saved, prints it and returns 1.
+save_result() {
   local message=$2 json
   message=${message//\\/\\\\}
   message=${message//\"/\\\"}
@@ -16,11 +16,23 @@ record() {
     printf 'upgrade record previous=%s target=%s status=%s action=not-saved reason=%s\n' "$previous" "$target" "$1" "$message" >&2
     return 1
   fi
-  # A mark of an earlier upgrade, or of this one: the result says now what a start may do.
+  printf 'upgrade previous=%s target=%s status=%s reason=%s\n' "$previous" "$target" "$1" "$message"
+}
+
+# Records the status $1 with the reason $2, and removes the mark of an earlier upgrade or of this one:
+# the result says now what a start may do. Returns 1 if the result can't be saved.
+record() {
+  save_result "$1" "$2" || return 1
   if ! rm -f -- "$folder/unaccepted"; then
     printf 'upgrade record file=%s status=not-removed\n' "$folder/unaccepted" >&2
   fi
-  printf 'upgrade previous=%s target=%s status=%s reason=%s\n' "$previous" "$target" "$1" "$message"
+}
+
+# Records a failure, for the reason $1, after which the target can still run or start by itself. The
+# mark stays, so a restart after a crash touches no attempt. Returns 1 if the result can't be saved.
+record_held() {
+  save_result failed "$1" || return 1
+  printf 'upgrade record target=%s mark=kept reason=target-not-accepted\n' "$target"
 }
 
 if [ "${service_manager-systemd}" = systemd ]; then
@@ -329,7 +341,7 @@ mark_restore_pending() {
 withhold_start() {
   local message="$1. No version was started. Stop $unit if it still runs, reinstall version $previous, restore the backup in $snapshot, and start $unit."
   printf 'upgrade recovery previous=%s target=%s action=none snapshot=%s reason=%s\n' "$previous" "$target" "$snapshot" "$message" >&2
-  record failed "$message"
+  record_held "$message"
 }
 
 # Ends a failed rollback, for the reason $1, with the server stopped. The exit status tells `recover`
@@ -350,8 +362,8 @@ end_unchanged() {
 }
 
 # Starts the server after an upgrade that ended without a result. systemd runs this once the
-# processes of the upgrade are gone. The missing result and the mark of the target stay, so a target
-# that the upgrade didn't accept touches no attempt.
+# processes of the upgrade are gone. The mark of the target stays, also when the recovery fails, so a
+# target that the upgrade didn't accept touches no attempt.
 recover() {
   if ! grep -q '"status":"installing"' "$folder/result.json"; then
     printf 'upgrade recovery unit=%s previous=%s target=%s action=none reason=result-recorded\n' "$unit" "$previous" "$target"
@@ -370,7 +382,7 @@ recover() {
       return 1
     fi
     if ! restore_data; then
-      record failed "$recovery_reason"
+      record_held "$recovery_reason"
       return 1
     fi
   fi
@@ -467,7 +479,8 @@ if stop_server "$rejected_seconds" && restore_previous && restore_data && start_
   if [ "$recovery_status" = failed ]; then exit 1; fi
 else
   if ! stop_server "$rejected_seconds"; then
-    end_stopped 'Rollback failed and the service could not be stopped. Stop it manually and check the upgrade service output.'
+    record_held 'Rollback failed and the service could not be stopped. Stop it manually and check the upgrade service output.' || true
+    exit "$stopped_status"
   fi
   if [ -n "$recovery_reason" ]; then end_stopped "$recovery_reason"; fi
   installed=$(installed_version) || installed=

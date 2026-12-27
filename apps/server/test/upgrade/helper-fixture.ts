@@ -75,6 +75,7 @@ export const run = (
     | "killed-after-install"
     | "killed-after-stop"
     | "killed-rollback-stop"
+    | "refused-rollback-stop"
     | "killed-rollback-install"
     | "killed-after-rollback"
     | "full-disk-rollback"
@@ -277,6 +278,8 @@ if [ "$scenario" = previous-rollback ] && [ "$5" = @usine/server@1.0.0 ]; then e
       "systemctl",
       `echo "$*" >> "$folder/commands"
 if [ "$1" = stop ] && [ "$scenario" = bad-stop ]; then exit 1; fi
+if [ "$1" = stop ] && [ "$scenario" = refused-rollback-stop ] &&
+  [ "$(cat "$folder/installed")" = @usine/server@2.0.0 ]; then exit 1; fi
 if [ "$1" = stop ] && [ "$scenario" = killed-rollback-stop ] && [ ! -f "$folder/killed" ] &&
   [ "$(cat "$folder/installed")" = @usine/server@2.0.0 ]; then
   touch "$folder/killed"
@@ -367,7 +370,7 @@ fi`,
   if kill -0 "$(cat "$folder/server.pid")" 2>/dev/null; then state=running; else state=exited; fi
   echo "final backup while server=$state" >> "$folder/commands"
 fi
-exec "$(command -p -v timeout)" "$@"`,
+exec "$real_timeout" "$@"`,
       );
       command(
         "launchctl",
@@ -433,7 +436,7 @@ if [ "$scenario" = killed-after-rollback ] && [ "$installed" = @usine/server@1.0
   kill -KILL "$(cat "$folder/helper.pid")"
 fi
 if [ "$installed" = @usine/server@2.0.0 ]; then
-  case "$scenario" in bad-api|open-attempts|engine-journal|failed-retention|rollback-backup-hook|*-rollback|migrated-api|migrated-external|missing-backup|killed-rollback-*) exit 1;; esac
+  case "$scenario" in bad-api|open-attempts|engine-journal|failed-retention|rollback-backup-hook|*-rollback|migrated-api|migrated-external|missing-backup|killed-rollback-*|refused-rollback-stop) exit 1;; esac
 else
   node "$folder/database.cjs" read || exit 1
 fi
@@ -504,6 +507,12 @@ ${helper}`;
       join(folder, "result.json"),
       jsonKey({ previous: "1.0.0", target: "2.0.0", status: "installing" }),
     );
+    // Found before a stub of it precedes it on the PATH: with `command -p -v`, a stub finds itself in
+    // Bash 3.2 of macOS.
+    const realTimeout = spawnSync("bash", ["-c", "type -P timeout"], {
+      encoding: "utf8",
+      timeout: 5_000,
+    }).stdout.trim();
     const environment: NodeJS.ProcessEnv = {
       ...process.env,
       // @effect-diagnostics-next-line processEnv:off -- Native command fixtures and test registration inspect the host environment synchronously
@@ -511,6 +520,7 @@ ${helper}`;
       folder,
       scenario,
       shutdown,
+      real_timeout: realTimeout,
     };
     if (externalBackups) {
       environment.USINE_UPGRADE_BACKUP_DIR = `${backupRoot}/`;
@@ -539,15 +549,14 @@ ${helper}`;
       if (scenario === "hung-backup-hook") {
         command(
           "timeout",
-          `echo "timeout $*" >> "$folder/commands"\nreal_timeout=$(command -p -v timeout)\nif [ "$1" = -k ] && [ "$2" = 30s ] && [ "$3" = 15m ]; then\n  shift 3\n  exec "$real_timeout" -k 0.2s 0.2s "$@"\nfi\nexec "$real_timeout" "$@"`,
+          `echo "timeout $*" >> "$folder/commands"\nif [ "$1" = -k ] && [ "$2" = 30s ] && [ "$3" = 15m ]; then\n  shift 3\n  exec "$real_timeout" -k 0.2s 0.2s "$@"\nfi\nexec "$real_timeout" "$@"`,
         );
       }
     }
     if (scenario === "hung-start") {
       command(
         "timeout",
-        `real_timeout=$(command -p -v timeout)
-if [ "$1" = 30s ] && [ "$(cat "$folder/installed")" = @usine/server@2.0.0 ]; then
+        `if [ "$1" = 30s ] && [ "$(cat "$folder/installed")" = @usine/server@2.0.0 ]; then
   shift
   exec "$real_timeout" 0.2s "$@"
 fi

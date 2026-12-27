@@ -474,6 +474,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
       expect(result.record.reason).toContain(reason);
       expect(result.record.reason).toContain(`restore the backup in ${result.current}`);
       expect(result.stopPost.output).toContain(`restore the backup in ${result.current}`);
+      expect(result.unaccepted, "a start of the rejected version still waits").toBe("2.0.0");
     },
   );
 
@@ -505,10 +506,19 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
         expect(result.record.reason).toBe(steps);
       } else {
         expect(result.record.status).toBe("installing");
-        expect(result.unaccepted).toBe("2.0.0");
       }
+      expect(result.unaccepted).toBe("2.0.0");
     },
   );
+
+  it("keeps the mark of a rejected version that a rollback can't stop", slowCli, () => {
+    const result = run("refused-rollback-stop");
+    expect(result.failed).toBe(true);
+    assert(result.record.status === "failed");
+    expect(result.record.reason).toContain("Stop it manually");
+    expect(result.running).toBe("@usine/server@2.0.0");
+    expect(result.unaccepted, "a restart after a crash still waits").toBe("2.0.0");
+  });
 
   it("finishes a rollback on a disk that filled up after the installation", slowCli, () => {
     const result = run("full-disk-rollback");
