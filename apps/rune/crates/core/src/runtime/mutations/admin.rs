@@ -209,12 +209,6 @@ impl FetchCtx {
                 }
                 plan.computers = true;
             }
-            AppCommand::ReportComputer { id } => {
-                if let Err(err) = self.client.check_computer(&id).await {
-                    info!(computer = %id, error = %err, "The instance has an older report of a computer");
-                }
-                plan.computers = true;
-            }
             AppCommand::CancelConversationTurn {
                 conversation_id,
                 turn_id,

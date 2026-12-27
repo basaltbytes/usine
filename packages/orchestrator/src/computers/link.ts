@@ -68,7 +68,7 @@ export interface Reporting {
 export interface ComputerLink extends LinkChannel {
   readonly member: GitHubUserId;
   readonly id: ComputerId;
-  /** The computer with its current name and its last report. */
+  /** The computer with its current name and its last report, even if the store couldn't write it. */
   readonly computer: Ref.Ref<Computer>;
   readonly turns: Map<TurnId, LinkedTurn>;
   /** The turns that have a place on the computer, from before they start until they end. */

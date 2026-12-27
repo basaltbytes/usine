@@ -52,7 +52,10 @@ export const sourcePath = (computer: ComputerId, repository: RepositoryName, rev
 
 const Ping = Schema.TaggedStruct("Ping", {});
 
-/** The computer's first message. */
+/**
+ * The computer's first message. The computer says it again on the same link when it has a new report
+ * that the instance didn't ask for, which answers no `CheckHarnesses`.
+ */
 export const Hello = Schema.TaggedStruct("Hello", {
   protocol: Schema.Int,
   /** The version of the computer's `@usine/server`. */
@@ -125,7 +128,7 @@ export const TurnMessage = Schema.Union([
 ]);
 export type TurnMessage = typeof TurnMessage.Type;
 
-/** The harnesses after a `CheckHarnesses`. */
+/** The harnesses by a check that started after a `CheckHarnesses`. */
 const HarnessesChecked = Schema.TaggedStruct("HarnessesChecked", { harnesses: HarnessReports });
 
 /** A message from the computer to the instance. */

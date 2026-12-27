@@ -68,12 +68,13 @@ const MAX_KEPT_TURNS = 2 * LINK_MAX_TURNS;
  * different conversations run at once, up to `LINK_MAX_TURNS`, and the next ones wait; a turn also
  * waits until the previous one of its conversation released the conversation's directory. It
  * refuses a turn beyond `MAX_KEPT_TURNS`. `changed` takes how many turns are open each time that
- * one opens or ends.
+ * one opens or ends. Each turn waits for `ready` before its seat opens.
  */
 export const linkTurns = Effect.fn("ComputerTurns.make")(function* (
   place: TurnPlace,
   send: Send,
   changed: (open: number) => Effect.Effect<void> = () => Effect.void,
+  ready: Effect.Effect<void> = Effect.void,
 ) {
   const { seats, downloads, instance } = place;
   const scope = yield* Effect.scope;
@@ -144,6 +145,7 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (
     function* (request: OpenSeat, { run, calls }: OpenTurn) {
       const { turn, conversation, session, brain, saved } = request;
       yield* Effect.annotateCurrentSpan({ turn, conversation, harness: brain.harness });
+      yield* ready;
       const opened = yield* Effect.exit(openSeat(request));
       if (Exit.isFailure(opened)) {
         yield* Effect.logWarning("Refused a supervisor turn", { turn, cause: opened.cause });

@@ -8,7 +8,15 @@ import {
   HarnessSession,
   SessionTokensUpdated,
 } from "./agent/session.ts";
-import { ComputerId, ComputerName, instancePlace, Place, RanOn, ranOnField } from "./computer.ts";
+import {
+  ComputerId,
+  ComputerName,
+  instancePlace,
+  Place,
+  RanOn,
+  ranOnField,
+  type SignInLabel,
+} from "./computer.ts";
 import { OperatorLogin } from "./operator.ts";
 import { CommitSha, RepositoryName } from "./repository.ts";
 
@@ -555,6 +563,14 @@ export const awaitComputer = (
 /** Returns `turn` queued to run on the instance, as a member asked. */
 export const moveToInstance = (turn: WaitingTurn): QueuedTurn =>
   withState({ ...turn, place: instancePlace }, Queued.make(cutsOf(turn)));
+
+/** Records the sign-in that `turn` runs with on its computer. */
+export const signInTurn = (turn: RunningTurn, signIn: SignInLabel): RunningTurn => {
+  const ranOn = Option.map(turn.ranOn, (ran) =>
+    RanOn.make({ ...ran, signIn: Option.some(signIn) }),
+  );
+  return withState({ ...turn, ranOn }, turn.state);
+};
 
 /** Records what `turn` did with the earlier messages in a new harness session. */
 export const restartTurn = (turn: RunningTurn, restarted: SessionRestart): RunningTurn =>

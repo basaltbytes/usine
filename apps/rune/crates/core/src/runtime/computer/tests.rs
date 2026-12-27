@@ -1,7 +1,9 @@
 #![cfg(unix)]
 
 mod ids;
+mod reports;
 
+use std::collections::VecDeque;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -32,13 +34,15 @@ const INSTANCE_VERSION: &str = "0.14.0";
 /// A `usine` CLI of a computer whose Codex is signed out until the browser step of its sign-in,
 /// the file `browser`, says `ok`. A link writes what it got, and runs until it is stopped. The
 /// files `fails`, `crash`, `crashes`, `ended`, and `removed` end it in another way, as does
-/// `removed-id` with the token of a member and the ID that they removed. `floods` makes the next one report five open turns over and over.
+/// `removed-id` with the token of a member and the ID that they removed. `floods` makes the next one
+/// report five open turns over and over. A check waits while there is a file `check-waits`.
 const CLI: &str = r#"#!/bin/sh
 cd "$STUB" || exit 1
 ended() { echo '{"_tag":"Ended","reason":"'"$1"'","message":"Refused here"}'; exit 1; }
 case "$2" in
   check)
     if test -f check-hangs; then exec sleep 60; fi
+    while test -f check-waits; do sleep 0.02; done
     if test -f check-fails; then echo "Internal check detail" >&2; exit 1; fi
     signed_in=$(test -f signed-in && echo true || echo false)
     models=$(test -f signed-in && echo '[{"id":"gpt-5.5","label":"GPT-5.5"}]' || echo '[]')
@@ -69,13 +73,23 @@ case "$2" in
 esac
 "#;
 
-struct Sink(Mutex<mpsc::Sender<ThisComputer>>);
+struct Sink {
+    changes: Mutex<mpsc::Sender<ThisComputer>>,
+    lists: Arc<Mutex<Vec<String>>>,
+}
 
 impl EventSink for Sink {
     fn emit(&self, event: BackendEvent) {
-        if let BackendEvent::ThisComputerChanged(computer) = event {
+        match event {
             // The app still emits while a test ends.
-            drop(self.0.lock().expect("sink").send(computer));
+            BackendEvent::ThisComputerChanged(computer) => {
+                drop(self.changes.lock().expect("sink").send(computer));
+            }
+            BackendEvent::ComputersLoaded(Ok(listed)) => {
+                let lines = listed.into_iter().map(|computer| computer.line);
+                self.lists.lock().expect("sink").extend(lines);
+            }
+            _ => {}
         }
     }
 }
@@ -83,6 +97,8 @@ impl EventSink for Sink {
 struct App {
     handle: RuntimeHandle,
     changes: mpsc::Receiver<ThisComputer>,
+    /// What each list that the app showed says about the computer of [`Instance`].
+    lists: Arc<Mutex<Vec<String>>>,
     folder: TempDir,
     config: PathBuf,
     store: Arc<MemorySecretStore>,
@@ -164,7 +180,11 @@ impl App {
             Arc::new(store)
         });
         let (sender, changes) = mpsc::channel();
-        let sink = Arc::new(Sink(Mutex::new(sender)));
+        let lists = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::new(Sink {
+            changes: Mutex::new(sender),
+            lists: lists.clone(),
+        });
         let mut start = ActorStartConfig::new(launch.options, sink, store.clone());
         let env = [
             ("PATH", "/usr/bin:/bin".to_owned()),
@@ -185,6 +205,7 @@ impl App {
         Self {
             handle: start_runtime_with_config(start),
             changes,
+            lists,
             folder,
             config,
             store,
@@ -268,6 +289,13 @@ impl App {
         panic!("the app never showed {what}, but {last:?}");
     }
 
+    /// Sends `command`, which checks the agents, and returns what the app shows after the check.
+    fn checked(&self, command: ComputerCommand) -> ThisComputer {
+        self.send(command);
+        self.wait("a check", |computer| computer.check.running);
+        self.wait("its end", |computer| !computer.check.running)
+    }
+
     fn write(&self, name: &str, text: &str) {
         fs::write(self.folder.path().join(name), text).expect("write");
     }
@@ -330,6 +358,32 @@ struct Instance {
     origin: String,
     requests: Arc<Mutex<Vec<RecordedReq>>>,
     streams: Arc<Semaphore>,
+    /// Whether the instance can't have a computer checked now.
+    refuses_checks: Arc<AtomicBool>,
+    /// What the instance says about its computer.
+    line: Arc<Mutex<String>>,
+    held_checks: Holds,
+    held_lists: Holds,
+}
+
+/// What the next answers of one kind wait for, the first one first. Others don't wait.
+#[derive(Clone, Default)]
+struct Holds(Arc<Mutex<VecDeque<Arc<Semaphore>>>>);
+
+impl Holds {
+    /// Holds back the next answer that has no hold yet, until the hold has a permit.
+    fn add(&self) -> Arc<Semaphore> {
+        let hold = Arc::new(Semaphore::new(0));
+        self.0.lock().expect("holds").push_back(hold.clone());
+        hold
+    }
+
+    async fn wait(&self) {
+        let hold = self.0.lock().expect("holds").pop_front();
+        if let Some(hold) = hold {
+            hold.acquire().await.expect("an answer").forget();
+        }
+    }
 }
 
 impl Instance {
@@ -337,9 +391,40 @@ impl Instance {
         let state = default_remote_state(INSTANCE_VERSION, token);
         let streams = Arc::new(Semaphore::new(1));
         let waiting = streams.clone();
+        let refuses_checks = Arc::new(AtomicBool::new(false));
+        let refuses = refuses_checks.clone();
+        let line = Arc::new(Mutex::new("Not checked".to_owned()));
+        let says = line.clone();
+        let (held_checks, held_lists) = (Holds::default(), Holds::default());
+        let holds = (held_checks.clone(), held_lists.clone());
         let handler = move |request: RecordedReq| {
             let (state, waiting) = (state.clone(), waiting.clone());
+            let refuses = refuses.load(Ordering::SeqCst);
+            let line = says.lock().expect("line").clone();
+            let (checks, lists) = holds.clone();
             async move {
+                let computer = |id: &str| {
+                    json!({
+                        "id": id, "name": "Studio", "connected": true, "available": true,
+                        "lastSeen": "2026-12-08T09:12:00Z", "line": line,
+                    })
+                };
+                if request.target == "/api/computers" {
+                    lists.wait().await;
+                    let body = json!({ "computers": [computer("studio")] });
+                    return MockReply::Json { status: 200, body };
+                }
+                let checked = request
+                    .target
+                    .strip_prefix("/api/computers/")
+                    .and_then(|path| path.strip_suffix("/check"));
+                if let Some(id) = checked {
+                    checks.wait().await;
+                    return MockReply::Json {
+                        status: if refuses { 503 } else { 200 },
+                        body: computer(id),
+                    };
+                }
                 let mut reply = handle_remote_request(&state, &request);
                 if let MockReply::Sse { keep_open, .. } = &mut reply {
                     waiting.acquire().await.expect("a stream").forget();
@@ -353,7 +438,16 @@ impl Instance {
             origin,
             requests,
             streams,
+            refuses_checks,
+            line,
+            held_checks,
+            held_lists,
         }
+    }
+
+    /// Changes what the instance says about its computer from now on.
+    fn says(&self, line: &str) {
+        line.clone_into(&mut self.line.lock().expect("line"));
     }
 
     /// Lets the app connect once more.
@@ -860,30 +954,30 @@ async fn the_instance_learns_of_changed_agents_and_of_a_removal() {
     // The app has its session, so it can ask.
     instance.wait_for("/api/changes", 1);
 
-    let check = || {
-        app.send(ComputerCommand::Check { again: true });
-        app.wait("a check", |computer| computer.check.running);
-    };
+    // Turning the switch on checks the agents too.
+    let check = || app.checked(ComputerCommand::SetEnabled(true));
     check();
-    app.wait("the same agents", signed_out);
     app.write("signed-in", "");
-    check();
-    app.wait("the changed agents", ThisComputer::is_signed_in);
+    assert!(check().is_signed_in());
     let computers = "/api/computers/";
     let checked = format!("POST /api/computers/{id}/check");
+    instance.wait_for(computers, 1);
+    app.write("browser", "ok");
+    app.checked(ComputerCommand::SignIn {
+        harness: "codex".to_owned(),
+    });
+    app.checked(ComputerCommand::Check { again: true });
     assert_eq!(
-        instance.wait_for(computers, 1),
-        std::slice::from_ref(&checked)
+        instance.wait_for(computers, 2),
+        [checked.clone(), checked.clone()],
+        "one for the change, and one for the member who asked"
     );
 
     app.send(ComputerCommand::Remove {
         id: "studio".to_owned(),
     });
     let other = "DELETE /api/computers/studio".to_owned();
-    assert_eq!(
-        instance.wait_for(computers, 2),
-        [checked.clone(), other.clone()]
-    );
+    assert_eq!(instance.wait_for(computers, 3)[2], other);
     assert!(is_alive(&pid));
     app.send(ComputerCommand::Remove { id: id.clone() });
     app.wait("the switch off", |computer| {
@@ -891,5 +985,5 @@ async fn the_instance_learns_of_changed_agents_and_of_a_removal() {
     });
     wait_for_end(&pid);
     let own = format!("DELETE /api/computers/{id}");
-    assert_eq!(instance.wait_for(computers, 3), [checked, other, own]);
+    assert_eq!(instance.wait_for(computers, 4)[2..], [other, own]);
 }

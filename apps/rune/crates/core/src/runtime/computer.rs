@@ -28,10 +28,12 @@ use crate::server::{CommandEnd, ComputerReport, LinkEndReason, LinkTarget, LinkT
 
 mod ids;
 mod link;
+mod reports;
 
 use ids::{ComputerIds, Unsaved};
 pub(crate) use link::Restart;
 use link::{CliSource, keep_link};
+use reports::KnownReports;
 
 /// The item of the secret store with the computer IDs that aren't in their file yet.
 const UNSAVED_IDS: &str = "computer-ids";
@@ -53,6 +55,13 @@ pub(crate) enum ComputerEvent {
         failure: CommandFailure,
     },
     Checked(Result<Vec<HarnessReport>, CommandFailure>),
+    /// The instance of a link was asked to have the agents checked again. `checked` is false when it
+    /// didn't take the check.
+    Asked {
+        connection: String,
+        run: u64,
+        checked: bool,
+    },
     SignInEnded {
         harness: String,
         result: Result<(), CommandEnd>,
@@ -66,6 +75,7 @@ struct Link {
     task: JoinHandle<()>,
     state: LinkState,
     open_turns: u64,
+    known: KnownReports,
 }
 
 struct SignIn {
@@ -283,6 +293,7 @@ impl RuntimeActor {
             task: tokio::spawn(link),
             state: LinkState::Starting,
             open_turns: 0,
+            known: KnownReports::new(self.computers.check.reports.clone()),
         };
         self.computers.links.insert(id, link);
     }
@@ -403,6 +414,9 @@ impl RuntimeActor {
                 .unwrap_or_default(),
             harnesses: config.harnesses.clone(),
             check: computers.check.clone(),
+            reporting: open
+                .and_then(|id| computers.links.get(id))
+                .is_some_and(|link| link.known.is_awaited()),
             signing_in: computers.sign_in.as_ref().map(|run| run.harness.clone()),
             sign_in_error: computers.sign_in_error.clone(),
             link,
@@ -420,6 +434,9 @@ impl RuntimeActor {
             ComputerCommand::Check { again } => {
                 let checked = self.computers.check.reports.is_some();
                 if self.remote_connection().is_some() && (again || !checked) {
+                    if again {
+                        self.pass_on_next_check();
+                    }
                     self.check_agents(again);
                 }
                 if again {
@@ -574,6 +591,11 @@ impl RuntimeActor {
                 }
             }
             ComputerEvent::Checked(result) => self.on_checked(result),
+            ComputerEvent::Asked {
+                connection,
+                run,
+                checked,
+            } => self.on_asked(&connection, run, checked),
             ComputerEvent::SignInEnded { harness, result } => {
                 self.computers.sign_in = None;
                 match result {
@@ -618,6 +640,7 @@ impl RuntimeActor {
                         });
                     });
                 }
+                self.pass_on_reports(connection);
             }
             ComputerReport::Disconnected => {
                 link.state = LinkState::Disconnected;
@@ -654,34 +677,6 @@ impl RuntimeActor {
             config.change_computer(&id, |settings| settings.enabled = false);
         });
         self.emit_connections_updated();
-    }
-
-    fn on_checked(&mut self, result: Result<Vec<HarnessReport>, CommandFailure>) {
-        let check = &mut self.computers.check;
-        check.running = false;
-        match result {
-            Ok(reports) => {
-                let changed = check.reports.as_ref().is_some_and(|old| *old != reports);
-                check.reports = Some(reports);
-                check.error = None;
-                let id = self.remote_connection();
-                let link = id.and_then(|id| self.computers.links.get(&id));
-                // The instance runs turns by its own copy of the report.
-                if changed
-                    && link.is_some_and(|link| link.state == LinkState::Connected)
-                    && let Some(id) = self.computer_id()
-                {
-                    self.dispatch_mutation(AppCommand::ReportComputer { id });
-                }
-            }
-            Err(failure) => {
-                warn!(?failure, "The agents on this computer can't be checked");
-                check.error = Some(failure);
-            }
-        }
-        if std::mem::take(&mut self.computers.check_again) {
-            self.check_agents(false);
-        }
     }
 
     /// Stops every command that the app runs here, and waits for them.
