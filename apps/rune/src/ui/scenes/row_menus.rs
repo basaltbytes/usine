@@ -46,13 +46,13 @@ fn tree(state: &mut AppState) {
 pub(super) fn sidebar_page(state: &mut AppState) {
     tree(state);
     let of = page(PageList::Sidebar, ids::NAV_TASKS.on("core"));
-    right_click(state, "nav-tasks-core", of, [120.0, 626.0]);
+    right_click(state, "nav-tasks-core", of, [120.0, 644.0]);
 }
 
 pub(super) fn sidebar_project(state: &mut AppState) {
     tree(state);
     let of = RowItem::Project("core".to_owned());
-    right_click(state, "nav-project-core", of, [120.0, 570.0]);
+    right_click(state, "nav-project-core", of, [120.0, 588.0]);
 }
 
 /// Every other section is folded, so that the agents are in view.

@@ -96,6 +96,47 @@ fn breadcrumb_sep(theme: &UsineTheme) -> El {
         .a11y_hidden()
 }
 
+/// The ID of the run on the page. A press copies the whole ID.
+fn run_crumb(run_id: &str, state: &AppState) -> El {
+    const CONTROL: &str = "breadcrumb-run-id";
+    let theme = &state.theme;
+    let label = format!("Run {}", parts::short_prefix(run_id, 8));
+    let id = Span::new(4, label.len()).mono().size(12.0);
+    let copied = state.just_copied(CONTROL);
+    let mark = parts::copy_icon(copied, theme);
+    let copies = run_id.to_owned();
+    row()
+        .key(CONTROL)
+        .role("button")
+        .label(label.clone())
+        .help(if copied { "Copied" } else { "Copy run ID" })
+        .shrink()
+        .min_w(0.0)
+        .h(24.0)
+        .px(LINK_PADDING)
+        .gap(4.0)
+        .center_y()
+        .radius(theme.kit.radius.xs)
+        .hover(theme.colors.hover_subtle)
+        .hover_group()
+        .cursor(Cursor::Pointer)
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| s.copy_run_id(&copies, CONTROL, tx))
+        .child(
+            text(label)
+                .font(theme.kit.ty.ui_medium)
+                .color(theme.colors.text)
+                .spans([id])
+                .truncate()
+                .shrink()
+                .a11y_hidden(),
+        )
+        .child(if copied {
+            mark
+        } else {
+            mark.group_opacity(0.0, 1.0)
+        })
+}
+
 fn format_item_crumb_label(kind: &str, number: u64) -> String {
     if is_pr_kind(kind) {
         format!("Pull request #{number}")
@@ -436,15 +477,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                     )
                     .child(breadcrumb_sep(theme));
             }
-            let short: String = run_id.chars().take(8).collect();
-            let full = format!("Run {short}");
-            let mono_span = Span::new(4, full.len()).mono().size(12.0);
-            text(full)
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .spans([mono_span])
-                .truncate()
-                .shrink()
+            run_crumb(run_id, state)
         }
         Route::Loops { project } => {
             lead = lead

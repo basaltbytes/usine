@@ -131,7 +131,7 @@ impl AppState {
         let left = self.route.clone();
         self.enter(route);
         if self.route != left {
-            self.workspace.replace_page();
+            self.workspace.replace_page(&left, &self.route);
             self.forget_editor_of(&left, EditorSlot::Settings);
         }
         self.trim_recent();
@@ -140,7 +140,8 @@ impl AppState {
     /// Selects a tab, and shows `route` in it.
     pub(super) fn show_tab(&mut self, id: TabId, route: Route) {
         let route = self.known_route(id, route);
-        let same = self.tab_route(id) == Some(&route);
+        let before = self.tab_route(id).cloned();
+        let same = before.as_ref() == Some(&route);
         let left = self.route.clone();
         let reads = self.take_page_reads();
         if let Some(kept) = self.workspace.reads_of(self.workspace.selected()) {
@@ -157,8 +158,8 @@ impl AppState {
                 let reads = std::mem::take(kept);
                 self.show_page_reads(reads);
             }
-        } else {
-            self.workspace.replace_page();
+        } else if let Some(before) = before {
+            self.workspace.replace_page(&before, &self.route);
         }
         self.trim_recent();
     }
@@ -211,6 +212,7 @@ impl AppState {
             None => Route::InstanceHistory,
         };
         if !same {
+            self.workspace.forget_list(&route);
             self.filter_history(project, kind, identifier);
         }
         self.show_page(route, open_in);
@@ -299,6 +301,7 @@ impl AppState {
     fn drop_tab(&mut self, id: TabId) -> Option<Tab> {
         let route = self.tab_route(id)?.clone();
         let slot = self.editor_slot(id);
+        self.workspace.keep_list(id, &route);
         let mut tab = self.workspace.remove(id)?;
         tab.reads = Default::default();
         self.forget_editor_of(&route, slot);

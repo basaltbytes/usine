@@ -82,6 +82,7 @@ import { SourceFailures } from "../src/plugins/source/failures.ts";
 import { shippedPlugins } from "./support/shipped-plugins.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
 import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
+import { startupChecked } from "./support/startup-checks.ts";
 import { Executor, fullPreflight } from "@usine/executor";
 
 const STOP = "the runtime stops at its first read of the instance";
@@ -234,7 +235,7 @@ const buildIdleRuntime = (root: InstanceDirectory, github: RuntimeGitHub) => {
       Layer.provide(memoryConfigurationLayer),
       Layer.provide(ConfigParser.layer.pipe(Layer.provide(celWithStreams))),
     ),
-  );
+  ).pipe(Effect.flatMap(startupChecked));
 };
 
 it.live("gives the scheduler the sources that the plugin supervisor attaches", () =>

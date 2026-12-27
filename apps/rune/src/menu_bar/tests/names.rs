@@ -74,7 +74,7 @@ fn group(state: &AppState, heading: &str) -> Vec<String> {
 /// and one that writes the elapsed time in another form.
 #[test]
 fn a_run_on_a_pull_request_has_the_name_of_its_issue_and_one_time_everywhere() {
-    for (minutes, elapsed) in [(0, "now"), (19, "19m"), (125, "2h")] {
+    for (minutes, elapsed) in [(0, "59s"), (19, "19m"), (125, "2h 5m")] {
         let rt = mount_run(minutes, "acme/core#2034", Some(pull_request()));
         let sidebar = texts(&rt, "nav-run-run-142");
         assert_eq!(sidebar, [&format!("#2006 {ISSUE}"), elapsed]);

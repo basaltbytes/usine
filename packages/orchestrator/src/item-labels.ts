@@ -36,4 +36,4 @@ export const itemApprovalNotes =
   (policy: Source, payload: Schema.Json): ApprovalNotes =>
     isGitHubStream(stream)
       ? gitHubApprovalNotes(kind, policy, payload)
-      : { required: Option.none(), notes: [] };
+      : { required: Option.none(), labels: [], askLabel: Option.none() };

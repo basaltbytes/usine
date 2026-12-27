@@ -60,7 +60,7 @@ type RowActionsProps = {
 export const RowActions = ({ run, onEdit, openRun, status }: RowActionsProps) => {
   const harnessLabel = useHarnessLabel();
   const action = useRunAction();
-  const again = useRunAgain();
+  const again = useRunAgain({ openRun });
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const act = (request: RunActionRequest) =>
     action.mutate(
@@ -75,10 +75,11 @@ export const RowActions = ({ run, onEdit, openRun, status }: RowActionsProps) =>
       { runId: run.id, amendment: "unchanged" },
       {
         onSuccess: (result) => {
-          if (result._tag === "Claimed") {
-            status(null);
-            openRun(result.runId);
-          } else status(<span className="text-needs-you">{runAgainBlocked}</span>);
+          status(
+            result._tag === "Claimed" ? null : (
+              <span className="text-needs-you">{runAgainBlocked}</span>
+            ),
+          );
         },
         onError: (error) => status(<span className="text-destructive">{error.message}</span>),
       },

@@ -169,10 +169,7 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
     (
         "run",
         as_is,
-        &[
-            ("breadcrumb-run-task", "task.open:core/acme/core#142"),
-            ("run-page-task-link", "task.open:core/acme/core#142"),
-        ],
+        &[("breadcrumb-run-task", "task.open:core/acme/core#142")],
     ),
     (
         "run-handed-off",
@@ -180,7 +177,10 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
             let run = &mut s.active_run.as_mut().expect("run").detail;
             run.as_mut().expect("detail").run.handoff = Some(handoff("run-fix"));
         },
-        &[("run-handoff-fix-run-fix", "run.open:run-fix")],
+        &[
+            ("run-handoff-fix-run-fix", "run.open:run-fix"),
+            ("run-page-handoff", "run.open:run-fix"),
+        ],
     ),
     (
         "run-trigger",
@@ -194,10 +194,7 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
     (
         "run-drawer",
         as_is,
-        &[
-            ("run-drawer-expand", "run.open-page"),
-            ("run-drawer-task-link", "task.open:core/acme/core#142"),
-        ],
+        &[("run-drawer-expand", "run.open-page")],
     ),
     // Overview.
     (
@@ -763,7 +760,8 @@ fn every_tooltip_of_a_control_shows_the_key_of_its_command() {
                     continue;
                 };
                 checked.insert(*call);
-                let shown = help.trim_end_matches(')').ends_with('J');
+                let mut lines = help.lines();
+                let shown = lines.any(|line| line.trim_end_matches(')').ends_with('J'));
                 // A link in a text has no place for a shortcut but its tooltip.
                 let read = element.role == "link"
                     || (shortcut_of(&rt, &key) == chord("mod+j").label()) == shown;

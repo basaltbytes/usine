@@ -18,6 +18,7 @@ tooling = ["rune/tooling"]
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+iana-time-zone = "0.1"
 rune = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da", features = [
   "native-file-dialog",
 ] }

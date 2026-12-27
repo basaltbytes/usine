@@ -103,7 +103,7 @@ export const triggerEvents = snakeCase.table(
     loopName: text().$type<LoopName>().notNull(),
     stepName: text().$type<StepName>().notNull(),
     approval: text({ enum: APPROVAL_REQUIREMENTS }).$type<ApprovalRequirement>().notNull(),
-    approvalReason: text(),
+    approvalDecisionJson: text({ mode: "json" }).$type<Schema.Json>(),
     // The name of the Board lane the Item was in at submission, or null when no lane matched and
     // for older Events.
     lane: text(),

@@ -79,7 +79,7 @@ export const Desk = () => {
   const now = useNow(15_000);
   const readOnly = overview._tag === "NeedsSetup";
   return (
-    <Page width="full">
+    <Page width="full" list>
       <div className="flex flex-col gap-9 pb-2">
         <PageHeading title="Overview" counts={deskCounts(desk.data)} />
         {overview.projects.length === 0 && <NoProjects />}

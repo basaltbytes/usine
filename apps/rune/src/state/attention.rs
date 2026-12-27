@@ -5,6 +5,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, AttentionTarget, InterveneKind, RunActionKind};
 
+use super::run::repeated_run;
 use super::{AppState, OperationCall};
 use crate::ui::overview_needs::asks_to_cancel_run_of;
 
@@ -374,6 +375,25 @@ impl AppState {
             .find(|run| run.id == id)
     }
 
+    /// The project of a loop. Its name starts with the project, and the repository decides only when
+    /// that project is gone.
+    pub(crate) fn project_of(
+        &self,
+        loop_name: Option<&str>,
+        repository: Option<&str>,
+    ) -> Option<String> {
+        loop_name
+            .and_then(|name| name.split_once('/'))
+            .map(|(project, _)| project)
+            .filter(|project| self.lists_project(project))
+            .map(ToOwned::to_owned)
+            .or_else(|| self.project_for_repository(repository?))
+    }
+
+    pub(crate) fn project_of_run(&self, run: &RunSummaryView) -> Option<String> {
+        self.project_of(Some(&run.loop_name), Some(&run.repository))
+    }
+
     /// Finds a run as [`Self::run_summary`] does, but in the desk first, which other reads can be
     /// behind.
     pub(crate) fn current_run(&self, id: &str) -> Option<&RunSummaryView> {
@@ -531,6 +551,7 @@ impl AppState {
             } => (Some(run_id.clone()), item_key.clone()),
             _ => (None, None),
         };
+        let repeated = repeated_run(&command).map(str::to_owned);
         if !self
             .cmd_tx
             .as_ref()
@@ -538,6 +559,10 @@ impl AppState {
         {
             self.push_toast(DISCONNECTED, true);
             return false;
+        }
+        if let Some(run) = repeated {
+            let asked = self.asked_from();
+            self.board_ui.run_again_from.insert(run, asked);
         }
         for key in run_id.into_iter().chain(item_key) {
             self.board_ui.pending_run_actions.insert(key, label.into());

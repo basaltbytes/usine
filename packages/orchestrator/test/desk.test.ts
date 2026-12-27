@@ -4,6 +4,13 @@ import { fixedInstanceLayer } from "./support/current-instance.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
+import {
+  type AgentSessionEvent,
+  SessionFinished,
+  ToolFinished,
+  ToolStarted,
+} from "@usine/core/agent/session";
+import * as AttemptChannel from "@usine/core/attempt/channel";
 import { Attempt, AttemptId, AttemptNumber } from "@usine/core/attempt";
 import { AgentFailure } from "@usine/core/attempt/failure";
 import { AttemptCanceled, AttemptFailed } from "@usine/core/attempt/outcome";
@@ -15,6 +22,7 @@ import * as RunState from "@usine/core/run/state";
 import { WorkerName } from "@usine/core/worker";
 import { EnginePersistenceError, UnconfirmedStop } from "@usine/engine/engine";
 import { LoopSighting, RunSummary } from "@usine/engine/run-reader";
+import type { TranscriptEntry } from "@usine/engine/transcript";
 import { DateTime, Effect, Fiber, Layer, Logger, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { OperatorObservation } from "../src/operator/operator.ts";
@@ -37,6 +45,9 @@ import {
   sessionReports,
   tokenReports,
   deskLayer,
+  parent,
+  child,
+  outbound,
 } from "./support/desk.ts";
 
 describe("Operator desk", () => {
@@ -82,6 +93,61 @@ describe("Operator desk", () => {
         ],
       );
     }).pipe(Effect.provide(deskLayer())),
+  );
+
+  // Catches a call shown after its result, one of a session that waits for another, and a written
+  // file sent whole to every client.
+  it.effect("shows the open tool call of the session that worked last, with its strings cut", () =>
+    Effect.gen(function* () {
+      const event = (sequence: number, sessionEvent: AgentSessionEvent) =>
+        outbound(sequence, "11:50:00", AttemptChannel.SessionEvent.make({ event: sessionEvent }));
+      const delegating = event(
+        1,
+        ToolStarted.make({ session: parent, callId: "1", tool: "Agent", input: {} }),
+      );
+      const finished = (sequence: number, callId: string) =>
+        event(
+          sequence,
+          ToolFinished.make({ session: child, callId, tool: "Read", output: "", isError: false }),
+        );
+      const reading = event(
+        2,
+        ToolStarted.make({ session: child, callId: "2", tool: "Read", input: { path: "a.ts" } }),
+      );
+      const writing = event(
+        3,
+        ToolStarted.make({
+          session: child,
+          callId: "3",
+          tool: "Write",
+          input: { path: "b.ts", edits: [{ text: "x".repeat(5_000) }], line: 3 },
+        }),
+      );
+      const cut = { path: "b.ts", edits: [{ text: "x".repeat(200) }], line: 3 };
+      const cases: ReadonlyArray<
+        readonly [ReadonlyArray<TranscriptEntry>, Array<Schema.Json> | null]
+      > = [
+        [[], null],
+        [[delegating], ["Agent", {}]],
+        [
+          [delegating, reading, writing],
+          ["Write", cut],
+        ],
+        [
+          [delegating, reading, writing, finished(4, "3")],
+          ["Read", { path: "a.ts" }],
+        ],
+        [[delegating, reading, finished(4, "2")], null],
+        [[delegating, reading, event(4, SessionFinished.make({ session: child }))], null],
+      ];
+      for (const [transcript, expected] of cases) {
+        const { running } = yield* OperatorObservation.use(({ desk }) => desk).pipe(
+          Effect.provide(deskLayer({ runs: [], unconfirmed: [], transcript })),
+        );
+        const call = running.find(({ run }) => run.id === "running-8")?.currentCall ?? null;
+        assert.deepStrictEqual(call === null ? null : [call.tool, call.input], expected);
+      }
+    }),
   );
 
   it.effect("says why each Item a Loop matches has no Attempt running on it", () =>

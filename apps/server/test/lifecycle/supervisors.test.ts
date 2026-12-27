@@ -127,7 +127,7 @@ describe("instance service supervisors", { timeout: SCENARIO_TIMEOUT_MS }, () =>
   );
 
   it.live(
-    "stops a systemd service whose new process exits before it listens, so that it doesn't restart",
+    "stops a systemd service whose new process exits before it listens, as after a failed migration, so that it doesn't restart",
     () =>
       Effect.gen(function* () {
         const directory = instanceFolder();

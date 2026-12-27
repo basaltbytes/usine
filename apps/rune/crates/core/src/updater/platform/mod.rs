@@ -1,5 +1,6 @@
 //! Cross-platform installation detection, staging receipts, and atomic update handoff.
 
+mod helper;
 pub mod linux;
 pub mod macos;
 pub mod predecessor;
@@ -15,6 +16,7 @@ use tracing::{debug, warn};
 use uuid::Uuid;
 
 use crate::config::{ConfigError, atomic_write};
+use crate::updater::platform::helper::ApplyHelper;
 use crate::updater::policy::InstallSource;
 use crate::updater::verify::VerifyError;
 
@@ -382,15 +384,25 @@ pub fn handoff_apply(staged: &StagedUpdate, relaunch: bool) -> Result<(), Platfo
 ///
 /// Returns `None` when no helper flag was passed, allowing normal application startup.
 pub fn run_apply_update_cli(args: &[String]) -> Option<Result<(), String>> {
-    match macos::ApplyUpdateArgs::parse(args) {
-        Ok(Some(parsed)) => return Some(macos::run_apply_update(&parsed)),
-        Ok(None) => {}
-        Err(err) => return Some(Err(err)),
+    let helper = ApplyHelper::discover();
+    let result = if let Some(parsed) = macos::ApplyUpdateArgs::parse(args).transpose() {
+        parsed.and_then(|args| macos::run_apply_update(&args, &helper))
+    } else {
+        let parsed = linux::LinuxApplyUpdateArgs::parse(args).transpose()?;
+        parsed.and_then(|args| linux::run_apply_linux_update(&args, &helper))
+    };
+    match &result {
+        Ok(()) => helper.log("The update is complete"),
+        Err(err) => helper.log(&format!("The update ended with an error: {err}")),
     }
-    match linux::LinuxApplyUpdateArgs::parse(args) {
-        Ok(Some(parsed)) => Some(linux::run_apply_linux_update(&parsed)),
-        Ok(None) => None,
-        Err(err) => Some(Err(err)),
+    Some(result)
+}
+
+/// Removes `dir` and its content. A folder that doesn't exist isn't an error.
+fn remove_dir_if_exists(dir: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(dir) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
     }
 }
 

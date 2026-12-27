@@ -3,7 +3,7 @@
 use usine_rune_core::api::types::AuthInfoView;
 
 use super::*;
-use crate::ui::components::resolve_in_app_route;
+use crate::ui::components::{InAppPage, resolve_in_app_route};
 
 const SERVER: &str = "http://127.0.0.1:4400";
 
@@ -33,7 +33,7 @@ fn the_copied_link_of_a_task_opens_that_task() {
         repository: "acme/core".to_owned(),
         number: 135,
     };
-    assert_eq!(route, Some(task), "{copied:?}");
+    assert_eq!(route, Some(InAppPage::Route(task)), "{copied:?}");
     let texts: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
     assert!(texts.iter().any(|text| text == "Link copied"), "{texts:?}");
 }
@@ -72,9 +72,9 @@ fn an_entry_copies_what_its_row_stands_for() {
         ),
         (
             "sidebar",
-            "nav-loops-billing",
+            "nav-loops-core",
             "copy-link",
-            page("/projects/billing/loops"),
+            page("/projects/core/loops"),
         ),
         (
             "sidebar",

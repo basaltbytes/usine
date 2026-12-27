@@ -206,7 +206,8 @@ fn an_unsent_draft_outlives_a_retry_of_its_run() {
             edit_and_retry: Can::allowed(),
             ..RunCan::default()
         };
-        drawer_edit("Failed", can, &["run-drawer-action-edit-retry"])
+        let edit = ["run-drawer-actions-more", "run-drawer-more-edit-retry"];
+        drawer_edit("Failed", can, &edit)
     };
     type Form = fn(&mut AppState) -> Option<&mut RunEditFormState>;
     let screens: [(App, Form, _, &[&str], _); 2] = [
@@ -267,7 +268,8 @@ fn an_unsent_draft_outlives_run_again_from_the_run_page() {
     rt.state.active_run = Some(RunState::from_detail(detail));
     show(&mut rt);
     while rx.try_recv().is_ok() {}
-    click(&mut rt, "run-page-action-run-again");
+    click(&mut rt, "run-page-actions-more");
+    click(&mut rt, "run-page-more-run-again");
     let sent = std::iter::from_fn(|| rx.try_recv().ok()).find_map(|cmd| match cmd {
         AppCommand::RunAction {
             action: RunActionKind::RunAgain { task, .. },

@@ -136,7 +136,8 @@ export const slottedExecutor = Effect.fn("test.slottedExecutor")(function* (
   });
   const executor = Layer.succeed(StepExecutor)({
     workers: Effect.succeed([local]),
-    isLive: () => Effect.succeed(false),
+    // A parent task that can't be stopped still runs.
+    isLive: () => Ref.get(unstoppable),
     outcome: () => Effect.succeedNone,
     recover: () => Effect.succeed("found" as const),
     intervene: () => Effect.void,
@@ -271,6 +272,12 @@ export const progressTimeout = "20 seconds";
 export const polling = Schedule.spaced("10 millis").pipe(
   Schedule.upTo({ duration: progressTimeout }),
 );
+
+/** Reads `state` until `until` accepts it, as startup recovery runs behind a built engine. */
+export const eventually = <A, E, R>(
+  state: Effect.Effect<A, E, R>,
+  until: (state: A) => boolean,
+): Effect.Effect<A, E, R> => Effect.repeat(state, { until, schedule: polling });
 
 export const waitFor = Effect.fn("test.waitFor")(function* (
   engine: RunEngine["Service"],

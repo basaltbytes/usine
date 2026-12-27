@@ -303,7 +303,9 @@ fn a_control_is_disabled_while_the_command_that_replaced_its_own_cannot_run() {
     assert!(sent_commands(&mut sent).is_empty(), "the script's only");
 
     let (mut rt, _sent) = open("run", Value::Null);
-    let cancel = "run-page-action-cancel";
+    rt.click("run-page-actions-more");
+    frame(&mut rt);
+    let cancel = "run-page-more-cancel";
     assert!(can_press(&rt, cancel));
     replace(
         &mut rt,

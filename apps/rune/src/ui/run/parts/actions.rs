@@ -1,9 +1,8 @@
-//! Contextual Run actions (`ActionPlan`, `PlannedAction`, primary/secondary/overflow bar).
+//! What the operator can do with a run (`ActionPlan`, `PlannedAction`): the buttons of its header,
+//! and the entries of its menu.
 
-use rune::{Chord, El, Tx, col, row, text};
-use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Menu, MenuItem, Placement,
-};
+use rune::{Chord, El, Tx, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
     AttemptOutcomeView, FailureView, RunCan, RunDetailView, RunView,
 };
@@ -12,9 +11,9 @@ use usine_rune_core::commands::RunActionKind;
 use crate::commands::page::{self, PageButton, Takes};
 use crate::commands::{CommandCall, CommandId, ids};
 use crate::state::{AppState, RunEditFormState, RunEditIntent};
-use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::{MenuItemExt, with_shortcut_help};
+use crate::ui::components::{item_state_icon, open_external_url, with_shortcut_help};
 
+use super::header::RunHeader;
 use super::{RUN_AGAIN_BLOCKED_NOTE, RunTarget, harness_label_for, inline_error_el};
 
 // ---------------------------------------------------------------------------
@@ -64,7 +63,21 @@ impl PlannedAction {
         }
     }
 
-    fn command(&self) -> CommandId {
+    /// Orders the entries of the menu. **Cancel run** is always the last.
+    fn place_in_menu(&self) -> u8 {
+        match self {
+            Self::Approve => 0,
+            Self::RetryCurrentAgent => 1,
+            Self::Retry => 2,
+            Self::EditRetry => 3,
+            Self::Resolve { .. } => 4,
+            Self::RunAgain => 5,
+            Self::EditRunAgain => 6,
+            Self::Cancel => 7,
+        }
+    }
+
+    pub(super) fn command(&self) -> CommandId {
         match self {
             Self::Approve => ids::RUN_APPROVE,
             Self::Retry => ids::RUN_RETRY,
@@ -77,7 +90,7 @@ impl PlannedAction {
         }
     }
 
-    fn key_slug(&self) -> &'static str {
+    pub(super) fn key_slug(&self) -> &'static str {
         match self {
             Self::Approve => "approve",
             Self::Retry => "retry",
@@ -91,8 +104,7 @@ impl PlannedAction {
     }
 }
 
-/// Placed run actions by prominence: at most one primary button, one secondary button, and an
-/// overflow menu.
+/// The run's actions by prominence. The header can still put one of the first two in its menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionPlan {
     pub primary: Option<PlannedAction>,
@@ -172,7 +184,7 @@ pub fn action_plan(detail: &RunDetailView) -> ActionPlan {
         let order: &[&str] = if run.can.run_again.allowed {
             &["RunAgain", "EditRunAgain"]
         } else {
-            &["Cancel"]
+            &[]
         };
         let mut picked = pick(order).into_iter();
         let secondary = picked.next();
@@ -220,356 +232,286 @@ fn access_refusal(can: &RunCan) -> Option<String> {
     .find_map(|entry| entry.reason_plain())
 }
 
-pub struct RunActions {
-    pub bar: El,
-    pub details: Vec<El>,
+/// What the header of a run offers the operator.
+pub(super) struct RunActions {
+    /// Why the operator can't act, when they can do nothing.
+    pub(super) refusal: Option<String>,
+    pub(super) buttons: Vec<El>,
+    pub(super) menu: El,
+    /// What goes under the facts, such as an error.
+    pub(super) details: Vec<El>,
 }
 
 impl RunTarget {
-    fn action_size(self) -> ControlSize {
+    pub(super) fn action_size(self) -> ControlSize {
         match self {
-            Self::Page => ControlSize::Regular,
-            Self::Drawer => ControlSize::Small,
+            Self::Page => ControlSize::Large,
+            Self::Drawer => ControlSize::Regular,
         }
     }
 
     /// The key that runs `command` on this run. While the drawer is open, the keys mean its run.
-    fn run_chord(self, state: &AppState, command: impl Into<CommandCall>) -> Option<Chord> {
+    pub(super) fn run_chord(
+        self,
+        state: &AppState,
+        command: impl Into<CommandCall>,
+    ) -> Option<Chord> {
         let in_reach = matches!(self, Self::Drawer) || state.run_drawer.is_none();
         in_reach.then(|| state.chord(command)).flatten()
     }
 }
 
-/// Renders the contextual action bar (`Approve`, `Retry`, `Retry with current agent`, `Edit and
-/// retry`, `Edit and run again`, `Run again`, `Mark answered`/`Mark resolved`, `Cancel run` with
-/// inline confirmation, `Apply CI labels`, `Pick outcome`, overflow `⋯` menu, retry notes, and
-/// inline error/cycle-blocked status).
-pub fn contextual_actions_el(
-    detail: &RunDetailView,
-    target: RunTarget,
-    state: &AppState,
-    theme: &UsineTheme,
-    overlays: &mut Vec<El>,
-) -> Option<RunActions> {
-    let run = &detail.run;
-    let plan = action_plan(detail);
-    let latest_attempt_id = run.attempts.last().map(|a| a.id.clone());
-    let has_ci_labels = run.can.apply_ci_labels.allowed && latest_attempt_id.is_some();
-    let pickable = run
-        .can
-        .pick_outcome
-        .allowed
-        .then_some(run.pickable_outcomes.as_deref())
-        .flatten()
-        .filter(|list| !list.is_empty() && latest_attempt_id.is_some());
+/// Where the header puts the actions of a plan.
+struct Placed {
+    /// From the left. The first one of the plan is the last.
+    buttons: Vec<(PlannedAction, ButtonVariant)>,
+    menu: Vec<PlannedAction>,
+}
 
-    let has_any_action = plan.primary.is_some()
-        || plan.secondary.is_some()
-        || !plan.more.is_empty()
-        || has_ci_labels
-        || pickable.is_some();
-
-    let cycle_blocked = target.cycle_blocked(state);
-    let action_error = target.action_error(state);
-    let refusal = if has_any_action {
-        None
-    } else {
-        access_refusal(&run.can)
-    };
-    if !has_any_action && refusal.is_none() && !cycle_blocked && action_error.is_none() {
-        return None;
-    }
-
-    let prefix = target.key_prefix();
-    let busy = state.run_busy(&run.id);
-    let confirm_cancel = target.confirm_cancel(state);
-    if !busy && !confirm_cancel && page::collecting() {
-        if let Some(reason) = &refusal {
-            page::refusal("Run actions", reason.clone());
-        }
-        for action in plan.primary.iter().chain(&plan.secondary).chain(&plan.more) {
-            page::command(
-                action.command(),
-                action.label(),
-                planned_handler(action, run, target),
-            );
-        }
-    }
-    let more_open = target.actions_more_open(state);
-    let mut details = Vec::new();
-
-    let mut bar = row().gap(6.0).center_y().flex_wrap();
-    if let Some(reason) = refusal {
-        bar = text(reason)
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text_muted)
-            .wrap()
-            .shrink()
-            .min_w(0.0)
-            .max_w(380.0);
-    } else if confirm_cancel && run.can.cancel.allowed {
-        let rid = run.id.clone();
-        bar = bar
-            .child(
-                Button::new("Confirm cancel")
-                    .icon(&icons::CLOSE)
-                    .variant(ButtonVariant::Danger)
-                    .control_size(target.action_size())
-                    .disabled(busy)
-                    .on_press(move |s: &mut AppState| {
-                        let Some(detail) =
-                            s.active_run.as_ref().and_then(|run| run.detail.as_ref())
-                        else {
-                            return;
-                        };
-                        if detail.run.id != rid || !detail.run.can.cancel.allowed {
-                            return;
-                        }
-                        target.start_action(s, &rid, RunActionKind::Cancel, "Canceling…");
-                    })
-                    .build(&theme.kit)
-                    .key(format!("{prefix}-confirm-cancel")),
-            )
-            .child(
-                Button::new("Keep running")
-                    .variant(ButtonVariant::GhostMuted)
-                    .control_size(target.action_size())
-                    .disabled(busy)
-                    .on_press(move |s: &mut AppState| target.set_confirm_cancel(s, false))
-                    .build(&theme.kit)
-                    .key(format!("{prefix}-keep-running")),
-            );
-    } else {
-        if let Some(primary) = &plan.primary {
-            bar = bar.child(build_planned_button(
-                primary,
-                ButtonVariant::Contrast,
-                run,
-                target,
-                busy,
-                theme,
-            ));
-        }
-        if let Some(secondary) = &plan.secondary {
-            let variant = if matches!(secondary, PlannedAction::Cancel) {
-                ButtonVariant::GhostMuted
+impl RunHeader<'_> {
+    fn place(&self, plan: ActionPlan) -> Placed {
+        let mut buttons = Vec::new();
+        let mut menu = plan.more;
+        let room = match self.target {
+            RunTarget::Page => 2,
+            RunTarget::Drawer => 1,
+        };
+        let planned = [
+            (plan.primary, ButtonVariant::Contrast),
+            (plan.secondary, ButtonVariant::Neutral),
+        ];
+        for (action, variant) in planned {
+            let Some(action) = action else { continue };
+            let replaced = action == PlannedAction::RunAgain && self.has_pull_request_button();
+            if replaced || buttons.len() == room {
+                menu.push(action);
             } else {
-                ButtonVariant::Neutral
-            };
-            bar = bar.child(build_planned_button(
-                secondary, variant, run, target, busy, theme,
-            ));
+                buttons.push((action, variant));
+            }
         }
-        if has_ci_labels && let Some(aid) = latest_attempt_id.clone() {
-            let rid = run.id.clone();
-            let chord = target.run_chord(state, ids::RUN_APPLY_CI_LABELS);
-            bar = bar.child(with_shortcut_help(
-                Button::new("Apply CI labels")
-                    .variant(ButtonVariant::Neutral)
-                    .control_size(target.action_size())
-                    .help("After CI on the same head passes, apply the labels that the CI wait records and mark the failure resolved")
-                    .page_action(ids::RUN_APPLY_CI_LABELS, "Apply CI labels", Takes::unless(busy, true), move |s: &mut AppState| {
-                        let action = RunActionKind::ApplyCiLabels {
-                            attempt_id: aid.clone(),
-                        };
-                        target.start_action(s, &rid, action, "Applying CI labels…");
-                    })
-                    .build(&theme.kit)
-                    .key(format!("{prefix}-action-ci-labels")),
-                chord,
-            ));
-        }
-        if !plan.more.is_empty() {
-            let menu_key = format!("{prefix}-actions-menu");
-            let button = IconButton::new(&icons::DOTS_THREE)
-                .variant(IconButtonVariant::GhostMuted)
-                .control_size(target.action_size())
-                .label("More actions")
-                .help("More actions")
-                .expanded(more_open)
-                .disabled(busy)
-                .on_press(move |s: &mut AppState| target.set_actions_more_open(s, true))
-                .build(&theme.kit)
-                .key(format!("{prefix}-actions-more"));
+        buttons.reverse();
+        menu.sort_by_key(PlannedAction::place_in_menu);
+        Placed { buttons, menu }
+    }
 
-            bar = bar.child(
-                Menu::new(menu_key.clone())
-                    .trigger(button)
-                    .open(more_open)
-                    .build_trigger(&theme.kit)
-                    .shrink_by(0.0),
+    /// Builds the buttons and the menu of the header, and supplies the commands of both.
+    pub(super) fn actions(&self, overlays: &mut Vec<El>) -> RunActions {
+        let Self {
+            detail,
+            target,
+            state,
+            ..
+        } = *self;
+        let theme = &state.theme;
+        let run = &detail.run;
+        let latest_attempt_id = run.attempts.last().map(|a| a.id.clone());
+        let ci_labels = latest_attempt_id
+            .clone()
+            .filter(|_| run.can.apply_ci_labels.allowed);
+        let pickable = run
+            .can
+            .pick_outcome
+            .allowed
+            .then_some(run.pickable_outcomes.as_deref())
+            .flatten()
+            .filter(|list| !list.is_empty() && latest_attempt_id.is_some());
+        let Placed { buttons, menu } = self.place(action_plan(detail));
+
+        let offers_something =
+            !buttons.is_empty() || !menu.is_empty() || ci_labels.is_some() || pickable.is_some();
+        let refusal = (!offers_something)
+            .then(|| access_refusal(&run.can))
+            .flatten();
+
+        let prefix = target.key_prefix();
+        let busy = state.run_busy(&run.id);
+        let asks = target.cancel_question(state).is_some() && menu.contains(&PlannedAction::Cancel);
+        if !busy && !asks && page::collecting() {
+            if let Some(reason) = &refusal {
+                page::refusal("Run actions", reason.clone());
+            }
+            let from_the_first = buttons.iter().rev().map(|(action, _)| action);
+            for action in from_the_first.chain(&menu) {
+                page::command(
+                    action.command(),
+                    action.label(),
+                    planned_handler(action, run, target),
+                );
+            }
+        }
+
+        let mut shown: Vec<El> = buttons
+            .iter()
+            .map(|(action, variant)| self.planned_button(action, *variant, busy))
+            .collect();
+        if let Some(attempt_id) = ci_labels {
+            shown.insert(0, self.ci_labels_button(attempt_id, busy));
+        }
+        shown.extend(self.pull_request_button(busy));
+
+        let mut details = Vec::new();
+        if let Some(outcomes) = pickable
+            && let Some(attempt_id) = latest_attempt_id
+        {
+            details.push(self.outcome_row(outcomes, &attempt_id, busy));
+        }
+        if target.cycle_blocked(state) {
+            details.push(
+                text(RUN_AGAIN_BLOCKED_NOTE)
+                    .key(format!("{prefix}-cycle-blocked"))
+                    .font(theme.kit.ty.small)
+                    .color(theme.ink(theme.colors.needs_you))
+                    .wrap()
+                    .w_full(),
             );
-            let menu = Menu::new(menu_key)
-                .label("More actions")
-                .placement(Placement::BottomEnd)
-                .gutter(4.0)
-                .min_width(184.0)
-                .open(more_open)
-                .on_close(move |s: &mut AppState| target.set_actions_more_open(s, false));
-            let items = plan
-                .more
-                .iter()
-                .map(|action| overflow_item(action, run, target, busy, state));
-            items.fold(menu, Menu::item).mount(theme, overlays);
+        }
+        if let Some(err) = target.action_error(state) {
+            details.push(inline_error_el(err, theme));
+        }
+        RunActions {
+            refusal,
+            buttons: shown,
+            menu: self.menu(&menu, busy, overlays),
+            details,
         }
     }
 
-    if let Some(pending) = state.board_ui.pending_run_actions.get(&run.id) {
-        bar = bar.child(
-            text(pending.clone())
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted),
-        );
+    fn planned_button(&self, action: &PlannedAction, variant: ButtonVariant, busy: bool) -> El {
+        let target = self.target;
+        let mut button = Button::new(action.label())
+            .variant(variant)
+            .control_size(target.action_size())
+            .disabled(busy || !page::runs(&action.command().into()))
+            .on_press_tx(planned_press(action, &self.detail.run, target));
+        if let Some(note) = self.note(action) {
+            button = button.help(note);
+        }
+        button.build(&self.state.theme.kit).key(format!(
+            "{}-action-{}",
+            target.key_prefix(),
+            action.key_slug()
+        ))
     }
 
-    // Pickable outcomes row when a run report didn't name a declared outcome.
-    if let Some(outcomes) = pickable
-        && let Some(aid) = latest_attempt_id
-    {
+    /// Which definition of the agent a retry uses.
+    pub(super) fn note(&self, action: &PlannedAction) -> Option<String> {
+        let run = &self.detail.run;
+        match action {
+            PlannedAction::Retry => Some(format!(
+                "Retry uses {} · {} from the saved agent definition.",
+                harness_label_for(self.state, &run.agent_brain.harness),
+                run.agent_brain.model
+            )),
+            PlannedAction::RetryCurrentAgent => Some(format!(
+                "The loaded definition of {} has changed. Retry with current agent and edit and retry use the current definition.",
+                run.agent
+            )),
+            _ => None,
+        }
+    }
+
+    fn pull_request_button(&self, busy: bool) -> Option<El> {
+        let theme = &self.state.theme;
+        let pull = self.pull_request.as_ref()?;
+        if !self.has_pull_request_button() {
+            return None;
+        }
+        let url = pull.url.clone();
+        let label = format!("Open pull request #{}", pull.number);
+        let mark = icon(item_state_icon("pr", &pull.state), 14.0)
+            .color(theme.colors.item_state_tone(&pull.state));
+        Some(
+            Button::new(format!("PR #{}", pull.number))
+                .leading(mark.a11y_hidden())
+                .variant(ButtonVariant::Neutral)
+                .control_size(self.target.action_size())
+                .disabled(busy)
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
+                .build(&theme.kit)
+                .label(label)
+                .key(format!("{}-action-pull-request", self.target.key_prefix())),
+        )
+    }
+
+    fn ci_labels_button(&self, attempt_id: String, busy: bool) -> El {
+        let target = self.target;
+        let run_id = self.detail.run.id.clone();
+        let button = Button::new("Apply CI labels")
+            .variant(ButtonVariant::Neutral)
+            .control_size(target.action_size())
+            .help("After CI on the same head passes, apply the labels that the CI wait records and mark the failure resolved")
+            .page_action(ids::RUN_APPLY_CI_LABELS, "Apply CI labels", Takes::unless(busy, true), move |s: &mut AppState| {
+                let action = RunActionKind::ApplyCiLabels {
+                    attempt_id: attempt_id.clone(),
+                };
+                target.start_action(s, &run_id, action, "Applying CI labels…");
+            })
+            .build(&self.state.theme.kit)
+            .key(format!("{}-action-ci-labels", target.key_prefix()));
+        with_shortcut_help(
+            button,
+            target.run_chord(self.state, ids::RUN_APPLY_CI_LABELS),
+        )
+    }
+
+    /// The outcomes to pick from when the report of a run didn't name a declared one.
+    fn outcome_row(&self, outcomes: &[String], attempt_id: &str, busy: bool) -> El {
+        let theme = &self.state.theme;
+        let target = self.target;
         let mut pick_row = row().w_full().gap(6.0).center_y().flex_wrap().child(
             text("Pick the outcome:")
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text_muted),
         );
         for (idx, outcome) in outcomes.iter().enumerate() {
-            let rid = run.id.clone();
-            let aid_c = aid.clone();
-            let out_c = outcome.clone();
+            let run_id = self.detail.run.id.clone();
+            let picked = RunActionKind::PickOutcome {
+                attempt_id: attempt_id.to_owned(),
+                outcome: outcome.clone(),
+            };
             let pick = ids::RUN_PICK_OUTCOME.on(outcome);
-            let chord = target.run_chord(state, pick.clone());
+            let chord = target.run_chord(self.state, pick.clone());
             pick_row = pick_row.child(with_shortcut_help(
                 Button::new(outcome.clone())
                     .variant(ButtonVariant::Neutral)
-                    .control_size(target.action_size())
+                    .control_size(ControlSize::Regular)
                     .help(format!(
                         "Apply the label changes of outcome {outcome}, record it, and close the run as succeeded"
                     ))
                     .page_action(pick, format!("Pick {outcome}"), Takes::unless(busy, true), move |s: &mut AppState| {
-                        let action = RunActionKind::PickOutcome {
-                            attempt_id: aid_c.clone(),
-                            outcome: out_c.clone(),
-                        };
-                        target.start_action(s, &rid, action, "Applying the outcome…");
+                        target.start_action(s, &run_id, picked.clone(), "Applying the outcome…");
                     })
                     .build(&theme.kit)
-                    .key(format!("{prefix}-action-pick-{idx}")),
+                    .key(format!("{}-action-pick-{idx}", target.key_prefix())),
                 chord,
             ));
         }
-        details.push(pick_row);
+        pick_row
     }
-
-    // Retry definition helper notes.
-    if run.can.retry.allowed
-        || (run.can.retry_with_current_agent.allowed && detail.agent_definition_changed)
-        || run.can.edit_and_retry.allowed
-    {
-        let harness_label = harness_label_for(state, &run.agent_brain.harness);
-        let retry_desc = format!(
-            "Retry uses {harness_label} · {} from the saved agent definition.",
-            run.agent_brain.model
-        );
-        let mut notes = col().w_full().gap(2.0).child(
-            text(retry_desc)
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
-                .wrap()
-                .w_full(),
-        );
-        if detail.agent_definition_changed {
-            notes = notes.child(
-                text(format!(
-                    "The loaded definition of {} has changed. Retry with current agent and edit and retry use the current definition.",
-                    run.agent
-                ))
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
-                .wrap()
-                .w_full(),
-            );
-        }
-        details.push(notes);
-    }
-
-    if cycle_blocked {
-        details.push(
-            text(RUN_AGAIN_BLOCKED_NOTE)
-                .font(theme.kit.ty.small)
-                .color(theme.ink(theme.colors.needs_you))
-                .wrap()
-                .w_full(),
-        );
-    }
-
-    if let Some(err) = action_error {
-        details.push(inline_error_el(err, theme));
-    }
-
-    Some(RunActions { bar, details })
 }
 
-fn build_planned_button(
-    action: &PlannedAction,
-    variant: ButtonVariant,
-    run: &RunView,
-    target: RunTarget,
-    busy: bool,
-    theme: &UsineTheme,
-) -> El {
-    let prefix = target.key_prefix();
-    let key = format!("{prefix}-action-{}", action.key_slug());
-
-    let mut btn = Button::new(action.label())
-        .variant(variant)
-        .control_size(target.action_size())
-        .disabled(busy || !page::runs(&action.command().into()))
-        .on_press_tx(planned_press(action, run, target));
-    if matches!(action, PlannedAction::Approve) {
-        btn = btn.icon(&icons::CHECK);
-    }
-    btn.build(&theme.kit).key(key)
-}
-
-fn overflow_item(
-    action: &PlannedAction,
-    run: &RunView,
-    target: RunTarget,
-    busy: bool,
-    state: &AppState,
-) -> MenuItem {
-    MenuItem::new(action.label())
-        .key(format!(
-            "{}-more-{}",
-            target.key_prefix(),
-            action.key_slug()
-        ))
-        .danger(matches!(action, PlannedAction::Cancel))
-        .disabled(busy || !page::runs(&action.command().into()))
-        .chord(target.run_chord(state, action.command()))
-        .on_select_tx(planned_press(action, run, target))
-}
-
-fn planned_press(
+pub(super) fn planned_press(
     action: &PlannedAction,
     run: &RunView,
     target: RunTarget,
 ) -> impl Fn(&mut AppState, &mut Tx) + Clone + use<> {
-    let handler = planned_handler(action, run, target);
-    page::press(action.command(), move |s: &mut AppState, _: &mut Tx| {
-        handler(s);
-    })
+    page::press(action.command(), planned_handler(action, run, target))
 }
 
 fn planned_handler(
     action: &PlannedAction,
     run: &RunView,
     target: RunTarget,
-) -> impl Fn(&mut AppState) + Clone + use<> {
+) -> impl Fn(&mut AppState, &mut Tx) + Clone + use<> {
     let action = action.clone();
     let id = run.id.clone();
     let task = run.task.clone();
     let agent = run.agent.clone();
-    move |state| {
+    move |state, tx| {
+        if action == PlannedAction::Cancel {
+            target.ask_to_cancel(state, tx);
+            return;
+        }
         target.set_actions_more_open(state, false);
         dispatch_planned_action(state, &action, &id, &task, &agent, target);
     }
@@ -626,8 +568,7 @@ fn dispatch_planned_action(
             };
             target.start_action(state, run_id, action, "Marking resolved…");
         }
-        PlannedAction::Cancel => {
-            target.set_confirm_cancel(state, true);
-        }
+        // The menu asks first.
+        PlannedAction::Cancel => {}
     }
 }

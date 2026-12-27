@@ -445,7 +445,7 @@ fn the_elapsed_time_follows_the_time_of_the_opening() {
         drawn[1].rsplit_once(" · ").expect("time").1.to_owned()
     };
     let drawn = [-5, 59, 12 * 60 + 59, 64 * 60].map(line);
-    assert_eq!(drawn, ["now", "now", "12m", "1h"]);
+    assert_eq!(drawn, ["0s", "59s", "12m", "1h 4m"]);
 }
 
 /// Catches an item that does nothing, or something else than its label says.

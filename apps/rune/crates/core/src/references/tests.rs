@@ -196,7 +196,7 @@ fn sample_run(id: &str, loop_name: &str, state: &str) -> RunSummaryView {
         closed_at: None,
         attempts: Vec::new(),
         approval: None,
-        approval_reason: None,
+        approval_decision: None,
         run_again: None,
         pull_request_url: None,
         failure_unresolved: false,

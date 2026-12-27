@@ -23,7 +23,12 @@ import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repos
 import { OperatorActor } from "@usine/core/operator";
 import { RunId, Run } from "@usine/core/run";
 import { RunAgain } from "@usine/core/run/again";
-import { ApprovalChannel, ApprovalSource, RunApproval } from "@usine/core/run/approval";
+import {
+  ApprovalChannel,
+  ApprovalDecision,
+  ApprovalSource,
+  RunApproval,
+} from "@usine/core/run/approval";
 import { StepName, Step } from "@usine/core/step";
 import { WorkerKind, WorkerName } from "@usine/core/worker";
 import * as RunState from "@usine/core/run/state";
@@ -44,7 +49,7 @@ export const EventRouteRow = Schema.Struct({
   loop: LoopName,
   step: StepName,
   approval: ApprovalRequirement,
-  approvalReason: Schema.NullOr(Schema.NonEmptyString),
+  approvalDecision: Schema.NullOr(ApprovalDecision),
   lane: Schema.NullOr(Schema.NonEmptyString),
   itemMode: Schema.OptionFromNullOr(ItemMode),
   permissions: LoopPermissions,
@@ -83,7 +88,7 @@ export const RunRow = Schema.Struct({
   closedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   stepName: StepName,
   result: Schema.NullOr(StepResult),
-  approvalReason: Schema.NullOr(Schema.NonEmptyString),
+  approvalDecision: Schema.NullOr(ApprovalDecision),
   lane: Schema.NullOr(Schema.NonEmptyString),
   approvedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   approvalChannel: Schema.NullOr(ApprovalChannel),
@@ -230,7 +235,7 @@ export const submissionFromRow = (row: EventRouteRow): Submission =>
     loop: row.loop,
     step: row.step,
     approval: row.approval,
-    approvalReason: Option.fromNullishOr(row.approvalReason),
+    approvalDecision: Option.fromNullishOr(row.approvalDecision),
     lane: Option.fromNullishOr(row.lane),
     itemMode: row.itemMode,
     permissions: row.permissions,
@@ -335,7 +340,7 @@ export const runSummaryFromRow = (
     resolvedFailureAttemptId: Option.fromNullishOr(row.resolvedFailureAttemptId),
     closedAt: Option.fromNullishOr(row.closedAt),
     approval: approvalFromRow(row),
-    approvalReason: Option.fromNullishOr(row.approvalReason),
+    approvalDecision: Option.fromNullishOr(row.approvalDecision),
     lane: Option.fromNullishOr(row.lane),
     runAgain: runAgainFromRow(row),
     repository: row.repository,

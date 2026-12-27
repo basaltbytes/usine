@@ -660,7 +660,7 @@ mod tests {
                 out_of_memory: None,
             }],
             approval: None,
-            approval_reason: None,
+            approval_decision: None,
             run_again: None,
             pull_request_url: None,
             failure_unresolved: state == "Failed",

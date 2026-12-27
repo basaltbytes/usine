@@ -7,6 +7,7 @@ import { completes, type StubParent, StubStorage } from "@usine/durable/testing"
 import { Deferred, Effect, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { CheckoutRequest, Executor } from "../../src/executor.ts";
+import { isUnansweredCheck } from "../../src/check-limit.ts";
 import { keptCheckoutRecovery } from "../../src/provision.ts";
 import { reattaching } from "../checkout/support.ts";
 import {
@@ -19,6 +20,7 @@ import {
   noGateway,
   request,
   runtime,
+  WORKER,
 } from "./support.ts";
 
 it.effect(
@@ -356,3 +358,21 @@ it.effect(
     });
   },
 );
+
+it.effect("ends the check of a worker that accepts the connection and doesn't answer", () => {
+  const machine = fakeMachine();
+  machine.state.docker = "running";
+  machine.state.stalled = true;
+  return Effect.gen(function* () {
+    const executor = yield* Executor;
+    const check = yield* executor
+      .preflight(WORKER, [request.agent.brain], 1)
+      .pipe(Effect.flip, Effect.forkChild({ startImmediately: true }));
+    yield* TestClock.adjust("59 seconds");
+    assert.isUndefined(check.pollUnsafe());
+    yield* TestClock.adjust("1 second");
+    const error = yield* Fiber.join(check);
+    assert.strictEqual(error.message, "The check didn't answer within 60 seconds.");
+    assert.isTrue(isUnansweredCheck(error));
+  }).pipe(Effect.scoped, Effect.provide(runtime(machine, mintingProvider())));
+});

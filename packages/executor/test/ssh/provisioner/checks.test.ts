@@ -195,6 +195,38 @@ it.live("uses the configured SSH wait and deletes the unreachable machine on tim
   }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, address)));
 });
 
+it.effect("gives the check of a new machine the configured SSH wait, not the startup limit", () => {
+  const machine = fakeMachine();
+  const providers = fakeProviders();
+  providers.hetzner.startingReads = 0;
+  const address = {
+    ...hetznerAddress,
+    machine: {
+      _tag: "Provisioned" as const,
+      provisioner: hetznerSettings({
+        network: Option.none(),
+        timings: ProvisionerTimings.make({ sshWait: ProvisionerSeconds.make(120) }),
+      }),
+    },
+  };
+  return Effect.gen(function* () {
+    const connecting = yield* Deferred.make<void>();
+    machine.state.beforeConnect = Deferred.succeed(connecting, undefined).pipe(
+      Effect.andThen(Effect.sleep("70 seconds")),
+    );
+    const machines = yield* WorkerMachines;
+    const creating = yield* machines
+      .create(WORKER, MACHINE_RUN, request.attemptId, [])
+      .pipe(Effect.forkChild);
+    yield* Deferred.await(connecting);
+    yield* TestClock.adjust("70 seconds");
+    const grant = yield* Fiber.join(creating);
+    assert.isTrue(Option.isSome(grant.checked));
+    assert.strictEqual(providers.hetzner.servers.size, 1);
+    yield* machines.release(grant.hold);
+  }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, address)));
+});
+
 it.live("reports the Boat SSH user's UID and image to rebuild on the first machine check", () => {
   const machine = fakeMachine();
   machine.state.localFiles.set("/keys/usine_boat.pub", "ssh-ed25519 AAAATest");

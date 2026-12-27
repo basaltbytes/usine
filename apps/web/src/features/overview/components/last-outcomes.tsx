@@ -17,7 +17,7 @@ import {
 import { agoLabel, timestampLabel } from "~/lib/strings";
 import { EmptyLine, RunPageLink, RunRow } from "~/components/overview/section";
 import { TextTooltip } from "~/components/text-tooltip";
-import { runStateName } from "~/lib/runs/strings";
+import { approvalAskLine, runStateName } from "~/lib/runs/strings";
 
 type OutcomeRowProps = {
   readonly closed: ClosedRunView;
@@ -27,6 +27,7 @@ type OutcomeRowProps = {
 
 const OutcomeRow = ({ closed, overview, now }: OutcomeRowProps) => {
   const { run, item, closedAt } = closed;
+  const ask = approvalAskLine(run.approvalDecision);
   const card = taskCard(overview, run.itemKey);
   const origin = Option.match(card, {
     onNone: () => item,
@@ -56,8 +57,8 @@ const OutcomeRow = ({ closed, overview, now }: OutcomeRowProps) => {
             />
           )}
         </RunPageLink>
-        {run.approvalReason !== null && (
-          <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">{run.approvalReason}</p>
+        {ask !== null && (
+          <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">{ask}</p>
         )}
         <p className="mt-0.5 truncate text-xs text-muted-foreground md:hidden">{run.loop}</p>
       </FillCell>

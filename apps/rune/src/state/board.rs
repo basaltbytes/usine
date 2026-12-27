@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{AppState, Route};
+use super::{AppState, AskedFrom, Route};
 use rune::{Live, TextEdit};
 use usine_rune_core::api::types::{
     BoardLaneView, BoardTaskView, CreatedIssue, ProjectView, RunSummaryView, TaskView,
@@ -193,6 +193,8 @@ pub struct BoardUiState {
     pub fold_overrides: HashMap<String, bool>,
     pub run_history: HashMap<(String, u64), TaskRunHistoryCache>,
     pub pending_run_actions: HashMap<String, String>,
+    /// Where **Run again** was selected, by the run it repeats, until the server answers.
+    pub run_again_from: HashMap<String, AskedFrom>,
     pub card_errors: HashMap<String, String>,
     pub cycle_blocked_items: HashSet<String>,
 }

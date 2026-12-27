@@ -13,7 +13,7 @@ Cancel an open run and stop its active attempt.
 ## Procedure
 
 1. Open the run drawer or run page and inspect the active attempt.
-2. Select **Cancel run**, then **Confirm cancel**.
+2. Open the **More actions** menu (`⋯`) beside the run's title and select **Cancel run**. The entry changes to **Confirm cancel**: select it again to cancel the run. To keep the run, close the menu or move the pointer out of it.
 3. If the attempt cannot be confirmed stopped (for example, due to a lost worker connection), restore access to the worker and monitor **Needs attention**; reconciliation retries the stop every three minutes.
 
 ## Check the result

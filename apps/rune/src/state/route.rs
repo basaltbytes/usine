@@ -14,7 +14,7 @@ use super::{AppState, Destination, OpenIn, RunDrawerState};
 
 /// Active screen inside the desktop shell. The names of the pages and of their fields are in the
 /// file of saved tabs, so a rename loses the tabs of that page.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(
     tag = "page",
     rename_all = "kebab-case",
@@ -158,6 +158,42 @@ impl Route {
         }
     }
 
+    /// Whether the page lists items whose own pages take its place. Such a page opens again where the
+    /// operator left it.
+    pub(in crate::state) fn is_list(&self) -> bool {
+        match self {
+            Self::Overview
+            | Self::Board { .. }
+            | Self::Tasks { .. }
+            | Self::Loops { .. }
+            | Self::ProjectSettings { .. }
+            | Self::ProjectAccess { .. }
+            | Self::ProjectHistory { .. }
+            | Self::Agents
+            | Self::Workers
+            | Self::Plugins
+            | Self::Members
+            | Self::InstanceSettings
+            | Self::InstanceAccess
+            | Self::InstanceHistory
+            | Self::Tokens => true,
+            Self::TaskDetail { .. }
+            | Self::RunDetail { .. }
+            | Self::Conversations
+            | Self::Setup
+            | Self::NewProject
+            | Self::ProjectRepository { .. }
+            | Self::ProjectBinding { .. }
+            | Self::AgentDetail { .. }
+            | Self::WorkerDetail { .. }
+            | Self::PluginDetail { .. }
+            | Self::NewInstanceRule
+            | Self::InstanceRule { .. }
+            | Self::InstanceRepository { .. }
+            | Self::InstanceBinding { .. } => false,
+        }
+    }
+
     /// Returns `true` when this route is restricted to instance administrators.
     pub fn requires_admin(&self) -> bool {
         matches!(
@@ -190,6 +226,7 @@ impl AppState {
         self.close_conversation_panel();
         self.notification_tray_open = false;
         self.tray_confirm_cancel = None;
+        self.hover_cards.close();
         self.palette_open = false;
         self.row_menu = None;
 

@@ -149,7 +149,7 @@ systemctl is-active usine.service
 curl --fail http://127.0.0.1:7331/api/ready
 ```
 
-`usine status` (run as `usine` in `/home/usine/factory`) should report `usine.service` as managed with systemctl, and `/api/ready` should return `{"ok":true}` after startup recovery. Also verify that:
+`usine status` (run as `usine` in `/home/usine/factory`) should report `usine.service` as managed with systemctl, and `/api/ready` should return `{"ok":true}`. Also verify that:
 
 - Anonymous requests to `https://<your-domain>/api/auth/session` return HTTP 401.
 - `journalctl -u usine.service` and `journalctl -u usine-upgrade.service` show no unexpected errors.

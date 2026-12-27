@@ -40,4 +40,4 @@ pub(crate) mod tests_layout;
 #[cfg(test)]
 mod tests_reads;
 
-pub use shell::{on_key, on_key_up, view};
+pub use shell::{on_frame_drawn, on_key, on_key_up, view};

@@ -16,6 +16,7 @@ type Look = [f32; 2];
 const DECLARED: &[(&str, &str, Look)] = &[
     ("button", "small", [20.0, 6.0]),
     ("button", "regular", [24.0, 8.0]),
+    ("button", "large", [28.0, 8.0]),
     ("icon button", "small", [20.0, 6.0]),
     ("icon button", "regular", [24.0, 8.0]),
     ("icon button", "large", [28.0, 8.0]),
@@ -46,6 +47,7 @@ const ONE_VIEW: &str = "button of one view";
 /// Buttons that one view draws for a place with its own look, by [name](is_named). They have no
 /// shared control to match, so each keeps the look given here.
 const OF_ONE_VIEW: &[(&str, Look)] = &[
+    ("breadcrumb-run-id", [24.0, 4.0]),
     ("breadcrumb-run-task", [24.0, 4.0]),
     // Of a toast.
     ("close", [20.0, 4.0]),
@@ -60,7 +62,10 @@ const OF_ONE_VIEW: &[(&str, Look)] = &[
     // Of a line of a diff.
     ("plus", [16.0, 4.0]),
     ("project-add-repo-*", [28.0, 6.0]),
-    ("run-drawer-usage-trigger", [20.0, 4.0]),
+    ("run-drawer-state", [20.0, 4.0]),
+    ("run-handoff-fix-*", [24.0, 4.0]),
+    ("run-page-card-copy-id", [16.0, 4.0]),
+    ("run-page-state", [20.0, 4.0]),
     ("run-page-usage-trigger", [20.0, 4.0]),
     ("status-connection", [20.0, 4.0]),
     ("status-needs-you", [20.0, 4.0]),
@@ -99,6 +104,7 @@ const SWITCHES: &str = "`every_switch_is_the_same_control` checks the size";
 const SAMPLES: &[(&str, &str, &str, &[&str])] = &[
     ("controls-button-small-*", "button", "small", STATES),
     ("controls-button-regular-*", "button", "regular", STATES),
+    ("controls-button-large-*", "button", "large", STATES),
     ("controls-delete-arm", "button", "regular", &["off"]),
     (
         "controls-delete-busy-arm",

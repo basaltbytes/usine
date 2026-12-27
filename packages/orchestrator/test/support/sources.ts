@@ -27,6 +27,7 @@ import type { SourceFailureReport } from "@usine/plugin/host";
 import { pluginFailures } from "../../src/plugins/host/host.ts";
 import { type PluginSourceFailure, SourceFailures } from "../../src/plugins/source/failures.ts";
 import { SourceStatus } from "../../src/plugins/source/status.ts";
+import { noApprovalNotes } from "../../src/approval.ts";
 import { CORE_SOURCE } from "../../src/ci/reconciler.ts";
 
 /** What the stubbed reports of the core about GitHub return. */
@@ -128,7 +129,7 @@ const sourcesWith = (
   approval: (loop, policy, payload) =>
     isGitHubStream(loop.stream)
       ? gitHubApproval("app")(loop, policy, payload)
-      : { required: Option.none(), notes: [] },
+      : noApprovalNotes(policy),
   handlers: () => ({
     describe: () => Option.none(),
     factoryDepth: () => Effect.succeed(FactoryDepth.make(0)),

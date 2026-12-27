@@ -69,6 +69,9 @@
   --run-succeeded: #40a02b; /* green */
   --run-canceled: #9ca0b0; /* overlay0 */
   --needs-you: #fe640b; /* peach */
+  /* State colours as the ink of 12px and 13px words, dark enough on the light grounds. */
+  --ink-wait: color-mix(in oklch, var(--needs-you) 72%, black);
+  --ink-fail: color-mix(in oklch, var(--run-failed) 82%, black);
   --warning: #df8e1d; /* yellow */
   /* The light page behind a mark that has only a dark colour, in either theme. */
   --mark-tile: #eff1f5; /* base */
@@ -112,6 +115,8 @@
   --run-succeeded: #a6e3a1; /* green */
   --run-canceled: #6c7086; /* overlay0 */
   --needs-you: #fab387; /* peach */
+  --ink-wait: var(--needs-you);
+  --ink-fail: var(--run-failed);
   --warning: #f9e2af; /* yellow */
   --mark-tile: #eff1f5; /* Latte base */
   --chart-1: #74c7ec; /* sapphire, the one hue for a single data series */
@@ -238,6 +243,8 @@
   --color-run-succeeded: var(--run-succeeded);
   --color-run-canceled: var(--run-canceled);
   --color-needs-you: var(--needs-you);
+  --color-ink-wait: var(--ink-wait);
+  --color-ink-fail: var(--ink-fail);
   --color-warning: var(--warning);
   --color-mark-tile: var(--mark-tile);
   --color-faint: var(--faint);

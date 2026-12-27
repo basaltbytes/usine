@@ -2,7 +2,7 @@ use super::{
     Action, AttentionRef, BoardItemLink, Can, Deserialize, FailureView, Map, Notice, Serialize,
     Value, json, plain_text,
 };
-use crate::api::types::InterventionTarget;
+use crate::api::types::{AgentBrain, ApprovalDecision, InterventionTarget, OutOfMemoryKillsView};
 
 /// One refused inline or delivered loop effect failure reported on a need.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -213,6 +213,42 @@ impl NeedView {
 
     pub fn worker_name(&self) -> Option<&str> {
         self.str_field("worker")
+    }
+
+    pub fn approval_decision(&self) -> Option<ApprovalDecision> {
+        self.typed("approvalDecision")
+    }
+
+    /// Returns who works on what waits: the newest attempt's agent, else the saved one. It is
+    /// `None` for a deleted agent.
+    pub fn brain(&self) -> Option<AgentBrain> {
+        self.typed("brain")
+    }
+
+    /// Returns when the newest attempt of what waits started.
+    pub fn started_at(&self) -> Option<&str> {
+        self.str_field("startedAt")
+    }
+
+    pub fn out_of_memory(&self) -> Option<OutOfMemoryKillsView> {
+        self.typed("outOfMemory")
+    }
+
+    /// Returns how many runs of the loop a `CycleBudgetNeed` counted, and its limit.
+    pub fn budget_used(&self) -> Option<(u64, u64)> {
+        let ask = self.raw.get("ask")?;
+        let limit = ask.get("limit")?.as_u64()?;
+        let asked = ask.get("loop")?.as_str()?;
+        let count = ask
+            .get("counts")?
+            .as_array()?
+            .iter()
+            .find(|count| count.get("loop").and_then(Value::as_str) == Some(asked))?;
+        Some((count.get("admitted")?.as_u64()?, limit))
+    }
+
+    fn typed<T: serde::de::DeserializeOwned>(&self, key: &str) -> Option<T> {
+        serde_json::from_value(self.raw.get(key)?.clone()).ok()
     }
 
     /// Returns how many attempts of an `UnconfiguredWorkerNeed` have no recorded outcome yet.
@@ -456,8 +492,8 @@ impl NeedView {
                 "Returning the answer stops the remaining background work.".to_owned()
             }
             "ApprovalNeed" => {
-                if let Some(reason) = self.str_field("approvalReason") {
-                    return reason.to_owned();
+                if let Some(reason) = self.approval_decision().as_ref().and_then(|d| d.reason()) {
+                    return reason.to_string();
                 }
                 if let Some(item_title) = self
                     .raw

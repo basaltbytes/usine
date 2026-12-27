@@ -51,11 +51,11 @@ Use the `task-walkthrough`, `run-tools`, and `history` scenes to inspect syntax 
 
 ## Run details
 
-[Inspect a run](../docs/src/content/docs/guides/use-the-desktop-app.md#inspect-a-run) on the run page or in the drawer. Both show the current attempt or wait reason, warn about personal token access, and offer retries with the current agent when its definition has changed and the server allows it.
+[Inspect a run](../docs/src/content/docs/guides/use-the-desktop-app.md#inspect-a-run) on the run page or in the drawer. Both have the header in `src/ui/run/parts/header.rs`: the issue, a line of facts, and the actions that `action_plan` allows. They warn about personal token access, and offer retries with the current agent when its definition has changed and the server allows it.
 
 The run page and drawer share reading positions, expanded transcript details, and unread counts. The app saves positions for up to 20 runs for 30 days in `reader.json`. On the run page, the outline follows the first visible entry. Select a checkpoint to scroll to it.
 
-Use `--scene run-earlier-stop`, `run-paused`, or `run-creating` to inspect waiting runs. Compare `run-token-read` with `run-token-write` and `run-long-output` with `run-long-output-expanded`. The `run-ansi-output` scene shows terminal output in each ANSI color. The `run-trigger` scene opens the copyable JSON payload.
+The scenes `run-header-*` and `run-drawer-header-*` show the header in each state, with its menu and the card of the state, and `sidebar-running-*` the rows of the sidebar with their card. Use `--scene run-earlier-stop`, `run-paused`, or `run-creating` to inspect waiting runs. Compare `run-token-read` with `run-token-write` and `run-long-output` with `run-long-output-expanded`. The `run-ansi-output` scene shows terminal output in each ANSI color. The `run-trigger` scene opens the copyable JSON payload.
 
 ## Status bar and app settings
 
@@ -160,7 +160,9 @@ Tabs are an experimental feature, and most scenes show the window without them. 
 
 [Work in tabs](../docs/src/content/docs/guides/use-the-desktop-app.md#work-in-tabs) describes how pages open and close. `AppState::route` is the page on screen, and `Workspace` (`src/state/workspace/`) holds the route of every other tab. `Route::tab_key` says which routes share a tab. The app saves the tabs of the 20 connections used last in `workspace.json`.
 
-Rune forgets the position of a scrolling area that leaves the screen. `page_scroll` keeps it with the tab. Pass any other scrolling area of a page to `keep_scroll` before you add its scroll bar, and add it to `every_scrolling_area_of_a_page_comes_back_in_place` in `src/state/workspace/tests/scrolling.rs`. The diff on **Files** reports no offset, so the tab keeps the row at its top instead, one for each pull request and each attempt you compare, and saves them as `rows`. Inspect the strip with `--scene tabs`, `tabs-many`, `tabs-menu`, or `tabs-unsaved`, and the breadcrumbs with `tabs-breadcrumbs`.
+The second press of a double click does nothing if the first one changed the page, because the window puts an invisible element at that point for the system's double-click time (`src/state/second_press.rs`). A key press ends that time, also one of Ctrl or Command alone: `App::modifier_keys` sends those to `on_key`, which ignores them otherwise. The window handles each key when it arrives (`KeyboardDispatch::Immediate` in `src/main.rs`), so the element is gone before the next press. A headless runtime queues keys, so a test draws `rt.frame(0.0)` after one. A test that presses the same point on two pages has to let that time pass with `rt.frame(1.0)`.
+
+Rune forgets the position of a scrolling area that leaves the screen. `page_scroll` keeps it with the tab. After another page takes the tab, only the pages in `Route::is_list` open at their last position again. Pass any other scrolling area of a page to `keep_scroll` before you add its scroll bar, and add it to `every_scrolling_area_of_a_page_comes_back_in_place` in `src/state/workspace/tests/scrolling.rs`. The diff on **Files** reports no offset, so the tab keeps the row at its top instead, one for each pull request and each attempt you compare, and saves them as `rows`. Inspect the strip with `--scene tabs`, `tabs-many`, `tabs-menu`, or `tabs-unsaved`, and the breadcrumbs with `tabs-breadcrumbs`.
 
 ### Page layout
 
@@ -197,6 +199,8 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | Tabs of a page | `page_tabs`, `page_tab` | `controls`, `instance-settings` |
 | Tabs of the window | `rune_kit::shell::TabStrip`, in `src/ui/shell/tabs.rs` | `controls`, `tabs`, `tabs-many` |
 | Menu | `rune_kit::Menu`. `build_trigger` wraps the button that opens it, and `ThemedOverlay::mount` shows it. If an item opens a page, use `mount_with_pages`, so that a middle click opens it in a tab behind. `MenuItemExt::chord` shows the key of an item. | `board-menu-lanes`, `loops-menu`, `task-menu-run` |
+| Entry of a menu with an icon or an ID at its end, or that asks before it acts | `MenuRow`, with `Menu::custom` | `run-header-menu`, `run-header-menu-confirm` |
+| Card beside what the pointer rests on | `mount_hover_card`. `HoverCards` in the state opens and closes it. | `run-header-card`, `sidebar-running-card` |
 | Menu of a row | `El::row_menu`, in `src/ui/components/row_menu.rs` | `tasks-row-menu`, `inbox-menu` |
 | Filter, choice, or suggestion to press | `Pill::choice` | `controls`, `agent-detail` |
 | Link to another site | `external_pill`, `item_mark_el` | `controls`, `task` |
@@ -302,6 +306,8 @@ SMOKE_DIR=$(mktemp -d)
 cargo run --manifest-path apps/rune/Cargo.toml -- --smoke-test "$SMOKE_DIR"
 rm -rf "$SMOKE_DIR"
 ```
+
+On macOS, `cargo test --locked --manifest-path apps/rune/Cargo.toml -p usine-rune --test macos_relaunch` runs the real update helper against a test app in a temporary folder, and checks that ten updates in a row each start the new version. A small window opens and closes during the test. The `rune-macos` CI job runs it on pull requests that change the updater.
 
 ## Packaging and releasing
 

@@ -210,10 +210,14 @@ impl AppState {
                 }
             }
             Destination::Loop { project, name } => {
-                self.show_page(Route::Loops { project }, open_in);
+                let route = Route::Loops { project };
+                self.workspace.forget_list(&route);
+                self.show_page(route, open_in);
                 loops::show_loop_drawer(self, &name);
             }
             Destination::NewBinding { login } => {
+                // The form is at the top of the page.
+                self.workspace.forget_list(&Route::InstanceAccess);
                 self.show_page(Route::InstanceAccess, open_in);
                 self.entity_editor.start_create("binding", None, login);
             }

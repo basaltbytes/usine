@@ -92,6 +92,8 @@ fn both_pages(rt: &mut Runtime<AppState>) {
 
 /// Shows the page under the number `page`, whose review has the conversation `view`.
 fn visit(rt: &mut Runtime<AppState>, rx: &mut Commands, page: u64, view: Option<ConversationView>) {
+    // A press on this page isn't the second one of a double click on the page before.
+    rt.frame(1.0);
     show(rt, page_of(page));
     assert_eq!(rt.state.active_task.as_ref().unwrap().key, key(page));
     let request = lookup(rx).expect("a lookup of the review");

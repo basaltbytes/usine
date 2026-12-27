@@ -11,7 +11,7 @@ use super::run::{item_subject, plain_actions, run_again};
 use super::{Does, Entry, Groups, Mark, close, copy_link, copy_text, open_in_new_tab};
 use crate::commands::{CommandCall, ids, task_target};
 use crate::state::{
-    AppState, RowItem, RowSubmenu, TaskList, TaskRunHistoryCache, elapsed_label, full_time_label,
+    AppState, RowItem, RowSubmenu, TaskList, TaskRunHistoryCache, age_label, full_time_label,
 };
 use crate::theme::icons;
 use crate::ui::board::card::{current_run, origin_number};
@@ -283,7 +283,7 @@ fn past_run(state: &AppState, run: &RunSummaryView) -> MenuEntry {
         .description(format!(
             "{} · {}",
             run.state.label_text(),
-            elapsed_label(&run.opened_at)
+            age_label(&run.opened_at)
         ))
         .tip(
             format!("Opened {}", full_time_label(&run.opened_at)),

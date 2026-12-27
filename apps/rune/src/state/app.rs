@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 use usine_rune_core::api::types::{
-    Action, ConfigurationCapabilitiesView, DeskView, NeedView, ProjectView, RunSummaryView,
+    Action, ConfigurationCapabilitiesView, DeskView, NeedView, ProjectView,
 };
 use usine_rune_core::commands::{AppCommand, BrowserAuthState, ServerSnapshot, SetupManifestState};
 use usine_rune_core::config::{Experimental, SavedConnection};
@@ -25,7 +25,7 @@ use super::{
     WorkersUiState,
 };
 use crate::theme::UsineTheme;
-use crate::ui::live_clock::{AGE_CADENCE, LiveClockKind, LiveClockStore};
+use crate::ui::live_clock::{AGE_CADENCE, LiveClockStore};
 
 impl AppState {
     pub fn new(instance_dir: PathBuf, cmd_tx: Option<UnboundedSender<AppCommand>>) -> Self {
@@ -118,6 +118,8 @@ impl AppState {
             notification_tray_open: false,
             pending_needs: Vec::new(),
             approval_refusals: HashMap::new(),
+            hover_cards: Default::default(),
+            run_id_copied: None,
             tray_confirm_cancel: None,
             overview_confirm_cancel: None,
             row_menu: None,
@@ -179,6 +181,7 @@ impl AppState {
             config_error: None,
             toast_stack: ToastStack::default(),
             last_clock: 0.0,
+            second_press: Default::default(),
             toast_wake_dirty: false,
             toast_hovered_ids: HashSet::new(),
             toast_focused_ids: HashSet::new(),
@@ -465,7 +468,8 @@ impl AppState {
         }
 
         if self.sidebar_shows_attempt() {
-            consider(LiveClockKind::BoardElapsed.cadence());
+            // The clock itself asks for each second of the first minute.
+            consider(Duration::from_secs(15));
         }
         if self.sidebar_shows_conversation() {
             consider(AGE_CADENCE);
@@ -650,25 +654,6 @@ impl AppState {
     pub(crate) fn lists_project(&self, project: &str) -> bool {
         let projects = self.ordered_projects();
         projects.iter().any(|listed| listed.project_id() == project)
-    }
-
-    /// The project of a loop. Its name starts with the project, and the repository decides only when
-    /// that project is gone.
-    pub(crate) fn project_of(
-        &self,
-        loop_name: Option<&str>,
-        repository: Option<&str>,
-    ) -> Option<String> {
-        loop_name
-            .and_then(|name| name.split_once('/'))
-            .map(|(project, _)| project)
-            .filter(|project| self.lists_project(project))
-            .map(ToOwned::to_owned)
-            .or_else(|| self.project_for_repository(repository?))
-    }
-
-    pub(crate) fn project_of_run(&self, run: &RunSummaryView) -> Option<String> {
-        self.project_of(Some(&run.loop_name), Some(&run.repository))
     }
 
     pub fn api_key_input(&self, key: &str) -> TextEdit {

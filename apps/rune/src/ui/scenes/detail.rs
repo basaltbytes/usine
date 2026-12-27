@@ -132,7 +132,7 @@ pub(crate) fn sample_run_detail() -> RunDetailView {
                 },
             ],
             approval: None,
-            approval_reason: None,
+            approval_decision: None,
             run_again: None,
             result_message: None,
             pull_request_url: Some("https://github.com/acme/core/pull/188".to_owned()),

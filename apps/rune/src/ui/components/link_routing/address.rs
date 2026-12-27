@@ -82,7 +82,7 @@ pub(crate) fn web_path(route: &Route) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::resolve_in_app_route;
+    use super::super::{InAppPage, resolve_in_app_route};
     use super::web_path;
     use crate::state::Route;
 
@@ -182,7 +182,8 @@ mod tests {
         ];
         for (route, path) in pages {
             assert_eq!(web_path(&route).as_deref(), Some(path));
-            assert_eq!(resolve_in_app_route(path, None, &[]), Some(route), "{path}");
+            let page = Some(InAppPage::Route(route));
+            assert_eq!(resolve_in_app_route(path, None, &[]), page, "{path}");
         }
     }
 }

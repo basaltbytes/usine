@@ -641,6 +641,37 @@ fn the_menu_of_a_running_row_closes_when_its_section_folds() {
     }
 }
 
+/// Catches a Running row whose card stays beside its menu or opens over it, and one that isn't lit
+/// under its menu.
+#[test]
+fn the_menu_of_a_running_row_takes_the_place_of_its_card() {
+    const ROW: &str = "nav-run-run-2016";
+    const CARD: &str = "sidebar-run-card-card";
+    let (mut rt, _sent) = mount("sidebar-running-runs", |_| {});
+    let fill = |rt: &Runtime<AppState>| {
+        let mut row = rt.elements().into_iter();
+        let row = row.find(|e| e.key.as_deref() == Some(ROW));
+        row.expect("the row").fill
+    };
+    let wait = |rt: &mut Runtime<AppState>| (0..60).for_each(|_| _ = rt.frame(1.0 / 60.0));
+    let plain = fill(&rt);
+    let (x, y) = rt.find(ROW).expect("the row");
+    rt.pointer_move(x, y);
+    wait(&mut rt);
+    assert!(rt.find(CARD).is_some());
+
+    right_click(&mut rt, ROW);
+    wait(&mut rt);
+    assert!(rt.find("run-menu-run-2016-menu").is_some());
+    assert!(rt.find(CARD).is_none());
+    rt.pointer_move(900.0, 700.0);
+    wait(&mut rt);
+    assert_ne!(fill(&rt), plain);
+    rt.key(KeyEvent::from(Key::Escape));
+    settle(&mut rt);
+    assert!(rt.find("run-menu-run-2016-menu").is_none());
+}
+
 /// Catches a menu that stays for a run that is no longer in its list, and one that comes back with
 /// the row.
 #[test]

@@ -311,6 +311,7 @@ impl AppState {
         self.operations.pending.clear();
         self.pending_needs.clear();
         self.board_ui.pending_run_actions.clear();
+        self.board_ui.run_again_from.clear();
         self.retain_run_edits(|_, form| {
             form.submitting = false;
             true

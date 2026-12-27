@@ -35,6 +35,8 @@ In **Tasks**, hover over a task title, status time, or list of loops to see the 
 
 Middle-click a board card, a task row, or a configuration row with a linked name to open its details in a new tab. Buttons and other links in the card or row keep their own actions.
 
+When you open an item from a board lane, **Tasks**, or another list and go back to the list, it shows the same place. Reloading the browser page clears these positions.
+
 ## Essential mode
 
 For a local instance or focused workspace, **essential mode** (`settings.web_pages: essential`) shows only the operational screens:

@@ -37,6 +37,8 @@ type ConfigurationPageProps = {
    * The row has no visible title: the breadcrumb shows it.
    */
   readonly stickyHeader?: boolean;
+  /** Opens the page at its last scroll position. By default, a page without an `entity` does. */
+  readonly list?: boolean;
   readonly children?: ReactNode;
 };
 
@@ -56,6 +58,7 @@ export const ConfigurationPage = ({
   file,
   actions,
   stickyHeader = false,
+  list,
   children,
 }: ConfigurationPageProps) => {
   const heading = (
@@ -78,7 +81,8 @@ export const ConfigurationPage = ({
   );
   const [creating, setCreating] = useState(initialMember !== undefined);
   return (
-    <Page width="full">
+    // With `initialMember`, the page opens at its form instead.
+    <Page width="full" list={initialMember === undefined && (list ?? entity === undefined)}>
       <div data-slot="configuration" className="flex min-w-0 flex-col gap-6">
         {entity === undefined ? (
           <CreationContext.Provider

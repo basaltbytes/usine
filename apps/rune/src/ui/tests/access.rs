@@ -320,7 +320,8 @@ fn live_session_rechecks_intervention_access_before_sending() {
 #[test]
 fn switching_runs_blocks_a_stale_cancel_confirmation_even_when_cancel_is_allowed() {
     let (mut rt, mut rx) = build_scene_runtime("run-drawer");
-    click(&mut rt, "run-drawer-action-cancel");
+    click(&mut rt, "run-drawer-actions-more");
+    click(&mut rt, "run-drawer-more-cancel");
     refresh(&mut rt);
 
     let mut detail = rt.state.active_run.take().unwrap().detail.unwrap();
@@ -328,7 +329,7 @@ fn switching_runs_blocks_a_stale_cancel_confirmation_even_when_cancel_is_allowed
     detail.run.can.cancel = Can::allowed();
     run(&mut rt.state, ids::RUN_OPEN.on(detail.run.id.clone()));
     rt.state.active_run = Some(RunState::from_detail(detail));
-    click(&mut rt, "run-drawer-confirm-cancel");
+    click(&mut rt, "run-drawer-more-cancel");
     assert!(
         !std::iter::from_fn(|| rx.try_recv().ok())
             .any(|cmd| matches!(cmd, AppCommand::RunAction { .. }))
@@ -338,16 +339,17 @@ fn switching_runs_blocks_a_stale_cancel_confirmation_even_when_cancel_is_allowed
 #[test]
 fn revoking_cancel_blocks_an_armed_confirmation_and_shows_other_actions() {
     let (mut rt, mut rx) = build_scene_runtime("run-drawer");
-    click(&mut rt, "run-drawer-action-cancel");
+    click(&mut rt, "run-drawer-actions-more");
+    click(&mut rt, "run-drawer-more-cancel");
     refresh(&mut rt);
 
     let can = run_can(&mut rt.state);
     can.cancel = Can::denied();
     can.approve = Can::allowed();
-    click(&mut rt, "run-drawer-confirm-cancel");
+    click(&mut rt, "run-drawer-more-cancel");
     assert!(rx.try_recv().is_err());
     refresh(&mut rt);
-    assert!(rt.find("run-drawer-confirm-cancel").is_none());
+    assert!(rt.find("run-drawer-more-cancel").is_none());
     assert!(rt.find("run-drawer-action-approve").is_some());
 }
 
@@ -383,6 +385,8 @@ fn empty_run_actions_show_the_first_access_refusal_and_ignore_state_refusals() {
 
         run_can(&mut rt.state).cancel = Can::allowed();
         refresh(&mut rt);
+        let prefix = if scene == "run" { "run-page" } else { scene };
+        click(&mut rt, &format!("{prefix}-actions-more"));
         let texts = collect_visible_text(&rt);
         assert!(texts.iter().any(|t| t == "Cancel run"));
         assert!(!texts.iter().any(|t| t == "Cannot intervene."));

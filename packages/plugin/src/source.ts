@@ -10,6 +10,7 @@ import type {
 import { LoopName } from "@usine/core/loop";
 import { type StreamName, LoopEvaluationStage } from "@usine/core/plugin";
 import type { RepositoryName, RepositoryRevision } from "@usine/core/repository";
+import type { ApprovalLabel } from "@usine/core/run/approval";
 import type { RevokeScope, SubmissionResult } from "@usine/core/run/submission";
 import {
   type Array as Arr,
@@ -65,12 +66,21 @@ export type CurrentItem = Data.TaggedEnum<{
 export const CurrentItem = Data.taggedEnum<CurrentItem>();
 
 /**
- * What a source adds to a loop's approval: `required` forces approval with its reason, and
- * `notes` are lines of the approval reason.
+ * Why a source requires approval whatever the policy says: the instance's personal `identity`
+ * makes the policy meaningless, or the policy can't be evaluated because of `error`.
  */
+export type ApprovalHold =
+  | { readonly basis: "identity" }
+  | { readonly basis: "condition-error"; readonly error: string };
+
+/** What a source adds to a loop's approval. */
 export interface ApprovalNotes {
-  readonly required: Option.Option<string>;
-  readonly notes: ReadonlyArray<string>;
+  /** Forces approval, without evaluating the policy. */
+  readonly required: Option.Option<ApprovalHold>;
+  /** The item's labels with a recorded history. */
+  readonly labels: ReadonlyArray<ApprovalLabel>;
+  /** The label of `labels` whose history the policy reads. */
+  readonly askLabel: Option.Option<string>;
 }
 
 /** An unpaused loop on one of the source's streams, as the core reads it each cycle. */

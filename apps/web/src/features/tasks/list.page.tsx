@@ -41,7 +41,7 @@ export const TaskList = ({ project, stalled, repository, onRepositoryChange }: T
       canonicalRepositoryName(row.task.repository) === canonicalRepositoryName(repository),
   );
   return (
-    <Page width="full">
+    <Page width="full" list>
       <PageHeading title="Tasks" counts={taskCounts(rows)} />
       {project.repositories.length > 1 && onRepositoryChange !== undefined && (
         <RepositoryFilter

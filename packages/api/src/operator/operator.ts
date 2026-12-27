@@ -224,7 +224,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Check startup readiness")
         .annotate(
           OpenApi.Description,
-          "Public readiness check. Returns 503 with Retry-After during startup recovery and 200 after runtime routes are installed.",
+          "Public readiness check. Returns 503 with Retry-After during startup and 200 after runtime routes are installed.",
         ),
       HttpApiEndpoint.post("requestUpgrade", "/api/upgrade", {
         error: upgradeErrors,

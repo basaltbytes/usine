@@ -1,25 +1,21 @@
 //! Floating non-modal `RunDrawer` overlay (`Result`, `Transcript`, `Prompt`, `Trigger`, and
 //! supervisor `Steer` footer).
 
-use rune::{Cursor, El, ScrollSpec, Spring, SpringPair, Transition, Tx, col, row, text};
+use rune::{El, ScrollSpec, Spring, SpringPair, Transition, Tx, col, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar, TextArea};
 use usine_rune_core::api::types::{ConversationAnchorPayload, RunDetailView};
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 
-use crate::commands::{OpensPage, ids, task_target};
-use crate::state::{
-    AppState, Composer, RunDrawerState, RunDrawerTab, RunState, day_time_label, full_time_label,
-};
+use crate::commands::{OpensPage, ids};
+use crate::state::{AppState, Composer, RunDrawerState, RunDrawerTab, RunState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    SegmentedControl, item_mark_el, loading_skeleton_panel, overlay_surface, with_shortcut_help,
+    SegmentedControl, loading_skeleton_panel, overlay_surface, with_shortcut_help,
 };
 use crate::ui::run::parts::{
-    ResolvedTaskHeading, RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
-    event_document_el, latest_run_message_el, personal_token_badge_el, personal_token_warning_el,
-    provider_retry_banner_el, resolve_run_task_heading, result_message_el, run_issues_strip_el,
-    run_item_ref_el, run_markdown_el, run_state_line_el, run_summary_el, run_who_el,
-    short_loop_name, usage_fact_el, wait_line,
+    RunTarget, edit_and_retry_el, event_document_el, latest_run_message_el, personal_token_els,
+    provider_retry_banner_el, resolve_run_task_heading, result_message_el, run_header_el,
+    run_markdown_el, run_summary_el, run_title, wait_line,
 };
 use crate::ui::shell::STATUS_BAR_HEIGHT;
 use crate::ui::transcript::{
@@ -51,10 +47,17 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         _ => loading_drawer_card(state, run_state.and_then(|r| r.preview.as_deref()), theme),
     };
 
+    let name = loaded_detail.map_or_else(
+        || "Run details".to_owned(),
+        |detail| {
+            let item = resolve_run_task_heading(detail, state);
+            run_title(item.as_ref(), &detail.run.loop_name).to_owned()
+        },
+    );
     let positioned = overlay_surface(card, theme)
         .key("run-drawer")
         .role("dialog")
-        .label("Run details")
+        .label(name)
         .w(DRAWER_WIDTH)
         .min_h(0.0)
         .hit()
@@ -99,128 +102,19 @@ fn loaded_drawer_card(
     drawer_overlays: &mut Vec<El>,
 ) -> El {
     let run = &detail.run;
-    let task_heading = resolve_run_task_heading(detail, state);
-    let latest_brain = run
-        .attempts
-        .last()
-        .map(|a| &a.brain)
-        .unwrap_or(&run.agent_brain);
-
-    let title_row = row()
-        .w_full()
-        .gap(8.0)
-        .items_start()
-        .justify_between()
-        .child(
-            text(short_loop_name(&run.loop_name).to_owned())
-                .font(theme.heading_lg())
-                .color(theme.colors.text)
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .wrap(),
-        )
-        .child(drawer_window_controls(state, theme));
-
-    let mut header = col()
-        .key("run-drawer-header")
+    let header = col()
         .w_full()
         .px(16.0)
-        .pt(12.0)
-        .pb(12.0)
+        .py(12.0)
         .gap(8.0)
-        .child(title_row);
-
-    if let Some(task) = &task_heading {
-        header = header.child(clickable_task_heading(task, state, theme));
-    }
-
-    if let Some(item_ref) = &run.item
-        && (task_heading.is_none() || item_ref.source != "github")
-        && let Some(chip) = run_item_ref_el(item_ref, "run-drawer-item-ref", theme)
-    {
-        header = header.child(row().w_full().child(chip));
-    }
-
-    header = header.child(run_state_line_el(detail, state, theme));
-
-    let mut facts = row()
-        .key("run-drawer-facts")
-        .w_full()
-        .gap(12.0)
-        .center_y()
-        .flex_wrap()
-        .child(run_who_el(&run.agent, latest_brain, state, theme))
-        .child(
-            text(day_time_label(&run.opened_at))
-                .font(theme.mono_sm())
-                .color(theme.colors.text_muted)
-                .help(format!("Opened {}", full_time_label(&run.opened_at))),
-        );
-
-    if detail.worker.is_some() {
-        facts = facts.child(duration_fact_el(&detail.duration, &run.id, state, theme));
-    }
-    if !detail.usage.sessions.is_empty()
-        || !detail.usage.pools.is_empty()
-        || detail.usage.tokens > 0
-    {
-        facts = facts.child(usage_fact_el(
-            &detail.usage,
-            &run.attempts,
+        .child(run_header_el(
+            detail,
             RunTarget::Drawer,
             state,
-            theme,
-            Some(drawer_overlays),
-        ));
-    }
-    if let Some(pt) = &detail.personal_token {
-        facts = facts.child(personal_token_badge_el(
-            pt,
-            "run-drawer-personal-token",
-            theme,
-        ));
-    }
-    header = header.child(facts).children(
-        detail
-            .personal_token
-            .as_ref()
-            .map(|token| personal_token_warning_el(token, theme)),
-    );
-
-    if let Some(issues_strip) = run_issues_strip_el(&run.issues, "run-drawer", theme) {
-        header = header.child(issues_strip);
-    }
-
-    if run.loop_paused {
-        header = header.child(
-            text("Loop paused")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted),
-        );
-    }
-    if let Some(reason) = &run.approval_reason {
-        header = header.child(
-            text(reason.clone())
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
-                .wrap()
-                .w_full(),
-        );
-    }
-
-    if let Some(actions) =
-        contextual_actions_el(detail, RunTarget::Drawer, state, theme, drawer_overlays)
-    {
-        header = header.child(
-            col()
-                .key("run-drawer-actions")
-                .w_full()
-                .gap(8.0)
-                .child(actions.bar.w_full())
-                .children(actions.details),
-        );
-    }
+            Some(drawer_window_controls(state, theme)),
+            drawer_overlays,
+        ))
+        .children(personal_token_els(detail, RunTarget::Drawer, theme));
 
     let tabs_bar = drawer_tabs_bar(drawer.tab, theme);
     let tab_body = match drawer.tab {
@@ -255,7 +149,7 @@ fn loaded_drawer_card(
                     .py(8.0),
             );
         } else if state.shows_composer(&steer) {
-            let item_number = task_heading.as_ref().map(|t| t.number);
+            let item_number = resolve_run_task_heading(detail, state).map(|item| item.number);
             card = card.child(steer_footer(
                 state,
                 drawer,
@@ -273,7 +167,7 @@ fn loaded_drawer_card(
 fn drawer_window_controls(state: &AppState, theme: &UsineTheme) -> El {
     let open_page = IconButton::new(&icons::EXPAND)
         .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .label("Open run page")
         .help("Open run page")
         .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
@@ -284,61 +178,19 @@ fn drawer_window_controls(state: &AppState, theme: &UsineTheme) -> El {
         .key("run-drawer-expand");
     let chord = state.chord(ids::RUN_OPEN_PAGE);
     row()
-        .gap(4.0)
+        .gap(6.0)
         .center_y()
         .child(with_shortcut_help(open_page, chord))
         .child(
             IconButton::new(&icons::CLOSE)
                 .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
+                .control_size(ControlSize::Regular)
                 .label("Close")
                 .help("Close")
                 .on_press(|s: &mut AppState| s.close_run_drawer())
                 .build(&theme.kit)
                 .key("run-drawer-close"),
         )
-}
-
-fn clickable_task_heading(task: &ResolvedTaskHeading, state: &AppState, theme: &UsineTheme) -> El {
-    let project = state
-        .project_for_repository(&task.repository)
-        .or_else(|| state.route.active_project().map(ToOwned::to_owned))
-        .unwrap_or_else(|| usine_rune_core::api::types::repository_project_slug(&task.repository));
-    let command = task_target(&project, &task.repository, task.number);
-
-    row()
-        .key("run-drawer-task-link")
-        .w_full()
-        .px(4.0)
-        .py(2.0)
-        .gap(6.0)
-        .center_y()
-        .radius(theme.kit.radius.sm)
-        .hover(theme.colors.hover_subtle)
-        .cursor(Cursor::Pointer)
-        .opens_page(command.clone())
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            if !s.asks_for_tab(tx) {
-                s.close_run_drawer();
-            }
-            s.follow_link(command.clone(), tx);
-        })
-        .child(item_mark_el(
-            &task.kind,
-            &task.state,
-            task.number,
-            None,
-            theme,
-        ))
-        .children((!task.title.is_empty()).then(|| {
-            text(task.title.clone())
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.text_secondary)
-                .truncate()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-        }))
 }
 
 fn drawer_tabs_bar(active: RunDrawerTab, theme: &UsineTheme) -> El {

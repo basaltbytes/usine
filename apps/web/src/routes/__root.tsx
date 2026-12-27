@@ -10,6 +10,7 @@ import { ChatsCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import { RunCrumbs } from "~/components/runs/crumbs";
 import { ConversationId } from "@usine/core/conversation";
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
+import { type KeptScroll, KeptScrollContext } from "~/hooks/use-kept-scroll";
 import { useUnreadConversations } from "~/hooks/use-conversations";
 import { useOpenConversation } from "~/hooks/use-open-conversation";
 import {
@@ -23,7 +24,12 @@ import {
   openConversationsLabel,
   openConversationsWithUnread,
 } from "~/lib/conversations/strings";
-import { useQueryClient, useSuspenseQuery, type QueryClient } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+  type QueryClient,
+} from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
   type ErrorComponentProps,
@@ -40,7 +46,9 @@ import { RunId } from "@usine/core/run";
 import type { NavigationProjectView, NavigationView } from "@usine/api/overview";
 import { Schema } from "effect";
 import { Suspense, lazy, useEffect, useState } from "react";
+import { deskQuery } from "~/lib/desk/queries";
 import { runDetailQuery } from "~/lib/runs/queries";
+import { runningGroups } from "~/lib/runs/running";
 import { AppSidebar, type OperatorView, useOperatorView } from "~/components/app-sidebar";
 import { BootScreen } from "~/components/boot-screen";
 import { cardIdentity } from "~/components/item/identity";
@@ -338,6 +346,7 @@ const Shell = () => {
   if (conversation !== undefined && conversation !== shownConversation)
     setShownConversation(conversation);
   const live = data._tag !== "NeedsSetup";
+  const { data: desk } = useQuery({ ...deskQuery(), enabled: live });
   return (
     <Toaster>
       <SidebarProvider>
@@ -354,6 +363,8 @@ const Shell = () => {
               ),
             ).size
           }
+          running={runningGroups(data, needs, desk?.running ?? [])}
+          openRun={params.run === undefined ? undefined : RunId.make(params.run)}
           live={live}
         />
         <SidebarInset className="h-svh min-w-0 overflow-hidden">
@@ -446,6 +457,7 @@ const Shell = () => {
 
 const Root = () => {
   const matchRoute = useMatchRoute();
+  const [positions] = useState(() => new Map<string, KeptScroll>());
   return (
     <TextTooltipProvider>
       {matchRoute({ to: "/sign-in" }) !== false || matchRoute({ to: "/setup" }) !== false ? (
@@ -453,7 +465,9 @@ const Root = () => {
       ) : (
         <MemberShell>
           <ConversationFilterProvider>
-            <Shell />
+            <KeptScrollContext value={positions}>
+              <Shell />
+            </KeptScrollContext>
           </ConversationFilterProvider>
         </MemberShell>
       )}
