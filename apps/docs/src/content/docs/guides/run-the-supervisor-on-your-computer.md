@@ -107,6 +107,8 @@ usine starts the harness in a folder that it makes for the conversation, and lim
 
 Every member who can read the conversation can read the answers of your turns. Claude Code reads only the turn's folder. Codex can read any file on the computer that you can read, and can quote it in an answer. What it reads and answers also depends on text by others, such as earlier messages of other members and the titles of issues. If the readers mustn't see your files, choose Claude Code.
 
+Your home folder can name your account, so your computer replaces it by `~` in what it sends of a turn: tool calls, tool results, and answers. A call that reads `/Users/ada.lovelace/notes.md` shows `~/notes.md`. The replacement applies to the turns that run after you update usine on your computer. The instance also gets the full paths of the conversation's folder and of the harness's own folder, which it needs to continue the session. It shows them to no one.
+
 Codex rules that always allow a command run it outside the sandbox. That's why usine runs Codex with a home folder of its own, `harnesses/codex` in the data folder, which has a link to your `auth.json` and nothing else of yours. The rules in the system folder `/etc/codex/rules` apply in every home, so usine refuses to run Codex on a computer that has them.
 
 The instance doesn't run commands on your computer itself. It sends messages, tool results, attachments, and the source of the repositories that you can read. usine's tools, such as retrying a run, run on the instance with your access, and make the same [permission requests](/guides/ask-the-supervisor/#answer-a-permission-request).
