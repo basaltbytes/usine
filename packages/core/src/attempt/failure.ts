@@ -209,7 +209,7 @@ export const isBranchUnpushed = (
 
 /** Returns whether an orchestrator restart ended the attempt before its agent started. */
 export const isCutBeforeAgentStarted = (failure: AttemptFailure): boolean =>
-  failure._tag === "InfraFailure" && failure.cutBeforeAgentStarted === true;
+  "cutBeforeAgentStarted" in failure;
 
 /** A new attempt could open the reported issues a second time. */
 export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(function* (
