@@ -159,7 +159,7 @@ The sidebar lists the connected instance as a tree:
 
 - **New conversation** starts a conversation with the supervisor. Press **Command+N** on macOS or **Ctrl+N** on Windows and Linux. On a project page, the new conversation belongs to that project.
 - **Overview** shows the number of entries that need attention.
-- **Running** lists work in progress and work that waits for you, grouped by project. Select an entry to open its run or task.
+- **Running** lists work in progress and work that waits for you, grouped by project. An entry has the number and title of the issue that the work started from, also while a loop works on its pull request. An entry without an issue or a pull request, such as a scheduled run, has the name of its loop. Select an entry to open its run or task.
 - **Conversations** lists the five most recent conversations and the open one, across all projects. Select **Show more** to list 20 more. A dot marks a conversation with unread messages. If the instance has several projects, a project's mark identifies its conversations.
 - **Projects** lists **Board**, **Tasks**, **Loops**, and **Settings** for each project.
 - **Instance** lists **Agents**, **Workers**, **Plugins**, **Members**, and **Settings**. Each agent shows its harness, and each worker shows its status and slots. Select **Agents** or **Workers** to open the full list.
@@ -242,11 +242,13 @@ To open the menu, select the icon on macOS, or secondary-click it on Windows and
 - **Running**: the running runs and how long each has been running.
 - **Open usine**, **Settings…**, and **Quit usine**.
 
+Entries have the same number and title as under **Running** in the sidebar: the issue that the work started from. If the instance has several repositories, the repository comes first. An entry that needs you without a known issue or pull request has the title of its notice. The time of a running run also matches the sidebar and **Overview**: `now` during the first minute, then `5m`, `2h`, or `3d`.
+
 A long group ends with **Show all** and the number of entries, which opens **Overview**. While the app isn't connected or you're signed out, the menu shows that state instead of the groups.
 
 #### Approve a run from the menu
 
-Under each approval, select **Approve** with the number of the issue or pull request. The run is approved without opening the window. The line reads **Approving…** until the server answers, and then the entry leaves the menu. The same happens when you approve the run in the window, for example on its page.
+Under each approval, select **Approve** with the number of the entry. The run is approved without opening the window. The line reads **Approving…** until the server answers, and then the entry leaves the menu. The same happens when you approve the run in the window, for example on its page.
 
 While **Overview** or the notification tray asks whether to cancel the same run, selecting **Approve** sends nothing. Instead, the window opens so that you can answer the question. **Approve** on the entry and on its item under **Stalled** is disabled until you answer.
 

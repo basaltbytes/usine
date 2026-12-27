@@ -13,10 +13,12 @@ use usine_rune_core::api::types::{
 use usine_rune_core::transcript::{ReaderDocument, build_reader_document};
 
 mod load;
+mod subject;
 
 use super::AppState;
 
 pub(super) use load::RunRead;
+pub(crate) use subject::Subject;
 
 const MAX_TRANSCRIPT_EVENTS: usize = 1500;
 

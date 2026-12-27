@@ -259,6 +259,15 @@ pub struct TaskIdentityView {
     pub items: Vec<BoardItemLink>,
 }
 
+impl TaskIdentityView {
+    /// Returns the originating item, as [`BoardTaskView::origin_item`] does.
+    ///
+    /// [`BoardTaskView::origin_item`]: super::BoardTaskView::origin_item
+    pub fn origin_item(&self) -> Option<&BoardItemLink> {
+        super::board::origin_of(&self.items)
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct LoopView {
     pub name: String,

@@ -465,12 +465,15 @@ impl BoardTaskView {
     /// Returns the originating item of this task: the earliest `issue` by number, or else the
     /// earliest linked item by number.
     pub fn origin_item(&self) -> Option<&BoardItemLink> {
-        self.items
-            .iter()
-            .filter(|item| item.kind == "issue")
-            .min_by_key(|item| item.number)
-            .or_else(|| self.items.iter().min_by_key(|item| item.number))
+        origin_of(&self.items)
     }
+}
+
+pub(super) fn origin_of(items: &[BoardItemLink]) -> Option<&BoardItemLink> {
+    let issues = items.iter().filter(|item| item.kind == "issue");
+    issues
+        .min_by_key(|item| item.number)
+        .or_else(|| items.iter().min_by_key(|item| item.number))
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -693,7 +696,7 @@ mod tests {
         let mut task = sample_task(
             "pr-open",
             vec![
-                sample_link("pr", 12, "pr-open"),
+                sample_link("pr", 3, "pr-open"),
                 sample_link("issue", 20, "issue-open"),
                 sample_link("issue", 5, "issue-open"),
             ],
