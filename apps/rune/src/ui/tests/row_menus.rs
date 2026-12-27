@@ -5,11 +5,13 @@ mod links;
 use rune::{Key, KeyEvent, Mods, Runtime};
 use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::{
-    BoardLaneView, BoardTaskView, Can, DeskView, FactoryOverview, ProjectView,
+    BoardLaneView, BoardTaskView, Can, DeskView, FactoryOverview, LastOutcomeView, ProjectView,
+    RunSummaryView,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent, RunActionKind};
-use usine_rune_core::config::Experimental;
+use usine_rune_core::config::{Experimental, OperatorConfig};
 
+use crate::commands::ids;
 use crate::state::{AppState, Route};
 use crate::ui::scenes::sample_run_summary;
 use crate::ui::tests_layout::mount_scene;
@@ -253,12 +255,114 @@ fn the_question_about_a_run_closes_once_the_member_may_not_cancel_it() {
     assert!(run_actions(&mut sent).is_empty());
 }
 
+/// The run 142 in the read `project`.
+fn run_142(project: &mut ProjectView) -> &mut RunSummaryView {
+    let cards = project.board.lanes.iter_mut().flat_map(cards);
+    let mut runs = cards.filter_map(|card| card.run.as_mut());
+    runs.find(|run| run.id == "run-142").expect("run-142")
+}
+
+/// The desk on screen after run 142 ended.
+fn desk_after_end(state: &AppState) -> DeskView {
+    let mut desk = state.desk.clone();
+    let entry = desk.running.iter().position(|e| e.run.id == "run-142");
+    let entry = desk.running.remove(entry.expect("run-142"));
+    let ended = sample_run_summary("run-142", "core/implement", "Succeeded");
+    assert!(!ended.can.cancel.allowed);
+    desk.last_outcomes.push(LastOutcomeView {
+        run: ended,
+        item: entry.item,
+        closed_at: "2026-12-10T18:00:00Z".to_owned(),
+    });
+    desk
+}
+
+/// Catches a question that an older read keeps open after the run ended, and a menu that asks it
+/// again.
+#[test]
+fn the_question_about_a_run_closes_once_the_run_ended() {
+    for (scene, row) in [
+        ("overview-running-menu", "running-run-142"),
+        ("sidebar", "nav-run-run-142"),
+        ("tasks", "tasks-memo-core-acme/core#142"),
+    ] {
+        let (mut rt, mut sent) = mount(scene, |state| state.row_menu = None);
+        right_click(&mut rt, row);
+        click(&mut rt, "cancel-run");
+        assert!(rt.find("cancel-run-confirm-btn").is_some(), "{scene}");
+
+        let ended = desk_after_end(&rt.state);
+        apply(&mut rt, BackendEvent::DeskLoaded(ended));
+        let older = rt.state.projects.get_mut("core").expect("project");
+        assert!(run_142(older).can.cancel.allowed, "{scene}");
+        assert!(rt.find("cancel-run-confirm-btn").is_none(), "{scene}");
+        assert!(run_actions(&mut sent).is_empty(), "{scene}");
+        if scene == "tasks" {
+            right_click(&mut rt, row);
+            assert!(rt.find("open").is_some());
+            assert!(rt.find("cancel-run").is_none());
+        }
+    }
+}
+
+/// Catches an end of an earlier attempt that hides **Cancel run…** after a retry, until the desk is
+/// read again.
+#[test]
+fn a_run_that_started_again_can_be_canceled_before_the_desk_shows_it() {
+    let (mut rt, _sent) = mount("tasks", |_| {});
+    let ended = desk_after_end(&rt.state);
+    apply(&mut rt, BackendEvent::DeskLoaded(ended));
+    let mut full = rt.state.projects_full["core"].clone();
+    let run = run_142(&mut full);
+    let mut attempt = run.attempts.last().expect("an attempt").clone();
+    attempt.number += 1;
+    run.attempts.push(attempt);
+    apply(&mut rt, BackendEvent::ProjectFullLoaded(full));
+    right_click(&mut rt, "tasks-memo-core-acme/core#142");
+    click(&mut rt, "cancel-run");
+    let same = rt.state.desk.clone();
+    apply(&mut rt, BackendEvent::DeskLoaded(same));
+    assert!(rt.find("cancel-run-confirm-btn").is_some());
+}
+
+/// Catches a question from **Tasks** that follows an older read than that of the page.
+#[test]
+fn the_question_of_a_task_follows_the_read_of_tasks() {
+    let (mut rt, _sent) = mount("tasks", |_| {});
+    right_click(&mut rt, "tasks-memo-core-acme/core#142");
+    click(&mut rt, "cancel-run");
+    let mut full = rt.state.projects_full["core"].clone();
+    apply(&mut rt, BackendEvent::ProjectFullLoaded(full.clone()));
+    assert!(rt.find("cancel-run-confirm-btn").is_some());
+
+    run_142(&mut full).can.cancel = Can::denied();
+    apply(&mut rt, BackendEvent::ProjectFullLoaded(full));
+    let older = rt.state.projects.get_mut("core").expect("project");
+    assert!(run_142(older).can.cancel.allowed);
+    assert!(rt.find("cancel-run-confirm-btn").is_none());
+}
+
+/// Catches a question that closes because the run left the list, though it can still be canceled: a
+/// run that waits between two attempts isn't on the desk.
+#[test]
+fn the_question_about_a_run_outlives_its_row() {
+    let (mut rt, _sent) = mount("overview-running-menu", |state| state.row_menu = None);
+    right_click(&mut rt, "running-run-142");
+    click(&mut rt, "cancel-run");
+    let mut desk = rt.state.desk.clone();
+    desk.running.clear();
+    apply(&mut rt, BackendEvent::DeskLoaded(desk));
+    assert!(rt.find("running-run-142").is_none());
+    assert!(rt.find("cancel-run-confirm-btn").is_some());
+}
+
 /// Catches a row of a running attempt whose menu reads what the member may do from an older read of
 /// the project.
 #[test]
 fn a_row_of_an_attempt_offers_what_the_desk_allows() {
     for (scene, row) in [
         ("worker-detail", "worker-attempt-run-142"),
+        ("worker-detail", "worker-machine-row-eu-hetzner-1-0"),
         ("sidebar", "nav-run-run-142"),
         ("overview-running-menu", "running-run-142"),
     ] {
@@ -272,87 +376,162 @@ fn a_row_of_an_attempt_offers_what_the_desk_allows() {
     }
 }
 
-/// The projection of the board that counts the cards of the lane `counted` and leaves them out.
-fn counts_lane(mut project: ProjectView, counted: &str) -> ProjectView {
+/// `project` with the third task in the lane `to`, which has a label of the same name.
+fn third_in(mut project: ProjectView, to: &str) -> ProjectView {
+    let mut third = None;
     for lane in &mut project.board.lanes {
-        if lane.id() == counted {
-            cards(lane).clear();
+        let cards = cards(lane);
+        if let Some(at) = cards.iter().position(|card| card.number == 135) {
+            third = Some(cards.remove(at));
         }
     }
+    let mut third = third.expect("the third task");
+    third.labels = vec![to.to_owned()];
+    let mut lanes = project.board.lanes.iter_mut();
+    let lane = lanes.find(|lane| lane.id() == to).expect("the lane");
+    cards(lane).push(third);
     project
 }
 
-/// `project` after GitHub shows the third task in **Ready**.
-fn third_in_ready(mut project: ProjectView) -> ProjectView {
-    let lanes = &mut project.board.lanes;
-    let from = lanes
-        .iter_mut()
-        .find(|lane| lane.id() == "changes-requested");
-    let mut card = cards(from.expect("lane")).remove(0);
-    card.labels = vec!["ready".to_owned()];
-    let to = lanes.iter_mut().find(|lane| lane.id() == "ready");
-    cards(to.expect("lane")).push(card);
-    project
+/// What the app reads of `project` for its navigation, which has no board.
+fn navigation(project: &ProjectView) -> FactoryOverview {
+    let mut project = serde_json::to_value(project).expect("a project");
+    let fields = project.as_object_mut().expect("an object");
+    fields.remove("board");
+    fields.remove("labels");
+    let read = serde_json::json!({ "_tag": "Ready", "projects": [project] });
+    serde_json::from_value(read).expect("the navigation")
 }
 
-/// Catches a task that can't move from **Tasks** because the board left its card out, a lane that
-/// takes no cards, a second move before GitHub shows the first, and a task that never moves again.
+/// The lanes that **Move to** offers for the third task.
+fn lanes_for_third(rt: &mut Runtime<AppState>) -> Vec<&'static str> {
+    right_click(rt, THIRD);
+    assert!(rt.find("open").is_some());
+    if rt.find("move-to").is_none() {
+        return Vec::new();
+    }
+    click(rt, "move-to");
+    let lanes = [
+        "ready",
+        "working",
+        "reviewing",
+        "changes-requested",
+        "closed",
+    ];
+    let offered = |lane: &&str| rt.find(&format!("move-lane-{lane}")).is_some();
+    lanes.into_iter().filter(offered).collect()
+}
+
+/// Catches a task that can't move from **Tasks** because the board has no card for it, or an older
+/// one, a lane that takes no cards, a second move before a read shows the first, also after another
+/// page was open, and a task that never moves again.
 #[test]
-fn a_task_that_the_board_left_out_moves_from_tasks() {
-    let (mut rt, mut sent) = mount("tasks", |_| {});
+fn a_task_moves_from_tasks_once_and_again_after_a_read_shows_it() {
+    let (rt, _) = mount("tasks", |_| {});
     let full = rt.state.projects_full["core"].clone();
-    let board = counts_lane(full.clone(), "changes-requested");
-    apply(&mut rt, BackendEvent::ProjectLoaded(board.clone()));
-    apply(&mut rt, BackendEvent::ProjectFullLoaded(full.clone()));
-    let lanes = |rt: &mut Runtime<AppState>| -> Vec<&'static str> {
-        right_click(rt, THIRD);
-        if rt.find("move-to").is_none() {
-            return Vec::new();
-        }
-        click(rt, "move-to");
-        let lanes = [
-            "ready",
-            "working",
-            "reviewing",
-            "changes-requested",
-            "closed",
-        ];
-        let offered = |lane: &&str| rt.find(&format!("move-lane-{lane}")).is_some();
-        lanes.into_iter().filter(offered).collect()
-    };
-    assert_eq!(lanes(&mut rt), ["ready", "working", "reviewing"]);
-    while sent.try_recv().is_ok() {}
-    click(&mut rt, "move-lane-ready");
-    let mut moves = std::iter::from_fn(|| sent.try_recv().ok());
-    let moved = moves.find_map(|command| match command {
-        AppCommand::MoveItemLane {
-            item_key, to_lane, ..
-        } => Some((item_key, to_lane)),
-        _ => None,
-    });
-    let (item_key, to_lane) = moved.expect("a move");
-    assert_eq!(to_lane, "ready");
-
-    let finished = BackendEvent::BoardMoveFinished {
-        project: "core".to_owned(),
-        item_key,
-        error: None,
-    };
-    for event in [
-        finished,
-        BackendEvent::ProjectLoaded(board),
-        BackendEvent::ProjectFullLoaded(full.clone()),
+    let shell = BackendEvent::OverviewShellLoaded(navigation(&full));
+    let older = BackendEvent::ProjectLoaded(third_in(full.clone(), "working"));
+    for (case, first, leaves) in [
+        ("no board", vec![shell.clone()], false),
+        ("no board, leaves Tasks", vec![shell.clone()], true),
+        ("older board", vec![shell.clone(), older.clone()], false),
+        ("older board, leaves Tasks", vec![shell, older], true),
     ] {
-        let case = format!("{event:?}").chars().take(24).collect::<String>();
-        apply(&mut rt, event);
-        assert!(lanes(&mut rt).is_empty(), "{case}");
+        let (mut rt, mut sent) = mount("tasks", |state| {
+            state.overview = None;
+            state.projects.clear();
+            state.projects_full.clear();
+        });
+        for event in first.iter().cloned() {
+            apply(&mut rt, event);
+        }
+        apply(&mut rt, BackendEvent::ProjectFullLoaded(full.clone()));
+        let offered = lanes_for_third(&mut rt);
+        assert_eq!(offered, ["ready", "working", "reviewing"], "{case}");
+        while sent.try_recv().is_ok() {}
+        click(&mut rt, "move-lane-ready");
+        let mut moves = std::iter::from_fn(|| sent.try_recv().ok());
+        let moved = moves.find_map(|command| match command {
+            AppCommand::MoveItemLane {
+                item_key, to_lane, ..
+            } => Some((item_key, to_lane)),
+            _ => None,
+        });
+        let (item_key, to_lane) = moved.expect("a move");
+        assert_eq!(to_lane, "ready", "{case}");
+
+        if leaves {
+            click(&mut rt, "nav-overview");
+            assert_eq!(rt.state.route, Route::Overview);
+        }
+        let finished = BackendEvent::BoardMoveFinished {
+            project: "core".to_owned(),
+            item_key,
+            error: None,
+        };
+        apply(&mut rt, finished);
+        if leaves {
+            click(&mut rt, "nav-tasks-core");
+        }
+        assert!(lanes_for_third(&mut rt).is_empty(), "{case}");
+        // The board catches up with what Tasks showed before the move.
+        let same = BackendEvent::ProjectLoaded(full.clone());
+        let unchanged = BackendEvent::ProjectFullLoaded(full.clone());
+        for event in first.into_iter().chain([same, unchanged]) {
+            apply(&mut rt, event);
+            assert!(lanes_for_third(&mut rt).is_empty(), "{case}");
+        }
+        let synced = BackendEvent::ProjectFullLoaded(third_in(full.clone(), "ready"));
+        apply(&mut rt, synced);
+        let offered = lanes_for_third(&mut rt);
+        let others = ["working", "reviewing", "changes-requested"];
+        assert_eq!(offered, others, "{case}");
     }
-    let synced = third_in_ready(full);
-    apply(&mut rt, BackendEvent::ProjectFullLoaded(synced));
-    assert_eq!(
-        lanes(&mut rt),
-        ["working", "reviewing", "changes-requested"]
-    );
+}
+
+/// Catches a menu that stays after the operator's layout takes its row away, with entries that act
+/// on what is no longer on screen.
+#[test]
+fn the_menu_closes_when_the_layout_leaves_out_its_row() {
+    for (scene, row) in [
+        ("sidebar", "nav-run-run-142"),
+        ("sidebar", "nav-task-acme_core-139"),
+        ("sidebar", "nav-project-core"),
+        ("sidebar", "nav-tasks-core"),
+        ("sidebar-agents-menu", "nav-agents"),
+        ("sidebar-agents-menu", "nav-workers"),
+        ("overview-running-menu", "running-run-142"),
+        ("overview-running-menu", "outcome-run-129"),
+    ] {
+        let (mut rt, _sent) = mount(scene, |state| state.row_menu = None);
+        right_click(&mut rt, row);
+        assert!(!entries(&rt).is_empty(), "{row}");
+        let config = OperatorConfig {
+            layout: serde_json::json!({
+                "sidebar": ["overview"],
+                "overview": ["needs-attention"],
+            }),
+            ..OperatorConfig::default()
+        };
+        apply(&mut rt, BackendEvent::OperatorConfigLoaded(Ok(config)));
+        assert!(rt.find(row).is_none(), "{row}");
+        assert!(rt.state.row_menu.is_none(), "{row}");
+        assert_eq!(entries(&rt), [""; 0], "{row}");
+    }
+}
+
+/// Catches the menu of a run that stays on screen after a key folds the section of its row.
+#[test]
+fn the_menu_of_a_running_row_closes_when_its_section_folds() {
+    let (mut rt, _sent) = mount("sidebar", |_| {});
+    right_click(&mut rt, "nav-run-run-142");
+    assert!(rt.find("copy-run-id").is_some());
+    rt.update(|state, tx| {
+        state.run_command(ids::SIDEBAR_FOLD.on("running"), tx);
+    });
+    settle(&mut rt);
+    assert!(rt.find("nav-run-run-142").is_none());
+    assert!(rt.find("copy-run-id").is_none());
 }
 
 /// Catches a menu that stays for a run that is no longer in its list, and one that comes back with

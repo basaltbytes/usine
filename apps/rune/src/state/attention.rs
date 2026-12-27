@@ -370,6 +370,29 @@ impl AppState {
             .find(|run| run.id == id)
     }
 
+    /// Finds a run as [`Self::run_summary`] does, but in the desk first, which other reads can be
+    /// behind.
+    pub(crate) fn current_run(&self, id: &str) -> Option<&RunSummaryView> {
+        let mut running = self.desk.running.iter().map(|entry| &entry.run);
+        running.find(|run| run.id == id).or_else(|| {
+            let run = self.run_summary(id)?;
+            Some(self.ended_on_desk(run).unwrap_or(run))
+        })
+    }
+
+    /// The run after its end, if the desk has it. `run` can be from an older read, which shows it
+    /// in progress. A read with a later attempt is newer than the desk.
+    fn ended_on_desk(&self, run: &RunSummaryView) -> Option<&RunSummaryView> {
+        let last = |run: &RunSummaryView| run.attempts.last().map(|attempt| attempt.number);
+        let mut ended = self.desk.last_outcomes.iter().map(|entry| &entry.run);
+        ended.find(|ended| ended.id == run.id && last(ended) >= last(run))
+    }
+
+    /// Whether the member can still cancel `run`, which can be from an older read than the desk.
+    pub(crate) fn can_cancel(&self, run: &RunSummaryView) -> bool {
+        run.can.cancel.allowed && self.ended_on_desk(run).is_none()
+    }
+
     pub(crate) fn need_time<'a>(
         &'a self,
         need: &'a NeedView,

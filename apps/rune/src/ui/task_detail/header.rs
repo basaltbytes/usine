@@ -14,7 +14,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::commands::page::{self, PageControl};
 use crate::commands::{OpensPage, ids};
-use crate::state::{AppState, BoardMovePhase, TaskState};
+use crate::state::{AppState, BoardMovePhase, CardPlace, CardPlaces, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
     MenuItemExt, Pill, external_pill, item_mark_el, item_mark_width, open_external_url,
@@ -344,49 +344,30 @@ fn move_to_dropdown(
                             if already_busy {
                                 return;
                             }
-                            let (source_state, source_lane_labels, all_lane_labels) =
-                                if let Some(proj) = s.project_by_id(&pid) {
-                                    let all: Vec<String> = proj
-                                        .board
-                                        .lanes
-                                        .iter()
-                                        .filter(|l| l.is_writable())
-                                        .flat_map(|l| l.labels().iter().cloned())
-                                        .collect();
-                                    let cur = s
-                                        .active_task
-                                        .as_ref()
-                                        .and_then(|a| a.task.as_ref())
-                                        .and_then(|t| {
-                                            t.items
-                                                .iter()
-                                                .find(|i| i.item_key == item_key)
-                                                .or_else(|| t.items.first())
-                                        });
-                                    let src_state = cur
-                                        .map(|c| c.state.clone())
-                                        .unwrap_or_else(|| "issue-open".to_owned());
-                                    let src_labels = cur
-                                        .map(|c| {
-                                            c.labels
-                                                .iter()
-                                                .filter(|lbl| all.iter().any(|a| a == *lbl))
-                                                .cloned()
-                                                .collect()
-                                        })
-                                        .unwrap_or_default();
-                                    (src_state, src_labels, all)
-                                } else {
-                                    ("issue-open".to_owned(), Vec::new(), Vec::new())
-                                };
+                            let lanes = s.project_by_id(&pid).map(|proj| &proj.board.lanes);
+                            let writable = lanes.into_iter().flatten().filter(|l| l.is_writable());
+                            let all_lane_labels: Vec<String> =
+                                writable.flat_map(|l| l.labels().iter().cloned()).collect();
+                            let task = s.active_task.as_ref().and_then(|a| a.task.as_ref());
+                            let current = task.and_then(|t| {
+                                let mut items = t.items.iter();
+                                items.find(|i| i.item_key == item_key).or(t.items.first())
+                            });
+                            let (state, labels) = current.map_or(("issue-open", &[][..]), |c| {
+                                (c.state.as_str(), c.labels.as_slice())
+                            });
+                            let before = CardPlaces {
+                                // The read of the task can be newer than that of the board.
+                                board: Some(CardPlace::new(state, labels, &all_lane_labels)),
+                                ..s.card_places(&pid, &item_key, &all_lane_labels)
+                            };
                             s.board_ui.move_errors.remove(&pid);
                             s.board_ui.moves.entry(pid.clone()).or_default().push(
                                 crate::state::TrackedBoardMove {
                                     item_key: item_key.clone(),
                                     to_lane: to_lane.clone(),
                                     phase: BoardMovePhase::Saving,
-                                    source_state,
-                                    source_lane_labels,
+                                    before,
                                     all_lane_labels,
                                 },
                             );

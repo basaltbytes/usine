@@ -596,18 +596,12 @@ pub(crate) fn commit_board_move(
     let all_lane_labels: Vec<String> = writable()
         .flat_map(|lane| lane.labels().iter().cloned())
         .collect();
-    let source_lane_labels: Vec<String> = source_item
-        .labels
-        .iter()
-        .filter(|label| all_lane_labels.iter().any(|l| l == *label))
-        .cloned()
-        .collect();
 
     // Move the task's current item (the linked PR when one exists, matching `apps/web/src/hooks/projects/moves.ts`).
     let item_number = source_item.number;
     let repository = source_item.repository.clone();
     let item_key = source_item.item_key.clone();
-    let source_state = source_item.state.clone();
+    let before = state.card_places(project_id, &item_key, &all_lane_labels);
 
     state.board_ui.move_errors.remove(project_id);
     state
@@ -619,8 +613,7 @@ pub(crate) fn commit_board_move(
             item_key: item_key.clone(),
             to_lane: to_lane_id.to_owned(),
             phase: BoardMovePhase::Saving,
-            source_state,
-            source_lane_labels,
+            before,
             all_lane_labels,
         });
 

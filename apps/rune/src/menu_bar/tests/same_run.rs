@@ -6,6 +6,7 @@ use usine_rune_core::api::types::{
 
 use super::*;
 use crate::state::RunDrawerState;
+use crate::ui::scenes::sample_run_summary;
 
 /// The places that show run 142, and the controls that approve it there.
 const PLACES: [(&str, &[&str]); 4] = [
@@ -162,12 +163,34 @@ fn a_place_that_shows_the_run_waits_for_the_approval_from_the_menu() {
     }
 }
 
+/// Makes run 142 wait for its approval in every read. Such a run has no attempt on the desk.
+fn run_142_waits(state: &mut AppState) {
+    state.desk.running.retain(|entry| entry.run.id != "run-142");
+    let mut found = 0;
+    let projects = state.projects.values_mut();
+    let projects = projects.chain(state.projects_full.values_mut());
+    for lane in projects.flat_map(|project| &mut project.board.lanes) {
+        let (BoardLaneView::WritableBoardLane { items, .. }
+        | BoardLaneView::ReadOnlyBoardLane { items, .. }) = lane;
+        let runs = items.iter_mut().filter_map(|item| item.run.as_mut());
+        for run in runs.filter(|run| run.id == "run-142") {
+            let mut waiting = sample_run_summary("run-142", "core/implement", "Waiting");
+            waiting.item_key.clone_from(&run.item_key);
+            waiting.can.cancel = Can::allowed();
+            *run = waiting;
+            found += 1;
+        }
+    }
+    assert_eq!(found, 2, "the run in both reads of the project");
+}
+
 /// Catches an approval from the menu of a run that a row of the window asks whether to cancel, one
 /// of another run that waits for the answer too, and a lock that outlives the question.
 #[test]
 fn the_menu_waits_while_a_task_row_asks_whether_to_cancel_the_run() {
     let (mut rt, mut sent) = mount_scene("tasks", (1360.0, 860.0), |state| {
         set_needs(state, [approval(9, true), approval(142, true)]);
+        run_142_waits(state);
         state.assume_menu_bar(Some(true));
     });
     let (x, y) = rt.find("tasks-memo-core-acme/core#142").expect("row");

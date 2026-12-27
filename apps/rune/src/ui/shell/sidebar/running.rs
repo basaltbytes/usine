@@ -84,13 +84,21 @@ pub(super) fn section(state: &AppState) -> El {
     Running::collect(state).section(state, &state.theme)
 }
 
+/// The items that have a row now: none while the section is folded or left out of the sidebar.
+fn listed_items(state: &AppState) -> Vec<Item> {
+    if !super::shows(state, RUNNING) || !state.sidebar_open(RUNNING) {
+        return Vec::new();
+    }
+    Running::collect(state).items
+}
+
 /// The row of a run in the section.
 pub(crate) struct RunRow {
     pub(crate) project: Option<String>,
 }
 
 pub(crate) fn run_row(state: &AppState, run: &str) -> Option<RunRow> {
-    let mut items = Running::collect(state).items.into_iter();
+    let mut items = listed_items(state).into_iter();
     let item = items.find(|item| matches!(&item.target, Target::Run(id) if id == run))?;
     Some(RunRow {
         project: item.project,
@@ -99,7 +107,7 @@ pub(crate) fn run_row(state: &AppState, run: &str) -> Option<RunRow> {
 
 /// Whether the section has a row for this task, which has no run.
 pub(crate) fn lists_task(state: &AppState, item_key: &str) -> bool {
-    Running::collect(state).items.iter().any(|item| {
+    listed_items(state).iter().any(|item| {
         matches!(&item.target, Target::Task { repository, number }
             if format!("{repository}#{number}") == item_key)
     })
@@ -108,12 +116,7 @@ pub(crate) fn lists_task(state: &AppState, item_key: &str) -> bool {
 /// Returns whether the section shows the run of the open run page.
 pub(super) fn lists_open_run(state: &AppState) -> bool {
     matches!(state.route, Route::RunDetail { .. })
-        && state.slots.sidebar.lists(RUNNING)
-        && state.sidebar_open(RUNNING)
-        && Running::collect(state)
-            .items
-            .iter()
-            .any(|item| is_open(item, state))
+        && listed_items(state).iter().any(|item| is_open(item, state))
 }
 
 fn push_unseen(items: &mut Vec<Item>, item: Item) {

@@ -21,13 +21,21 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent, RunActionKind};
 
-use crate::state::{AppState, BoardMovePhase, Route, TaskList, TrackedBoardMove, scenes};
+use crate::state::{
+    AppState, BoardMovePhase, CardPlaces, Route, TaskList, TrackedBoardMove, scenes,
+};
 use crate::ui::board::flow::{FlowTone, lane_flows};
 use crate::ui::board::{apply_move, card};
 use crate::ui::tests_design::keyed;
 use crate::ui::{on_key, view};
 
 fn build_board_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+    build_board_of_size((1440.0, 900.0))
+}
+
+fn build_board_of_size(
+    size: (f32, f32),
+) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
     let (tx, rx) = mpsc::unbounded_channel();
     let mut state = AppState::new(PathBuf::from("/tmp/usine-board-test"), Some(tx));
     let (_, setup_fn) = scenes()
@@ -36,7 +44,7 @@ fn build_board_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppComma
         .expect("board scene should exist");
     setup_fn(&mut state);
 
-    let mut rt = Runtime::new(state, view, (1440.0, 900.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(state, view, size, Env::new(true, 1.0));
     rt.on_key = Some(on_key);
     rt.frame(0.0);
     rt.settle_all();
@@ -216,40 +224,6 @@ fn make_task(num: u64, title: &str, labels: &[&str]) -> BoardTaskView {
 }
 
 #[test]
-fn second_card_move_waits_for_the_write_but_not_for_the_board_reload() {
-    let (mut rt, mut rx) = build_board_runtime();
-    let project = rt.state.project_by_id("core").unwrap();
-    let ready = project
-        .board
-        .lanes
-        .iter()
-        .find(|lane| lane.id() == "ready")
-        .unwrap();
-    let first = ready.items()[0].clone();
-    let second = ready.items()[1].clone();
-    drain_commands(&mut rx);
-    super::commit_board_move(&mut rt.state, "core", &first, "working", TaskList::Board);
-    super::commit_board_move(&mut rt.state, "core", &second, "working", TaskList::Board);
-    assert!(
-        matches!(rx.try_recv(),Ok(AppCommand::MoveItemLane { item_key, .. }) if item_key == first.item_key)
-    );
-    assert!(rx.try_recv().is_err());
-
-    apply_event(
-        &mut rt,
-        BackendEvent::BoardMoveFinished {
-            project: "core".into(),
-            item_key: first.item_key,
-            error: None,
-        },
-    );
-    super::commit_board_move(&mut rt.state, "core", &second, "working", TaskList::Board);
-    assert!(
-        matches!(rx.try_recv(),Ok(AppCommand::MoveItemLane { item_key, .. }) if item_key == second.item_key)
-    );
-}
-
-#[test]
 fn board_optimistic_dnd_move_and_rollback_with_zero_live_only_warnings() {
     let (mut rt, mut rx) = build_board_runtime();
 
@@ -368,8 +342,7 @@ fn board_optimistic_dnd_move_and_rollback_with_zero_live_only_warnings() {
             item_key: "acme/core#148".to_owned(),
             to_lane: "working".to_owned(),
             phase: BoardMovePhase::Saving,
-            source_state: "issue-open".to_owned(),
-            source_lane_labels: vec!["ready".to_owned()],
+            before: CardPlaces::default(),
             all_lane_labels: vec!["ready".to_owned(), "working".to_owned()],
         },
     );

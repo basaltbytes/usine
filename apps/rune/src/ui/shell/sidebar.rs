@@ -82,6 +82,11 @@ pub(crate) fn lists_page(state: &AppState, page: &CommandCall) -> bool {
     }
 }
 
+/// Whether the sidebar has a row for the project `id`.
+pub(crate) fn lists_project(state: &AppState, id: &str) -> bool {
+    shows(state, "projects") && state.lists_project(id)
+}
+
 /// Whether the sidebar has the rows of the agents and the workers.
 pub(crate) fn lists_groups(state: &AppState) -> bool {
     shows(state, "instance") && instance::lists_groups(state)

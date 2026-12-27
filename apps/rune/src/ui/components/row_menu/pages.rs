@@ -131,7 +131,7 @@ fn fold(state: &AppState, key: &str) -> Entry {
 }
 
 pub(super) fn project(state: &AppState, id: &str) -> Option<Groups> {
-    if !state.lists_project(id) {
+    if !sidebar::lists_project(state, id) {
         return None;
     }
     Some(vec![vec![

@@ -13,6 +13,7 @@ use crate::state::{
 };
 use crate::theme::icons;
 use crate::ui::board::uncarded;
+use crate::ui::overview;
 use crate::ui::shell::sidebar;
 use crate::ui::stall::retry_description;
 
@@ -94,7 +95,7 @@ pub(super) fn plain_actions(
             ..RunAction::new(ids::RUN_RETRY, "Retry", &icons::REFRESH, 'r', retry)
         });
     }
-    if run.can.cancel.allowed {
+    if state.can_cancel(run) {
         let confirm = CancelRunConfirm {
             of,
             run_id: run.id.clone(),
@@ -263,25 +264,25 @@ fn listed<'a>(state: &'a AppState, id: &str, list: &RunList) -> Option<ListedRun
         summary: Some(summary),
     };
     let mut running = state.desk.running.iter();
-    // The desk is read for the running attempts. The other reads of a run can be older.
-    let known = || {
-        let mut running = state.desk.running.iter().map(|entry| &entry.run);
-        let run = running.find(|run| run.id == id);
-        run.or_else(|| state.run_summary(id))
-    };
     match list {
         RunList::Sidebar => {
             let row = sidebar::running::run_row(state, id)?;
             Some(ListedRun {
-                summary: known(),
+                summary: state.current_run(id),
                 project: row.project,
             })
         }
         RunList::Running => {
+            if !overview::shows_section(state, "running") {
+                return None;
+            }
             let entry = running.find(|entry| entry.run.id == id)?;
             Some(of(&entry.run))
         }
         RunList::Recent => {
+            if !overview::shows_section(state, "recent-runs") {
+                return None;
+            }
             let mut outcomes = state.desk.last_outcomes.iter();
             let entry = outcomes.find(|entry| entry.run.id == id)?;
             Some(of(&entry.run))
@@ -320,13 +321,14 @@ fn listed<'a>(state: &'a AppState, id: &str, list: &RunList) -> Option<ListedRun
                 .machines
                 .iter()
                 .map(|machine| machine.run_id.as_deref());
-            runs.any(|run| run == Some(id)).then(|| match known() {
-                Some(run) => of(run),
-                None => ListedRun {
-                    summary: None,
-                    project: None,
-                },
-            })
+            runs.any(|run| run == Some(id))
+                .then(|| match state.current_run(id) {
+                    Some(run) => of(run),
+                    None => ListedRun {
+                        summary: None,
+                        project: None,
+                    },
+                })
         }
     }
 }

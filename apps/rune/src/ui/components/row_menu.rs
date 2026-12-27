@@ -381,8 +381,8 @@ pub(crate) fn close_refused_cancel(state: &mut AppState) {
         RowItem::Run { list, .. } => run::listed_run(state, id, list),
         _ => None,
     };
-    let run = listed.as_ref().or_else(|| state.run_summary(id));
-    if run.is_some_and(|run| run.can.cancel.allowed) {
+    let run = listed.as_ref().or_else(|| state.current_run(id));
+    if run.is_some_and(|run| state.can_cancel(run)) {
         return;
     }
     info!(run = %id, "Closed the question: the run can't be canceled any more");

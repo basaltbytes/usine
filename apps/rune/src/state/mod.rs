@@ -71,8 +71,8 @@ pub use attachments::{Composer, DraftFiles};
 pub use attention::{NeedAction, NeedStatus};
 pub(crate) use attention::{may_approve, need_key, need_number};
 pub use board::{
-    BoardDragState, BoardMovePhase, BoardUiState, FoldedLaneState, IssueDraft, IssueMenu,
-    IssuePhase, LanePage, TaskRunHistoryCache, TrackedBoardMove,
+    BoardDragState, BoardMovePhase, BoardUiState, CardPlace, CardPlaces, FoldedLaneState,
+    IssueDraft, IssueMenu, IssuePhase, LanePage, TaskRunHistoryCache, TrackedBoardMove,
 };
 pub(crate) use computers::AGENTS;
 pub use computers::{AgentHelp, ComputersState, ControlHost, PlaceControl, PlaceId, PlaceOption};
