@@ -120,7 +120,7 @@
     "@earendil-works/pi-mcp": "1.8.0",
     "@earendil-works/pi-telemetry": "1.8.0",
     "@earendil-works/pi-tui": "1.8.0",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@usine/core": "workspace:*",
     "undici": "^8.14.1"
   },
