@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use rune::Runtime;
+use rune::{KeyedWakeKind, Runtime, Tx};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::FactoryOverview;
@@ -11,6 +11,7 @@ use super::{Entry, StatusItem};
 use crate::commands::ids;
 use crate::registry::Owner;
 use crate::state::{AppState, Route};
+use crate::ui::live_clock::{LIVE_CLOCK_WAKE, poll_live_timers};
 use crate::ui::tests::open_page;
 use crate::ui::tests_layout::mount_scene;
 
@@ -263,8 +264,29 @@ fn three_dots_in_a_list_stand_for_every_entry_it_does_not_name() {
     assert_eq!(status_bar(&rt), ["slots", "connection"]);
 }
 
+/// How long the app sleeps before it moves its clocks, or `None` when it has none to move.
+fn clock_wake(rt: &mut Runtime<AppState>) -> Option<Duration> {
+    refresh(rt);
+    // The fixed time of a scene stops the clocks. They run only in the poll below, because a poll
+    // and a view before it hide a wake that comes too early.
+    let fixed = rt.state.deterministic_now_ms.take();
+    let mut tx = Tx::at(1.0);
+    poll_live_timers(&mut rt.state, 1.0, &mut tx);
+    rt.state.deterministic_now_ms = fixed;
+    let wake = tx
+        .requested()
+        .keyed_wakes()
+        .find(|w| w.key == LIVE_CLOCK_WAKE);
+    match wake.expect("a decision about the clocks").kind {
+        KeyedWakeKind::After(sleep) => Some(sleep),
+        KeyedWakeKind::Cancel => None,
+        other => panic!("{other:?}"),
+    }
+}
+
 /// Catches a section that the operator left out and that still wakes the app, or still asks
-/// the server for its numbers on each visit.
+/// the server for its numbers on each visit, and running runs that wake the app each second
+/// although no clock of theirs shows seconds.
 #[test]
 fn a_hidden_overview_section_costs_no_timer_and_no_request() {
     let (mut rt, mut rx) = mount("overview-stats");
@@ -284,11 +306,11 @@ fn a_hidden_overview_section_costs_no_timer_and_no_request() {
         asked()
     };
     assert!(visit(&mut rt, json!(["statistics", "running"])));
-    assert_eq!(rt.state.expected_live_clock_cadence(), every(15));
+    assert_eq!(clock_wake(&mut rt), every(15));
     assert!(!visit(&mut rt, json!(["recent-runs"])));
-    assert_eq!(rt.state.expected_live_clock_cadence(), every(15));
+    assert_eq!(clock_wake(&mut rt), every(15));
     assert!(!visit(&mut rt, json!(["stalled"])));
-    assert_eq!(rt.state.expected_live_clock_cadence(), None);
+    assert_eq!(clock_wake(&mut rt), None);
 
     rt.state.statistics = Default::default();
     arrange(&mut rt, json!({ "overview": ["statistics"] }));

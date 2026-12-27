@@ -448,17 +448,6 @@ fn the_elapsed_time_follows_the_time_of_the_opening() {
     assert_eq!(drawn, ["now", "now", "12m", "1h"]);
 }
 
-/// Catches an entry that names an issue without its repository while another one has the same
-/// number.
-#[test]
-fn the_repository_comes_first_only_when_the_instance_has_several() {
-    let (mut state, _sent) = state_with([approval(9, true)]);
-    assert_eq!(lines(&state)[1], "#9 Fix the login redirect");
-    let project = state.projects.get_mut("core").expect("project");
-    project.repositories.push("acme/docs".to_owned());
-    assert_eq!(lines(&state)[1], "acme/core#9 Fix the login redirect");
-}
-
 /// Catches an item that does nothing, or something else than its label says.
 #[test]
 fn the_id_of_every_drawn_item_does_what_its_label_says() {

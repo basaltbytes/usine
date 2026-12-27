@@ -57,7 +57,11 @@ impl AppState {
         loop_name: &str,
     ) -> Subject {
         let key = item_key.or(item.as_ref().map(|item| item.item_key.as_str()));
-        if let Some(item) = key.and_then(|key| self.origin_item(key)).cloned().or(item) {
+        let origin = key.and_then(|key| self.origin_item(key));
+        // While the window is hidden, only the runs and the entries are read again, so the title
+        // that came with them is newer than the one in the navigation or on a board.
+        let newer = item.filter(|item| origin.is_none_or(|known| known.item_key == item.item_key));
+        if let Some(item) = newer.or_else(|| origin.cloned()) {
             return Subject::Item(item);
         }
         Subject::Loop {

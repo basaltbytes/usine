@@ -696,7 +696,7 @@ mod tests {
         let mut task = sample_task(
             "pr-open",
             vec![
-                sample_link("pr", 12, "pr-open"),
+                sample_link("pr", 3, "pr-open"),
                 sample_link("issue", 20, "issue-open"),
                 sample_link("issue", 5, "issue-open"),
             ],
