@@ -8,7 +8,10 @@ import { instanceFiles, ProcessId } from "../src/instance/record.ts";
 
 const pid = ProcessId.make(4242);
 
-/** A handover whose engine records its calls and drains once `finished` is done. */
+/**
+ * A handover whose engine records its calls and drains once `finished` is done. `draining` is done
+ * when the drain starts.
+ */
 const fixture = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const folder = yield* fileSystem.makeTempDirectoryScoped();
@@ -16,6 +19,7 @@ const fixture = Effect.gen(function* () {
   const files = instanceFiles(directory);
   yield* fileSystem.makeDirectory(files.folder);
   const calls = yield* Ref.make<ReadonlyArray<string>>([]);
+  const draining = yield* Deferred.make<void>();
   const finished = yield* Deferred.make<void>();
   const called = (name: string) => Ref.update(calls, (before) => [...before, name]);
   const handover = yield* instanceHandover({
@@ -26,11 +30,13 @@ const fixture = Effect.gen(function* () {
   return {
     files,
     calls: Ref.get(calls),
+    draining: Deferred.await(draining),
     finished,
     deadline: handover.deadline,
     work: handover.work(
       {
         drain: called("drain").pipe(
+          Effect.andThen(Deferred.succeed(draining, undefined)),
           Effect.andThen(Deferred.await(finished)),
           Effect.andThen(called("drained")),
         ),
@@ -70,14 +76,19 @@ it.effect("waits for the attempts after a request, and then hands over", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.live("stops waiting for the attempts once the request is withdrawn", () =>
-  Effect.gen(function* () {
-    const { files, calls, work } = yield* fixture;
-    yield* requestWait(files, pid);
-    const working = yield* Effect.forkChild(work, { startImmediately: true });
-    yield* withdrawWait(files, pid);
-    yield* Fiber.join(working);
-    const made = yield* calls;
-    assert.deepStrictEqual(made, ["drain", "handover", "turns within 2m"]);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+it.live(
+  "stops waiting for the attempts once the request is withdrawn",
+  () =>
+    Effect.gen(function* () {
+      const { files, calls, draining, work } = yield* fixture;
+      yield* requestWait(files, pid);
+      const working = yield* Effect.forkChild(work);
+      // Until the drain starts, `work` might not have read the request yet.
+      yield* draining;
+      yield* withdrawWait(files, pid);
+      yield* Fiber.join(working);
+      const made = yield* calls;
+      assert.deepStrictEqual(made, ["drain", "handover", "turns within 2m"]);
+    }).pipe(Effect.scoped, Effect.timeout("15 seconds"), Effect.provide(NodeServices.layer)),
+  20_000,
 );
