@@ -17,13 +17,6 @@ export const providerLabel = {
   boxd: "boxd",
 } as const satisfies Record<MachineProvider, string>;
 
-/** The provider's word for one machine, as in `Hetzner server 52341896`. */
-export const providerMachineNoun = {
-  hetzner: "server",
-  boat: "sandbox",
-  boxd: "machine",
-} as const satisfies Record<MachineProvider, string>;
-
 /** Returns the status of a machine being created, such as `Creating a Hetzner machine, started 2m ago`. */
 export const machineCreationLine = (machine: MachineView, now: number): string =>
   machine.state === "preparing"

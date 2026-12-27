@@ -51,11 +51,10 @@ import type { LoadedPluginOperation } from "../plugins/operations/operations.ts"
 // The need is already validated; attention keys are derived synchronously.
 // @effect-diagnostics-next-line schemaSync:off
 const encodeNeed = Schema.encodeSync(NeedFact);
-// @effect-diagnostics-next-line schemaSync:off
-const encodeRunFailure = Schema.encodeSync(RunFailureFact);
-const WorkedNeed = Schema.Union([ApprovalFact, BackgroundWaitFact, CycleBudgetFact]);
-// @effect-diagnostics-next-line schemaSync:off
-const encodeWorkedNeed = Schema.encodeSync(WorkedNeed);
+// @effect-diagnostics-next-line schemaSync:off -- The need is already validated.
+const encodeWorkedNeed = Schema.encodeSync(
+  Schema.Union([ApprovalFact, BackgroundWaitFact, CycleBudgetFact, RunFailureFact]),
+);
 
 /**
  * Identifies the condition to dismiss. Pool usage is grouped into threshold bands, a failed Run's
@@ -74,13 +73,12 @@ export const attentionKey = (need: NeedFact): AttentionKey => {
         POOL_LIMIT_WARNING_PERCENT,
       ),
     })),
-    Match.tag("RunFailureNeed", (failure) =>
-      Struct.omit(encodeRunFailure(failure), ["fixRun", "outOfMemory", ...agentAtWorkKeys]),
-    ),
-    // A dismissal holds when the agent's model changes.
-    Match.tag("ApprovalNeed", "BackgroundWaitNeed", "CycleBudgetNeed", (need) =>
-      Struct.omit(encodeWorkedNeed(need), agentAtWorkKeys),
-    ),
+    Match.tag("ApprovalNeed", "BackgroundWaitNeed", "CycleBudgetNeed", "RunFailureNeed", (need) => {
+      const encoded = encodeWorkedNeed(need);
+      return encoded._tag === "RunFailureNeed"
+        ? Struct.omit(encoded, ["fixRun", "outOfMemory", ...agentAtWorkKeys])
+        : Struct.omit(encoded, agentAtWorkKeys);
+    }),
     // A dismissal holds while the group keeps refusing, through each test and new refusal.
     Match.tag("ProviderCapacityNeed", ({ id, since }) => ({ id, since })),
     // A dismissal holds while the checks keep failing, through each new failure.

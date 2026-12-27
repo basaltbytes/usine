@@ -16,7 +16,7 @@ import { completion } from "./fixture";
 export const repository = RepositoryName.make("approval/project");
 export const runId = RunId.make("approval-run");
 export const loop = LoopName.make("start-dev");
-export const approvalDecision = ApprovalDecision.make({
+const approvalDecision = ApprovalDecision.make({
   required: true,
   basis: "condition",
   condition: 'item.labelEvents["ready-for-agent"].actor.type != "User"',
