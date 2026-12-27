@@ -1,7 +1,7 @@
 //! The Running section: items that wait for the operator, then the attempts in flight.
 
 use rune::{Align, El, text};
-use usine_rune_core::api::types::{BoardItemLink, FailureView, NeedView, RunningAttemptView};
+use usine_rune_core::api::types::{FailureView, NeedView, RunningAttemptView};
 
 use super::row::{Section, TreeRow, detail, sub_label};
 use crate::commands::{CommandCall, ids, run_target, task_target};
@@ -12,7 +12,6 @@ use crate::ui::components::state_dot;
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::overview_needs::need_kind_label;
-use crate::ui::run::parts::short_loop_name;
 
 enum Progress {
     Waits(&'static str),
@@ -166,12 +165,7 @@ fn attempt_item(state: &AppState, entry: &RunningAttemptView) -> Item {
     Item {
         project: project_of(state, Some(&run.loop_name), Some(&run.repository)),
         target: Target::Run(run.id.clone()),
-        title: title(
-            state,
-            entry.item.as_ref(),
-            Some(&run.item_key),
-            &run.loop_name,
-        ),
+        title: state.running_subject(entry).to_string(),
         progress: Progress::Since(entry.attempt.started_at.clone()),
     }
 }
@@ -179,9 +173,6 @@ fn attempt_item(state: &AppState, entry: &RunningAttemptView) -> Item {
 /// Returns `None` for a need about the instance, such as a failing worker: Overview lists it.
 fn need_item(state: &AppState, need: &NeedView) -> Option<Item> {
     let run = need.run_id().and_then(|id| state.run_summary(id));
-    let item_key = need
-        .item_key()
-        .or_else(|| run.map(|run| run.item_key.as_str()));
     let target = match need.run_id() {
         Some(id) => Target::Run(id.to_owned()),
         None => {
@@ -219,12 +210,7 @@ fn need_item(state: &AppState, need: &NeedView) -> Option<Item> {
     Some(Item {
         project,
         target,
-        title: title(
-            state,
-            need.item_link().as_ref(),
-            item_key,
-            loop_name.unwrap_or_default(),
-        ),
+        title: state.need_subject(need).to_string(),
         progress: Progress::Waits(reason),
     })
 }
@@ -248,49 +234,4 @@ fn project_of(
         .filter(|project| is_listed(state, project))
         .map(ToOwned::to_owned)
         .or_else(|| state.project_for_repository(repository?))
-}
-
-/// Titles an item by the issue it started from, as Overview does. A scheduled run has no item,
-/// so its loop names it.
-fn title(
-    state: &AppState,
-    item: Option<&BoardItemLink>,
-    item_key: Option<&str>,
-    loop_name: &str,
-) -> String {
-    let origin = item_key.and_then(|key| origin_item(state, key));
-    if let Some(item) = origin.or(item) {
-        return format!("#{} {}", item.number, item.title);
-    }
-    let loop_name = short_loop_name(loop_name);
-    match item_key
-        .and_then(|key| key.rsplit_once('#'))
-        .and_then(|(_, number)| number.parse::<u64>().ok())
-    {
-        Some(number) => format!("#{number} {loop_name}"),
-        None => loop_name.to_owned(),
-    }
-}
-
-fn origin_item<'a>(state: &'a AppState, item_key: &str) -> Option<&'a BoardItemLink> {
-    let identity = state
-        .overview
-        .iter()
-        .flat_map(|overview| overview.identities())
-        .find(|identity| {
-            identity.item_key == item_key || identity.items.iter().any(|i| i.item_key == item_key)
-        });
-    if let Some(identity) = identity {
-        let issues = identity.items.iter().filter(|item| item.kind == "issue");
-        return issues
-            .min_by_key(|item| item.number)
-            .or_else(|| identity.items.iter().min_by_key(|item| item.number));
-    }
-    state
-        .ordered_projects()
-        .into_iter()
-        .flat_map(|project| &project.board.lanes)
-        .flat_map(|lane| lane.items())
-        .find(|card| card.item_key == item_key || card.items.iter().any(|i| i.item_key == item_key))
-        .and_then(|card| card.origin_item())
 }

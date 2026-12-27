@@ -91,6 +91,7 @@ pub use merge::{MergeCheck, MergeConfirmation, NO_HEAD, NO_METHOD, merge_refusal
 pub use operations::{OperationCall, OperationStatus};
 pub use preview::TaskPreview;
 pub use route::{Route, TabKey};
+pub(crate) use run::Subject;
 pub use run::{
     AttemptCacheFingerprint, DisclosureState, OutlineSelection, ReaderDocumentCacheKey,
     RunDrawerState, RunDrawerTab, RunEditFormState, RunEditIntent, RunState,

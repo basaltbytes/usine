@@ -1,0 +1,90 @@
+//! What a run, or an entry that needs the operator, is about. The sidebar, Overview, and the menu
+//! bar all name it in this way.
+
+use std::fmt;
+
+use usine_rune_core::api::types::{BoardItemLink, NeedView, RunningAttemptView, loop_short_name};
+
+use crate::state::AppState;
+use crate::state::preview::item_number;
+
+#[derive(Clone, Debug)]
+pub(crate) enum Subject {
+    /// The issue that the work started from. Without one, the item that the work is on.
+    Item(BoardItemLink),
+    /// No item is known, as for a scheduled run, so the loop names the work.
+    Loop {
+        /// The number in the key of an item that isn't loaded.
+        number: Option<u64>,
+        name: String,
+    },
+}
+
+impl fmt::Display for Subject {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Item(item) => write!(f, "#{} {}", item.number, item.title),
+            Self::Loop {
+                number: Some(number),
+                name,
+            } => write!(f, "#{number} {name}"),
+            Self::Loop { number: None, name } => f.write_str(name),
+        }
+    }
+}
+
+impl AppState {
+    pub(crate) fn running_subject(&self, entry: &RunningAttemptView) -> Subject {
+        let run = &entry.run;
+        self.subject(entry.item.clone(), Some(&run.item_key), &run.loop_name)
+    }
+
+    pub(crate) fn need_subject(&self, need: &NeedView) -> Subject {
+        let run = need.run_id().and_then(|id| self.run_summary(id));
+        let item_key = need
+            .item_key()
+            .or_else(|| run.map(|run| run.item_key.as_str()));
+        let loop_name = need
+            .loop_name()
+            .or_else(|| run.map(|run| run.loop_name.as_str()));
+        self.subject(need.item_link(), item_key, loop_name.unwrap_or_default())
+    }
+
+    fn subject(
+        &self,
+        item: Option<BoardItemLink>,
+        item_key: Option<&str>,
+        loop_name: &str,
+    ) -> Subject {
+        let key = item_key.or(item.as_ref().map(|item| item.item_key.as_str()));
+        if let Some(item) = key.and_then(|key| self.origin_item(key)).cloned().or(item) {
+            return Subject::Item(item);
+        }
+        Subject::Loop {
+            number: item_key.and_then(item_number),
+            name: loop_short_name(loop_name).to_owned(),
+        }
+    }
+
+    fn origin_item(&self, item_key: &str) -> Option<&BoardItemLink> {
+        let identity = self
+            .overview
+            .iter()
+            .flat_map(|overview| overview.identities())
+            .find(|identity| {
+                identity.item_key == item_key
+                    || identity.items.iter().any(|i| i.item_key == item_key)
+            });
+        if let Some(identity) = identity {
+            return identity.origin_item();
+        }
+        self.ordered_projects()
+            .into_iter()
+            .flat_map(|project| &project.board.lanes)
+            .flat_map(|lane| lane.items())
+            .find(|card| {
+                card.item_key == item_key || card.items.iter().any(|i| i.item_key == item_key)
+            })
+            .and_then(|card| card.origin_item())
+    }
+}

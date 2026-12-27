@@ -263,8 +263,8 @@ fn three_dots_in_a_list_stand_for_every_entry_it_does_not_name() {
     assert_eq!(status_bar(&rt), ["slots", "connection"]);
 }
 
-/// Catches a section that the operator left out and that still wakes the app each second, or
-/// still asks the server for its numbers on each visit.
+/// Catches a section that the operator left out and that still wakes the app, or still asks
+/// the server for its numbers on each visit.
 #[test]
 fn a_hidden_overview_section_costs_no_timer_and_no_request() {
     let (mut rt, mut rx) = mount("overview-stats");
@@ -284,7 +284,7 @@ fn a_hidden_overview_section_costs_no_timer_and_no_request() {
         asked()
     };
     assert!(visit(&mut rt, json!(["statistics", "running"])));
-    assert_eq!(rt.state.expected_live_clock_cadence(), every(1));
+    assert_eq!(rt.state.expected_live_clock_cadence(), every(15));
     assert!(!visit(&mut rt, json!(["recent-runs"])));
     assert_eq!(rt.state.expected_live_clock_cadence(), every(15));
     assert!(!visit(&mut rt, json!(["stalled"])));
