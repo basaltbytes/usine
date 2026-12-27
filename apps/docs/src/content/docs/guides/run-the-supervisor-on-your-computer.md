@@ -45,6 +45,8 @@ curl --fail-with-body https://usine.example.com/api/computers \
 
 For each computer and harness, `available` says whether it can run a turn now, and `line` is what the apps show about it, such as `Claude Code · Claude Max` or `Not signed in`. The answer also says whether the harness is installed and signed in, its version, the kind of sign-in (such as `Claude Max`, `ChatGPT Plus`, or `API key`), and its models. If usine can't use a sign-in, `problem` says what to do. These checks make no model call. They don't report your account's email address.
 
+The computer checks its harnesses when it connects, when you select **Check again** in the desktop app, and when a script calls `POST /api/computers/<id>/check`. Each check reads the `PATH` of your login shell again, so it finds a harness that you installed or moved since the last one, and the next turns use that `PATH`. While the computer can't reach the instance, it checks the harnesses at most once every 10 minutes, and again as soon as it's back.
+
 ## Run a conversation there
 
 In the desktop app or the web UI, choose the computer in **Runs on**, below the message box.
