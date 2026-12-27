@@ -19,6 +19,7 @@ use crate::ui::tests_layout::mount_scene;
 mod clicks;
 mod details;
 mod off;
+mod opening;
 mod reads;
 mod run_forms;
 mod saving;
