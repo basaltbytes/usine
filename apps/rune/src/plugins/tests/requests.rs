@@ -777,7 +777,10 @@ fn a_command_that_nests_itself_is_refused() {
 {nested}
 addEntry("status_bar", {{ id: "a", show: () => ({{ text: "A", {item} }}) }});"#
         );
-        let (rt, _sent) = mount(vec![user_script(&init)], &[]);
+        let (mut rt, _sent) = mount(vec![user_script(&init)], &[]);
+        // While tabs are off, that is the reason for the refusal.
+        rt.update(|state, _| state.show_tabs());
+        frame(&mut rt);
         assert_eq!(status(&rt, "user"), Status::On, "{item}");
         assert_eq!(entry(&rt, "user.a").as_deref(), Some("A"), "{item}");
         log(&rt, "user")
