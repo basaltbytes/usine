@@ -439,7 +439,8 @@ export const computer = Effect.gen(function* () {
     const file = `${home}/codex.log`;
     if (!(yield* fs.exists(file))) return [];
     const lines = yield* fs.readFileString(file);
-    return yield* Effect.forEach(lines.trim().split("\n"), (line) =>
+    // Codex can be writing now: the file can still be empty, or end in a part of an entry.
+    return yield* Effect.forEach(lines.split("\n").slice(0, -1), (line) =>
       Schema.decodeEffect(LogEntry)(line),
     );
   });
