@@ -1,5 +1,5 @@
 import { PluginName } from "@usine/core/plugin";
-import { LoopEffects } from "../src/effects/effects.ts";
+import { EffectApplications, LoopEffects } from "../src/effects/effects.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
@@ -185,6 +185,7 @@ export const startEngine = Effect.fn("test.startEngine")(function* (
   options: {
     readonly live?: boolean;
     readonly interrupt?: Effect.Effect<void>;
+    readonly recover?: StepExecutor["Service"]["recover"];
     readonly effects?: Layer.Layer<LoopEffects>;
   } = {},
 ) {
@@ -201,6 +202,7 @@ export const startEngine = Effect.fn("test.startEngine")(function* (
           ...base,
           isLive: () => Effect.succeed(options.live === true),
           interrupt: () => options.interrupt ?? Effect.void,
+          recover: options.recover ?? base.recover,
           execute,
         }),
         undefined,
@@ -211,6 +213,7 @@ export const startEngine = Effect.fn("test.startEngine")(function* (
   );
   return {
     engine: Context.get(services, RunEngine),
+    applications: Context.get(services, EffectApplications),
     sql: Context.get(services, SqlClient.SqlClient),
     stop: Scope.close(scope, Exit.void),
   };

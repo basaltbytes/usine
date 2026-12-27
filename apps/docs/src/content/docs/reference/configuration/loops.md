@@ -172,7 +172,7 @@ labels:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `on_start` | `{ add?, remove? }` | omitted | Applied when an attempt starts (not while queued or waiting for approval; skipped on reattach, and not repeated when a restart ended the previous attempt before its agent started). |
+| `on_start` | `{ add?, remove? }` | omitted | Applied when an attempt starts (not while queued or waiting for approval; skipped on reattach). When a restart ended the previous attempt before its agent started, the new attempt applies the change only if it was interrupted or refused. |
 | `on_question` | `{ add?, remove? }` | omitted | Applied when an attempt ends with a question. |
 | `on_blocked` | `{ add?, remove? }` | omitted | Applied when an attempt ends with a blocker. |
 | `on_green` | `{ add?, remove?, pull_request? }` | required with `ci` | Applied when CI passes on the pushed head. See [CI-pass labels](#ci-pass-labels). |
@@ -306,7 +306,7 @@ effects:
     with: { remove: [agent-in-progress] }
 ```
 
-Each entry selects one or more moments in `on`. The available moments are `start` for each attempt (an attempt that replaces one that a restart ended before its agent started doesn't repeat the changes that applied), `question`, `blocked`, `outcome` for any named outcome, `outcome.<name>` for one outcome, `ci_green`, and the four closing moments. A run closes as `succeeded`, `failed`, `canceled`, or `handed_off`. The last means CI failed and an admitted fix run took over. A run canceled before its first attempt has no effects.
+Each entry selects one or more moments in `on`. The available moments are `start` for each attempt (an attempt that replaces one that a restart ended before its agent started doesn't repeat the label changes that applied, or the webhooks), `question`, `blocked`, `outcome` for any named outcome, `outcome.<name>` for one outcome, `ci_green`, and the four closing moments. A run closes as `succeeded`, `failed`, `canceled`, or `handed_off`. The last means CI failed and an admitted fix run took over. A run canceled before its first attempt has no effects.
 
 The `failed` moment fires when a run closes as failed, even if you later retry the run or pick an outcome. A later success leaves failure labels in place unless you remove them explicitly. For example, remove `agent-failed` at `start` and `succeeded` to cover both retries and outcome picks.
 
@@ -323,7 +323,7 @@ If usine cannot read the saved context for a delivery, **Needs attention** shows
 
 If the database is temporarily unavailable, usine pauses work on that item and resumes in order on a later pass. If a handler has already answered, the worker retries saving the result without sending the request again. If usine restarts before it saves the result, the usual rules for interrupted deliveries apply.
 
-If usine stops during a closing label change, it retries the change on restart. It retries an interrupted start label change only if the same attempt is still running. Canceling a retry lets the previous attempt’s closing effects finish. If usine stops during a webhook delivery, check whether the receiver got the request before you select **Send again**.
+If usine stops during a closing label change, it retries the change on restart. It retries an interrupted start label change only if the same attempt is still running, or if another attempt replaces it because the restart ended it before its agent started. Canceling a retry lets the previous attempt’s closing effects finish. usine doesn't retry an interrupted webhook delivery, even when another attempt replaces the one that the restart ended. Check whether the receiver got the request before you select **Send again**.
 
 Use top-level `outcomes` or `labels.outcomes` exclusively. Both use the same markers and CI rules. Only pull request loops can combine outcomes with CI. A fix run inherits the inline changes saved on the CI wait. It runs only its own notifications.
 
