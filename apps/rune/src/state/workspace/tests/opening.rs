@@ -78,7 +78,8 @@ fn press_at(rt: &mut Runtime<AppState>, (x, y): (f32, f32)) {
 #[test]
 fn a_late_new_run_leaves_the_run_on_screen() {
     let (mut rt, mut rx) = open("run", 860.0, can_run_again);
-    click(&mut rt, "run-page-action-run-again");
+    click(&mut rt, "run-page-actions-more");
+    click(&mut rt, "run-page-more-run-again");
     let asked = |cmd: &AppCommand| {
         matches!(cmd, AppCommand::RunAgainUnchanged { run_id, .. } if run_id == "run-142")
             || matches!(cmd, AppCommand::RunAction { run_id, .. } if run_id == "run-142")
@@ -96,7 +97,8 @@ fn a_late_new_run_leaves_the_run_on_screen() {
 #[test]
 fn a_new_run_replaces_the_run_it_repeats() {
     let (mut rt, _rx) = open("run", 860.0, can_run_again);
-    click(&mut rt, "run-page-action-run-again");
+    click(&mut rt, "run-page-actions-more");
+    click(&mut rt, "run-page-more-run-again");
     apply(&mut rt, claimed("run-142"));
 
     assert_eq!(shown_run(&rt), Some("run-new"));

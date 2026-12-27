@@ -466,7 +466,10 @@ fn a_new_run_replaces_the_drawer_that_was_open_beside_its_card() {
     let (mut rt, mut sent) = board_beside_a_run_of_billing();
     // Wide enough for a card beside the drawer.
     rt.set_viewport((2240.0, 1400.0), 1.0);
-    click(&mut rt, "nav-run-run-31");
+    // A row of the sidebar opens the page of its run, which would hide the board.
+    run(&mut rt.state, "run.open:billing/run-31");
+    rt.invalidate();
+    frame(&mut rt);
     click(&mut rt, "card-menu-btn-acme/core#139");
     click(&mut rt, "card-menu-run-again");
     let drawer = rt.state.run_drawer.as_ref();
