@@ -436,12 +436,13 @@ impl FetchCtx {
                 }
                 match &res {
                     Ok(revision) => {
+                        let stored = self.stored_loop_text(&name, revision.number).await;
                         self.emit(BackendEvent::LoopTextSaved {
                             request_id,
                             project,
                             name,
                             revision: revision.number,
-                            text,
+                            text: stored.unwrap_or(text),
                         });
                         plan = RefreshPlan::flow();
                     }
@@ -525,6 +526,25 @@ impl FetchCtx {
             other => return self.execute_admin_mutation(other, view).await,
         }
         plan
+    }
+
+    /// Reads the text that `revision` stored for the loop `name`. The current text can already be
+    /// that of a later revision.
+    async fn stored_loop_text(&self, name: &str, revision: u64) -> Option<String> {
+        let detail = match self.client.configuration_revision(revision, None).await {
+            Ok(detail) => detail,
+            Err(err) => {
+                warn!(loop_name = %name, revision, error = %err, "Failed to read the saved loop text");
+                return None;
+            }
+        };
+        let key = ConfigurationEntityKey::new("loop", name);
+        let change = detail.changes.into_iter().find(|change| change.key == key);
+        let text = change.and_then(|change| change.after_text);
+        if text.is_none() {
+            warn!(loop_name = %name, revision, "The saved revision has no text of the loop");
+        }
+        text
     }
 
     fn finish_attention(

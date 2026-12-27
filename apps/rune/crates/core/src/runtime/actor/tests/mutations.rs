@@ -288,7 +288,8 @@ async fn hold_reads() -> (String, mpsc::UnboundedReceiver<String>) {
             let Some(request) = read_http_request(&mut socket).await else {
                 continue;
             };
-            if request.method == "GET" {
+            let saved_revision = "/api/configuration/revisions/18";
+            if request.method == "GET" && request.target != saved_revision {
                 held.push(socket);
                 if tx.send(request.target).is_err() {
                     break;
@@ -302,6 +303,7 @@ async fn hold_reads() -> (String, mpsc::UnboundedReceiver<String>) {
                     json!({"pullRequest":42,"method":"merge","head":"a","commit":"b","branchDeleted":false})
                 }
                 "/api/configuration/entities/worker/test" | "/api/configuration/entities/loop/main%2Ftriage" => json!({"number":18}),
+                target if target == saved_revision => json!({"number":18}),
                 "/api/runs/r/run-again" => {
                     assert_eq!(serde_json::from_str::<serde_json::Value>(&request.body).unwrap(), json!({"task":"Review","agent":"reviewer"}));
                     json!({"_tag":"Claimed","eventId":"e","runId":"next"})
@@ -819,13 +821,28 @@ async fn only_an_approval_of_a_run_that_no_longer_waits_counts_as_confirmed() {
 }
 
 /// Saves the YAML of a loop that was read at revision 12, and returns the revisions that the writes
-/// expect and the events. The server has `stored` at `revision`.
+/// expect and the events. The server has `stored` at `revision`, and formats what it stores.
 async fn save_loop_text(revision: u64, stored: &'static str) -> (Vec<u64>, Vec<BackendEvent>) {
     let expected = |body: &str| {
         let body: serde_json::Value = serde_json::from_str(body).expect("JSON");
         body["expected"].as_u64().expect("a revision")
     };
     let (url, requests) = spawn_mock_http(move |req| {
+        if req.target == format!("/api/configuration/revisions/{}", revision + 1) {
+            let change = |identifier: &str, text: &str| {
+                json!({ "key": { "kind": "loop", "identifier": identifier }, "afterText": text })
+            };
+            return MockResponse::json(
+                200,
+                &json!({
+                    "number": revision + 1,
+                    "changes": [
+                        change("main/review", "agent: reviewer\n"),
+                        change("main/triage", "agent: mine\n"),
+                    ],
+                }),
+            );
+        }
         if req.method != "PUT" {
             return MockResponse::json(
                 200,
@@ -892,7 +909,8 @@ async fn a_loop_text_that_changed_is_refused_after_one_write() {
     );
 }
 
-/// Catches a conflict over a newer revision that has the text that the edit started from.
+/// Catches a conflict over a newer revision that has the text that the edit started from, and a
+/// reply with a text that the saved revision doesn't have.
 #[tokio::test]
 async fn a_loop_text_that_is_the_same_again_is_saved_over_the_newer_revision() {
     let (writes, events) = save_loop_text(14, "agent: old").await;
@@ -900,7 +918,30 @@ async fn a_loop_text_that_is_the_same_again_is_saved_over_the_newer_revision() {
     assert!(
         events.iter().any(|event| matches!(event,
             BackendEvent::LoopTextSaved { request_id: 5, name, revision: 15, text, .. }
-                if name == "main/triage" && text == "agent: mine"
+                if name == "main/triage" && text == "agent: mine\n"
+        )),
+        "{events:?}"
+    );
+}
+
+/// Catches a stored save that the app reports as refused, or waits for without an end, because it
+/// couldn't read the text of the revision.
+#[tokio::test]
+async fn a_loop_text_is_saved_when_its_revision_cannot_be_read() {
+    let (url, _) = spawn_mock_http(|req| match req.method.as_str() {
+        "PUT" => MockResponse::json(200, &json!({ "number": 13 })),
+        _ => MockResponse::json(500, &json!({ "message": "Not now" })),
+    })
+    .await;
+    let sink = Arc::new(RecordingSink::new());
+    mutation_context(&url, sink.clone())
+        .execute_mutation(loop_text_save(), Default::default())
+        .await;
+    let events = sink.snapshot();
+    assert!(
+        events.iter().any(|event| matches!(event,
+            BackendEvent::LoopTextSaved { request_id: 5, revision: 13, text, .. }
+                if text == "agent: mine"
         )),
         "{events:?}"
     );

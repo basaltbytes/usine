@@ -183,7 +183,8 @@ fn an_edit_starts_from_the_newest_revision_of_its_text() {
 }
 
 /// Catches a next save that names the saved revision with the text that the app sent, which the
-/// server stored formatted, or with the text of a later revision.
+/// server stored formatted, or with the text of a later revision, also when no read has the saved
+/// revision. If the app couldn't read what the save stored, a read of that revision corrects it.
 #[test]
 fn an_edit_during_a_save_starts_from_the_stored_text() {
     #[derive(Clone, Copy, Debug)]
@@ -193,11 +194,16 @@ fn an_edit_during_a_save_starts_from_the_stored_text() {
         LaterRead,
     }
     use Event::{LaterRead, Read, Reply};
-    for order in [
-        [Reply, Read, LaterRead],
-        [Read, Reply, LaterRead],
-        [Read, LaterRead, Reply],
-    ] {
+    let cases: [(bool, &[Event]); 7] = [
+        (true, &[Reply, Read, LaterRead]),
+        (true, &[Read, Reply, LaterRead]),
+        (true, &[Read, LaterRead, Reply]),
+        (true, &[Reply, LaterRead]),
+        (true, &[LaterRead, Reply]),
+        (false, &[Reply, Read, LaterRead]),
+        (false, &[Read, Reply, LaterRead]),
+    ];
+    for (reply_has_stored_text, order) in cases {
         let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
         let old = implement(&rt);
         let edited = edit_yaml(&mut rt);
@@ -211,7 +217,12 @@ fn an_edit_during_a_save_starts_from_the_stored_text() {
         let mut later = stored.clone();
         later.number += 1;
         later.text.push_str("Add tests.");
-        let reply = yaml_saved(&rt, stored.number, &edited);
+        let text = if reply_has_stored_text {
+            &stored.text
+        } else {
+            &edited
+        };
+        let reply = yaml_saved(&rt, stored.number, text);
         for event in order {
             match event {
                 Reply => apply(&mut rt, reply.clone()),
@@ -223,7 +234,7 @@ fn an_edit_during_a_save_starts_from_the_stored_text() {
         assert_eq!(copied_yaml(&mut rt).as_ref(), Some(&old.text));
         let save = save_yaml(&mut rt, &mut rx);
         let expected = (stored.number, stored.text, old.text);
-        assert_eq!(save, Some(expected), "{order:?}");
+        assert_eq!(save, Some(expected), "{reply_has_stored_text}, {order:?}");
     }
 }
 
