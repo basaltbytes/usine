@@ -63,9 +63,9 @@ impl LoopsUiState {
             return;
         }
         if let Some(latest) = self.drawer_yaml()
-            && self.viewed_yaml.text != latest.text
+            && self.viewed_yaml.text != latest.text.as_str()
         {
-            self.viewed_yaml = TextEdit::new(latest.text);
+            self.viewed_yaml = TextEdit::new(latest.text.as_str());
         }
     }
 

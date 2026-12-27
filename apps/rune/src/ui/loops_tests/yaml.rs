@@ -5,7 +5,7 @@ use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::ConfigurationEntityView;
 use usine_rune_core::commands::{AppCommand, BackendEvent};
-use usine_rune_core::flow::{EntitySave, EntitySaveFailure};
+use usine_rune_core::flow::{EntitySave, EntitySaveFailure, LoopText};
 
 use super::drawer::click_in_drawer;
 use super::read_only::{
@@ -132,7 +132,10 @@ fn a_save_names_the_revision_that_the_edit_started_from() {
             read_as_editor(&mut rt, theirs.clone());
         }
         let save = save_yaml(&mut rt, &mut rx);
-        assert_eq!(save, Some((old.number, old.text, edited.clone())));
+        assert_eq!(
+            save,
+            Some((old.number, LoopText::Stored(old.text), edited.clone()))
+        );
 
         let conflict = EntitySaveFailure::Stale {
             expected: old.number,
@@ -178,15 +181,17 @@ fn an_edit_starts_from_the_newest_revision_of_its_text() {
         assert_eq!(copied_yaml(&mut rt), Some(newest.text.clone()));
         let edited = edit_yaml(&mut rt);
         let save = save_yaml(&mut rt, &mut rx);
-        assert_eq!(save, Some((newest.number, newest.text, edited)));
+        assert_eq!(
+            save,
+            Some((newest.number, LoopText::Stored(newest.text), edited))
+        );
     }
 }
 
-/// Catches a next save that names the saved revision with the text that the app sent, which the
-/// server stored formatted, or with the text of a later revision, also when no read has the saved
-/// revision. If the app couldn't read what the save stored, a read of that revision corrects it.
+/// Catches a next save that names the saved revision with the text of another one, or that passes the
+/// text that was sent off as the stored one, which the server can have formatted.
 #[test]
-fn an_edit_during_a_save_starts_from_the_stored_text() {
+fn an_edit_during_a_save_starts_from_the_saved_revision() {
     #[derive(Clone, Copy, Debug)]
     enum Event {
         Reply,
@@ -194,16 +199,14 @@ fn an_edit_during_a_save_starts_from_the_stored_text() {
         LaterRead,
     }
     use Event::{LaterRead, Read, Reply};
-    let cases: [(bool, &[Event]); 7] = [
-        (true, &[Reply, Read, LaterRead]),
-        (true, &[Read, Reply, LaterRead]),
-        (true, &[Read, LaterRead, Reply]),
-        (true, &[Reply, LaterRead]),
-        (true, &[LaterRead, Reply]),
-        (false, &[Reply, Read, LaterRead]),
-        (false, &[Read, Reply, LaterRead]),
+    let cases: [(&[Event], bool); 5] = [
+        (&[Reply, Read, LaterRead], true),
+        (&[Read, Reply, LaterRead], true),
+        (&[Read, LaterRead, Reply], false),
+        (&[Reply, LaterRead], false),
+        (&[LaterRead, Reply], false),
     ];
-    for (reply_has_stored_text, order) in cases {
+    for (order, knows_stored_text) in cases {
         let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
         let old = implement(&rt);
         let edited = edit_yaml(&mut rt);
@@ -216,13 +219,7 @@ fn an_edit_during_a_save_starts_from_the_stored_text() {
         let stored = next_revision(&rt, "Formatted.");
         let mut later = stored.clone();
         later.number += 1;
-        later.text.push_str("Add tests.");
-        let text = if reply_has_stored_text {
-            &stored.text
-        } else {
-            &edited
-        };
-        let reply = yaml_saved(&rt, stored.number, text);
+        let reply = yaml_saved(&rt, stored.number, &edited);
         for event in order {
             match event {
                 Reply => apply(&mut rt, reply.clone()),
@@ -233,8 +230,65 @@ fn an_edit_during_a_save_starts_from_the_stored_text() {
 
         assert_eq!(copied_yaml(&mut rt).as_ref(), Some(&old.text));
         let save = save_yaml(&mut rt, &mut rx);
-        let expected = (stored.number, stored.text, old.text);
-        assert_eq!(save, Some(expected), "{reply_has_stored_text}, {order:?}");
+        let base = if knows_stored_text {
+            LoopText::Stored(stored.text)
+        } else {
+            LoopText::Sent(edited)
+        };
+        assert_eq!(save, Some((stored.number, base, old.text)), "{order:?}");
+    }
+}
+
+/// Catches an edit that starts after **Edit as text** saved the loop, and whose save passes the text
+/// that was sent off as the stored one.
+#[test]
+fn an_edit_after_edit_as_text_starts_from_the_saved_revision() {
+    for reads_saved in [false, true] {
+        let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+        let old = implement(&rt);
+        press(&mut rt, "drawer-actions-btn");
+        press(&mut rt, "drawer-actions-menu-item-edit");
+        let loaded = BackendEvent::ConfigurationEntityLoaded {
+            kind: "loop".into(),
+            identifier: ID.into(),
+            result: Ok(old.clone()),
+        };
+        apply(&mut rt, loaded);
+        click_key(&mut rt, "entity-source-textarea-loop-core_implement");
+        rt.paste("# Source\n");
+        refresh(&mut rt);
+        sent(&mut rx);
+        press(&mut rt, "entity-save-loop-core_implement");
+        let replacement = sent(&mut rx).into_iter().find_map(|command| match command {
+            AppCommand::SaveConfigurationEntity { replacement, .. } => Some(replacement),
+            _ => None,
+        });
+        let replacement = replacement.expect("a save of the source");
+        let source = replacement.text.expect("the source");
+        let stored = next_revision(&rt, "Formatted.");
+        let saved = BackendEvent::ConfigurationEntitySaved {
+            kind: "loop".into(),
+            identifier: ID.into(),
+            save: replacement.save,
+            result: Ok(serde_json::from_value(json!({ "number": stored.number })).unwrap()),
+        };
+        apply(&mut rt, saved);
+
+        let edited = edit_yaml(&mut rt);
+        if reads_saved {
+            read_as_editor(&mut rt, stored.clone());
+        }
+        let mut later = stored.clone();
+        later.number += 1;
+        read_as_editor(&mut rt, later);
+        assert_eq!(copied_yaml(&mut rt).as_ref(), Some(&edited));
+        let save = save_yaml(&mut rt, &mut rx);
+        let base = if reads_saved {
+            LoopText::Stored(stored.text)
+        } else {
+            LoopText::Sent(source)
+        };
+        assert_eq!(save, Some((stored.number, base, edited)), "{reads_saved}");
     }
 }
 
@@ -278,7 +332,7 @@ fn save_writes_what_the_drawer_shows() {
         let commands = sent(&mut rx);
         assert!(
             matches!(&commands[..], [AppCommand::SaveLoopText { expected, original_text, text, .. }]
-                if *expected == old.number && *original_text == old.text && *text == edited),
+                if *expected == old.number && original_text.as_str() == old.text && *text == edited),
             "{commands:?}"
         );
     }
@@ -355,7 +409,11 @@ fn unsaved_yaml_outlives_the_form() {
         assert_eq!(copied_yaml(&mut rt).as_ref(), Some(&edited), "{event:?}");
         assert!(shows_text(&rt, UNSAVED), "{event:?}");
         let save = save_yaml(&mut rt, &mut rx);
-        assert_eq!(save, Some((old.number, old.text, edited)), "{event:?}");
+        assert_eq!(
+            save,
+            Some((old.number, LoopText::Stored(old.text), edited)),
+            "{event:?}"
+        );
     }
 }
 
@@ -590,7 +648,11 @@ fn a_reply_from_an_earlier_visit_leaves_the_running_save() {
                 let ended = yaml_refused(&rt, unavailable());
                 apply(&mut rt, ended);
                 let save = save_yaml(&mut rt, &mut rx);
-                assert_eq!(save, Some((old.number, old.text, edited)), "{case}");
+                assert_eq!(
+                    save,
+                    Some((old.number, LoopText::Stored(old.text), edited)),
+                    "{case}"
+                );
             }
         }
     }
@@ -749,7 +811,10 @@ fn a_late_reply_to_a_form_save_keeps_the_newer_read() {
     assert_eq!(rt.state.loops_ui.prompt_edit.text, "Add tests.");
     let edited = edit_yaml(&mut rt);
     let save = save_yaml(&mut rt, &mut rx);
-    assert_eq!(save, Some((theirs.number, theirs.text, edited)));
+    assert_eq!(
+        save,
+        Some((theirs.number, LoopText::Stored(theirs.text), edited))
+    );
 }
 
 /// Catches a read of the same text that moves the cursor or drops the undo history.
@@ -806,7 +871,14 @@ fn a_revision_that_the_form_cant_show_stays_open_as_yaml() {
         assert_eq!(advises_to_discard(&rt), edits);
         if let Some(edited) = edited {
             let save = save_yaml(&mut rt, &mut rx);
-            assert_eq!(save, Some((old.number, old.text.clone(), edited.clone())));
+            assert_eq!(
+                save,
+                Some((
+                    old.number,
+                    LoopText::Stored(old.text.clone()),
+                    edited.clone()
+                ))
+            );
             click_in_drawer(&mut rt, "drawer-discard-yaml-btn");
             assert_eq!(yaml_tab(&rt), edited);
             let refused = yaml_refused(&rt, unavailable());

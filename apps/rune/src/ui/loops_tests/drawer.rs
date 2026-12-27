@@ -1,5 +1,6 @@
 use rune::{Key, KeyEvent, Mods, Runtime};
 use usine_rune_core::commands::AppCommand;
+use usine_rune_core::flow::LoopText;
 
 use super::read_only::running_save;
 use super::{build_loops_runtime, click_key};
@@ -183,7 +184,7 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
     assert!(
         std::iter::from_fn(|| rx.try_recv().ok()).any(|command| matches!(command,
             AppCommand::SaveLoopText { expected: 14, original_text, .. }
-            if original_text == refreshed
+            if original_text == LoopText::Stored(refreshed.clone())
         ))
     );
 }
@@ -217,7 +218,7 @@ fn second_yaml_save_uses_the_acknowledged_revision_before_the_refresh() {
     assert!(
         std::iter::from_fn(|| rx.try_recv().ok()).any(|command| matches!(command,
             AppCommand::SaveLoopText { expected: 13, original_text, text, .. }
-            if original_text == saved && text == next
+            if original_text == LoopText::Sent(saved.clone()) && text == next
         ))
     );
 }

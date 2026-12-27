@@ -4,7 +4,7 @@ use super::*;
 use crate::api::client::tests::{MockResponse, spawn_mock_http};
 use crate::api::types::{BrainSpec, CreateIssuePayload, Effort, PlaceChoice};
 use crate::commands::{ConversationCreateOrigin, RunActionKind};
-use crate::flow::EntitySaveFailure;
+use crate::flow::{EntitySaveFailure, LoopText};
 
 pub(super) fn mutation_context(url: &str, sink: Arc<RecordingSink>) -> FetchCtx {
     FetchCtx {
@@ -396,7 +396,7 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
             project: "main".into(),
             name: "main/triage".into(),
             expected: 17,
-            original_text: "agent: old".into(),
+            original_text: LoopText::Stored("agent: old".into()),
             text: "agent: reviewer".into(),
             message: None,
         },
@@ -820,28 +820,35 @@ async fn only_an_approval_of_a_run_that_no_longer_waits_counts_as_confirmed() {
     }
 }
 
-/// Saves the YAML of a loop that was read at revision 12, and returns the revisions that the writes
-/// expect and the events. The server has `stored` at `revision`, and formats what it stores.
-async fn save_loop_text(revision: u64, stored: &'static str) -> (Vec<u64>, Vec<BackendEvent>) {
+/// What the server has when a member saves an edit of the YAML from revision 12.
+#[derive(Clone, Copy)]
+struct ServerLoop {
+    revision: u64,
+    text: &'static str,
+    /// Whether revision 12, which stored `agent: old`, can be read.
+    has_base: bool,
+}
+
+/// Saves the YAML of a loop as an edit of `original`, and returns the revisions that the writes
+/// expect and the events.
+async fn save_loop_text(original: LoopText, server: ServerLoop) -> (Vec<u64>, Vec<BackendEvent>) {
     let expected = |body: &str| {
         let body: serde_json::Value = serde_json::from_str(body).expect("JSON");
         body["expected"].as_u64().expect("a revision")
     };
     let (url, requests) = spawn_mock_http(move |req| {
-        if req.target == format!("/api/configuration/revisions/{}", revision + 1) {
+        if req.target == "/api/configuration/revisions/12" && server.has_base {
             let change = |identifier: &str, text: &str| {
                 json!({ "key": { "kind": "loop", "identifier": identifier }, "afterText": text })
             };
-            return MockResponse::json(
-                200,
-                &json!({
-                    "number": revision + 1,
-                    "changes": [
-                        change("main/review", "agent: reviewer\n"),
-                        change("main/triage", "agent: mine\n"),
-                    ],
-                }),
-            );
+            let changes = [
+                change("main/review", "agent: reviewer"),
+                change("main/triage", "agent: old"),
+            ];
+            return MockResponse::json(200, &json!({ "number": 12, "changes": changes }));
+        }
+        if req.target.starts_with("/api/configuration/revisions/") {
+            return MockResponse::json(500, &json!({ "message": "Not now" }));
         }
         if req.method != "PUT" {
             return MockResponse::json(
@@ -849,20 +856,20 @@ async fn save_loop_text(revision: u64, stored: &'static str) -> (Vec<u64>, Vec<B
                 &json!({
                     "key": { "kind": "loop", "identifier": "main/triage" },
                     "value": {},
-                    "text": stored,
-                    "number": revision,
+                    "text": server.text,
+                    "number": server.revision,
                 }),
             );
         }
         let expected = expected(&req.body);
-        if expected == revision {
-            return MockResponse::json(200, &json!({ "number": revision + 1 }));
+        if expected == server.revision {
+            return MockResponse::json(200, &json!({ "number": server.revision + 1 }));
         }
         MockResponse::json(
             409,
             &json!({
                 "code": "configuration.stale_revision",
-                "data": { "expected": expected, "current": revision },
+                "data": { "expected": expected, "current": server.revision },
                 "message": "The configuration changed.",
             }),
         )
@@ -870,7 +877,7 @@ async fn save_loop_text(revision: u64, stored: &'static str) -> (Vec<u64>, Vec<B
     .await;
     let sink = Arc::new(RecordingSink::new());
     mutation_context(&url, sink.clone())
-        .execute_mutation(loop_text_save(), Default::default())
+        .execute_mutation(loop_text_save(original), Default::default())
         .await;
     let requests = requests.lock().expect("requests");
     let writes = requests.iter().filter(|request| request.method == "PUT");
@@ -878,70 +885,93 @@ async fn save_loop_text(revision: u64, stored: &'static str) -> (Vec<u64>, Vec<B
     (writes, sink.snapshot())
 }
 
-fn loop_text_save() -> AppCommand {
+fn loop_text_save(original_text: LoopText) -> AppCommand {
     AppCommand::SaveLoopText {
         request_id: 5,
         project: "main".into(),
         name: "main/triage".into(),
         expected: 12,
-        original_text: "agent: old".into(),
+        original_text,
         text: "agent: mine".into(),
         message: None,
     }
+}
+
+/// Returns what the app can know of revision 12: a read of it, or the text of the save that made it,
+/// which the server formatted.
+fn originals() -> [LoopText; 2] {
+    [
+        LoopText::Stored("agent: old".into()),
+        LoopText::Sent("agent:   old".into()),
+    ]
 }
 
 /// Catches a second write that replaces another member's change, and a refusal that the app waits
 /// for without an end.
 #[tokio::test]
 async fn a_loop_text_that_changed_is_refused_after_one_write() {
-    let (writes, events) = save_loop_text(13, "agent: theirs").await;
+    for original in originals() {
+        let server = ServerLoop {
+            revision: 13,
+            text: "agent: theirs",
+            has_base: true,
+        };
+        let (writes, events) = save_loop_text(original.clone(), server).await;
+        assert_eq!(writes, [12], "{original:?}");
+        assert!(
+            events.iter().any(|event| matches!(event,
+                BackendEvent::LoopTextSaveFailed {
+                    request_id: 5,
+                    project,
+                    name,
+                    failure: EntitySaveFailure::Stale { expected: 12, current: 13, .. },
+                } if project == "main" && name == "main/triage"
+            )),
+            "{original:?}: {events:?}"
+        );
+    }
+}
+
+/// Catches a conflict over a newer revision that has the text that the edit started from, also when
+/// the app only knows that text as it was sent.
+#[tokio::test]
+async fn a_loop_text_that_is_the_same_again_is_saved_over_the_newer_revision() {
+    for original in originals() {
+        let server = ServerLoop {
+            revision: 14,
+            text: "agent: old",
+            has_base: true,
+        };
+        let (writes, events) = save_loop_text(original.clone(), server).await;
+        assert_eq!(writes, [12, 14], "{original:?}");
+        assert!(
+            events.iter().any(|event| matches!(event,
+                BackendEvent::LoopTextSaved { request_id: 5, name, revision: 15, text, .. }
+                    if name == "main/triage" && text == "agent: mine"
+            )),
+            "{original:?}: {events:?}"
+        );
+    }
+}
+
+/// Catches a conflict with another member that the app reports although it couldn't read the
+/// revision that the edit started from.
+#[tokio::test]
+async fn a_loop_text_save_names_the_failed_read_of_its_base() {
+    let server = ServerLoop {
+        revision: 14,
+        text: "agent: old",
+        has_base: false,
+    };
+    let (writes, events) = save_loop_text(LoopText::Sent("agent:   old".into()), server).await;
     assert_eq!(writes, [12]);
     assert!(
         events.iter().any(|event| matches!(event,
             BackendEvent::LoopTextSaveFailed {
                 request_id: 5,
-                project,
-                name,
-                failure: EntitySaveFailure::Stale { expected: 12, current: 13, .. },
-            } if project == "main" && name == "main/triage"
-        )),
-        "{events:?}"
-    );
-}
-
-/// Catches a conflict over a newer revision that has the text that the edit started from, and a
-/// reply with a text that the saved revision doesn't have.
-#[tokio::test]
-async fn a_loop_text_that_is_the_same_again_is_saved_over_the_newer_revision() {
-    let (writes, events) = save_loop_text(14, "agent: old").await;
-    assert_eq!(writes, [12, 14]);
-    assert!(
-        events.iter().any(|event| matches!(event,
-            BackendEvent::LoopTextSaved { request_id: 5, name, revision: 15, text, .. }
-                if name == "main/triage" && text == "agent: mine\n"
-        )),
-        "{events:?}"
-    );
-}
-
-/// Catches a stored save that the app reports as refused, or waits for without an end, because it
-/// couldn't read the text of the revision.
-#[tokio::test]
-async fn a_loop_text_is_saved_when_its_revision_cannot_be_read() {
-    let (url, _) = spawn_mock_http(|req| match req.method.as_str() {
-        "PUT" => MockResponse::json(200, &json!({ "number": 13 })),
-        _ => MockResponse::json(500, &json!({ "message": "Not now" })),
-    })
-    .await;
-    let sink = Arc::new(RecordingSink::new());
-    mutation_context(&url, sink.clone())
-        .execute_mutation(loop_text_save(), Default::default())
-        .await;
-    let events = sink.snapshot();
-    assert!(
-        events.iter().any(|event| matches!(event,
-            BackendEvent::LoopTextSaved { request_id: 5, revision: 13, text, .. }
-                if text == "agent: mine"
+                failure: EntitySaveFailure::Failed { message },
+                ..
+            } if message.contains("Not now")
         )),
         "{events:?}"
     );
@@ -977,7 +1007,10 @@ async fn a_refused_loop_text_names_the_problems_of_its_loop() {
         .await;
         let sink = Arc::new(RecordingSink::new());
         mutation_context(&url, sink.clone())
-            .execute_mutation(loop_text_save(), Default::default())
+            .execute_mutation(
+                loop_text_save(LoopText::Stored("agent: old".into())),
+                Default::default(),
+            )
             .await;
         let failures = sink.snapshot().into_iter().filter_map(|event| match event {
             BackendEvent::LoopTextSaveFailed {
@@ -1004,7 +1037,7 @@ async fn a_refused_loop_text_names_the_problems_of_its_loop() {
 async fn a_loop_text_save_fails_without_a_server() {
     let sink = Arc::new(RecordingSink::new());
     let (mut offline, _internal) = test_actor(sink.clone());
-    offline.dispatch_mutation(loop_text_save());
+    offline.dispatch_mutation(loop_text_save(LoopText::Stored("agent: old".into())));
     let events = sink.snapshot();
     assert!(
         events.iter().any(|event| matches!(

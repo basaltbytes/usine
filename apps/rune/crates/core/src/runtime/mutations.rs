@@ -11,7 +11,9 @@ use crate::commands::{
     AppCommand, AttentionTarget, BackendEvent, ConfigurationWriteError, InterveneKind,
     ReviewOutcome, RunActionKind,
 };
-use crate::flow::{execute_flow_saves, new_save_id, save_failure, summarize_save_results};
+use crate::flow::{
+    LoopText, execute_flow_saves, new_save_id, save_failure, summarize_save_results,
+};
 use crate::runtime::fetch::{ActiveView, FetchCtx, InternalEvent};
 use crate::runtime::invalidation::RefreshPlan;
 use crate::walkthrough::WalkthroughReviewState;
@@ -19,6 +21,7 @@ use crate::walkthrough::WalkthroughReviewState;
 mod admin;
 mod attachments;
 mod board;
+mod loop_text;
 mod setup;
 
 impl RefreshPlan {
@@ -398,51 +401,17 @@ impl FetchCtx {
                 message,
             } => {
                 let _ = self.ensure_member_session().await;
-                let save_id = new_save_id();
-                let mut res = self
-                    .client
-                    .replace_configuration_entity(
-                        "loop",
-                        &name,
-                        &ConfigurationReplacement {
-                            expected,
-                            value: None,
-                            text: Some(text.clone()),
-                            message: message.clone(),
-                            save: Some(save_id.clone()),
-                            position: None,
-                        },
-                    )
+                let res = self
+                    .write_loop_text(&name, expected, original_text, text.clone(), message)
                     .await;
-                if matches!(res, Err(ApiError::StaleRevision { .. }))
-                    && let Ok(current) = self.client.configuration_entity("loop", &name).await
-                    && current.text == original_text
-                {
-                    res = self
-                        .client
-                        .replace_configuration_entity(
-                            "loop",
-                            &name,
-                            &ConfigurationReplacement {
-                                expected: current.number,
-                                value: None,
-                                text: Some(text.clone()),
-                                message,
-                                save: Some(save_id),
-                                position: None,
-                            },
-                        )
-                        .await;
-                }
                 match &res {
                     Ok(revision) => {
-                        let stored = self.stored_loop_text(&name, revision.number).await;
                         self.emit(BackendEvent::LoopTextSaved {
                             request_id,
                             project,
                             name,
                             revision: revision.number,
-                            text: stored.unwrap_or(text),
+                            text,
                         });
                         plan = RefreshPlan::flow();
                     }
@@ -526,25 +495,6 @@ impl FetchCtx {
             other => return self.execute_admin_mutation(other, view).await,
         }
         plan
-    }
-
-    /// Reads the text that `revision` stored for the loop `name`. The current text can already be
-    /// that of a later revision.
-    async fn stored_loop_text(&self, name: &str, revision: u64) -> Option<String> {
-        let detail = match self.client.configuration_revision(revision, None).await {
-            Ok(detail) => detail,
-            Err(err) => {
-                warn!(loop_name = %name, revision, error = %err, "Failed to read the saved loop text");
-                return None;
-            }
-        };
-        let key = ConfigurationEntityKey::new("loop", name);
-        let change = detail.changes.into_iter().find(|change| change.key == key);
-        let text = change.and_then(|change| change.after_text);
-        if text.is_none() {
-            warn!(loop_name = %name, revision, "The saved revision has no text of the loop");
-        }
-        text
     }
 
     fn finish_attention(

@@ -2,7 +2,7 @@
 
 use rune::TextEdit;
 use tracing::info;
-use usine_rune_core::flow::EntitySaveFailure;
+use usine_rune_core::flow::{EntitySaveFailure, LoopText};
 
 use super::LoopsUiState;
 
@@ -10,7 +10,7 @@ use super::LoopsUiState;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::ui::loops) struct YamlRevision {
     pub number: u64,
-    pub text: String,
+    pub text: LoopText,
 }
 
 /// The YAML editor of the loop in the drawer.
@@ -29,8 +29,8 @@ pub struct YamlEditor {
 impl YamlEditor {
     /// Starts editing `revision`, without an edit.
     fn load(&mut self, revision: YamlRevision) {
-        self.edit = TextEdit::new(revision.text.clone());
-        self.loaded.clone_from(&revision.text);
+        self.edit = TextEdit::new(revision.text.as_str());
+        self.loaded = revision.text.as_str().to_owned();
         self.base = revision;
         self.sent = None;
     }
@@ -38,7 +38,8 @@ impl YamlEditor {
     /// Returns whether the text differs from its base, or from what a running save makes its base.
     pub(super) fn is_edited(&self) -> bool {
         let sent = self.sent.as_ref();
-        self.edit.text != self.base.text || sent.is_some_and(|sent| *sent != self.edit.text)
+        self.edit.text != self.base.text.as_str()
+            || sent.is_some_and(|sent| *sent != self.edit.text)
     }
 
     /// Returns whether the text is the one that the editor was loaded with.
@@ -50,35 +51,33 @@ impl YamlEditor {
     /// is the same. An edit stays, and so does its revision.
     fn follow(&mut self, latest: YamlRevision) {
         if self.sent.is_some() || self.is_edited() {
-            // The base has the text that was sent if the app couldn't read what the save stored.
             if latest.number == self.base.number {
-                self.base.text = latest.text;
+                self.base = latest;
             }
             return;
         }
         if latest.number < self.base.number {
             return;
         }
-        if latest.text == self.base.text {
-            self.base.number = latest.number;
+        if latest.text.as_str() == self.base.text.as_str() {
+            self.base = latest;
         } else {
             self.load(latest);
         }
     }
 
-    /// Ends the running save, and takes what the server stored as the new base.
-    fn acknowledge(&mut self, stored: YamlRevision) {
+    /// Ends the running save, which the server stored as revision `number`.
+    fn acknowledge(&mut self, number: u64) {
         let Some(sent) = self.sent.take() else {
             return;
         };
-        if self.edit.text != sent {
-            self.base = stored;
-        } else if stored.text == sent {
-            self.loaded.clone_from(&stored.text);
-            self.base = stored;
-        } else {
-            self.load(stored);
+        if self.edit.text == sent {
+            self.loaded.clone_from(&sent);
         }
+        self.base = YamlRevision {
+            number,
+            text: LoopText::Sent(sent),
+        };
     }
 }
 
@@ -92,7 +91,7 @@ impl LoopsUiState {
             }
             _ => read.map(|read| YamlRevision {
                 number: read.number,
-                text: read.text.clone(),
+                text: LoopText::Stored(read.text.clone()),
             }),
         }
     }
@@ -143,8 +142,7 @@ impl LoopsUiState {
         (self.start_save(), self.yaml.base.clone(), text)
     }
 
-    /// Takes in a save of the drawer's YAML, which the server stored as `text`. A draft of the
-    /// loop's form stays.
+    /// Takes in a save of the drawer's YAML, which sent `text`. A draft of the loop's form stays.
     pub fn handle_loop_text_saved(
         &mut self,
         request_id: u64,
@@ -159,10 +157,7 @@ impl LoopsUiState {
         if self.end_save(request_id) {
             self.clear_problems(name);
             if self.drawer_loop.as_deref() == Some(name) {
-                self.yaml.acknowledge(YamlRevision {
-                    number: revision,
-                    text: text.clone(),
-                });
+                self.yaml.acknowledge(revision);
             }
         }
         self.store_saved_yaml(name, revision, text);
@@ -183,7 +178,7 @@ impl LoopsUiState {
         self.store_saved_yaml(name, revision, text);
     }
 
-    /// Keeps the YAML that a save stored at `revision`, until a read has that revision.
+    /// Keeps the YAML that a save sent, which is stored at `revision`, until a read has that revision.
     fn store_saved_yaml(&mut self, name: &str, revision: u64, text: String) {
         self.head_number = self.head_number.max(revision);
         let known = self.latest_yaml(name);
@@ -191,7 +186,7 @@ impl LoopsUiState {
             self.unreadable.remove(name);
             let saved = YamlRevision {
                 number: revision,
-                text,
+                text: LoopText::Sent(text),
             };
             self.newer_yaml.insert(name.to_owned(), saved);
         }

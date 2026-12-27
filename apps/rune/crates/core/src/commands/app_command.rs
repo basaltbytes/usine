@@ -10,7 +10,7 @@ use crate::api::types::{
     StatisticsWindow, Uploads,
 };
 use crate::config::ReviewComments;
-use crate::flow::EntitySave;
+use crate::flow::{EntitySave, LoopText};
 use crate::version_gate::UpdateChannel;
 use crate::walkthrough::WalkthroughReviewState;
 
@@ -208,7 +208,8 @@ pub enum AppCommand {
         project: String,
         name: String,
         expected: u64,
-        original_text: String,
+        /// What the text is an edit of, at revision `expected`.
+        original_text: LoopText,
         text: String,
         message: Option<String>,
     },

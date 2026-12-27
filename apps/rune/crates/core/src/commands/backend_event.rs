@@ -236,8 +236,7 @@ pub enum BackendEvent {
         project: String,
         name: String,
         revision: u64,
-        /// The text that the server stored, which can be formatted differently from the text that
-        /// was sent. It's the text that was sent if the app couldn't read the revision.
+        /// The text that was sent. The server can have stored it formatted differently.
         text: String,
     },
     LoopTextSaveFailed {

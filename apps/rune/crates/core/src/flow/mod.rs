@@ -5,6 +5,7 @@ pub mod edits;
 pub mod graph;
 pub mod lanes;
 pub mod layout;
+pub mod loop_text;
 pub mod model;
 pub mod payload_fields;
 pub mod save;
@@ -39,6 +40,7 @@ pub use layout::{
     LayoutNode, LayoutRowInput, LayoutStartInput, arrowhead_triangle, hit_test_edges, label_slot,
     layout_flow, layout_flow_inputs, sample_rounded_polyline, split_dashed,
 };
+pub use loop_text::LoopText;
 pub use model::{
     FlowCi, FlowLabels, FlowLine, FlowLoop, FlowOutcome, FlowSelector, FlowStart, FlowStream,
     LabelChange, Moment, MomentRef, ProblemPlace, line_id, lines, moments, new_loop_template,

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use tracing::{info, warn};
 use usine_rune_core::api::types::{ConfigurationEntityView, ConfigurationView};
-use usine_rune_core::flow::{FlowLoop, StoredEntity, read_flow_loop};
+use usine_rune_core::flow::{FlowLoop, LoopText, StoredEntity, read_flow_loop};
 
 use super::LoopsUiState;
 use super::yaml::YamlRevision;
@@ -117,7 +117,7 @@ impl LoopsUiState {
             Err(error) => {
                 warn!(loop_id = %id, %error, "The form can't show the loop's revision");
                 let number = entity.number;
-                let text = entity.text.clone();
+                let text = LoopText::Stored(entity.text.clone());
                 self.newer_yaml
                     .insert(id.clone(), YamlRevision { number, text });
                 self.unreadable

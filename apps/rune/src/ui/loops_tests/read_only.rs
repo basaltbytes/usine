@@ -7,7 +7,9 @@ use usine_rune_core::api::types::{
     Can, ConfigurationEntityKey, ConfigurationEntityView, FactoryOverview, ProjectView,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent};
-use usine_rune_core::flow::{EntitySaveFailure, EntitySaveResult, EntitySaveStatus, Focus};
+use usine_rune_core::flow::{
+    EntitySaveFailure, EntitySaveResult, EntitySaveStatus, Focus, LoopText,
+};
 
 use super::drawer::click_in_drawer;
 use super::{build_loops_runtime, can, click_key, project_entity, stored_entity};
@@ -455,7 +457,7 @@ pub(super) fn yaml_tab(rt: &Runtime<AppState>) -> &str {
 pub(super) fn save_yaml(
     rt: &mut Runtime<AppState>,
     rx: &mut UnboundedReceiver<AppCommand>,
-) -> Option<(u64, String, String)> {
+) -> Option<(u64, LoopText, String)> {
     while rx.try_recv().is_ok() {}
     click_key(rt, "loops-save-btn");
     refresh(rt);
@@ -500,7 +502,8 @@ fn an_edit_undone_during_its_save_comes_back_with_access() {
                 refresh(&mut rt);
                 let sent = yaml_tab(&rt).to_owned();
                 let save = save_yaml(&mut rt, &mut rx);
-                assert_eq!(save, Some((old.number, old.text.clone(), sent.clone())));
+                let base = LoopText::Stored(old.text.clone());
+                assert_eq!(save, Some((old.number, base, sent.clone())));
 
                 click_key(&mut rt, "drawer-yaml-editor");
                 if pastes {
@@ -534,7 +537,8 @@ fn an_edit_undone_during_its_save_comes_back_with_access() {
                 read(&mut rt, Some(allowed), stored.clone());
                 assert_eq!(yaml_tab(&rt), old.text, "{case}");
                 let save = save_yaml(&mut rt, &mut rx);
-                assert_eq!(save, Some((stored.number, stored.text, old.text)), "{case}");
+                let base = LoopText::Stored(stored.text);
+                assert_eq!(save, Some((stored.number, base, old.text)), "{case}");
             }
         }
     }
