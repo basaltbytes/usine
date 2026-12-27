@@ -394,7 +394,8 @@ fn created(rx: &mut Sent) -> Option<Option<PlaceChoice>> {
 /// Catches a conversation that starts on the instance, or that the instance refuses, although the
 /// member turned this computer on: while its agents are checked, whatever the instance has from an
 /// earlier connection, and before the computer connects for the first time. Also catches a composer
-/// that doesn't say why it waits, and one that waits for a check that failed.
+/// that doesn't say why it waits, and one that waits for a check that failed, or for this computer
+/// while it can't take the conversation.
 #[test]
 fn a_new_conversation_waits_for_this_computer_to_be_known() {
     let (mut rt, mut rx) = mount_scene("conversations-new", SIZE, |state| {
@@ -471,25 +472,43 @@ fn a_new_conversation_waits_for_this_computer_to_be_known() {
     };
     assert_eq!(rt.state.default_place(), Some(PlaceChoice::Instance));
 
-    // The first check failed, so nothing is left to wait for, and the instance knows the agents.
+    // While the first check runs, only a conversation that starts here waits. Once it failed, nothing
+    // is left to wait for, and the instance knows the agents.
     let mut this = rt.state.computers.this.clone();
-    this.link = LinkState::Connected;
     this.check.reports = None;
     rt.state.computers.listed = vec![computer("laptop", "MacBook Pro", true, vec![claude()])];
-    rt.state.conversation_ui.creating_pending = None;
-    for error in [None, Some(CommandFailure::Ended)] {
+    let ended = LinkState::Ended {
+        reason: LinkEndReason::UpdateInstance,
+        message: String::new(),
+    };
+    let (waits, instance, here) = (None, Some(None), Some(Some("laptop")));
+    let failed = Some(CommandFailure::Ended);
+    for (enabled, link, error, runs_on) in [
+        (true, LinkState::Connected, None, waits),
+        // The app starts no conversation here in these two cases, whatever the check finds.
+        (false, LinkState::Off, None, instance),
+        (true, ended, None, instance),
+        (true, LinkState::Connected, failed, here),
+    ] {
+        let case = format!("enabled: {enabled}, {link:?}, {error:?}");
+        this.settings.enabled = enabled;
+        this.link = link;
         this.check.running = error.is_none();
         this.check.error = error;
-        let (this, checks) = (this.clone(), this.check.running);
+        let this = this.clone();
         rt.update(|state, tx| {
+            state.conversation_ui.creating_pending = None;
             state.apply_backend_event(BackendEvent::ThisComputerChanged(this), tx);
         });
         frame(&mut rt);
-        assert_eq!(rt.find("conv-place-notice").is_some(), checks);
-        send(&mut rt, "After the check");
-        let place = created(&mut rx).flatten();
-        let computer = place.as_ref().and_then(PlaceChoice::computer);
-        assert_eq!(computer, (!checks).then_some("laptop"));
+        let notice = rt.find("conv-place-notice").is_some();
+        assert_eq!(notice, runs_on == waits, "{case}");
+        send(&mut rt, "During or after the check");
+        let sent = created(&mut rx);
+        let place = sent
+            .as_ref()
+            .map(|place| place.as_ref().and_then(PlaceChoice::computer));
+        assert_eq!(place, runs_on, "{case}");
     }
 }
 
