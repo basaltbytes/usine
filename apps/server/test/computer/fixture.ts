@@ -21,7 +21,7 @@ import { CallTarget } from "@usine/core/permission-request";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import { computersLayer } from "@usine/orchestrator/computers";
+import { computersLayer, type ComputerStore } from "@usine/orchestrator/computers";
 import { memoryComputerStoreLayer } from "@usine/orchestrator/computers/memory";
 import { conversationsLayer, SupervisorHandover } from "@usine/orchestrator/conversation";
 import { memoryConversationStoreLayer } from "@usine/orchestrator/conversation/memory";
@@ -140,6 +140,8 @@ interface ServeOptions {
   readonly plugins?: Layer.Layer<PluginOperations> | Layer.Layer<never>;
   /** Changes how the instance reads its members and tokens. */
   readonly wrapStore?: (store: AuthStore["Service"]) => AuthStore["Service"];
+  /** Where the instance stores members' computers; in memory by default. */
+  readonly computers?: Layer.Layer<ComputerStore>;
 }
 
 /** An instance on a local port, with the members alice and bob and a real `/api/computers/link`. */
@@ -147,6 +149,7 @@ export const serveWith = Effect.fn("test.serve")(function* ({
   permissions,
   plugins = Layer.empty,
   wrapStore,
+  computers = memoryComputerStoreLayer,
 }: ServeOptions) {
   const fs = yield* FileSystem.FileSystem;
   const sources = yield* fs.makeTempDirectoryScoped({ prefix: "usine-instance-sources-" });
@@ -178,11 +181,7 @@ export const serveWith = Effect.fn("test.serve")(function* ({
   const editor = Layer.mock(ConfigurationEditor)({});
   const loaded = yield* instance;
   const stores = yield* Layer.build(
-    Layer.mergeAll(
-      memoryConversationStoreLayer,
-      memoryPermissionStoreLayer,
-      memoryComputerStoreLayer,
-    ),
+    Layer.mergeAll(memoryConversationStoreLayer, memoryPermissionStoreLayer, computers),
   );
   const conversations = conversationsLayer.pipe(
     Layer.provideMerge(Layer.merge(permissionsLayer, computersLayer)),

@@ -31,6 +31,8 @@ import {
 import { WorkerName } from "@usine/core/worker";
 import { hostLoginLockLayer } from "@usine/executor/host-login-lock";
 import { makeComputerSeats, makeSourceDownloads } from "@usine/executor/supervisor";
+import { ComputerStore, ComputerStoreError } from "@usine/orchestrator/computers";
+import { memoryComputerStoreLayer } from "@usine/orchestrator/computers/memory";
 import {
   Array as Arr,
   ByteSize,
@@ -69,6 +71,7 @@ import {
   repository,
   revision,
   serve,
+  serveWith,
   text,
   until,
   untilState,
@@ -606,11 +609,13 @@ describe("the agents that a computer reports", () => {
       TIMEOUT,
     );
 
-  // Catches a turn that records the sign-in from before the computer was out of reach, and one that
-  // waits for a check that a newer request stopped.
-  for (const { when, asks } of [
-    { when: "after a failure", asks: false },
-    { when: "after a failure, and once more by the member", asks: true },
+  // Catches a turn that records the sign-in from before the computer was out of reach, also when the
+  // instance can't store the newer one, and a turn that waits for a check that a newer request
+  // stopped.
+  for (const { when, asks, unstored } of [
+    { when: "after a failure", asks: false, unstored: 0 },
+    { when: "after a failure, and once more by the member", asks: true, unstored: 0 },
+    { when: "after a failure, with a report that isn't stored", asks: false, unstored: 1 },
   ])
     it.live(
       `are checked again ${when}, before a turn records its sign-in`,
@@ -626,7 +631,28 @@ describe("the agents that a computer reports", () => {
           yield* fs.chmod(codex, 0o755);
           const plan = (name: string) => fs.writeFileString(`${home}/plan`, name);
           yield* plan("pro");
-          const { origin, signIn } = yield* serve;
+          const now = SignInLabel.make("ChatGPT Plus");
+          const refusals = yield* Ref.make(unstored);
+          /** Refuses the first `unstored` writes of the newer sign-in. */
+          const computers = Layer.effect(
+            ComputerStore,
+            Effect.map(ComputerStore, (store) => ({
+              ...store,
+              see: (sighting: Parameters<typeof store.see>[0]) =>
+                Effect.gen(function* () {
+                  const newer = sighting.harnesses.some(({ signIn }) =>
+                    Option.contains(signIn, now),
+                  );
+                  if (newer && (yield* Ref.getAndUpdate(refusals, (left) => left - 1)) > 0)
+                    return yield* ComputerStoreError.make({
+                      operation: "store a computer",
+                      cause: "full",
+                    });
+                  return yield* store.see(sighting);
+                }),
+            })),
+          ).pipe(Layer.provide(memoryComputerStoreLayer));
+          const { origin, signIn } = yield* serveWith({ computers });
           const { client, token: device } = yield* signIn(alice);
           const seats = yield* makeComputerSeats({
             root: `${home}/data`,
@@ -694,7 +720,8 @@ describe("the agents that a computer reports", () => {
               event._tag === "SessionTokensUpdated" ? [event.ranOn] : [],
             ),
           ].map((ranOn) => Option.getOrNull(Option.flatMap(ranOn, ({ signIn }) => signIn)));
-          const now = SignInLabel.make("ChatGPT Plus");
+          const left = yield* Ref.get(refusals);
+          assert.isAtMost(left, 0, "the store refused the writes that it should");
           assert.deepStrictEqual(recorded, [now, now], "the turn and its usage");
         }).pipe(
           Effect.scoped,

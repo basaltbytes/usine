@@ -35,7 +35,7 @@ import {
   type Reporting,
 } from "./link.ts";
 import {
-  type Computer,
+  Computer,
   computerKey,
   ComputerStore,
   type ComputerStoreError,
@@ -200,14 +200,20 @@ export const computersLayer = Layer.effect(
       bus.publish([
         { audience: { _tag: "Readers" }, target: { kind: "computer", id: String(member) } },
       ]);
-    const entry = (computer: Computer): ComputerEntry => ({
-      computer,
-      connected: Option.isSome(linkOf(computer.member, computer.id)),
-    });
+    /** `computer` as stored, but with the last report of its open link, which the store can lack. */
+    const entry = (computer: Computer): Effect.Effect<ComputerEntry> =>
+      Option.match(linkOf(computer.member, computer.id), {
+        onNone: () => Effect.succeed({ computer, connected: false }),
+        onSome: (link) =>
+          Effect.map(Ref.get(link.computer), ({ harnesses }) => ({
+            computer: Computer.make({ ...computer, harnesses }),
+            connected: true,
+          })),
+      });
     const found = (id: ComputerId, computer: Option.Option<Computer>) =>
       Option.match(computer, {
         onNone: () => ComputerNotFound.make({ computer: id }),
-        onSome: (value) => Effect.succeed(entry(value)),
+        onSome: entry,
       });
     const get = (member: GitHubUserId, id: ComputerId) =>
       Effect.flatMap(store.get(member, id), (computer) => found(id, computer));
@@ -228,7 +234,10 @@ export const computersLayer = Layer.effect(
       return yield* store.see({ member: link.member, id: link.id, name, harnesses, at });
     });
 
-    /** Stores a report of `link`. Only one that is `requested` answers the checks that wait. */
+    /**
+     * Takes a report of `link`, which its turns use even when the store can't write it. Only one that
+     * is `requested` answers the checks that wait, and fails them when it isn't stored.
+     */
     const report = Effect.fn("Computers.report")(function* (
       link: ComputerLink,
       harnesses: ReadonlyArray<HarnessReport>,
@@ -240,9 +249,10 @@ export const computersLayer = Layer.effect(
           member: link.member,
           computer: link.id,
         });
-      const { name } = yield* Ref.get(link.computer);
-      yield* seeNow(link, { name, harnesses }).pipe(
-        Effect.flatMap((computer) => Ref.set(link.computer, computer)),
+      const reported = yield* Ref.updateAndGet(link.computer, (computer) =>
+        Computer.make({ ...computer, harnesses }),
+      );
+      yield* seeNow(link, reported).pipe(
         Effect.tapError(({ operation }) =>
           Effect.logError("Computer report not stored", { computer: link.id, operation }),
         ),
@@ -363,7 +373,7 @@ export const computersLayer = Layer.effect(
       list: Effect.fn("Computers.list")(function* (member) {
         yield* Effect.annotateCurrentSpan({ member });
         const all = yield* store.list(member);
-        return all.map(entry);
+        return yield* Effect.forEach(all, entry);
       }),
       get: Effect.fn("Computers.get")(get),
       rename: Effect.fn("Computers.rename")(function* (member, id, name) {
@@ -371,7 +381,9 @@ export const computersLayer = Layer.effect(
         const renamed = yield* store.rename(member, id, name);
         const link = linkOf(member, id);
         if (Option.isSome(renamed) && Option.isSome(link))
-          yield* Ref.set(link.value.computer, renamed.value);
+          yield* Ref.update(link.value.computer, (computer) =>
+            Computer.make({ ...computer, name: renamed.value.name }),
+          );
         const result = yield* found(id, renamed);
         yield* notify(member);
         return result;

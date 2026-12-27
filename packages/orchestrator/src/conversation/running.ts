@@ -30,7 +30,14 @@ export const turnRecord = Effect.fnUntraced(function* (
     /** Records the sign-in that the turn runs with, once its seat is open. */
     signIn: Effect.gen(function* () {
       const signIn = yield* place.signIn;
-      if (Option.isNone(signIn)) return;
+      if (Option.isNone(signIn)) {
+        if (Option.exists(started.ranOn, ({ place }) => place === "computer"))
+          yield* Effect.logInfo("Recording no sign-in: the computer's last report has none", {
+            conversation: started.conversation,
+            turn: started.id,
+          });
+        return;
+      }
       yield* amend((turn) => signInTurn(turn, signIn.value)).pipe(
         // The write that ends the turn stores the record again.
         Effect.catch((error) =>

@@ -148,13 +148,27 @@ describe("a member's computers", () => {
         const failed = yield* Fiber.join(unstored);
         assert(failed._tag === "Failure");
         assert.strictEqual(failed.failure._tag, "ComputerStoreError");
+        // The open link has the newer report, which neither a rename nor the disconnection loses.
         yield* Ref.set(failing, false);
+        const listed = Effect.map(computers.list(ada.id), (all) =>
+          all.map(({ computer, connected }) => ({ ...computer, connected })),
+        );
+        const [live] = yield* listed;
+        assert.deepStrictEqual(live?.harnesses, [reportOf("Claude Max")]);
+        const studio = ComputerName.make("Studio");
+        const renamed = yield* computers.rename(ada.id, laptop, studio);
+        assert.deepStrictEqual(renamed.computer.harnesses, [reportOf("Claude Max")]);
 
         const lost = yield* check;
         yield* computer.disconnect;
         const ended = yield* Fiber.join(lost).pipe(Effect.timeout("2 seconds"));
         assert(ended._tag === "Failure");
         assert.strictEqual(ended.failure._tag, "ComputerNotConnected");
+        const [stored] = yield* listed;
+        assert(stored !== undefined);
+        assert.isFalse(stored.connected);
+        assert.strictEqual(stored.name, studio);
+        assert.deepStrictEqual(stored.harnesses, [reportOf("Claude Max")]);
       }).pipe(asOperator, Effect.provide(layer));
     }).pipe(Effect.scoped),
   );
