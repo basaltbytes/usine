@@ -300,6 +300,8 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --smoke-test "$SMOKE_DIR"
 rm -rf "$SMOKE_DIR"
 ```
 
+On macOS, `cargo test --locked --manifest-path apps/rune/Cargo.toml -p usine-rune --test macos_relaunch` runs the real update helper against a test app in a temporary folder, and checks that ten updates in a row each start the new version. A small window opens and closes during the test. The `rune-macos` CI job runs it on pull requests that change the updater.
+
 ## Packaging and releasing
 
 On Windows, run `scripts/package-windows.ps1` and `scripts/test-windows-installer.ps1` with PowerShell 7.4 or later (`pwsh`). Pass the same `-Channel stable` or `-Channel next` to both scripts. Packaging creates an update ZIP and a per-user installer with Inno Setup 6.7.1. The `rune-windows` CI job installs a debug build, runs it against a separately staged server, verifies the Start menu shortcut and registry entries after an update, and checks that uninstall preserves user data. See [Windows signing and packaging](docs/releasing.md#windows-signing-and-packaging) for the x64 and Arm64 release jobs.

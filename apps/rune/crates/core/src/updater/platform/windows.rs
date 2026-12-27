@@ -17,7 +17,7 @@ use crate::config::atomic_write;
 use crate::updater::platform::predecessor::spawn_successor;
 use crate::updater::platform::{
     PlatformError, StageRequest, StagedUpdate, clear_staged_receipt, is_cargo_target_exe,
-    is_dir_writable, load_staged_receipt,
+    is_dir_writable, load_staged_receipt, remove_dir_if_exists,
 };
 use crate::updater::policy::InstallSource;
 use crate::updater::protocol::is_version_name;
@@ -411,9 +411,7 @@ pub fn handoff_apply_windows(
 }
 
 fn remove_dir_best_effort(path: &Path) {
-    if let Err(err) = fs::remove_dir_all(path)
-        && err.kind() != io::ErrorKind::NotFound
-    {
+    if let Err(err) = remove_dir_if_exists(path) {
         warn!(path = %path.display(), error = %err, "Failed to clean up Windows staging directory");
     }
 }

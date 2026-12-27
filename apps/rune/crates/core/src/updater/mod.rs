@@ -12,7 +12,7 @@ pub mod verify;
 pub use machine::{
     Attempt, AvailableUpdate, DownloadStagePlan, MachineState, UpdaterEffect, UpdaterEvent, step,
 };
-pub use platform::macos::{APPLY_UPDATE_FLAG, ApplyUpdateArgs, run_apply_update};
+pub use platform::macos::{APPLY_UPDATE_FLAG, ApplyUpdateArgs};
 pub use platform::{
     PlatformError, PlatformTarget, StageRequest, StagedUpdate, detect_install_source,
     finish_on_launch, handoff_apply, load_staged_receipt, run_apply_update_cli, stage_archive,
