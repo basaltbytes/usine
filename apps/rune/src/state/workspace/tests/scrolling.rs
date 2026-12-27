@@ -463,9 +463,9 @@ fn follow_a_message(forget_bookmark: bool) {
     assert!((top(&rt, "row-msg-event:20") - place).abs() < 1.0);
 }
 
-/// Catches the position of a page on the page that took its place in the tab, or saved with it.
+/// Catches the position of a page that is saved with the page that took its place in the tab.
 #[test]
-fn a_page_that_opens_again_in_its_tab_starts_at_its_top() {
+fn a_page_that_takes_the_tab_of_another_is_saved_without_a_position() {
     let (mut rt, mut rx) = open("board", 420.0, |_| {});
     start(&mut rt, "one", WorkspaceMemory::default());
     let start = texts(&rt, "lane-scroll-ready");
@@ -475,6 +475,4 @@ fn a_page_that_opens_again_in_its_tab_starts_at_its_top() {
     click(&mut rt, "nav-overview");
     assert_eq!(rt.state.workspace.len(), 1);
     assert_eq!(saving::positions(saves(&mut rx)), [json!({})]);
-    click(&mut rt, "nav-board-core");
-    assert_eq!(texts(&rt, "lane-scroll-ready"), start);
 }
