@@ -21,13 +21,21 @@ import {
   accessRevisionRepositories,
   problemRepositories,
 } from "./github-access/projection.ts";
-import { type KnownNeedView, type NeedView, POOL_LIMIT_WARNING_PERCENT } from "@usine/api/needs";
+import {
+  agentAtWorkKeys,
+  type KnownNeedView,
+  type NeedView,
+  POOL_LIMIT_WARNING_PERCENT,
+} from "@usine/api/needs";
 import type { RunSummaryView } from "@usine/api/run";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { canonicalRepositoryName } from "@usine/core/repository";
 import { ProjectId, repositoryProjectSlug } from "@usine/core/project";
 import {
+  ApprovalFact,
+  BackgroundWaitFact,
   completeNeed,
+  CycleBudgetFact,
   dismissalCan,
   NeedFact,
   PermissionRequestFact,
@@ -45,11 +53,15 @@ import type { LoadedPluginOperation } from "../plugins/operations/operations.ts"
 const encodeNeed = Schema.encodeSync(NeedFact);
 // @effect-diagnostics-next-line schemaSync:off
 const encodeRunFailure = Schema.encodeSync(RunFailureFact);
+const WorkedNeed = Schema.Union([ApprovalFact, BackgroundWaitFact, CycleBudgetFact]);
+// @effect-diagnostics-next-line schemaSync:off
+const encodeWorkedNeed = Schema.encodeSync(WorkedNeed);
 
 /**
  * Identifies the condition to dismiss. Pool usage is grouped into threshold bands, a failed Run's
- * revision leaves out its CI fix Run, which changes while the failure stays the same, and a
- * capacity group at capacity keeps its revision until it stops refusing.
+ * revision leaves out its CI fix Run, which changes while the failure stays the same, no revision
+ * has the agent that works on the need, and a capacity group at capacity keeps its revision until
+ * it stops refusing.
  */
 export const attentionKey = (need: NeedFact): AttentionKey => {
   const content = Match.value(need).pipe(
@@ -62,7 +74,13 @@ export const attentionKey = (need: NeedFact): AttentionKey => {
         POOL_LIMIT_WARNING_PERCENT,
       ),
     })),
-    Match.tag("RunFailureNeed", (failure) => Struct.omit(encodeRunFailure(failure), ["fixRun"])),
+    Match.tag("RunFailureNeed", (failure) =>
+      Struct.omit(encodeRunFailure(failure), ["fixRun", "outOfMemory", ...agentAtWorkKeys]),
+    ),
+    // A dismissal holds when the agent's model changes.
+    Match.tag("ApprovalNeed", "BackgroundWaitNeed", "CycleBudgetNeed", (need) =>
+      Struct.omit(encodeWorkedNeed(need), agentAtWorkKeys),
+    ),
     // A dismissal holds while the group keeps refusing, through each test and new refusal.
     Match.tag("ProviderCapacityNeed", ({ id, since }) => ({ id, since })),
     // A dismissal holds while the checks keep failing, through each new failure.

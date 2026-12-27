@@ -21,6 +21,45 @@ export class ApprovalSource extends Schema.Class<
   }),
 ) {}
 
+/** A label of an Item with a recorded history, and the account that last added it. */
+export class ApprovalLabel extends Schema.Class<
+  ApprovalLabel,
+  Brand.Brand<"@usine/core/run/approval/ApprovalLabel">
+>("ApprovalLabel")({
+  label: Schema.String,
+  /** The login of the account that added the label, or null if the source doesn't name it. */
+  actor: Schema.NullOr(Schema.String),
+  /** The source's kind of account, such as `User` or `Bot`, or null with an unknown account. */
+  actorType: Schema.NullOr(Schema.String),
+}) {}
+
+/** What decided whether a Run needs an approval. */
+export const ApprovalBasis = Schema.Literals(["loop", "condition", "identity", "condition-error"]);
+/**
+ * What decided whether a Run needs an approval: the Loop's fixed setting, its condition, the
+ * personal identity that the condition can't be trusted with, or an error that kept the condition
+ * from being evaluated.
+ */
+export type ApprovalBasis = typeof ApprovalBasis.Type;
+
+/** Whether a Run needed an approval when its Event matched, and what decided it. */
+export class ApprovalDecision extends Schema.Class<
+  ApprovalDecision,
+  Brand.Brand<"@usine/core/run/approval/ApprovalDecision">
+>("ApprovalDecision")({
+  required: Schema.Boolean,
+  /** What decided it. */
+  basis: ApprovalBasis,
+  /** The condition as written, or null for the basis `loop`. */
+  condition: Schema.NullOr(Schema.String),
+  /** Why the condition couldn't be evaluated, or null for the other bases. */
+  error: Schema.NullOr(Schema.String),
+  /** The label whose history the condition reads, or null if it reads none that the Item has. */
+  askLabel: Schema.NullOr(Schema.String),
+  /** The Item's labels with a recorded history; empty for the basis `loop`. */
+  labels: Schema.Array(ApprovalLabel),
+}) {}
+
 /**
  * A Run's approval. `approvedAt` is when the approval Event arrived, and `source` is `None` for
  * older records.

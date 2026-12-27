@@ -4,11 +4,12 @@ import { WorkflowRunId } from "@usine/core/ci";
 import { EffectFailureState, EffectMoment, EffectName } from "@usine/core/effect";
 import { ConfigFileError } from "@usine/core/configuration";
 import { UpgradeWait } from "@usine/core/upgrade";
+import { BrainSpec } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
 import { AgentSessionId, BackgroundWork, PoolLogin } from "@usine/core/agent/session";
 import { SessionTarget } from "@usine/core/attempt/channel";
 import { ItemKey } from "@usine/core/item";
-import { AttemptId, AttemptNumber, CapacityGroup } from "@usine/core/attempt";
+import { AttemptId, AttemptNumber, CapacityGroup, OutOfMemoryKills } from "@usine/core/attempt";
 import { CheckRunName } from "@usine/core/check-run";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopName, OutcomeName } from "@usine/core/loop";
@@ -50,6 +51,37 @@ const completion = {
 
 /** The entries of a need's dismissal, which every need's `can` has. */
 const dismissal = completion.can.fields;
+
+/** The agent and the attempt of a need that names a run or a loop, which a client shows with it. */
+const agentAtWork = {
+  /**
+   * The harness, model, and effort of the run's newest attempt, or else of its saved agent. For a
+   * used budget, those of the blocked loop's agent. Null if the agent no longer exists.
+   */
+  brain: Schema.NullOr(BrainSpec).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
+  /** The worker of the run's newest attempt. Null before the first attempt and for a budget. */
+  worker: Schema.NullOr(WorkerName).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
+  /**
+   * When the run's newest attempt started, as an ISO 8601 timestamp. Null before the first attempt
+   * and for a budget.
+   */
+  startedAt: Schema.NullOr(Schema.String).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
+};
+
+/**
+ * The fields of a need that say who works on it. They aren't part of its attention revision, so a
+ * dismissed need stays dismissed when its agent's model changes.
+ */
+export const agentAtWorkKeys = ["brain", "worker", "startedAt"] as const;
 
 /** The names of the fields that the server adds to every need. */
 export const needCompletionKeys = ["attention", "projects", "notice", "can"] as const;
@@ -118,8 +150,9 @@ export class ApprovalNeed extends Schema.TaggedClass<
   repository: RepositoryName,
   /** The run waiting for operator approval. */
   runId: RunId,
-  /** The saved reason approval is required. */
-  approvalReason: RunView.fields.approvalReason,
+  /** What decided that the run needs an approval, or null for older events. */
+  approvalDecision: RunView.fields.approvalDecision,
+  ...agentAtWork,
   /** The project-qualified loop name. */
   loop: LoopName,
   /**
@@ -217,6 +250,12 @@ export class RunFailureNeed extends Schema.TaggedClass<
   loop: LoopName,
   /** The unresolved failure from the latest failed attempt. */
   failure: FailureView,
+  /** The processes that the kernel killed for memory in that attempt, or null if it killed none. */
+  outOfMemory: Schema.NullOr(OutOfMemoryKills).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
+  ...agentAtWork,
   /**
    * The newest CI fix Run admitted for this Run's failed head, with its state, or null. It isn't
    * part of the attention revision, so a dismissed failure stays dismissed when its fix opens.
@@ -399,6 +438,7 @@ export class BackgroundWaitNeed extends Schema.TaggedClass<
   target: SessionTarget,
   since: Schema.DateTimeUtcFromString,
   work: Schema.NonEmptyArray(BackgroundWork),
+  ...agentAtWork,
   ...completion,
   can: Schema.Struct({ ...dismissal, intervene: Can }),
 }) {}
@@ -416,6 +456,7 @@ export class CycleBudgetNeed extends Schema.TaggedClass<
   itemLabel: Schema.String,
   /** The source's item URL, or null for an item without a link. */
   itemUrl: Schema.NullOr(Schema.String),
+  ...agentAtWork,
   ...completion,
   /** The need's dismissal, and whether this member may reset the cycle budget now. */
   can: Schema.Struct({ ...dismissal, resetCycleBudget: Can }),

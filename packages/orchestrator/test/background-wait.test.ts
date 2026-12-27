@@ -123,6 +123,12 @@ it.effect(
           [["command", "Waiting for CI"]],
         );
         assert.include(need.notice.message, "Waiting for CI");
+        const attempt = current.attempts[0];
+        assert(attempt !== undefined);
+        assert.deepStrictEqual(
+          [need.brain, need.worker, need.startedAt],
+          [attempt.brain, attempt.worker, DateTime.formatIso(attempt.startedAt)],
+        );
         const viewer = {
           instance: yield* projectLoopsInstance,
           grants: [

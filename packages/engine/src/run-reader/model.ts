@@ -11,7 +11,7 @@ import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { Run, RunId } from "@usine/core/run";
 import { RunState } from "@usine/core/run/state";
 import { RunAgain } from "@usine/core/run/again";
-import { RunApproval } from "@usine/core/run/approval";
+import { ApprovalDecision, RunApproval } from "@usine/core/run/approval";
 import { Step } from "@usine/core/step";
 import { WorkerName } from "@usine/core/worker";
 import { type Brand, Effect, Option, Schema, Struct } from "effect";
@@ -47,8 +47,8 @@ export class RunSnapshot extends Schema.Class<
   closedAt: Schema.Option(Schema.DateTimeUtc),
   /** The approval the Run consumed, or `None` before approval and for Loops with `approval: none`. */
   approval: Schema.Option(RunApproval),
-  /** The saved approval decision, or None for events recorded before decision explanations. */
-  approvalReason: Schema.Option(Schema.NonEmptyString).pipe(
+  /** The saved approval decision, or `None` for older Events. */
+  approvalDecision: Schema.Option(ApprovalDecision).pipe(
     Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
@@ -132,8 +132,8 @@ export class RunSummary extends Schema.Class<
   closedAt: Schema.Option(Schema.DateTimeUtc),
   /** The approval the Run consumed, or `None` before approval and for Loops with `approval: none`. */
   approval: Schema.Option(RunApproval),
-  /** The saved approval decision, or None for events recorded before decision explanations. */
-  approvalReason: RunSnapshot.fields.approvalReason,
+  /** The saved approval decision, or `None` for older Events. */
+  approvalDecision: RunSnapshot.fields.approvalDecision,
   lane: RunSnapshot.fields.lane,
   /** The run-again origin, or `None` for a Run opened by its trigger. */
   runAgain: Schema.Option(RunAgain),

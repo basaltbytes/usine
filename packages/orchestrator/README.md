@@ -57,8 +57,9 @@ Without a local worker, the placement is the supervisor sandbox, `supervisorSand
 Loop approval accepts `required`, `none`, or a boolean CEL condition over the event
 payload and repository. Polling, schedules, and Run again evaluate the condition
 before submission. Evaluation errors require approval and emit a warning. Run
-views and approval needs include the saved `approvalReason`, including label
-actors when present. Existing runs retain their original decision.
+views and approval needs include the saved `approvalDecision`: whether an approval is required, what decided it,
+the condition, the error that kept it from being evaluated, each label with who set it, and
+the label whose history the condition reads. Existing runs retain their original decision.
 
 ## Operator
 

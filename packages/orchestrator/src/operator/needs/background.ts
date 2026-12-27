@@ -1,15 +1,14 @@
 import type { ReadyOverview } from "@usine/api/overview";
 import type { AttentionAcknowledgements } from "@usine/engine/attention";
 import { appendProjectNeeds } from "../attention.ts";
-import type { RunSummaryView } from "@usine/api/run";
+import type { AttemptSummaryView, RunSummaryView } from "@usine/api/run";
 import type { AgentSessionId, AnswerWaiting, BackgroundWork } from "@usine/core/agent/session";
-import type { AttemptId } from "@usine/core/attempt";
 import { ChildTarget, ParentTarget } from "@usine/core/attempt/channel";
 import { ChangeBus } from "@usine/core/changes";
 import type { RunReader } from "@usine/engine/run-reader";
 import { TranscriptBackgroundQuery } from "@usine/engine/transcript";
 import { Array as Arr, Clock, DateTime, Effect, FiberMap, Option } from "effect";
-import { BackgroundWaitFact } from "./fact.ts";
+import { attemptAtWork, BackgroundWaitFact } from "./fact.ts";
 
 const BACKGROUND_WAIT_MINUTES = 15;
 
@@ -20,8 +19,9 @@ const backgroundWaitsFor = (reader: Pick<RunReader["Service"], "transcript">) =>
     const reminders = yield* FiberMap.make<string>();
     return Effect.fn("Operator.backgroundWaits")(function* (
       run: Pick<RunSummaryView, "id" | "repository" | "loop" | "itemKey">,
-      attemptId: AttemptId,
+      attempt: AttemptSummaryView,
     ) {
+      const attemptId = attempt.id;
       yield* Effect.annotateCurrentSpan({ runId: run.id, attemptId });
       const entries = yield* reader.transcript(TranscriptBackgroundQuery.make({ attemptId }));
       const waiting = new Map<AgentSessionId, AnswerWaiting>();
@@ -40,7 +40,7 @@ const backgroundWaitsFor = (reader: Pick<RunReader["Service"], "transcript">) =>
         else if (event._tag === "AnswerWaiting") waiting.set(id, event);
         else waiting.delete(id);
       }
-      const needs: Array<typeof BackgroundWaitFact.Type> = [];
+      const needs: Array<BackgroundWaitFact> = [];
       const now = yield* Clock.currentTimeMillis;
       for (const { session, since } of waiting.values()) {
         const work = snapshots.get(session.id) ?? [];
@@ -83,6 +83,7 @@ const backgroundWaitsFor = (reader: Pick<RunReader["Service"], "transcript">) =>
                 : ChildTarget.make({ sessionId: session.id }),
             since,
             work,
+            ...attemptAtWork(attempt),
           }),
         );
       }
@@ -101,9 +102,11 @@ export const backgroundWaitAttentionFor = (
       running: ReadonlyArray<RunSummaryView>,
     ) {
       const attempts = running.flatMap((run) =>
-        run.attempts.filter((attempt) => attempt.outcome === null).map(({ id }) => ({ run, id })),
+        run.attempts
+          .filter((attempt) => attempt.outcome === null)
+          .map((attempt) => ({ run, attempt })),
       );
-      const needs = yield* Effect.forEach(attempts, ({ run, id }) => waits(run, id), {
+      const needs = yield* Effect.forEach(attempts, ({ run, attempt }) => waits(run, attempt), {
         concurrency: 4,
       });
       const facts = needs.flat();

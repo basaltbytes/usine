@@ -24,7 +24,7 @@ export class RunAgainRequest extends Schema.Class<
   step: StepName,
   /** The current loop approval requirement, applied again to the new run. */
   approval: ApprovalRequirement,
-  approvalReason: Submission.fields.approvalReason,
+  approvalDecision: Submission.fields.approvalDecision,
   /** The cycle limit, or `None` for a schedule Loop. */
   cycleLimit: Schema.Option(CycleLimit),
   /** The current loop repository access granted to the new run's attempts. */
@@ -74,7 +74,7 @@ export const runAgainSubmission = (
     loop: ran.run.loop,
     step: request.step,
     approval: request.approval,
-    approvalReason: request.approvalReason,
+    approvalDecision: request.approvalDecision,
     lane: ran.lane,
     permissions: request.permissions,
     itemMode: request.itemMode,

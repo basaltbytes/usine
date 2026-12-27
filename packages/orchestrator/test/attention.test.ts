@@ -12,6 +12,7 @@ import {
 import { DateTime, Option, Schema } from "effect";
 import { assert, it } from "@effect/vitest";
 import { PluginName, SourceFailure } from "@usine/core/plugin";
+import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerCredentialHolder, WorkerName } from "@usine/core/worker";
@@ -20,6 +21,15 @@ import { CapacityWait } from "@usine/engine/engine";
 import { capacityNeeds } from "../src/operator/capacity.ts";
 import type { KnownNeedView } from "@usine/api/needs";
 import {
+  CycleBudgetAsk,
+  CycleBudgetAskId,
+  CycleCount,
+  CycleLimit,
+  LoopCycleCount,
+} from "@usine/core/cycle-budget";
+import { ItemKey } from "@usine/core/item";
+import {
+  CycleBudgetFact,
   type GitHubAccessFact,
   NeedFact,
   PoolLimitFact,
@@ -298,6 +308,40 @@ it("keeps pool warnings dismissed within each threshold band and separates pools
       });
     }
   }
+});
+
+// Catches a dismissed budget that comes back each time that an operator changes the agent's model.
+it("keeps a budget dismissed when its loop's agent changes model", () => {
+  const budget = (model: string) =>
+    CycleBudgetFact.make({
+      id: "cycle-budget:ask",
+      ask: CycleBudgetAsk.make({
+        id: CycleBudgetAskId.make("ask"),
+        itemKey: ItemKey.make("github:acme/project:1"),
+        repository: RepositoryName.make("acme/project"),
+        loop: LoopName.make("review"),
+        limit: CycleLimit.make(1),
+        counts: [
+          LoopCycleCount.make({
+            loop: LoopName.make("review"),
+            admitted: CycleCount.make(1),
+            completed: CycleCount.make(1),
+          }),
+        ],
+      }),
+      itemLabel: "acme/project#1",
+      itemUrl: null,
+      brain: BrainSpec.make({
+        harness: Harness.make("claude"),
+        model: ModelId.make(model),
+        effort: Effort.make("high"),
+      }),
+    });
+  const after = budget("claude-sonnet-5-6");
+  assert.deepStrictEqual(partition([after], [attentionKey(budget("claude-opus-5-6"))]), {
+    needsYou: [],
+    dismissedNeeds: facts(partitionNeeds([after], [], []).needsYou),
+  });
 });
 
 it("shows one entry per capacity group and keeps it dismissed while the group refuses", () => {

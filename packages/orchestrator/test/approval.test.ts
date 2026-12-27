@@ -23,6 +23,7 @@ import { StepExecutor } from "@usine/engine/step-executor";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { DateTime, Effect, FileSystem, Layer, Logger, Option, Schema, Schedule } from "effect";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
+import type { ApprovalBasis, ApprovalLabel } from "@usine/core/run/approval";
 import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { triggerSubmission } from "../src/trigger-submission.ts";
 import type { Source } from "@usine/core/expression";
@@ -61,6 +62,9 @@ for (const scenario of [
     approval: condition,
     state: "Succeeded",
     warning: false,
+    basis: "condition",
+    ask: "ready-for-agent",
+    labels: [{ label: "ready-for-agent", actor: "alice", actorType: "User" }],
   },
   {
     name: "bot label requires approval",
@@ -68,6 +72,9 @@ for (const scenario of [
     approval: condition,
     state: "Waiting",
     warning: false,
+    basis: "condition",
+    ask: "ready-for-agent",
+    labels: [{ label: "ready-for-agent", actor: "usine-phildl", actorType: "Bot" }],
   },
   {
     name: "failed expression requires approval",
@@ -75,6 +82,7 @@ for (const scenario of [
     approval: "1 / 0 > 0",
     state: "Waiting",
     warning: true,
+    basis: "condition-error",
   },
   {
     name: "fixed required keeps the gate",
@@ -82,6 +90,7 @@ for (const scenario of [
     approval: "required",
     state: "Waiting",
     warning: false,
+    basis: "loop",
   },
   {
     name: "fixed none skips the gate",
@@ -89,6 +98,7 @@ for (const scenario of [
     approval: "none",
     state: "Succeeded",
     warning: false,
+    basis: "loop",
   },
   {
     name: "member label requires approval with a personal identity",
@@ -96,6 +106,7 @@ for (const scenario of [
     approval: condition,
     state: "Waiting",
     warning: false,
+    basis: "identity",
     identity: "personal",
   },
   {
@@ -104,6 +115,7 @@ for (const scenario of [
     approval: 'item.author.login != "octocat"',
     state: "Waiting",
     warning: false,
+    basis: "identity",
     identity: "personal",
   },
   {
@@ -112,6 +124,7 @@ for (const scenario of [
     approval: 'item.comments.nodes.exists(comment, comment.author.login == "octocat")',
     state: "Waiting",
     warning: false,
+    basis: "identity",
     identity: "personal",
   },
   {
@@ -120,6 +133,7 @@ for (const scenario of [
     approval: 'item.author.login != "octocat"',
     state: "Succeeded",
     warning: false,
+    basis: "condition",
   },
   {
     name: "condition without actors or authors applies with a personal identity",
@@ -127,6 +141,7 @@ for (const scenario of [
     approval: "1 > 2",
     state: "Succeeded",
     warning: false,
+    basis: "condition",
     identity: "personal",
   },
 ] satisfies ReadonlyArray<{
@@ -135,6 +150,9 @@ for (const scenario of [
   readonly approval: string;
   readonly state: string;
   readonly warning: boolean;
+  readonly basis: ApprovalBasis;
+  readonly ask?: string | null;
+  readonly labels?: ReadonlyArray<typeof ApprovalLabel.Encoded>;
   readonly identity?: GitHubIdentityKind;
 }>) {
   it.live(scenario.name, () => {
@@ -181,19 +199,15 @@ for (const scenario of [
         parentModel: Option.none(),
       };
       const submission = yield* triggerSubmission(expressions, options);
-      const reason = Option.getOrNull(submission.approvalReason);
-      expect(reason).toContain(
-        scenario.state === "Waiting" ? "Approval required" : "Approval not required",
-      );
-      if (scenario.warning) expect(reason).toContain("could not be evaluated");
-      if (scenario.name === "member label starts immediately")
-        expect(reason).toContain("alice (User)");
-      if (scenario.name === "bot label requires approval")
-        expect(reason).toContain("usine-phildl (Bot)");
-      if (identity === "personal" && scenario.state === "Waiting")
-        expect(reason).toBe(
-          `Approval required: with a personal identity, label actors and authors can't tell your changes from usine's (${scenario.approval})`,
-        );
+      const decision = Option.getOrThrow(submission.approvalDecision);
+      expect(decision.required).toBe(scenario.state === "Waiting");
+      expect(decision.basis).toBe(scenario.basis);
+      expect(decision.condition).toBe(scenario.basis === "loop" ? null : scenario.approval);
+      expect(decision.error === null).toBe(!scenario.warning);
+      if ("ask" in scenario) {
+        expect(decision.askLabel).toBe(scenario.ask);
+        expect(decision.labels.map((read) => ({ ...read }))).toEqual(scenario.labels);
+      }
       expect(warnings.some((line) => line.includes("Approval evaluation failed"))).toBe(
         scenario.warning,
       );
@@ -215,7 +229,7 @@ for (const scenario of [
           }),
           Effect.timeout("5 seconds"),
         );
-        expect(snapshot.approvalReason).toEqual(submission.approvalReason);
+        expect(snapshot.approvalDecision).toEqual(submission.approvalDecision);
         expect(snapshot.attempts).toHaveLength(scenario.state === "Waiting" ? 0 : 1);
         // A repeated event keeps the original decision after a configuration edit.
         const changed = yield* triggerSubmission(expressions, {
@@ -224,17 +238,17 @@ for (const scenario of [
         });
         yield* engine.submit(changed);
 
-        expect((yield* inspect).approvalReason).toEqual(submission.approvalReason);
+        expect((yield* inspect).approvalDecision).toEqual(submission.approvalDecision);
         return submitted.runId;
       }).pipe(Effect.provide(runtime));
       yield* Effect.gen(function* () {
         const reader = yield* RunReader;
         const snapshot = yield* reader.inspect(runId);
         const [summary] = yield* reader.list({ closedLimit: 10 });
-        expect(snapshot.approvalReason).toEqual(submission.approvalReason);
-        expect(summary?.approvalReason).toEqual(submission.approvalReason);
-        expect(runView(snapshot, new Set(), declaredWorkers([])).approvalReason).toBe(
-          Option.getOrNull(submission.approvalReason),
+        expect(snapshot.approvalDecision).toEqual(submission.approvalDecision);
+        expect(summary?.approvalDecision).toEqual(submission.approvalDecision);
+        expect(runView(snapshot, new Set(), declaredWorkers([])).approvalDecision).toEqual(
+          Option.getOrNull(submission.approvalDecision),
         );
       }).pipe(Effect.provide(observationLayer(directory)));
     }).pipe(

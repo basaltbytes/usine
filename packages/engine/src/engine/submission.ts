@@ -22,6 +22,7 @@ import {
 } from "@usine/core/loop";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
+import { ApprovalDecision } from "@usine/core/run/approval";
 import { StepName } from "@usine/core/step";
 import { type Brand, Effect, Schema } from "effect";
 import { Digest } from "effect/crypto";
@@ -54,8 +55,8 @@ export class Submission extends Schema.Class<
   step: StepName,
   /** Whether the run must wait for an operator approval before execution. */
   approval: ApprovalRequirement,
-  /** The decision at event submission, or None for older events. */
-  approvalReason: Schema.Option(Schema.NonEmptyString).pipe(
+  /** The approval decision when the Event matched, or `None` for older Events. */
+  approvalDecision: Schema.Option(ApprovalDecision).pipe(
     Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
     Schema.withConstructorDefault(Effect.succeedNone),
   ),

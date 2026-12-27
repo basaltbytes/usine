@@ -78,11 +78,27 @@ export const needData = {
     loop: Schema.String,
     repository: Schema.String,
     runId: Schema.String,
-    approvalReason: Schema.NullOr(Schema.String),
     item: Schema.NullOr(Schema.String),
-    /** What the sentence shows: the approval reason, the item's title, or neither. */
-    shown: Schema.Literals(["reason", "item", "none"]),
-    /** The approval reason or the item's title, by `shown`; `-` when `shown` is `none`. */
+    /**
+     * What the sentence shows: what asks for the approval, or for a run without a saved decision,
+     * the item's title or neither. `label` is a label that `actor` added, and `unknown_actor` one
+     * that an unknown account added.
+     */
+    shown: Schema.Literals([
+      "label",
+      "unknown_actor",
+      "condition",
+      "loop",
+      "identity",
+      "condition_error",
+      "item",
+      "none",
+    ]),
+    /** The label whose history the loop's condition reads, or empty. */
+    label: Schema.String,
+    /** The login of the account that added the label, or empty. */
+    actor: Schema.String,
+    /** The item's title when `shown` is `item`, or `-`. */
     text: Schema.NonEmptyString,
   }),
   "run.cycle_budget_exhausted": Schema.Struct({
@@ -280,7 +296,8 @@ export const needEntries: {
   },
   "run.approval_needed": {
     title: "{loop}: approval needed",
-    template: "{shown, select, none {Open the run for the task text} other {{text}}}",
+    template:
+      "{shown, select, label {{label} added by {actor}} unknown_actor {{label} added by an unknown account} condition {Condition met} loop {Always asks} identity {Personal GitHub identity} condition_error {Condition can't be evaluated} item {{text}} other {Open the run for the task text}}",
   },
   "run.cycle_budget_exhausted": {
     title: "Cycle budget exhausted on {itemLabel}",
