@@ -23,8 +23,6 @@ Pin download URLs with a version path segment such as `/v1.2.3/`, a `${TOOL_VERS
 
 When adding or removing an Effect suppression, update the diagnostic's count in `scripts/ci/effect-suppressions.json`. Remove the entry when its count reaches zero. End each new suppression with `:off -- <reason>`. The gate checks new lines in `git diff origin/main...HEAD`.
 
-When the workspace root is the root of a Git work tree and `CI` is unset, `pnpm install` sets `core.hooksPath` to `.githooks` for the repository. The pre-push hook runs `pnpm gate` and stops the push if a check fails.
-
 The root build, check, and test commands serialize Turborepo tasks to fit attempt containers with at least 6 GiB of memory. Web Vitest uses at most two workers.
 
 Every `check` script type-checks through `scripts/type-check.mjs`, which runs `tsc` with two checkers to limit its memory. Call that script instead of `tsc` in a new package.

@@ -66,7 +66,7 @@ Rules:
 
 CI is the test gate: it runs the full suite on every pushed head. Before you push, run the local checks from the repository root.
 
-- Run `pnpm gate` before you push. The pre-push hook runs it too.
+- Run `pnpm gate` before you push.
 - While you work, run single files: `pnpm --filter <package> exec vitest run <files>`. Workspace packages import each other through `dist/`, so in a new worktree, first run `pnpm install && pnpm exec turbo run build --filter='<package>^...'`. To type-check one package, run `pnpm exec turbo run check --filter=<package>`, which builds its dependencies first.
 - Run `pnpm test` or a package's whole suite only to reproduce a CI failure, and then only the failing package. On a loaded machine, a full local run can time out in tests that pass alone and in CI, so the local gate is the affected tests above.
 - For desktop UI changes (`apps/rune/src/ui`) and before you push it or pass its review: render the scenes it touches with `--snap` (`rune` skill, `TESTING.md`), open the images, and compare them with the reference the spec of the issue.
