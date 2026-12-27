@@ -76,7 +76,11 @@ export const run = (
     | "killed-after-stop"
     | "killed-rollback-stop"
     | "killed-rollback-install"
-    | "killed-rollback-unmarked"
+    | "killed-after-rollback"
+    | "full-disk-rollback"
+    | "unsaved-rollback"
+    | "unsaved-unrecorded-rollback"
+    | "unsaved-plan"
     | "killed-rollback-unconfirmed-stop"
     | "killed-rollback-missing-copy"
     | "killed-rollback-refused-start"
@@ -87,6 +91,7 @@ export const run = (
     | "refused-restart"
     | "hung-start"
     | "locked"
+    | "broken-lock"
     | "unchanged-install"
     | "unchanged-unhealthy"
     | "previous-rollback"
@@ -150,7 +155,7 @@ export const run = (
   writeFileSync(join(folder, "running"), "@usine/server@1.0.0");
   writeFileSync(join(folder, "commands"), "");
   writeFileSync(join(folder, "state"), "active");
-  if (scenario === "killed-rollback-unmarked") mkdirSync(join(folder, "restore-pending.tmp"));
+  if (scenario === "unsaved-plan") mkdirSync(join(folder, "restore-plan"));
   const command = (name: string, body: string) => {
     const path = join(executables, name);
     writeFileSync(path, `#!/bin/bash\n${body}\n`);
@@ -216,6 +221,10 @@ printf 'Avail\\n%s\\n' "$available"`,
         utimesSync(old, modified, modified);
       }
     }
+    if (scenario === "unsaved-rollback" || scenario === "unsaved-unrecorded-rollback") {
+      command("mv", 'if [[ "${!#}" = */restore-pending ]]; then exit 1; fi\nexec /bin/mv "$@"');
+    }
+    if (scenario === "broken-lock") command("flock", "exit 69");
     if (scenario === "failed-prune") {
       command("rm", 'if [[ "$*" = *backup.* ]]; then exit 1; fi\nexec /bin/rm "$@"');
     }
@@ -315,13 +324,18 @@ if [ "$1" = start ] && [ "$(cat "$folder/state")" != active ]; then
   printf '%043d' "$(cat "$folder/installed" | tr -cd '0-9')" > "$folder/../admin-token"
   if [ "$(cat "$folder/installed")" = @usine/server@2.0.0 ]; then
     case "$scenario" in
-      migrated-*|missing-backup|killed-rollback-*) node "$folder/database.cjs" migrate;;
+      migrated-*|missing-backup|killed-rollback-*|killed-after-rollback|full-disk-rollback|unsaved-*rollback) node "$folder/database.cjs" migrate;;
       open-attempts) node "$folder/database.cjs" change-attempts;;
       engine-journal) node "$folder/database.cjs" change-journal;;
+    esac
+    # Stands in for a full disk: no later write of the record or of the pending restore succeeds.
+    case "$scenario" in full-disk-rollback|unsaved-unrecorded-rollback)
+      mkdir "$folder/result.tmp" "$folder/restore-pending.tmp";;
     esac
     if [ "$scenario" = missing-backup ]; then rm -f "$folder"/backup.*/runtime.sqlite; fi
   else
     node "$folder/database.cjs" kinds >> "$folder/previous-starts"
+    if [ "$scenario" = killed-after-rollback ]; then node "$folder/database.cjs" write; fi
     if [ "$scenario" = open-attempts ]; then node "$folder/database.cjs" resume >> "$folder/resumed"; fi
   fi
 fi
@@ -415,6 +429,9 @@ fi
 read -r authorization
 [ "$authorization" = "Authorization: Bearer $(< "$folder/../admin-token")" ] || exit 1
 if [ "$scenario" = unchanged-unhealthy ]; then exit 1; fi
+if [ "$scenario" = killed-after-rollback ] && [ "$installed" = @usine/server@1.0.0 ]; then
+  kill -KILL "$(cat "$folder/helper.pid")"
+fi
 if [ "$installed" = @usine/server@2.0.0 ]; then
   case "$scenario" in bad-api|open-attempts|engine-journal|failed-retention|rollback-backup-hook|*-rollback|migrated-api|migrated-external|missing-backup|killed-rollback-*) exit 1;; esac
 else
@@ -432,6 +449,10 @@ if (process.argv[2] === "migrate") {
   runtime.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0");
   runtime.exec("INSERT INTO configuration VALUES ('binding', 'new')");
   writeFileSync(folder + "/migrated", "binding");
+  process.exit(0);
+}
+if (process.argv[2] === "write") {
+  runtime.exec("INSERT INTO configuration VALUES ('settings', 'written after the rollback')");
   process.exit(0);
 }
 if (process.argv[2] === "finish") {
@@ -545,29 +566,34 @@ exec "$real_timeout" "$@"`,
       chmodSync(hook, 0o600);
       environment.USINE_UPGRADE_BACKUP_HOOK = hook;
     }
-    const bash = (file: string) => {
+    const bash = (file: string, variables: NodeJS.ProcessEnv = {}) => {
       const [name, ...prefixed] =
         scenario === "locked"
           ? ["flock", join(folder, "helper.lock"), "bash", file]
           : ["bash", file];
       const result = spawnSync(name, prefixed, {
         cwd: root,
-        env: environment,
+        env: { ...environment, ...variables },
         encoding: "utf8",
         timeout: helperTimeoutMs,
       });
       assert.ifError(result.error);
       return result;
     };
-    let stopPost = { failed: false, output: "" };
+    const commandLog = () => readFileSync(join(folder, "commands"), "utf8");
+    let stopPost = { failed: false, output: "", commands: "" };
     /** Runs the helper as its systemd unit does: `ExecStopPost` follows, however the helper ended. */
     const execute = () => {
       const result = bash(script);
       if (manager === "systemd") {
-        const recovered = bash(recoverScript);
+        const before = commandLog().length;
+        const recovered = bash(recoverScript, {
+          EXIT_STATUS: result.signal?.replace(/^SIG/u, "") ?? String(result.status),
+        });
         stopPost = {
           failed: recovered.status !== 0,
           output: recovered.stdout + recovered.stderr,
+          commands: commandLog().slice(before),
         };
       }
       return result;
@@ -651,7 +677,7 @@ exec "$real_timeout" "$@"`,
       unaccepted: existsSync(join(folder, "unaccepted"))
         ? readFileSync(join(folder, "unaccepted"), "utf8").trim()
         : undefined,
-      commands: readFileSync(join(folder, "commands"), "utf8"),
+      commands: commandLog(),
       hookLog: existsSync(join(folder, "hook.log"))
         ? readFileSync(join(folder, "hook.log"), "utf8").trim()
         : undefined,
@@ -661,6 +687,10 @@ exec "$real_timeout" "$@"`,
     rmSync(executables, { recursive: true, force: true });
   }
 };
+
+/** Returns how many seconds the helper waited on its simulated clock, from the commands it logged. */
+export const secondsWaited = (commands: string) =>
+  [...commands.matchAll(/^sleep (\d+)$/gmu)].reduce((total, [, delay]) => total + Number(delay), 0);
 
 export const hasUpgradeTools =
   spawnSync(

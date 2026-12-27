@@ -1,24 +1,21 @@
 set -eu
 umask 077
 
+# Records the status $1 with the reason $2. If it can't be saved, prints it and returns 1.
 record() {
-  local message=$2
+  local message=$2 json
   message=${message//\\/\\\\}
   message=${message//\"/\\\"}
   message=${message//$'\n'/\\n}
   message=${message//$'\r'/\\r}
   message=${message//$'\t'/\\t}
-  if [ "$1" = installing ] || [ "$1" = good ]; then
-    printf '{"previous":"%s","target":"%s","status":"%s"}\n' \
-      "$previous" "$target" "$1" > "$folder/result.tmp"
-  elif [ "$1" = rolled-back ]; then
-    printf '{"previous":"%s","target":"%s","status":"%s","reason":"%s","failureStage":"%s"}\n' \
-      "$previous" "$target" "$1" "$message" "$failure_stage" > "$folder/result.tmp"
-  else
-    printf '{"previous":"%s","target":"%s","status":"%s","reason":"%s"}\n' \
-      "$previous" "$target" "$1" "$message" > "$folder/result.tmp"
+  json="\"previous\":\"$previous\",\"target\":\"$target\",\"status\":\"$1\""
+  if [ "$1" != installing ] && [ "$1" != good ]; then json+=",\"reason\":\"$message\""; fi
+  if [ "$1" = rolled-back ]; then json+=",\"failureStage\":\"$failure_stage\""; fi
+  if ! printf '{%s}\n' "$json" > "$folder/result.tmp" || ! mv "$folder/result.tmp" "$folder/result.json"; then
+    printf 'upgrade record previous=%s target=%s status=%s action=not-saved reason=%s\n' "$previous" "$target" "$1" "$message" >&2
+    return 1
   fi
-  mv "$folder/result.tmp" "$folder/result.json"
   # A mark of an earlier upgrade, or of this one: the result says now what a start may do.
   if ! rm -f -- "$folder/unaccepted"; then
     printf 'upgrade record file=%s status=not-removed\n' "$folder/unaccepted" >&2
@@ -316,10 +313,15 @@ mark_unaccepted() {
   mv -f "$folder/unaccepted.tmp" "$folder/unaccepted"
 }
 
-# Names the copy that a rollback restores, so that `recover` can finish a rollback that was killed.
+# Names the copy that a rollback restores. Saved before the installation, so that a rollback on a full
+# disk only renames the file.
+save_restore_plan() {
+  printf '%s\n' "$snapshot" > "$folder/restore-plan"
+}
+
+# Lets `recover` finish this rollback if it is killed.
 mark_restore_pending() {
-  printf '%s\n' "$snapshot" > "$folder/restore-pending.tmp" || return 1
-  mv -f "$folder/restore-pending.tmp" "$folder/restore-pending"
+  mv -f "$folder/restore-plan" "$folder/restore-pending"
 }
 
 # Records a rollback that can't finish, for the reason $1. The database can still be the one of the
@@ -328,6 +330,13 @@ withhold_start() {
   local message="$1. No version was started. Stop $unit if it still runs, reinstall version $previous, restore the backup in $snapshot, and start $unit."
   printf 'upgrade recovery previous=%s target=%s action=none snapshot=%s reason=%s\n' "$previous" "$target" "$snapshot" "$message" >&2
   record failed "$message"
+}
+
+# Ends a failed rollback, for the reason $1, with the server stopped. The exit status tells `recover`
+# to start nothing, also when the record can't be saved.
+end_stopped() {
+  record failed "$1" || true
+  exit "$stopped_status"
 }
 
 # Ends an upgrade that changed no package, for the reason $1, with the previous version running.
@@ -345,7 +354,12 @@ end_unchanged() {
 # that the upgrade didn't accept touches no attempt.
 recover() {
   if ! grep -q '"status":"installing"' "$folder/result.json"; then
-    printf 'upgrade recovery previous=%s target=%s action=none reason=result-recorded\n' "$previous" "$target"
+    printf 'upgrade recovery unit=%s previous=%s target=%s action=none reason=result-recorded\n' "$unit" "$previous" "$target"
+    return 0
+  fi
+  # systemd passes the exit status of the upgrade.
+  if [ "${EXIT_STATUS-}" = "$stopped_status" ]; then
+    printf 'upgrade recovery unit=%s previous=%s target=%s action=none reason=left-stopped; follow the reason of the record that was not saved\n' "$unit" "$previous" "$target" >&2
     return 0
   fi
   if [ -f "$folder/restore-pending" ]; then
@@ -372,16 +386,29 @@ recover() {
 handover_seconds=390
 # A server that the helper didn't accept touched no attempt, so it has nothing to hand over.
 rejected_seconds=60
+# The exit status of an upgrade that decided to leave the server stopped.
+stopped_status=90
 
 # The lock is outside node_modules and survives replacement of the package.
 exec 9> "$folder/helper.lock"
-flock -n 9 || exit 0
+if flock -n 9; then :; else
+  lock_status=$?
+  if [ "$lock_status" -eq 1 ]; then
+    printf 'upgrade %s unit=%s previous=%s target=%s action=none reason=lock-held\n' "${mode-upgrade}" "$unit" "$previous" "$target"
+    exit 0
+  fi
+  printf 'upgrade %s unit=%s previous=%s target=%s action=none reason=lock-failed exit_status=%s\n' "${mode-upgrade}" "$unit" "$previous" "$target" "$lock_status" >&2
+  exit 1
+fi
 if [ "${mode-upgrade}" = recover ]; then
   recover
   exit 0
 fi
 record installing ''
-rm -f "$folder/restore-pending"
+if [ -f "$folder/restore-pending" ]; then
+  rm -f "$folder/restore-pending"
+  printf 'upgrade restore-pending unit=%s previous=%s target=%s action=removed reason=new-upgrade\n' "$unit" "$previous" "$target"
+fi
 backup_reason='Could not prepare database backups; the server and packages were not changed. Check the upgrade service output.'
 if ! prepare_backup; then
   record failed "$backup_reason"
@@ -401,9 +428,12 @@ fi
 if ! final_backup; then
   end_unchanged 'Could not back up the databases of the stopped server'
 fi
+if ! mark_unaccepted || ! save_restore_plan; then
+  end_unchanged 'Could not save how to recover the server'
+fi
 reason='The package could not be installed.'
 failure_stage=install
-if mark_unaccepted && install_version "$target" --prefer-offline --no-audit; then
+if install_version "$target" --prefer-offline --no-audit; then
   failure_stage=health-check
   if start_server; then
     if healthy "$target" ready; then
@@ -425,29 +455,24 @@ printf 'upgrade rollback previous=%s target=%s failure_stage=%s reason=%s\n' "$p
 recovery_status=rolled-back
 recovery_reason=
 if ! mark_restore_pending; then
-  # Without the mark, a killed rollback could start the previous version on the rejected version's database.
+  # Without the file, a killed rollback could start the previous version on the rejected version's database.
   if ! stop_server "$rejected_seconds"; then
     printf 'upgrade shutdown unit=%s status=failed; stop it manually\n' "$unit" >&2
   fi
-  withhold_start 'Rollback failed: could not save which backup to restore'
-  exit 1
+  withhold_start 'Rollback failed: could not save which backup to restore' || true
+  exit "$stopped_status"
 fi
 if stop_server "$rejected_seconds" && restore_previous && restore_data && start_server && healthy "$previous" version; then
   record "$recovery_status" "$reason"
   if [ "$recovery_status" = failed ]; then exit 1; fi
 else
   if ! stop_server "$rejected_seconds"; then
-    record failed 'Rollback failed and the service could not be stopped. Stop it manually and check the upgrade service output.'
-    exit 1
+    end_stopped 'Rollback failed and the service could not be stopped. Stop it manually and check the upgrade service output.'
   fi
-  if [ -n "$recovery_reason" ]; then
-    record failed "$recovery_reason"
-    exit 1
-  fi
+  if [ -n "$recovery_reason" ]; then end_stopped "$recovery_reason"; fi
   installed=$(installed_version) || installed=
   case "$installed" in
-    "$previous"|"$target") record failed 'Rollback failed. Check the upgrade service output.';;
-    *) record failed 'Rollback failed. Check the upgrade service output and reinstall the previous version.';;
+    "$previous"|"$target") end_stopped 'Rollback failed. Check the upgrade service output.';;
+    *) end_stopped 'Rollback failed. Check the upgrade service output and reinstall the previous version.';;
   esac
-  exit 1
 fi

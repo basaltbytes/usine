@@ -90,11 +90,17 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
     );
     return Option.some(upgradeRecord);
   }).pipe(Effect.mapError(failure));
+  // While a unit deactivates, its ExecStopPost can still stop, restore, and start the server.
+  const helperRuns = serviceState(helperUnit).pipe(
+    Effect.mapBoth({
+      onSuccess: ({ active }) => ["active", "activating", "deactivating"].includes(active),
+      onFailure: serviceFailure,
+    }),
+  );
   const outcome = Effect.gen(function* () {
     const result = yield* readOutcome;
     if (Option.isSome(result) && result.value.status === "installing") {
-      const state = yield* serviceState(helperUnit).pipe(Effect.mapError(serviceFailure));
-      if (state.active !== "active" && state.active !== "activating") {
+      if (!(yield* helperRuns)) {
         return Option.some(
           UpgradeRecord.make({
             ...result.value,
@@ -133,10 +139,9 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
       }
     }
     // The helper records a good upgrade before it archives the backup.
-    const helper = yield* serviceState(helperUnit).pipe(Effect.mapError(serviceFailure));
-    if (helper.active === "active" || helper.active === "activating") {
+    if (yield* helperRuns) {
       return yield* UpgradeError.make({
-        message: `${helperUnit} still archives the backup of the last upgrade. Request the upgrade again once it is done.`,
+        message: `${helperUnit} still archives the backup of the last upgrade, or recovers from it. Request the upgrade again once it is done.`,
       });
     }
     if (launchd) {
@@ -205,7 +210,15 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
         mode: 0o700,
       });
     // An earlier rollback that failed leaves this file, and recover.sh would restore its old backup.
-    yield* fs.remove(path.join(folder, "restore-pending"), { force: true });
+    const restorePending = path.join(folder, "restore-pending");
+    if (yield* fs.exists(restorePending)) {
+      yield* fs.remove(restorePending, { force: true });
+      yield* Effect.logInfo("Removed the unfinished rollback of an earlier upgrade", {
+        previous,
+        target,
+        unit: service,
+      });
+    }
     const serializedRecord = yield* Schema.encodeEffect(Schema.fromJsonString(UpgradeRecord))(
       UpgradeRecord.make({ previous, target, status: "installing" }),
     ).pipe(Effect.orDie);

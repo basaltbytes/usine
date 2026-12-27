@@ -14,7 +14,7 @@ import {
   submission,
   waitFor,
 } from "../../../../packages/engine/test/support.ts";
-import { hasUpgradeTools, helperTimeoutMs, run } from "./helper-fixture.ts";
+import { hasUpgradeTools, helperTimeoutMs, run, secondsWaited } from "./helper-fixture.ts";
 
 import { assert, describe, expect, it } from "@effect/vitest";
 
@@ -437,6 +437,24 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     },
   );
 
+  it(
+    "restores no second time over what the previous version wrote after a rollback",
+    slowCli,
+    () => {
+      const result = run("killed-after-rollback");
+      expect(result.failed, result.output).toBe(true);
+      expect(result.migrated).toBe(true);
+      expect(result.record.status).toBe("installing");
+      expect(result.stopPost.failed, result.stopPost.output).toBe(false);
+      expect(result.previousStarts).toEqual(["settings"]);
+      expect(result.running).toBe("@usine/server@1.0.0");
+      expect(result.configuration).toEqual([
+        { kind: "settings", value: "before" },
+        { kind: "settings", value: "written after the rollback" },
+      ]);
+    },
+  );
+
   it.each([
     {
       scenario: "killed-rollback-unconfirmed-stop",
@@ -459,17 +477,59 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     },
   );
 
-  it("installs no previous version when it can't save which backup to restore", slowCli, () => {
-    const result = run("killed-rollback-unmarked");
-    expect(result.failed).toBe(true);
+  it("records the manual steps before systemd ends a recovery that gets no answer", slowCli, () => {
+    const result = run("killed-rollback-unconfirmed-stop");
+    assert(result.record.status === "failed");
+    // TimeoutStopSec is 300 seconds. A minute each for the stop and the signal leaves time to restore.
+    expect(secondsWaited(result.stopPost.commands)).toBeLessThanOrEqual(130);
+  });
+
+  it.each([
+    { scenario: "unsaved-rollback", recorded: true },
+    { scenario: "unsaved-unrecorded-rollback", recorded: false },
+  ] as const)(
+    "starts nothing when it can't save which backup to restore: $scenario",
+    slowCli,
+    ({ scenario, recorded }) => {
+      const result = run(scenario);
+      const steps = `Rollback failed: could not save which backup to restore. No version was started. Stop usine.service if it still runs, reinstall version 1.0.0, restore the backup in ${result.current}, and start usine.service.`;
+      expect(result.failed).toBe(true);
+      expect(result.migrated).toBe(true);
+      expect(result.previousStarts).toEqual([]);
+      expect(result.running, result.stopPost.output).toBe("");
+      expect(result.stopPost.commands).toBe("");
+      expect(result.commands).not.toContain("@usine/server@1.0.0");
+      expect(result.output, "the service output has the steps").toContain(steps);
+      if (recorded) {
+        assert(result.record.status === "failed");
+        expect(result.record.reason).toBe(steps);
+      } else {
+        expect(result.record.status).toBe("installing");
+        expect(result.unaccepted).toBe("2.0.0");
+      }
+    },
+  );
+
+  it("finishes a rollback on a disk that filled up after the installation", slowCli, () => {
+    const result = run("full-disk-rollback");
     expect(result.migrated).toBe(true);
-    expect(result.previousStarts).toEqual([]);
-    expect(result.running).toBe("");
-    expect(result.commands).not.toContain("@usine/server@1.0.0");
+    expect(result.record.status, result.output).toBe("installing");
+    expect(result.output).toContain("status=rolled-back action=not-saved");
+    expect(result.previousStarts).toEqual(["settings"]);
+    expect(result.running).toBe("@usine/server@1.0.0");
+    expect(result.configuration).toEqual([{ kind: "settings", value: "before" }]);
+  });
+
+  it("installs nothing when it can't save the plan of a rollback", slowCli, () => {
+    const result = run("unsaved-plan");
+    expect(result.failed).toBe(true);
     assert(result.record.status === "failed");
     expect(result.record.reason).toBe(
-      `Rollback failed: could not save which backup to restore. No version was started. Stop usine.service if it still runs, reinstall version 1.0.0, restore the backup in ${result.current}, and start usine.service.`,
+      "Could not save how to recover the server. The previous version runs again and no package was changed. Check the upgrade service output.",
     );
+    expect(result.running).toBe("@usine/server@1.0.0");
+    expect(result.unaccepted).toBeUndefined();
+    expect(result.commands).not.toContain(`--prefix ${result.prefix} `);
   });
 
   it("asks for a manual start when systemd refuses the start after a restore", slowCli, () => {
@@ -484,6 +544,19 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     const result = run("locked");
     expect(result.failed, result.output).toBe(false);
     expect(result.record.status).toBe("installing");
+    expect(result.commands).toBe("");
+    expect(result.running).toBe("@usine/server@1.0.0");
+    expect(result.stopPost.failed).toBe(false);
+    expect(result.stopPost.output).toBe(
+      "upgrade recover unit=usine.service previous=1.0.0 target=2.0.0 action=none reason=lock-held\n",
+    );
+  });
+
+  it("fails without touching the server when flock itself fails", slowCli, () => {
+    const result = run("broken-lock");
+    expect(result.failed).toBe(true);
+    expect(result.stopPost.failed).toBe(true);
+    expect(result.stopPost.output).toContain("reason=lock-failed exit_status=69");
     expect(result.commands).toBe("");
     expect(result.running).toBe("@usine/server@1.0.0");
   });
@@ -602,6 +675,12 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
       expect(result.commands).not.toContain(`--prefix ${result.prefix} `);
     },
   );
+
+  it("sends no further signal once systemd didn't name the process for a minute", slowCli, () => {
+    const result = run("pid-fails", "exit-term");
+    // 390 seconds of handover, then 60 seconds of questions.
+    expect(secondsWaited(result.commands)).toBeLessThanOrEqual(450);
+  });
 
   it("lets the server finish its handover when a question about its state fails", slowCli, () => {
     const result = run("query-fails-once");
