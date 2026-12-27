@@ -92,7 +92,7 @@ pub use operations::{OperationCall, OperationStatus};
 pub use preview::TaskPreview;
 pub use route::{Route, TabKey};
 pub use run::{
-    AttemptCacheFingerprint, DisclosureState, OutlineSelection, ReaderDocumentCacheKey,
+    AskedFrom, AttemptCacheFingerprint, DisclosureState, OutlineSelection, ReaderDocumentCacheKey,
     RunDrawerState, RunDrawerTab, RunEditFormState, RunEditIntent, RunState,
 };
 pub use settings::{

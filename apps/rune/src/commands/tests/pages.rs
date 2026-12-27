@@ -423,16 +423,16 @@ fn run_again_keeps_its_project_after_the_drawer_closes() {
     assert_eq!(rt.state.route, run_page("billing", "run-new"));
 }
 
-/// Catches a new run that takes the project of another run, whose drawer opened before the reply.
+/// Catches a new run that takes the place of another run, whose drawer opened before the reply.
 #[test]
-fn run_again_keeps_its_project_when_another_drawer_opens() {
+fn a_new_run_leaves_the_drawer_of_another_run_open() {
     let (mut rt, mut sent) = board_beside_a_run_of_billing();
     click(&mut rt, "card-menu-btn-acme/core#139");
     click(&mut rt, "card-menu-run-again");
     click(&mut rt, "nav-run-run-31");
     claim(&mut rt, &mut sent, "run-139");
     pick_in_palette(&mut rt, "Open run page");
-    assert_eq!(rt.state.route, run_page("core", "run-new"));
+    assert_eq!(rt.state.route, run_page("billing", "run-31"));
 }
 
 /// Catches a new run that takes the project of the drawer, when a card runs the same run again
