@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { constants } from "node:os";
 import { join } from "node:path";
@@ -25,27 +25,6 @@ function run(name, command, ...args) {
   console.log(`${name} passed in ${((performance.now() - start) / 1000).toFixed(2)}s`);
 }
 
-function needsScriptTests() {
-  const paths = ["scripts/", "tooling/", "infra/", "apps/docs/", ".github/"];
-  const committed = execFileSync("git", [
-    "diff",
-    "--name-only",
-    "origin/main",
-    "HEAD",
-    "--",
-    ...paths,
-  ]);
-  if (committed.length > 0) return true;
-  const local = execFileSync("git", [
-    "status",
-    "--porcelain",
-    "--untracked-files=normal",
-    "--",
-    ...paths,
-  ]);
-  return local.length > 0;
-}
-
 for (const name of ["lint", "format:check", "knip", "check"]) {
   run(name, "pnpm", name);
 }
@@ -55,21 +34,4 @@ if (!staticOnly) run("fetch", "git", "fetch", "-q", "origin", "main");
 
 for (const name of staticChecks) {
   run(name, process.execPath, `scripts/ci/${name}.mjs`);
-}
-
-if (!staticOnly) {
-  run(
-    "affected",
-    "pnpm",
-    "exec",
-    "turbo",
-    "run",
-    "test",
-    "--concurrency=1",
-    "--filter=[origin/main]",
-    "--",
-    "--changed",
-    "origin/main",
-  );
-  if (needsScriptTests()) run("test:scripts", "pnpm", "test:scripts");
 }

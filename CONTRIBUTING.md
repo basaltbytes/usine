@@ -13,7 +13,7 @@ pnpm lint      # oxlint
 pnpm format    # oxfmt
 ```
 
-Run `pnpm gate` before you push. It runs lint, formatting checks, Knip, and type checks, fetches `origin/main`, runs the checks that `scripts/ci/static-checks.mjs` lists, and runs affected tests. Changes under `scripts/`, `tooling/`, `infra/`, `apps/docs/`, or `.github/` also run `pnpm test:scripts`. Use `pnpm gate --static` for the static checks alone with your local `origin/main` reference. If a step fails, the gate prints the last 60 lines of output and the path to the full log in `node_modules/.cache/gate/`.
+Run `pnpm gate` before you push. It runs lint, formatting checks, Knip, and type checks, fetches `origin/main`, and runs the checks that `scripts/ci/static-checks.mjs` lists. It runs no test: CI runs the tests of every pushed head. Use `pnpm gate --static` to skip the fetch and use your local `origin/main` reference. If a step fails, the gate prints the last 60 lines of output and the path to the full log in `node_modules/.cache/gate/`.
 
 The `static` CI job runs the same list with `node scripts/ci/static-checks.mjs`. To add a check that needs no build and no network, add its name to `staticChecks` in that file, not a step to `ci.yml`.
 
@@ -22,6 +22,8 @@ Keep files under `packages/`, `apps/`, and `tooling/` at 1,000 lines or fewer. E
 Pin download URLs with a version path segment such as `/v1.2.3/`, a `${TOOL_VERSION}` variable, or a SHA-256 digest. Record exceptions by file and URL with a reason in `scripts/ci/download-pins.json`.
 
 When adding or removing an Effect suppression, update the diagnostic's count in `scripts/ci/effect-suppressions.json`. Remove the entry when its count reaches zero. End each new suppression with `:off -- <reason>`. The gate checks new lines in `git diff origin/main...HEAD`.
+
+When the workspace root is the root of a Git work tree and `CI` is unset, `pnpm install` sets `core.hooksPath` to `.githooks` for the repository. The pre-push hook runs `pnpm gate` and stops the push if a check fails.
 
 The root build, check, and test commands serialize Turborepo tasks to fit attempt containers with at least 6 GiB of memory. Web Vitest uses at most two workers.
 
