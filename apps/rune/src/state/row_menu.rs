@@ -112,9 +112,10 @@ pub struct CancelRunConfirm {
 }
 
 impl AppState {
-    /// Opens the menu of `of` in place of any other menu.
+    /// Opens the menu of `of` in place of any other menu, and of the card beside the row.
     pub fn open_row_menu(&mut self, of: RowItem, at: MenuAnchor) {
         self.close_menus();
+        self.hover_cards.close();
         self.row_menu = Some(RowMenu {
             of,
             at,

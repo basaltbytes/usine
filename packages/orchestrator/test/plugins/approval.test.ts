@@ -3,6 +3,7 @@ import { LoopFile } from "@usine/config/loop";
 import { CycleGeneration } from "@usine/core/cycle-budget";
 import { Source } from "@usine/core/expression";
 import { sourceItemKey } from "@usine/core/item";
+import { ApprovalLabel } from "@usine/core/run/approval";
 import { type SourceFailure, PluginName, StreamName } from "@usine/core/plugin";
 import type { Submission } from "@usine/engine/engine";
 import { type IntakeResult, Sources, type TriggerSource } from "@usine/plugin/source";
@@ -96,7 +97,16 @@ const observeThroughGate = (approval: TriggerSource["approval"], pings = 1) =>
   }).pipe(Effect.scoped);
 
 const decisions = (submitted: ReadonlyArray<Submission>) =>
-  submitted.map(({ approval, approvalReason }) => [approval, Option.getOrNull(approvalReason)]);
+  submitted.map(({ approvalDecision }) =>
+    Option.getOrNull(
+      Option.map(approvalDecision, ({ required, basis, error, labels }) => ({
+        required,
+        basis,
+        error,
+        labels: labels.map(({ label }) => label),
+      })),
+    ),
+  );
 
 describe("A source's approval handler", () => {
   it.effect("holds a run that the handler requires approval for, with its reason", () =>
@@ -105,27 +115,40 @@ describe("A source's approval handler", () => {
       const { submitted, failures } = yield* observeThroughGate(
         Option.some((loop, policy) => {
           asked.push([loop.name, policy]);
-          return { required: Option.some("The gate plugin holds every ping"), notes: [] };
+          return {
+            required: Option.some({
+              basis: "condition-error",
+              error: "The gate plugin holds every ping",
+            }),
+            labels: [],
+            askLabel: Option.none(),
+          };
         }),
       );
       assert.deepStrictEqual(asked, [["pong", "false"]]);
       assert.deepStrictEqual(decisions(submitted), [
-        ["required", "The gate plugin holds every ping"],
+        {
+          required: true,
+          basis: "condition-error",
+          error: "The gate plugin holds every ping",
+          labels: [],
+        },
       ]);
       assert.deepStrictEqual(failures, [[]]);
     }),
   );
 
-  it.effect("adds the handler's notes to an approval that its condition decides", () =>
+  it.effect("saves the handler's labels with an approval that its condition decides", () =>
     Effect.gen(function* () {
       const { submitted } = yield* observeThroughGate(
-        Option.some(() => ({ required: Option.none(), notes: ["A bot sent the ping"] })),
+        Option.some(() => ({
+          required: Option.none(),
+          labels: [ApprovalLabel.make({ label: "ping", actor: "pinger", actorType: "Bot" })],
+          askLabel: Option.none(),
+        })),
       );
       assert.deepStrictEqual(decisions(submitted), [
-        [
-          "none",
-          "Approval not required: condition evaluated to false (false). A bot sent the ping",
-        ],
+        { required: false, basis: "condition", error: null, labels: ["ping"] },
       ]);
     }),
   );
@@ -138,7 +161,12 @@ describe("A source's approval handler", () => {
         }),
       );
       assert.deepStrictEqual(decisions(submitted), [
-        ["required", "The approval handler of the gate plugin failed: the gate is jammed"],
+        {
+          required: true,
+          basis: "condition-error",
+          error: "The approval handler of the gate plugin failed: the gate is jammed",
+          labels: [],
+        },
       ]);
       assert.deepStrictEqual(
         failures.map((after) => after.map(({ key, code, data }) => [key, code, data])),
@@ -162,12 +190,12 @@ describe("A source's approval handler", () => {
         Option.some(() => {
           calls += 1;
           if (calls === 1) throw new Error("the gate is jammed");
-          return { required: Option.none(), notes: [] };
+          return { required: Option.none(), labels: [], askLabel: Option.none() };
         }),
         2,
       );
       assert.deepStrictEqual(
-        decisions(submitted).map(([approval]) => approval),
+        submitted.map(({ approval }) => approval),
         ["required", "none"],
       );
       assert.deepStrictEqual(

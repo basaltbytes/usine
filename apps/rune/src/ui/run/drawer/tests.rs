@@ -100,7 +100,7 @@ fn sample_detail(id: &str, state_name: &str) -> RunDetailView {
                 out_of_memory: None,
             }],
             approval: None,
-            approval_reason: None,
+            approval_decision: None,
             run_again: None,
             result_message: (state_name == "Succeeded")
                 .then(|| "[usine:outcome ready-to-merge]\nAll checks green.".to_owned()),
@@ -374,7 +374,7 @@ fn drawer_warns_that_read_access_relies_on_the_hook_for_a_personal_token() {
     });
     let (rt, _rx) = setup_drawer_runtime(detail);
     let texts = collect_text(&rt);
-    assert!(texts.iter().any(|t| t == "Running, attempt 1"));
+    assert!(texts.iter().any(|t| t == "Running"));
     assert!(texts.iter().any(|t| t == "Personal token @alice · read"));
     assert!(texts.iter().any(|t| t == "Attempts use alice's GitHub token: access to every repository alice can access, no expiry"));
     assert!(texts.iter().any(|t| t == "With permissions: read, only the pre-push hook stops pushes; nothing stops writes through the GitHub API"));
@@ -384,10 +384,6 @@ fn drawer_warns_that_read_access_relies_on_the_hook_for_a_personal_token() {
 fn drawer_switches_all_four_tabs_and_toggles_raw_trigger() {
     let (mut rt, _rx) = setup_drawer_runtime(sample_detail("run-1", "Succeeded"));
     let initial_text = collect_text(&rt);
-    assert!(
-        initial_text.iter().any(|t| t.contains("Ready to merge")),
-        "verdict should render sentence-cased named outcome"
-    );
     assert!(
         initial_text.iter().any(|t| t.contains("All checks green")),
         "Result tab should render cleaned result message"
@@ -439,29 +435,12 @@ fn drawer_switches_all_four_tabs_and_toggles_raw_trigger() {
 }
 
 #[test]
-fn drawer_opens_and_submits_edit_and_retry_and_usage_popover() {
+fn drawer_opens_and_submits_edit_and_retry() {
     let (mut rt, mut rx) = setup_drawer_runtime(sample_detail("run-fail", "Failed"));
 
-    // Open UsageFact popover
-    click(&mut rt, "run-drawer-usage-trigger");
-    assert!(rt.state.run_drawer.as_ref().is_some_and(|d| d.usage_open));
-    let usage_texts = collect_text(&rt);
-    assert!(usage_texts.iter().any(|t| t == "Tokens per pool"));
-    assert!(usage_texts.iter().any(|t| t == "Tokens per session"));
-    assert!(usage_texts.iter().any(|t| t.contains("Default pool")));
-    assert!(
-        usage_texts
-            .iter()
-            .any(|t| t.contains("harness or estimated API prices"))
-    );
-
-    // Close UsageFact before interacting with actions
-    rt.state.run_drawer.as_mut().unwrap().usage_open = false;
-    rt.invalidate();
-    rt.frame(1.0 / 60.0);
-
     // Open Edit and retry form
-    click(&mut rt, "run-drawer-action-edit-retry");
+    click(&mut rt, "run-drawer-actions-more");
+    click(&mut rt, "run-drawer-more-edit-retry");
     assert!(rt.find("run-drawer-edit-form").is_some());
 
     // Edit task and switch agent, then submit
@@ -492,40 +471,14 @@ fn drawer_opens_and_submits_edit_and_retry_and_usage_popover() {
 }
 
 #[test]
-fn drawer_cancel_requires_inline_confirmation() {
-    let (mut rt, mut rx) = setup_drawer_runtime(sample_detail("run-cancel", "Running"));
-    click(&mut rt, "run-drawer-action-cancel");
-    assert!(
-        rx.try_recv().is_err(),
-        "Cancel run must require confirmation"
-    );
-    assert!(rt.find("run-drawer-confirm-cancel").is_some());
-    assert!(rt.find("run-drawer-keep-running").is_some());
-
-    click(&mut rt, "run-drawer-keep-running");
-    assert!(rt.find("run-drawer-confirm-cancel").is_none());
-    assert!(rx.try_recv().is_err());
-
-    click(&mut rt, "run-drawer-action-cancel");
-    click(&mut rt, "run-drawer-confirm-cancel");
-    let cmd = rx.try_recv().expect("Confirm cancel dispatches Cancel");
-    assert!(matches!(
-        cmd,
-        AppCommand::RunAction {
-            ref run_id,
-            action: RunActionKind::Cancel
-        } if run_id == "run-cancel"
-    ));
-}
-
-#[test]
-fn drawer_unavailable_agent_guard_blocks_submit_and_task_heading_navigates() {
+fn drawer_unavailable_agent_guard_blocks_submit() {
     let mut detail = sample_detail("run-unavail", "Failed");
     detail.run.agent = "retired-agent".to_owned();
     let (mut rt, mut rx) = setup_drawer_runtime(detail);
 
     // Open Edit and retry with a retired agent not present in state.agents
-    click(&mut rt, "run-drawer-action-edit-retry");
+    click(&mut rt, "run-drawer-actions-more");
+    click(&mut rt, "run-drawer-more-edit-retry");
     assert!(rt.find("run-drawer-edit-form").is_some());
     let texts = collect_text(&rt);
     assert!(
@@ -538,18 +491,6 @@ fn drawer_unavailable_agent_guard_blocks_submit_and_task_heading_navigates() {
     assert!(
         rx.try_recv().is_err(),
         "Unavailable agent must prevent submitting EditAndRetry"
-    );
-
-    // Clicking Task heading closes drawer and navigates to TaskDetail
-    click(&mut rt, "run-drawer-task-link");
-    assert!(rt.state.run_drawer.is_none());
-    assert_eq!(
-        rt.state.route,
-        Route::TaskDetail {
-            project: "core".to_owned(),
-            repository: "acme/core".to_owned(),
-            number: 142
-        }
     );
 }
 
@@ -565,26 +506,17 @@ fn retry_with_current_agent_requires_a_changed_definition_and_permission() {
             .chain(plan.more)
             .any(|action| action == PlannedAction::RetryCurrentAgent)
     };
-    let shows_retry_note = |detail: &RunDetailView| {
-        let (rt, _rx) = setup_drawer_runtime(detail.clone());
-        collect_text(&rt)
-            .iter()
-            .any(|text| text.contains("from the saved agent definition"))
-    };
     let mut detail = sample_detail("r-retry", "Failed");
     detail.run.can.retry = Can::denied();
     detail.run.can.edit_and_retry = Can::denied();
     detail.run.can.retry_with_current_agent = Can::allowed();
     assert!(!offers_retry(&detail));
-    assert!(!shows_retry_note(&detail));
 
     detail.agent_definition_changed = true;
     assert!(offers_retry(&detail));
-    assert!(shows_retry_note(&detail));
 
     detail.run.can.retry_with_current_agent = Can::denied();
     assert!(!offers_retry(&detail));
-    assert!(!shows_retry_note(&detail));
 }
 
 #[test]

@@ -115,11 +115,11 @@ impl AppState {
         if let Some(drawer) = self.run_drawer.as_mut()
             && drawer.run_id == run_id
         {
-            drawer.confirm_cancel = false;
+            drawer.confirm_cancel = None;
             drawer.action_error = error.clone();
         }
         if let Some(rs) = self.run_for_update(&run_id) {
-            rs.confirm_cancel = false;
+            rs.confirm_cancel = None;
             rs.action_error = error.clone();
         }
         let asked = self.cancel_run_confirm.as_ref();

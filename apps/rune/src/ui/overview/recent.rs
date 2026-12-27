@@ -129,7 +129,7 @@ pub(super) fn recent_runs_section(state: &AppState, theme: &UsineTheme) -> El {
                             ))
                             .children(pr_badge),
                     )
-                    .children(approval_reason(run.approval_reason.as_deref(), theme)),
+                    .children(approval_reason(run, theme)),
                 text(short_loop_name(&run.loop_name).to_owned())
                     .font(theme.body_sm())
                     .color(theme.ink(theme.colors.accent))

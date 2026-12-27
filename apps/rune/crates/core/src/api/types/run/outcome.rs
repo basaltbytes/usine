@@ -103,6 +103,15 @@ impl FailureView {
         }
     }
 
+    /// Whether the agent ended the attempt itself, to ask or because it can't go on. A command that
+    /// was killed for memory before that isn't why the attempt ended.
+    pub fn ended_by_agent(&self) -> bool {
+        matches!(
+            self,
+            Self::QuestionFailure { .. } | Self::BlockedFailure { .. }
+        )
+    }
+
     /// Formats the failure for operator display, using a dynamically resolved `harness_label`
     /// from `ConfigurationCapabilitiesView` when available.
     pub fn display_message(&self, harness_label: Option<&str>) -> String {

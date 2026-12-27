@@ -37,6 +37,12 @@ impl UsineTheme {
         TextStyle::new(12.0, 500.0).lh(16.0).features("'tnum' 1")
     }
 
+    /// A number that changes in a row or a fact. Its hyphens are as wide as its digits, so names keep
+    /// `Kit::ty.ui`.
+    pub fn tabular_ui(&self) -> TextStyle {
+        self.kit.ty.ui.features("'tnum' 1")
+    }
+
     pub fn tabular_xs(&self) -> TextStyle {
         TextStyle::new(12.0, 400.0).lh(16.0).features("'tnum' 1")
     }

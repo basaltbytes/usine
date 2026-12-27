@@ -4,14 +4,14 @@ use rune::{El, icon, row, text};
 use serde_json::Value;
 use usine_rune_core::api::types::{
     AgentBrain, AttemptOutcomeView, FactoryOverview, ItemRef, PersonalTokenNotice, RunDetailView,
-    RunDurationView, RunVerdict, RunView, VerifiedIssueView, result_parts, run_verdict_view,
+    RunVerdict, RunView, result_parts, run_verdict_view,
 };
 
-use crate::state::{AppState, duration_label_web};
+use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Pill, brand_mark_el, external_pill, state_dot};
 
-use super::harness_label_for;
+use super::{RunTarget, harness_label_for};
 
 // ---------------------------------------------------------------------------
 // Task heading resolution (parity with apps/web/src/lib/runs/item.ts)
@@ -239,7 +239,7 @@ pub fn resolve_run_task_heading(
 // ---------------------------------------------------------------------------
 
 /// Computes the concise verdict for `run` from its state, last attempt outcome, and result marker.
-fn verdict_for_run(run: &RunView) -> RunVerdict {
+pub(super) fn verdict_for_run(run: &RunView) -> RunVerdict {
     let ended_outcome = run
         .attempts
         .last()
@@ -261,44 +261,6 @@ fn verdict_mark(verdict: &RunVerdict, theme: &UsineTheme) -> El {
     } else {
         state_dot(verdict.state, theme)
     }
-}
-
-/// Renders the status sentence alongside any named outcome.
-pub fn run_state_line_el(detail: &RunDetailView, state: &AppState, theme: &UsineTheme) -> El {
-    let verdict = verdict_for_run(&detail.run);
-    row()
-        .key("run-state-line")
-        .gap(6.0)
-        .center_y()
-        .shrink()
-        .min_w(0.0)
-        .child(verdict_mark(&verdict, theme))
-        .child(
-            text(super::state_line::run_state_line(detail))
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .shrink()
-                .min_w(0.0)
-                .wrap(),
-        )
-        .children((verdict.state == "outcome").then(|| {
-            text(verdict.label)
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.text_muted)
-                .wrap()
-                .shrink()
-        }))
-        .children(
-            // The state line already has the longer sentence once a try has failed.
-            super::reconnection_line(detail.run.reconnection.as_ref(), state)
-                .filter(|_| detail.run.reconnecting.is_none())
-                .map(|line| {
-                    text(line)
-                        .role("status")
-                        .font(theme.kit.ty.ui)
-                        .color(theme.colors.text_muted)
-                }),
-        )
 }
 
 /// Renders a Run's verdict mark (cross for `Failed`, semantic dot otherwise) and concise label.
@@ -372,66 +334,6 @@ pub fn run_who_el(agent: &str, brain: &AgentBrain, state: &AppState, theme: &Usi
         }))
 }
 
-/// Renders total attempt duration, ticking live via `LiveText` while an attempt is running.
-pub fn duration_fact_el(
-    duration: &RunDurationView,
-    run_id: &str,
-    state: &AppState,
-    theme: &UsineTheme,
-) -> El {
-    let prefix = if duration.unmeasured > 0 {
-        "at least "
-    } else {
-        ""
-    };
-    let tooltip = if duration.unmeasured == 0 {
-        "Total attempt time".to_owned()
-    } else {
-        let noun = if duration.unmeasured == 1 {
-            "attempt"
-        } else {
-            "attempts"
-        };
-        format!(
-            "{} {noun} not counted: no recorded end time",
-            duration.unmeasured
-        )
-    };
-
-    if let Some(since) = duration.running_since.as_deref() {
-        let handle = state.live_clocks.bind_duration(
-            format!("run-duration-{run_id}"),
-            since,
-            duration.ended_millis,
-            prefix,
-            "",
-            None,
-            state.deterministic_now_ms,
-        );
-        return handle
-            .el()
-            .font(theme.mono_sm())
-            .color(theme.colors.text_muted)
-            .help(tooltip);
-    }
-
-    let formatted = if duration.ended_millis == 0 {
-        "—".to_owned()
-    } else {
-        duration_label_web(duration.ended_millis)
-    };
-    let label = if duration.unmeasured > 0 && duration.ended_millis > 0 {
-        format!("{prefix}{formatted}")
-    } else {
-        formatted
-    };
-
-    text(label)
-        .font(theme.mono_sm())
-        .color(theme.colors.text_muted)
-        .help(tooltip)
-}
-
 const ITEM_PILL_MAX_W: f32 = 340.0;
 
 /// Renders a non-GitHub or fallback [`ItemRef`] label chip, clickable when `item.url` is set.
@@ -462,55 +364,24 @@ pub fn run_item_ref_el(item: &ItemRef, key: &str, theme: &UsineTheme) -> Option<
     )
 }
 
-/// Renders compact clickable verified issue chips opened by an agent during a run (`#1670`).
-pub fn run_issues_strip_el(
-    issues: &[VerifiedIssueView],
-    key_prefix: &str,
+/// Says whose GitHub token the attempts of a run use, and what follows from it.
+pub fn personal_token_els(
+    detail: &RunDetailView,
+    target: RunTarget,
     theme: &UsineTheme,
-) -> Option<El> {
-    if issues.is_empty() {
-        return None;
-    }
-    let mut strip = row()
-        .key(format!("{key_prefix}-issues"))
+) -> Vec<El> {
+    let Some(token) = &detail.personal_token else {
+        return Vec::new();
+    };
+    let key = format!("{}-personal-token", target.key_prefix());
+    let badge = row()
         .w_full()
-        .gap(6.0)
-        .center_y()
-        .flex_wrap()
-        .child(
-            text("Opened issues")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted),
-        );
-
-    for (idx, issue) in issues.iter().enumerate() {
-        let href = issue.url.clone();
-        let chip_label = format!("#{} {}", issue.number, issue.title);
-        let pill = Pill::new(issue.title.clone())
-            .lead(
-                text(format!("#{}", issue.number))
-                    .font(theme.mono_sm())
-                    .color(theme.ink(theme.colors.accent))
-                    .shrink_by(0.0),
-            )
-            .ink(theme.colors.text)
-            .max_w(ITEM_PILL_MAX_W);
-        let chip = if href.trim().is_empty() {
-            pill.build(theme)
-        } else {
-            external_pill(pill, href, theme)
-                .label(chip_label.clone())
-                .help(format!("Open {chip_label}"))
-        }
-        .key(format!("{key_prefix}-issue-{idx}"));
-        strip = strip.child(chip);
-    }
-
-    Some(strip)
+        .child(personal_token_badge_el(token, &key, theme));
+    vec![badge, personal_token_warning_el(token, theme)]
 }
 
 /// Renders a compact muted badge identifying the operator's personal GitHub token used by a run.
-pub fn personal_token_badge_el(pt: &PersonalTokenNotice, key: &str, theme: &UsineTheme) -> El {
+fn personal_token_badge_el(pt: &PersonalTokenNotice, key: &str, theme: &UsineTheme) -> El {
     let tip = if pt.permissions.trim().is_empty() {
         format!("Attempts authenticate with @{}'s personal token.", pt.login)
     } else {
@@ -531,7 +402,7 @@ pub fn personal_token_badge_el(pt: &PersonalTokenNotice, key: &str, theme: &Usin
         .help(tip)
 }
 
-pub fn personal_token_warning_el(pt: &PersonalTokenNotice, theme: &UsineTheme) -> El {
+fn personal_token_warning_el(pt: &PersonalTokenNotice, theme: &UsineTheme) -> El {
     let login = &pt.login;
     let mut warning = Callout::warning()
         .icon(&icons::KEY)

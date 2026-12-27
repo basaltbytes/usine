@@ -167,7 +167,7 @@ const makeRunEngine = Effect.gen(function* () {
   }, Effect.uninterruptible);
 
   const cancel = Effect.fn("RunEngine.cancel")(function* (runId: RunId) {
-    yield* Effect.interruptible(driver.recovered);
+    yield* Effect.interruptible(driver.recoveredFor(runId));
     // One transaction determines whether the Run was open and which Attempt was running.
     const outcome = yield* store.cancel(runId);
     if (outcome._tag === "AlreadyClosed") {

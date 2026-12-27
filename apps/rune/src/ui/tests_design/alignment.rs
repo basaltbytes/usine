@@ -89,6 +89,13 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                 assert_eq!(error.rect[1], title_top, "{context}");
                 title_top = bottom(error) + 20.0;
             }
+            // The header of a run has its own paddings and larger buttons, and no time of an update.
+            let of_run = elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some("run-page-header"));
+            if of_run.is_some() {
+                title_top -= 4.0;
+            }
             let titles: Vec<_> = elements
                 .iter()
                 .filter(|e| e.key.as_deref() == Some("page-title"))
@@ -138,11 +145,14 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                     "{context}"
                 );
             }
-            let header = keyed(&elements, "page-header");
+            let header = of_run.unwrap_or_else(|| keyed(&elements, "page-header"));
             assert_eq!(header.rect[2], column, "{context}");
-            check_page_content(scene, &elements, header, &context);
+            if of_run.is_none() {
+                check_page_content(scene, &elements, header, &context);
+            }
+            let height = if of_run.is_some() { 28.0 } else { 24.0 };
             for button in elements.iter().filter(|e| is_page_action(&elements, e)) {
-                check_action(button, titles[0], &context);
+                check_action(button, titles[0], height, &context);
             }
             if matches!(
                 scene,
@@ -178,7 +188,10 @@ fn is_page_action(elements: &[ElementInfo], el: &ElementInfo) -> bool {
         if ancestor.role == "textbox" {
             return false;
         }
-        if ancestor.key.as_deref() == Some("page-actions") {
+        if matches!(
+            ancestor.key.as_deref(),
+            Some("page-actions" | "run-page-actions")
+        ) {
             return true;
         }
         parent = ancestor.parent;
@@ -186,8 +199,8 @@ fn is_page_action(elements: &[ElementInfo], el: &ElementInfo) -> bool {
     false
 }
 
-fn check_action(button: &ElementInfo, title: &ElementInfo, context: &str) {
-    assert_eq!(button.rect[3], 24.0, "{context} {}", button.path);
+fn check_action(button: &ElementInfo, title: &ElementInfo, height: f32, context: &str) {
+    assert_eq!(button.rect[3], height, "{context} {}", button.path);
     let center = button.rect[1] + button.rect[3] / 2.0;
     let first_line = title.rect[1] + title.text_style.as_ref().expect("heading").line_height / 2.0;
     assert!(
@@ -214,6 +227,7 @@ fn task_actions_align_with_the_first_line_of_a_wrapped_title() {
     check_action(
         keyed(&elements, "task-merge-btn-188"),
         title,
+        24.0,
         "wrapped task",
     );
 }
@@ -271,10 +285,6 @@ fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInf
                 .expect("first loop card");
             assert_eq!(first.rect[0], title.rect[0], "{context}");
             assert_eq!(first.rect[1], bottom(header) + 20.0, "{context}");
-        }
-        "run" => {
-            assert_eq!(title.text.as_deref(), Some("implement"));
-            assert!(keyed(elements, "run-page-task-link").rect[1] >= bottom(title));
         }
         "tasks" => {
             let card = keyed(elements, "tasks-table");

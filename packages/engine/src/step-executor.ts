@@ -87,7 +87,8 @@ export class StepExecutor extends Context.Service<
     readonly workers: Effect.Effect<ReadonlyArray<WorkerName>>;
     /**
      * Returns whether the Attempt's parent task survived an orchestrator restart: it still runs,
-     * or it finished and its result is still on the Worker.
+     * or it finished and its result is still on the Worker. `interrupt` has no parent task to stop for
+     * an Attempt that isn't live.
      */
     readonly isLive: (attemptId: AttemptId) => Effect.Effect<boolean, AttemptFailure>;
     /**
@@ -171,3 +172,21 @@ export class StepExecutor extends Context.Service<
     ) => Effect.Effect<StepCompletion, AttemptFailure>;
   }
 >()("@usine/engine/step-executor/StepExecutor") {}
+
+/**
+ * The checks that the host runs of its Workers at startup. The engine reconciles the Attempts on a
+ * Worker once that Worker's check ends. Without a host's checks, every Worker has answered.
+ */
+export const WorkerStartupChecks = Context.Reference<{
+  /**
+   * Completes once the startup check of `worker` ends, and returns whether the Worker answered it,
+   * passed or not. A check that ran out of time has no answer.
+   */
+  readonly ended: (worker: WorkerName) => Effect.Effect<boolean>;
+  /**
+   * Completes once `worker` answered a check, or the configuration no longer has it.
+   */
+  readonly answered: (worker: WorkerName) => Effect.Effect<void>;
+}>("@usine/engine/WorkerStartupChecks", {
+  defaultValue: () => ({ ended: () => Effect.succeed(true), answered: () => Effect.void }),
+});

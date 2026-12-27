@@ -3,7 +3,7 @@ import type { Submission } from "./engine/submission.ts";
 
 const ADMISSION_SETTING_KEYS = [
   "approval",
-  "approvalReason",
+  "approvalDecision",
   "itemMode",
   "permissions",
   "ciPolicy",

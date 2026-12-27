@@ -1,15 +1,24 @@
 use super::{RunFailure, retry_description, run_line_since, run_line_time_title};
 use crate::commands::{OpensPage, ids};
-use crate::state::{AppState, BoardMovePhase, elapsed_label};
+use crate::state::{AppState, BoardMovePhase, age_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{Callout, open_external_url, usine_mark_running_el};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::stall::{self, StallActionAppearance};
+use chrono::{DateTime, Utc};
 use rune::{Cursor, El, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{BoardTaskView, RunSummaryView, StalledItemView};
 use usine_rune_core::commands::RunActionKind;
+use usine_rune_core::transcript::elapsed_ms_label;
+
+fn elapsed_ms(since: &str, state: &AppState) -> Option<i64> {
+    let since = DateTime::parse_from_rfc3339(since).ok()?;
+    let now = state.deterministic_now_ms;
+    let now = now.unwrap_or_else(|| Utc::now().timestamp_millis());
+    Some(now - since.timestamp_millis())
+}
 
 pub(super) fn progress_message(
     state: &AppState,
@@ -92,19 +101,26 @@ pub(super) fn run_line(
     }
 
     if let Some(since) = run_line_since(run) {
+        // A running attempt has the time that the sidebar and Overview show. The others have an age.
+        let running = run.state == "Running";
         let elapsed_el = if is_drag_overlay {
-            text(elapsed_label(since))
+            let label = match elapsed_ms(since, state).filter(|_| running) {
+                Some(elapsed) => elapsed_ms_label(elapsed),
+                None => age_label(since),
+            };
+            text(label)
                 .font(theme.mono_sm())
                 .color(theme.colors.text_muted)
                 .shrink_by(0.0)
                 .help(run_line_time_title(run.state.as_str(), since))
         } else {
-            let handle = state.live_clocks.bind(
-                format!("board-run-elapsed-{}", run.id),
-                since,
-                LiveClockKind::BoardElapsed,
-                state.deterministic_now_ms,
-            );
+            let key = format!("board-run-elapsed-{}", run.id);
+            let (clocks, now) = (&state.live_clocks, state.deterministic_now_ms);
+            let handle = if running {
+                clocks.bind_elapsed(key, since, 0, "", now)
+            } else {
+                clocks.bind(key, since, LiveClockKind::Age, now)
+            };
             handle
                 .el()
                 .font(theme.mono_sm())

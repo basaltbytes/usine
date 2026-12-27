@@ -227,6 +227,11 @@ const needOrigin = (need: NeedView) => {
       return originOf({ kind: "item", id: need.failure.itemKey });
     case "CycleBudgetNeed":
       return originOf({ kind: "ask", id: need.ask.id });
+    // Their `worker` runs the attempt; the need isn't about it.
+    case "ApprovalNeed":
+    case "BackgroundWaitNeed":
+    case "RunFailureNeed":
+      return originOf({ kind: "need", key: need.attention });
     default:
       return "worker" in need
         ? originOf({ kind: "worker", id: need.worker })

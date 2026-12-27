@@ -49,6 +49,7 @@ import { testAppLayer } from "./support/github-app.ts";
 import { submission, testAgent, testMachineCheck } from "./local-worker/support.ts";
 import { testExecution } from "./support/execution.ts";
 import { schedulerTestLayer } from "./support/sources.ts";
+import { startupChecked } from "./support/startup-checks.ts";
 
 const POOL = WorkerName.make("pool");
 const unused = () => Effect.die("unused");
@@ -193,7 +194,7 @@ const scheduler = (
         Layer.provide(instances ?? fixedConfigLayer(fixtureConfig)),
         Layer.provide(testAppLayer),
       ),
-    );
+    ).pipe(Effect.flatMap(startupChecked));
   });
 
 const executionOf = (runId: RunId, attemptId: AttemptId, reattach = false) =>

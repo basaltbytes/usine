@@ -75,10 +75,11 @@ fn render_running_row(
 ) -> El {
     let run = &entry.run;
     let rid = run.id.clone();
-    let elapsed_handle = state.live_clocks.bind(
+    let elapsed_handle = state.live_clocks.bind_elapsed(
         format!("overview-running-dur-{}", run.id),
         &entry.attempt.started_at,
-        LiveClockKind::BoardElapsed,
+        0,
+        "",
         state.deterministic_now_ms,
     );
     let activity_tip = entry
@@ -192,7 +193,7 @@ fn render_running_row(
     let mut item_col = col()
         .gap(4.0)
         .child(row().w_full().child(subject))
-        .children(approval_reason(run.approval_reason.as_deref(), theme))
+        .children(approval_reason(run, theme))
         .child(
             row()
                 .w_full()

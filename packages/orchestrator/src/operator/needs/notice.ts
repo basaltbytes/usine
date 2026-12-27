@@ -9,6 +9,7 @@ import {
 } from "@usine/core/display";
 import { allowed } from "@usine/core/can";
 import type { OperationName, SourceFailure } from "@usine/core/plugin";
+import type { ApprovalDecision } from "@usine/core/run/approval";
 import { type CoreMessageData, type NeedCode, renderCore } from "@usine/api/messages";
 import { MessageCode } from "@usine/core/message";
 import type { FailureView } from "@usine/api/run";
@@ -147,6 +148,20 @@ const failureFields = (failure: FailureView) => {
       attemptedChildren,
     }),
   });
+};
+
+/** What asks for an approval, or `fallback` for a run without a saved decision. */
+const approvalAsk = (
+  decision: ApprovalDecision | null,
+  fallback: "item" | "none",
+): Pick<CoreMessageData<"run.approval_needed">, "shown" | "label" | "actor"> => {
+  const label = decision?.askLabel ?? "";
+  if (decision === null) return { shown: fallback, label, actor: "" };
+  if (decision.basis === "condition-error") return { shown: "condition_error", label, actor: "" };
+  if (decision.basis !== "condition") return { shown: decision.basis, label, actor: "" };
+  if (label === "") return { shown: "condition", label, actor: "" };
+  const actor = decision.labels.find((read) => read.label === label)?.actor ?? "";
+  return { shown: actor === "" ? "unknown_actor" : "label", label, actor };
 };
 
 const runFailureNotice = ({
@@ -308,8 +323,7 @@ export const needNotice = (
           .map(({ kind, description }) => (description === "" ? kind : `${kind} — ${description}`))
           .join(", "),
       }),
-    ApprovalNeed: ({ loop, repository, runId, item, approvalReason }) => {
-      const reason = approvalReason === null || approvalReason === "" ? null : approvalReason;
+    ApprovalNeed: ({ loop, repository, runId, item, approvalDecision }) => {
       const title = item === null || item.title === "" ? null : item.title;
       return notice(
         "run.approval_needed",
@@ -318,13 +332,9 @@ export const needNotice = (
           loop,
           repository,
           runId,
-          approvalReason,
           item: item === null ? null : item.title,
-          ...(reason !== null
-            ? { shown: "reason" as const, text: reason }
-            : title !== null
-              ? { shown: "item" as const, text: title }
-              : { shown: "none" as const, text: "-" }),
+          text: title ?? "-",
+          ...approvalAsk(approvalDecision, title === null ? "none" : "item"),
         },
         itemAction(item?.url),
       );

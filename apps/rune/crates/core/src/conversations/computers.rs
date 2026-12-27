@@ -11,7 +11,7 @@ use crate::api::types::{
     BrainSpec, ComputerView, ConversationStatusView, Effort, HarnessReport, Place, PlaceChoice,
     RanOn, TurnFailureView, TurnStateView,
 };
-use crate::transcript::elapsed_label;
+use crate::transcript::age_label;
 
 /// A sentence of `packages/api/src/computer/sentences.json`, which both apps show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
@@ -309,9 +309,9 @@ pub fn connection_line<Tz: TimeZone>(computer: &ComputerView, now: &DateTime<Tz>
     if computer.connected {
         return Sentence::ConnectedWith.with(&[("line", &computer.line)]);
     }
-    let time = match elapsed_label(&computer.last_seen, now).as_str() {
+    let time = match age_label(&computer.last_seen, now).as_str() {
         "now" => "just now".to_owned(),
-        elapsed => format!("{elapsed} ago"),
+        age => format!("{age} ago"),
     };
     Sentence::LastSeen.with(&[("time", &time)])
 }

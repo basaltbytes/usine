@@ -658,6 +658,33 @@ fn the_menu_closes_when_its_row_leaves_the_list() {
     assert!(rt.find("running-run-142").is_some());
 }
 
+/// Catches a menu under the card of its row, one whose **Open** goes elsewhere than a press on the
+/// row, and one that has the page of the run twice.
+#[test]
+fn the_menu_of_a_running_row_takes_the_place_of_its_card_and_opens_the_run_page() {
+    let (mut rt, _sent) = mount("sidebar", |_| {});
+    let (row, card) = ("nav-run-run-31", "sidebar-run-card-card");
+    let (x, y) = rt.find(row).expect("the row");
+    rt.pointer_move(x, y);
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.find(card).is_some());
+
+    right_click(&mut rt, row);
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.find(card).is_none());
+    assert!(!entries(&rt).contains(&"Open run page".to_owned()));
+    click(&mut rt, "open");
+    let page = Route::RunDetail {
+        project: Some("billing".to_owned()),
+        run_id: "run-31".to_owned(),
+    };
+    assert_eq!(rt.state.route, page);
+}
+
 /// Catches the menu of a page that stays after its row left the sidebar, also while the board of the
 /// project is still on screen.
 #[test]

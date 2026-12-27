@@ -4,7 +4,7 @@ import type { AttemptId } from "@usine/core/attempt";
 import { ChildTarget, ParentTarget } from "@usine/core/attempt/channel";
 import type { RunDetailView } from "@usine/api/run";
 import { Option } from "effect";
-import { useId, useRef, useState } from "react";
+import { type Ref, useId, useImperativeHandle, useRef, useState } from "react";
 import { cn } from "~/lib/utils";
 import { SessionComposer } from "~/components/runs/intervention/session-composer";
 import { Conversation, type ReaderRequest } from "~/components/runs/transcript/conversation";
@@ -63,12 +63,19 @@ const rowSession = (row: ChapterRow): string | null => {
   }
 };
 
+/** What the run's header does to the workspace under it. */
+export interface RunWorkspaceHandle {
+  /** Shows the document of the event that opened the run. */
+  readonly showTrigger: () => void;
+}
+
 type RunWorkspaceProps = {
+  readonly ref?: Ref<RunWorkspaceHandle>;
   readonly detail: RunDetailView;
   readonly history: TranscriptHistory;
 };
 
-export const RunWorkspace = ({ detail, history }: RunWorkspaceProps) => {
+export const RunWorkspace = ({ ref, detail, history }: RunWorkspaceProps) => {
   const run = detail.run;
   const outlineId = useId();
   const { document, through, revision, githubChanges } = useRunReader(detail);
@@ -124,6 +131,7 @@ export const RunWorkspace = ({ detail, history }: RunWorkspaceProps) => {
     follow({ attemptId: chapter.attemptId, checkpointKey: null });
     show({ messageId: first?.key ?? chapter.key, tool: null });
   };
+  useImperativeHandle(ref, () => ({ showTrigger: () => select({ _tag: "Event" }) }));
   const selectError = (error: NavigableRow) => {
     setSelectedError(error.key);
     const chapter = chapterOf(document, error.key);
@@ -157,7 +165,7 @@ export const RunWorkspace = ({ detail, history }: RunWorkspaceProps) => {
         onClick={() => setOutlineOpen((open) => !open)}
         variant="disclosure-outline"
         size="navigation"
-        className="mx-4 mb-2 justify-between text-left md:mx-5 lg:hidden"
+        className="mx-4 my-2 justify-between text-left md:mx-6 lg:hidden"
       >
         <span className="font-medium">Outline</span>
         <span className="flex items-center gap-2 text-muted-foreground">
@@ -208,9 +216,9 @@ export const RunWorkspace = ({ detail, history }: RunWorkspaceProps) => {
           )
         }
         className={cn(
-          "shrink-0 overflow-y-auto px-3 pb-4 lg:block lg:w-72 lg:border-r",
+          "shrink-0 overflow-y-auto px-3 pb-4 lg:block lg:pt-2 lg:w-72 lg:border-r",
           outlineOpen
-            ? "mx-4 mb-3 max-h-[60svh] rounded-md border md:mx-5 lg:mx-0 lg:mb-0 lg:max-h-none lg:rounded-none lg:border-y-0 lg:border-l-0"
+            ? "mx-4 mb-3 max-h-[60svh] rounded-md border md:mx-6 lg:mx-0 lg:mb-0 lg:max-h-none lg:rounded-none lg:border-y-0 lg:border-l-0"
             : "hidden",
         )}
       />

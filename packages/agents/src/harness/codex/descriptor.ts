@@ -12,7 +12,6 @@ import {
   WorkerRequirements,
 } from "../harness.ts";
 import { apiKeys, HarnessPool } from "../pool.ts";
-import { codexMark } from "./mark.ts";
 
 /** The ChatGPT subscription. Codex reports its primary and secondary windows together. */
 export const chatgptPlan = PoolDescriptor.make({
@@ -166,7 +165,7 @@ const planCapabilities = {
 export const codex = HarnessDescriptor.make({
   id: Harness.make("codex"),
   label: "Codex",
-  mark: codexMark,
+  mark: Option.getOrNull(openai.mark),
   worker: WorkerRequirements.make({
     install: [{ name: "@openai/codex", version: CODEX_CLI_VERSION }],
     versions: [CODEX_CLI_VERSION, CODEX_FIXTURE_VERSION],

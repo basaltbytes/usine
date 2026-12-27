@@ -11,14 +11,17 @@ export type RunAction =
   | { readonly _tag: "EditRetry" }
   | { readonly _tag: "RunAgain" }
   | { readonly _tag: "EditRunAgain" }
-  | { readonly _tag: "Resolve"; readonly attemptId: AttemptId; readonly question: boolean }
-  | { readonly _tag: "Cancel" };
+  | { readonly _tag: "Resolve"; readonly attemptId: AttemptId; readonly question: boolean };
 
-/** The Run's allowed actions by prominence: one primary button, one secondary button, and a menu. */
+/**
+ * The Run's allowed actions by prominence: one primary button, one secondary button, and a menu.
+ * The menu ends with Cancel run if the Run is `cancelable`.
+ */
 export interface ActionPlan {
   readonly primary: RunAction | null;
   readonly secondary: RunAction | null;
   readonly more: ReadonlyArray<RunAction>;
+  readonly cancelable: boolean;
 }
 
 type Tag = RunAction["_tag"];
@@ -32,7 +35,6 @@ export const actionLabel = (action: RunAction): string =>
     RunAgain: () => runActionLabel.runAgain,
     EditRunAgain: () => "Edit and run again",
     Resolve: ({ question }) => (question ? "Mark answered" : "Mark resolved"),
-    Cancel: () => runActionLabel.cancel,
   });
 
 /** A Run, and whether the loaded definition of its Agent differs from the Run's. */
@@ -69,14 +71,13 @@ export const actionPlan = ({ run, agentDefinitionChanged }: PlannedRun): ActionP
           } as const,
         ]
       : []),
-    ...(can.cancel.allowed ? [{ _tag: "Cancel" } as const] : []),
   ];
   const pick = (tags: ReadonlyArray<Tag>) =>
     tags.flatMap((tag) => allowed.filter((action) => action._tag === tag));
-  const placed = ((): ActionPlan => {
+  const placed = ((): Omit<ActionPlan, "cancelable"> => {
     if (can.approve.allowed) {
       const [primary = null] = pick(["Approve"]);
-      return { primary, secondary: null, more: pick(["Cancel"]) };
+      return { primary, secondary: null, more: [] };
     }
     if (run.state._tag === "Failed") {
       // A question, a blocker, or labels to apply by hand ends with the operator, not a retry.
@@ -94,11 +95,13 @@ export const actionPlan = ({ run, agentDefinitionChanged }: PlannedRun): ActionP
       );
       return { primary, secondary, more };
     }
-    const [secondary = null, ...more] = pick(
-      can.runAgain.allowed ? ["RunAgain", "EditRunAgain"] : ["Cancel"],
-    );
+    const [secondary = null, ...more] = pick(["RunAgain", "EditRunAgain"]);
     return { primary: null, secondary, more };
   })();
   const used = new Set([placed.primary, placed.secondary, ...placed.more]);
-  return { ...placed, more: [...placed.more, ...allowed.filter((action) => !used.has(action))] };
+  return {
+    ...placed,
+    more: [...placed.more, ...allowed.filter((action) => !used.has(action))],
+    cancelable: can.cancel.allowed,
+  };
 };

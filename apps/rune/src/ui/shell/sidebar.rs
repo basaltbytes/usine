@@ -23,6 +23,9 @@ use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::usine_mark_el;
 
+/// Between the edges of the sidebar and what it lists.
+const LIST_PADDING: f32 = 8.0;
+
 pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
     let k = &theme.kit;
     let sidebar = Sidebar::new().inset(0.0).header_padding(2.0, 8.0);
@@ -39,6 +42,7 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
         .label("Navigation")
         .focus_group()
         .w_full()
+        .px(LIST_PADDING)
         .pb(8.0)
         .children(state.slots.sidebar.contents(state).map(|(_, entry)| entry));
 
@@ -46,20 +50,27 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
         .child(
             col()
                 .key("sidebar-scroll")
-                .w_full()
+                // The pane insets its content. The list does instead, so that a row can reach both
+                // edges.
+                .mx(-LIST_PADDING)
                 .grow(1.0)
                 .shrink()
                 .min_h(0.0)
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .on_wheel(|s: &mut AppState, _, tx: &mut Tx| {
+                    if !s.hover_cards.close() {
+                        tx.live_only();
+                    }
+                    false
+                })
                 .child(list)
                 .scroll_bar_styled(theme.scroll_bar()),
         )
         .child(
             col()
-                // The pane insets its content; the account row reaches both edges.
-                .mx(-8.0)
+                .mx(-LIST_PADDING)
                 .h(40.0)
                 .shrink_by(0.0)
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
@@ -94,6 +105,10 @@ pub(crate) fn lists_groups(state: &AppState) -> bool {
 
 fn shows(state: &AppState, entry: &str) -> bool {
     state.can_read_overview() && state.slots.sidebar.shows(entry, state)
+}
+
+pub(super) fn mount_run_card(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
+    running::mount_card(state, theme, overlays);
 }
 
 pub(super) fn mount_account_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {

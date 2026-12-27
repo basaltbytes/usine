@@ -2979,7 +2979,6 @@ it.live.each([
               run.state._tag === "Succeeded" ||
               run.state._tag === "Failed",
           );
-          const reason = Option.getOrElse(fix.approvalReason, () => "");
           if (expected === "required") {
             assert.strictEqual(fix.run.state._tag, "Waiting");
             assert.deepStrictEqual(fix.attempts, []);
@@ -2989,11 +2988,13 @@ it.live.each([
             const tasks = yield* Ref.get(setup.tasks);
             assert.include(tasks[1] ?? "", "TypeError: failing CI log");
           }
-          if (current === "required") assert.include(reason, "the loop requires approval");
-          else {
-            assert.include(reason, `condition evaluated to ${expected === "required"}`);
-            assert.include(reason, current);
-          }
+          const { basis, condition, required } = Option.getOrThrow(fix.approvalDecision);
+          assert.deepStrictEqual(
+            [basis, condition, required],
+            current === "required"
+              ? ["loop", null, true]
+              : ["condition", current, expected === "required"],
+          );
           const linked = yield* reader.ciFixRuns([sourceId]);
           assert.strictEqual(linked.get(sourceId)?.runId, fixId.value);
           yield* engine.drain;

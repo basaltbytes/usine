@@ -49,7 +49,7 @@ fn approval_need(id: &str, run_id: &str, number: u64) -> NeedView {
         "runId": run_id,
         "repository": "acme/core",
         "loop": "core/implement",
-        "approvalReason": "Needs operator approval",
+        "approvalDecision": { "required": true, "basis": "loop", "labels": [] },
         "item": { "number": number, "title": "Ship feature" }
     }))
 }
@@ -204,7 +204,7 @@ fn attention_notifications_seed_without_spam_deduplicate_batch_and_cap_memory() 
     assert_eq!(
         second_batch[0],
         rune_notify::Notification::new("need-3", "Approval required for core/implement")
-            .body("Needs operator approval")
+            .body("Always asks")
             .info("kind", "run")
             .info("run_id", "run-3")
             .info("project", "core")

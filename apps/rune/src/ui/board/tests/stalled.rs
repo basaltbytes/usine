@@ -320,6 +320,7 @@ fn a_stalled_card_and_the_drawer_of_its_run_send_an_action_once() {
             let mut detail = sample_run_detail();
             detail.run.id = "run-139".to_owned();
             detail.run.state = "Succeeded".into();
+            detail.run.pull_request_url = None;
             detail.run.can = RunCan {
                 run_again: Can::allowed(),
                 ..RunCan::default()

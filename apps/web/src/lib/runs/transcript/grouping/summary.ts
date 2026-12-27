@@ -156,3 +156,23 @@ export const callActivityLabel = (view: ToolPresentation): string =>
     agent: "Delegating",
     tool: `Running ${view.title}`,
   })[view.category];
+
+/** What a call in progress does: a word for its kind, and its subject, such as a path. */
+export interface CallStep {
+  readonly verb: string;
+  readonly subject: string;
+}
+
+/** Returns what a call in progress does, in one word per kind of call. */
+export const callStep = (view: ToolPresentation): CallStep => ({
+  verb: {
+    command: "Running",
+    read: "Reading",
+    edit: "Editing",
+    write: "Writing",
+    search: "Searching",
+    agent: "Delegating",
+    tool: `Running ${view.title}`,
+  }[view.category],
+  subject: view.subject,
+});

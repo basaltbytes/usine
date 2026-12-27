@@ -128,7 +128,10 @@ fn collect_unlabeled_interactive(node: &Value, path: &mut Vec<String>, out: &mut
 fn is_freeform_pan_viewport(el: &ElementInfo) -> bool {
     el.key
         .as_deref()
-        .is_some_and(|k| k == "loops-canvas-viewport" || k.starts_with("flow-viewport-"))
+        // The drawing of a logo can have empty space around it, which its box cuts off.
+        .is_some_and(|k| {
+            matches!(k, "loops-canvas-viewport" | "mark-crop") || k.starts_with("flow-viewport-")
+        })
 }
 
 fn has_horizontal_scroll_ancestor(elements: &[ElementInfo], mut idx: usize) -> bool {
@@ -552,7 +555,7 @@ fn a_clock_that_grows_keeps_every_character() {
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     let mut texts = rt.elements().into_iter().filter_map(|e| e.text);
-    assert!(texts.any(|text| text.starts_with("1500 h")));
+    assert!(texts.any(|text| text.starts_with("1500h")));
     assert_layout_invariants(&rt, 1360.0, 860.0, "run");
 }
 

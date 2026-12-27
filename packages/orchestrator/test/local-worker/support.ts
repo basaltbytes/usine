@@ -292,6 +292,13 @@ export const localRuntime = (
     ),
   );
 
+/**
+ * Waits until startup has reconciled the Attempts of the closed Run `runId`. A cancel waits for that
+ * and then changes nothing on a closed Run.
+ */
+export const startupReconciled = (engine: RunEngine["Service"], runId: RunId) =>
+  engine.cancel(runId).pipe(Effect.timeout("10 seconds"));
+
 export const withLocalEngine = <A, E, R>(
   options: LocalRuntimeOptions,
   use: (options: {

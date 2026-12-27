@@ -25,7 +25,7 @@ use super::{
     WorkersUiState,
 };
 use crate::theme::UsineTheme;
-use crate::ui::live_clock::{AGE_CADENCE, LiveClockKind, LiveClockStore};
+use crate::ui::live_clock::{AGE_CADENCE, LiveClockStore};
 
 impl AppState {
     pub fn new(instance_dir: PathBuf, cmd_tx: Option<UnboundedSender<AppCommand>>) -> Self {
@@ -118,6 +118,8 @@ impl AppState {
             notification_tray_open: false,
             pending_needs: Vec::new(),
             approval_refusals: HashMap::new(),
+            hover_cards: Default::default(),
+            run_id_copied: None,
             tray_confirm_cancel: None,
             overview_confirm_cancel: None,
             row_menu: None,
@@ -465,7 +467,8 @@ impl AppState {
         }
 
         if self.sidebar_shows_attempt() {
-            consider(LiveClockKind::BoardElapsed.cadence());
+            // The clock itself asks for each second of the first minute.
+            consider(Duration::from_secs(15));
         }
         if self.sidebar_shows_conversation() {
             consider(AGE_CADENCE);

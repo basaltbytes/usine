@@ -9,6 +9,7 @@ mod controls;
 mod forms;
 mod gate;
 mod header;
+mod hover_card;
 mod keycap;
 mod labels;
 mod link_routing;
@@ -34,7 +35,7 @@ pub(crate) use brand::USINE_MARK_TILES;
 pub(crate) use brand::cached_brand_mark_shape;
 pub use brand::{
     brand_mark_el, repository_mark_el, repository_mark_with_pixels, usine_mark_badge,
-    usine_mark_el, usine_mark_running_el,
+    usine_mark_el, usine_mark_running_el, usine_mark_working_el,
 };
 pub use callout::Callout;
 pub use cards::{
@@ -48,12 +49,15 @@ pub use controls::{reveal_current_option, two_step_danger_button};
 pub use forms::{dialog_footer, fact_row, field_block, field_divider, field_row, filter_field};
 pub use gate::{gate_card, gate_header, gate_screen, gate_target_row};
 pub use header::page_heading;
+pub(crate) use header::refresh_warning;
+pub(crate) use hover_card::mount_hover_card;
 pub use keycap::{
     key_legend, keycaps, keycaps_on, keycaps_on_accent, keycaps_width, tooltip_look,
     with_shortcut_help,
 };
 pub use labels::{described_label_chip, github_label_chip, label_pill, project_label_chip};
-pub use menu::{MenuItemExt, mount_with_pages};
+pub(crate) use menu::menu_surface;
+pub use menu::{MenuItemExt, MenuRow, mount_with_pages};
 pub use option_list::OptionList;
 pub use page::{keep_scroll, page_frame, page_header, page_scroll, section_heading};
 pub use pill::{

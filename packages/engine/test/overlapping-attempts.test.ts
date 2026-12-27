@@ -17,7 +17,7 @@ import {
 import { RunEngine } from "../src/engine/engine.ts";
 import { Submission } from "../src/engine/submission.ts";
 import { StepExecutor } from "../src/step-executor.ts";
-import { engineLayer, submission, withInstance } from "./support.ts";
+import { engineLayer, eventually, submission, withInstance } from "./support.ts";
 
 /** Two Loops' Runs of the developer Agent on pull request 71 (#429). */
 const onPullRequest = (number: number, loop: string) =>
@@ -145,7 +145,7 @@ describe("an Attempt's windows", () => {
         const [reviewAttempt] = (yield* secondEngine.inspect(review.runId)).attempts;
         const [fixAttempt] = (yield* secondEngine.inspect(fix.runId)).attempts;
         assert(reviewAttempt !== undefined && fixAttempt !== undefined);
-        const contentsState = yield* Ref.get(read);
+        const contentsState = yield* eventually(Ref.get(read), (seen) => seen.size === 2);
         assert.deepStrictEqual(
           contentsState,
           new Map([

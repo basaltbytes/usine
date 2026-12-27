@@ -127,8 +127,6 @@ const sheetTitleVariants = cva("text-md font-semibold text-foreground", {
   variants: {
     variant: {
       heading: "border-b px-4 py-4 pr-14",
-      // A name with a state after it, which wraps under the name.
-      display: "flex flex-wrap items-center gap-x-3 gap-y-1 text-xl tracking-tight",
     },
   },
 });

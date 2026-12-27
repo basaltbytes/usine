@@ -1,9 +1,9 @@
 use super::{demo_brain, detail::sample_run_detail, seed_ready_base};
 use crate::state::{AppState, DisclosureState, OutlineSelection, Route, RunState};
 use usine_rune_core::api::types::{
-    AttemptOutcomeView, AttemptSummaryView, Can, FailureView, MachineQuotaWaitView, MachineView,
-    Message, PersonalTokenNotice, ProviderRetryView, ReconnectionView, RunCan, RunDetailView,
-    RunStateView, RunSummaryView, UnconfirmedStopView, UpgradeWaitView,
+    AttemptOutcomeView, AttemptSummaryView, Can, FailureView, HandedOffView, MachineQuotaWaitView,
+    MachineView, Message, PersonalTokenNotice, ProviderRetryView, ReconnectionView, RunCan,
+    RunDetailView, RunStateView, RunSummaryView, UnconfirmedStopView, UpgradeWaitView,
 };
 
 pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunSummaryView {
@@ -50,7 +50,7 @@ pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunS
             out_of_memory: None,
         }],
         approval: None,
-        approval_reason: None,
+        approval_decision: None,
         run_again: None,
         pull_request_url: Some("https://github.com/acme/core/pull/188".to_owned()),
         failure_unresolved: state == "Failed",
@@ -243,6 +243,20 @@ pub(super) fn ended(state: &mut AppState, status: &str) {
             last.ended_at = Some("2026-12-08T21:40:00Z".into());
         }
         run.selection = Some(OutlineSelection::Task);
+    }
+}
+
+/// A fix run goes on with the work after CI failed.
+pub(super) fn handed_off(state: &mut AppState) {
+    ended(state, "HandedOff");
+    let run = state.active_run.as_mut();
+    if let Some(detail) = run.and_then(|run| run.detail.as_mut()) {
+        detail.run.handoff = Some(HandedOffView {
+            reason: "2 checks failed on the pull request".into(),
+            head: "abc12345".into(),
+            fix_loop: "core/fix-ci".into(),
+            fix_run_id: "1a2b3c4d-0000".into(),
+        });
     }
 }
 

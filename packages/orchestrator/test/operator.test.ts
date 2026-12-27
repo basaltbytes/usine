@@ -68,13 +68,19 @@ import {
   AttemptContext,
   AttemptTask,
   CapacityGroup,
+  OutOfMemoryKills,
 } from "@usine/core/attempt";
 import { EventId, Event } from "@usine/core/event";
 import { ItemKey, PullRequestNumber as CoreItemNumber } from "@usine/core/item";
 import { gitHubItemKey, GitHubItemNumber } from "@usine/github/item";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId, Run } from "@usine/core/run";
-import { ApprovalSource, RunApproval } from "@usine/core/run/approval";
+import {
+  ApprovalDecision,
+  ApprovalLabel,
+  ApprovalSource,
+  RunApproval,
+} from "@usine/core/run/approval";
 import { StepResult } from "@usine/core/step/result";
 import {
   SshDestination,
@@ -82,6 +88,7 @@ import {
   WorkerName,
   WriterAccount,
   WriterAccountId,
+  ContainerMemoryMib,
 } from "@usine/core/worker";
 import { AgentFile } from "@usine/config/agent";
 import { GitHubLabelName } from "@usine/core/label";
@@ -1388,6 +1395,11 @@ describe("Operator", () => {
         onGreen: [],
         loopLabels: "recorded",
       });
+      const outOfMemory = OutOfMemoryKills.make({
+        kills: 1,
+        memoryMib: ContainerMemoryMib.make(4096),
+        processes: [],
+      });
       for (const unfinishedCi of [Option.none<CiHandoff>(), Option.some(handoff)]) {
         const failed = RunSnapshot.make({
           ...snapshot,
@@ -1403,6 +1415,7 @@ describe("Operator", () => {
           attempts: [
             Attempt.make({
               ...original,
+              outOfMemory: Option.some(outOfMemory),
               outcome: Option.some(
                 AttemptFailed.make({
                   failure: InfraFailure.make({
@@ -1432,6 +1445,11 @@ describe("Operator", () => {
           );
           const need = overview.needsYou.find((entry) => entry._tag === "RunFailureNeed");
           assert(need?._tag === "RunFailureNeed");
+          assert.deepStrictEqual(need.outOfMemory, outOfMemory);
+          assert.deepStrictEqual(
+            [need.brain, need.worker, need.startedAt],
+            [original.brain, original.worker, DateTime.formatIso(original.startedAt)],
+          );
           if (Option.isSome(unfinishedCi)) {
             assert.strictEqual(need.unfinishedCiAttemptId, original.id);
             assert.deepStrictEqual(
@@ -2490,7 +2508,16 @@ describe("Operator", () => {
               RunAgainRequest.make({
                 step: loop.step,
                 approval: "required",
-                approvalReason: Option.some("Approval required: the loop requires approval"),
+                approvalDecision: Option.some(
+                  ApprovalDecision.make({
+                    required: true,
+                    basis: "loop",
+                    condition: null,
+                    error: null,
+                    askLabel: null,
+                    labels: [],
+                  }),
+                ),
                 cycleLimit: Option.some(CycleLimit.make(5)),
                 permissions: "read",
                 context: AttemptContext.make({
@@ -2503,7 +2530,7 @@ describe("Operator", () => {
           ]);
           for (const [approval, expected] of [
             ['item.number == 99 && repo.owner == "basaltbytes"', "none"],
-            ['item.labelEvents["ready-for-agent"].actor.type != "User"', "required"],
+            ['repo.owner == "basaltbytes"', "required"],
           ] as const) {
             const conditional = LoadedInstance.make({
               ...configured,
@@ -2512,7 +2539,13 @@ describe("Operator", () => {
             yield* Ref.set(currentInstance, conditional);
             yield* operator.runAgain(runId, edit);
             assert.strictEqual(requests.at(-1)?.[1].approval, expected);
-            (requests.at(-1)?.[1].approvalReason ?? Option.none()).pipe(Option.isSome, assert);
+            const { basis, condition, required } = Option.getOrThrow(
+              requests.at(-1)?.[1].approvalDecision ?? Option.none(),
+            );
+            assert.deepStrictEqual(
+              [basis, condition, required],
+              ["condition", approval, expected === "required"],
+            );
           }
           yield* Ref.set(currentInstance, configured);
           const unknownAgent = yield* Effect.flip(
@@ -2551,6 +2584,7 @@ describe("Operator", () => {
       const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
       const requests: Array<RunAgainRequest> = [];
       const asked: Array<[SubscribedLoop, Source, Schema.Json]> = [];
+      const sourceLabel = ApprovalLabel.make({ label: "noted", actor: "alice", actorType: "User" });
       const conditional = LoopFile.make({ ...loop, approval: Source.make("true") });
       const configured = LoadedInstance.make({ ...fixtureInstance, loops: [conditional] });
       yield* Effect.gen(function* () {
@@ -2572,8 +2606,17 @@ describe("Operator", () => {
         assert.deepStrictEqual(asked[0]?.[2], snapshot.event.payload);
         assert.strictEqual(requests[0]?.approval, "required");
         assert.deepStrictEqual(
-          requests[0]?.approvalReason,
-          Option.some("Approval required: condition evaluated to true (true). Noted by the source"),
+          requests[0]?.approvalDecision,
+          Option.some(
+            ApprovalDecision.make({
+              required: true,
+              basis: "condition",
+              condition: "true",
+              error: null,
+              askLabel: "noted",
+              labels: [sourceLabel],
+            }),
+          ),
         );
       }).pipe(
         Effect.provide(
@@ -2610,7 +2653,11 @@ describe("Operator", () => {
             noMerging,
             (subscribed, policy, payload) => {
               asked.push([subscribed, policy, payload]);
-              return { required: Option.none(), notes: ["Noted by the source"] };
+              return {
+                required: Option.none(),
+                labels: [sourceLabel],
+                askLabel: Option.some("noted"),
+              };
             },
           ).pipe(Layer.provide(fixedInstanceLayer(configured))),
         ),
@@ -2665,6 +2712,8 @@ describe("Operator", () => {
         const need = overview.needsYou.find((need) => need._tag === "CycleBudgetNeed");
         assert(need?._tag === "CycleBudgetNeed");
         assert.deepStrictEqual(need.ask, ask);
+        // The blocked loop's agent, since a budget has no run.
+        assert.deepStrictEqual([need.brain, need.worker, need.startedAt], [brain, null, null]);
         assert.strictEqual(overview.projects[0]?.status, "needs-you");
         assert(
           overview.projects[0]?.board.lanes.some((lane) =>

@@ -27,7 +27,7 @@ import {
   type WorkerMachines,
 } from "@usine/executor";
 import { CredentialHolders, type Submission } from "@usine/engine/engine";
-import { StepExecutor, type WorkerLease } from "@usine/engine/step-executor";
+import { StepExecutor, type WorkerLease, WorkerStartupChecks } from "@usine/engine/step-executor";
 import { GitHubIdentity } from "@usine/github/identity";
 import {
   type Brand,
@@ -376,7 +376,7 @@ export const stepExecutorLayer = (
         const item: ScopedChange = { audience, target: target.success };
         return [run, item];
       });
-      const reattachments = yield* reattachmentsFor(executor, (run) =>
+      const reattachments = yield* reattachmentsFor(executor, preflight.checks, (run) =>
         runChanges(run.runId, run).pipe(Effect.flatMap(bus.publish)),
       );
       const provisioning = yield* provisioningPausesFor(instances, (worker) =>
@@ -621,7 +621,7 @@ export const stepExecutorLayer = (
         ...current,
         brains: EffectArray.dedupe([...brains, ...current.brains]),
       };
-      yield* preflight.exclusive.withPermit(preflight.start(workers, startupRoster));
+      yield* preflight.start(workers, startupRoster);
       yield* Effect.forEach(
         workers.filter(({ paused }) => paused),
         (worker) =>
@@ -1077,14 +1077,12 @@ export const stepExecutorLayer = (
         queue: Effect.tx(Effect.all([TxPriorityQueue.toArray(pending), availablePool])).pipe(
           Effect.map(([queued, current]) => queuedRuns(queued, current)),
         ),
-        preflights: preflight.records,
-        checking: preflight.checking,
+        ...preflight.status,
         runPreflight: (worker) =>
           preflight.run(
             worker,
             TxRef.get(pool).pipe(Effect.map((current) => current.get(worker)?.leased ?? 0)),
           ),
-        unavailable: preflight.unavailable,
         machines: machines === undefined ? Effect.succeed([]) : machines.machines,
         machineStarts: machines === undefined ? Effect.succeed([]) : machines.starts,
         reconnecting: reattachments.current,
@@ -1140,6 +1138,7 @@ export const stepExecutorLayer = (
       });
       return Context.make(StepExecutor, stepExecutor).pipe(
         Context.add(WorkerStatus, status),
+        Context.add(WorkerStartupChecks, preflight.checks),
         Context.add(CredentialHolders, {
           current: Ref.get(declaredWorkers).pipe(Effect.map(credentialHolderOf)),
         }),

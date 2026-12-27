@@ -341,6 +341,48 @@ impl PageRow {
     }
 }
 
+/// The frame of a row that reaches both edges of the sidebar and runs `command` on a press. A row
+/// with the menu of `of` stays lit while that is open. The caller adds the paddings and what the row
+/// shows.
+pub(super) fn full_width_row(
+    key: String,
+    label: String,
+    selected: bool,
+    state: &AppState,
+    command: CommandCall,
+    of: Option<RowItem>,
+) -> El {
+    let k = &state.theme.kit;
+    let page = command.clone();
+    let line = row()
+        .key(key)
+        .label(label)
+        .w_full()
+        .h(ROW_HEIGHT)
+        .center_y()
+        .hover_motion(Anim::INSTANT, Anim::INSTANT)
+        .focusable(true)
+        .focus_ring(2.0, -2.0, k.c.border_focus)
+        .focus_selected(selected);
+    let line = k.interactive(line);
+    let line = if selected {
+        line.fill(k.c.pressed).hover(Color::TRANSPARENT)
+    } else if of.as_ref().is_some_and(|of| state.row_menu_open(of)) {
+        line.fill(k.c.hover)
+    } else {
+        line
+    };
+    let line = match of {
+        Some(of) => line.row_menu(of),
+        None => line,
+    };
+    line.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        s.run_command(command.clone(), tx);
+    })
+    .opens_page(page)
+    .role("listitem")
+}
+
 fn chevron_slot() -> El {
     row().size(CHEVRON, 16.0).center().shrink_by(0.0)
 }

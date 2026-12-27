@@ -24,6 +24,7 @@ import { fixedConfigLayer } from "./support/current-instance.ts";
 import { testExecution } from "./support/execution.ts";
 import { testWriterAccount } from "./support/github-app.ts";
 import { schedulerTestLayer } from "./support/sources.ts";
+import { startupChecked } from "./support/startup-checks.ts";
 
 const worker = WorkerName.make("local");
 const runId = RunId.make("run-1");
@@ -113,7 +114,7 @@ const start = (
       stepExecutorLayer(config, [], { machines }).pipe(
         Layer.provide([schedulerTestLayer, executor, fixedConfigLayer(config), identity]),
       ),
-    );
+    ).pipe(Effect.flatMap(startupChecked));
     const { slots, reconnecting } = Context.get(context, WorkerStatus);
     return { reads, prepared, steps: Context.get(context, StepExecutor), slots, reconnecting };
   });

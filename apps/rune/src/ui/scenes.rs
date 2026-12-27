@@ -7,6 +7,7 @@ pub(crate) mod computers;
 mod controls;
 mod desktop;
 pub(crate) mod detail;
+mod factory;
 mod full;
 mod menus;
 mod permissions;
@@ -20,11 +21,12 @@ mod sidebar;
 mod status_bar;
 mod tabs;
 
+use serde_json::json;
 use usine_rune_core::api::types::{
-    AgentBrain, AttemptSummaryView, BoardItemLink, BoardLaneView, Can, CycleBudgetAskView,
-    DeskView, FactoryOverview, LastOutcomeView, LoopView, PollStatusView, PreflightCheckView,
-    ResumeCommandView, RunningAttemptView, StallReasonView, StalledItemView, WorkerDeskView,
-    WorkerSlots,
+    AgentBrain, AttemptSummaryView, BoardItemLink, BoardLaneView, Can, CurrentCallView,
+    CycleBudgetAskView, DeskView, FactoryOverview, LastOutcomeView, LoopView, PollStatusView,
+    PreflightCheckView, ResumeCommandView, RunningAttemptView, StallReasonView, StalledItemView,
+    WorkerDeskView, WorkerSlots,
 };
 
 use self::detail::{
@@ -34,6 +36,7 @@ use self::detail::{
     scene_run_tools, scene_setup, scene_task, scene_task_files, scene_task_palette,
     scene_task_walkthrough, scene_walkthrough_tables,
 };
+use self::factory::Moment;
 use self::full::{
     scene_access, scene_agent_detail, scene_agents, scene_history, scene_instance_settings,
     scene_instance_settings_upgrading, scene_members, scene_overview_stats, scene_plugins,
@@ -118,10 +121,83 @@ static SCENES: &[SceneEntry] = &[
     ("run-approval", |s| {
         run::waiting(s, "Waiting", |d| d.run.can.approve = Can::allowed())
     }),
+    ("run-header-running", |s| factory::page(s, Moment::Running)),
+    ("run-header-second-attempt", |s| {
+        factory::page(s, Moment::SecondAttempt)
+    }),
+    ("run-header-approval", |s| {
+        factory::page(s, Moment::Approval)
+    }),
+    ("run-header-ci", |s| factory::page(s, Moment::AwaitingCi)),
+    ("run-header-reconnecting", |s| {
+        factory::page(s, Moment::Reconnecting)
+    }),
+    ("run-header-failed", |s| factory::page(s, Moment::Failed)),
+    ("run-header-succeeded", |s| {
+        factory::page(s, Moment::Succeeded)
+    }),
+    ("run-header-canceled", |s| {
+        factory::page(s, Moment::Canceled)
+    }),
+    ("run-header-scheduled", |s| {
+        factory::page(s, Moment::Scheduled)
+    }),
+    ("run-header-review", |s| factory::page(s, Moment::Review)),
+    ("run-header-long", |s| factory::long(s, Moment::Failed)),
+    ("run-header-menu", factory::menu),
+    ("run-header-menu-confirm", factory::confirm),
+    ("run-header-card", factory::card),
+    ("run-drawer-header-running", |s| {
+        factory::drawer(s, |s| factory::page(s, Moment::Running))
+    }),
+    ("run-drawer-header-second-attempt", |s| {
+        factory::drawer(s, |s| factory::page(s, Moment::SecondAttempt))
+    }),
+    ("run-drawer-header-approval", |s| {
+        factory::drawer(s, |s| factory::page(s, Moment::Approval))
+    }),
+    ("run-drawer-header-ci", |s| {
+        factory::drawer(s, |s| factory::page(s, Moment::AwaitingCi))
+    }),
+    ("run-drawer-header-reconnecting", |s| {
+        factory::drawer(s, |s| factory::page(s, Moment::Reconnecting))
+    }),
+    ("run-drawer-header-failed", |s| {
+        factory::drawer(s, |s| factory::page(s, Moment::Failed))
+    }),
+    ("run-drawer-header-succeeded", |s| {
+        factory::drawer(s, |s| factory::page(s, Moment::Succeeded))
+    }),
+    ("run-drawer-header-canceled", |s| {
+        factory::drawer(s, |s| factory::page(s, Moment::Canceled))
+    }),
+    ("run-drawer-header-scheduled", |s| {
+        factory::drawer(s, |s| factory::page(s, Moment::Scheduled))
+    }),
+    ("run-drawer-header-review", |s| {
+        factory::drawer(s, |s| factory::page(s, Moment::Review))
+    }),
+    ("run-drawer-header-long", |s| {
+        factory::drawer(s, |s| factory::long(s, Moment::Failed))
+    }),
+    ("run-drawer-header-menu", |s| {
+        factory::drawer(s, factory::menu)
+    }),
+    ("run-drawer-header-menu-confirm", |s| {
+        factory::drawer(s, factory::confirm)
+    }),
+    ("sidebar-running-runs", factory::runs),
+    ("sidebar-running-attention", factory::attention),
+    ("sidebar-running-projects", factory::projects),
+    ("sidebar-running-card", factory::hover),
+    ("sidebar-running-card-approval", factory::approval),
+    ("sidebar-running-card-failed", factory::failed),
+    ("sidebar-running-card-budget", factory::budget),
+    ("sidebar-running-card-scheduled", factory::no_harness),
     ("run-menu", menus::run_actions),
     ("run-queued", |s| run::waiting(s, "Queued", |_| {})),
     ("run-awaiting-ci", |s| run::ended(s, "AwaitingCi")),
-    ("run-handed-off", |s| run::ended(s, "HandedOff")),
+    ("run-handed-off", run::handed_off),
     ("run-succeeded", |s| run::ended(s, "Succeeded")),
     ("run-failed", |s| run::ended(s, "Failed")),
     ("run-canceled", |s| run::ended(s, "Canceled")),
@@ -402,6 +478,10 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
                 conflicting: false,
             }),
             last_activity_at: Some("2026-12-08T21:45:40Z".to_owned()),
+            current_call: Some(CurrentCallView {
+                tool: "read".to_owned(),
+                input: json!({ "path": "apps/rune/src/state/run/actions.rs" }),
+            }),
             warnings: Vec::new(),
         }],
         not_moving: vec![StalledItemView {

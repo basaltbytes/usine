@@ -351,7 +351,9 @@ fn click(rt: &mut Runtime<AppState>, key: &str) {
 #[test]
 fn the_page_of_a_loading_run_opens_in_the_project_of_its_drawer() {
     let (mut rt, _sent) = board_beside_a_run_of_billing();
-    click(&mut rt, "nav-run-run-31");
+    run(&mut rt.state, "run.open:billing/run-31");
+    rt.invalidate();
+    frame(&mut rt);
     pick_in_palette(&mut rt, "Open run page");
     assert_eq!(rt.state.route, run_page("billing", "run-31"));
 
@@ -359,7 +361,9 @@ fn the_page_of_a_loading_run_opens_in_the_project_of_its_drawer() {
     run(&mut rt.state, "run.open:/run-31");
     rt.invalidate();
     frame(&mut rt);
-    click(&mut rt, "nav-run-run-31");
+    run(&mut rt.state, "run.open:billing/run-31");
+    rt.invalidate();
+    frame(&mut rt);
     pick_in_palette(&mut rt, "Open run page");
     assert_eq!(rt.state.route, run_page("billing", "run-31"));
 }
@@ -401,12 +405,15 @@ fn claim(rt: &mut Runtime<AppState>, sent: &mut Sent, run_id: &str) {
 #[test]
 fn run_again_keeps_its_project_after_the_drawer_closes() {
     let (mut rt, mut sent) = board_beside_a_run_of_billing();
-    click(&mut rt, "nav-run-run-31");
+    run(&mut rt.state, "run.open:billing/run-31");
+    rt.invalidate();
+    frame(&mut rt);
     let mut detail = crate::ui::scenes::detail::sample_run_detail();
     detail.run.id = "run-31".to_owned();
     detail.run.repository = "acme/payments".to_owned();
     detail.run.state = RunStateView::from("Succeeded");
     detail.run.can.run_again = Can::allowed();
+    detail.run.pull_request_url = None;
     let loaded = BackendEvent::RunLoaded {
         detail,
         append_tail: false,
@@ -429,7 +436,9 @@ fn run_again_keeps_its_project_when_another_drawer_opens() {
     let (mut rt, mut sent) = board_beside_a_run_of_billing();
     click(&mut rt, "card-menu-btn-acme/core#139");
     click(&mut rt, "run-again");
-    click(&mut rt, "nav-run-run-31");
+    run(&mut rt.state, "run.open:billing/run-31");
+    rt.invalidate();
+    frame(&mut rt);
     claim(&mut rt, &mut sent, "run-139");
     pick_in_palette(&mut rt, "Open run page");
     assert_eq!(rt.state.route, run_page("core", "run-new"));

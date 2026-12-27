@@ -3,7 +3,7 @@ import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { OutOfMemoryKills } from "@usine/core/attempt";
 import type { SalvagePushed } from "@usine/core/attempt/salvage";
 import type { AttemptStart } from "@usine/core/attempt/start";
-import type { ApprovalChannel } from "@usine/core/run/approval";
+import type { ApprovalChannel, ApprovalDecision } from "@usine/core/run/approval";
 import type {
   FailureView,
   RunStateView,
@@ -17,7 +17,7 @@ import { DateTime, Match, Option } from "effect";
 import type { RunActionRequest } from "~/hooks/runs/actions";
 import type { Chapter } from "~/lib/runs/transcript/document/model";
 import type { MessageDelivery, QueuedFor } from "~/lib/runs/transcript/model";
-import { timestampLabel } from "~/lib/strings";
+import { loopShortName, timestampLabel } from "~/lib/strings";
 import { preparingAttemptImage, providerLabel } from "~/lib/workers/strings";
 
 export const handedOff = "Handed off";
@@ -93,7 +93,7 @@ const heldByPauseLine = "Held while the loop is paused";
  * Returns whether a pause of the Loop holds `run`: it is `Pending` or `Queued`, or `Running`
  * without an Attempt that runs, such as between a failed Attempt and its retry.
  */
-const heldByPause = (
+export const heldByPause = (
   run: Pick<RunSummaryView, "state"> & {
     readonly attempts: ReadonlyArray<Pick<AttemptSummaryView, "outcome">>;
   },
@@ -102,20 +102,22 @@ const heldByPause = (
   run.state._tag === "Queued" ||
   (run.state._tag === "Running" && run.attempts.at(-1)?.outcome !== null);
 
+type StatedRun = Pick<
+  RunSummaryView,
+  "id" | "state" | "providerRetry" | "machineWait" | "reconnecting" | "upgradeWait" | "loopPaused"
+> & {
+  readonly attempts: ReadonlyArray<Pick<AttemptSummaryView, "number" | "outcome">>;
+};
+
 /**
- * Returns the run state, including a paused Loop, a stop, machine creation, or a reconnection that
- * prevents progress.
+ * Returns the sentence that says what keeps the run from progressing, such as a paused Loop, a
+ * stop, machine creation, or a reconnection, or null if its state says it all.
  */
-export const runStateLine = (
-  run: Pick<
-    RunSummaryView,
-    "id" | "state" | "providerRetry" | "machineWait" | "reconnecting" | "upgradeWait" | "loopPaused"
-  > & {
-    readonly attempts: ReadonlyArray<Pick<AttemptSummaryView, "number" | "outcome">>;
-  },
-  unconfirmedStop: UnconfirmedStopView | null = null,
-  machine: MachineView | null = null,
-): string => {
+export const runWaitLine = (
+  run: StatedRun,
+  unconfirmedStop: UnconfirmedStopView | null,
+  machine: MachineView | null,
+): string | null => {
   if (unconfirmedStop !== null) return stopWaitLine(run.id, unconfirmedStop);
   if (run.upgradeWait !== null) return upgradeWaitLine(run.upgradeWait);
   if (run.loopPaused && heldByPause(run)) return heldByPauseLine;
@@ -131,6 +133,17 @@ export const runStateLine = (
       : `at ${retryAt.pipe(DateTime.formatIso, timestampLabel)}`;
     return `Provider at capacity: ${message} Next try: attempt ${nextAttempt} ${when}.`;
   }
+  return run.state._tag === "Queued" ? "Queued, no free worker" : null;
+};
+
+/** Returns what keeps the run from progressing, or else its state with its attempts. */
+export const runStateLine = (
+  run: StatedRun,
+  unconfirmedStop: UnconfirmedStopView | null = null,
+  machine: MachineView | null = null,
+): string => {
+  const wait = runWaitLine(run, unconfirmedStop, machine);
+  if (wait !== null) return wait;
   const attempts = run.attempts.length;
   const after =
     attempts === 0 ? "" : ` after ${attempts} ${attempts === 1 ? "attempt" : "attempts"}`;
@@ -140,7 +153,7 @@ export const runStateLine = (
     case "Waiting":
       return "Waiting for approval";
     case "Queued":
-      return "Queued, no free worker";
+      return "Queued";
     case "AwaitingCi":
       return waitingForCi;
     case "Running":
@@ -285,8 +298,8 @@ export const runTabs = {
   trigger: "Trigger",
 } as const;
 export const openRunPage = "Open run page";
+export const closeDrawer = "Close";
 export const loadingRun = "Loading run…";
-export const loopPausedLabel = "Loop paused";
 export const noResultMessage = "No result message";
 export const steerPlaceholder = "Message the supervisor about this run";
 /** The first lines of a message to the supervisor about a Run, which tell it which Run. */
@@ -308,3 +321,120 @@ export const personalTokenLine = (login: string): string =>
 /** What stops a `permissions: read` run's writes with the operator's token. */
 export const readByHookLine =
   "With permissions: read, only the pre-push hook stops pushes; nothing stops writes through the GitHub API";
+
+/** The short states of a run, in its header. */
+export const runPhaseWord = {
+  running: "Running",
+  approval: "Waiting for approval",
+  ci: waitingForCi,
+  reconnecting: "Reconnecting",
+  failed: "Failed",
+  succeeded: "Succeeded",
+  canceled: "Canceled",
+  pending: "Pending",
+  queued: "Queued",
+  paused: "Paused",
+  stopping: "Stopping",
+  "handed-off": handedOff,
+} as const;
+
+/** What asks for a run's approval: a label and who set it, or a sentence. */
+export type ApprovalAsk =
+  | { readonly label: string; readonly actor: string }
+  | { readonly label: null; readonly text: string };
+
+/** The account of a label that the source doesn't name, in a sentence and on its own. */
+const unknownAccount = "an unknown account";
+export const unknownActor = "Unknown";
+
+/** Returns what asks for an approval, or null for a run without a saved decision. */
+export const approvalAsk = (decision: ApprovalDecision | null): ApprovalAsk | null => {
+  if (decision === null) return null;
+  switch (decision.basis) {
+    case "loop":
+      return { label: null, text: "Always asks" };
+    case "identity":
+      return { label: null, text: "Personal GitHub identity" };
+    case "condition-error":
+      return { label: null, text: "Condition can't be evaluated" };
+    case "condition": {
+      const { askLabel, labels } = decision;
+      if (askLabel === null) return { label: null, text: "Condition met" };
+      const actor = labels.find(({ label }) => label === askLabel)?.actor;
+      return { label: askLabel, actor: actor ?? unknownAccount };
+    }
+  }
+};
+
+/** The words between a label and the account that added it. */
+export const addedBy = "added by";
+
+/** Returns what asked for an approval as text, or null if the run needed none or doesn't say. */
+export const approvalAskLine = (decision: ApprovalDecision | null): string | null => {
+  const ask = decision?.required === true ? approvalAsk(decision) : null;
+  if (ask === null) return null;
+  return ask.label === null ? ask.text : `${ask.label} ${addedBy} ${ask.actor}`;
+};
+
+export const outOfMemory = "Out of memory";
+
+/**
+ * Returns the short reason of a failed attempt. A question and a blocker keep theirs when the
+ * kernel killed a process, since the agent ended the attempt itself.
+ */
+export const shortFailureReason = (failure: FailureView, kills: OutOfMemoryKills | null): string =>
+  kills === null || failure._tag === "QuestionFailure" || failure._tag === "BlockedFailure"
+    ? failureReason(failure)
+    : outOfMemory;
+
+/** Why Retry with current agent is offered. */
+export const agentChangedLine = (agent: string): string =>
+  `The loaded definition of ${agent} has changed. Retry with current agent and edit and retry use the current definition.`;
+
+/** Returns the run that continues the work after CI failed, such as `fix-ci run 1a2b3c4d`. */
+export const fixRunLabel = (loop: string, runId: string): string =>
+  `${loopShortName(loop)} run ${runId.slice(0, 8)}`;
+
+export const runMenu = {
+  label: "More actions",
+  copyRunId: "Copy run ID",
+  copied: "Copied",
+  openOnGitHub: (number: number) => `Open #${number} on GitHub`,
+  openPullRequest: (number: number) => `Open pull request #${number}`,
+} as const;
+
+export const pullRequestLabel = (number: number): string => `Pull request #${number}`;
+export const pullRequestButton = (number: number): string => `PR #${number}`;
+
+/** The names of the facts in a run's header and in the card of its state. */
+export const runFact = {
+  loop: "Loop",
+  schedule: "Schedule",
+  agent: "Agent",
+  model: "Model",
+  worker: "Worker",
+  started: "Started",
+  opened: "Opened",
+  time: "Time",
+  totalTime: "Total time",
+  tokens: "Tokens",
+  run: "Run",
+} as const;
+
+/** What follows the name of a paused loop. */
+export const pausedSuffix = ", paused";
+
+export const runningTitle = "Running";
+
+/** The words of the Running rows, in place of the time for work that waits for the operator. */
+export const runningWord = {
+  running: "Running",
+  approval: "Approval",
+  question: "Question",
+  failed: "Failed",
+  budget: "Budget used",
+  waiting: "Waiting",
+} as const;
+
+/** Returns how much of a loop's cycle budget an item used, such as `10 of 10 runs`. */
+export const budgetRunsLine = (used: number, limit: number): string => `${used} of ${limit} runs`;

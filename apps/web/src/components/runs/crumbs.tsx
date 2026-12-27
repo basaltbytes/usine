@@ -4,6 +4,7 @@ import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import type { NavigationView } from "@usine/api/overview";
 import { Option } from "effect";
+import { CopyRunId } from "~/components/runs/copy-run-id";
 import {
   BreadcrumbItem,
   BreadcrumbLink,
@@ -51,7 +52,9 @@ export const RunCrumbs = ({ runId, overview, taskName }: RunCrumbsProps) => {
       <BreadcrumbSeparator />
       <BreadcrumbItem>
         <BreadcrumbPage>
-          Run <span className="font-mono text-xs">{runId.slice(0, 8)}</span>
+          <CopyRunId id={runId} quiet>
+            Run
+          </CopyRunId>
         </BreadcrumbPage>
       </BreadcrumbItem>
     </>

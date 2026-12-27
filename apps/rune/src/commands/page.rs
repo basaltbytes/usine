@@ -271,15 +271,6 @@ fn supply_ready(
 pub(crate) fn command(
     call: impl Into<CommandCall>,
     title: impl Into<String>,
-    handler: impl Fn(&mut AppState) + 'static,
-) {
-    command_tx(call, title, move |s, _| handler(s));
-}
-
-/// [`command`] with a handler that also acts on the window.
-pub(crate) fn command_tx(
-    call: impl Into<CommandCall>,
-    title: impl Into<String>,
     handler: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) {
     supply_ready(call, title, false, handler);
@@ -373,7 +364,7 @@ pub(crate) trait PageControl: Sized {
         handler: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
     ) -> Self {
         let call = call.into();
-        command_tx(call.clone(), title, handler.clone());
+        command(call.clone(), title, handler.clone());
         if runs(&call) {
             self.on_command(press(call, handler))
         } else {

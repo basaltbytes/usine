@@ -394,10 +394,11 @@ const makeSources = Effect.gen(function* () {
     const source = sourceFor(plugin);
     if (Option.isNone(source)) {
       return {
-        required: Option.some(
-          `The approval handler of the ${plugin} plugin can't be called: the plugin isn't running`,
-        ),
-        notes: [],
+        ...noApprovalNotes(policy),
+        required: Option.some({
+          basis: "condition-error",
+          error: `The approval handler of the ${plugin} plugin can't be called: the plugin isn't running`,
+        }),
       };
     }
     const { approval } = source.value;
@@ -409,8 +410,11 @@ const makeSources = Effect.gen(function* () {
     if (Result.isSuccess(answered)) return answered.success;
     const reason = answered.failure;
     return {
-      required: Option.some(`The approval handler of the ${plugin} plugin failed: ${reason}`),
-      notes: [],
+      ...noApprovalNotes(policy),
+      required: Option.some({
+        basis: "condition-error",
+        error: `The approval handler of the ${plugin} plugin failed: ${reason}`,
+      }),
     };
   };
 

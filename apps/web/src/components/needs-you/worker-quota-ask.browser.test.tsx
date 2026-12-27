@@ -104,7 +104,7 @@ const fixture = () => {
 };
 
 it.each([390])(
-  "makes quota recovery readable without hover and shows the same refusal on the board and run page at %i pixels",
+  "makes quota recovery readable without a pointer and shows the same refusal on the board and run page at %i pixels",
   async (width) => {
     await page.viewport(width, 900);
     await commands.reducedMotion(true);
@@ -188,7 +188,9 @@ it.each([390])(
           to: "/projects/$project/runs/$run",
           params: { project: "board-test-repo", run: detail.run.id },
         });
-        await expect.element(wait.first()).toBeVisible();
+        // The header says Queued; the card of the state says what the run waits for.
+        page.getByRole("button", { name: "Queued", exact: true }).element().focus();
+        await expect.element(wait).toBeVisible();
         expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
         await commands.configurationEditorScreenshot(`638-run-${device}-${theme}`);
         await page.getByRole("button", { name: "Needs attention (1)", exact: true }).click();
