@@ -157,9 +157,11 @@ describe("the member's home folder in the frames of a turn", () => {
 
   /**
    * A Codex session that reports events with `output` as a tool's result, calls its first tool with
-   * `input`, and then answers, or fails when `fails` is true. `returned` gets the tool's result.
+   * `input`, and then answers, or fails when `fails` is true. Its own tool reads `file`. `returned`
+   * gets the tool's result.
    */
   const reportingRuntime = (script: {
+    readonly file: string;
     readonly output: Schema.Json;
     readonly input: Schema.Json;
     readonly fails: boolean;
@@ -177,7 +179,7 @@ describe("the member's home folder in the frames of a turn", () => {
           session,
           events: Stream.make(
             SessionStarted.make({ session, harnessSession: Option.some(saved) }),
-            ToolStarted.make({ ...called, input: { file_path: `${cwd}/README.md` } }),
+            ToolStarted.make({ ...called, input: { file_path: script.file } }),
             ToolFinished.make({ ...called, output: script.output, isError: false }),
             TextOutput.make({ session, text: message }),
           ),
@@ -200,14 +202,15 @@ describe("the member's home folder in the frames of a turn", () => {
 
   /** Runs a turn of `reportingRuntime`, and returns its frames by name and the tool's result. */
   const framesOf = Effect.fn(function* (script: {
+    readonly file?: string;
     readonly output?: Schema.Json;
     readonly input?: Schema.Json;
     readonly fails?: boolean;
   }) {
     const sent = yield* Queue.unbounded<ComputerMessage>();
     const returned = yield* Queue.unbounded<HostToolResult>();
-    const { output = null, input = {}, fails = false } = script;
-    const runtime = reportingRuntime({ output, input, fails, returned });
+    const { file = `${cwd}/README.md`, output = null, input = {}, fails = false } = script;
+    const runtime = reportingRuntime({ file, output, input, fails, returned });
     const place = waitingPlace(Effect.succeed([]));
     const frames = new Map<string, string>();
     yield* Effect.gen(function* () {
@@ -255,6 +258,36 @@ describe("the member's home folder in the frames of a turn", () => {
     const result = yield* Queue.take(returned);
     return { frames, result };
   });
+
+  // Catches a file URL that shows the home folder, and another folder with a changed name.
+  it.live("is ~ in each form of a local file URL, and stays in another folder's path", () =>
+    Effect.gen(function* () {
+      const others = [
+        `${home} (1)/notes.md`,
+        `ls "${home} (1)/notes.md"`,
+        `${home}=work/x`,
+        `file://[2001:db8::1]${home}/notes.md`,
+        `vscode-file://localhost${home}/notes.md`,
+      ];
+      const input = { paths: others, [`${home} (1)/a.md`]: 1, "~ (1)/a.md": 2 };
+      const { frames } = yield* framesOf({
+        output: [`file://LOCALHOST${home}/a.md`, `FILE://localhost${home}/a.md`, ...others],
+        input,
+        file: `${home} (1)/notes.md`,
+      });
+      assert.include(frames.get("ToolStarted"), `"file_path":"${home} (1)/notes.md"`);
+      const finished = yield* decodeComputerFrame(frames.get("ToolFinished") ?? "");
+      assert(finished._tag === "TurnEmitted" && finished.event._tag === "ToolFinished");
+      assert.deepStrictEqual(finished.event.output, [
+        "file://LOCALHOST~/a.md",
+        "FILE://localhost~/a.md",
+        ...others,
+      ]);
+      const called = yield* decodeComputerFrame(frames.get("ToolCalled") ?? "");
+      assert(called._tag === "ToolCalled");
+      assert.deepStrictEqual(called.input, input);
+    }),
+  );
 
   // Catches a message that skips the replacement, and folders that no longer resume the session.
   it.live("is ~, except in the folders that resume the session", () =>

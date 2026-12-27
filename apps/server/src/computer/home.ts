@@ -31,11 +31,31 @@ const BOUNDARY = [
   String.raw`(?<=\[[\d;]*[mK])`,
 ].join("|");
 
+/** The markers of a line in a diff, which can precede what the line has. */
+const MARKERS = String.raw`[+\-]*`;
+
+/** Returns the pattern of a lowercase `word` in any case. */
+const inAnyCase = (word: string) =>
+  word.replaceAll(/[a-z]/gu, (letter) => `[${letter}${letter.toUpperCase()}]`);
+
+/** A file URL with the host `localhost`. A scheme such as `git+file` is one too, `vscode-file` isn't. */
+const LOCAL_FILE_URL = String.raw`(?:(?:${BOUNDARY})${MARKERS}|\+)${inAnyCase("file")}:\/\/${inAnyCase("localhost")}`;
+
+/** A URL up to the end of its host and port. The host can be an IPv6 address, and the port empty. */
+const URL_HOST = [
+  String.raw`[A-Za-z\d+.\-]:\/\/(?:[^\s\/"'\x60<>]*@)?`,
+  String.raw`(?:\[[^\s\/\[\]]+\]|[\p{L}\p{N}\p{M}._~%\-]+)(?::\d*)?`,
+].join("");
+
 /**
  * Where a path can start: at a boundary, also with the markers of a line in a diff or an option such
- * as `-I` between them, after the `://` of a URL without a host, or after `file://localhost`.
+ * as `-I` between them, after the `://` of a URL without a host, or after `file://localhost`. The
+ * path of a URL with another host isn't on this computer.
  */
-const PATH_START = String.raw`(?<=(?:${BOUNDARY})[+\-]*(?:-[A-Za-z])?|:\/{2,3}|\bfile:\/\/localhost)`;
+const PATH_START = [
+  String.raw`(?<!${URL_HOST})(?<=(?:${BOUNDARY})${MARKERS}(?:-[A-Za-z])?)`,
+  String.raw`(?<=:\/{2,3}|${LOCAL_FILE_URL})`,
+].join("|");
 
 /** The separators that a path can repeat at its start. Those of a URL belong to the URL. */
 const REPEATED = String.raw`(?:(?<![:\/])\/+)?`;
@@ -55,19 +75,48 @@ const DELIMITER = [
  */
 const NAME_END = String.raw`(?=\/|[.@~#$%^!]*(?:$|${DELIMITER}))`;
 
-/** Returns a function that replaces each of `folders` at the start of a path in a text by `~`. */
-const replacing = (folders: ReadonlyArray<string>) => {
-  if (folders.length === 0) return (text: string) => text;
-  const names = folders.map(RegExp.escape).join("|");
-  // The first lookahead skips the costly search for a start everywhere but at a separator.
-  const pattern = new RegExp.RegExp(
-    String.raw`(?=\/)${PATH_START}${REPEATED}(?:${names})${NAME_END}`,
-    "gu",
-  );
-  return (text: string) => text.replaceAll(pattern, "~");
-};
+/** What the rest of a folder's name can have after a space or `=`. The others separate the items of a list. */
+const NAME_REST = String.raw`[^\/\p{Cc}"'\x60:;,|<>\\]`;
+
+/** A separator inside a path, and not at the start of one such as `/x`, `./x`, `$A/x`, or `-I/x`. */
+const INNER_SEPARATOR = String.raw`(?<![\p{Z}\p{Ps}=](?:[.~+\-]*|[+\-]*-[A-Za-z]|\$\w*))\/`;
+
+/** The rest of a path after a separator, with no space next to a separator and no end of a sentence. */
+const PATH_REST = String.raw`(?!\p{Z})(?:[^\/\p{Cc}"'\x60\\]|(?<!\p{Z})\/(?!\p{Z})){0,4096}(?<![\p{Z}.!?])`;
+
+/** The rest of a path to another folder: `H (1)/a.md` or `H=work/a.md` for the home folder `H`. */
+const OTHER_FOLDER = String.raw`(?:[\p{Z}=]${NAME_REST}{0,255}${INNER_SEPARATOR}${PATH_REST}|\p{Z}\(\d+\))`;
+
+/** An option or variable before a path in the same argument, such as `--data=` or `-I`. */
+const OPTION = String.raw`[\w\-]*=?`;
 
 type Replace = (text: string) => string;
+
+/**
+ * Returns the functions that replace each of `folders` at the start of a path by `~`. In quotes, a
+ * path can have spaces. `inText` takes a text that isn't in quotes to have none, and `inData` takes
+ * a whole string that can be a single path to be one.
+ */
+const replacing = (folders: ReadonlyArray<string>) => {
+  const unchanged: Replace = (text) => text;
+  if (folders.length === 0) return { inText: unchanged, inData: unchanged };
+  const names = `(?:${folders.map(RegExp.escape).join("|")})`;
+  const quoted = String.raw`(?<=["'\x60]${OPTION})\/*${names}${OTHER_FOLDER}\\*["'\x60]`;
+  const unquoted = String.raw`\/*${names}=(?:(?!\p{Z})${NAME_REST}){1,255}${INNER_SEPARATOR}`;
+  const whole = String.raw`(?<=^${OPTION})\/*${names}${OTHER_FOLDER}$`;
+  const replacingExcept = (...others: ReadonlyArray<string>): Replace => {
+    // The first lookahead skips the costly search for a start everywhere but at a separator.
+    const pattern = new RegExp.RegExp(
+      String.raw`(?=\/)(?:${PATH_START})(?!${others.join("|")})${REPEATED}${names}${NAME_END}`,
+      "gu",
+    );
+    return (text) => text.replaceAll(pattern, "~");
+  };
+  return {
+    inText: replacingExcept(quoted, unquoted),
+    inData: replacingExcept(quoted, unquoted, whole),
+  };
+};
 
 const isList = (value: Schema.Json): value is Schema.JsonArray => Array.isArray(value);
 const isObject = (value: Schema.Json): value is Schema.JsonObject => Predicate.isObject(value);
@@ -114,9 +163,15 @@ const MessageJson = Schema.toCodecJson(TurnMessage);
 const encode = Schema.encodeEffect(MessageJson);
 const decode = Schema.decodeUnknownEffect(MessageJson);
 
+/** Whether `message` has the input or the output of a tool, whose strings can each be a path. */
+const hasToolData = (message: TurnMessage) =>
+  message._tag === "ToolCalled" ||
+  (message._tag === "TurnEmitted" &&
+    (message.event._tag === "ToolStarted" || message.event._tag === "ToolFinished"));
+
 /** Hides the member's home `folders`, which can name the member's account, from a turn's readers. */
 export const hidingHome = (folders: ReadonlyArray<string>) => {
-  const replace = replacing(folders);
+  const { inText, inData } = replacing(folders);
   return {
     /**
      * Returns `message` with `~` for the home folder in what the readers of a conversation can see.
@@ -128,15 +183,17 @@ export const hidingHome = (folders: ReadonlyArray<string>) => {
         case "SeatOpened":
           return Effect.succeed(message);
         case "TurnAnswered":
-          return Effect.succeed({ ...message, message: replace(message.message) });
+          return Effect.succeed({ ...message, message: inText(message.message) });
         default:
           return encode(message).pipe(
-            Effect.flatMap((json) => decode(mapStrings(json, replace))),
+            Effect.flatMap((json) =>
+              decode(mapStrings(json, hasToolData(message) ? inData : inText)),
+            ),
             Effect.orDie,
           );
       }
     },
     /** Whether a tool's `input` has two fields that `hide` would have to tell apart by a number. */
-    isAmbiguous: (input: Schema.Json) => mergesFields(input, replace),
+    isAmbiguous: (input: Schema.Json) => mergesFields(input, inData),
   };
 };
