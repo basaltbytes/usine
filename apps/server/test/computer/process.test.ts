@@ -20,7 +20,7 @@ import {
   type TurnRequest,
 } from "@usine/api/computer/link";
 import { AgentSessionId } from "@usine/core/agent/session";
-import { ComputerName } from "@usine/core/computer";
+import { ComputerName, HarnessReport, SignInLabel } from "@usine/core/computer";
 import {
   Attachment,
   AttachmentId,
@@ -37,6 +37,7 @@ import {
   Option,
   Queue,
   Redacted,
+  Ref,
   type Scope,
   Stream,
 } from "effect";
@@ -324,6 +325,97 @@ describe("the link that a computer opens", () => {
         Effect.repeat({ until: () => again.pollUnsafe() !== undefined }),
       );
       yield* Fiber.interrupt(linked);
+    }).pipe(Effect.scoped, platform),
+  );
+});
+
+describe("the agents that a computer reports", () => {
+  const report = (signedIn: boolean) =>
+    HarnessReport.make({
+      harness: brain.harness,
+      found: true,
+      version: Option.some("0.177.1"),
+      minimumVersion: "0.160.0",
+      meetsMinimum: true,
+      signedIn,
+      signIn: signedIn ? Option.some(SignInLabel.make("ChatGPT Plus")) : Option.none(),
+      problem: Option.none(),
+      models: [],
+    });
+  const link = (origin: ServerOrigin) => ({
+    origin,
+    token,
+    id: laptopId,
+    name: ComputerName.make("Laptop"),
+    version: "0.0.0-test",
+  });
+
+  // Catches a retry that starts every harness again.
+  it.effect("are checked at most every 10 minutes while the instance can't be reached", () =>
+    Effect.gen(function* () {
+      const origin = ServerOrigin.make("http://127.0.0.1:9");
+      const checks = yield* Ref.make(0);
+      const tries = yield* Ref.make(0);
+      yield* keepLinked(
+        link(origin),
+        waitingPlace(Ref.update(checks, (count) => count + 1).pipe(Effect.as([]))),
+        { refusal: Ref.update(tries, (count) => count + 1).pipe(Effect.as(Option.none())) },
+      ).pipe(Effect.forkScoped);
+      yield* TestClock.adjust("5 seconds").pipe(
+        Effect.andThen(TestClock.withLive(Effect.sleep("4 millis"))),
+        Effect.repeat({ times: 719 }),
+      );
+      const tried = yield* Ref.get(tries);
+      assert.isAbove(tried, 60, "the computer goes on trying");
+      const checked = yield* Ref.get(checks);
+      assert.isAtLeast(checked, 2);
+      assert.isAtMost(checked, 7);
+    }).pipe(Effect.scoped, platform),
+  );
+
+  // Catches an instance that keeps the report from before the computer was out of reach.
+  it.live("are checked again once the link opens after a failure", () =>
+    Effect.gen(function* () {
+      const heard = yield* Queue.unbounded<ComputerMessage>();
+      const signedIn = yield* Ref.make(false);
+      const refused = yield* Ref.make(false);
+      const origin = yield* listen(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          if (request.headers["upgrade"] === undefined)
+            return HttpServerResponse.empty({ status: 426 });
+          if (!(yield* Ref.getAndSet(refused, true))) {
+            yield* Ref.set(signedIn, true);
+            return HttpServerResponse.empty({ status: 503 });
+          }
+          const socket = yield* Effect.orDie(request.upgrade);
+          const pull = yield* Socket.readerString(socket);
+          const { write } = yield* socket.writer;
+          const read = Effect.gen(function* () {
+            for (const frame of yield* pull) {
+              const message = yield* decodeComputerFrame(frame);
+              yield* Queue.offer(heard, message);
+              if (message._tag !== "Hello") continue;
+              const name = ComputerName.make("Laptop");
+              const welcome = yield* encodeInstanceFrame({ _tag: "Welcome", name });
+              yield* write(welcome);
+            }
+          });
+          return yield* Effect.forever(read);
+        }).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty())),
+      );
+      const instance = yield* instanceAt(origin, token);
+      const inspect = Effect.map(Ref.get(signedIn), (now) => [report(now)]);
+      yield* keepLinked(link(origin), waitingPlace(inspect), instance).pipe(Effect.forkScoped);
+      const hello = yield* Queue.take(heard);
+      assert(hello._tag === "Hello");
+      assert.deepStrictEqual(hello.harnesses, [report(false)], "the last report comes at once");
+      const checked = yield* Queue.take(heard).pipe(
+        Effect.repeat({ until: ({ _tag }) => _tag === "HarnessesChecked" }),
+        Effect.timeout("10 seconds"),
+      );
+      assert(checked._tag === "HarnessesChecked");
+      assert.deepStrictEqual(checked.harnesses, [report(true)]);
     }).pipe(Effect.scoped, platform),
   );
 });

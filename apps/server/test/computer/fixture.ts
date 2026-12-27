@@ -309,8 +309,10 @@ const LogEntry = Schema.fromJsonString(
   }),
 );
 
-const CLI = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
-const CODEX = fileURLToPath(new URL("../fixtures/codex.mjs", import.meta.url));
+/** The entry of the `usine` command. */
+export const CLI = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
+/** The scripted Codex, which Node.js runs. */
+export const CODEX = fileURLToPath(new URL("../fixtures/codex.mjs", import.meta.url));
 
 /**
  * A member's computer: a home folder with a scripted Codex, on which `usine computer` can run. Its

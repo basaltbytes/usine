@@ -29,6 +29,8 @@ export interface LinkOptions {
 
 const FIRST_RETRY_MILLIS = 1_000;
 const LAST_RETRY_MILLIS = 30_000;
+/** How old a report of the agents can be when a retry sends it, instead of checking them again. */
+const REPORT_MILLIS = Duration.toMillis("10 minutes");
 
 const endedMessage = {
   replaced: "Another usine process connected as this computer, so this one stopped.",
@@ -54,18 +56,52 @@ const ending = (message: InstanceMessage) => {
 };
 
 /**
+ * Checks the agents of `place`, and keeps the last report, so that retries while the instance can't
+ * be reached don't start each harness again.
+ */
+const agentReports = Effect.fnUntraced(function* (place: TurnPlace) {
+  const last = yield* Ref.make(
+    Option.none<{
+      readonly harnesses: Effect.Success<TurnPlace["seats"]["inspect"]>;
+      readonly at: number;
+    }>(),
+  );
+  const check = Effect.gen(function* () {
+    const harnesses = yield* place.seats.inspect;
+    const at = yield* Clock.currentTimeMillis;
+    yield* Ref.set(last, Option.some({ harnesses, at }));
+    return harnesses;
+  });
+  /** The last report, or a new one when that is too old. `reused` tells which. */
+  const recent = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const kept = yield* Effect.map(
+      Ref.get(last),
+      Option.filter(({ at }) => now - at < REPORT_MILLIS),
+    );
+    if (Option.isNone(kept)) return { harnesses: yield* check, reused: false };
+    yield* Effect.logInfo("Connecting with the last report of the agents", {
+      seconds: Math.round((now - kept.value.at) / 1000),
+    });
+    return { harnesses: kept.value.harnesses, reused: true };
+  });
+  return { check, recent };
+});
+
+/**
  * Opens the link once and runs the turns that the instance sends, until the link closes, which
  * stops them. `welcomed` runs when the instance accepts the computer.
  */
 const converse = Effect.fn("ComputerLink.connect")(function* (
   options: LinkOptions,
   place: TurnPlace,
+  agents: Effect.Success<ReturnType<typeof agentReports>>,
   welcomed: Effect.Effect<void>,
   report: WriteReport,
 ) {
   yield* Effect.annotateCurrentSpan({ origin: options.origin, computer: options.id });
   // The instance waits for `Hello` only for a while, and a slow harness can take longer.
-  const harnesses = yield* place.seats.inspect;
+  const { harnesses, reused } = yield* agents.recent;
   const socket = yield* Socket.makeWebSocket(
     new URL(LINK_PATH, options.origin.replace(/^http/u, "ws")).href,
     { headers: { authorization: `Bearer ${Redacted.value(options.token)}` } },
@@ -96,7 +132,7 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
   // Requests that arrive during a check share the next one, so checks never add up.
   const checks = yield* Queue.sliding<void>(1);
   yield* Queue.take(checks).pipe(
-    Effect.andThen(place.seats.inspect),
+    Effect.andThen(agents.check),
     Effect.flatMap((checked) => send({ _tag: "HarnessesChecked", harnesses: checked })),
     Effect.forever,
     Effect.forkScoped,
@@ -118,6 +154,8 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
       });
       yield* report({ _tag: "Connected", name: message.name });
       yield* welcomed;
+      // The member can have installed or signed in to an agent since the report that `Hello` had.
+      if (reused) yield* Queue.offer(checks, undefined);
     }
     if (message._tag === "CheckHarnesses") yield* Queue.offer(checks, undefined);
   });
@@ -158,8 +196,9 @@ export const keepLinked = Effect.fnUntraced(function* (
   report: WriteReport = () => Effect.void,
 ) {
   const attempts = yield* Ref.make(0);
+  const agents = yield* agentReports(place);
   while (true) {
-    yield* converse(options, place, Ref.set(attempts, 0), report).pipe(
+    yield* converse(options, place, agents, Ref.set(attempts, 0), report).pipe(
       Effect.catchTags({
         SocketError: (error) =>
           Effect.logWarning("The link to the instance closed", {
