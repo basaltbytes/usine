@@ -702,6 +702,22 @@ const makeRunner = Effect.gen(function* () {
           yield* end(prior, Option.some(interrupted)).pipe(asRefusal);
           return yield* refused(interrupted);
         }
+        // A restart applies the effects of a result again. Only the operator can check whether an
+        // interrupted one applied, and pick the outcome again. A cut start applies again.
+        if (
+          origin === "driver" &&
+          context.moment !== "start" &&
+          prior.failure === interrupted &&
+          !prior.idempotent
+        ) {
+          yield* Effect.logWarning("Left an interrupted effect to the operator", {
+            key: data.applicationKey,
+            runId: run.id,
+            effect: prior.effect,
+            moment: context.moment,
+          });
+          return yield* refused(interrupted);
+        }
       }
       yield* Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {

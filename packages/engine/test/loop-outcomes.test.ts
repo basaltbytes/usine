@@ -14,6 +14,9 @@ import { RunEngine } from "../src/engine/engine.ts";
 import { decideOutcome } from "../src/engine/outcome.ts";
 import { EffectApplications, LoopEffects } from "../src/effects/effects.ts";
 import { BoundEffect, EffectName, EffectRefusedError } from "@usine/core/effect";
+import { RunDatabase } from "../src/database/database.ts";
+import { localSqliteLayer } from "../src/database/local-sqlite.ts";
+import { effectApplications } from "../src/database/schema.ts";
 import { StepExecutor } from "../src/step-executor.ts";
 import {
   type AttemptPlan,
@@ -22,6 +25,7 @@ import {
   executorLayer,
   polling,
   progressTimeout,
+  startEngine,
   stepResult,
   stillMatches,
   submission,
@@ -630,6 +634,82 @@ const failedAttempt = Effect.fn("test.failedAttempt")(function* (
   assert(attempt !== undefined);
   return { failed, attempt };
 });
+
+it.live.each(["a stop", "a crash"] as const)(
+  "after %s during an outcome's comment, leaves the uncertain comment to the operator's pick",
+  (cut) =>
+    withInstance((directory) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const writing = yield* Deferred.make<void>();
+          const comments = yield* Ref.make(0);
+          const effects = Layer.succeed(LoopEffects)({
+            ...LoopEffects.empty,
+            outcomes: () => Effect.succeedSome(outcomes),
+            declared: (_run, { moment }, deferred) =>
+              Effect.succeedSome(
+                moment === "outcome" && !deferred
+                  ? [
+                      {
+                        bound: BoundEffect.make({
+                          effect: EffectName.make("fixture.comment"),
+                          target: Option.none(),
+                          args: { text: "Reviewed" },
+                        }),
+                        idempotent: false,
+                        refusal: Option.none(),
+                      },
+                    ]
+                  : [],
+              ),
+            // The first comment is posted, and the response doesn't arrive before the cut.
+            apply: () =>
+              Ref.update(comments, (count) => count + 1).pipe(
+                Effect.andThen(Deferred.succeed(writing, undefined)),
+                Effect.flatMap((first) => (first ? Effect.never : Effect.void)),
+              ),
+          });
+          const completion = StepCompletion.fromResult(stepResult("[usine:outcome passed]\nDone."));
+          const start = startEngine(directory, () => Effect.succeed(completion), {
+            effects,
+            live: true,
+          });
+          const first = yield* start;
+          const claimed = yield* first.engine.submit(submission({ number: 21 }));
+          assert(claimed._tag === "Claimed");
+          yield* Deferred.await(writing).pipe(Effect.timeout(progressTimeout));
+          yield* first.stop;
+          // A crash leaves the application as it was during the delivery.
+          if (cut === "a crash")
+            yield* Effect.flatMap(RunDatabase, (database) =>
+              database
+                .update(effectApplications)
+                .set({ state: "applying", failure: null, endedAt: null })
+                .execute(),
+            ).pipe(Effect.provide(localSqliteLayer(directory)));
+
+          const { engine } = yield* start;
+          const failed = yield* waitFor(
+            engine,
+            claimed.runId,
+            ({ run }) => run.state._tag !== "Running",
+          );
+          const afterRestart = yield* Ref.get(comments);
+          assert.strictEqual(afterRestart, 1, "the restart posts no second comment");
+          const [attempt] = failed.attempts;
+          assert(attempt !== undefined && failed.run.state._tag === "Failed");
+          assert.isTrue(Option.isSome(failed.run.state.pickableOutcomes));
+
+          const picked = OutcomeName.make("passed");
+          yield* engine.pickOutcome(claimed.runId, attempt.id, picked, Option.none());
+          const { run } = yield* engine.inspect(claimed.runId);
+          assert.strictEqual(run.state._tag, "Succeeded");
+          const afterPick = yield* Ref.get(comments);
+          assert.strictEqual(afterPick, 2, "the operator chose to post it again");
+        }),
+      ),
+    ),
+);
 
 describe("The operator's outcome pick", () => {
   const operator = Option.some(OperatorLogin.make("octocat"));
