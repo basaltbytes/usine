@@ -108,6 +108,12 @@ const TriggerFacts = ({ event, decision }: TriggerFactsProps) => {
               </dd>
             </>
           )}
+          {decision.error !== null && (
+            <>
+              <dt className="text-muted-foreground">Error</dt>
+              <dd className="wrap-anywhere">{decision.error}</dd>
+            </>
+          )}
         </>
       )}
       {labels.length > 0 && (

@@ -52,7 +52,7 @@ import { OperatorLogin } from "@usine/core/operator";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { RunAgain } from "@usine/core/run/again";
-import { ApprovalSource } from "@usine/core/run/approval";
+import { ApprovalDecision, ApprovalSource } from "@usine/core/run/approval";
 import { WorkerName } from "@usine/core/worker";
 import {
   AgentFailureView,
@@ -864,4 +864,26 @@ it("renders a CI handoff neutrally and links to the fix run in the run header", 
     headerFacts(detail(source)).note,
     "CI failed on aaaaaaaa; act-on-findings run fix-run- continues the work",
   );
+});
+
+it("shows why an approval condition couldn't be evaluated in the event of the run", () => {
+  const markup = renderToStaticMarkup(
+    <WithRouter>
+      <EventDocument
+        detail={detail(
+          run({
+            approvalDecision: ApprovalDecision.make({
+              required: true,
+              basis: "condition-error",
+              condition: "item.missing > 1",
+              error: "No such key: missing",
+              askLabel: null,
+              labels: [],
+            }),
+          }),
+        )}
+      />
+    </WithRouter>,
+  ).replaceAll(/<[^>]+>/gu, " ");
+  assert.match(markup, /Condition\s+item\.missing &gt; 1\s+Error\s+No such key: missing/u);
 });

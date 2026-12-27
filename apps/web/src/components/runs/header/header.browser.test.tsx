@@ -265,6 +265,29 @@ it("opens the state's card on focus, with the time of all attempts and the price
   await expect.poll(card).toBeNull();
 });
 
+it("opens the state's card on a press, and closes it on a press outside, on Escape, and when the mouse leaves", async () => {
+  show("running");
+  const state = page.getByRole("button", { name: /^Running/u });
+  const card = () => document.querySelector("[data-slot=hover-card-content][data-open]");
+  // A touch ends in a click, without the hover and the focus that also open the card.
+  const press = () => host.querySelector<HTMLElement>("[data-slot=hover-card-trigger]")?.click();
+  await expect.element(state).toBeVisible();
+  press();
+  await expect
+    .poll(() => text(card() ?? host.ownerDocument.createElement("p")))
+    .toContain("Worker");
+  await userEvent.click(page.getByRole("heading", { level: 1 }));
+  await expect.poll(card).toBeNull();
+  press();
+  await expect.poll(card).not.toBeNull();
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(card).toBeNull();
+  await userEvent.click(state);
+  await expect.poll(card).not.toBeNull();
+  await userEvent.hover(page.getByRole("button", { name: "More actions" }));
+  await expect.poll(card).toBeNull();
+});
+
 it("shows only the first button in the drawer, and the others in the menu, without the tokens", async () => {
   const { Sheet, SheetContent } = await import("~/components/ui/sheet");
   const { detail, overview } = headerFixture("failed");

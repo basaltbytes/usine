@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { RunningRows } from "~/components/runs/running-rows";
+import { RunningSection } from "~/components/runs/running-section";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { overviewQuery } from "~/lib/overview";
@@ -87,4 +88,35 @@ it("opens one card after a delay, which follows the pointer and closes on Escape
   await expect.poll(card).not.toBeNull();
   host.scrollTop = 40;
   await expect.poll(card).toBeNull();
+});
+
+it("stays folded after a reload, and opens again", async () => {
+  const { overview, needs, desk } = runningFixture();
+  const groups = runningGroups(overview, needs, desk.running);
+  // A new root has only what the browser saved.
+  const load = () => {
+    flushSync(() => root.unmount());
+    root = createRoot(host);
+    flushSync(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <WithRouter>
+            <RunningSection groups={groups} openRun={undefined} />
+          </WithRouter>
+        </QueryClientProvider>,
+      ),
+    );
+  };
+  localStorage.clear();
+  load();
+  const header = page.getByRole("button", { name: "Running 9", exact: true });
+  await expect.element(row(/^#2017/u)).toBeInTheDocument();
+  await header.click();
+  await expect.element(row(/^#2017/u)).not.toBeInTheDocument();
+  load();
+  await expect.element(header).toHaveAttribute("aria-expanded", "false");
+  await header.click();
+  load();
+  await expect.element(row(/^#2017/u)).toBeInTheDocument();
+  localStorage.clear();
 });

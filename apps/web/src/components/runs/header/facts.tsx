@@ -1,8 +1,9 @@
+import { PreviewCard } from "@base-ui/react/preview-card";
 import { ArrowsClockwiseIcon, HardDrivesIcon, type Icon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import type { RunDetailView } from "@usine/api/run";
 import { Option } from "effect";
-import type { ReactNode } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { HarnessMark } from "~/components/harness-mark";
 import { ItemMark, type ItemRef } from "~/components/item/mark";
 import { OpenedIssue, SourceItem } from "~/components/item/source";
@@ -121,6 +122,8 @@ export const RunFacts = ({
   const { run } = detail;
   const { brain, loop, reason, schedule, time, worker } = facts;
   const harnessLabel = useHarnessLabel();
+  const [card] = useState(() => PreviewCard.createHandle());
+  const stateId = useId();
   return (
     <div
       className={cn(
@@ -128,9 +131,13 @@ export const RunFacts = ({
         placement === "page" ? "gap-x-4" : "gap-x-3",
       )}
     >
-      <HoverCard>
+      <HoverCard handle={card}>
         <HoverCardTrigger
+          handle={card}
+          id={stateId}
           delay={250}
+          // A touch screen has no hover.
+          onClick={() => card.open(stateId)}
           render={
             <button
               type="button"
