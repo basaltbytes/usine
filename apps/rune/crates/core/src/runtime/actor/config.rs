@@ -64,8 +64,11 @@ impl RuntimeActor {
     }
 
     pub(super) fn emit_experimental(&self) {
-        let flags = self.config.values().experimental.clone();
-        self.sink.emit(BackendEvent::ExperimentalLoaded(flags));
+        let config = self.config.values();
+        self.sink.emit(BackendEvent::ExperimentalLoaded {
+            flags: config.experimental.clone(),
+            keymap: config.operator.keymap.clone(),
+        });
     }
 
     /// Emits the operator's own settings, then why changes are not being saved, if they are not.

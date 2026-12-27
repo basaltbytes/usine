@@ -80,6 +80,69 @@ fn messages(rx: &mut UnboundedReceiver<AppCommand>) -> usize {
         .count()
 }
 
+/// Reports the server in each of `phases`, one after the other.
+fn report_server(rt: &mut Runtime<AppState>, phases: &[ServerPhase]) {
+    for phase in phases {
+        let mut server = rt.state.server.clone();
+        server.phase = *phase;
+        apply(rt, BackendEvent::ServerStatusChanged(server));
+    }
+}
+
+/// Has the drawer on screen read a file, and returns the answer to that read.
+fn read_file(rt: &mut Runtime<AppState>, rx: &mut UnboundedReceiver<AppCommand>) -> BackendEvent {
+    let drawer = rt.state.run_drawer.as_ref().expect("the drawer");
+    let drawer = Composer::Steer(drawer.run_id.clone());
+    rt.update(|state, _| drawer.read(state, vec!["/tmp/trace.txt".into()]));
+    let request = sent(rx).into_iter().find_map(|command| match command {
+        AppCommand::ReadAttachments { request, .. } => Some(request),
+        _ => None,
+    });
+    let upload = AttachmentUpload {
+        name: "trace.txt".to_owned(),
+        media_type: "text/plain".to_owned(),
+        data: b"trace".to_vec().into(),
+    };
+    BackendEvent::AttachmentsRead {
+        request: request.expect("a read"),
+        result: Uploads::new(vec![upload]).map_err(str::to_owned),
+    }
+}
+
+/// The files of the message in the drawer on screen.
+fn files(rt: &Runtime<AppState>) -> Vec<String> {
+    let drawer = rt.state.run_drawer.as_ref().expect("the drawer");
+    let files = drawer.steer_files.files.iter();
+    files.map(|file| file.name.clone()).collect()
+}
+
+fn task_key(number: u64) -> TaskKey {
+    TaskKey {
+        repository: "acme/core".to_owned(),
+        number,
+    }
+}
+
+/// Opens nine tasks after #142, and gives each its detail.
+fn open_other_tasks(rt: &mut Runtime<AppState>) {
+    let task = rt.state.loaded_task(&task_key(142));
+    let task = task.expect("a loaded task").clone();
+    for number in 201..=209 {
+        run(rt, &format!("task.open:core/acme/core#{number}"));
+        let mut task = task.clone();
+        task.number = number;
+        task.items.clear();
+        let loaded = BackendEvent::TaskLoaded {
+            key: task_key(number),
+            task,
+            item: None,
+            merge: None,
+            etag: None,
+        };
+        apply(rt, loaded);
+    }
+}
+
 /// The drawer of a run whose message "First" has no answer yet, and then the one of another run
 /// with the message "Second".
 fn two_messages() -> Window {
@@ -197,11 +260,7 @@ fn an_answer_to_a_message_goes_to_the_run_that_sent_it() {
 #[test]
 fn a_restart_of_the_server_ends_the_wait_for_an_answer() {
     let (mut rt, mut rx) = two_messages();
-    for phase in [ServerPhase::Restarting, ServerPhase::Ready] {
-        let mut server = rt.state.server.clone();
-        server.phase = phase;
-        apply(&mut rt, BackendEvent::ServerStatusChanged(server));
-    }
+    report_server(&mut rt, &[ServerPhase::Restarting, ServerPhase::Ready]);
     let doubt = "Couldn't confirm that your message about run run-142 was sent";
     assert!(rt.state.has_error_toast(doubt));
     assert_eq!(message(&rt), ("Second", false));
@@ -218,32 +277,43 @@ fn a_restart_of_the_server_ends_the_wait_for_an_answer() {
     }));
 }
 
+/// Catches a second message whose answer can't be told from the first one's, because the server
+/// said again that it is ready.
+#[test]
+fn a_server_that_stays_ready_does_not_end_the_wait_for_an_answer() {
+    let (mut rt, mut rx) = two_messages();
+    report_server(&mut rt, &[ServerPhase::Ready]);
+    assert!(!rt.state.has_error_toast("Couldn't confirm"));
+    press(&mut rt, Key::Enter.into());
+    click(&mut rt, "run-drawer-steer-send");
+    assert_eq!(messages(&mut rx), 0);
+    assert_eq!(message(&rt), ("Second", false));
+    run(&mut rt, "run.open:core/run-142");
+    assert_eq!(message(&rt), ("First", true));
+}
+
+/// Catches a file that is lost with the answer to its message.
+#[test]
+fn a_file_without_text_is_there_after_a_restart_of_the_server() {
+    let (mut rt, mut rx) = open_drawer();
+    let read = read_file(&mut rt, &mut rx);
+    apply(&mut rt, read);
+    click(&mut rt, "run-drawer-steer-send");
+    assert_eq!(messages(&mut rx), 1);
+    open_run(&mut rt, "run-other-0");
+    report_server(&mut rt, &[ServerPhase::Restarting, ServerPhase::Ready]);
+    run(&mut rt, "run.open:core/run-142");
+    assert_eq!(message(&rt), ("", false));
+    assert_eq!(files(&rt), ["trace.txt"]);
+}
+
 /// Catches a file that is lost because its drawer closed before the app had read it.
 #[test]
 fn a_file_goes_to_the_closed_drawer_that_asked_for_it() {
     let (mut rt, mut rx) = open_drawer();
-    let drawer = Composer::Steer(RUN.to_owned());
-    rt.update(|state, _| drawer.read(state, vec!["/tmp/trace.txt".into()]));
-    let request = sent(&mut rx).into_iter().find_map(|command| match command {
-        AppCommand::ReadAttachments { request, .. } => Some(request),
-        _ => None,
-    });
+    let read = read_file(&mut rt, &mut rx);
     open_run(&mut rt, "run-other-0");
-    let upload = AttachmentUpload {
-        name: "trace.txt".to_owned(),
-        media_type: "text/plain".to_owned(),
-        data: b"trace".to_vec().into(),
-    };
-    let read = BackendEvent::AttachmentsRead {
-        request: request.expect("a read"),
-        result: Uploads::new(vec![upload]).map_err(str::to_owned),
-    };
     apply(&mut rt, read);
-    let files = |rt: &Runtime<AppState>| {
-        let drawer = rt.state.run_drawer.as_ref().expect("the drawer");
-        let files = drawer.steer_files.files.iter();
-        files.map(|file| file.name.clone()).collect::<Vec<_>>()
-    };
     assert!(files(&rt).is_empty());
     run(&mut rt, "run.open:core/run-142");
     assert_eq!(files(&rt), ["trace.txt"]);
@@ -265,56 +335,36 @@ fn a_prompt_on_the_page_of_a_run_is_there_after_five_other_runs() {
 /// and typed text in the log.
 #[test]
 fn the_log_says_why_details_stay_or_go() {
-    let (mut rt, _rx) = open_off("run", |_| {});
-    type_in(&mut rt, "session-composer-input", "Go on");
-    let ((), written) = traced(|| open_other_runs(&mut rt));
-    let trims = written.lines().filter(|line| line.contains("Trimmed"));
-    let trims: Vec<&str> = trims.filter(|line| line.contains("kind=\"run\"")).collect();
-    let kept = "kept_with_unsent_text=1";
-    let forgot = |count: u8| format!("forgotten={count} ");
-    // The fourth run that opens is the first beyond the limit, and the fifth takes the place of
-    // the first.
-    assert_eq!(trims.len(), 2, "{written}");
-    assert!(trims.iter().all(|line| line.contains(kept)), "{trims:?}");
-    assert!(trims[0].contains(&forgot(0)), "{trims:?}");
-    assert!(trims[1].contains(&forgot(1)), "{trims:?}");
-    assert!(!written.contains("Go on"));
+    let (mut on_run, _rx) = open_off("run", |_| {});
+    type_in(&mut on_run, "session-composer-input", "Go on");
+    let ((), runs) = traced(|| open_other_runs(&mut on_run));
+
+    let (mut on_task, _rx) = open_off("task-files-comment-box", |_| {});
+    *on_task.state.comment_input().expect("a box") = TextEdit::new("Go on");
+    settle(&mut on_task);
+    let ((), tasks) = traced(|| open_other_tasks(&mut on_task));
+
+    for (kind, written) in [("run", runs), ("task", tasks)] {
+        let trims = written.lines().filter(|line| line.contains("Trimmed"));
+        let kind = format!("kind=\"{kind}\"");
+        let trims: Vec<&str> = trims.filter(|line| line.contains(&kind)).collect();
+        // The page that opens before the last one is the first beyond the limit, and the last one
+        // takes the place of the first.
+        assert_eq!(trims.len(), 2, "{written}");
+        for (line, forgotten) in trims.iter().zip([0, 1]) {
+            let forgotten = format!("forgotten={forgotten} ");
+            assert!(line.contains(&forgotten), "{trims:?}");
+            assert!(line.contains("kept_with_unsent_text=1"), "{trims:?}");
+        }
+        assert!(!written.contains("Go on"));
+    }
 }
 
 /// Catches a prompt or an open comment that goes with its task once the app forgets that task, and
 /// a form that keeps its task without an edit.
 #[test]
 fn a_task_with_typed_text_stays_after_nine_other_tasks() {
-    let key = TaskKey {
-        repository: "acme/core".to_owned(),
-        number: 142,
-    };
-    let open_other_tasks = |rt: &mut Runtime<AppState>| {
-        let task = rt.state.loaded_task(&key).expect("a loaded task").clone();
-        for number in 201..=209 {
-            run(rt, &format!("task.open:core/acme/core#{number}"));
-            let mut task = task.clone();
-            task.number = number;
-            task.items.clear();
-            let loaded = BackendEvent::TaskLoaded {
-                key: TaskKey {
-                    repository: "acme/core".to_owned(),
-                    number,
-                },
-                task,
-                item: None,
-                merge: None,
-                etag: None,
-            };
-            apply(rt, loaded);
-        }
-        // Text on one task keeps no other.
-        let first = TaskKey {
-            repository: "acme/core".to_owned(),
-            number: 201,
-        };
-        assert!(rt.state.loaded_task(&first).is_none());
-    };
+    let key = task_key(142);
     let failed_run = |state: &mut AppState| {
         let page = state.active_task.as_mut().expect("a task");
         let task = page.task.as_mut().expect("a loaded task");
@@ -337,6 +387,8 @@ fn a_task_with_typed_text_stays_after_nine_other_tasks() {
         stored(&mut rt);
         open_other_tasks(&mut rt);
         assert_eq!(rt.state.loaded_task(&key).is_some(), stays, "{typed:?}");
+        // Text on one task keeps no other.
+        assert!(rt.state.loaded_task(&task_key(201)).is_none());
         if stays {
             run(&mut rt, "task.open:core/acme/core#142");
             let page = rt.state.active_task.as_ref().expect("a task");
@@ -353,5 +405,6 @@ fn a_task_with_typed_text_stays_after_nine_other_tasks() {
         settle(&mut rt);
         open_other_tasks(&mut rt);
         assert_eq!(rt.state.loaded_task(&key).is_some(), stays, "{typed:?}");
+        assert!(rt.state.loaded_task(&task_key(201)).is_none());
     }
 }

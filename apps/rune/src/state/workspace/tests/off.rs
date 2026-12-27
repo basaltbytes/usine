@@ -1,8 +1,10 @@
 //! The window while tabs are off, as they are by default.
 
+use serde_json::Value;
 use usine_rune_core::api::types::ConversationView;
 use usine_rune_core::commands::ConversationCreateOrigin;
 use usine_rune_core::config::{Experimental, TABS};
+use usine_rune_core::plugins::PluginFiles;
 
 use super::setup::needs_setup;
 use super::*;
@@ -28,18 +30,23 @@ fn switched(rx: &mut UnboundedReceiver<AppCommand>) -> Vec<bool> {
 }
 
 fn edited(on: bool) -> BackendEvent {
+    edited_beside(on, json!({}))
+}
+
+/// An edit of the tabs feature in a file with this `keymap`.
+fn edited_beside(on: bool, keymap: Value) -> BackendEvent {
     let mut flags = Experimental::default();
     flags.set(TABS, on);
-    BackendEvent::ExperimentalLoaded(flags)
+    BackendEvent::ExperimentalLoaded { flags, keymap }
 }
 
 fn has_strip(rt: &Runtime<AppState>) -> bool {
     rt.find(STRIP).is_some() || rt.find("tab-new").is_some()
 }
 
-fn keymap(chord: &str, command: &str) -> BackendEvent {
+fn bound(keymap: Value) -> BackendEvent {
     BackendEvent::OperatorConfigLoaded(Ok(OperatorConfig {
-        keymap: json!({ chord: command }),
+        keymap,
         ..OperatorConfig::default()
     }))
 }
@@ -144,7 +151,8 @@ fn a_key_for_a_tab_is_refused_and_the_default_keys_are_free() {
         assert!(!takes(&mut rt, &key), "{key:?}");
     }
 
-    apply(&mut rt, keymap("mod+j", "tab.new"));
+    let keymap = json!({"mod+j": "tab.new"});
+    apply(&mut rt, bound(keymap.clone()));
     rt.update(|state, tx| state.report_unknown_ids(tx));
     assert!(rt.state.has_error_toast("\"mod+j\" (Tabs are off)"));
     assert!(!takes(&mut rt, &shortcut('j')));
@@ -155,27 +163,25 @@ fn a_key_for_a_tab_is_refused_and_the_default_keys_are_free() {
     assert_eq!(rt.state.route, Route::Overview);
 
     // The same entry works as soon as tabs are on.
-    apply(&mut rt, edited(true));
+    apply(&mut rt, edited_beside(true, keymap));
     assert!(takes(&mut rt, &shortcut('j')));
     assert!(rt.state.palette_open);
 }
 
 /// Catches a key of the operator that stops without a word when tabs are turned off, by the switch,
-/// after its question, or in the file, and a notice about a key that still works.
+/// after its question, or in the file, and a notice about a key that still works or never did.
 #[test]
 fn turning_tabs_off_names_the_keys_that_stop() {
     const NOTICE: &str = "Skipped in the config.json keymap: \"mod+j\" (Tabs are off).";
+    let keymap = json!({"mod+j": "tab.new", "mod+u": "nav.board:core", "mod+i": "unknown.run"});
     let start = |scene: &str| {
         let (mut rt, rx) = open(scene, 860.0, |state| state.desktop_plugins.settle());
-        let config = OperatorConfig {
-            keymap: json!({"mod+j": "tab.new", "mod+u": "nav.board:core"}),
-            ..OperatorConfig::default()
-        };
-        apply(&mut rt, BackendEvent::OperatorConfigLoaded(Ok(config)));
+        apply(&mut rt, bound(keymap.clone()));
         press(&mut rt, shortcut('j'));
         assert!(rt.state.palette_open);
         press(&mut rt, Key::Escape.into());
-        assert!(!rt.state.has_error_toast("Skipped"));
+        assert!(rt.state.has_error_toast("\"mod+i\""));
+        assert!(!rt.state.has_error_toast("\"mod+j\""));
         (rt, rx)
     };
     let stopped = |rt: &mut Runtime<AppState>| {
@@ -189,7 +195,7 @@ fn turning_tabs_off_names_the_keys_that_stop() {
     stopped(&mut rt);
 
     let (mut rt, _rx) = start("overview");
-    apply(&mut rt, edited(false));
+    apply(&mut rt, edited_beside(false, keymap.clone()));
     stopped(&mut rt);
 
     let (mut rt, _rx) = start("tabs-unsaved");
@@ -199,6 +205,47 @@ fn turning_tabs_off_names_the_keys_that_stop() {
     assert!(!rt.state.has_error_toast(NOTICE));
     click(&mut rt, "leave-guard-discard-btn");
     stopped(&mut rt);
+}
+
+/// Catches a notice about a key that works, because the edit that turned tabs off also gave it
+/// another command.
+#[test]
+fn an_edit_that_binds_the_key_of_a_tab_again_names_no_key() {
+    for scene in ["overview", "tabs-unsaved"] {
+        let (mut rt, _rx) = open(scene, 860.0, |state| state.desktop_plugins.settle());
+        apply(&mut rt, bound(json!({"mod+j": "tab.new"})));
+        if scene == "tabs-unsaved" {
+            press(&mut rt, shortcut('2'));
+        }
+        let keymap = json!({"mod+j": "nav.board:core"});
+        apply(&mut rt, edited_beside(false, keymap.clone()));
+        apply(&mut rt, bound(keymap));
+        if scene == "tabs-unsaved" {
+            click(&mut rt, "leave-guard-discard-btn");
+        }
+        assert!(!has_strip(&rt), "{scene}");
+        assert!(!rt.state.has_error_toast("Skipped"), "{scene}");
+        assert!(takes(&mut rt, &shortcut('j')), "{scene}");
+        assert_eq!(rt.state.route, board(), "{scene}");
+    }
+}
+
+/// Catches a notice about the key of a tab that comes before the scripts have registered their
+/// commands, and one that never comes.
+#[test]
+fn the_notice_about_a_key_waits_for_the_scripts() {
+    const KEY: &str = "\"mod+j\" (Tabs are off)";
+    let (mut rt, _rx) = open("overview", 860.0, |_| {});
+    apply(&mut rt, bound(json!({"mod+j": "tab.new"})));
+    run(&mut rt, "experimental.toggle:tabs");
+    assert!(!rt.state.has_error_toast(KEY));
+
+    let files = PluginFiles {
+        complete: true,
+        ..PluginFiles::default()
+    };
+    apply(&mut rt, BackendEvent::PluginFilesLoaded(files));
+    assert!(rt.state.has_error_toast(KEY));
 }
 
 /// Catches a palette that offers tabs, or that opens a page in one.

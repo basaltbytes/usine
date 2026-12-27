@@ -438,7 +438,9 @@ impl AppState {
             }
             BackendEvent::PresenceLoaded(presence) => self.show_presence(presence),
             BackendEvent::ThemeLoaded(id) => self.on_theme_loaded(id, tx),
-            BackendEvent::ExperimentalLoaded(flags) => self.on_experimental_loaded(flags),
+            BackendEvent::ExperimentalLoaded { flags, keymap } => {
+                self.on_experimental_loaded(flags, &keymap);
+            }
             BackendEvent::OperatorConfigLoaded(config) => self.apply_operator_config(config, tx),
             BackendEvent::ConversationEventsLoaded {
                 conversation_id,

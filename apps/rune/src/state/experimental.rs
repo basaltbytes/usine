@@ -1,6 +1,7 @@
 //! The experimental features that are on, and what the window does when one changes.
 
 use rune::Provided;
+use serde_json::Value;
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::config::{Experimental, Flag, TABS};
 
@@ -33,9 +34,12 @@ impl AppState {
         self.load_experimental(flags);
     }
 
-    /// Takes over an edit of `config.json`. Tabs with unsaved edits stay until the operator
-    /// discards those.
-    pub(super) fn on_experimental_loaded(&mut self, flags: Experimental) {
+    /// Takes over an edit of `config.json`, with the `keymap` of the same read. Tabs with unsaved
+    /// edits stay until the operator discards those.
+    pub(super) fn on_experimental_loaded(&mut self, flags: Experimental, keymap: &Value) {
+        // Before the flags, so that a key which the edit gives another command doesn't count as
+        // stopped. `apply_operator_config` names the entries that this leaves out.
+        self.commands.set_keymap(keymap);
         let closes_tabs = self.tabs_on() && !flags.is_on(TABS);
         let mut now = flags;
         if closes_tabs {

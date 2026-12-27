@@ -360,7 +360,12 @@ pub enum BackendEvent {
     /// have it.
     ThemeLoaded(Option<String>),
     /// The experimental features in `config.json`, at start and after an edit of the file.
-    ExperimentalLoaded(crate::config::Experimental),
+    ExperimentalLoaded {
+        flags: crate::config::Experimental,
+        /// The key bindings from the same read. After an edit of these,
+        /// [`Self::OperatorConfigLoaded`] follows and has them too.
+        keymap: serde_json::Value,
+    },
     /// The operator's own settings in `config.json`, or why the file could not be read.
     OperatorConfigLoaded(Result<crate::config::OperatorConfig, String>),
     /// Scripts of the desktop app that are new, changed, or asked for.
