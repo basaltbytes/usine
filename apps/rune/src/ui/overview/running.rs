@@ -192,7 +192,7 @@ fn render_running_row(
     let mut item_col = col()
         .gap(4.0)
         .child(row().w_full().child(subject))
-        .children(approval_reason(run.approval_reason.as_deref(), theme))
+        .children(approval_reason(run, theme))
         .child(
             row()
                 .w_full()

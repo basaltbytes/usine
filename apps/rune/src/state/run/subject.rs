@@ -20,16 +20,29 @@ pub(crate) enum Subject {
     },
 }
 
+impl Subject {
+    pub(crate) fn number(&self) -> Option<u64> {
+        match self {
+            Self::Item(item) => Some(item.number),
+            Self::Loop { number, .. } => *number,
+        }
+    }
+
+    /// What names the work after its number.
+    pub(crate) fn title(&self) -> &str {
+        match self {
+            Self::Item(item) => &item.title,
+            Self::Loop { name, .. } => name,
+        }
+    }
+}
+
 impl fmt::Display for Subject {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Item(item) => write!(f, "#{} {}", item.number, item.title),
-            Self::Loop {
-                number: Some(number),
-                name,
-            } => write!(f, "#{number} {name}"),
-            Self::Loop { number: None, name } => f.write_str(name),
+        if let Some(number) = self.number() {
+            write!(f, "#{number} ")?;
         }
+        f.write_str(self.title())
     }
 }
 

@@ -1,7 +1,7 @@
 use super::UsineTheme;
 use rune::{Color, El, Shadow};
 use rune_kit::headless::{dialog_layer_key, scrim_key};
-use rune_kit::{Dialog, IconButtonMetrics, Kit, Menu, Popover};
+use rune_kit::{Dialog, HoverCard, IconButtonMetrics, Kit, Menu, Popover};
 
 /// Front to back, as expected by Kit::elevate.
 pub fn raised_shadow(color: Color, dark: bool) -> [Shadow; 2] {
@@ -65,6 +65,17 @@ impl ThemedOverlay for Popover {
         let mut kit = theme.overlay_kit();
         kit.radius.md = kit.radius.lg;
         self.build_overlay(&kit, overlays);
+        if let Some(surface) = overlays[start..].last_mut() {
+            surface.set_border(1.0, theme.colors.border_overlay);
+        }
+    }
+}
+
+impl ThemedOverlay for HoverCard {
+    /// Shows the card only. The kit returns the wrapper of a trigger, which stays unused.
+    fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>) {
+        let start = overlays.len();
+        self.build(&theme.overlay_kit(), overlays);
         if let Some(surface) = overlays[start..].last_mut() {
             surface.set_border(1.0, theme.colors.border_overlay);
         }

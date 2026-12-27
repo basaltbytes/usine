@@ -1,6 +1,6 @@
 //! `UsageFact` clickable token total, per-pool and per-session breakdown card, and cost cells.
 
-use rune::{Align, Color, Cursor, El, col, row, text};
+use rune::{Align, Cursor, El, col, row, text};
 use rune_kit::{Placement, Popover};
 use usine_rune_core::api::types::{AgentSessionView, AttemptView, RunUsageView, SessionUsageView};
 
@@ -12,56 +12,42 @@ use super::{RunTarget, cost_cell_el};
 
 const USAGE_FOOTNOTE: &str = "Tokens include uncached input and output. Costs in USD come from the harness or estimated API prices.";
 
-/// Renders the clickable token total (`42.8k tokens`) and mounts a breakdown `Popover` into
-/// `overlays` when open (or toggles inline state when `overlays` is `None`).
-pub fn usage_fact_el(
+/// Renders the tokens of a run. A press shows them by pool and by session.
+pub(super) fn usage_fact_el(
     usage: &RunUsageView,
     attempts: &[AttemptView],
     target: RunTarget,
+    cost: Option<String>,
     state: &AppState,
-    theme: &UsineTheme,
-    overlays: Option<&mut Vec<El>>,
+    overlays: &mut Vec<El>,
 ) -> El {
+    let theme = &state.theme;
     let prefix = target.key_prefix();
     let trigger_key = format!("{prefix}-usage-trigger");
     let open = target.usage_open(state);
-    let tip = format!(
-        "Tokens: {}. Show per pool and session",
-        format_int(usage.tokens)
-    );
-
-    let trigger = row()
+    let label = format!("{} tokens", format_tokens(usage.tokens));
+    let mut trigger = row()
         .key(trigger_key.clone())
+        .role("button")
+        .label(label.clone())
+        .mx(-4.0)
         .px(4.0)
-        .py(2.0)
-        .gap(4.0)
         .center_y()
+        .shrink_by(0.0)
         .radius(theme.kit.radius.xs)
-        .fill(if open {
-            theme.colors.surface.alpha(0.75)
-        } else {
-            Color::TRANSPARENT
-        })
         .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
-        .help(tip.clone())
-        .label(tip)
         .on_press(move |s: &mut AppState| target.toggle_usage_open(s))
         .child(
-            text(format_tokens(usage.tokens))
-                .font(theme.mono_sm())
-                .color(theme.colors.text),
-        )
-        .child(
-            text("tokens")
-                .font(theme.kit.ty.small)
+            text(label)
+                .font(theme.tabular_ui())
                 .color(theme.colors.text_muted),
         );
-
-    if let Some(layer) = overlays
-        && open
-    {
-        let breakdown = usage_breakdown_el(usage, attempts, theme);
+    if let Some(cost) = cost {
+        trigger = trigger.help(cost);
+    }
+    if open {
+        trigger = trigger.fill(theme.colors.surface.alpha(0.6));
         Popover::new(format!("{prefix}-usage-popover"))
             .anchor_key(trigger_key)
             .placement(Placement::BottomStart)
@@ -69,10 +55,9 @@ pub fn usage_fact_el(
             .width(416.0)
             .open(true)
             .on_close(move |s: &mut AppState| target.set_usage_open(s, false))
-            .child(breakdown)
-            .mount(theme, layer);
+            .child(usage_breakdown_el(usage, attempts, theme))
+            .mount(theme, overlays);
     }
-
     trigger
 }
 

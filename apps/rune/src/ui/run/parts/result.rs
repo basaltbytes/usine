@@ -179,17 +179,21 @@ pub fn salvage_line_el(salvage: Option<&Value>, theme: &UsineTheme) -> El {
         .w_full()
 }
 
-/// Renders an out-of-memory kernel kill warning callout with recorded host PIDs.
-pub fn out_of_memory_el(oom: &OutOfMemoryKillsView, theme: &UsineTheme) -> El {
+pub fn out_of_memory_line(oom: &OutOfMemoryKillsView) -> String {
     let noun = if oom.kills == 1 {
         "process"
     } else {
         "processes"
     };
-    let headline = format!(
+    format!(
         "The kernel killed {} {noun} for memory across containers in this attempt. The last container with recorded kills had a {} MiB memory limit",
         oom.kills, oom.memory_mib
-    );
+    )
+}
+
+/// Renders an out-of-memory kernel kill warning callout with recorded host PIDs.
+pub fn out_of_memory_el(oom: &OutOfMemoryKillsView, theme: &UsineTheme) -> El {
+    let headline = out_of_memory_line(oom);
 
     let mut box_el = col()
         .key("run-oom-warning")

@@ -1,10 +1,12 @@
-//! Shared Run UI parts (`RunVerdict`, `RunWho`, `Duration`, `UsageFact`, `ContextualActions`,
+//! Shared Run UI parts (`RunHeader`, `RunVerdict`, `RunWho`, `UsageFact`, `ActionPlan`,
 //! `EditAndRetry`, `ResultMessage`, `RunSummary`, `EventDocument`) reused by both `RunDrawer`
 //! and `RunDetail`.
 
 mod actions;
 mod edit_form;
+mod header;
 mod heading;
+mod menu;
 mod result;
 mod state_line;
 mod summary;
@@ -16,19 +18,20 @@ use usine_rune_core::api::types::{CostView, loop_short_name};
 use usine_rune_core::commands::RunActionKind;
 use usine_rune_core::references::ReferenceScope;
 
-use crate::state::{AppState, RunDrawerTab, RunEditFormState, format_cost};
+use crate::state::{AppState, OutlineSelection, RunDrawerTab, RunEditFormState, format_cost};
 use crate::theme::UsineTheme;
 use crate::ui::components::Callout;
 use crate::ui::markdown::{plain_markdown_el, usine_markdown_el};
 
-pub use actions::{ActionPlan, PlannedAction, action_plan, contextual_actions_el};
+pub use actions::{ActionPlan, PlannedAction, action_plan};
 pub use edit_form::{edit_and_retry_el, edit_applies};
+pub(crate) use header::{copy_icon, harness_brand_mark, harness_mark, model_label};
+pub use header::{run_header_el, run_title};
 pub use heading::{
-    EventItemSnapshot, ResolvedTaskHeading, decode_event_item, duration_fact_el,
-    personal_token_badge_el, personal_token_warning_el, resolve_run_task_heading,
-    run_issues_strip_el, run_item_ref_el, run_state_line_el, run_verdict_el, run_who_el,
+    EventItemSnapshot, ResolvedTaskHeading, decode_event_item, personal_token_els,
+    resolve_run_task_heading, run_item_ref_el, run_verdict_el, run_who_el,
 };
-pub use result::{out_of_memory_el, result_message_el, salvage_line_el};
+pub use result::{out_of_memory_el, out_of_memory_line, result_message_el, salvage_line_el};
 pub use state_line::wait_line;
 pub(crate) use state_line::{reconnection_line, upgrade_wait_line};
 pub use summary::run_summary_el;
@@ -36,7 +39,8 @@ pub(crate) use summary::{latest_run_message_el, provider_retry_banner_el};
 pub use trigger::{
     approval_line_el, event_document_el, event_document_for_target, run_again_line_el,
 };
-pub use usage::{usage_breakdown_el, usage_fact_el};
+pub use usage::usage_breakdown_el;
+use usage::usage_fact_el;
 
 pub(super) const RUN_AGAIN_BLOCKED_NOTE: &str =
     "No run opened: cycle budget used up. Reset it in Needs attention";
@@ -69,13 +73,6 @@ impl RunTarget {
         match self {
             Self::Drawer => state.run_drawer.as_ref().and_then(|d| d.editing.as_ref()),
             Self::Page => state.active_run.as_ref().and_then(|r| r.editing.as_ref()),
-        }
-    }
-
-    pub fn confirm_cancel(self, state: &AppState) -> bool {
-        match self {
-            Self::Drawer => state.run_drawer.as_ref().is_some_and(|d| d.confirm_cancel),
-            Self::Page => state.active_run.as_ref().is_some_and(|r| r.confirm_cancel),
         }
     }
 
@@ -126,7 +123,7 @@ impl RunTarget {
                     if form.is_some() {
                         d.tab = RunDrawerTab::Result;
                         d.actions_more_open = false;
-                        d.confirm_cancel = false;
+                        d.confirm_cancel = None;
                     }
                     d.editing = form;
                 }
@@ -135,7 +132,7 @@ impl RunTarget {
                 if let Some(r) = state.active_run.as_mut() {
                     if form.is_some() {
                         r.actions_more_open = false;
-                        r.confirm_cancel = false;
+                        r.confirm_cancel = None;
                     }
                     r.editing = form;
                 }
@@ -147,27 +144,6 @@ impl RunTarget {
         match self {
             Self::Drawer => state.run_drawer.as_mut().and_then(|d| d.editing.as_mut()),
             Self::Page => state.active_run.as_mut().and_then(|r| r.editing.as_mut()),
-        }
-    }
-
-    pub fn set_confirm_cancel(self, state: &mut AppState, confirm: bool) {
-        match self {
-            Self::Drawer => {
-                if let Some(d) = state.run_drawer.as_mut() {
-                    d.confirm_cancel = confirm;
-                    if confirm {
-                        d.actions_more_open = false;
-                    }
-                }
-            }
-            Self::Page => {
-                if let Some(r) = state.active_run.as_mut() {
-                    r.confirm_cancel = confirm;
-                    if confirm {
-                        r.actions_more_open = false;
-                    }
-                }
-            }
         }
     }
 
@@ -191,7 +167,9 @@ impl RunTarget {
         self.set_usage_open(state, next);
     }
 
+    /// Opens or closes the menu, which then asks no question.
     pub fn set_actions_more_open(self, state: &mut AppState, open: bool) {
+        self.set_cancel_question(state, None);
         match self {
             Self::Drawer => {
                 if let Some(d) = state.run_drawer.as_mut() {
@@ -201,6 +179,22 @@ impl RunTarget {
             Self::Page => {
                 if let Some(r) = state.active_run.as_mut() {
                     r.actions_more_open = open;
+                }
+            }
+        }
+    }
+
+    /// Shows what opened the run.
+    pub fn show_trigger(self, state: &mut AppState) {
+        match self {
+            Self::Drawer => {
+                if let Some(d) = state.run_drawer.as_mut() {
+                    d.tab = RunDrawerTab::Trigger;
+                }
+            }
+            Self::Page => {
+                if let Some(r) = state.active_run.as_mut() {
+                    r.selection = Some(OutlineSelection::Event);
                 }
             }
         }

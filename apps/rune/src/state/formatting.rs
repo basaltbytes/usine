@@ -86,6 +86,17 @@ pub fn duration_label_web(ms: u64) -> String {
     core_duration_label(ms.min(i64::MAX as u64) as i64)
 }
 
+/// Formats how long an attempt runs, rounded down (`40s`, `22m`, `1h 4m`).
+pub fn run_time_label(ms: u64) -> String {
+    let seconds = ms / 1_000;
+    let minutes = seconds / 60;
+    match minutes {
+        0 => format!("{seconds}s"),
+        1..60 => format!("{minutes}m"),
+        _ => format!("{}h {}m", minutes / 60, minutes % 60),
+    }
+}
+
 /// Formats milliseconds as a compact tabular duration (e.g. `42s`, `3m 12s`, `1h 04m`).
 pub fn format_duration_ms(ms: u64) -> String {
     if ms == 0 {

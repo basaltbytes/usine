@@ -14,7 +14,7 @@ use rune::{El, LiveText, Tx, WakeKey, text};
 use rune_kit::{ToastEffect, ToastEvent};
 use usine_rune_core::transcript::elapsed_ms_label;
 
-use crate::state::{AppState, duration_label_web};
+use crate::state::{AppState, duration_label_web, run_time_label};
 
 /// Keyed Rune timer token dedicated to live relative/elapsed clocks.
 pub const LIVE_CLOCK_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_434C);
@@ -32,6 +32,8 @@ pub enum LiveClockKind {
     /// 1s cadence: `duration_label_web` (`25s`, `2 min`, `1 h 4 min`), optionally with a base
     /// duration offset and prefix/suffix (e.g. `at least 2 min` or `4 min*`).
     RunDuration,
+    /// 1s cadence: `run_time_label` (`40s`, `22m`, `1h 4m`), optionally with a base duration.
+    RunElapsed,
     /// 1s cadence: compact `elapsed_since_label` (`14s`, `3m 12s`, `2h 5m`).
     ToolElapsed,
     /// 1s cadence: `just now`, `14s ago`, `2m ago`, `1h ago`, `3d ago`.
@@ -50,9 +52,11 @@ impl LiveClockKind {
     /// Default wake interval for this clock kind.
     pub const fn cadence(self) -> Duration {
         match self {
-            Self::RunDuration | Self::ToolElapsed | Self::AgoSeconds | Self::LastActivityPrefix => {
-                Duration::from_secs(1)
-            }
+            Self::RunDuration
+            | Self::RunElapsed
+            | Self::ToolElapsed
+            | Self::AgoSeconds
+            | Self::LastActivityPrefix => Duration::from_secs(1),
             Self::OverviewAgo | Self::CheckedPrefix => Duration::from_secs(15),
             Self::BoardElapsed => Duration::from_secs(30),
         }
@@ -62,6 +66,8 @@ impl LiveClockKind {
     const fn placeholder(self) -> &'static str {
         match self {
             Self::RunDuration => "10 h 59 min",
+            // Another fact follows it on the line, so it takes no more room than it needs.
+            Self::RunElapsed => "",
             Self::ToolElapsed => "59m 59s",
             Self::AgoSeconds => "999d ago",
             Self::LastActivityPrefix => "Last activity 999d ago",
@@ -86,6 +92,10 @@ impl LiveClockKind {
             Self::RunDuration => {
                 let total_ms = base_ms.saturating_add(clamped_ms);
                 let body = duration_label_web(total_ms);
+                format!("{prefix}{body}{suffix}")
+            }
+            Self::RunElapsed => {
+                let body = run_time_label(base_ms.saturating_add(clamped_ms));
                 format!("{prefix}{body}{suffix}")
             }
             Self::ToolElapsed => format_tool_elapsed_secs(secs),
@@ -212,7 +222,11 @@ impl ClockEntry {
     fn fit(&mut self, shown: &str) -> bool {
         let outgrown = shown.chars().count() > self.reserved.chars().count();
         if outgrown {
-            shown.clone_into(&mut self.reserved);
+            self.reserved = match self.kind {
+                // Minutes follow the seconds, and an `m` is wider than an `s`.
+                LiveClockKind::RunElapsed => shown.replace('s', "m"),
+                _ => shown.to_owned(),
+            };
         }
         outgrown
     }
@@ -227,8 +241,11 @@ impl ClockEntry {
         if let Some(override_cadence) = self.cadence_override {
             return Some(override_cadence);
         }
-        // `RunDuration` switches from seconds to minute resolution past 60s, so relax 1s ticks to 15s.
-        if self.kind == LiveClockKind::RunDuration {
+        // These show whole minutes past 60s, so relax 1s ticks to 15s.
+        if matches!(
+            self.kind,
+            LiveClockKind::RunDuration | LiveClockKind::RunElapsed
+        ) {
             let elapsed_ms = now_ms.saturating_sub(since_ms).max(0) as u64;
             if self.base_ms.saturating_add(elapsed_ms) >= 60_000 {
                 return Some(Duration::from_secs(15));
@@ -373,6 +390,34 @@ impl LiveClockStore {
             prefix,
             suffix,
             cadence_override,
+            fallback_now_ms,
+        )
+    }
+
+    /// Binds (or reuses) a [`LiveClockKind::RunElapsed`] clock that starts at `base_ms`, after
+    /// `prefix`.
+    pub fn bind_elapsed(
+        &self,
+        key: impl Into<String>,
+        since_iso: &str,
+        base_ms: u64,
+        prefix: &'static str,
+        fallback_now_ms: Option<i64>,
+    ) -> LiveClock {
+        let kind = LiveClockKind::RunElapsed;
+        let now_ms = fallback_now_ms.unwrap_or_else(|| Utc::now().timestamp_millis());
+        let elapsed = DateTime::parse_from_rfc3339(since_iso)
+            .map_or(0, |since| (now_ms - since.timestamp_millis()).max(0));
+        // From the first minute on it shows whole minutes.
+        let minutes = base_ms.saturating_add(elapsed.unsigned_abs()) >= 60_000;
+        self.bind_full(
+            key,
+            since_iso,
+            kind,
+            base_ms,
+            prefix,
+            "",
+            minutes.then(|| Duration::from_secs(15)),
             fallback_now_ms,
         )
     }
@@ -575,10 +620,16 @@ pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let scripts_changed = state.poll_scripts(now, tx);
     let toast_changed = poll_toast_timers(state, now, tx);
     let image_decoded = state.poll_decodes();
+    let card_changed = state.hover_cards.poll(now, tx);
+    let feedback_changed = state.poll_copied(now, tx) || card_changed;
 
     if state.deterministic_now_ms.is_some() {
         tx.cancel_wake(LIVE_CLOCK_WAKE);
-        return toast_changed || refresh_changed || scripts_changed || image_decoded;
+        return toast_changed
+            || refresh_changed
+            || scripts_changed
+            || image_decoded
+            || feedback_changed;
     }
 
     let now_ms = Utc::now().timestamp_millis();
@@ -625,7 +676,12 @@ pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         None => tx.cancel_wake(LIVE_CLOCK_WAKE),
     }
 
-    toast_changed || refresh_changed || scripts_changed || image_decoded || outgrown
+    toast_changed
+        || refresh_changed
+        || scripts_changed
+        || image_decoded
+        || feedback_changed
+        || outgrown
 }
 
 #[cfg(test)]
@@ -932,7 +988,7 @@ mod tests {
                     out_of_memory: None,
                 }],
                 approval: None,
-                approval_reason: None,
+                approval_decision: None,
                 run_again: None,
                 result_message: None,
                 pull_request_url: None,
@@ -1100,7 +1156,7 @@ mod tests {
             closed_at: None,
             attempts: Vec::new(),
             approval: None,
-            approval_reason: None,
+            approval_decision: None,
             run_again: None,
             pull_request_url: None,
             failure_unresolved: false,
@@ -1153,6 +1209,7 @@ mod tests {
             },
             item: None,
             last_activity_at: None,
+            current_call: None,
             warnings: Vec::new(),
         });
         assert_eq!(

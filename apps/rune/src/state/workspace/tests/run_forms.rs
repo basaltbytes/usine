@@ -165,7 +165,8 @@ fn run_again_leaves_the_prompt_on_the_run_page() {
     assert_eq!(page_prompt(&rt), mine());
 
     // From the page itself, the new run opens beside the one with the prompt.
-    click(&mut rt, "run-page-action-run-again");
+    click(&mut rt, "run-page-actions-more");
+    click(&mut rt, "run-page-more-run-again");
     assert!(matches!(action(&mut rx), RunActionKind::RunAgain { .. }));
     apply(&mut rt, claimed());
     let shown = |rt: &Runtime<AppState>| match &rt.state.route {

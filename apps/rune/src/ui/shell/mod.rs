@@ -181,6 +181,7 @@ fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {
     desktop_plugins::mount(state, theme, overlays);
     conversations::runs_on::mount_menu(state, theme, overlays);
     sidebar::mount_account_menu(state, theme, overlays);
+    sidebar::mount_run_card(state, theme, overlays);
     conversations::menu::mount_menu(state, theme, overlays);
     tabs::mount_menu(state, theme, overlays);
     dialogs::mount_sign_out_dialog(state, theme, overlays);
@@ -345,6 +346,9 @@ fn handle_view_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 
     if ev.key == Key::Escape {
+        if state.hover_cards.close() {
+            return true;
+        }
         if state.pending_operation_confirm.is_some() {
             state.pending_operation_confirm = None;
             return true;
@@ -360,10 +364,6 @@ fn handle_view_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if let Some(drawer) = state.run_drawer.as_mut() {
             if drawer.usage_open {
                 drawer.usage_open = false;
-                return true;
-            }
-            if drawer.confirm_cancel {
-                drawer.confirm_cancel = false;
                 return true;
             }
             if let Some(form) = drawer.editing.as_mut() {
@@ -393,10 +393,6 @@ fn handle_view_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             if rs.usage_open {
                 rs.usage_open = false;
-                return true;
-            }
-            if rs.confirm_cancel {
-                rs.confirm_cancel = false;
                 return true;
             }
             if let Some(form) = rs.editing.as_mut() {
@@ -756,10 +752,11 @@ fn build_toolbar(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> Too
         })
         .build(&theme.kit)
         .key("toolbar-refresh");
-    tb = tb.trailing(with_shortcut_help(
-        refresh_btn,
-        state.chord(ids::VIEW_REFRESH),
-    ));
+    let mut refresh_btn = with_shortcut_help(refresh_btn, state.chord(ids::VIEW_REFRESH));
+    if let Some(time) = &state.refresh.last_updated {
+        refresh_btn = refresh_btn.help_row(format!("Updated {time}"));
+    }
+    tb = tb.trailing(refresh_btn);
 
     if state.server.url.is_some() {
         let open_browser = IconButton::new(&icons::EXTERNAL)

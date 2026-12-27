@@ -128,7 +128,7 @@ fn sample_detail(
             task: "Fix #1".to_owned(),
             attempts,
             approval: None,
-            approval_reason: None,
+            approval_decision: None,
             run_again: None,
             result_message: None,
             pull_request_url: None,

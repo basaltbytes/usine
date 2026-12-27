@@ -118,6 +118,8 @@ impl AppState {
             notification_tray_open: false,
             pending_needs: Vec::new(),
             approval_refusals: HashMap::new(),
+            hover_cards: Default::default(),
+            run_id_copied: None,
             tray_confirm_cancel: None,
             overview_confirm_cancel: None,
             configuration: None,
