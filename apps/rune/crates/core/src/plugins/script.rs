@@ -126,9 +126,17 @@ pub(super) struct About {
 /// Files that the app can't run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Refused {
-    /// `None` when `plugin.json` doesn't say.
-    about: Option<About>,
+    /// `None` when `plugin.json` can't be read, and for `init.js`.
+    manifest: Option<Box<ReadManifest>>,
     reason: Refusal,
+}
+
+/// What `plugin.json` says of a plugin that the app can't run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ReadManifest {
+    about: About,
+    /// `None` for another version of the contract, which can have another form.
+    contributes: Option<Contributes>,
 }
 
 /// Why the app can't run a script.
@@ -224,7 +232,10 @@ fn check_plugin(
         }
         Checked::OtherContract { about, contract } => {
             return Err(Refused {
-                about: Some(about),
+                manifest: Some(Box::new(ReadManifest {
+                    about,
+                    contributes: None,
+                })),
                 reason: Refusal::Contract(contract),
             });
         }
@@ -240,7 +251,10 @@ fn check_plugin(
             code,
         }),
         Err(reason) => Err(Refused {
-            about: Some(about),
+            manifest: Some(Box::new(ReadManifest {
+                about,
+                contributes: Some(contributes),
+            })),
             reason,
         }),
     }
@@ -249,7 +263,7 @@ fn check_plugin(
 impl Refused {
     fn unnamed(reason: Refusal) -> Self {
         Self {
-            about: None,
+            manifest: None,
             reason,
         }
     }
@@ -296,7 +310,16 @@ impl ScriptFiles {
     fn about(&self) -> Option<&About> {
         match &self.version {
             Ok(version) => version.about(),
-            Err(refused) => refused.about.as_ref(),
+            Err(refused) => refused.manifest.as_ref().map(|read| &read.about),
+        }
+    }
+
+    /// What `plugin.json` declares, also when the app can't run the plugin. `None` for `init.js`,
+    /// and when the app can't read the declarations.
+    pub fn contributes(&self) -> Option<&Contributes> {
+        match &self.version {
+            Ok(version) => version.contributes(),
+            Err(refused) => refused.manifest.as_ref()?.contributes.as_ref(),
         }
     }
 

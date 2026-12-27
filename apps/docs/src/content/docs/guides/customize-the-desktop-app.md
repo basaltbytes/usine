@@ -61,7 +61,7 @@ The app adds `user.` before each of your IDs, so the ID `failed` becomes `user.f
 
 To split your code, put modules in the `lib` folder beside `init.js` and import them, as in `import { failed } from "./lib/runs.js"`. You can also write TypeScript: when there is no `init.js`, the app runs `init.ts`.
 
-Only the files that your script imports count, directly or through another file. An error in a file that nothing imports, such as a draft or a test, doesn't stop the script. The app restarts the script only when `init.js` or a file that it imports changes. Write the path of an import as text in quotes, because the app doesn't find a path that your code puts together.
+Only the files that your script imports count, directly or through another file. An error in a file that nothing imports, such as a draft or a test, doesn't stop the script. The app restarts the script only when `init.js` or a file that it imports changes. Write the path of an import as text in quotes. If your code puts a path together, or calls `require` under another name, the app finds the file only when another import in your script names it, as in `import "./lib/runs.js"`.
 
 ## Make a plugin
 

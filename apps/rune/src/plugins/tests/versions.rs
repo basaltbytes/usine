@@ -155,6 +155,25 @@ fn a_save_that_fails_in_the_pause_leaves_the_rest_of_it() {
     assert_eq!(entry(&rt, "builds.item").as_deref(), Some("Fixed"));
 }
 
+/// Catches a pause that ends while a newer version still compiles, and that then starts the old one
+/// in its place.
+#[test]
+fn a_save_that_still_compiles_when_the_pause_ends_replaces_the_version_that_stopped() {
+    let ((mut rt, _sent), held) = mount_held(vec![opens("builds", "mod+shift+u", LOOPS)]);
+    compile(&held);
+    frame(&mut rt);
+    assert_eq!(entry(&rt, "builds.item").as_deref(), Some("First"));
+    press(&mut rt, 'U');
+    assert_eq!(status(&rt, "builds"), Status::Error);
+
+    let fixed = code("nav.board", "Fixed");
+    save(&mut rt, opens("builds", "mod+shift+u", &fixed));
+    wait(&mut rt, 2.4);
+    compile(&held);
+    frame(&mut rt);
+    assert_eq!(entry(&rt, "builds.item").as_deref(), Some("Fixed"));
+}
+
 /// Catches a save that fails without a word because the entry that it brings on screen, and not the
 /// save itself, starts the plugin.
 #[test]
@@ -514,6 +533,46 @@ setTimeout(() => addCommand({ id: "late", title: "Late", run: () => {} }), 100);
     assert!(last[0].contains("user.fail,"), "{last:?}");
 }
 
+/// Catches a typo that nobody hears about because the app refuses the plugin, although its
+/// `plugin.json` says which commands it has.
+#[test]
+fn a_key_for_a_refused_plugin_is_checked_against_its_manifest() {
+    let init = r#"import { bindKey } from "@usine/desktop/init";
+bindKey("mod+j", "builds.open");
+bindKey("mod+o", "builds.opne");"#;
+    let manifest = |key: &str| {
+        json!({
+            "id": "builds",
+            "name": "Builds",
+            "version": "0.1.0",
+            "contract": "0.1",
+            "contributes": declares("builds", key),
+        })
+        .to_string()
+    };
+    let (complete, wrong_key) = (manifest("mod+shift+b"), manifest("mod+nokey"));
+    let works = code("nav.board", "Builds");
+    for (files, words) in [
+        (
+            vec![("plugin.json", complete.as_str())],
+            "init.js is missing",
+        ),
+        (
+            vec![("plugin.json", wrong_key.as_str()), ("init.js", &works)],
+            "contributes.commands[0].key isn't a key chord",
+        ),
+    ] {
+        let place = Place::Plugin {
+            folder: "builds".to_owned(),
+            source: PluginSource::Installed,
+        };
+        let (rt, _sent) = mount(vec![user_script(init), script(place, &files)], &[]);
+        assert_eq!(problem(&rt, "builds").as_deref(), Some(words));
+        let named = ["mod+o is bound to builds.opne, which isn't a command."];
+        assert_eq!(log(&rt, "user"), named, "{words}");
+    }
+}
+
 /// Catches a way to import a file that runs without it, and an import that the engine erases, or a
 /// function of the script with the name `require`, that brings in the error of its file.
 #[test]
@@ -574,6 +633,8 @@ export default definePlugin({{ slots: {{ status_bar: {{ item: () => ({{ text }})
         "const { text } = require('./lib/text' as const);",
         "const { text } = require(`./lib/text`);",
         "declare const require: (path: string) => any; const { text } = require('./lib/text');",
+        "import './lib/text'; const path = './lib/text'; const { text } = require(path);",
+        "import './lib/text'; const load = require; const { text } = load('./lib/text');",
         "const own = (require: any) => require('./broken'); const text = own(() => 'here');",
         "import type { Text } from './broken'; const text: Text = 'here';",
         "import { type Text } from './broken'; const text: Text = 'here';",

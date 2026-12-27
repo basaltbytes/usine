@@ -64,6 +64,16 @@ impl HostedScript {
         }
         Some(added)
     }
+
+    /// The script's own IDs of its commands, also when the app can't run it. `None` when nothing
+    /// says which ones it has.
+    fn known_commands(&self) -> Option<Vec<String>> {
+        if let Some(added) = self.declared() {
+            return Some(added.commands.into_iter().map(|(id, ..)| id).collect());
+        }
+        let declared = self.files.contributes()?.commands.iter();
+        Some(declared.map(|command| command.id.clone()).collect())
+    }
 }
 
 impl PluginHost {
@@ -99,7 +109,7 @@ impl PluginHost {
     }
 
     /// Whether `command` belongs to a script that has nothing registered now, because it is off or
-    /// it failed. When its `plugin.json` can't be read, any command under its ID can be one of its.
+    /// it failed. When nothing says which commands it has, any command under its ID can be one.
     fn brings_back(&self, command: &CommandId) -> bool {
         let id = command.area();
         let Some(script) = self.get(id) else {
@@ -108,9 +118,10 @@ impl PluginHost {
         if self.registered.iter().any(|registered| registered == id) {
             return false;
         }
-        script.declared().is_none_or(|added| {
-            let mut commands = added.commands.iter();
-            commands.any(|(own, ..)| added.script.full(own) == command.to_string())
+        let command = command.to_string();
+        script.known_commands().is_none_or(|known| {
+            let mut known = known.iter();
+            known.any(|own| format!("{id}.{own}") == command)
         })
     }
 

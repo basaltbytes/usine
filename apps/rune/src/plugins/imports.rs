@@ -1,5 +1,8 @@
 //! Which files a script reaches through its imports.
 //!
+//! Only a path that the code writes out brings in its file. A `require` with a computed path, or
+//! under another name, brings in none, but still finds a file that another import brought in.
+//!
 //! RUNE-PIN: the engine compiles every file that it gets, and can't say which ones a script
 //! imports. This module parses with the engine's own parser and looks a module up in the order of
 //! the engine's `require`, so check both when you bump the pin. The parser can end its process:
