@@ -96,9 +96,12 @@ const named = (worker: WorkerName, error: ExecutorOperationError) =>
     progress: error.progress,
   });
 
-/** Why a Worker takes no Attempt after a defect ended its check, which isn't tried again. */
+/**
+ * Why a Worker takes no Attempt after a defect ended its check, which isn't tried again. A preflight
+ * on demand needs an idle Worker, and an Attempt that waits to reattach keeps its slot.
+ */
 const CRASHED_MESSAGE =
-  "The check stopped on an unexpected error. The orchestrator log has the cause. Select Run preflight to check the worker again.";
+  "The check stopped on an unexpected error. The orchestrator log has the cause. To check the worker again after you fix it, select Run preflight, or restart usine if the worker still has active attempts.";
 
 /**
  * How far a Worker is from the first check that it passes in this process. `checking`: its startup

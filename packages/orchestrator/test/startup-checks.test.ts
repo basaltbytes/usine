@@ -20,7 +20,7 @@ const local = WorkerName.make("local");
 const spare = WorkerName.make("spare");
 const noAnswer = "The check didn't answer within 60 seconds.";
 const crashed =
-  "The check stopped on an unexpected error. The orchestrator log has the cause. Select Run preflight to check the worker again.";
+  "The check stopped on an unexpected error. The orchestrator log has the cause. To check the worker again after you fix it, select Run preflight, or restart usine if the worker still has active attempts.";
 
 const sink = {
   append: () => Effect.void,
