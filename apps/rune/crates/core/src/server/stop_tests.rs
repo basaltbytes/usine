@@ -134,6 +134,46 @@ async fn a_skip_sends_the_second_signal_at_once() {
     }
 }
 
+#[cfg(unix)]
+async fn send(signal: &str, pid: u32) {
+    let sent = Command::new("/bin/kill")
+        .args([signal, &pid.to_string()])
+        .status()
+        .await;
+    assert!(sent.expect("kill").success(), "{signal}");
+}
+
+/// Catches a second signal that the server never gets, because the system merged it into the first
+/// one while the server had no time to take that.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_skip_reaches_a_server_that_takes_the_first_signal_late() {
+    let tmp = TempDir::new().expect("temp dir");
+    let (entry, instance_dir) = write_server(tmp.path(), "until the second");
+    let mut spec = launch(tmp.path(), entry, instance_dir.clone());
+    spec.stop_channel = StopChannel::Signal;
+    spec.timing.stop = StopGrace {
+        close: Duration::from_secs(10),
+        ..StopGrace::HANDOVER
+    };
+    let handover_skip = HandoverSkip::default();
+    spec.handover_skip = Some(handover_skip.subscribe());
+    let server = ManagedServer::start(spec, None)
+        .await
+        .expect("server starts");
+    let pid = server.pid().expect("a process");
+
+    send("-STOP", pid).await;
+    handover_skip.skip();
+    let resume = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        send("-CONT", pid).await;
+    };
+    let (status, ()) = tokio::join!(server.stop_with_status(), resume);
+    assert_eq!(signals(&instance_dir), "2");
+    assert!(status.is_some_and(|s| s.success()), "{status:?}");
+}
+
 #[tokio::test]
 async fn a_handover_over_its_limit_ends_with_the_second_signal() {
     let grace = StopGrace {
