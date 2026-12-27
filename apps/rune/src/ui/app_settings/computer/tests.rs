@@ -162,12 +162,16 @@ fn the_name_and_a_path_are_saved_when_their_field_is_left() {
     assert_eq!(asked(&mut rx), [path]);
 }
 
-/// Catches a field that keeps the old name after a rename in another app, that saves the old name
-/// over the new one when the member only leaves it, or that doesn't take the old name back, and one
-/// that loses what the member types.
+/// Catches a field that keeps the old name after a rename in another app, that saves an old name
+/// over the new one when the member only leaves it, also after Enter, or that doesn't take the old
+/// name back, one that loses what the member types, and one with the name of another computer.
 #[test]
 fn the_name_follows_a_rename_in_another_app() {
-    let (mut rt, mut rx) = mount_scene("computer-signed-in", SIZE, |_| {});
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", SIZE, |state| {
+        // The instance can list another computer first.
+        state.computers.listed.reverse();
+        assert_eq!(state.computers.listed[0].id, "studio");
+    });
     let rename = |rt: &mut Runtime<AppState>, name: &str| {
         let mut listed = rt.state.computers.listed.clone();
         let this = rt.state.computers.this.id.clone();
@@ -179,6 +183,10 @@ fn the_name_follows_a_rename_in_another_app() {
         frame(rt);
     };
     let field = |rt: &Runtime<AppState>| rt.state.computers.name_input.text.clone();
+    let names = |rt: &Runtime<AppState>| {
+        let listed = rt.state.computers.listed.iter();
+        listed.map(|c| c.name.clone()).collect::<Vec<_>>()
+    };
     rename(&mut rt, "Studio Mac");
     assert_eq!(field(&rt), "Studio Mac");
     change(&mut rt, |this| this.open_turns = 1);
@@ -191,14 +199,23 @@ fn the_name_follows_a_rename_in_another_app() {
     press(&mut rt, Key::Enter);
     assert_eq!(asked(&mut rx), []);
 
-    rt.state.computers.name_input.text = "MacBook Pro".to_owned();
+    rt.state.computers.name_input.text = "MacBook Pro ".to_owned();
     rename(&mut rt, "Desk Mac");
-    assert_eq!(field(&rt), "MacBook Pro");
+    assert_eq!(field(&rt), "MacBook Pro ");
     press(&mut rt, Key::Enter);
     let named = ComputerCommand::SetName("MacBook Pro".to_owned());
     assert_eq!(asked(&mut rx), [named]);
+    assert_eq!(names(&rt), ["Studio", "MacBook Pro"]);
     change(&mut rt, |this| this.open_turns = 0);
     assert_eq!(field(&rt), "MacBook Pro");
+
+    // The field still has the focus.
+    rename(&mut rt, "Office Mac");
+    press(&mut rt, Key::Tab);
+    assert!(!rt.state.computers.name_input.focused);
+    assert_eq!(asked(&mut rx), []);
+    assert_eq!(field(&rt), "Office Mac");
+    assert_eq!(names(&rt), ["Studio", "Office Mac"]);
 }
 
 /// Catches a default that names a model of another agent.

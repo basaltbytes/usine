@@ -25,9 +25,15 @@ impl ComputersState {
     pub(super) fn follow_name(&mut self, change: impl FnOnce(&mut Self)) {
         let untouched = self.name_input.text == self.name();
         change(self);
-        let focused = self.name_input.focused;
-        if (untouched || !focused) && self.name_input.text != self.name() {
-            self.name_input = TextEdit::new(self.name().to_owned());
+        if untouched || !self.name_input.focused {
+            self.show_name(self.name().to_owned());
+        }
+    }
+
+    fn show_name(&mut self, name: String) {
+        if self.name_input.text != name {
+            let focused = self.name_input.focused;
+            self.name_input = TextEdit::new(name);
             self.name_input.focused = focused;
         }
     }
@@ -37,13 +43,12 @@ impl AppState {
     pub(crate) fn save_computer_name(&mut self) -> bool {
         if !self.computers.has_new_name() {
             // An emptied field shows the name again.
-            let name = self.computers.name().to_owned();
-            if self.computers.name_input.text != name {
-                self.computers.name_input = TextEdit::new(name);
-            }
+            self.computers.show_name(self.computers.name().to_owned());
             return false;
         }
         let name = self.computers.name_input.text.trim().to_owned();
+        // The field keeps the focus after Enter, and other text in it counts as an edit.
+        self.computers.show_name(name.clone());
         let id = &self.computers.this.id;
         let mut listed = self.computers.listed.iter_mut();
         if let Some(computer) = listed.find(|computer| computer.id == *id) {
