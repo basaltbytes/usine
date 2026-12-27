@@ -52,8 +52,6 @@ pub(crate) struct MenuBar {
     window_visible: bool,
     /// The question whether to quit is open, and what the app does after a yes.
     asks_to_quit: Option<QuitTo>,
-    /// The member agreed that the restart for an update interrupts what runs here.
-    may_update: bool,
     /// The app quits once its server stopped.
     quitting: bool,
     /// Without it, in tests and scenes, there is no server to stop.
@@ -77,7 +75,6 @@ impl Default for MenuBar {
             window_hidden: false,
             window_visible: true,
             asks_to_quit: None,
-            may_update: false,
             quitting: false,
             handover_skip: None,
             skips_handover: false,

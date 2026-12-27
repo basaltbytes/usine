@@ -1,5 +1,7 @@
 //! The question before a quit that interrupts what runs on this computer.
 
+use usine_rune_core::updater::UpdaterStatus;
+
 use super::*;
 use crate::ui::scenes::computers::on_remote;
 
@@ -191,53 +193,103 @@ fn quitting_asks_only_when_it_stops_a_server_with_runs() {
     assert!(!rt.state.asks_to_quit());
 }
 
-/// Catches an update that stops a running conversation without a word, one whose updater already
-/// waits for the app to end while the question is open, and one that asks twice.
+/// The dialog of a staged update, over the state of `scene` after `change`.
+fn staged_update(scene: &str, change: fn(&mut AppState)) -> (Runtime<AppState>, Sent) {
+    let (staged, _sent) = mount_scene("desktop-updates", (1360.0, 860.0), |_| {});
+    let (rt, mut sent) = mount_scene(scene, (1360.0, 860.0), |state| {
+        state.updater = staged.state.updater.clone();
+        state.updates_modal_open = true;
+        change(state);
+    });
+    while sent.try_recv().is_ok() {}
+    (rt, sent)
+}
+
+/// How often the app started the updater since the last call.
+fn updates(sent: &mut Sent) -> usize {
+    let sent = std::iter::from_fn(|| sent.try_recv().ok());
+    sent.filter(|command| matches!(command, AppCommand::RestartToUpdate))
+        .count()
+}
+
+/// What the updater tells once it started: it can't stop anymore, and waits for the app to end.
+fn updater_waits(rt: &mut Runtime<AppState>) {
+    let mut updater = rt.state.updater.clone();
+    updater.status = UpdaterStatus::Applying {
+        version: "0.11.0".to_owned(),
+    };
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::UpdaterChanged(updater), tx));
+    frame(rt);
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::UpdaterRestartRequested, tx));
+    frame(rt);
+}
+
+/// Catches an update that stops a conversation or a run without a word, a question whose button
+/// says that the app only quits, one whose updater already waits for the app to end, and one that
+/// leaves no way to restart after the member keeps the app running.
 #[test]
-fn an_update_asks_before_it_stops_a_conversation() {
-    let app = |open_turns: u64| {
-        let (mut rt, mut sent) = mount_scene("desktop-updates", (1360.0, 860.0), |state| {
-            on_remote(state, true, Vec::new());
-            state.computers.this.open_turns = open_turns;
-        });
-        while sent.try_recv().is_ok() {}
+fn an_update_asks_before_it_stops_what_runs_here() {
+    let of_remote: fn(&mut AppState) = |state| {
+        on_remote(state, true, Vec::new());
+        state.computers.this.open_turns = 1;
+    };
+    let run: fn(&mut AppState) = |state| {
+        state.server.pid = Some(4190);
+        assert_eq!(state.running_conversations(), 0);
+    };
+    let local: fn(&mut AppState) = |state| {
+        state.server.pid = Some(4190);
+        state.desk.running.clear();
+    };
+    for (scene, busy) in [
+        ("overview", of_remote),
+        ("overview", run),
+        ("conversations", local),
+    ] {
+        let (mut rt, mut sent) = staged_update(scene, busy);
+        let answers: [fn(&mut Runtime<AppState>); 2] = [
+            |rt| rt.click("quit-cancel-btn"),
+            |rt| {
+                rt.key(rune::Key::Escape.into());
+            },
+        ];
+        for keep_running in answers {
+            rt.click("updates-restart-btn");
+            frame(&mut rt);
+            assert!(rt.state.asks_to_quit());
+            keep_running(&mut rt);
+            frame(&mut rt);
+            assert!(!rt.state.asks_to_quit());
+            assert_eq!((updates(&mut sent), rt.shell_request), (0, None));
+            rt.update(|s, tx| assert!(s.run_command(ids::UPDATES_OPEN, tx)));
+            frame(&mut rt);
+        }
+
         rt.click("updates-restart-btn");
         frame(&mut rt);
-        (rt, sent)
-    };
-    let updates = |sent: &mut Sent| {
-        let sent = std::iter::from_fn(|| sent.try_recv().ok());
-        sent.filter(|command| matches!(command, AppCommand::RestartToUpdate))
-            .count()
-    };
-    let updater_waits = |rt: &mut Runtime<AppState>| {
-        rt.update(|s, tx| s.apply_backend_event(BackendEvent::UpdaterRestartRequested, tx));
-        frame(rt);
-    };
+        let confirm = accessibility_node(&rt, "quit-confirm-btn");
+        assert_eq!(confirm["name"], json!("Restart"));
+        rt.click("quit-confirm-btn");
+        frame(&mut rt);
+        assert_eq!((updates(&mut sent), rt.shell_request), (1, None));
+        updater_waits(&mut rt);
+        assert!(!rt.state.asks_to_quit());
+        assert_eq!(rt.shell_request, Some(Shell::Quit));
+    }
+}
 
-    let (mut rt, mut sent) = app(1);
-    assert!(rt.state.asks_to_quit());
-    assert_eq!(updates(&mut sent), 0);
-    rt.click("quit-cancel-btn");
-    frame(&mut rt);
-    assert!(!rt.state.asks_to_quit());
-    assert_eq!((updates(&mut sent), rt.shell_request), (0, None));
-
-    let (mut rt, mut sent) = app(1);
-    rt.click("quit-confirm-btn");
+/// Catches a question after the updater started. It gives up when the app doesn't end, and the app
+/// then says that it applies the update until its next start.
+#[test]
+fn a_conversation_that_starts_after_the_updater_does_not_hold_it_back() {
+    let (mut rt, mut sent) = staged_update("overview", |state| {
+        on_remote(state, true, Vec::new());
+    });
+    rt.click("updates-restart-btn");
     frame(&mut rt);
     assert_eq!((updates(&mut sent), rt.shell_request), (1, None));
+    rt.state.computers.this.open_turns = 1;
     updater_waits(&mut rt);
     assert!(!rt.state.asks_to_quit());
     assert_eq!(rt.shell_request, Some(Shell::Quit));
-
-    // A conversation can start while the updater does.
-    for (open_turns, request) in [(0, Some(Shell::Quit)), (1, None)] {
-        let (mut rt, mut sent) = app(0);
-        assert_eq!(updates(&mut sent), 1);
-        rt.state.computers.this.open_turns = open_turns;
-        updater_waits(&mut rt);
-        assert_eq!(rt.state.asks_to_quit(), open_turns > 0);
-        assert_eq!(rt.shell_request, request);
-    }
 }

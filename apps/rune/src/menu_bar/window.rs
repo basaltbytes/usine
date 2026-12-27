@@ -153,34 +153,18 @@ impl AppState {
             QuitTo::Update => {
                 // It shows the progress, and why an update fails.
                 updates::open_updates_modal(self);
-                self.start_update(true);
+                self.send(AppCommand::RestartToUpdate);
             }
         }
     }
 
-    /// Restarts into the staged update, or asks first when that interrupts something. It asks
-    /// before the updater starts, which then waits only for a limited time until the app ends.
+    /// Restarts into the staged update, or asks first when that interrupts something. The updater
+    /// can't be called back once it started: it waits for the app to end, and then gives up.
     pub(crate) fn restart_to_update(&mut self) {
         if self.quitting_interrupts() {
             self.ask_to_quit(QuitTo::Update);
         } else {
-            self.start_update(false);
-        }
-    }
-
-    fn start_update(&mut self, may_interrupt: bool) {
-        self.menu_bar.may_update = may_interrupt;
-        self.send(AppCommand::RestartToUpdate);
-    }
-
-    /// Quits for the updater, which waits for that. Something can have started since the member
-    /// selected the restart, so this asks unless they agreed to interrupt what runs.
-    pub(crate) fn quit_to_update(&mut self, tx: &mut Tx) {
-        if self.menu_bar.may_update {
-            info!("Quitting for an update");
-            tx.quit();
-        } else {
-            self.quit(tx);
+            self.send(AppCommand::RestartToUpdate);
         }
     }
 
