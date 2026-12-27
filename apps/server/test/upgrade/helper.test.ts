@@ -295,14 +295,23 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     },
   );
 
-  it("records a start failure separately from a readiness deadline", slowCli, () => {
-    const result = run("migrated-startup-failure");
-    expect(result.failed, result.output).toBe(false);
-    assert(result.record.status === "rolled-back");
-    expect(result.record.failureStage).toBe("health-check");
-    expect(result.record.reason).toContain("could not be started (systemctl exit status=1)");
-    expect(result.running).toBe("@usine/server@1.0.0");
-  });
+  it.each([
+    { scenario: "migrated-startup-failure", status: 1 },
+    { scenario: "hung-start", status: 124 },
+  ] as const)(
+    "records a start failure separately from a readiness deadline: $scenario",
+    slowCli,
+    ({ scenario, status }) => {
+      const result = run(scenario);
+      expect(result.failed, result.output).toBe(false);
+      assert(result.record.status === "rolled-back");
+      expect(result.record.failureStage).toBe("health-check");
+      expect(result.record.reason).toContain(
+        `could not be started (systemctl exit status=${status})`,
+      );
+      expect(result.running).toBe("@usine/server@1.0.0");
+    },
+  );
 
   it("waits for recovery after the target version answers before recording good", slowCli, () => {
     const result = run("migrated-startup-wait");
@@ -370,6 +379,10 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
       );
       expect(result.commands).not.toContain("--property=MainPID");
       expect(result.commands).not.toContain("@usine/server@1.0.0");
+      expect(
+        result.commands.match(/^start .*/gmu),
+        "ExecStopPost doesn't start the server after a recorded result",
+      ).toEqual(["start usine.service"]);
     },
   );
 
@@ -388,7 +401,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
       const result = run("killed-after-stop");
       expect(result.failed, result.output).toBe(true);
       expect(result.record.status).toBe("installing");
-      expect(result.stopPost).toContain("action=start");
+      expect(result.stopPost.output).toContain("action=start");
       expect(result.running).toBe("@usine/server@1.0.0");
       expect(result.commands).not.toContain(`--prefix ${result.prefix} `);
     },
@@ -398,13 +411,74 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     "restores the database before the previous version starts when it is killed in a rollback",
     slowCli,
     () => {
-      const result = run("killed-after-rollback-install");
+      const result = run("killed-rollback-install");
       expect(result.failed, result.output).toBe(true);
       expect(result.migrated).toBe(true);
-      expect(result.running, result.stopPost).toBe("@usine/server@1.0.0");
-      expect(result.configuration).toEqual([{ kind: "settings", value: "before" }]);
+      expect(result.running, result.stopPost.output).toBe("@usine/server@1.0.0");
+      expect(result.previousStarts).toEqual(["settings"]);
+      expect(result.stopPost.failed).toBe(false);
     },
   );
+
+  it(
+    "stops a rejected version that still runs before it restores the database under it",
+    slowCli,
+    () => {
+      const result = run("killed-rollback-stop");
+      expect(result.record.status, result.stopPost.output).toBe("installing");
+      expect(result.running).toBe("@usine/server@2.0.0");
+      expect(result.unaccepted).toBe("2.0.0");
+      // The second start migrated the restored database again.
+      expect(result.configuration).toEqual([
+        { kind: "binding", value: "new" },
+        { kind: "settings", value: "before" },
+      ]);
+      expect(result.stopPost.output).toContain("upgrade restore previous=1.0.0 status=complete");
+    },
+  );
+
+  it.each([
+    {
+      scenario: "killed-rollback-unconfirmed-stop",
+      reason: "The rollback was interrupted, and systemd didn't confirm that the server stopped.",
+    },
+    { scenario: "killed-rollback-missing-copy", reason: "could not restore the databases" },
+  ] as const)(
+    "starts nothing on the rejected version's database and says how to recover: $scenario",
+    slowCli,
+    ({ scenario, reason }) => {
+      const result = run(scenario);
+      expect(result.migrated).toBe(true);
+      expect(result.stopPost.failed, result.stopPost.output).toBe(true);
+      expect(result.previousStarts).toEqual([]);
+      expect(result.running).toBe("");
+      assert(result.record.status === "failed");
+      expect(result.record.reason).toContain(reason);
+      expect(result.record.reason).toContain(`restore the backup in ${result.current}`);
+      expect(result.stopPost.output).toContain(`restore the backup in ${result.current}`);
+    },
+  );
+
+  it("installs no previous version when it can't save which backup to restore", slowCli, () => {
+    const result = run("killed-rollback-unmarked");
+    expect(result.failed).toBe(true);
+    expect(result.migrated).toBe(true);
+    expect(result.previousStarts).toEqual([]);
+    expect(result.running).toBe("");
+    expect(result.commands).not.toContain("@usine/server@1.0.0");
+    assert(result.record.status === "failed");
+    expect(result.record.reason).toBe(
+      `Rollback failed: could not save which backup to restore. No version was started. Stop usine.service if it still runs, reinstall version 1.0.0, restore the backup in ${result.current}, and start usine.service.`,
+    );
+  });
+
+  it("asks for a manual start when systemd refuses the start after a restore", slowCli, () => {
+    const result = run("killed-rollback-refused-start");
+    expect(result.stopPost.failed).toBe(true);
+    expect(result.stopPost.output).toContain("status=failed; start usine.service manually");
+    expect(result.running).toBe("");
+    expect(result.configuration).toEqual([{ kind: "settings", value: "before" }]);
+  });
 
   it("does nothing while another run of the helper holds the lock", slowCli, () => {
     const result = run("locked");
@@ -509,11 +583,15 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     },
   );
 
-  it.each(["bad-stop", "query-fails"] as const)(
-    "starts the previous version and replaces no package when the stop fails: %s",
+  it.each([
+    { scenario: "bad-stop", shutdown: "normal" },
+    { scenario: "unconfirmed-stop", shutdown: "normal" },
+    { scenario: "pid-fails", shutdown: "exit-term" },
+  ] as const)(
+    "starts the previous version and replaces no package when the stop fails: $scenario",
     slowCli,
-    (scenario) => {
-      const result = run(scenario);
+    ({ scenario, shutdown }) => {
+      const result = run(scenario, shutdown);
       expect(result.failed).toBe(true);
       assert(result.record.status === "failed");
       expect(result.record.reason).toBe(
@@ -525,13 +603,50 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     },
   );
 
-  it("asks again when systemd fails to report the state of the stopping server", slowCli, () => {
+  it("lets the server finish its handover when a question about its state fails", slowCli, () => {
     const result = run("query-fails-once");
     expect(result.failed, result.output).toBe(false);
     expect(result.output).toContain("reason=state-unavailable");
     expect(result.record.status).toBe("good");
     expect(result.running).toBe("@usine/server@2.0.0");
+    expect(result.output).not.toContain("reason=handover-exceeded");
+    expect(result.commands, "no signal cuts the handover short").not.toContain("MainPID");
   });
+
+  it.each(["exit-term", "exit-kill"] as const)(
+    "asks again for the process of a server that outlives its handover: %s",
+    slowCli,
+    (shutdown) => {
+      const result = run("pid-fails-once", shutdown);
+      expect(result.failed, result.output).toBe(false);
+      expect(result.output).toContain("reason=pid-unavailable");
+      expect(result.record.status).toBe("good");
+    },
+  );
+
+  it("starts the previous version when launchd doesn't confirm the stop", slowCli, () => {
+    const result = run("unconfirmed-stop", "normal", "launchd");
+    assert(result.record.status === "failed");
+    expect(result.record.reason).toBe(
+      "Could not stop the server. The previous version runs again and no package was changed. Check the upgrade service output.",
+    );
+    expect(result.running).toBe("@usine/server@1.0.0");
+  });
+
+  it.each(["systemd", "launchd"] as const)(
+    "asks for a manual start when %s refuses to start the stopped server again",
+    slowCli,
+    (manager) => {
+      const result = run("refused-restart", "normal", manager);
+      expect(result.failed).toBe(true);
+      assert(result.record.status === "failed");
+      expect(result.record.reason).toBe(
+        "Could not stop the server, and could not start it again. No package was changed. Start it manually and check the upgrade service output.",
+      );
+      expect(result.running).toBe("");
+      expect(result.commands).not.toContain(`--prefix ${result.prefix} `);
+    },
+  );
 
   it.each(["exit-term", "exit-kill"] as const)(
     "finishes upgrades and rollback when the server disappears before %s",

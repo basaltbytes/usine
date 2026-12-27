@@ -74,9 +74,18 @@ export const run = (
     | "bad-install"
     | "killed-after-install"
     | "killed-after-stop"
-    | "killed-after-rollback-install"
+    | "killed-rollback-stop"
+    | "killed-rollback-install"
+    | "killed-rollback-unmarked"
+    | "killed-rollback-unconfirmed-stop"
+    | "killed-rollback-missing-copy"
+    | "killed-rollback-refused-start"
     | "query-fails-once"
-    | "query-fails"
+    | "pid-fails-once"
+    | "pid-fails"
+    | "unconfirmed-stop"
+    | "refused-restart"
+    | "hung-start"
     | "locked"
     | "unchanged-install"
     | "unchanged-unhealthy"
@@ -140,6 +149,8 @@ export const run = (
   writeFileSync(join(folder, "installed"), "@usine/server@1.0.0");
   writeFileSync(join(folder, "running"), "@usine/server@1.0.0");
   writeFileSync(join(folder, "commands"), "");
+  writeFileSync(join(folder, "state"), "active");
+  if (scenario === "killed-rollback-unmarked") mkdirSync(join(folder, "restore-pending.tmp"));
   const command = (name: string, body: string) => {
     const path = join(executables, name);
     writeFileSync(path, `#!/bin/bash\n${body}\n`);
@@ -246,7 +257,10 @@ fi
 echo "$5" > "$folder/installed"
 printf '{"version":"%s"}' "\${5#@usine/server@}" > "$manifest"
 case "$scenario:$5" in
-  killed-after-install:*|killed-after-rollback-install:@usine/server@1.0.0) kill -KILL "$(cat "$folder/helper.pid")";;
+  killed-after-install:*|killed-rollback-*:@usine/server@1.0.0)
+    touch "$folder/killed"
+    kill -KILL "$(cat "$folder/helper.pid")"
+    if [ "$scenario" = killed-rollback-missing-copy ]; then rm -f "$folder"/backup.*/runtime.sqlite; fi;;
 esac
 if [ "$scenario" = previous-rollback ] && [ "$5" = @usine/server@1.0.0 ]; then exit 1; fi`,
     );
@@ -254,6 +268,12 @@ if [ "$scenario" = previous-rollback ] && [ "$5" = @usine/server@1.0.0 ]; then e
       "systemctl",
       `echo "$*" >> "$folder/commands"
 if [ "$1" = stop ] && [ "$scenario" = bad-stop ]; then exit 1; fi
+if [ "$1" = stop ] && [ "$scenario" = killed-rollback-stop ] && [ ! -f "$folder/killed" ] &&
+  [ "$(cat "$folder/installed")" = @usine/server@2.0.0 ]; then
+  touch "$folder/killed"
+  kill -KILL "$(cat "$folder/helper.pid")"
+  exit 1
+fi
 if [ "$1" = stop ]; then
   echo inactive > "$folder/state"
   : > "$folder/running"
@@ -265,9 +285,14 @@ if [ "$1" = stop ]; then
   if [ "$scenario" = bad-final-backup ]; then
     mkdir -p "$(echo "$folder"/backup.*)/final.sqlite/occupied"
   fi
-  if [ "$shutdown" != normal ]; then echo deactivating > "$folder/state"; fi
+  if [ "$shutdown" != normal ] || [ "$scenario" = query-fails-once ]; then echo deactivating > "$folder/state"; fi
 fi
 if [ "$2" = --property=MainPID ]; then
+  if [ "$scenario" = pid-fails ]; then exit 1; fi
+  if [ "$scenario" = pid-fails-once ]; then
+    if [ ! -f "$folder/pid-refused" ]; then touch "$folder/pid-refused"; exit 1; fi
+    rm "$folder/pid-refused"
+  fi
   if [ "$shutdown" = normal ] || { [ "$shutdown" = exit-kill ] && [ ! -f "$folder/pid-read" ]; }; then
     echo 0
   else
@@ -279,34 +304,39 @@ if [ "$2" = --property=MainPID ]; then
   fi
   touch "$folder/pid-read"
 fi
-if [ "$1" = start ]; then
+if [ "$1" = start ] && [ "$(cat "$folder/state")" != active ]; then
+  case "$scenario:$(cat "$folder/installed")" in
+    refused-restart:*|killed-rollback-refused-start:@usine/server@1.0.0) exit 1;;
+  esac
+  if [ "$scenario" = hung-start ] && [ "$(cat "$folder/installed")" = @usine/server@2.0.0 ]; then exec sleep 60; fi
   if [ "$(cat "$folder/installed")" = @usine/server@2.0.0 ] && [ "$scenario" = migrated-startup-failure ]; then exit 1; fi
   echo active > "$folder/state"
   cp "$folder/installed" "$folder/running"
   printf '%043d' "$(cat "$folder/installed" | tr -cd '0-9')" > "$folder/../admin-token"
   if [ "$(cat "$folder/installed")" = @usine/server@2.0.0 ]; then
     case "$scenario" in
-      migrated-*|missing-backup|killed-after-rollback-install) node "$folder/database.cjs" migrate;;
+      migrated-*|missing-backup|killed-rollback-*) node "$folder/database.cjs" migrate;;
       open-attempts) node "$folder/database.cjs" change-attempts;;
       engine-journal) node "$folder/database.cjs" change-journal;;
     esac
     if [ "$scenario" = missing-backup ]; then rm -f "$folder"/backup.*/runtime.sqlite; fi
-  elif [ "$scenario" = open-attempts ]; then
-    node "$folder/database.cjs" resume >> "$folder/resumed"
+  else
+    node "$folder/database.cjs" kinds >> "$folder/previous-starts"
+    if [ "$scenario" = open-attempts ]; then node "$folder/database.cjs" resume >> "$folder/resumed"; fi
   fi
 fi
 if [ "$2" = --property=ActiveState ]; then
-  if [ "$(cat "$folder/state")" = inactive ]; then
-    case "$scenario" in
-      query-fails) echo 'Failed to get properties: Connection timed out' >&2; exit 1;;
-      query-fails-once|killed-after-stop)
-        if [ ! -f "$folder/asked" ]; then
-          touch "$folder/asked"
-          if [ "$scenario" = killed-after-stop ]; then kill -KILL "$(cat "$folder/helper.pid")"; fi
-          exit 1
-        fi;;
-    esac
-  fi
+  case "$scenario:$(cat "$folder/state")" in
+    unconfirmed-stop:inactive|refused-restart:inactive)
+      echo 'Failed to get properties: Connection timed out' >&2; exit 1;;
+    killed-rollback-unconfirmed-stop:*)
+      if [ -f "$folder/killed" ]; then echo 'Failed to get properties: Connection timed out' >&2; exit 1; fi;;
+    killed-after-stop:inactive) kill -KILL "$(cat "$folder/helper.pid")"; exit 1;;
+    query-fails-once:deactivating)
+      # The first question fails while the server hands over, which takes it three more.
+      echo asked >> "$folder/asked"
+      case $(($(wc -l < "$folder/asked"))) in 1) exit 1;; 4) echo inactive > "$folder/state";; esac;;
+  esac
   cat "$folder/state"
 fi
 if [ "$2" = --property=ExecMainCode ]; then
@@ -317,7 +347,6 @@ if [ "$2" = --property=ExecMainStatus ]; then
 fi`,
     );
     if (manager === "launchd") {
-      writeFileSync(join(folder, "state"), "active");
       command(
         "timeout",
         `if [[ "$*" = *final.sqlite* ]] && [ -f "$folder/server.pid" ]; then
@@ -349,7 +378,8 @@ case "$1" in
     touch "$folder/unloaded"
     if [ -f "$folder/server.pid" ]; then
       case "$shutdown" in bootout-124) exit 124;; *) exit 36;; esac
-    fi;;
+    fi
+    case "$scenario" in unconfirmed-stop|refused-restart) exit 124;; esac;;
   bootstrap)
     if [ ! -f "$folder/unloaded" ]; then exit 5; fi
     rm "$folder/unloaded"
@@ -386,7 +416,7 @@ read -r authorization
 [ "$authorization" = "Authorization: Bearer $(< "$folder/../admin-token")" ] || exit 1
 if [ "$scenario" = unchanged-unhealthy ]; then exit 1; fi
 if [ "$installed" = @usine/server@2.0.0 ]; then
-  case "$scenario" in bad-api|open-attempts|engine-journal|failed-retention|rollback-backup-hook|*-rollback|migrated-api|migrated-external|missing-backup|killed-after-rollback-install) exit 1;; esac
+  case "$scenario" in bad-api|open-attempts|engine-journal|failed-retention|rollback-backup-hook|*-rollback|migrated-api|migrated-external|missing-backup|killed-rollback-*) exit 1;; esac
 else
   node "$folder/database.cjs" read || exit 1
 fi
@@ -416,6 +446,12 @@ if (process.argv[2] === "change-attempts") {
 }
 if (process.argv[2] === "change-journal") {
   runtime.exec("PRAGMA foreign_keys = OFF; DELETE FROM usine_attempts");
+  process.exit(0);
+}
+if (process.argv[2] === "kinds") {
+  const kinds = runtime.prepare("SELECT kind FROM configuration ORDER BY kind").all();
+  console.log(kinds.map(({ kind }) => kind).join(","));
+  runtime.close();
   process.exit(0);
 }
 if (process.argv[2] === "resume") {
@@ -486,6 +522,17 @@ ${helper}`;
         );
       }
     }
+    if (scenario === "hung-start") {
+      command(
+        "timeout",
+        `real_timeout=$(command -p -v timeout)
+if [ "$1" = 30s ] && [ "$(cat "$folder/installed")" = @usine/server@2.0.0 ]; then
+  shift
+  exec "$real_timeout" 0.2s "$@"
+fi
+exec "$real_timeout" "$@"`,
+      );
+    }
     if (scenario === "invalid-backup-hook") {
       environment.USINE_UPGRADE_BACKUP_HOOK = "relative/hook.sh";
     }
@@ -512,13 +559,16 @@ ${helper}`;
       assert.ifError(result.error);
       return result;
     };
-    let stopPost = "";
+    let stopPost = { failed: false, output: "" };
     /** Runs the helper as its systemd unit does: `ExecStopPost` follows, however the helper ended. */
     const execute = () => {
       const result = bash(script);
       if (manager === "systemd") {
         const recovered = bash(recoverScript);
-        stopPost = recovered.stdout + recovered.stderr;
+        stopPost = {
+          failed: recovered.status !== 0,
+          output: recovered.stdout + recovered.stderr,
+        };
       }
       return result;
     };
@@ -550,7 +600,7 @@ ${helper}`;
     return {
       failed: result.status !== 0,
       output: result.stdout + result.stderr,
-      /** The output of the unit's `ExecStopPost` after the last run of the helper. */
+      /** The unit's `ExecStopPost` after the last run of the helper. */
       stopPost,
       prefix,
       retained,
@@ -572,6 +622,10 @@ ${helper}`;
         scenario === "open-attempts"
           ? query(join(storage, "runtime.sqlite"), "SELECT * FROM transcript ORDER BY rowid")
           : undefined,
+      /** The kinds of configuration that each start of the previous version found in its database. */
+      previousStarts: existsSync(join(folder, "previous-starts"))
+        ? readFileSync(join(folder, "previous-starts"), "utf8").trim().split("\n")
+        : [],
       resumed: existsSync(join(folder, "resumed"))
         ? readFileSync(join(folder, "resumed"), "utf8").trim().split("\n")
         : [],

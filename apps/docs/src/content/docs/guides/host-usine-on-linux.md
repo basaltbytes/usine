@@ -96,7 +96,7 @@ On an instance without a local worker, the [supervisor](/reference/configuration
    NoNewPrivileges=yes
    ```
 
-   Leave this unit disabled at boot. The orchestrator writes `run.sh` and `recover.sh`, and starts the unit on demand so package replacement and rollback continue while `usine.service` stops. If the helper is killed before it records a result, `ExecStopPost` starts `usine.service` again. `TimeoutStopSec` gives it time to restore the database first when the helper was rolling back.
+   Leave this unit disabled at boot. The orchestrator writes `run.sh` and `recover.sh`, and starts the unit on demand so package replacement and rollback continue while `usine.service` stops. If the helper is killed before it records a result, `ExecStopPost` starts `usine.service` again. When the helper was rolling back, `TimeoutStopSec` gives it time to stop the server and restore the database first.
 
 5. Create `/etc/polkit-1/rules.d/50-usine.rules` so `usine` can manage only these two units:
 

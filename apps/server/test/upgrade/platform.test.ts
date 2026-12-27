@@ -1,7 +1,7 @@
 // @module-tag timing
 // This Node boundary needs synchronous filesystem operations that FileSystem does not expose.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 // Synchronous Node path callbacks retain the host platform’s path semantics.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -20,6 +20,7 @@ import { SystemdUnit } from "../../src/instance/systemd.ts";
 import { makeUpgrades, UpgradeError } from "../../src/upgrade/control.ts";
 import { upgradeHold } from "../../src/upgrade/hold.ts";
 import { systemUpgradePlatform } from "../../src/upgrade/platform.ts";
+import { hasUpgradeTools } from "./helper-fixture.ts";
 
 const platformAt = (folder: string, manager: "systemd" | "launchd" = "systemd") =>
   Effect.gen(function* () {
@@ -195,38 +196,69 @@ esac`,
     }),
 );
 
-it.live("writes a recovery script that starts the server and never upgrades it again", () =>
-  Effect.gen(function* () {
-    const folder = mkdtempSync(join(tmpdir(), "usine-upgrade-recovery-"));
-    const executable = (name: string, body: string) =>
-      writeFileSync(join(folder, name), `#!/bin/bash\n${body}\n`, { mode: 0o700 });
-    try {
-      executable(
-        "systemctl",
-        `case "$2" in --property=*) echo 4242;; *) echo "$*" >> '${folder}/calls';; esac`,
-      );
-      executable("npm", `echo "npm $*" >> '${folder}/calls'`);
-      executable("flock", "exit 0");
-      yield* Effect.gen(function* () {
-        const platform = yield* platformAt(folder);
-        assert(Option.isSome(platform));
-        yield* platform.value.launch(ReleaseVersion.make("1.1.0"));
-        rmSync(join(folder, "calls"));
-        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-        const exitCode = yield* spawner.exitCode(
-          ChildProcess.make("/bin/bash", [join(folder, ".usine/upgrade/recover.sh")], {
-            env: { PATH: `${folder}:/usr/bin:/bin` },
-          }),
+it.live.skipIf(!hasUpgradeTools)(
+  "writes a run.sh that upgrades once and a recover.sh that only starts a server without a result",
+  () =>
+    Effect.gen(function* () {
+      const folder = mkdtempSync(join(tmpdir(), "usine-upgrade-recovery-"));
+      const executable = (name: string, body: string) =>
+        writeFileSync(join(folder, name), `#!/bin/bash\n${body}\n`, { mode: 0o700 });
+      const upgradeFolder = join(folder, ".usine/upgrade");
+      try {
+        executable(
+          "systemctl",
+          `case "$2" in
+  --property=ActiveState) cat '${folder}/state';;
+  --property=*) echo 4242;;
+  *) echo "$*" >> '${folder}/calls'
+    if [ "$1" = stop ]; then echo inactive > '${folder}/state'; else echo active > '${folder}/state'; fi;;
+esac`,
         );
-        expect(exitCode).toBe(0);
-        expect(readFileSync(join(folder, "calls"), "utf8")).toBe(
-          "start --no-block usine.service\n",
+        executable("npm", `echo "npm $*" >> '${folder}/calls'`);
+        // Stands in for `usine backup <file>`.
+        executable("node", 'echo copy > "$3"');
+        executable(
+          "curl",
+          `case "\${!#}" in */api/version) printf '"1.1.0"';; */api/ready) printf 200;; esac`,
         );
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
-    } finally {
-      rmSync(folder, { recursive: true, force: true });
-    }
-  }),
+        mkdirSync(upgradeFolder, { recursive: true });
+        writeFileSync(join(folder, ".usine/admin-token"), "a".repeat(43));
+        // A rollback of an earlier upgrade that failed leaves this file.
+        writeFileSync(join(upgradeFolder, "restore-pending"), join(folder, "old-backup"));
+        yield* Effect.gen(function* () {
+          const platform = yield* platformAt(folder);
+          assert(Option.isSome(platform));
+          yield* platform.value.launch(ReleaseVersion.make("1.1.0"));
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const callsOf = Effect.fn(function* (script: string) {
+            writeFileSync(join(folder, "calls"), "");
+            const exitCode = yield* spawner.exitCode(
+              ChildProcess.make("/bin/bash", [join(upgradeFolder, script)], {
+                env: { PATH: `${folder}:/usr/bin:/bin` },
+              }),
+            );
+            expect(exitCode, script).toBe(0);
+            return readFileSync(join(folder, "calls"), "utf8").trimEnd().split("\n");
+          });
+          const afterKill = yield* callsOf("recover.sh");
+          expect(afterKill).toEqual(["start --no-block usine.service"]);
+          const upgrade = yield* callsOf("run.sh");
+          expect(upgrade).toEqual([
+            `npm install --global --prefix ${upgradeFolder}/download @usine/server@1.1.0 --ignore-scripts --no-audit`,
+            "stop --no-block usine.service",
+            `npm install --global --prefix ${folder} @usine/server@1.1.0 --prefer-offline --no-audit`,
+            "start usine.service",
+          ]);
+          const outcome = yield* platform.value.outcome;
+          assert(Option.isSome(outcome));
+          expect(outcome.value.status).toBe("good");
+          const afterResult = yield* callsOf("recover.sh");
+          expect(afterResult).toEqual([""]);
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+    }),
 );
 
 it.live("preflights and launches an independent launchd helper, and detects a stopped helper", () =>

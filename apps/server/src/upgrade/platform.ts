@@ -204,6 +204,8 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
       yield* fs.writeFileString(path.join(folder, "recover.sh"), helperScript("recover"), {
         mode: 0o700,
       });
+    // An earlier rollback that failed leaves this file, and recover.sh would restore its old backup.
+    yield* fs.remove(path.join(folder, "restore-pending"), { force: true });
     const serializedRecord = yield* Schema.encodeEffect(Schema.fromJsonString(UpgradeRecord))(
       UpgradeRecord.make({ previous, target, status: "installing" }),
     ).pipe(Effect.orDie);

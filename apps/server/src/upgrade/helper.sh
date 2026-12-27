@@ -322,6 +322,14 @@ mark_restore_pending() {
   mv -f "$folder/restore-pending.tmp" "$folder/restore-pending"
 }
 
+# Records a rollback that can't finish, for the reason $1. The database can still be the one of the
+# rejected version, so nothing starts, and the operator gets the remaining steps.
+withhold_start() {
+  local message="$1. No version was started. Stop $unit if it still runs, reinstall version $previous, restore the backup in $snapshot, and start $unit."
+  printf 'upgrade recovery previous=%s target=%s action=none snapshot=%s reason=%s\n' "$previous" "$target" "$snapshot" "$message" >&2
+  record failed "$message"
+}
+
 # Ends an upgrade that changed no package, for the reason $1, with the previous version running.
 end_unchanged() {
   if start_server || [ "$(service_state)" = active ]; then
@@ -340,15 +348,18 @@ recover() {
     printf 'upgrade recovery previous=%s target=%s action=none reason=result-recorded\n' "$previous" "$target"
     return 0
   fi
-  # A server that still runs has the database open.
-  if [ -f "$folder/restore-pending" ] && wait_until_stopped 10; then
+  if [ -f "$folder/restore-pending" ]; then
     snapshot=$(< "$folder/restore-pending")
+    # A server that still runs has the database open.
+    if ! stop_server "$rejected_seconds"; then
+      withhold_start "The rollback was interrupted, and systemd didn't confirm that the server stopped"
+      return 1
+    fi
     if ! restore_data; then
       record failed "$recovery_reason"
       return 1
     fi
   fi
-  rm -f "$folder/restore-pending" || return 1
   # systemd keeps the queued start until a server that still stops has exited.
   if ! systemctl start --no-block "$unit"; then
     printf 'upgrade recovery previous=%s target=%s action=start status=failed; start %s manually\n' "$previous" "$target" "$unit" >&2
@@ -366,7 +377,8 @@ rejected_seconds=60
 exec 9> "$folder/helper.lock"
 flock -n 9 || exit 0
 if [ "${mode-upgrade}" = recover ]; then
-  if recover; then exit 0; else exit 1; fi
+  recover
+  exit 0
 fi
 record installing ''
 rm -f "$folder/restore-pending"
@@ -413,7 +425,12 @@ printf 'upgrade rollback previous=%s target=%s failure_stage=%s reason=%s\n' "$p
 recovery_status=rolled-back
 recovery_reason=
 if ! mark_restore_pending; then
-  printf 'upgrade rollback snapshot=%s status=not-marked; a rollback that is killed now needs a manual restore\n' "$snapshot" >&2
+  # Without the mark, a killed rollback could start the previous version on the rejected version's database.
+  if ! stop_server "$rejected_seconds"; then
+    printf 'upgrade shutdown unit=%s status=failed; stop it manually\n' "$unit" >&2
+  fi
+  withhold_start 'Rollback failed: could not save which backup to restore'
+  exit 1
 fi
 if stop_server "$rejected_seconds" && restore_previous && restore_data && start_server && healthy "$previous" version; then
   record "$recovery_status" "$reason"
