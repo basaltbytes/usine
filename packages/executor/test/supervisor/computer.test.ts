@@ -216,7 +216,8 @@ describe("the supervisor on a member's computer", () => {
         root,
         { HOME: "/home/ada", SHELL: shell, PATH: "/usr/bin:/bin" },
         [],
-      ).pipe(Effect.forkScoped);
+      );
+      const opened = yield* Effect.scoped(seats.open(request)).pipe(Effect.forkScoped);
       yield* fs
         .exists(`${root}/started`)
         .pipe(
@@ -224,9 +225,46 @@ describe("the supervisor on a member's computer", () => {
           TestClock.withLive,
         );
       yield* TestClock.adjust("10 seconds");
-      const { open } = yield* Fiber.join(seats);
-      const { environment } = yield* Effect.scoped(open(request));
+      const { environment } = yield* Fiber.join(opened);
       assert.strictEqual(environment["PATH"], "/usr/bin:/bin");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // Catches an agent that the member installed or moved, which stays missing until a restart.
+  it.live("uses the PATH that the login shell had at the last inspection", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "computer-" });
+      const targets: Array<ProbeTarget> = [];
+      const shell = yield* loginShell(root, "/before");
+      const seats = yield* seatsWith(
+        root,
+        { HOME: "/home/ada", SHELL: shell, PATH: "/usr/bin:/bin" },
+        targets,
+      );
+      const turnPath = Effect.scoped(seats.open(request)).pipe(
+        Effect.map(({ environment }) => environment["PATH"]),
+      );
+      yield* seats.inspect;
+      yield* seats.brainUnavailable(brain);
+      yield* loginShell(root, "/after");
+      const unchanged = yield* turnPath;
+      assert.strictEqual(unchanged, "/before:/usr/bin:/bin");
+
+      yield* seats.inspect;
+      const changed = yield* turnPath;
+      assert.strictEqual(changed, "/after:/usr/bin:/bin");
+      yield* seats.brainUnavailable(brain);
+      assert.deepStrictEqual(
+        targets.map(({ environment }) => environment["PATH"]?.split(":")[0]),
+        ["/before", "/before", "/after", "/after"],
+        "the preflight of a turn runs again after an inspection",
+      );
+
+      yield* fs.remove(shell);
+      yield* seats.inspect;
+      const kept = yield* turnPath;
+      assert.strictEqual(kept, changed, "a shell that doesn't answer once loses no agent");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
