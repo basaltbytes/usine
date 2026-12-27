@@ -463,6 +463,7 @@ const sidebarMenuVariants = cva("flex w-full min-w-0 flex-col gap-px", {
   variants: {
     spacing: {
       relaxed: "gap-1.5",
+      flush: "gap-0",
     },
   },
 });

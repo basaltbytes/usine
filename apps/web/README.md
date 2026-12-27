@@ -80,7 +80,9 @@ While `GET /api/conversations/status` returns `ready`, the header has the inbox 
 
 ## Sidebar
 
-**Overview** and **Conversations** are the first rows, followed by two groups.
+**Overview** and **Conversations** are the first rows, followed by three groups.
+
+**Running** lists what waits for the operator, then the running attempts, by project. Its header has the number of rows and folds them; without rows, the group isn't there. `runningGroups` (`lib/runs/running.ts`) builds the rows from navigation, `attentionQuery`, and `deskQuery`, and `RunningRows` (`components/runs/running-rows.tsx`) renders them. A run has one row, named by the issue that the work started from, or by its loop without one. The harness's mark is on the left. On the right is the newest attempt's time, or `Approval`, `Question`, `Failed`, `Budget used`, or `Waiting`. A row opens its run page, and **Budget used** the task page. Rows of no known project come first, without a project's name. A run that waits for CI has no row. Hover over a row, or focus it, to see the full title, the tool call in progress or the reason of the wait, the loop, the model, the worker, and the start of the attempt.
 
 **Projects** has one row per project, by display name. Hover over a project with several repositories or focus its link with the keyboard to see the repository count. The project in the address, and the only project when there is just one, lists four pages under it: **Board**, **Tasks**, **Loops**, and **Settings**. **Settings** has three tabs above the page, **General**, **Access**, and **History** (`SettingsTabs` in `components/configuration/navigation.tsx`), and its row is highlighted on each of them. Other projects show no pages under them; selecting one opens its board. Instance admins get **New project**, a plus button on the group label, which opens the project creation form at `/projects/new`.
 
@@ -171,10 +173,10 @@ Empty sections say how they fill. The page refreshes every 2 seconds while a run
 
 A run opened from a card menu, **Needs attention**, **Run history**, or **Run again** on the task page shows in a drawer over the current screen:
 
-- Above the title: the loop and agent.
-- The task's name.
-- Under it: the run's state and its pull request, which is the one the run opened, else the item if it's a pull request, unless it names the task.
-- Once an attempt has started: the duration of all attempts, counting while one runs, and the newest attempt's worker, followed by its machine's provider ID while a provisioned worker holds one for it. Then `Loop paused` if the loop is paused.
+- The title: the number and title of the task's item. A run without an item has its loop as title.
+- The state in one word, with the newest attempt's time, which counts while the attempt runs. Hover over the state, or focus it, to open a card with the loop, agent, model, worker, start, time of all attempts, tokens, cost, and run ID, and the sentence that says what the run waits for.
+- What asks for the approval, such as `ready-for-agent added by usine-supervisor`, which opens **Trigger**; the short reason of a failure, with its message as tooltip; or the fix run that continues the work.
+- The worker, the run's pull request, the issues that it opened, the loop (or the schedule of a scheduled run), and the harness's mark with the model and effort. The pull request is the one that the run opened, else the item if it's a pull request, unless it names the task. While the run waits for CI, and once it succeeded, the pull request is a button.
 - The actions for the run's state (see [Run actions](#run-actions)).
 - An outcome paragraph: a succeeded run's result; a failed run's typed reason, message, and salvage; what a waiting or queued run waits for, such as the machine being created for its next attempt; or a running run's current activity and latest message.
 
@@ -184,24 +186,27 @@ Each item appears once. Names and states come from the task's board card. If the
 
 ### Run actions
 
-The drawer and run page show only the actions that apply: a primary button, a secondary button, and **More actions** with the rest.
+The page has a primary button, a secondary button before it, and **More actions** (`⋯`) with the rest. The drawer, whose buttons are under the facts, has only the first button of the table, and the others are in the menu. A narrow page also has its buttons under the facts.
 
 | Run | Primary | Secondary | More actions |
 | --- | --- | --- | --- |
-| Waiting for approval | **Approve** | | **Cancel run** |
-| Pending, queued, or running | | **Cancel run** | |
+| Waiting for approval | **Approve** | | |
+| Waiting for CI | | **PR #\<n\>** | |
 | Failed with a question | **Mark answered** | **Edit and retry** | **Retry** |
 | Failed with a blocker | **Mark resolved** | **Edit and retry** | **Retry** |
 | Failed otherwise | **Retry** | **Edit and retry** | **Mark resolved** |
-| Succeeded or canceled | | **Run again** | **Edit and run again** |
+| Succeeded with a pull request | | **PR #\<n\>** | **Run again**, **Edit and run again** |
+| Succeeded without one, or canceled | | **Run again** | **Edit and run again** |
 
-Once a question or blocker is marked answered or resolved, the run's actions are those of any other failure. If a failed run can't be retried, **Mark resolved** is the primary button. **Cancel run** asks for confirmation with **Confirm cancel** and **Keep running**.
+The menu then has **Open #\<n\> on GitHub**, **Open pull request #\<n\>**, **Copy run ID**, and for an open run, **Cancel run**. The first press on **Cancel run** turns the entry into **Confirm cancel**, and the second cancels the run. Moving the mouse out of the menu or closing it puts **Cancel run** back. The second press of a double click and a key held down don't confirm. The command that cancels a run opens the menu at **Confirm cancel**. While an action runs, its progress, such as `Canceling…`, stands in place of the state, and the buttons are disabled.
+
+Once a question or blocker is marked answered or resolved, the run's actions are those of any other failure. If a failed run can't be retried, **Mark resolved** is the primary button. A member who may not act on the run reads why in place of the buttons.
 
 ## Run page
 
-At `/projects/<project>/runs/<run>`: the whole run under the drawer's header and actions. The line under the title adds the tokens the sessions used, such as `159.6K tokens`; the total opens a breakdown per billing pool and per session under each attempt, priced by the harness or, for Codex, at OpenAI's API rates, with the Claude and ChatGPT plans as estimates.
+At `/projects/<project>/runs/<run>`: the whole run under the drawer's header and actions (`RunHeader` in `components/runs/header/`, which reads `runHeaderFacts` in `lib/runs/header.ts`). The line under the title adds the tokens the sessions used, such as `159.6k tokens`, with their cost as tooltip; the total opens a breakdown per billing pool and per session under each attempt, priced by the harness or, for Codex, at OpenAI's API rates, with the Claude and ChatGPT plans as estimates.
 
-**Run again**, on a succeeded or canceled run (or in the card menu for the task's latest run), opens a new run of its loop on the same item content with the run's task and agent; **Edit and run again**, under **More actions**, lets you change them first. The drawer or page then shows the new run, whose event says who ran it again, when, and from which run, linked by short id in the event document and on the task page. If the item's cycle budget is used up, no run opens and the actions say so. For **Edit and retry**, see [Intervening in a run](#intervening-in-a-run).
+**Run again**, on a succeeded or canceled run (or in the card menu for the task's latest run), opens a new run of its loop on the same item content with the run's task and agent; **Edit and run again**, under **More actions**, lets you change them first. The run ID in the breadcrumb copies the whole ID. The drawer or page then shows the new run, whose event says who ran it again, when, and from which run, linked by short id in the event document and on the task page. If the item's cycle budget is used up, no run opens and the actions say so. For **Edit and retry**, see [Intervening in a run](#intervening-in-a-run).
 
 ### Outline
 
@@ -297,7 +302,7 @@ Each operator message receives a UUID when sent, so identical messages have sepa
 
 Messaging a child places a hold: the child can answer and take more turns in the same conversation while the parent waits for its result. **Release child** lets the result return once the child is idle. Each child has its own hold, a paused parent doesn't block messaging its children, and held children stay reachable even if their last activity isn't in the loaded transcript page. Holds pause the attempt's elapsed-time budget, but reported tokens still count toward `settings.max_attempt_tokens` if set. A failed or canceled attempt shows the salvage branch with its unfinished work, or the retained worktree path if the push failed.
 
-**Retry** reuses the saved agent definition. Retry controls describe the saved harness and model; the drawer and run page show them beside the actions, with a notice if the loaded definition differs.
+**Retry** reuses the saved agent definition. The tooltip of **Retry** has the saved harness and model, and that of **Retry with current agent** says that the loaded definition differs.
 
 Failed runs offer **Edit and retry**, with a task editor and a roster agent picker. Saving takes the current loaded definition of the selected agent, even if the task and name stay the same. The new task and agent apply to later attempts, including automatic infrastructure retries. Each attempt shows the task and agent it used and whether the operator intervened. Transcript messages and delivery receipts name the configured operator; the triggering event is unchanged.
 
@@ -341,13 +346,13 @@ An open conversation reads new events after the last one it holds. A `conversati
 
 ## Commands and refresh status
 
-The **Overview** sidebar entry shows the number of running runs beside the Needs attention count. Both counts update from the overview query.
+The **Overview** sidebar entry shows the number of running runs beside the Needs attention count. Both counts update from the overview query. **Running** under it lists them (see [Sidebar](#sidebar)).
 
 Press **⌘K** or **Ctrl+K**, or select **Open commands** in the page header, to open the command palette. Search for a project's **Board**, **Tasks**, **Loops**, **Access**, **History**, or **Settings**, an instance page listed as `Instance · <page>`, a task's issue or pull request number, or a run ID. Searching an item number also lists its runs. Use the arrow keys and Enter to select a result; Escape closes the palette and restores focus.
 
 **On this page** lists available run actions, task moves, lane folds, session controls, and configuration controls. Actions use the page's pending states, form validation, and confirmation steps. Changing pages removes its actions.
 
-Polling pages show **Last updated** in the heading, using the newest successful refresh among queries that are still polling. A muted warning identifies reads that have failed continuously for more than a minute. Successful reads clear their warnings; inactive queries and reads that have stopped polling do not affect the heading.
+Polling pages other than the run page show **Last updated** in the heading, using the newest successful refresh among queries that are still polling. A muted warning identifies reads that have failed continuously for more than a minute. Successful reads clear their warnings; inactive queries and reads that have stopped polling do not affect the heading. The run header shows only the warnings, while they apply.
 
 ## Browser tests
 
@@ -483,10 +488,12 @@ Endpoint webhook mode shows **No webhook delivery received** in Needs attention 
 Loop forms accept an integer or CEL priority with payload completion. **Preview** shows each matching item’s evaluated priority and any evaluation errors. Overview’s waiting text includes the priority captured when the run requested its worker slot.
 
 Loop forms offer fixed approval modes and an **Approval condition (CEL)** field
-with payload completion and server diagnostics. Run headers, Needs attention,
-and overview rows show the saved approval decision and available label actors.
+with payload completion and server diagnostics. The header of a waiting run, Needs attention,
+and the rows of Overview and **Running** say what asked for the approval, from the saved
+decision (`approvalAsk` in `lib/runs/strings.ts`). **Trigger** shows whether an approval was
+required, the condition, and who set each label.
 
-Idle upgrade waits show the requested version in run headers, Overview's Running section, and worker rows. Settings offers **Cancel pending upgrade** while an upgrade waits. Needs attention links to Settings after an upgrade has deferred runs for ten minutes.
+Idle upgrade waits show the requested version in the card of a run's state, Overview's Running section, and worker rows. Settings offers **Cancel pending upgrade** while an upgrade waits. Needs attention links to Settings after an upgrade has deferred runs for ten minutes.
 
 ## GitHub App setup
 
@@ -494,7 +501,7 @@ Idle upgrade waits show the requested version in run headers, Overview's Running
 
 After **Provider connections**, and in the same states, the optional **Supervisor** section (`features/setup/components/supervisor.tsx`) saves `settings.supervisor` through the configuration API: it reads the settings entity, sets `settings.supervisor`, and writes it with the entity's revision. Without a supervisor, it shows `SupervisorFields` (`components/configuration/supervisor-fields.tsx`, which **Instance > Settings** also renders) in its `row` layout: **Harness**, **Model**, and **Effort** on one line, with the harness's description in the popover of an info button (`components/info-hint.tsx`) instead of on screen; the popover opens on hover, on keyboard activation, and on a tap. **Effort** is a `SuggestedInput`, as in the agent form. The fields have the harnesses of `supervisorHarnesses` and the brain of the first agent whose harness is one of them; a form without a harness isn't sent, and a refusal's problems show under their fields. With one, it shows a one-row panel like a provider's: the harness's mark and name, the model and effort, the status, and a pencil icon button, **Change supervisor**, which opens the fields and moves the focus to the harness; **Cancel** and a save move it back to the icon button. The status is a `StatusNote` (`components/status-note.tsx`): an icon in the tone's colour, then the status in words. Before **Open usine** (`GET /api/setup/runtime` returns `false`), a configured supervisor's status is `Checked when usine opens`, and the section doesn't read the supervisor's status; with the runtime active, it is `Ready` in green, or `Not ready` in yellow with the reason under the line, inside the panel. **Save** is an outline button, so **Open usine** stays the page's main action and doesn't depend on the section. On phones, setup uses the 16px inputs and 44px targets of the configuration pages.
 
-Run pages show **Preparing the attempt image** while a provisioned machine runs preflight and prepares the image and shared caches. The run header, summary, outline, and worker machine table show this state until the machine is ready.
+Run pages show **Preparing the attempt image** while a provisioned machine runs preflight and prepares the image and shared caches. The card of the run's state, summary, outline, and worker machine table show this state until the machine is ready.
 
 Provisioned machines on Overview and Instance > Workers show their assigned attempt count and age. Idle machines are available for reuse. Statistics > Details lists machine starts by UTC day, worker, and provider, including machines that failed preflight.
 
@@ -514,7 +521,7 @@ After a session waits 15 minutes for background work, Needs attention lists the 
 
 ## CI waits
 
-The run header, drawer, and board card show **Waiting for CI** as a link to the pushed PR's checks. CI waits remain in flight in task lists and do not appear as attempts waiting for a worker. The ended session retains its transcript while the orchestrator observes checks.
+The board card and the drawer's summary show **Waiting for CI** as a link to the pushed PR's checks, and the run header has a button that opens the pull request. CI waits remain in flight in task lists and do not appear as attempts waiting for a worker. The ended session retains its transcript while the orchestrator observes checks.
 
 An incomplete CI wait in **Needs attention** offers **Rerun** for each workflow ID. The button repeats all jobs. When CI passes on the recorded head, usine applies the completion labels and resolves the entry.
 

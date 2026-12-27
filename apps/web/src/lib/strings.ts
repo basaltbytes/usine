@@ -53,6 +53,9 @@ export const dayTimeLabel = (instant: string): string => {
 /** Returns the local day of `date`, for example `22 Oct`. */
 export const dayLabel = (date: Date): string => `${date.getDate()} ${MONTHS[date.getMonth()]}`;
 
+/** Returns the local hour and minute of `instant`, for example `19:31`. */
+export const hourMinuteLabel = (instant: string): string => timestampLabel(instant).slice(11);
+
 /** Returns the local time of `instant` to the second, for example `19:31:03`. */
 export const clockLabel = (instant: string): string => {
   const date = new Date(instant);
@@ -69,6 +72,13 @@ export const durationLabel = (milliseconds: number): string => {
   return minutes % 60 === 0
     ? `${Math.floor(minutes / 60)} h`
     : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+};
+
+/** Returns a duration in whole units, rounded down: `40s`, `22m`, or `1h 4m`. */
+export const shortDurationLabel = (milliseconds: number): string => {
+  const minutes = Math.floor(milliseconds / 60_000);
+  if (minutes < 1) return `${Math.max(0, Math.floor(milliseconds / 1000))}s`;
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 };
 
 const HOUR = 3_600_000;
@@ -98,6 +108,9 @@ export const windowPhrase = (window: StatisticsWindow): string =>
 /** Returns a token count in compact notation: `950`, `27.3K`, or `1.2M`. */
 export const tokensLabel = (tokens: number): string =>
   new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(tokens);
+
+/** Returns a token count as `tokensLabel` does, with a small `k`: `265.9k` or `1.2M`. */
+export const shortTokensLabel = (tokens: number): string => tokensLabel(tokens).replace("K", "k");
 
 /** Returns dollars to the cent, for example `$1.25`, or `under $0.01` for less than a cent. */
 export const usdLabel = (usd: number): string =>
@@ -134,11 +147,11 @@ export const filterCopy = {
 };
 
 export const refreshCopy = {
-  disconnected: " Live updates disconnected. Checking every minute.",
+  disconnected: "Live updates disconnected. Checking every minute.",
   label: "Last updated",
   waiting: "Waiting for the first refresh",
   failed: (sources: string) =>
-    ` · Refresh failing for over a minute: ${sources}. Showing last available data.`,
+    `Refresh failing for over a minute: ${sources}. Showing last available data.`,
 };
 
 export const accountLabel = "Account";

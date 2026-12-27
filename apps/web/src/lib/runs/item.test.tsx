@@ -62,7 +62,6 @@ import {
   FailedAttemptView,
   PoolUsageView,
   RunDetailView,
-  RunDurationView,
   RunUsageView,
   RunView,
   SessionUsageView,
@@ -85,7 +84,8 @@ import { assert, describe, it } from "vitest";
 import { clockLabel, dayTimeLabel } from "~/lib/strings";
 import { RunSummary } from "~/components/runs/summary";
 import { EventDocument } from "~/components/runs/documents";
-import { RunHeader } from "~/components/runs/header";
+import { RunHeader } from "~/components/runs/header/header";
+import { runHeaderFacts } from "~/lib/runs/header";
 import { taskUsageOf } from "~/lib/projects/fixture";
 import { UsageBreakdown } from "~/components/runs/usage";
 import { eventPreview } from "~/lib/runs/item";
@@ -232,136 +232,94 @@ const overviewWith = (members: readonly [BoardItemLink, ...Array<BoardItemLink>]
     }),
   );
 };
-/** Renders the Run header for Item #33; `members` are the items of its Task on the Board. */
-const heading = (
+type HeaderOptions = {
+  readonly payload?: Schema.Json;
+  /** The items of the run's Task on the Board. */
+  readonly members?: readonly [BoardItemLink, ...Array<BoardItemLink>];
+};
+
+/** Returns what the header of `view`, a run on Item #33, shows. */
+const headerFacts = (
   view: RunDetailView,
-  {
-    payload = view.eventPayload,
-    shared = false,
-    placement = "page",
-    members,
-  }: {
-    readonly payload?: Schema.Json;
-    readonly shared?: boolean;
-    readonly placement?: "page" | "drawer";
-    readonly members?: readonly [BoardItemLink, ...Array<BoardItemLink>];
-  } = {},
+  { payload = view.eventPayload, members }: HeaderOptions = {},
 ) =>
+  runHeaderFacts(
+    RunDetailView.make({ ...view, eventPayload: payload }),
+    members === undefined ? undefined : overviewWith(members),
+    false,
+    (harness) => harness,
+  );
+/** Renders the page's header of `view`. */
+const header = (view: RunView) =>
   renderToStaticMarkup(
-    // The header's agent reads the harness's mark from the capabilities query.
     <QueryClientProvider client={new QueryClient()}>
-      <RunHeader
-        detail={RunDetailView.make({ ...view, eventPayload: payload })}
-        overview={members === undefined ? undefined : overviewWith(members)}
-        placement={placement}
-        shared={shared}
-        actions={null}
-      />
+      <WithRouter>
+        <RunHeader
+          detail={detail(view)}
+          overview={undefined}
+          placement="page"
+          shared={false}
+          onEdit={() => {}}
+          openRun={() => {}}
+          showTrigger={() => {}}
+        />
+      </WithRouter>
     </QueryClientProvider>,
   );
-const header = (view: RunView, options?: Parameters<typeof heading>[1]) =>
-  heading(detail(view), options);
-/** Returns the visible text of the run title. */
-const titleText = (markup: string) =>
-  /<h1[^>]*>(.*?)<\/h1>/su.exec(markup)?.[1]?.replaceAll(/<[^>]+>/gu, "") ?? "";
 const pullRequestPayload = {
   number: 33,
   title: "Board lanes",
   url: "https://github.com/basaltbytes/usine/pull/33",
   state: "OPEN",
 };
-const links = (markup: string, url: string) => markup.split(`href="${url}"`).length - 1;
+const mark = (item: ReturnType<typeof headerFacts>["item"]) =>
+  item === null ? null : [item.kind, item.number, item.state];
 
 describe("Run header", () => {
-  it("links the issue and the pull request the Run opened to GitHub in new tabs", () => {
-    const markup = header(run({ pullRequestUrl: "https://github.com/basaltbytes/usine/pull/101" }));
-    assert.include(markup, 'aria-label="Issue #33"');
-    assert.include(markup, 'href="https://github.com/basaltbytes/usine/issues/33"');
-    assert.include(markup, 'aria-label="Pull request #101"');
-    assert.include(markup, 'href="https://github.com/basaltbytes/usine/pull/101"');
-    assert.lengthOf(markup.match(/target="_blank"/gu) ?? [], 2);
-  });
-
-  it("names the state, Loop, and Agent, and shows no pull request if the Run opened none", () => {
-    const failed = run({
-      state: runState("Failed"),
-      attempts: [
-        attempt(FailedAttemptView.make({ failure: AgentFailureView.make({ message: "Blocked" }) })),
-        AttemptView.make({
-          ...attempt(FailedAttemptView.make({ failure: AgentFailureView.make({ message: "x" }) })),
-          id: AttemptId.make("attempt-2"),
-          number: AttemptNumber.make(2),
-        }),
-      ],
-    });
-    const markup = header(failed);
-    assert.notInclude(markup, "No pull request");
-    assert.notInclude(markup, "/pull/");
-    assert.include(markup, "Failed after 2 attempts");
-    assert.include(markup, "start-dev");
-    assert.include(markup, "developer");
-    assert.lengthOf(markup.match(/target="_blank"/gu) ?? [], 1);
-  });
-
-  it("marks each item with its GitHub state from the Board", () => {
-    const markup = header(
-      run({ pullRequestUrl: "https://github.com/basaltbytes/usine/pull/101" }),
-      {
-        members: [member(33, "issue", "issue-closed"), member(101, "pr", "pr-merged")],
-      },
+  it("names the Task's issue and the pull request the Run opened, with their states", () => {
+    const { item, pullRequest, title } = headerFacts(
+      detail(run({ pullRequestUrl: "https://github.com/basaltbytes/usine/pull/101" })),
+      { members: [member(33, "issue", "issue-closed"), member(101, "pr", "pr-merged")] },
     );
-    assert.include(markup, 'aria-label="Issue #33, closed"');
-    assert.include(markup, 'aria-label="Pull request #101, merged"');
-    assert.notInclude(markup, "Issue closed");
+    assert.strictEqual(title, "Board lanes");
+    assert.deepStrictEqual(mark(item), ["issue", 33, "issue-closed"]);
+    assert.deepStrictEqual(mark(pullRequest), ["pr", 101, "pr-merged"]);
   });
 
   it("marks the Item with its settled state while the Board doesn't show its Task", () => {
-    const failed = run({
-      state: runState("Failed"),
-      attempts: [
-        attempt(FailedAttemptView.make({ failure: AgentFailureView.make({ message: "x" }) })),
-      ],
-    });
-    const settled = (state: SettledItemState, payload = detail(failed).eventPayload) =>
-      heading(RunDetailView.make({ ...detail(failed), settledItemState: state }), { payload });
-    assert.include(settled("issue-closed"), 'aria-label="Issue #33, closed"');
-    assert.include(
-      settled("pr-closed", pullRequestPayload),
-      'aria-label="Pull request #33, closed"',
-    );
-    assert.include(
-      settled("pr-merged", pullRequestPayload),
-      'aria-label="Pull request #33, merged"',
-    );
-    assert.include(header(failed), 'aria-label="Issue #33"');
+    const settled = (state: SettledItemState, payload = detail(run()).eventPayload) =>
+      mark(
+        headerFacts(RunDetailView.make({ ...detail(run()), settledItemState: state }), { payload })
+          .item,
+      );
+    assert.deepStrictEqual(settled("issue-closed"), ["issue", 33, "issue-closed"]);
+    assert.deepStrictEqual(settled("pr-closed", pullRequestPayload), ["pr", 33, "pr-closed"]);
+    assert.deepStrictEqual(settled("pr-merged", pullRequestPayload), ["pr", 33, "pr-merged"]);
+    assert.deepStrictEqual(mark(headerFacts(detail(run())).item), ["issue", 33, null]);
   });
 
-  it("names a pull request Run's Task after its issue, inline in the title, with the pull request in the facts", () => {
-    const markup = header(run(), {
+  it("names a pull request Run's Task after its issue, with the pull request in the facts", () => {
+    const { number, title, pullRequest } = headerFacts(detail(run()), {
       payload: pullRequestPayload,
-      shared: true,
       members: [
         member(30, "issue", "issue-open", "Write the docs"),
         member(33, "pr", "pr-open", "Docs for the board"),
       ],
     });
-    assert.match(
-      markup,
-      /<h1[^>]*style="view-transition-name:run-title"><a [^>]*aria-label="Issue #30, open"/u,
-    );
-    assert.strictEqual(titleText(markup), "#30 Write the docs");
-    assert.include(markup, 'aria-label="Pull request #33, open"');
-    assert.strictEqual(links(markup, "https://github.com/basaltbytes/usine/pull/33"), 1);
+    assert.deepStrictEqual([number, title], [30, "Write the docs"]);
+    assert.deepStrictEqual(mark(pullRequest), ["pr", 33, "pr-open"]);
   });
 
-  it("names a Task with no issue after its pull request, inline in the title", () => {
-    const markup = header(run({ pullRequestUrl: "https://github.com/basaltbytes/usine/pull/33" }), {
-      payload: pullRequestPayload,
-      members: [member(33, "pr", "pr-closed", "Bump the npm group")],
-    });
-    assert.strictEqual(titleText(markup), "#33 Bump the npm group");
-    assert.include(markup, 'aria-label="Pull request #33, closed"');
-    assert.strictEqual(links(markup, "https://github.com/basaltbytes/usine/pull/33"), 1);
+  it("names a Task with no issue after its pull request, once", () => {
+    const { number, title, pullRequest } = headerFacts(
+      detail(run({ pullRequestUrl: "https://github.com/basaltbytes/usine/pull/33" })),
+      {
+        payload: pullRequestPayload,
+        members: [member(33, "pr", "pr-closed", "Bump the npm group")],
+      },
+    );
+    assert.deepStrictEqual([number, title], [33, "Bump the npm group"]);
+    assert.isNull(pullRequest);
   });
 
   it("links each issue opened during the run", () => {
@@ -379,18 +337,21 @@ describe("Run header", () => {
       }),
     );
     assert.include(markup, "Check the export");
-    assert.strictEqual(links(markup, url.href), 1);
+    assert.include(markup, `href="${url.href}"`);
   });
 
-  it("names a schedule Run by its Loop, without an Item link", () => {
+  it("names a Run without an Item by its Loop", () => {
     const key = ItemKey.make('["schedule","basaltbytes/usine"]');
-    const scheduled = run({
-      itemKey: key,
-      item: rawItemRef(key, PluginName.make("schedule"), StreamName.make("schedule")),
-    });
-    const markup = header(scheduled);
-    assert.notInclude(markup, "/issues/");
-    assert.strictEqual(titleText(markup), "start-dev on basaltbytes/usine");
+    const { number, title, item } = headerFacts(
+      detail(
+        run({
+          itemKey: key,
+          item: rawItemRef(key, PluginName.make("schedule"), StreamName.make("schedule")),
+        }),
+      ),
+      { payload: { tick: { cron: "0 9 * * *", tz: "UTC" } } },
+    );
+    assert.deepStrictEqual([number, title, item], [null, "start-dev", null]);
   });
 });
 
@@ -466,42 +427,6 @@ describe("Run work facts", () => {
       }),
     ],
   });
-  const worked = (duration: Partial<ConstructorParameters<typeof RunDurationView>[0]> = {}) =>
-    RunDetailView.make({
-      ...detail(twoAttempts),
-      worker: WorkerName.make("usine-worker-1"),
-      duration: RunDurationView.make({
-        endedMillis: 25 * 60000,
-        runningSince: null,
-        unmeasured: 0,
-        ...duration,
-      }),
-      usage,
-    });
-  const facts = (view: RunDetailView, showUsage: boolean) =>
-    heading(view, { placement: showUsage ? "page" : "drawer" })
-      .replaceAll(/<[^>]+>/gu, " ")
-      .replaceAll(/\s+/gu, " ");
-
-  it("names the newest Attempt's Worker, the Attempts' total time, and on the Run page their tokens", () => {
-    const page = facts(worked(), true);
-    assert.include(page, "usine-worker-1");
-    assert.include(page, " 25 min ");
-    assert.include(page, "27.3K tokens");
-    const drawer = facts(worked(), false);
-    assert.include(drawer, "usine-worker-1");
-    assert.notInclude(drawer, "tokens");
-  });
-
-  it("counts a running Attempt into the total and says when earlier Attempts have no recorded end", () => {
-    const running = facts(
-      worked({ runningSince: new Date(Date.now() - 10 * 60_000).toISOString() }),
-      false,
-    );
-    assert.include(running, " 35 min ");
-    assert.include(facts(worked({ unmeasured: 1 }), false), " at least 25 min ");
-  });
-
   it("prices each pool, marks the plans' figures as estimates, and lists each session under its Attempt", () => {
     const markup = renderToStaticMarkup(
       <UsageBreakdown usage={usage} attempts={twoAttempts.attempts} />,
@@ -559,7 +484,7 @@ describe("provisioned machine", () => {
     assert.include(steps, "Creating machine Hetzner, for attempt 2");
     assert.isBelow(steps.indexOf("Attempt 1"), steps.indexOf("Creating machine"));
     const view = RunDetailView.make({ ...detail(queued), machine });
-    assert.include(visible(heading(view)), "Queued, creating a Hetzner machine");
+    assert.strictEqual(headerFacts(view).note, "Queued, creating a Hetzner machine");
     assert.include(
       renderToStaticMarkup(
         <QueryClientProvider client={new QueryClient()}>
@@ -568,22 +493,6 @@ describe("provisioned machine", () => {
       ),
       "Creating a Hetzner machine, started 2m ago",
     );
-  });
-
-  it("names the provider ID of the running Attempt's machine beside its Worker", () => {
-    const running = run({ state: runState("Running"), closedAt: null, attempts: [attempt(null)] });
-    const machine = machineFixture({
-      runId: running.id,
-      state: "ready",
-      id: "52341896",
-      attemptId,
-    });
-    const markup = heading(
-      RunDetailView.make({ ...detail(running), worker: WorkerName.make("hz-pool"), machine }),
-    );
-    assert.include(visible(markup), "hz-pool 52341896");
-    assert.include(markup, 'aria-description="Hetzner server 52341896"');
-    assert.notInclude(outline(running, machine), "machine");
   });
 });
 
@@ -946,23 +855,13 @@ it("renders a CI handoff neutrally and links to the fix run in the run header", 
       fixRunId,
     }),
   });
-  const markup = renderToStaticMarkup(
-    <QueryClientProvider client={new QueryClient()}>
-      <WithRouter>
-        <RunHeader
-          detail={detail(source)}
-          overview={undefined}
-          placement="page"
-          shared={false}
-          actions={null}
-        />
-      </WithRouter>
-    </QueryClientProvider>,
-  );
-  assert.include(markup, "CI failed on aaaaaaaa;");
+  const markup = header(source);
+  assert.include(markup, "Handed off");
   assert.include(markup, "act-on-findings run fix-run-");
-  assert.include(markup, "continues the work");
   assert.include(markup, `run=${fixRunId}`);
-  assert.include(markup, "text-muted-foreground");
-  assert.notInclude(markup, "text-run-failed");
+  assert.notInclude(markup, "text-ink-fail");
+  assert.strictEqual(
+    headerFacts(detail(source)).note,
+    "CI failed on aaaaaaaa; act-on-findings run fix-run- continues the work",
+  );
 });

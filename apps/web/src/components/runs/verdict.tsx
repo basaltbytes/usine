@@ -32,19 +32,3 @@ export const RunVerdictMark = ({ verdict, className }: RunVerdictMarkProps) => (
     </span>
   </TextTooltip>
 );
-
-type RunVerdictProps = { readonly verdict: Verdict; readonly className?: string };
-
-/** Renders a Run's verdict: its mark, then its outcome or state. */
-export const RunVerdict = ({ verdict, className }: RunVerdictProps) => (
-  <span
-    data-slot="run-verdict"
-    className={cn(
-      "inline-flex items-center gap-2 text-xs font-medium whitespace-nowrap text-foreground",
-      className,
-    )}
-  >
-    <VerdictGlyph verdict={verdict} />
-    {verdict.text}
-  </span>
-);

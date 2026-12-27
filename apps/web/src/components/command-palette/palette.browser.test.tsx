@@ -294,7 +294,9 @@ it("uses drawer actions while open and restores the underlying page commands aft
     }),
   );
   await router.navigate({ to: ".", search: { run: RunId.make("run-salvage") } });
-  await expect.element(page.getByRole("dialog", { name: /Waiting for approval/u })).toBeVisible();
+  await expect
+    .element(page.getByText("Waiting for approval", { exact: true }).last())
+    .toBeVisible();
   await userEvent.keyboard("{Control>}k{/Control}");
   await dialog().getByRole("combobox").fill("Approve");
   await expect
@@ -307,9 +309,10 @@ it("uses drawer actions while open and restores the underlying page commands aft
   await dialog().getByRole("combobox").fill("Cancel run-salvage");
   await dialog().getByRole("option", { name: "Cancel run · run-salvage", exact: true }).click();
   await expect
-    .element(page.getByRole("button", { name: "Confirm cancel", exact: true }))
+    .element(page.getByRole("menuitem", { name: "Confirm cancel", exact: true }))
     .toBeVisible();
-  await page.getByRole("button", { name: "Keep running", exact: true }).click();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await search("Done lane");
   await expect
