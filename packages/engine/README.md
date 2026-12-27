@@ -51,8 +51,8 @@ The local adapter applies runtime migrations before exposing the store. Run-stat
 
 ### Approval and retries
 
-Approval requirements are evaluated before submission. `Submission.approvalReason`
-records the decision with the event; snapshots and summaries return it after a
+Approval requirements are evaluated before submission. `Submission.approvalDecision`
+records the decision with the event, as an `ApprovalDecision` of `@usine/core/run/approval`; snapshots and summaries return it after a
 restart. Older events return `None`. Repeated submissions and retries preserve
 the original requirement and reason.
 

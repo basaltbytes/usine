@@ -88,7 +88,10 @@ fn the_page_of_a_run_in_the_drawer_opens_beside_unsaved_edits_where_it_was_read(
     let (mut rt, _rx) = mount("sidebar");
     edit_agent(&mut rt);
     let agent = rt.state.route.clone();
-    click(&mut rt, "nav-run-run-31");
+    rt.update(|state, tx| {
+        assert!(state.run_command(ids::RUN_OPEN.on("billing/run-31"), tx));
+    });
+    refresh(&mut rt);
     let mut detail = sample_run_detail();
     detail.run.id = "run-31".to_owned();
     let attempt = detail.run.attempts.last().expect("attempt").id.clone();

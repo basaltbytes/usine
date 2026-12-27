@@ -2,20 +2,19 @@ import { useProjectLinks } from "~/hooks/use-project-links";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { RunId } from "@usine/core/run";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { runDetailQuery } from "~/lib/runs/queries";
 import { ErrorAlert } from "~/components/error-alert";
 import { overviewQuery } from "~/lib/overview";
-import { ContextualActions } from "~/components/runs/intervention/contextual-actions";
 import {
   EditAndRetry,
   type EditIntent,
   editApplies,
 } from "~/components/runs/intervention/edit-and-retry";
 import { useEarlierTranscript } from "~/hooks/runs/transcript";
-import { RunHeader } from "~/components/runs/header";
+import { RunHeader } from "~/components/runs/header/header";
 import { RepositoryReferences } from "~/components/references/scope";
-import { RunWorkspace } from "~/features/runs/components/workspace";
+import { RunWorkspace, type RunWorkspaceHandle } from "~/features/runs/components/workspace";
 
 type RunPageProps = { readonly runId: RunId };
 
@@ -26,6 +25,7 @@ export const RunPage = ({ runId }: RunPageProps) => {
   const detail = useSuspenseQuery(runDetailQuery(queryClient, runId));
   const earlier = useEarlierTranscript(runId);
   const [editing, setEditing] = useState<EditIntent | null>(null);
+  const workspace = useRef<RunWorkspaceHandle>(null);
   const navigate = useNavigate();
   if (detail.isError)
     return <ErrorAlert className="m-4 max-w-3xl md:m-5" message={detail.error.message} />;
@@ -44,8 +44,9 @@ export const RunPage = ({ runId }: RunPageProps) => {
           overview={overview}
           placement="page"
           shared
-          className="px-4 pt-4 pb-4 md:px-5"
-          actions={<ContextualActions detail={detail.data} onEdit={setEditing} openRun={openRun} />}
+          onEdit={setEditing}
+          openRun={openRun}
+          showTrigger={() => workspace.current?.showTrigger()}
         />
         {editing !== null && editApplies(run, editing) && (
           <EditAndRetry
@@ -54,10 +55,11 @@ export const RunPage = ({ runId }: RunPageProps) => {
             intent={editing}
             close={() => setEditing(null)}
             openRun={openRun}
-            className="mx-4 mb-4 max-w-2xl rounded-lg border p-4 md:mx-5"
+            className="m-4 max-w-2xl rounded-lg border p-4 md:mx-5"
           />
         )}
         <RunWorkspace
+          ref={workspace}
           detail={detail.data}
           history={{
             cursors: detail.data.earlierTranscript,

@@ -2,9 +2,11 @@
 
 use crate::commands::{OpensPage, ids};
 use crate::ui::components::read::DetailPrefetch;
-use rune::{Cursor, El, Tx, col, icon, row, text};
+use rune::{Cursor, El, Span, Tx, col, icon, row, text};
 use rune_kit::Markdown;
-use usine_rune_core::api::types::{ApprovalView, RunDetailView, RunView};
+use usine_rune_core::api::types::{
+    ApprovalDecision, ApprovalLabel, ApprovalView, RunDetailView, RunView,
+};
 
 use crate::state::{AppState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
@@ -72,9 +74,11 @@ fn event_document_inner(
                 .w_full()
                 .gap(4.0)
                 .child(fact_kv_row("State", snapshot.state_label, theme));
-        if !snapshot.labels.is_empty() {
-            facts = facts.child(fact_kv_row("Labels", snapshot.labels.join(", "), theme));
-        }
+        let decided = run
+            .approval_decision
+            .as_ref()
+            .map_or(&[][..], |d| &d.labels[..]);
+        facts = facts.children(labels_row_el(&snapshot.labels, decided, theme));
         if let Some(author) = snapshot.author {
             facts = facts.child(fact_kv_row("Author", author, theme));
         }
@@ -83,6 +87,7 @@ fn event_document_inner(
         if let Some(line) = run_again_line_el(run, theme) {
             info = info.child(line);
         }
+        info = info.children(approval_rows_el(run.approval_decision.as_ref(), theme));
         if let Some(line) = approval_line_el(run.approval.as_ref(), theme) {
             info = info.child(line);
         }
@@ -112,6 +117,10 @@ fn event_document_inner(
         );
         if let Some(line) = run_again_line_el(run, theme) {
             fallback = fallback.child(line);
+        }
+        fallback = fallback.children(approval_rows_el(run.approval_decision.as_ref(), theme));
+        if let Some(decision) = &run.approval_decision {
+            fallback = fallback.children(labels_row_el(&[], &decision.labels, theme));
         }
         if let Some(line) = approval_line_el(run.approval.as_ref(), theme) {
             fallback = fallback.child(line);
@@ -182,6 +191,17 @@ fn event_document_inner(
 }
 
 fn fact_kv_row(label: &str, value: String, theme: &UsineTheme) -> El {
+    fact_kv_row_el(label, fact_value(value, theme), theme)
+}
+
+fn fact_value(value: String, theme: &UsineTheme) -> El {
+    text(value)
+        .font(theme.kit.ty.small)
+        .color(theme.colors.text)
+        .wrap()
+}
+
+fn fact_kv_row_el(label: &str, value: El, theme: &UsineTheme) -> El {
     row()
         .w_full()
         .gap(12.0)
@@ -192,15 +212,53 @@ fn fact_kv_row(label: &str, value: String, theme: &UsineTheme) -> El {
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text_muted),
         )
-        .child(
-            text(value)
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text)
-                .wrap()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0),
-        )
+        .child(value.grow(1.0).shrink().min_w(0.0))
+}
+
+/// Says whether the run needed an approval, and what decided it.
+fn approval_rows_el(decision: Option<&ApprovalDecision>, theme: &UsineTheme) -> Option<El> {
+    let decision = decision?;
+    let required = if decision.required {
+        "Required"
+    } else {
+        "Not required"
+    };
+    let mut rows = col()
+        .key("run-approval-decision")
+        .w_full()
+        .gap(4.0)
+        .child(fact_kv_row("Approval", required.to_owned(), theme));
+    if let Some(condition) = &decision.condition {
+        let written = text(condition.clone())
+            .font(theme.kit.ty.mono.features("'liga' 0, 'calt' 0"))
+            .color(theme.colors.text)
+            .wrap();
+        rows = rows.child(fact_kv_row_el("Condition", written, theme));
+    }
+    if let Some(error) = &decision.error {
+        rows = rows.child(fact_kv_row("Error", error.clone(), theme));
+    }
+    Some(rows)
+}
+
+/// Lists the `labels` of the item. Those that the approval read, `decided`, have the account that set
+/// them.
+fn labels_row_el(labels: &[String], decided: &[ApprovalLabel], theme: &UsineTheme) -> Option<El> {
+    if decided.is_empty() {
+        return (!labels.is_empty()).then(|| fact_kv_row("Labels", labels.join(", "), theme));
+    }
+    let set = decided.iter().map(|set| {
+        let actor = set.actor.as_deref().unwrap_or("Unknown");
+        let line = format!("{} {actor}", set.label);
+        let by = Span::new(set.label.len(), line.len()).color(theme.colors.text_muted);
+        fact_value(line, theme).spans([by])
+    });
+    let unread = labels
+        .iter()
+        .filter(|label| !decided.iter().any(|set| set.label == **label))
+        .map(|label| fact_value(label.clone(), theme));
+    let lines = col().gap(2.0).children(set).children(unread);
+    Some(fact_kv_row_el("Labels", lines, theme))
 }
 
 /// Renders `"Run again [by login] · <time> · from run <short-id>"` with a clickable source run link.

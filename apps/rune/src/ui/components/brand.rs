@@ -76,6 +76,11 @@ pub fn usine_mark_badge(size: f32, running: bool, theme: &UsineTheme) -> El {
 
 /// Renders the animated 7-tile running Usine mark driven by Rune's renderer-owned [`Cycle`].
 pub fn usine_mark_running_el(size: f32, theme: &UsineTheme) -> El {
+    usine_mark_working_el(size, theme.colors.run_active, theme)
+}
+
+/// [`usine_mark_running_el`] in another ink, such as a muted one while the app waits for a machine.
+pub fn usine_mark_working_el(size: f32, ink: Color, theme: &UsineTheme) -> El {
     let scale = size / 64.0;
     let tile_size = 16.0 * scale;
     let tile_rx = crate::theme::RADIUS_XXS;
@@ -89,7 +94,7 @@ pub fn usine_mark_running_el(size: f32, theme: &UsineTheme) -> El {
             .absolute(x * scale, y * scale)
             .size(tile_size, tile_size)
             .radius(tile_rx)
-            .fill(theme.colors.run_active)
+            .fill(ink)
             .a11y_hidden()
             .motion_intent(MotionIntent::PULSE)
             .cycle(Cycle {
@@ -274,7 +279,8 @@ pub fn brand_mark_el(mark: &BrandMark, theme: &UsineTheme) -> El {
         let sy = box_size / vh;
         let full_w = ((vx + vw) * sx).max(box_size);
         let full_h = ((vy + vh) * sy).max(box_size);
-        el().size(box_size, box_size)
+        el().key("mark-crop")
+            .size(box_size, box_size)
             .clip_soft(0.0)
             .child(
                 canvas((*shape).clone())

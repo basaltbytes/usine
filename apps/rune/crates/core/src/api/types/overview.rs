@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::{
-    Action, AttemptOutcomeView, AttemptSummaryView, AttentionRef, BoardItemLink, Can, FailureView,
-    LoopCan, Notice, ProjectView, RunSummaryView, UnconfirmedStopView, UsageSummaryView,
-    plain_text,
+    Action, ApprovalDecision, AttemptOutcomeView, AttemptSummaryView, AttentionRef, BoardItemLink,
+    Can, FailureView, LoopCan, Notice, ProjectView, RunSummaryView, UnconfirmedStopView,
+    UsageSummaryView, plain_text,
 };
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -310,8 +310,19 @@ pub struct RunningAttemptView {
     pub attempt: AttemptSummaryView,
     pub item: Option<BoardItemLink>,
     pub last_activity_at: Option<String>,
+    /// The newest tool call without a result of the session that worked last.
+    #[serde(default)]
+    pub current_call: Option<CurrentCallView>,
     #[serde(default)]
     pub warnings: Vec<RunningWarning>,
+}
+
+/// A tool call in progress. The server cuts the long strings of its input.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct CurrentCallView {
+    pub tool: String,
+    #[serde(default)]
+    pub input: Value,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -475,9 +486,13 @@ impl StallReasonView {
     pub fn stall_sentence(&self, loop_name: &str, harness_label: Option<&str>) -> String {
         match self {
             Self::AwaitingApproval { run } => run
-                .approval_reason
-                .clone()
-                .unwrap_or_else(|| "Waiting for approval".to_owned()),
+                .approval_decision
+                .as_ref()
+                .and_then(ApprovalDecision::reason)
+                .map_or_else(
+                    || "Waiting for approval".to_owned(),
+                    |reason| reason.to_string(),
+                ),
             Self::SuppressedForOperator { run } => {
                 let is_question = run
                     .attempts

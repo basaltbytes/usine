@@ -128,13 +128,9 @@ A CEL approval expression uses the trigger's variables: `true` requires approval
 item.labelEvents["ready-for-agent"].actor.type != "User"
 ```
 
-The approval decision is stored with the trigger event; **Retry** keeps it, while **Run again** re-evaluates the current condition against the saved payload.
+The approval decision is stored with the trigger event: whether an approval is required, the condition, and who set each label. A waiting run shows what asks for the approval: the label whose history the condition reads and who added it, or **Condition met**, **Always asks**, or **Condition can't be evaluated**. **Retry** keeps it, while **Run again** re-evaluates the current condition against the saved payload.
 
-With a [personal identity](/guides/use-your-github-login/), usine's label changes and the agents' pull requests, comments, and reviews have your account as their actor or author, so those fields can't tell your changes from usine's. An approval expression that reads who made a change (one that contains `labelEvents`, `actor`, or `author`, anywhere in the expression) always requires approval, with the reason:
-
-```text
-Approval required: with a personal identity, label actors and authors can't tell your changes from usine's (item.labelEvents["ready-for-agent"].actor.type != "User")
-```
+With a [personal identity](/guides/use-your-github-login/), usine's label changes and the agents' pull requests, comments, and reviews have your account as their actor or author, so those fields can't tell your changes from usine's. An approval expression that reads who made a change (one that contains `labelEvents`, `actor`, or `author`, anywhere in the expression) always requires approval. The run then shows **Personal GitHub identity** as what asks for the approval.
 
 ## Cycle budget
 

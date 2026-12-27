@@ -13,7 +13,7 @@ import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { RunAgain } from "@usine/core/run/again";
-import { ApprovalSource } from "@usine/core/run/approval";
+import { ApprovalDecision, ApprovalSource } from "@usine/core/run/approval";
 import * as RunState from "@usine/core/run/state";
 import { WorkerName } from "@usine/core/worker";
 import { Can } from "@usine/core/can";
@@ -207,8 +207,8 @@ export class RunView extends Schema.Class<RunView, Brand.Brand<"@usine/api/run/R
    * `approval: none`.
    */
   approval: Schema.NullOr(ApprovalView),
-  /** The saved approval decision, or null for older events. */
-  approvalReason: Schema.NullOr(Schema.NonEmptyString).pipe(
+  /** What decided whether the run needs an approval, or null for older events. */
+  approvalDecision: Schema.NullOr(ApprovalDecision).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
     Schema.withConstructorDefault(Effect.succeed(null)),
   ),

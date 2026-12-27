@@ -13,7 +13,7 @@ use super::helpers::{
 };
 use super::status::WorkerStatus;
 use crate::slots::InspectorSection;
-use crate::state::{AppState, day_time_label, elapsed_label};
+use crate::state::{AppState, age_label, day_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
     Callout, Column, DataTable, Pill, brand_mark_el, compact_empty_state, data_table, empty_state,
@@ -173,7 +173,7 @@ fn machine_row(safe_worker: &str, idx: usize, machine: &MachineView, theme: &Usi
                     .color(theme.colors.text),
             ),
             row().justify_end().child(
-                text(elapsed_label(&machine.since))
+                text(age_label(&machine.since))
                     .help(machine.since.clone())
                     .font(theme.body_sm())
                     .color(theme.colors.text_muted),

@@ -14,7 +14,9 @@ use rune::{Align, Cursor, El, Tx, col, icon, row, text};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use usine_rune_core::api::types::{BoardItemLink, DeskView, PollStatusView, RunSummaryView};
+use usine_rune_core::api::types::{
+    ApprovalDecision, BoardItemLink, DeskView, PollStatusView, RunSummaryView,
+};
 
 use crate::commands::{OpensPage, task_target};
 use crate::state::{AppState, full_time_label};
@@ -266,16 +268,19 @@ impl Origins {
     }
 }
 
-fn approval_reason(reason: Option<&str>, theme: &UsineTheme) -> Option<El> {
-    let reason = reason.filter(|text| !text.trim().is_empty())?;
+/// What asked for the approval of a run. A run that needed none has no such line.
+fn approval_reason(run: &RunSummaryView, theme: &UsineTheme) -> Option<El> {
+    let decision = run.approval_decision.as_ref();
+    let reason = decision.and_then(ApprovalDecision::reason)?.to_string();
     Some(
-        text(reason.lines().collect::<Vec<_>>().join(" "))
+        text(reason.clone())
+            .key("approval-reason")
             .w_full()
             .min_w(0.0)
             .font(theme.kit.ty.small)
             .color(theme.colors.text_muted)
             .truncate()
-            .help(reason.to_owned()),
+            .help_when_truncated(reason),
     )
 }
 
@@ -868,7 +873,7 @@ mod tests {
                     closed_at: None,
                     attempts: Vec::new(),
                     approval: None,
-                    approval_reason: None,
+                    approval_decision: None,
                     run_again: None,
                     pull_request_url: None,
                     failure_unresolved: false,
@@ -913,11 +918,12 @@ mod tests {
                         .expect("activity")
                         .to_rfc3339(),
                 ),
+                current_call: None,
                 warnings: Vec::new(),
             }
         };
         state.desk.running = vec![
-            mk_running("run-fast-1", 501, 20, "harness-alpha", "model-one"),
+            mk_running("run-fast-1", 501, 80, "harness-alpha", "model-one"),
             mk_running("run-long-2", 502, 185, "harness-beta", "model-two"),
         ];
 
@@ -1259,7 +1265,7 @@ mod tests {
             "sidebar-toggle must center at y=24 inside 48pt toolbar, got {toggle_y}"
         );
 
-        // No column of a running row shows seconds.
+        // Both runs are older than a minute, so no time shows seconds.
         assert_eq!(
             rt.state.live_clocks.active_cadence(),
             Some(std::time::Duration::from_secs(15))

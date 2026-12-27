@@ -1,5 +1,6 @@
 //! Run summaries, run detail, attempts, failures, usage, and transcript event DTOs.
 
+mod approval;
 mod outcome;
 mod session;
 
@@ -7,6 +8,7 @@ use super::{
     CostView, ItemRef, MachineView, Message, RunCan, RunStateView, UpgradeWaitView,
     VerifiedIssueView,
 };
+pub use approval::{ApprovalBasis, ApprovalDecision, ApprovalLabel, ApprovalReason};
 pub use outcome::{
     AttemptOutcomeView, FailureView, ResultCiWait, ResultParts, RunVerdict, loop_short_name,
     result_parts, run_verdict, run_verdict_view,
@@ -196,7 +198,7 @@ pub struct RunSummaryView {
     #[serde(default)]
     pub approval: Option<ApprovalView>,
     #[serde(default)]
-    pub approval_reason: Option<String>,
+    pub approval_decision: Option<ApprovalDecision>,
     #[serde(default)]
     pub run_again: Option<RunAgainView>,
     #[serde(default)]
@@ -300,7 +302,7 @@ pub struct RunView {
     #[serde(default)]
     pub approval: Option<ApprovalView>,
     #[serde(default)]
-    pub approval_reason: Option<String>,
+    pub approval_decision: Option<ApprovalDecision>,
     #[serde(default)]
     pub run_again: Option<RunAgainView>,
     #[serde(default)]

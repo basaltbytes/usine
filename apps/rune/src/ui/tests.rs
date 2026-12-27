@@ -166,7 +166,7 @@ fn overview_refresh_keeps_first_seen_times_pending_spinners_and_refusals() {
 }
 
 #[test]
-fn overview_truncates_approval_reasons_to_one_line_with_full_tooltips_in_both_lists() {
+fn overview_shows_what_asked_for_an_approval_on_one_line_in_both_lists() {
     let (rt, _) = build_scene_runtime("overview-approvals");
     let elements = rt.elements();
     for (row, run) in [
@@ -174,20 +174,16 @@ fn overview_truncates_approval_reasons_to_one_line_with_full_tooltips_in_both_li
         ("outcome", &rt.state.desk.last_outcomes[0].run),
     ] {
         let key = format!("{row}-{}", run.id);
-        let reason = run
-            .approval_reason
-            .as_deref()
-            .expect("scene approval reason");
-        let line = reason.replace('\n', " ");
+        let decision = run.approval_decision.as_ref().expect("decision");
+        let reason = decision.reason().expect("reason").to_string();
         assert!(
             elements
                 .iter()
                 .any(|el| el.path.split('/').any(|part| part == key)
-                    && el.text.as_deref() == Some(line.as_str())
+                    && el.text.as_deref() == Some(reason.as_str())
                     && el.truncate
-                    && !el.wrap
-                    && el.help.as_deref() == Some(reason)),
-            "missing single-line approval reason with full tooltip in {key}"
+                    && !el.wrap),
+            "missing single-line approval reason in {key}"
         );
     }
 }

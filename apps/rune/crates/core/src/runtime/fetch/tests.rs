@@ -79,7 +79,7 @@ fn sample_run_detail(
             task: "Implement feature".to_owned(),
             attempts: Vec::new(),
             approval: None,
-            approval_reason: None,
+            approval_decision: None,
             run_again: None,
             result_message: None,
             pull_request_url: None,

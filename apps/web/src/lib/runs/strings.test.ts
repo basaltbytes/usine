@@ -9,7 +9,18 @@ import { MachineQuotaWait } from "@usine/api/workers";
 import { DateTime } from "effect";
 import { assert, describe, it } from "vitest";
 import { conflictingSalvageMessage, runStateLine } from "~/lib/runs/strings";
+import { shortDurationLabel } from "~/lib/strings";
 import { runState } from "~/lib/testing/run-state";
+
+it("rounds a short duration down, so that a minute shows once it has passed", () => {
+  for (const [seconds, label] of [
+    [40.9, "40s"],
+    [59 * 60 + 59, "59m"],
+    [64 * 60 + 30, "1h 4m"],
+    [26 * 3600, "26h 0m"],
+  ] as const)
+    assert.strictEqual(shortDurationLabel(seconds * 1000), label);
+});
 
 describe("salvage copy in the reader", () => {
   it("names the conflicting salvage a retry starts without", () => {

@@ -3,21 +3,26 @@ import type { ManagedRepo } from "@usine/config/factory";
 import type { LoopFile } from "@usine/config/loop";
 import type { Source } from "@usine/core/expression";
 import { ApprovalRequirement } from "@usine/core/loop";
+import { type ApprovalBasis, ApprovalDecision } from "@usine/core/run/approval";
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
 import type { ApprovalNotes } from "@usine/plugin/source";
 import { Effect, Option, Result, Schema } from "effect";
 import { streamEnvironment, streamValues } from "./stream-environment.ts";
 
-/** Returns the notes that an item's source adds to an approval `policy`. */
+/** Returns what an item's source adds to an approval `policy`. */
 export type ApprovalNotesFor = (policy: Source) => ApprovalNotes;
 
 /** The notes of a source that adds nothing to an approval. */
-export const noApprovalNotes: ApprovalNotesFor = () => ({ required: Option.none(), notes: [] });
+export const noApprovalNotes: ApprovalNotesFor = () => ({
+  required: Option.none(),
+  labels: [],
+  askLabel: Option.none(),
+});
 
 /**
  * Evaluates approval against the event snapshot, requiring approval if evaluation fails. The
- * item's source can require approval for a policy, with its reason, before the policy is
- * evaluated, and adds its `notes` to the reason of an evaluated policy.
+ * item's source can require approval for a policy before the policy is evaluated. The decision
+ * keeps the condition, what decided it, and the labels that the source read.
  */
 export const approvalFor = Effect.fn("Loop.approvalFor")(function* (
   expressions: ExpressionEngine["Service"],
@@ -36,25 +41,43 @@ export const approvalFor = Effect.fn("Loop.approvalFor")(function* (
     });
     return {
       approval: policy,
-      approvalReason: Option.some(
-        policy === "required"
-          ? "Approval required: the loop requires approval"
-          : "Approval not required: the loop allows automatic starts",
+      approvalDecision: Option.some(
+        ApprovalDecision.make({
+          required: policy === "required",
+          basis: "loop",
+          condition: null,
+          error: null,
+          askLabel: null,
+          labels: [],
+        }),
       ),
     };
   }
-  const notes = notesFor(policy);
-  if (Option.isSome(notes.required)) {
+  const { required, labels, askLabel } = notesFor(policy);
+  const decided = (approval: ApprovalRequirement, basis: ApprovalBasis, error: string | null) => ({
+    approval,
+    approvalDecision: Option.some(
+      ApprovalDecision.make({
+        required: approval === "required",
+        basis,
+        condition: policy,
+        error,
+        askLabel: Option.getOrNull(askLabel),
+        labels,
+      }),
+    ),
+  });
+  if (Option.isSome(required)) {
+    const hold = required.value;
+    const error = hold.basis === "condition-error" ? hold.error : null;
     yield* Effect.logInfo("Required approval: the item's source requires it for this condition", {
       loop: loop.name,
       repository: repository.name,
       expression: policy,
-      reason: notes.required.value,
+      basis: hold.basis,
+      error,
     });
-    return {
-      approval: "required" as const,
-      approvalReason: Option.some(notes.required.value),
-    };
+    return decided("required", hold.basis, error);
   }
   const environment = yield* streamEnvironment(loop.trigger.on);
   const evaluated = yield* expressions
@@ -71,18 +94,9 @@ export const approvalFor = Effect.fn("Loop.approvalFor")(function* (
       errorTag: evaluated.failure._tag,
       message: evaluated.failure.message,
     });
-    return {
-      approval: "required" as const,
-      approvalReason: Option.some(
-        `Approval required: condition could not be evaluated (${policy}): ${evaluated.failure.message}`,
-      ),
-    };
+    return decided("required", "condition-error", evaluated.failure.message);
   }
   const approval: ApprovalRequirement = evaluated.success ? "required" : "none";
-  const reason = [
-    `Approval ${evaluated.success ? "required" : "not required"}: condition evaluated to ${evaluated.success} (${policy})`,
-    ...notes.notes,
-  ].join(". ");
   yield* Effect.logInfo("Evaluated approval condition", {
     loop: loop.name,
     repository: repository.name,
@@ -90,5 +104,5 @@ export const approvalFor = Effect.fn("Loop.approvalFor")(function* (
     value: evaluated.success,
     approval,
   });
-  return { approval, approvalReason: Option.some(reason) };
+  return decided(approval, "condition", null);
 });

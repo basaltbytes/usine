@@ -5,17 +5,11 @@ import { RefreshContext } from "./provider";
 import { TextTooltip } from "~/components/text-tooltip";
 import { cn } from "~/lib/utils";
 
-type RefreshStatusProps = {
-  /** Replaces the full width, for a status on the same line as other content. */
-  readonly className?: string | undefined;
-};
-
-export const RefreshStatus = ({ className }: RefreshStatusProps) => {
+/** Returns what is wrong with the page's reads now: no live updates, or reads that keep failing. */
+const useRefreshWarnings = (): ReadonlyArray<string> => {
   const { sources, connection } = useContext(RefreshContext);
   const now = useNow(1_000);
-  if (sources.length === 0) return null;
-  const successful = sources.map((source) => source.updatedAt).filter((time) => time > 0);
-  const updatedAt = successful.length === 0 ? 0 : Math.max(...successful);
+  if (sources.length === 0) return [];
   const failed = [
     ...new Set(
       sources
@@ -23,6 +17,34 @@ export const RefreshStatus = ({ className }: RefreshStatusProps) => {
         .map(({ label }) => label),
     ),
   ];
+  return [
+    ...(connection === "disconnected" ? [refreshCopy.disconnected] : []),
+    ...(failed.length > 0 ? [refreshCopy.failed(failed.join(", "))] : []),
+  ];
+};
+
+/** Renders what is wrong with the page's reads as one line, and nothing while they work. */
+export const RefreshWarnings = () => {
+  const warnings = useRefreshWarnings();
+  return warnings.length === 0 ? null : (
+    <p role="status" className="text-xs text-muted-foreground">
+      {warnings.join(" ")}
+    </p>
+  );
+};
+
+type RefreshStatusProps = {
+  /** Replaces the full width, for a status on the same line as other content. */
+  readonly className?: string | undefined;
+};
+
+/** Renders the time of the page's last successful read, and what is wrong with its reads. */
+export const RefreshStatus = ({ className }: RefreshStatusProps) => {
+  const { sources } = useContext(RefreshContext);
+  const warnings = useRefreshWarnings();
+  if (sources.length === 0) return null;
+  const successful = sources.map((source) => source.updatedAt).filter((time) => time > 0);
+  const updatedAt = successful.length === 0 ? 0 : Math.max(...successful);
   return (
     <p
       className={cn("w-full text-xs text-muted-foreground", className)}
@@ -40,8 +62,7 @@ export const RefreshStatus = ({ className }: RefreshStatusProps) => {
           </TextTooltip>
         </>
       )}
-      {connection === "disconnected" && <span role="status">{refreshCopy.disconnected}</span>}
-      {failed.length > 0 && <span role="status">{refreshCopy.failed(failed.join(", "))}</span>}
+      {warnings.length > 0 && <span role="status"> · {warnings.join(" ")}</span>}
     </p>
   );
 };

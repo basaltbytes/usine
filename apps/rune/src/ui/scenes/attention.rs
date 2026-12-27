@@ -1,5 +1,7 @@
 use serde_json::{Map, json};
-use usine_rune_core::api::types::{Action, Can, NeedView};
+use usine_rune_core::api::types::{
+    Action, ApprovalBasis, ApprovalDecision, ApprovalLabel, Can, NeedView,
+};
 
 use super::seed_ready_base;
 use crate::state::{AppState, NeedAction, OperationCall, Route};
@@ -64,7 +66,7 @@ fn approval(id: &str, number: u64, title: &str) -> NeedView {
         "runId": run,
         "repository": "acme/core",
         "loop": "core/implement",
-        "approvalReason": "Loop requires operator approval before opening a pull request.",
+        "approvalDecision": { "required": true, "basis": "loop", "labels": [] },
         "item": {
             "itemKey": format!("acme/core#{number}"), "kind": "issue", "number": number,
             "title": title, "url": format!("https://github.com/acme/core/issues/{number}"),
@@ -289,6 +291,21 @@ pub(super) fn permission_request(state: &mut AppState) {
     state.sync_attention();
 }
 
+fn label_approval() -> ApprovalDecision {
+    let label = "ready-for-a-release-after-the-build-and-the-integration-tests".to_owned();
+    ApprovalDecision {
+        required: true,
+        basis: ApprovalBasis::Condition,
+        ask_label: Some(label.clone()),
+        labels: vec![ApprovalLabel {
+            label,
+            actor: Some("release-coordinator".to_owned()),
+            actor_type: Some("Bot".to_owned()),
+        }],
+        ..Default::default()
+    }
+}
+
 pub(super) fn overview_approvals(state: &mut AppState) {
     overview(state);
     state.deterministic_now_ms = Some(1_796_766_360_000);
@@ -297,13 +314,10 @@ pub(super) fn overview_approvals(state: &mut AppState) {
     }
     state.desk.not_moving.clear();
     for entry in &mut state.desk.running {
-        entry.run.approval_reason = Some(
-            "Review changes to the deployment workflow\nbefore pushing to the release branch."
-                .into(),
-        );
+        entry.run.approval_decision = Some(label_approval());
     }
     for entry in &mut state.desk.last_outcomes {
-        entry.run.approval_reason = Some("The loop requires approval to publish a release after the build and integration tests pass.".into());
+        entry.run.approval_decision = Some(label_approval());
     }
 }
 

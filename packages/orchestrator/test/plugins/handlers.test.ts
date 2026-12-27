@@ -14,6 +14,7 @@ import { GitHubLabelName, InvalidItemLabelsError } from "@usine/core/label";
 import { PluginName, StreamName } from "@usine/core/plugin";
 import { RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
+import { ApprovalLabel } from "@usine/core/run/approval";
 import { StepName } from "@usine/core/step";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { itemReferenceFor } from "../../src/operator/item/reference.ts";
@@ -22,8 +23,9 @@ import { Submission } from "@usine/engine/engine";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { PluginError } from "@usine/plugin";
-import { Sources, type SubscribedLoop } from "@usine/plugin/source";
+import { type ApprovalNotes, Sources, type SubscribedLoop } from "@usine/plugin/source";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
+import { noApprovalNotes } from "../../src/approval.ts";
 import { CurrentInstance } from "../../src/current-instance/current-instance.ts";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
@@ -67,7 +69,8 @@ const ticketPlugin = testPlugin("ticket", {
         ),
         approval: Option.some((loop, policy) => ({
           required: Option.none(),
-          notes: [`The ticket source read ${loop.name} for ${policy}`],
+          labels: [ApprovalLabel.make({ label: policy, actor: loop.name, actorType: null })],
+          askLabel: Option.some<string>(policy),
         })),
       }),
     ),
@@ -182,24 +185,28 @@ describe("TriggerSources.approval", () => {
           const policy = Source.make("true");
           assert.deepStrictEqual(sources.approval(subscribedOn(ticketStream), policy, {}), {
             required: Option.none(),
-            notes: ["The ticket source read pong for true"],
+            labels: [ApprovalLabel.make({ label: "true", actor: "pong", actorType: null })],
+            askLabel: Option.some("true"),
           });
-          assert.deepStrictEqual(
+          assert.deepStrictEqual<ApprovalNotes>(
             sources.approval(subscribedOn(StreamName.make("down.ping")), policy, {}),
             {
-              required: Option.some(
-                "The approval handler of the down plugin can't be called: the plugin isn't running",
-              ),
-              notes: [],
+              required: Option.some({
+                basis: "condition-error",
+                error:
+                  "The approval handler of the down plugin can't be called: the plugin isn't running",
+              }),
+              labels: [],
+              askLabel: Option.none(),
             },
           );
-          assert.deepStrictEqual(sources.approval(subscribedOn(runStream), policy, {}), {
-            required: Option.none(),
-            notes: [],
-          });
+          assert.deepStrictEqual(
+            sources.approval(subscribedOn(runStream), policy, {}),
+            noApprovalNotes(policy),
+          );
           assert.deepStrictEqual(
             sources.approval(subscribedOn(StreamName.make("nowhere.ping")), policy, {}),
-            { required: Option.none(), notes: [] },
+            noApprovalNotes(policy),
           );
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.scoped),

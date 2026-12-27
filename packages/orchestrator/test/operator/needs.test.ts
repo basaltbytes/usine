@@ -26,6 +26,7 @@ import {
   LoopCycleCount,
 } from "@usine/core/cycle-budget";
 import type { NoticeSeverity } from "@usine/core/display";
+import { ApprovalDecision, ApprovalLabel } from "@usine/core/run/approval";
 import { ItemKey } from "@usine/core/item";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopName, OutcomeName } from "@usine/core/loop";
@@ -490,6 +491,52 @@ describe("needNotice", () => {
   it("shows charged and refunded runs separately for each loop in a budget notice", () => {
     const budget = complete(everyKind()).find((need) => need._tag === "CycleBudgetNeed");
     assert.include(budget?.notice.message ?? "", `${loop}: 3 charged, 2 refunded`);
+  });
+
+  // The sidebar, the Overview, and the desktop app show this sentence as what asks for the approval.
+  it("says what asks for an approval", () => {
+    const message = (decision: Partial<ApprovalDecision> | null) =>
+      complete([
+        ApprovalFact.make({
+          id: "approval",
+          repository: alphaRepository,
+          runId,
+          loop,
+          item: null,
+          approvalDecision:
+            decision === null
+              ? null
+              : ApprovalDecision.make({
+                  required: true,
+                  basis: "condition",
+                  condition: "true",
+                  error: null,
+                  askLabel: null,
+                  labels: [
+                    ApprovalLabel.make({
+                      label: "ready",
+                      actor: "usine-supervisor",
+                      actorType: "Bot",
+                    }),
+                    ApprovalLabel.make({ label: "urgent", actor: null, actorType: null }),
+                  ],
+                  ...decision,
+                }),
+        }),
+      ])[0]?.notice.message;
+    assert.strictEqual(message({ askLabel: "ready" }), "ready added by usine-supervisor");
+    assert.strictEqual(message({ askLabel: "urgent" }), "urgent added by an unknown account");
+    assert.strictEqual(message({}), "Condition met");
+    assert.strictEqual(message({ basis: "loop" }), "Always asks");
+    assert.strictEqual(
+      message({ basis: "identity", askLabel: "ready" }),
+      "Personal GitHub identity",
+    );
+    assert.strictEqual(
+      message({ basis: "condition-error", askLabel: "ready", error: "no such key" }),
+      "Condition can't be evaluated",
+    );
+    assert.strictEqual(message(null), "Open the run for the task text");
   });
 
   it("refuses an action with the reason that the catalog renders from its code and data", () => {

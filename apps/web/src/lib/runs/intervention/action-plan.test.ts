@@ -94,6 +94,7 @@ const labelsOf = (planned: PlannedRun) => {
     primary: label(plan.primary),
     secondary: label(plan.secondary),
     more: plan.more.map(actionLabel),
+    cancelable: plan.cancelable,
   };
 };
 /** Returns the labels for a Run whose Agent definition is unchanged. */
@@ -108,19 +109,21 @@ describe("contextual run actions", () => {
       {
         primary: "Approve",
         secondary: null,
-        more: ["Cancel run"],
+        more: [],
+        cancelable: true,
       },
     );
   });
 
-  it("offers only Cancel run as the secondary action on an open run", () => {
+  it("offers only Cancel run on an open run", () => {
     for (const state of ["Pending", "Queued", "Running"] as const)
       assert.deepStrictEqual(
         labels(run({ state: runState(state), can: runCan({ cancel: true }) })),
         {
           primary: null,
-          secondary: "Cancel run",
+          secondary: null,
           more: [],
+          cancelable: true,
         },
       );
   });
@@ -131,6 +134,7 @@ describe("contextual run actions", () => {
       primary: "Mark answered",
       secondary: "Edit and retry",
       more: ["Retry"],
+      cancelable: false,
     });
     assert.deepStrictEqual(actionPlan({ run: view, agentDefinitionChanged: false }).primary, {
       _tag: "Resolve",
@@ -147,6 +151,7 @@ describe("contextual run actions", () => {
       primary: "Mark resolved",
       secondary: "Edit and retry",
       more: ["Retry"],
+      cancelable: false,
     });
   });
 
@@ -155,6 +160,7 @@ describe("contextual run actions", () => {
       primary: "Retry",
       secondary: "Edit and retry",
       more: ["Mark resolved"],
+      cancelable: false,
     });
   });
 
@@ -171,6 +177,7 @@ describe("contextual run actions", () => {
       primary: "Retry with current agent",
       secondary: "Edit and retry",
       more: ["Retry", "Mark resolved"],
+      cancelable: false,
     });
     assert.deepStrictEqual(labels(view).primary, "Retry");
     assert.deepStrictEqual(
@@ -179,6 +186,7 @@ describe("contextual run actions", () => {
         primary: "Mark answered",
         secondary: "Edit and retry",
         more: ["Retry", "Retry with current agent"],
+        cancelable: false,
       },
     );
   });
@@ -188,8 +196,9 @@ describe("contextual run actions", () => {
       changedAgentLabels(run({ state: runState("Running"), can: runCan({ cancel: true }) })),
       {
         primary: null,
-        secondary: "Cancel run",
+        secondary: null,
         more: [],
+        cancelable: true,
       },
     );
     assert.deepStrictEqual(
@@ -200,14 +209,14 @@ describe("contextual run actions", () => {
           can: runCan({ runAgain: true }),
         }),
       ),
-      { primary: null, secondary: "Run again", more: ["Edit and run again"] },
+      { primary: null, secondary: "Run again", more: ["Edit and run again"], cancelable: false },
     );
   });
 
   it("leads with Retry on a question that no longer needs an answer", () => {
     assert.deepStrictEqual(
       labels(failed(QuestionFailureView.make({ question: "Merge or rebase?" }), false)),
-      { primary: "Retry", secondary: "Edit and retry", more: [] },
+      { primary: "Retry", secondary: "Edit and retry", more: [], cancelable: false },
     );
   });
 
@@ -219,7 +228,12 @@ describe("contextual run actions", () => {
         failed(AgentFailureView.make({ message: "Tests failed." })).can,
       ),
     });
-    assert.deepStrictEqual(labels(view), { primary: "Mark resolved", secondary: null, more: [] });
+    assert.deepStrictEqual(labels(view), {
+      primary: "Mark resolved",
+      secondary: null,
+      more: [],
+      cancelable: false,
+    });
   });
 
   it("offers Run again as the secondary action on a closed run", () => {
@@ -232,7 +246,7 @@ describe("contextual run actions", () => {
             can: runCan({ runAgain: true }),
           }),
         ),
-        { primary: null, secondary: "Run again", more: ["Edit and run again"] },
+        { primary: null, secondary: "Run again", more: ["Edit and run again"], cancelable: false },
       );
   });
 });

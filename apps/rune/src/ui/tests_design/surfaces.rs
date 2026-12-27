@@ -51,6 +51,12 @@ pub(super) fn check_surfaces(
             assert_eq!(el.radius, theme.kit.radius.md, "{context} {}", el.path);
             let border = Some(theme.colors.border_overlay);
             assert_eq!(el.border_color, border, "{context} {}", el.path);
+        } else if key.ends_with("-card-card") {
+            // Beside what the pointer rests on, over the page.
+            assert_eq!(el.fill, theme.colors.canvas, "{context} {}", el.path);
+            assert_eq!(el.radius, theme.kit.radius.lg, "{context} {}", el.path);
+            let border = Some(theme.colors.border_overlay);
+            assert_eq!(el.border_color, border, "{context} {}", el.path);
         } else if card(key) {
             let nested =
                 ancestors(elements, el).any(|i| elements[i].key.as_deref().is_some_and(card));
@@ -73,8 +79,14 @@ pub(super) fn check_surfaces(
             "run-drawer-close" | "drawer-close-btn" | "conv-panel-close"
         ) || (key == "close" && ancestors(elements, el).any(|i| elements[i].role == "dialog"))
         {
-            assert_eq!(el.rect[2..], [20.0; 2], "{context} {}", el.path);
-            assert_eq!(el.radius, theme.kit.radius.sm, "{context} {}", el.path);
+            // The close button of a run is as large as the menu button beside it.
+            let (side, radius) = if key == "run-drawer-close" {
+                (24.0, theme.kit.radius.md)
+            } else {
+                (20.0, theme.kit.radius.sm)
+            };
+            assert_eq!(el.rect[2..], [side; 2], "{context} {}", el.path);
+            assert_eq!(el.radius, radius, "{context} {}", el.path);
         }
     }
 }

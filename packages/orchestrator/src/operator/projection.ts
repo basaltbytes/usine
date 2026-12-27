@@ -413,7 +413,7 @@ export const runSummaryView = (
     attempts: snapshot.attempts.map((attempt) =>
       attemptSummaryView(attempt, workers.accesses, reconnection),
     ),
-    approvalReason: Option.getOrNull(snapshot.approvalReason),
+    approvalDecision: Option.getOrNull(snapshot.approvalDecision),
     approval: Option.match(snapshot.approval, {
       onNone: () => null,
       onSome: ({ approvedAt, source }) =>

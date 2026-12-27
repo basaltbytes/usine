@@ -4,6 +4,7 @@ import { GitHubLabelName, InvalidItemLabelsError } from "@usine/core/label";
 import { MessageCode } from "@usine/core/message";
 import { PluginName, StreamName } from "@usine/core/plugin";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
+import { ApprovalLabel } from "@usine/core/run/approval";
 import { type DateTime, Effect, Option, Schema } from "effect";
 import { readsActors } from "./identity/identity.ts";
 import { IssuePayload, PullRequestPayload } from "./polling/payload.ts";
@@ -182,39 +183,64 @@ const LabelHistory = Schema.Struct({ labelEvents: IssuePayload.fields.labelEvent
 
 /** What a GitHub item adds to a loop's approval. */
 export interface GitHubApprovalNotes {
-  /** Forces approval with its reason. */
-  readonly required: Option.Option<string>;
-  /** Lines of the approval reason. */
-  readonly notes: ReadonlyArray<string>;
+  /** Forces approval, without evaluating the policy. */
+  readonly required: Option.Option<{ readonly basis: "identity" }>;
+  /** The item's labels with a recorded history. */
+  readonly labels: ReadonlyArray<ApprovalLabel>;
+  /** The label of `labels` whose history the policy reads. */
+  readonly askLabel: Option.Option<string>;
 }
+
+const LABEL_HISTORY = /\blabelEvents\s*\[\s*(?:"([^"\\]*)"|'([^'\\]*)')\s*\]/gu;
+
+/**
+ * Returns the label among `labels` whose history the CEL expression `policy` reads, as in
+ * `labelEvents["ready"]`: of several, the first that a `User` didn't add, else the first.
+ */
+const labelReadBy = (
+  policy: Source,
+  labels: ReadonlyArray<ApprovalLabel>,
+): Option.Option<string> => {
+  const read = [...policy.matchAll(LABEL_HISTORY)].flatMap(([, double, single]) =>
+    labels.filter(({ label }) => label === (double ?? single)),
+  );
+  return Option.map(
+    Option.fromNullishOr(read.find(({ actorType }) => actorType !== "User") ?? read[0]),
+    ({ label }) => label,
+  );
+};
 
 /**
  * Returns what an issue's or a pull request's `payload` adds to an approval `policy` for the
- * instance's identity of `kind`. With a personal identity, a policy that reads label actors or
- * authors requires approval, because they can't tell the operator's changes from usine's. The
- * notes name who set each label.
+ * instance's identity of `kind`: who set each label, and the label that the policy reads. With a
+ * personal identity, a policy that reads label actors or authors requires approval, because they
+ * can't tell the operator's changes from usine's.
  */
 export const gitHubApprovalNotes = (
   kind: GitHubIdentityKind,
   policy: Source,
   payload: Schema.Json,
-): GitHubApprovalNotes => ({
-  required:
-    kind === "personal" && readsActors(policy)
-      ? Option.some(
-          `Approval required: with a personal identity, label actors and authors can't tell your changes from usine's (${policy})`,
-        )
-      : Option.none(),
-  notes: Option.match(Schema.decodeUnknownOption(LabelHistory)(payload), {
+): GitHubApprovalNotes => {
+  const labels = Option.match(Schema.decodeUnknownOption(LabelHistory)(payload), {
     onNone: () => [],
     onSome: ({ labelEvents }) =>
       Object.entries(labelEvents).map(([label, { actor }]) =>
-        actor === null
-          ? `Label "${label}" has an unknown actor`
-          : `Label "${label}" was set by ${actor.login} (${actor.type})`,
+        ApprovalLabel.make({
+          label,
+          actor: actor?.login ?? null,
+          actorType: actor?.type ?? null,
+        }),
       ),
-  }),
-});
+  });
+  return {
+    required:
+      kind === "personal" && readsActors(policy)
+        ? Option.some({ basis: "identity" })
+        : Option.none(),
+    labels,
+    askLabel: labelReadBy(policy, labels),
+  };
+};
 
 /** The plugin whose source produces the GitHub streams. */
 export const gitHubPluginName = PluginName.make("github");

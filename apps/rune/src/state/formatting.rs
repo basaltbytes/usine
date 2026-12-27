@@ -39,9 +39,9 @@ pub fn relative_time(iso: &str) -> String {
     parsed.format("%Y-%m-%d").to_string()
 }
 
-/// Formats the time since an ISO-8601 timestamp as `now`, `12m`, `3h`, or `4d`.
-pub fn elapsed_label(iso: &str) -> String {
-    usine_rune_core::transcript::elapsed_label(iso, &Utc::now())
+/// Formats the age of an ISO-8601 timestamp as `now`, `12m`, `3h`, or `4d`.
+pub fn age_label(iso: &str) -> String {
+    usine_rune_core::transcript::age_label(iso, &Utc::now())
 }
 
 /// Formats an ISO-8601 timestamp as short day + 24h clock (`09 Dec 21:30`) in local time.

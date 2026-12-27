@@ -4,6 +4,7 @@ import type { LoadedInstance } from "@usine/config/instance";
 import { type Agent, sameAgent } from "@usine/core/agent";
 import { CycleBudgetAsk } from "@usine/core/cycle-budget";
 import { BillingPools } from "@usine/core/agent/pool";
+import type { AgentSessionId, ToolStarted } from "@usine/core/agent/session";
 import type { ItemKey } from "@usine/core/item";
 import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
@@ -32,7 +33,10 @@ import {
   Match,
   Option,
   Order,
+  Predicate,
+  Record,
   Result,
+  Schema,
 } from "effect";
 import { projectedItem } from "../../board/items.ts";
 import { LoopMatches } from "../../loop-matches.ts";
@@ -74,6 +78,7 @@ import {
   RunningAttemptView,
   StallReasonView,
   StalledItemView,
+  ToolCallView,
   SuppressedForOperatorView,
   WaitingForStopView,
   WaitingForUpgradeView,
@@ -244,16 +249,32 @@ const isActivity = ({ direction, envelope }: TranscriptEntry): boolean => {
   );
 };
 
+/** The most characters of a string in a running call's arguments; a written file can be large. */
+const CALL_TEXT_LENGTH = 200;
+const isJsonArray = Schema.is(Schema.Array(Schema.Json));
+const isJsonObject = Schema.is(Schema.JsonObject);
+
+/** Returns `input` with every string in it, and in what it holds, cut to `CALL_TEXT_LENGTH`. */
+const cutStrings = (input: Schema.Json): Schema.Json => {
+  if (Predicate.isString(input)) return input.slice(0, CALL_TEXT_LENGTH);
+  if (isJsonArray(input)) return input.map(cutStrings);
+  if (isJsonObject(input)) return Record.map(input, cutStrings);
+  return input;
+};
+
 /**
- * Returns when the Attempt's sessions last worked and which connectivity problems are still open,
- * from its newest transcript rows.
+ * Returns when the Attempt's sessions last worked, the tool call in progress, and which
+ * connectivity problems are still open, from its newest transcript rows.
  */
 const attemptActivity = (
   entries: ReadonlyArray<TranscriptEntry>,
-): Pick<RunningAttemptView, "lastActivityAt" | "warnings"> => {
+): Pick<RunningAttemptView, "currentCall" | "lastActivityAt" | "warnings"> => {
   let worker: WorkerSilentView | null = null;
   const providers = new Map<string, ProviderRetryingView>();
   let lastActivity: TranscriptEntry | null = null;
+  // The session that worked last, and the calls without a result of each session, oldest first.
+  let lastSession: AgentSessionId | null = null;
+  const openCalls = new Map<AgentSessionId, Map<string, ToolStarted>>();
   for (const entry of entries) {
     if (isActivity(entry)) lastActivity = entry;
     const payload = entry.envelope.payload;
@@ -266,6 +287,15 @@ const attemptActivity = (
       worker = null;
     } else if (payload._tag === "SessionEvent") {
       const event = payload.event;
+      if (isActivity(entry)) lastSession = event.session.id;
+      if (event._tag === "ToolStarted") {
+        const calls = openCalls.get(event.session.id) ?? new Map<string, ToolStarted>();
+        openCalls.set(event.session.id, calls.set(event.callId, event));
+      } else if (event._tag === "ToolFinished") {
+        openCalls.get(event.session.id)?.delete(event.callId);
+      } else if (event._tag === "SessionIdle" || event._tag === "SessionFinished") {
+        openCalls.delete(event.session.id);
+      }
       if (event._tag === "ProviderRetrying") {
         providers.set(
           event.session.id,
@@ -285,7 +315,13 @@ const attemptActivity = (
       }
     }
   }
+  const call =
+    lastSession === null ? undefined : [...(openCalls.get(lastSession)?.values() ?? [])].at(-1);
   return {
+    currentCall:
+      call === undefined
+        ? null
+        : ToolCallView.make({ tool: call.tool, input: cutStrings(call.input) }),
     lastActivityAt: lastActivity === null ? null : DateTime.formatIso(lastActivity.receivedAt),
     warnings: [...(worker === null ? [] : [worker]), ...providers.values()],
   };

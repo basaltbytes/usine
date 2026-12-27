@@ -12,20 +12,45 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::transcript::{ReaderDocument, build_reader_document};
 
+mod copied;
 mod load;
 mod subject;
 
 use super::AppState;
 
+pub(super) use copied::Copied;
 pub(super) use load::RunRead;
 pub(crate) use subject::Subject;
 
 const MAX_TRANSCRIPT_EVENTS: usize = 1500;
 
+/// The question whether to cancel a run, asked by its menu.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CancelQuestion {
+    /// When the menu asked, on the clock of [`rune::Tx`].
+    pub asked_at: f64,
+}
+
+impl CancelQuestion {
+    /// How long a press doesn't confirm yet: it is the second one of a double click.
+    const DOUBLE_CLICK: f64 = 0.5;
+
+    pub fn now(tx: &rune::Tx) -> Self {
+        Self {
+            asked_at: tx.clock(),
+        }
+    }
+
+    /// Whether a press answers the question.
+    pub fn takes_answer(self, tx: &rune::Tx) -> bool {
+        !tx.key_repeat() && tx.clock() - self.asked_at >= Self::DOUBLE_CLICK
+    }
+}
+
 impl RunState {
     /// Closes what is open over the page.
     pub(super) fn close_popovers(&mut self) {
-        self.confirm_cancel = false;
+        self.confirm_cancel = None;
         self.usage_open = false;
         self.actions_more_open = false;
         self.resume_popover_session = None;
@@ -111,7 +136,7 @@ pub struct RunDrawerState {
     pub project: Option<String>,
     pub tab: RunDrawerTab,
     pub editing: Option<RunEditFormState>,
-    pub confirm_cancel: bool,
+    pub confirm_cancel: Option<CancelQuestion>,
     pub usage_open: bool,
     pub actions_more_open: bool,
     pub raw_trigger_open: bool,
@@ -131,7 +156,7 @@ impl RunDrawerState {
             project,
             tab: RunDrawerTab::Result,
             editing: None,
-            confirm_cancel: false,
+            confirm_cancel: None,
             usage_open: false,
             actions_more_open: false,
             raw_trigger_open: false,
@@ -314,7 +339,7 @@ pub struct RunState {
     pub editing: Option<RunEditFormState>,
     /// The drawer of the run, while it is closed and has text that wasn't sent.
     pub closed_drawer: Option<Box<RunDrawerState>>,
-    pub confirm_cancel: bool,
+    pub confirm_cancel: Option<CancelQuestion>,
     pub usage_open: bool,
     pub actions_more_open: bool,
     pub action_error: Option<String>,
@@ -363,7 +388,7 @@ impl RunState {
             loading: true,
             editing: None,
             closed_drawer: None,
-            confirm_cancel: false,
+            confirm_cancel: None,
             usage_open: false,
             actions_more_open: false,
             action_error: None,

@@ -453,18 +453,18 @@ export const ask = CycleBudgetAsk.make({
   ],
 });
 
-const parent = ParentSession.make({
+export const parent = ParentSession.make({
   id: AgentSessionId.make("parent"),
   agent: developer.name,
   brain,
 });
-const child = ChildSession.make({
+export const child = ChildSession.make({
   id: AgentSessionId.make("child"),
   parentId: parent.id,
   agent: AgentName.make("researcher"),
   brain,
 });
-const outbound = (
+export const outbound = (
   sequence: number,
   at: string,
   payload: AttemptChannel.OutboundPayload,
@@ -557,6 +557,8 @@ export const deskLayer = (
     readonly reports?: (
       attemptId: AttemptId,
     ) => Effect.Effect<ReadonlyArray<TranscriptEntry>, RunStoreError>;
+    /** The transcript of the Attempt of `running-8`, in place of its text and connectivity rows. */
+    readonly transcript?: ReadonlyArray<TranscriptEntry>;
   } = { runs: [], unconfirmed: [] },
   current: Layer.Layer<CurrentInstance, Schema.SchemaError> = Layer.unwrap(
     Effect.map(instance, fixedInstanceLayer),
@@ -603,7 +605,11 @@ export const deskLayer = (
     transcript: (query) =>
       query._tag === "TranscriptUsageQuery" && stopped.reports !== undefined
         ? stopped.reports(query.attemptId)
-        : Effect.succeed(query.attemptId === AttemptId.make("running-8-attempt") ? transcript : []),
+        : Effect.succeed(
+            query.attemptId === AttemptId.make("running-8-attempt")
+              ? (stopped.transcript ?? transcript)
+              : [],
+          ),
     attemptsByWorker: Effect.die("unused"),
     sightings: (keys) =>
       Effect.succeed(
