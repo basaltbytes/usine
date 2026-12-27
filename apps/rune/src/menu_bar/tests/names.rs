@@ -21,9 +21,14 @@ fn link(item: Value) -> BoardItemLink {
 
 /// Tells the app that the pull request belongs to `issue`, which the task has its key from.
 fn link_to(state: &mut AppState, issue: u64) {
-    let mut identity = item(issue, ISSUE);
+    link_to_all(state, &[item(issue, ISSUE)]);
+}
+
+/// Tells the app that the pull request belongs to `issues`. The task has its key from the first.
+fn link_to_all(state: &mut AppState, issues: &[Value]) {
+    let mut identity = issues[0].clone();
     identity["repository"] = json!("acme/core");
-    identity["items"] = json!([pull_request(), item(issue, ISSUE)]);
+    identity["items"] = json!([&[pull_request()], issues].concat());
     let identity: TaskIdentityView = serde_json::from_value(identity).expect("identity");
     let Some(FactoryOverview::Ready { identities, .. }) = &mut state.overview else {
         panic!("expected a configured instance");
@@ -143,6 +148,19 @@ fn a_review_has_the_name_of_the_issue_that_its_task_started_from() {
         card.items = vec![link(pull_request()), link(item(issue, ISSUE))];
         assert_eq!(lines(&state)[1], format!("#{issue} {ISSUE}"), "on a board");
     }
+}
+
+/// Catches a run on a later issue of a task that has the name of that issue, because the title that
+/// comes with the run is taken for a newer title of the issue that the task started from.
+#[test]
+fn a_run_on_a_later_issue_has_the_name_of_the_issue_that_its_task_started_from() {
+    let later = item(2099, "Save drafts on a schedule");
+    let (mut state, _sent) = state_with([]);
+    link_to_all(&mut state, &[item(2006, ISSUE), later.clone()]);
+    let running = &mut state.desk.running[0];
+    running.run.item_key = "acme/core#2099".to_owned();
+    running.item = Some(link(later));
+    assert_eq!(lines(&state)[1], format!("#2006 {ISSUE}"));
 }
 
 /// Catches a menu that keeps the old title of an issue while the window is hidden. The app then
