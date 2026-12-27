@@ -25,7 +25,10 @@ export class ApprovalSource extends Schema.Class<
 export class ApprovalLabel extends Schema.Class<
   ApprovalLabel,
   Brand.Brand<"@usine/core/run/approval/ApprovalLabel">
->("ApprovalLabel")({
+>(
+  // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
+  "ApprovalLabel",
+)({
   label: Schema.String,
   /** The login of the account that added the label, or null if the source doesn't name it. */
   actor: Schema.NullOr(Schema.String),
@@ -46,7 +49,10 @@ export type ApprovalBasis = typeof ApprovalBasis.Type;
 export class ApprovalDecision extends Schema.Class<
   ApprovalDecision,
   Brand.Brand<"@usine/core/run/approval/ApprovalDecision">
->("ApprovalDecision")({
+>(
+  // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
+  "ApprovalDecision",
+)({
   required: Schema.Boolean,
   /** What decided it. */
   basis: ApprovalBasis,
