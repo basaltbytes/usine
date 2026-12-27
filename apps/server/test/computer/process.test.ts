@@ -3,13 +3,19 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { LocalProcess } from "@usine/agents/child-host";
 import { catalog } from "@usine/agents/harness";
+import type { NativeSession } from "@usine/agents/harness/contract";
 import type { HarnessRuntime } from "@usine/agents/harness/node";
 import { Harnesses } from "@usine/agents/harness/registry";
-import { WorkingDirectory } from "@usine/agents/runtime";
-import { SupervisorSeat } from "@usine/agents/supervisor";
+import { AgentResultError, SessionResult, WorkingDirectory } from "@usine/agents/runtime";
+import {
+  type HostToolResult,
+  SupervisorSeat,
+  SupervisorUnavailable,
+} from "@usine/agents/supervisor";
 import {
   type ComputerMessage,
   decodeComputerFrame,
+  encodeComputerFrame,
   encodeInstanceFrame,
   type InstanceMessage,
   LINK_MAX_CALLS,
@@ -19,7 +25,16 @@ import {
   LINK_PING_MILLIS,
   type TurnRequest,
 } from "@usine/api/computer/link";
-import { AgentSessionId } from "@usine/core/agent/session";
+import {
+  AgentSessionId,
+  HarnessSession,
+  HarnessSessionId,
+  SessionStarted,
+  TextOutput,
+  ToolFinished,
+  ToolStarted,
+} from "@usine/core/agent/session";
+import { InterventionState } from "@usine/core/attempt/channel";
 import { ComputerName } from "@usine/core/computer";
 import {
   Attachment,
@@ -37,6 +52,7 @@ import {
   Option,
   Queue,
   Redacted,
+  type Schema,
   type Scope,
   Stream,
 } from "effect";
@@ -145,17 +161,20 @@ const callingRuntime = (count: number): HarnessRuntime => ({
   preflight: () => Effect.die("The turn calls only open"),
 });
 
+const seatIn = (cwd: string) =>
+  SupervisorSeat.make({
+    host: LocalProcess.make(),
+    placement: "computer",
+    worker: WorkerName.make("computer"),
+    cwd: WorkingDirectory.make(cwd),
+    environment: {},
+    credential: "host-login",
+    restored: false,
+  });
+
 it.live("a computer forwards only so many tool calls of a turn at once", () =>
   Effect.gen(function* () {
-    const seat = SupervisorSeat.make({
-      host: LocalProcess.make(),
-      placement: "computer",
-      worker: WorkerName.make("computer"),
-      cwd: WorkingDirectory.make("/conversation"),
-      environment: {},
-      credential: "host-login",
-      restored: false,
-    });
+    const seat = seatIn("/conversation");
     const place = waitingPlace(Effect.succeed([]));
     const sent = yield* Queue.unbounded<ComputerMessage>();
     const { receive } = yield* linkTurns(
@@ -202,6 +221,201 @@ it.live("a computer forwards only so many tool calls of a turn at once", () =>
     ]),
   ),
 );
+
+describe("the member's home folder in the frames of a turn", () => {
+  const home = "/Users/ada.lovelace";
+  const cwd = `${home}/.usine/computer/usine.example.com/conversations/c1`;
+  const saved = HarnessSession.make({
+    id: HarnessSessionId.make("thread-1"),
+    cwd,
+    home: Option.some(`${home}/.codex`),
+  });
+  const turn = TurnId.make("turn-1");
+
+  /**
+   * A Codex session that reports events with `output` as a tool's result, calls its first tool with
+   * `input`, and then answers, or fails when `fails` is true. `returned` gets the tool's result.
+   */
+  const reportingRuntime = (script: {
+    readonly output: Schema.Json;
+    readonly input: Schema.Json;
+    readonly fails: boolean;
+    readonly returned: Queue.Queue<HostToolResult>;
+  }): HarnessRuntime => ({
+    ...callingRuntime(0),
+    open: (spec, _start, _continuation, tools) => {
+      const [tool] = tools === undefined || Effect.isEffect(tools) ? [] : tools.tools;
+      if (tool === undefined) return Effect.die("The session has no tool");
+      const { session } = spec;
+      const called = { session, callId: "call-1", tool: "Read" };
+      const message = `Read ${home}/a.md.`;
+      return Effect.succeed({
+        running: {
+          session,
+          events: Stream.make(
+            SessionStarted.make({ session, harnessSession: Option.some(saved) }),
+            ToolStarted.make({ ...called, input: { file_path: `${cwd}/README.md` } }),
+            ToolFinished.make({ ...called, output: script.output, isError: false }),
+            TextOutput.make({ session, text: message }),
+          ),
+          result: tool.call(script.input, Option.none()).pipe(
+            Effect.flatMap((result) => Queue.offer(script.returned, result)),
+            Effect.andThen(
+              script.fails
+                ? Effect.fail(AgentResultError.make({ sessionId: Option.none(), message }))
+                : Effect.succeed(SessionResult.make({ message })),
+            ),
+          ),
+          interrupt: Effect.void,
+          intervene: () => Effect.succeed(InterventionState.make({ held: false, paused: false })),
+        },
+        active: false,
+        recover: () => Effect.void,
+      } satisfies NativeSession);
+    },
+  });
+
+  /** Runs a turn of `reportingRuntime`, and returns its frames by name and the tool's result. */
+  const framesOf = Effect.fn(function* (script: {
+    readonly output?: Schema.Json;
+    readonly input?: Schema.Json;
+    readonly fails?: boolean;
+  }) {
+    const sent = yield* Queue.unbounded<ComputerMessage>();
+    const returned = yield* Queue.unbounded<HostToolResult>();
+    const { output = null, input = {}, fails = false } = script;
+    const runtime = reportingRuntime({ output, input, fails, returned });
+    const place = waitingPlace(Effect.succeed([]));
+    const frames = new Map<string, string>();
+    yield* Effect.gen(function* () {
+      const { receive } = yield* linkTurns(
+        {
+          ...place,
+          seats: {
+            ...place.seats,
+            brainUnavailable: () => Effect.succeedNone,
+            open: () => Effect.succeed(seatIn(cwd)),
+          },
+          homes: [home],
+        },
+        (message) => Effect.asVoid(Queue.offer(sent, message)),
+      );
+      yield* receive(openSeat(turn));
+      yield* receive({
+        _tag: "RunTurn",
+        turn,
+        prompt: "Hello",
+        resume: false,
+        usage: Option.none(),
+        tools: [{ name: "comment", description: "Comments", parameters: { type: "object" } }],
+      });
+      while (!frames.has("TurnAnswered") && !frames.has("TurnFailed")) {
+        const message = yield* Queue.take(sent);
+        const frame = yield* encodeComputerFrame(message);
+        frames.set(message._tag === "TurnEmitted" ? message.event._tag : message._tag, frame);
+        if (message._tag === "ToolCalled")
+          yield* receive({
+            _tag: "ToolReturned",
+            turn,
+            call: message.call,
+            isError: false,
+            text: "done",
+          });
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([
+        NodeServices.layer,
+        Layer.mock(Harnesses)({ catalog, runtime: () => Effect.succeed(runtime) }),
+      ]),
+    );
+    const result = yield* Queue.take(returned);
+    return { frames, result };
+  });
+
+  // Catches a message that skips the replacement, and folders that no longer resume the session.
+  it.live("is ~, except in the folders that resume the session", () =>
+    Effect.gen(function* () {
+      const { frames } = yield* framesOf({
+        output: { files: [`${home}/a.md`], changes: { [`${home}/b.md`]: null } },
+        input: { body: `See ${home}/a.md` },
+      });
+      const expected = {
+        SessionStarted: '"home":"~/.codex"',
+        ToolStarted: '"file_path":"~/.usine/computer/usine.example.com/conversations/c1/README.md"',
+        ToolFinished: '"files":["~/a.md"],"changes":{"~/b.md":null}',
+        TextOutput: '"text":"Read ~/a.md."',
+        ToolCalled: '"body":"See ~/a.md"',
+      };
+      for (const [name, part] of Object.entries(expected)) {
+        const frame = frames.get(name) ?? "";
+        assert.include(frame, part);
+        assert.notInclude(frame, home, name);
+      }
+      assert.include(frames.get("SeatOpened"), `"cwd":"${cwd}"`);
+      const answered = yield* decodeComputerFrame(frames.get("TurnAnswered") ?? "");
+      assert(answered._tag === "TurnAnswered");
+      assert.strictEqual(answered.message, "Read ~/a.md.");
+      assert.deepStrictEqual(answered.session, saved);
+    }),
+  );
+
+  it.live("is ~ in the reason of a turn that fails", () =>
+    Effect.gen(function* () {
+      const { frames } = yield* framesOf({ fails: true });
+      assert.include(frames.get("TurnFailed"), '"message":"Read ~/a.md."');
+    }),
+  );
+
+  it.live("is ~ in the reason of a turn that is refused", () =>
+    Effect.gen(function* () {
+      const sent = yield* Queue.unbounded<ComputerMessage>();
+      const place = waitingPlace(Effect.succeed([]));
+      const refusal = SupervisorUnavailable.make({ message: `Can't open ${home}/.codex` });
+      const { receive } = yield* linkTurns(
+        {
+          ...place,
+          seats: { ...place.seats, brainUnavailable: () => Effect.succeedSome(refusal) },
+          homes: [home],
+        },
+        (message) => Effect.asVoid(Queue.offer(sent, message)),
+      );
+      yield* receive(openSeat(turn));
+      const refused = yield* Queue.take(sent);
+      assert(refused._tag === "SeatRefused");
+      assert.strictEqual(refused.message, "Can't open ~/.codex");
+    }).pipe(Effect.scoped, platform),
+  );
+
+  const twice = [
+    { [`${home}/a.md`]: "full", "~/a.md": "short" },
+    { "~/a.md": "short", [`${home}/a.md`]: "full" },
+  ];
+
+  // Catches a result that loses the entry of one of two names for the same file.
+  it.live("keeps both entries of a result that names a file with and without it", () =>
+    Effect.gen(function* () {
+      for (const output of twice) {
+        const { frames } = yield* framesOf({ output });
+        const finished = yield* decodeComputerFrame(frames.get("ToolFinished") ?? "");
+        assert(finished._tag === "TurnEmitted" && finished.event._tag === "ToolFinished");
+        assert.deepStrictEqual(finished.event.output, { "~/a.md": "short", "~/a.md (2)": "full" });
+      }
+    }),
+  );
+
+  // Catches a tool that runs on the instance with one of its arguments missing or renamed.
+  it.live("refuses a tool call whose input names a file with and without it", () =>
+    Effect.gen(function* () {
+      for (const files of twice) {
+        const { frames, result } = yield* framesOf({ input: { edits: [files] } });
+        assert.isFalse(frames.has("ToolCalled"), "the instance doesn't get the call");
+        assert.isTrue(result.isError);
+        assert.include(result.text, "The tool didn't run.");
+      }
+    }),
+  );
+});
 
 describe("the link that a computer opens", () => {
   it.live("closes on a frame larger than any message", () =>

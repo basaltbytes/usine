@@ -2,9 +2,9 @@
 // app-server protocol, and appends each start, thread, turn, and tool result to `codex.log` in its
 // home folder. A message asks for what it does: `CALL <tool> <json>` calls a tool, `READ <file>`
 // answers with a file of the working directory, `ATTACHED` with the turn's attachment, `HOME` runs a
-// command on the home folder and answers with its path, `WAIT` never answers, and `LIMIT` reaches
+// command on the home folder and answers with its real path, `WAIT` never answers, and `LIMIT` reaches
 // the plan's usage limit. It has no saved thread while the file `forgotten` is in its home folder.
-import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -82,14 +82,15 @@ const runTurn = async (threadId, turnId, prompt) => {
   }
   if (text.includes("HOME")) {
     const file = join(process.env.HOME, "notes.md");
+    const real = join(realpathSync(process.env.HOME), "notes.md");
     const item = { type: "commandExecution", id: `command-${turnId}`, command: `ls ${file}`, cwd };
     notify("item/started", { threadId, turnId, item: { ...item, status: "inProgress" } });
     notify("item/completed", {
       threadId,
       turnId,
-      item: { ...item, status: "completed", aggregatedOutput: `${file}\n`, exitCode: 0 },
+      item: { ...item, status: "completed", aggregatedOutput: `${real}\n`, exitCode: 0 },
     });
-    answer = `The notes are in ${file}.`;
+    answer = `The notes are in ${real}.`;
   }
   notify("thread/tokenUsage/updated", {
     threadId,

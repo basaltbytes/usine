@@ -313,13 +313,18 @@ const CLI = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
 const CODEX = fileURLToPath(new URL("../fixtures/codex.mjs", import.meta.url));
 
 /**
- * A member's computer: a home folder with a scripted Codex, on which `usine computer` can run. Its
- * `PATH` has another Codex and Claude Code, which only note that they ran.
+ * A member's computer: a home folder with a scripted Codex, on which `usine computer` can run, and
+ * whose `HOME` is a link to it. Its `PATH` has another Codex and Claude Code, which only note that
+ * they ran.
  */
 export const computer = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: "usine-computer-" });
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-computer-" });
+  const home = `${root}/home`;
+  const linkedHome = `${root}/link`;
+  yield* fs.makeDirectory(home);
+  yield* fs.symlink(home, linkedHome);
   const codex = `${home}/codex`;
   yield* fs.writeFileString(codex, `#!/bin/sh\nexec "${process.execPath}" "${CODEX}" "$@"\n`);
   yield* fs.chmod(codex, 0o755);
@@ -365,7 +370,7 @@ export const computer = Effect.gen(function* () {
           {
             cwd: home,
             env: {
-              HOME: home,
+              HOME: linkedHome,
               PATH: path,
               ANTHROPIC_API_KEY: "sk-ant-not-for-the-harness",
               OPENAI_API_KEY: "sk-not-for-the-harness",
@@ -451,7 +456,7 @@ export const computer = Effect.gen(function* () {
   );
   /** Has the scripted Codex remove its saved threads. */
   const forget = fs.writeFileString(`${home}/forgotten`, "");
-  return { home, start, run, log, others, forget };
+  return { root, start, run, log, others, forget };
 });
 
 /** Waits until the member's computer is connected. */

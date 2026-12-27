@@ -153,7 +153,7 @@ describe("a supervisor turn on a member's computer", () => {
         const finished = seen.find((event) => event._tag === "ToolFinished");
         assert.deepInclude(started?.input, { command: "ls ~/notes.md" });
         assert.deepInclude(finished?.output, { aggregatedOutput: "~/notes.md\n" });
-        assert.notInclude(Inspectable.toStringUnknown(seen), laptop.home);
+        assert.notInclude(Inspectable.toStringUnknown(seen), laptop.root);
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );

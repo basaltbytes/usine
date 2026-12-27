@@ -61,6 +61,10 @@ const withoutLogin = (event: AgentSessionEvent): AgentSessionEvent =>
 const limitOf = ({ reason }: SupervisorTurnError) =>
   reason._tag === "AgentCapacityError" ? Option.some({ resetsAt: reason.resetsAt }) : Option.none();
 
+/** The result of a tool call with two fields that differ only in how they write the home folder. */
+const AMBIGUOUS_INPUT =
+  "The tool didn't run. Two fields of its input have the same name once the home folder is written as ~. Name each path once.";
+
 /**
  * How many turns this computer keeps: those that run, and as many that wait for one that stops. The
  * instance sends the next turn as soon as one answered, which is before its harness has stopped.
@@ -80,8 +84,8 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (
   changed: (open: number) => Effect.Effect<void> = () => Effect.void,
 ) {
   const { seats, downloads, instance, homes } = place;
-  const hideHome = hidingHome(homes);
-  const send = (message: TurnMessage) => Effect.flatMap(hideHome(message), sendToInstance);
+  const { hide, isAmbiguous } = hidingHome(homes);
+  const send = (message: TurnMessage) => Effect.flatMap(hide(message), sendToInstance);
   const scope = yield* Effect.scope;
   const open = new Map<TurnId, OpenTurn>();
   const slots = yield* Semaphore.make(LINK_MAX_TURNS);
@@ -134,6 +138,13 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (
       tools: tools.map((tool) => ({
         ...tool,
         call: Effect.fnUntraced(function* (input, callId) {
+          if (isAmbiguous(input)) {
+            yield* Effect.logWarning("Refused a tool call that names one path twice", {
+              turn,
+              tool: tool.name,
+            });
+            return { isError: true, text: AMBIGUOUS_INPUT };
+          }
           const call = (last += 1);
           const returned = yield* Deferred.make<HostToolResult>();
           calls.set(call, returned);
