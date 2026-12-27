@@ -6,6 +6,7 @@ import {
   useMutationState,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { type AttemptId, AttemptTask } from "@usine/core/attempt";
 import type { OutcomeName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
@@ -165,17 +166,23 @@ const runAgain = async (runId: RunId, amendment: EditAndRetry | "unchanged") => 
  * Opens a new Run for the Item of a succeeded or canceled Run, with the task and Agent in
  * `amendment`. On success, refetches the overview, desk, and Run detail; the result is the new Run
  * or the cycle budget Ask that blocked it. `mutationKey` lets a remounted component read pending
- * requests with `useMutationState`. `onClaimed` is called with the new Run's ID after the refetch,
- * even if the sending component has unmounted.
+ * requests with `useMutationState`. `openRun` is called with the new Run's ID after the refetch,
+ * even if the sending component has unmounted, but not after the operator left the page or opened
+ * the drawer of another Run.
  */
 export const useRunAgain = ({
   mutationKey = ["run-again"],
-  onClaimed,
+  openRun,
 }: {
   readonly mutationKey?: MutationKey;
-  readonly onClaimed?: (runId: RunId) => void;
-} = {}) => {
+  readonly openRun: (runId: RunId) => void;
+}) => {
   const refresh = useRefreshRun();
+  const router = useRouter();
+  const place = () => {
+    const { pathname, search } = router.state.location;
+    return { pathname, drawer: search.run };
+  };
   return useMutation({
     mutationKey,
     mutationFn: ({
@@ -185,9 +192,14 @@ export const useRunAgain = ({
       readonly runId: RunId;
       readonly amendment: EditAndRetry | "unchanged";
     }) => runAgain(runId, amendment),
-    onSuccess: async (result, { runId }) => {
+    onMutate: place,
+    onSuccess: async (result, { runId }, asked) => {
       await refresh(runId);
-      if (result._tag === "Claimed") onClaimed?.(result.runId);
+      const { pathname, drawer } = place();
+      const stayed =
+        pathname === asked.pathname &&
+        (drawer === undefined || drawer === runId || drawer === asked.drawer);
+      if (result._tag === "Claimed" && stayed) openRun(result.runId);
     },
   });
 };

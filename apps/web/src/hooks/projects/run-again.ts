@@ -28,7 +28,7 @@ export const useCardRunAgain = (
   openRun: (runId: RunId) => void,
 ): CardRunAgain => {
   const mutationKey = cardRunAgainKey(itemKey);
-  const again = useRunAgain({ mutationKey, onClaimed: openRun });
+  const again = useRunAgain({ mutationKey, openRun });
   // The mutation cache returns this key's requests oldest first, including an earlier mount's.
   const latest = useMutationState<MutationState<RunAgainResult>>({
     filters: { mutationKey, exact: true },

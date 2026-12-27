@@ -104,7 +104,9 @@ const mount = (children: ReactNode) =>
   flushSync(() =>
     root.render(
       <AccessContext.Provider value={adminAccess}>
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        <QueryClientProvider client={client}>
+          <WithRouter>{children}</WithRouter>
+        </QueryClientProvider>
       </AccessContext.Provider>,
     ),
   );

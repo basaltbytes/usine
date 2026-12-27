@@ -46,7 +46,7 @@ export const ContextualActions = ({
   const retryDescriptionId = useId();
   const harnessLabel = useHarnessLabel();
   const mutation = useRunAction();
-  const again = useRunAgain();
+  const again = useRunAgain({ openRun });
   const [confirmCancel, setConfirmCancel] = useState(false);
   const busy = mutation.isPending || again.isPending;
   const act = (request: RunActionRequest) =>
@@ -57,12 +57,7 @@ export const ContextualActions = ({
       Retry: () => act({ action: "retry" }),
       RetryCurrentAgent: () => act({ action: "retryWithCurrentAgent" }),
       EditRetry: () => onEdit("retry"),
-      RunAgain: () =>
-        again.mutate(unchangedRunAgain(run), {
-          onSuccess: (result) => {
-            if (result._tag === "Claimed") openRun(result.runId);
-          },
-        }),
+      RunAgain: () => again.mutate(unchangedRunAgain(run)),
       EditRunAgain: () => onEdit("runAgain"),
       Resolve: ({ attemptId }) => act({ action: "resolveFailure", attemptId }),
       Cancel: () => setConfirmCancel(true),
