@@ -12,6 +12,7 @@ import {
 } from "effect";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import { ExecutorOperationError, type ExecutorOperation } from "./executor.ts";
+import { ReleaseLimit, ReleaseLimitPassed } from "./release-limit.ts";
 
 export interface CommandResult {
   readonly exitCode: number;
@@ -68,7 +69,8 @@ interface StartedCommand<E> {
  * a 10-minute timeout, and returns them without checking the exit code. When `maxOutputBytes` is
  * set, caps each output stream before decoding it. Fails with `ExecutorOperationError`, which
  * names `command`, if the command can't run or times out; the cause is `HostUnreachable` if a host
- * couldn't run it or lost it.
+ * couldn't run it or lost it, and `ReleaseLimitPassed` if the `ReleaseLimit` of the Attempt's
+ * release ended it.
  */
 export const collectOutput = <E>(
   operation: ExecutorOperation,
@@ -88,6 +90,8 @@ export const collectOutput = <E>(
     }),
   ).pipe(
     Effect.timeout(COMMAND_TIMEOUT),
+    // The limit comes first, so that no command starts once it passed.
+    (run) => ReleaseLimit.use(({ passed }) => Effect.raceFirst(passed, run)),
     Effect.mapError((cause) =>
       ExecutorOperationError.make({
         operation,
@@ -97,7 +101,9 @@ export const collectOutput = <E>(
             ? `${command} output exceeds ${cause.maxBytes} bytes`
             : Schema.is(HostUnreachable)(cause)
               ? `Can't reach ${cause.destination} to run ${command}: ${cause.message}`
-              : `Can't run ${command}`,
+              : Schema.is(ReleaseLimitPassed)(cause)
+                ? `${command} didn't finish: ${cause.message}`
+                : `Can't run ${command}`,
         cause,
       }),
     ),
