@@ -72,6 +72,9 @@ pub struct ThisComputer {
     pub settings: ComputerSettings,
     pub harnesses: Harnesses,
     pub check: AgentCheck,
+    /// Whether the app has the instance of the open connection get its own report of the agents, and
+    /// hasn't read it yet. The one that the app shows is older than `check` until then.
+    pub reporting: bool,
     /// The agent whose sign-in waits for the member.
     pub signing_in: Option<String>,
     pub sign_in_error: Option<SignInError>,

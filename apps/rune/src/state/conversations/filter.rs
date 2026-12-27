@@ -3,11 +3,11 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use rune::PointerPress;
 use usine_rune_core::api::types::ConversationListEntry;
 use usine_rune_core::commands::AppCommand;
 
 use super::ConversationPanelView;
+use crate::commands::ids;
 use crate::state::AppState;
 
 /// Which scope the lists show.
@@ -151,13 +151,6 @@ pub enum ConversationList {
     Inbox,
 }
 
-/// The open menu of a list of conversations.
-#[derive(Clone, Debug, PartialEq)]
-pub enum ConversationMenu {
-    Filter(ConversationList),
-    Row { id: String, at: PointerPress },
-}
-
 impl AppState {
     /// The conversation that the open panel shows.
     pub fn panel_conversation(&self) -> Option<&str> {
@@ -277,9 +270,7 @@ impl AppState {
 
     /// The address of a conversation in the web app.
     pub fn conversation_link(&self, conversation_id: &str) -> Option<String> {
-        let server = self.server.url.as_deref()?;
-        let server = server.trim_end_matches('/');
-        Some(format!("{server}/?conversation={conversation_id}"))
+        self.page_link(&ids::CONVERSATION_OPEN.on(conversation_id))
     }
 
     pub fn filter_conversations_by(&mut self, scope: ScopeFilter) {

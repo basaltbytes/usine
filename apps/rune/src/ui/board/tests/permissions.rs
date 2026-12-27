@@ -1,6 +1,7 @@
-use usine_rune_core::api::types::{BoardTaskCan, Can, FactoryOverview, Message};
+use usine_rune_core::api::types::{BoardTaskCan, Can, FactoryOverview, Message, ProjectView};
 
 use super::*;
+use crate::ui::board::{card_of, commit_board_move};
 
 const REASON: &str = "You need the operate permission on core to call operator.moveProjectItem.";
 
@@ -28,8 +29,8 @@ fn refuse_move(rt: &mut Runtime<AppState>) {
     rt.frame(1.0 / 60.0);
 }
 
-/// Drags the card `number` over the lane `to`, drops it, and returns whether the drag started.
-fn drag(rt: &mut Runtime<AppState>, number: u64, to: &str) -> bool {
+/// Drags the card `number` over the lane `to`. Returns where the pointer holds it.
+fn hold(rt: &mut Runtime<AppState>, number: u64, to: &str) -> (f32, f32) {
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     let card = format!("board-card-acme/core#{number}");
@@ -41,9 +42,19 @@ fn drag(rt: &mut Runtime<AppState>, number: u64, to: &str) -> bool {
     rt.frame(1.0 / 60.0);
     rt.pointer_move(to_x, to_y);
     rt.frame(1.0 / 60.0);
-    let started = rt.find("board-drag-overlay").is_some();
-    rt.pointer_up(to_x, to_y);
+    (to_x, to_y)
+}
+
+fn drop_at(rt: &mut Runtime<AppState>, (x, y): (f32, f32)) {
+    rt.pointer_up(x, y);
     rt.frame(1.0 / 60.0);
+}
+
+/// Drags the card `number` over the lane `to`, drops it, and returns whether the drag started.
+fn drag(rt: &mut Runtime<AppState>, number: u64, to: &str) -> bool {
+    let at = hold(rt, number, to);
+    let started = rt.find("board-drag-overlay").is_some();
+    drop_at(rt, at);
     started
 }
 
@@ -71,37 +82,22 @@ fn a_card_whose_move_is_refused_does_not_start_a_drag() {
 /// Opens the menu of the card `number`, and returns whether it has **Move to**.
 fn menu_offers_move(rt: &mut Runtime<AppState>, number: u64) -> bool {
     click_key(rt, &format!("card-menu-btn-acme/core#{number}"));
-    let menu = format!("card-menu-acme/core#{number}-menu");
+    let menu = format!("task-menu-acme/core#{number}-menu");
     assert!(rt.find(&menu).is_some());
-    let offered = rt.find("card-menu-move-to").is_some();
-    rt.state.board_ui.open_menu_item = None;
+    let offered = rt.find("move-to").is_some();
+    rt.state.row_menu = None;
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     offered
 }
 
-/// Catches a card menu that offers the lanes to a member who can't move the card, one that gives no
-/// reason, and one that doesn't tell assistive technology that **Move to** is disabled.
+/// Catches a card menu that has **Move to** for a member who can't move the card.
 #[test]
-fn the_menu_of_a_card_whose_move_is_refused_shows_move_to_disabled_with_the_reason() {
-    let (mut rt, mut rx) = build_board_runtime();
+fn the_menu_of_a_card_whose_move_is_refused_has_no_move_to() {
+    let (mut rt, _rx) = build_board_runtime();
     refuse_move(&mut rt);
-    click_key(&mut rt, "card-menu-btn-acme/core#148");
-    let elements = rt.elements();
-    let move_to = keyed(&elements, "card-menu-move-to");
-    assert_eq!(move_to.help.as_deref(), Some(REASON));
-    let tree = rt.accessibility_tree();
-    let mut nodes = tree.nodes.iter().map(|(_, node)| node);
-    let announced = nodes
-        .find(|node| {
-            node.role() == rune::accesskit::Role::MenuItem && node.label() == Some("Move to")
-        })
-        .expect("Move to item");
-    assert!(announced.is_disabled());
-
-    click_key(&mut rt, "card-menu-move-to");
-    assert!(rt.find("card-menu-move-to-sub-menu").is_none());
-    assert_eq!(moves(&mut rx), 0);
+    assert!(!menu_offers_move(&mut rt, 148));
+    assert!(menu_offers_move(&mut rt, 142));
 }
 
 /// Catches a menu that refuses every card that has a `can.move`, though the server allows it.
@@ -110,15 +106,20 @@ fn the_menu_of_a_card_whose_move_is_allowed_moves_it() {
     let (mut rt, mut rx) = build_board_runtime();
     refuse_move(&mut rt);
     click_key(&mut rt, "card-menu-btn-acme/core#142");
-    click_key(&mut rt, "card-menu-move-to");
+    click_key(&mut rt, "move-to");
     drain_commands(&mut rx);
-    click_key(&mut rt, "card-menu-move-lane-ready");
+    click_key(&mut rt, "move-lane-ready");
     let sent = drain_commands(&mut rx);
+    // The pointer is then over the card under the menu, which loads its task.
+    let mut writes = sent
+        .iter()
+        .filter(|command| !matches!(command, AppCommand::HoverDetail { .. }));
     assert!(
-        matches!(sent.as_slice(), [AppCommand::MoveItemLane { item_key, to_lane, .. }]
+        matches!(writes.next(), Some(AppCommand::MoveItemLane { item_key, to_lane, .. })
             if item_key == "acme/core#142" && to_lane == "ready"),
         "{sent:?}"
     );
+    assert!(writes.next().is_none(), "{sent:?}");
 }
 
 /// Catches a card that the member can move while the server still saves another move, a moved card
@@ -150,9 +151,81 @@ fn the_pointer_and_the_menu_wait_for_the_write_and_then_only_block_the_syncing_c
     assert_eq!(moves(&mut rx), 1);
 }
 
-/// Catches a board that moves cards before the instance is set up, though the server allows it.
+/// Takes the labels of the lane `id` away, so that no card can move to it.
+fn make_read_only(project: &mut ProjectView, id: &str) {
+    let mut lanes = project.board.lanes.iter_mut();
+    let lane = lanes.find(|lane| lane.id() == id).expect("lane");
+    let BoardLaneView::WritableBoardLane {
+        id,
+        name,
+        sources,
+        origin,
+        items,
+        total_items,
+        ..
+    } = lane
+    else {
+        return;
+    };
+    *lane = BoardLaneView::ReadOnlyBoardLane {
+        id: std::mem::take(id),
+        name: std::mem::take(name),
+        sources: std::mem::take(sources),
+        origin: std::mem::take(origin),
+        items: std::mem::take(items),
+        total_items: *total_items,
+    };
+}
+
+/// Catches a card that moves to a lane which stopped taking cards while the pointer held the card
+/// over it, and one that moves while the server still saves a move that started meanwhile.
 #[test]
-fn no_card_moves_before_the_instance_is_set_up() {
+fn a_drop_checks_again_what_changed_during_the_drag() {
+    // Wide enough for every lane that takes cards.
+    let (mut rt, mut rx) = build_board_of_size((1900.0, 920.0));
+    let at = hold(&mut rt, 142, "changes-requested");
+    assert!(rt.find("board-drag-overlay").is_some());
+    let mut project = rt.state.projects["core"].clone();
+    make_read_only(&mut project, "changes-requested");
+    apply_event(&mut rt, BackendEvent::ProjectLoaded(project));
+    let held = rt.state.board_ui.drag.as_ref().expect("the drag");
+    assert_eq!(held.over_lane_id.as_deref(), Some("changes-requested"));
+    drop_at(&mut rt, at);
+    assert_eq!(moves(&mut rx), 0);
+
+    let at = hold(&mut rt, 142, "ready");
+    assert!(rt.find("board-drag-overlay").is_some());
+    let other = card_of(&rt.state, "core", "acme/core#151").expect("card");
+    commit_board_move(&mut rt.state, "core", &other, "working", TaskList::Board);
+    assert_eq!(moves(&mut rx), 1);
+    drop_at(&mut rt, at);
+    assert_eq!(moves(&mut rx), 0);
+
+    let finished = BackendEvent::BoardMoveFinished {
+        project: "core".to_owned(),
+        item_key: "acme/core#151".to_owned(),
+        error: None,
+    };
+    apply_event(&mut rt, finished);
+    assert!(drag(&mut rt, 142, "ready"));
+    assert_eq!(moves(&mut rx), 1);
+}
+
+/// Opens the menu of #135, whose run failed, and returns whether it has **Retry**.
+fn menu_offers_retry(rt: &mut Runtime<AppState>) -> bool {
+    click_key(rt, "card-menu-btn-acme/core#135");
+    assert!(rt.find("copy-number").is_some());
+    let offered = rt.find("retry").is_some();
+    rt.state.row_menu = None;
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    offered
+}
+
+/// Catches a board that moves cards or acts on their runs before the instance is set up, though the
+/// server allows it.
+#[test]
+fn no_card_moves_and_no_run_restarts_before_the_instance_is_set_up() {
     let (mut rt, mut rx) = build_board_runtime();
     refuse_move(&mut rt);
     let ready = rt.state.overview.replace(FactoryOverview::NeedsSetup {
@@ -168,12 +241,14 @@ fn no_card_moves_before_the_instance_is_set_up() {
     rt.frame(1.0 / 60.0);
     assert!(!drag(&mut rt, 142, "ready"));
     assert!(!menu_offers_move(&mut rt, 142));
+    assert!(!menu_offers_retry(&mut rt));
     assert_eq!(moves(&mut rx), 0);
 
     rt.state.overview = ready;
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     assert!(menu_offers_move(&mut rt, 142));
+    assert!(menu_offers_retry(&mut rt));
     assert!(drag(&mut rt, 142, "ready"));
     assert_eq!(moves(&mut rx), 1);
 }
@@ -184,28 +259,8 @@ fn a_card_without_another_writable_lane_does_not_start_a_drag() {
     let (mut rt, mut rx) = build_board_runtime();
     refuse_move(&mut rt);
     let project = rt.state.projects.get_mut("core").expect("project");
-    for lane in &mut project.board.lanes {
-        let holds_card = lane.items().iter().any(|card| card.number == 142);
-        if let BoardLaneView::WritableBoardLane {
-            id,
-            name,
-            sources,
-            origin,
-            items,
-            total_items,
-            ..
-        } = lane
-            && !holds_card
-        {
-            *lane = BoardLaneView::ReadOnlyBoardLane {
-                id: std::mem::take(id),
-                name: std::mem::take(name),
-                sources: std::mem::take(sources),
-                origin: std::mem::take(origin),
-                items: std::mem::take(items),
-                total_items: *total_items,
-            };
-        }
+    for lane in ["ready", "reviewing", "changes-requested"] {
+        make_read_only(project, lane);
     }
     rt.invalidate();
     rt.frame(1.0 / 60.0);

@@ -3,9 +3,9 @@
 use rune::{Anim, Chord, Color, El, Icon, Key, KeyEvent, Tx, col, el, icon, row, text};
 
 use crate::commands::{CommandCall, OpensPage, ids};
-use crate::state::AppState;
+use crate::state::{AppState, PageList, RowItem};
 use crate::theme::{UsineTheme, icons, painted};
-use crate::ui::components::{keycaps, keycaps_on};
+use crate::ui::components::{HasRowMenu, keycaps, keycaps_on};
 
 const ROW_HEIGHT: f32 = 28.0;
 const SUB_LABEL_HEIGHT: f32 = 22.0;
@@ -169,6 +169,34 @@ impl TreeRow {
         .opens_page(page)
     }
 
+    /// [`Self::build`] for a page of the app, whose row has the menu of a page.
+    pub(super) fn build_page(
+        self,
+        key: impl Into<String>,
+        state: &AppState,
+        command: impl Into<CommandCall>,
+    ) -> El {
+        let page = command.into();
+        let of = RowItem::Page {
+            list: PageList::Sidebar,
+            page: page.clone(),
+        };
+        self.build_item(key.into(), state, page, of)
+    }
+
+    /// [`Self::build`] for a row with the menu of `of`.
+    pub(super) fn build_item(
+        self,
+        key: String,
+        state: &AppState,
+        command: CommandCall,
+        of: RowItem,
+    ) -> El {
+        self.lit(state.row_menu_open(&of))
+            .build(key, &state.theme, command)
+            .row_menu(of)
+    }
+
     pub(super) fn build_with(
         self,
         key: String,
@@ -294,12 +322,13 @@ impl TreeRow {
     }
 }
 
-/// The frame of a row that reaches both edges of the sidebar and runs `command` on a press. The
-/// caller adds the paddings and what the row shows.
+/// The frame of a row that reaches both edges of the sidebar and runs `command` on a press. While
+/// `lit`, it looks as under the pointer. The caller adds the paddings and what the row shows.
 pub(super) fn full_width_row(
     key: String,
     label: String,
     selected: bool,
+    lit: bool,
     theme: &UsineTheme,
     command: impl Into<CommandCall>,
 ) -> El {
@@ -319,6 +348,8 @@ pub(super) fn full_width_row(
     let line = k.interactive(line);
     let line = if selected {
         line.fill(k.c.pressed).hover(Color::TRANSPARENT)
+    } else if lit {
+        line.fill(k.c.hover)
     } else {
         line
     };
@@ -327,6 +358,25 @@ pub(super) fn full_width_row(
     })
     .opens_page(page)
     .role("listitem")
+}
+
+/// A row that opens a page and has no details of its own.
+pub(super) struct PageRow {
+    pub(super) label: &'static str,
+    pub(super) glyph: &'static Icon,
+    pub(super) key: String,
+    pub(super) selected: bool,
+    pub(super) page: CommandCall,
+}
+
+impl PageRow {
+    pub(super) fn build(self, depth: u8, state: &AppState) -> El {
+        TreeRow::new(self.label)
+            .nested(depth)
+            .icon(self.glyph)
+            .selected(self.selected)
+            .build_page(self.key, state, self.page)
+    }
 }
 
 fn chevron_slot() -> El {

@@ -49,10 +49,10 @@ const ONE_VIEW: &str = "button of one view";
 const OF_ONE_VIEW: &[(&str, Look)] = &[
     ("breadcrumb-run-id", [24.0, 4.0]),
     ("breadcrumb-run-task", [24.0, 4.0]),
-    ("breadcrumbs-*", [24.0, 4.0]),
     // Of a toast.
     ("close", [20.0, 4.0]),
     ("conv-stop-btn", [30.0, 15.0]),
+    ("crumb-*", [24.0, 4.0]),
     ("diff-wrap-toggle-*", [28.0, 6.0]),
     ("flow-zoom-fit", [28.0, 6.0]),
     ("flow-zoom-in", [28.0, 6.0]),

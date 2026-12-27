@@ -2,9 +2,10 @@
 //! and global keyboard shortcuts.
 
 mod access;
-mod breadcrumbs;
+pub(crate) mod breadcrumbs;
 mod dialogs;
 pub(crate) mod inspector;
+mod second_press;
 pub(crate) mod sidebar;
 mod sidebar_toggle;
 pub(crate) mod status_bar;
@@ -12,6 +13,7 @@ pub(crate) mod tabs;
 #[cfg(test)]
 mod tests;
 
+pub use second_press::on_frame_drawn;
 pub(crate) use sidebar::{can_sign_out, lists_tokens};
 pub(crate) use status_bar::HEIGHT as STATUS_BAR_HEIGHT;
 
@@ -31,7 +33,7 @@ use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::{
     app_settings, board, boot,
-    components::{keycaps, mount_toasts, tooltip_look, with_shortcut_help},
+    components::{keycaps, mount_toasts, row_menu, tooltip_look, with_shortcut_help},
     connections, conversations, desktop_plugins, first_launch, loops, notification_tray, overview,
     overview_needs, palette, run, settings, setup, task_detail, tasks, updates,
 };
@@ -73,7 +75,12 @@ fn window(state: &AppState, cx: &mut Cx<AppState>) -> El {
         0.0
     };
     mount_toasts(state, cx.window_size().0, bar_height + 20.0, &mut overlays);
-    let tree = root(body, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    overlays.extend(state.dead_point().map(second_press::dead_spot));
+    let tree = root(body, overlays)
+        .hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT)
+        .on_any_press(|state: &mut AppState, _, at, tx| {
+            state.note_press([at.window_x, at.window_y], tx);
+        });
     // A text field takes ⌘⌥← and ⌘⌥→ to move its caret, also one of the drawer or a panel.
     let tree = before_fields(tree, [ids::TAB_NEXT, ids::TAB_PREVIOUS]);
     state.live_clocks.end_frame();
@@ -141,11 +148,13 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
     let toolbar = build_toolbar(state, cx, theme);
 
     // What floats stacks in this order, whatever opened it:
-    // 1. page popovers -> ConversationPanel -> RunDrawer and its popovers -> Board card menu and
-    //    DraggedCard -> NotificationTray -> CommandPalette -> account menu -> conversation menu -> tab menu -> toasts, as mounted;
+    // 1. page popovers -> ConversationPanel -> RunDrawer and its popovers -> DraggedCard ->
+    //    NotificationTray -> CommandPalette -> account menu -> filters of the conversations ->
+    //    tab menu -> menu of a row -> toasts, as mounted;
     // 2. the sidebar while it floats over the page;
     // 3. modal dialogs of a page, the drawer, or the shell, which `Dialog::mount` raises. While one
     //    is open, the toasts lie between the scrim and the panel of the top one, beside the panel.
+    //    The menu of a link in the top dialog lies over it, and takes the place of any other menu.
     //    `view` mounts the question whether to quit and the wait for the server last, above every
     //    other dialog.
     conversations::mount_overlay(state, theme, overlays);
@@ -164,6 +173,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
     mount_shell_dialogs(state, overlays);
     overview_needs::mount_details(state, theme, overlays);
     dialogs::mount_operation_confirm_dialog(state, theme, overlays);
+    row_menu::mount(state, theme, overlays);
 
     let unread_indicator = state.needs_you_total() > 0
         || (state.shows_conversations() && state.unread_conversations_count() > 0);
@@ -182,8 +192,9 @@ fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {
     conversations::runs_on::mount_menu(state, theme, overlays);
     sidebar::mount_account_menu(state, theme, overlays);
     sidebar::mount_run_card(state, theme, overlays);
-    conversations::menu::mount_menu(state, theme, overlays);
+    conversations::menu::mount_filters(state, theme, overlays);
     tabs::mount_menu(state, theme, overlays);
+    dialogs::mount_cancel_run_dialog(state, theme, overlays);
     dialogs::mount_sign_out_dialog(state, theme, overlays);
     dialogs::mount_leave_guard_dialog(state, theme, overlays);
 }
@@ -255,6 +266,7 @@ pub(crate) fn make_room_for_dialog(state: &mut AppState) {
     state.sign_out_confirm_open = false;
     state.need_details_id = None;
     state.pending_operation_confirm = None;
+    state.cancel_run_confirm = None;
     state.stay();
 }
 
@@ -276,6 +288,7 @@ pub(crate) fn dialog_blocks_palette(state: &AppState) -> bool {
         || state.leave_guard.is_some()
         || state.pending_operation_confirm.is_some()
         || state.need_details_id.is_some()
+        || state.cancel_run_confirm.is_some()
         || board::dialog_open(state)
         || loops::form_open(state)
         || state
@@ -294,6 +307,9 @@ fn dismiss_shell_dialog(state: &mut AppState) -> bool {
     }
     if state.leave_guard.is_some() {
         state.keep_editing();
+        return true;
+    }
+    if state.cancel_run_confirm.take().is_some() {
         return true;
     }
     if state.connections_modal_open {
@@ -325,6 +341,14 @@ fn dismiss_shell_dialog(state: &mut AppState) -> bool {
 /// Window-wide key handler: shortcuts, then the keys of what is on screen, then plain keys, which
 /// a list or a canvas can hold back.
 pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Key::Modifier { pressed, .. } = ev.key {
+        // Alone, it runs nothing. Its release isn't a key press.
+        if pressed {
+            state.end_second_press(tx);
+        }
+        return false;
+    }
+    state.end_second_press(tx);
     dispatch(state, ev, tx, Press::Shortcut)
         || handle_view_key(state, ev, tx)
         || dispatch(state, ev, tx, Press::Plain)
@@ -380,10 +404,6 @@ fn handle_view_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if state.conversation_panel.open && conversations::handle_key(state, ev, tx) {
             return true;
         }
-        if state.board_ui.confirm_cancel.is_some() {
-            state.board_ui.confirm_cancel = None;
-            return true;
-        }
         if matches!(state.route, Route::RunDetail { .. })
             && let Some(rs) = state.active_run.as_mut()
         {
@@ -418,10 +438,6 @@ fn handle_view_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 ts.confirm_merge_pr = None;
                 return true;
             }
-            if ts.step_confirm_cancel.is_some() {
-                ts.step_confirm_cancel = None;
-                return true;
-            }
             if let Some((_, form)) = ts.step_editing.as_mut() {
                 if form.agent_select.is_open() {
                     form.agent_select.close();
@@ -437,7 +453,7 @@ fn handle_view_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
     }
 
-    if conversations::menu::has_keyboard(state) {
+    if row_menu::has_keyboard(state) || conversations::menu::filters_have_keyboard(state) {
         return false;
     }
 

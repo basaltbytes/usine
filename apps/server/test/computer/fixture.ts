@@ -7,21 +7,23 @@ import {
   SupervisorSource,
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
+import type { TurnRequest } from "@usine/api/computer/link";
 import type { ConversationView } from "@usine/api/conversation";
 import { OperatorApi } from "@usine/api/operator";
 import { ReadyOverview } from "@usine/api/overview";
 import { LoadedInstance } from "@usine/config/instance";
 import { UsineConfig } from "@usine/config/factory";
 import { type PermissionGrant, ProjectScope } from "@usine/core/access";
+import { AgentSessionId } from "@usine/core/agent/session";
 import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { changeBusLayer } from "@usine/core/changes";
 import { ComputerId } from "@usine/core/computer";
-import { type ConversationId, defaultFormat, MessageBody } from "@usine/core/conversation";
+import { ConversationId, defaultFormat, MessageBody, TurnId } from "@usine/core/conversation";
 import { CallTarget } from "@usine/core/permission-request";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import { computersLayer } from "@usine/orchestrator/computers";
+import { computersLayer, type ComputerStore } from "@usine/orchestrator/computers";
 import { memoryComputerStoreLayer } from "@usine/orchestrator/computers/memory";
 import { conversationsLayer, SupervisorHandover } from "@usine/orchestrator/conversation";
 import { memoryConversationStoreLayer } from "@usine/orchestrator/conversation/memory";
@@ -59,6 +61,7 @@ import { fixedInstance } from "../../../../packages/orchestrator/test/support/cu
 import { Authentication } from "../../src/auth/authentication.ts";
 import { type Member, TokenName } from "../../src/auth/model.ts";
 import type { AuthStore } from "../../src/auth/store.ts";
+import type { TurnPlace } from "../../src/computer/turns.ts";
 import { serverLayer } from "../../src/http.ts";
 import { startupListener, webSocketLimits } from "../../src/listener.ts";
 import { actingCallsLayer } from "../../src/supervisor/acting.ts";
@@ -140,6 +143,8 @@ interface ServeOptions {
   readonly plugins?: Layer.Layer<PluginOperations> | Layer.Layer<never>;
   /** Changes how the instance reads its members and tokens. */
   readonly wrapStore?: (store: AuthStore["Service"]) => AuthStore["Service"];
+  /** Where the instance stores members' computers; in memory by default. */
+  readonly computers?: Layer.Layer<ComputerStore>;
 }
 
 /** An instance on a local port, with the members alice and bob and a real `/api/computers/link`. */
@@ -147,6 +152,7 @@ export const serveWith = Effect.fn("test.serve")(function* ({
   permissions,
   plugins = Layer.empty,
   wrapStore,
+  computers = memoryComputerStoreLayer,
 }: ServeOptions) {
   const fs = yield* FileSystem.FileSystem;
   const sources = yield* fs.makeTempDirectoryScoped({ prefix: "usine-instance-sources-" });
@@ -178,11 +184,7 @@ export const serveWith = Effect.fn("test.serve")(function* ({
   const editor = Layer.mock(ConfigurationEditor)({});
   const loaded = yield* instance;
   const stores = yield* Layer.build(
-    Layer.mergeAll(
-      memoryConversationStoreLayer,
-      memoryPermissionStoreLayer,
-      memoryComputerStoreLayer,
-    ),
+    Layer.mergeAll(memoryConversationStoreLayer, memoryPermissionStoreLayer, computers),
   );
   const conversations = conversationsLayer.pipe(
     Layer.provideMerge(Layer.merge(permissionsLayer, computersLayer)),
@@ -309,8 +311,10 @@ const LogEntry = Schema.fromJsonString(
   }),
 );
 
-const CLI = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
-const CODEX = fileURLToPath(new URL("../fixtures/codex.mjs", import.meta.url));
+/** The entry of the `usine` command. */
+export const CLI = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
+/** The scripted Codex, which Node.js runs. */
+export const CODEX = fileURLToPath(new URL("../fixtures/codex.mjs", import.meta.url));
 
 /**
  * A member's computer: a home folder with a scripted Codex, on which `usine computer` can run, and
@@ -470,3 +474,31 @@ export const connected = Effect.fn(function* (client: Client) {
     yield* Effect.sleep("25 millis");
   }
 }, Effect.timeout("30 seconds"));
+
+/** A computer whose turns wait for a check that never ends, which `checking` runs first. */
+export const waitingPlace = (
+  inspect: TurnPlace["seats"]["inspect"],
+  checking: Effect.Effect<unknown> = Effect.void,
+) =>
+  ({
+    seats: {
+      inspect,
+      brainUnavailable: () => Effect.andThen(checking, Effect.never),
+      open: () => Effect.die("No turn passes its check"),
+    },
+    downloads: { hold: () => Effect.die("No turn passes its check") },
+    instance: { attachment: () => Effect.die("No turn passes its check") },
+    homes: [],
+  }) satisfies TurnPlace;
+
+/** The instance's request to open a turn `id`, in a conversation of its own. */
+export const openSeat = (id: string): TurnRequest => ({
+  _tag: "OpenSeat",
+  turn: TurnId.make(id),
+  conversation: ConversationId.make(`conversation-${id}`),
+  session: AgentSessionId.make(`conversation-${id}`),
+  brain,
+  sources: [],
+  attachments: [],
+  saved: Option.none(),
+});

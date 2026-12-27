@@ -58,7 +58,7 @@ const MENUS: [(&str, &str, [&str; 2], Done); 7] = [
     (
         "board",
         "card-menu-btn-acme/core#142",
-        ["card-menu-github-acme/core#142", "card-menu-open-run"],
+        ["open", "open-run"],
         |rt, _| drawer_run(rt) == Some("run-142"),
     ),
     (
@@ -75,7 +75,7 @@ const MENUS: [(&str, &str, [&str; 2], Done); 7] = [
     (
         "task",
         "task-step-menu-btn-run-142",
-        ["step-menu-open-run-142", "step-menu-page-run-142"],
+        ["open", "open-run-page"],
         |rt, _| matches!(&rt.state.route, Route::RunDetail { run_id, .. } if run_id == "run-142"),
     ),
     (
@@ -149,10 +149,10 @@ fn every_menu_works_with_the_keyboard() {
     }
 }
 
-const HISTORY: &str = "card-menu-run-history";
-const OLDER: &str = "card-menu-history-run-run-older";
-const OLDEST: &str = "card-menu-history-run-run-oldest";
-const RETRY: &str = "card-menu-history-retry";
+const HISTORY: &str = "run-history";
+const OLDER: &str = "history-run-run-older";
+const OLDEST: &str = "history-run-run-oldest";
+const RETRY: &str = "history-retry";
 
 fn says_loading(rt: &Runtime<AppState>) -> bool {
     let elements = rt.elements();
@@ -161,7 +161,10 @@ fn says_loading(rt: &Runtime<AppState>) -> bool {
 }
 
 fn submenu_open(rt: &Runtime<AppState>) -> bool {
-    rt.state.board_ui.open_menu_sub.is_some()
+    rt.state
+        .row_menu
+        .as_ref()
+        .is_some_and(|menu| menu.submenu.is_some())
 }
 
 /// Opens **Run history** of a card, whose runs aren't there yet, with the keyboard.
@@ -324,7 +327,7 @@ fn left_closes_a_run_history_that_retries_until_right_opens_it_again() {
 /// of the menu, so that Right doesn't open the submenu again.
 #[test]
 fn left_after_a_click_goes_back_to_the_item_of_the_submenu() {
-    for item in [HISTORY, "card-menu-move-to"] {
+    for item in [HISTORY, "move-to"] {
         let (mut rt, _sent) = mount_scene("board", (1360.0, 860.0), |_| {});
         click(&mut rt, "card-menu-btn-acme/core#142");
         click(&mut rt, item);
@@ -343,19 +346,21 @@ fn left_after_a_click_goes_back_to_the_item_of_the_submenu() {
 fn the_keyboard_moves_a_card_to_a_lane() {
     let (mut rt, mut sent) = mount_scene("board", (1360.0, 860.0), |_| {});
     open(&mut rt, "card-menu-btn-acme/core#142");
-    press(&mut rt, Key::Up);
-    assert_eq!(focused(&rt), "card-menu-move-to");
+    for _ in 0..3 {
+        press(&mut rt, Key::Down);
+    }
+    assert_eq!(focused(&rt), "move-to");
     for close in [Key::Left, Key::Escape] {
         press(&mut rt, Key::Right);
-        assert_eq!(focused(&rt), "card-menu-move-lane-ready");
+        assert_eq!(focused(&rt), "move-lane-ready");
         press(&mut rt, close.clone());
-        assert!(rt.find("card-menu-move-lane-ready").is_none(), "{close:?}");
-        assert_eq!(focused(&rt), "card-menu-move-to", "{close:?}");
+        assert!(rt.find("move-lane-ready").is_none(), "{close:?}");
+        assert_eq!(focused(&rt), "move-to", "{close:?}");
     }
     press(&mut rt, Key::Enter);
     press(&mut rt, Key::Down);
     press(&mut rt, Key::Enter);
-    assert!(rt.find("card-menu-move-to").is_none());
+    assert!(rt.find("move-to").is_none());
     assert!(sent_commands(&mut sent).iter().any(|cmd| matches!(
         cmd,
         AppCommand::MoveItemLane { number: 142, to_lane, .. } if to_lane == "reviewing"

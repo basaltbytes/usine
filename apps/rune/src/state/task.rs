@@ -246,9 +246,7 @@ pub struct TaskState {
     pub expanded_diff_files: HashSet<String>,
     pub run_texts: HashMap<String, RunTextCache>,
     pub expanded_step_details: HashSet<String>,
-    pub step_menu_run: Option<String>,
     pub step_editing: Option<(String, RunEditFormState)>,
-    pub step_confirm_cancel: Option<String>,
     pub outputs_cache: HashMap<(String, String), StepOutputCache>,
     pub runs_error: Option<String>,
 }
@@ -287,9 +285,7 @@ impl TaskState {
             expanded_diff_files: HashSet::new(),
             run_texts: HashMap::new(),
             expanded_step_details: HashSet::new(),
-            step_menu_run: None,
             step_editing: None,
-            step_confirm_cancel: None,
             outputs_cache: HashMap::new(),
             runs_error: None,
         }
@@ -299,8 +295,6 @@ impl TaskState {
     pub(super) fn close_popovers(&mut self) {
         self.move_menu_open = false;
         self.confirm_merge_pr = None;
-        self.step_menu_run = None;
-        self.step_confirm_cancel = None;
         self.walkthrough.picker_open = false;
     }
 

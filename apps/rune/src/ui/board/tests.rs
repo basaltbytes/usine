@@ -21,13 +21,21 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent, RunActionKind};
 
-use crate::state::{AppState, BoardMovePhase, Route, TrackedBoardMove, scenes};
+use crate::state::{
+    AppState, BoardMovePhase, CardPlace, CardPlaces, Route, TaskList, TrackedBoardMove, scenes,
+};
 use crate::ui::board::flow::{FlowTone, lane_flows};
 use crate::ui::board::{apply_move, card};
 use crate::ui::tests_design::keyed;
 use crate::ui::{on_key, view};
 
 fn build_board_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+    build_board_of_size((1440.0, 900.0))
+}
+
+fn build_board_of_size(
+    size: (f32, f32),
+) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
     let (tx, rx) = mpsc::unbounded_channel();
     let mut state = AppState::new(PathBuf::from("/tmp/usine-board-test"), Some(tx));
     let (_, setup_fn) = scenes()
@@ -36,7 +44,7 @@ fn build_board_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppComma
         .expect("board scene should exist");
     setup_fn(&mut state);
 
-    let mut rt = Runtime::new(state, view, (1440.0, 900.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(state, view, size, Env::new(true, 1.0));
     rt.on_key = Some(on_key);
     rt.frame(0.0);
     rt.settle_all();
@@ -216,40 +224,6 @@ fn make_task(num: u64, title: &str, labels: &[&str]) -> BoardTaskView {
 }
 
 #[test]
-fn second_card_move_waits_for_the_write_but_not_for_the_board_reload() {
-    let (mut rt, mut rx) = build_board_runtime();
-    let project = rt.state.project_by_id("core").unwrap();
-    let ready = project
-        .board
-        .lanes
-        .iter()
-        .find(|lane| lane.id() == "ready")
-        .unwrap();
-    let first = ready.items()[0].clone();
-    let second = ready.items()[1].clone();
-    drain_commands(&mut rx);
-    super::commit_board_move(&mut rt.state, "core", &first, "working");
-    super::commit_board_move(&mut rt.state, "core", &second, "working");
-    assert!(
-        matches!(rx.try_recv(),Ok(AppCommand::MoveItemLane { item_key, .. }) if item_key == first.item_key)
-    );
-    assert!(rx.try_recv().is_err());
-
-    apply_event(
-        &mut rt,
-        BackendEvent::BoardMoveFinished {
-            project: "core".into(),
-            item_key: first.item_key,
-            error: None,
-        },
-    );
-    super::commit_board_move(&mut rt.state, "core", &second, "working");
-    assert!(
-        matches!(rx.try_recv(),Ok(AppCommand::MoveItemLane { item_key, .. }) if item_key == second.item_key)
-    );
-}
-
-#[test]
 fn board_optimistic_dnd_move_and_rollback_with_zero_live_only_warnings() {
     let (mut rt, mut rx) = build_board_runtime();
 
@@ -368,8 +342,9 @@ fn board_optimistic_dnd_move_and_rollback_with_zero_live_only_warnings() {
             item_key: "acme/core#148".to_owned(),
             to_lane: "working".to_owned(),
             phase: BoardMovePhase::Saving,
-            source_state: "issue-open".to_owned(),
-            source_lane_labels: vec!["ready".to_owned()],
+            from: CardPlace::new("issue-open", &[], &[]),
+            seen: CardPlaces::default(),
+            on_task_page: None,
             all_lane_labels: vec!["ready".to_owned(), "working".to_owned()],
         },
     );
@@ -575,20 +550,20 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
 
     // 1. Open menu on #142 (Running, can_cancel, run_count = 2 -> past_count = 1).
     click_key(&mut rt, "card-menu-btn-acme/core#142");
-    assert!(rt.find("card-menu-acme/core#142-menu").is_some());
-    assert!(rt.find("card-menu-github-acme/core#142").is_some());
-    assert!(rt.find("card-menu-open-run").is_some());
-    assert!(rt.find("card-menu-run-history").is_some());
-    assert!(rt.find("card-menu-cancel").is_some());
-    assert!(rt.find("card-menu-move-to").is_some());
+    assert!(rt.find("task-menu-acme/core#142-menu").is_some());
+    assert!(rt.find("github-acme/core#142").is_some());
+    assert!(rt.find("open-run").is_some());
+    assert!(rt.find("run-history").is_some());
+    assert!(rt.find("cancel-run").is_some());
+    assert!(rt.find("move-to").is_some());
 
     // Open run -> opens RunDrawer and closes menu.
-    click_key(&mut rt, "card-menu-open-run");
+    click_key(&mut rt, "open-run");
     assert_eq!(
         rt.state.run_drawer.as_ref().map(|d| d.run_id.as_str()),
         Some("run-142")
     );
-    assert!(rt.state.board_ui.open_menu_item.is_none());
+    assert!(rt.state.row_menu.is_none());
     rt.state.close_run_drawer();
     rt.invalidate();
     rt.frame(1.0 / 60.0);
@@ -596,7 +571,7 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
 
     // 2. Lazy Run history submenu dispatches LoadTaskRunHistory and renders past runs.
     click_key(&mut rt, "card-menu-btn-acme/core#142");
-    click_key(&mut rt, "card-menu-run-history");
+    click_key(&mut rt, "run-history");
     let cmds = drain_commands(&mut rx);
     assert!(cmds.iter().any(|c| matches!(
         c,
@@ -622,10 +597,10 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
         },
     );
     assert!(
-        rt.find("card-menu-history-run-run-142").is_none(),
+        rt.find("history-run-run-142").is_none(),
         "currently displayed run must be filtered from Run history"
     );
-    click_key(&mut rt, "card-menu-history-run-run-142-older");
+    click_key(&mut rt, "history-run-run-142-older");
     assert_eq!(
         rt.state.run_drawer.as_ref().map(|d| d.run_id.as_str()),
         Some("run-142-older")
@@ -637,11 +612,11 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
 
     // 3. Cancel run opens confirmation dialog -> Keep running cancels, Confirm cancel dispatches.
     click_key(&mut rt, "card-menu-btn-acme/core#142");
-    click_key(&mut rt, "card-menu-cancel");
-    assert!(rt.find("board-cancel-keep-btn").is_some());
-    assert!(rt.find("board-cancel-confirm-btn").is_some());
-    click_key(&mut rt, "board-cancel-keep-btn");
-    assert!(rt.state.board_ui.confirm_cancel.is_none());
+    click_key(&mut rt, "cancel-run");
+    assert!(rt.find("cancel-run-keep-btn").is_some());
+    assert!(rt.find("cancel-run-confirm-btn").is_some());
+    click_key(&mut rt, "cancel-run-keep-btn");
+    assert!(rt.state.cancel_run_confirm.is_none());
     let sent = drain_commands(&mut rx);
     assert!(
         sent.iter()
@@ -650,9 +625,9 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
     );
 
     click_key(&mut rt, "card-menu-btn-acme/core#142");
-    click_key(&mut rt, "card-menu-cancel");
-    click_key(&mut rt, "board-cancel-confirm-btn");
-    assert!(rt.state.board_ui.confirm_cancel.is_none());
+    click_key(&mut rt, "cancel-run");
+    click_key(&mut rt, "cancel-run-confirm-btn");
+    assert!(rt.state.cancel_run_confirm.is_none());
     let cancel_cmds = drain_commands(&mut rx);
     assert!(cancel_cmds.iter().any(|c| matches!(
         c,
@@ -661,7 +636,7 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
 
     // 4. Run again on succeeded #139 + CycleBlocked notice.
     click_key(&mut rt, "card-menu-btn-acme/core#139");
-    click_key(&mut rt, "card-menu-run-again");
+    click_key(&mut rt, "run-again");
     let again_cmds = drain_commands(&mut rx);
     assert!(again_cmds.iter().any(|c| matches!(
         c,
@@ -691,8 +666,8 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
 
     // 5. Move to submenu commits optimistic move.
     click_key(&mut rt, "card-menu-btn-acme/core#148");
-    click_key(&mut rt, "card-menu-move-to");
-    click_key(&mut rt, "card-menu-move-lane-working");
+    click_key(&mut rt, "move-to");
+    click_key(&mut rt, "move-lane-working");
     let move_cmds = drain_commands(&mut rx);
     assert!(move_cmds.iter().any(|c| matches!(
         c,

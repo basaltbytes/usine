@@ -1,8 +1,9 @@
 use super::sanitize_key_segment;
 use crate::commands::{OpensPage, ids, task_target};
-use crate::state::AppState;
+use crate::state::{AppState, RowItem};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
+use crate::ui::components::row_menu::HasRowMenu;
 use crate::ui::components::{
     PILL_GAP, Pill, PillSize, dot_mark, item_state_icon, label_pill, state_mark,
     usine_mark_running_el, with_shortcut_help,
@@ -191,9 +192,14 @@ pub(super) fn build_task_chip(
     if let Some(status) = status {
         pill = pill.trail(status);
     }
-    let chip = pill
-        .build(theme)
-        .key(format!("ref-task-{key_prefix}-{number}-{idx}"))
+    let key = format!("ref-task-{key_prefix}-{number}-{idx}");
+    let of = RowItem::Link {
+        chip: Some(key.clone()),
+        page: command.clone(),
+    };
+    let chip = lit_chip(pill.build(theme), state.row_menu_open(&of), theme)
+        .key(key)
+        .row_menu(of)
         .cursor(Cursor::Pointer)
         .help(tooltip.clone())
         .label(tooltip)
@@ -205,6 +211,15 @@ pub(super) fn build_task_chip(
         });
 
     (with_shortcut_help(chip, chord), total_w)
+}
+
+/// Shows the chip as under the pointer while its menu is open.
+fn lit_chip(chip: El, lit: bool, theme: &UsineTheme) -> El {
+    if lit {
+        chip.fill(theme.lit_control())
+    } else {
+        chip
+    }
 }
 
 pub(super) fn build_run_chip(
@@ -241,13 +256,20 @@ pub(super) fn build_run_chip(
     let run_id = run.run_id.clone();
     let chord = state.chord(ids::RUN_OPEN.on(run_id.as_str()));
 
+    let key = format!("ref-run-{key_prefix}-{short_id}-{idx}");
+    let of = RowItem::Link {
+        chip: Some(key.clone()),
+        page: ids::RUN_OPEN.on(run_id.as_str()),
+    };
     let chip = Pill::new(label)
         .ink(theme.colors.text)
         .lead(indicator)
         .max_w(total_w)
         .pressable()
-        .build(theme)
-        .key(format!("ref-run-{key_prefix}-{short_id}-{idx}"))
+        .build(theme);
+    let chip = lit_chip(chip, state.row_menu_open(&of), theme)
+        .key(key)
+        .row_menu(of)
         .cursor(Cursor::Pointer)
         .help(tooltip.clone())
         .label(tooltip)

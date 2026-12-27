@@ -11,7 +11,13 @@ import {
 } from "@usine/agents/supervisor";
 import { type GitHubUserId, type PermissionGrant, RequestPermissions } from "@usine/core/access";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
-import { ComputerPlace, instancePlace, type Place, RanOn } from "@usine/core/computer";
+import {
+  ComputerPlace,
+  instancePlace,
+  type Place,
+  RanOn,
+  type SignInLabel,
+} from "@usine/core/computer";
 import type { Turn } from "@usine/core/conversation";
 import { Effect, Option, Result } from "effect";
 import { type ComputerLink, type ComputerStoreError, Computers } from "../computers/computers.ts";
@@ -33,7 +39,13 @@ export type PlaceRequest = typeof PlacePayload.Type;
 export interface TurnPlacement {
   readonly placement: AnySupervisorPlacement;
   readonly brain: Effect.Effect<BrainSpec, SupervisorUnavailable>;
+  /** What the record says when the turn starts, without a sign-in. */
   readonly ranOn: RanOn;
+  /**
+   * The sign-in that the turn runs with. Read it once the seat is open: a computer that connected
+   * with an earlier report sends its new one before that.
+   */
+  readonly signIn: Effect.Effect<Option.Option<SignInLabel>>;
   /** Gives back the turn's place on its computer, once the turn ended or won't start. */
   readonly release: Effect.Effect<void>;
 }
@@ -130,6 +142,7 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
           member: member.login,
           signIn: Option.none(),
         }),
+        signIn: Effect.succeedNone,
         release: Effect.void,
       } satisfies TurnPlacement;
     const { brain, computer: id } = place;
@@ -146,6 +159,7 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
           member: member.login,
           signIn: Option.none(),
         }),
+        signIn: Effect.succeedNone,
         release: Effect.void,
       } satisfies TurnPlacement;
     const link = yield* computers.link(member.id, id);
@@ -182,7 +196,7 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
       onNone: () => brain.harness,
       onSome: (descriptor) => descriptor.label,
     });
-    const { name, report } = yield* reportOf(link.value, label, brain.harness);
+    const { name } = yield* reportOf(link.value, label, brain.harness);
     return {
       placement: computerPlacement(link.value, turn, brain, label),
       brain: Effect.succeed(brain),
@@ -190,8 +204,11 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
         place: "computer",
         computer: Option.some(name),
         member: member.login,
-        signIn: Option.flatMap(report, ({ signIn }) => signIn),
+        signIn: Option.none(),
       }),
+      signIn: Effect.map(lastReport(link.value, brain.harness), ({ report }) =>
+        Option.flatMap(report, ({ signIn }) => signIn),
+      ),
       release: taken.value,
     } satisfies TurnPlacement;
   });

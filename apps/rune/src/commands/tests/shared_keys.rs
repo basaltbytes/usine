@@ -7,7 +7,7 @@ use super::presses::{PERSONA, command_enter, hold};
 use super::scripts::{NOTHING, SYNC, Said, acme, chord, hears, says};
 use super::*;
 use crate::commands::{ids, page_call};
-use crate::state::ConversationMenu;
+use crate::state::{MenuAnchor, RowItem, RunList};
 use crate::ui::scenes::review::select;
 
 const LIST: CommandId = CommandId::new("acme.list");
@@ -189,10 +189,10 @@ const PAGE_MENUS: [PageMenu; 6] = [
         "task",
         Some("task-step-menu-btn-run-142"),
         &[
-            ("step-menu-edit-run-again-run-142", "run.edit-and-run-again"),
-            ("step-menu-run-again-run-142", "run.run-again"),
-            ("step-menu-open-run-142", "run.open:run-142"),
-            ("step-menu-page-run-142", "run.open-page:core/run-142"),
+            ("edit-and-run-again", "run.edit-and-run-again"),
+            ("run-again", "run.run-again"),
+            ("open", "run.open:run-142"),
+            ("open-run-page", "run.open-page:core/run-142"),
         ],
     ),
     (
@@ -203,7 +203,7 @@ const PAGE_MENUS: [PageMenu; 6] = [
     (
         "board",
         Some("card-menu-btn-acme/core#142"),
-        &[("card-menu-open-run", "run.open:run-142")],
+        &[("open-run", "run.open:run-142")],
     ),
     (
         "loops-menu",
@@ -282,11 +282,14 @@ fn a_step_shows_no_key_that_acts_on_another_run() {
             if let Some(drawer) = drawer {
                 assert!(state.run_command(ids::RUN_OPEN.on(drawer), tx));
             }
-            let task = state.active_task.as_mut().expect("task");
-            task.step_menu_run = Some(run.to_owned());
+            let of = RowItem::Run {
+                id: run.to_owned(),
+                list: RunList::History,
+            };
+            state.open_row_menu(of, MenuAnchor::Button);
         });
         frame(&mut rt);
-        assert_item_shows(&rt, &format!("step-menu-run-again-{run}"), letter);
+        assert_item_shows(&rt, "run-again", letter);
     }
 }
 
@@ -308,7 +311,7 @@ fn a_past_run_on_a_card_shows_its_own_key() {
     let (mut rt, _sent) = open("board-menu-runs", Value::Null);
     share_on_target(&mut rt, ids::RUN_OPEN, "run-older");
     for (run, shows) in [("run-older", true), ("run-oldest", false)] {
-        let key = format!("card-menu-history-run-{run}");
+        let key = format!("history-run-{run}");
         let label = shows.then(|| chord("mod+j").label());
         assert_eq!(shortcut_of(&rt, &key), json!(label), "{run}");
         let texts = texts_in(&rt, &key);
@@ -326,11 +329,8 @@ fn the_menu_of_a_conversation_shows_its_own_key_beside_the_letter() {
         share_on_target(&mut rt, ids::CONVERSATION_OPEN, "conv-3");
         let both = format!("{} or O", chord("mod+j").label());
         for (conversation, open) in [("conv-3", both.as_str()), ("conv-2", "O")] {
-            let menu = rt.state.conversation_ui.menu.as_mut();
-            let Some(ConversationMenu::Row { id, .. }) = menu else {
-                panic!("{scene} has no open menu");
-            };
-            conversation.clone_into(id);
+            let menu = rt.state.row_menu.as_mut().expect("an open menu");
+            menu.of = RowItem::Conversation(conversation.to_owned());
             rt.invalidate();
             frame(&mut rt);
             let shown = [("open", open), ("open-in-new-tab", "T"), ("archive", "A")];
@@ -405,25 +405,28 @@ fn the_menu_of_a_conversation_offers_the_keys_that_work_while_it_is_open() {
 #[test]
 fn long_keys_fit_in_the_menu_of_a_card() {
     let long = "mod+alt+shift+cmd+backspace";
-    for (run, menu, item, label) in [
+    for (run, menu, item, label, access) in [
         (
             "run-142",
-            "card-menu-acme/core#142-menu",
-            "card-menu-open-run",
+            "task-menu-acme/core#142-menu",
+            "open-run",
             "Open run",
+            " or U",
         ),
         (
             "run-older",
-            "card-menu-run-history-sub-menu",
-            "card-menu-history-run-run-older",
+            "run-history-sub-menu",
+            "history-run-run-older",
             "core/implement",
+            "",
         ),
     ] {
         let (rt, _sent) = open(
             "board-menu-runs",
             json!({ long: format!("run.open:{run}") }),
         );
-        assert_eq!(shortcut_of(&rt, item), chord(long).label());
+        let shown = format!("{}{access}", chord(long).label());
+        assert_eq!(shortcut_of(&rt, item), shown);
         let elements = rt.elements();
         let find = |key: &str| elements.iter().find(|e| e.key.as_deref() == Some(key));
         let row = find(item).expect("item");
@@ -462,16 +465,21 @@ fn texts_in(rt: &Runtime<AppState>, key: &str) -> Vec<String> {
 }
 
 /// Checks the letter that a menu item shows with ⌘ after its label, on screen and to a screen
-/// reader.
+/// reader. After it, an entry of a row's menu shows the letter that picks it.
 pub(super) fn assert_item_shows(rt: &Runtime<AppState>, key: &str, letter: Option<char>) {
     let label = letter.map(|letter| chord(&format!("mod+{letter}")).label());
-    assert_eq!(shortcut_of(rt, key), json!(label), "{key}");
+    let shown = shortcut_of(rt, key);
+    let mut parts: Vec<&str> = shown
+        .as_str()
+        .map_or(Vec::new(), |s| s.split(" or ").collect());
+    parts.retain(|part| part.chars().count() > 1);
+    assert_eq!(parts, Vec::from_iter(label.as_deref()), "{key}: {shown}");
     let texts = texts_in(rt, key);
-    match letter {
-        Some(letter) => {
+    match shown.as_str() {
+        Some(shown) => {
             let last = texts.last().filter(|_| texts.len() > 1);
-            let shown = last.and_then(|text| text.chars().last());
-            assert_eq!(shown, Some(letter.to_ascii_uppercase()), "{key}: {texts:?}");
+            let last = last.and_then(|text| text.chars().last());
+            assert_eq!(last, shown.chars().last(), "{key}: {texts:?}");
         }
         None => assert_eq!(texts.len(), 1, "{key}: {texts:?}"),
     }

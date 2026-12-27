@@ -74,11 +74,12 @@ it("opens one card after a delay, which follows the pointer and closes on Escape
   await userEvent.hover(row(/^#2017/u));
   expect(card()).toBeNull();
   await expect.poll(() => text(card())).toContain("ready-for-agent added by usine-supervisor");
-  const opened = performance.now();
+  const first = card();
   await userEvent.hover(row(/^#2005/u));
-  await expect.poll(() => text(card()), { interval: 10 }).toContain("Out of memory");
-  // Faster than the delay of a first card.
-  expect(performance.now() - opened).toBeLessThan(340);
+  await expect.poll(() => text(card())).toContain("Out of memory");
+  // The open card shows the next row. A card that closed and waited for the delay of a first card
+  // would be another element.
+  expect(card()).toBe(first);
   expect(document.querySelectorAll("[data-slot=hover-card-content]")).toHaveLength(1);
   await userEvent.keyboard("{Escape}");
   // Until the closing card is gone.

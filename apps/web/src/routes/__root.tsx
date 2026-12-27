@@ -10,6 +10,7 @@ import { ChatsCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import { RunCrumbs } from "~/components/runs/crumbs";
 import { ConversationId } from "@usine/core/conversation";
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
+import { type KeptScroll, KeptScrollContext } from "~/hooks/use-kept-scroll";
 import { useUnreadConversations } from "~/hooks/use-conversations";
 import { useOpenConversation } from "~/hooks/use-open-conversation";
 import {
@@ -456,6 +457,7 @@ const Shell = () => {
 
 const Root = () => {
   const matchRoute = useMatchRoute();
+  const [positions] = useState(() => new Map<string, KeptScroll>());
   return (
     <TextTooltipProvider>
       {matchRoute({ to: "/sign-in" }) !== false || matchRoute({ to: "/setup" }) !== false ? (
@@ -463,7 +465,9 @@ const Root = () => {
       ) : (
         <MemberShell>
           <ConversationFilterProvider>
-            <Shell />
+            <KeptScrollContext value={positions}>
+              <Shell />
+            </KeptScrollContext>
           </ConversationFilterProvider>
         </MemberShell>
       )}

@@ -6,8 +6,10 @@ import {
   useMutationState,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { type AttemptId, AttemptTask } from "@usine/core/attempt";
 import type { OutcomeName } from "@usine/core/loop";
+import { canonicalRepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { Option, Schema } from "effect";
 import { ColdTranscriptRequest } from "@usine/api/transcript";
@@ -165,17 +167,31 @@ const runAgain = async (runId: RunId, amendment: EditAndRetry | "unchanged") => 
  * Opens a new Run for the Item of a succeeded or canceled Run, with the task and Agent in
  * `amendment`. On success, refetches the overview, desk, and Run detail; the result is the new Run
  * or the cycle budget Ask that blocked it. `mutationKey` lets a remounted component read pending
- * requests with `useMutationState`. `onClaimed` is called with the new Run's ID after the refetch,
- * even if the sending component has unmounted.
+ * requests with `useMutationState`. `openRun` is called with the new Run's ID after the refetch,
+ * even if the sending component has unmounted, but not after the operator left the page or opened
+ * the drawer of another Run.
  */
 export const useRunAgain = ({
   mutationKey = ["run-again"],
-  onClaimed,
+  openRun,
 }: {
   readonly mutationKey?: MutationKey;
-  readonly onClaimed?: (runId: RunId) => void;
-} = {}) => {
+  readonly openRun: (runId: RunId) => void;
+}) => {
   const refresh = useRefreshRun();
+  const router = useRouter();
+  const place = () => {
+    const { location, matches } = router.state;
+    // Items of two repositories in one project can have the same path. If the address names no
+    // repository, the route resolves it.
+    const task = matches.find((match) => match.routeId === "/projects/$project/tasks/$number");
+    const repository = location.search.repository ?? task?.loaderData?.repository;
+    return {
+      pathname: location.pathname,
+      repository: repository === undefined ? undefined : canonicalRepositoryName(repository),
+      drawer: location.search.run,
+    };
+  };
   return useMutation({
     mutationKey,
     mutationFn: ({
@@ -185,9 +201,15 @@ export const useRunAgain = ({
       readonly runId: RunId;
       readonly amendment: EditAndRetry | "unchanged";
     }) => runAgain(runId, amendment),
-    onSuccess: async (result, { runId }) => {
+    onMutate: place,
+    onSuccess: async (result, { runId }, asked) => {
       await refresh(runId);
-      if (result._tag === "Claimed") onClaimed?.(result.runId);
+      const { pathname, repository, drawer } = place();
+      const stayed =
+        pathname === asked.pathname &&
+        repository === asked.repository &&
+        (drawer === undefined || drawer === runId || drawer === asked.drawer);
+      if (result._tag === "Claimed" && stayed) openRun(result.runId);
     },
   });
 };

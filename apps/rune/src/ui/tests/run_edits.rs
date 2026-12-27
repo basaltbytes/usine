@@ -34,7 +34,7 @@ fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
 
 /// The task page with the form that edits the failed run-142 in the history.
 fn history() -> App {
-    history_edit("Failed", "step-menu-edit-retry-run-142")
+    history_edit("Failed", "edit-and-retry")
 }
 
 /// The task page after a press on `edit` in the history menu of run-142, which is in `state`.
@@ -215,7 +215,7 @@ fn an_unsent_draft_outlives_a_retry_of_its_run() {
             history(),
             history_form,
             "run-142",
-            &["task-step-menu-btn-run-142", "step-menu-retry-run-142"],
+            &["task-step-menu-btn-run-142", "retry"],
             "task-step-edit-submit-run-142",
         ),
         (
@@ -254,13 +254,13 @@ fn an_unsent_draft_outlives_a_retry_of_its_run() {
 /// Catches a plain **Run again** on the run page that deletes the unsent draft in the task history.
 #[test]
 fn an_unsent_draft_outlives_run_again_from_the_run_page() {
-    let (mut rt, mut rx) = history_edit("Succeeded", "step-menu-edit-run-again-run-142");
+    let (mut rt, mut rx) = history_edit("Succeeded", "edit-and-run-again");
     let task = rt.state.route.clone();
     history_form(&mut rt.state).unwrap().task_edit = TextEdit::new(TASK);
     show(&mut rt);
 
     click(&mut rt, "task-step-menu-btn-run-142");
-    click(&mut rt, "step-menu-page-run-142");
+    click(&mut rt, "open-run-page");
     let mut detail = sample_run_detail();
     detail.run.state = "Succeeded".into();
     detail.run.can.run_again = Can::allowed();

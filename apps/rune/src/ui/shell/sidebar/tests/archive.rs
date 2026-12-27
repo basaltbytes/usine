@@ -101,7 +101,7 @@ fn archive_in_the_menu_of_a_row_takes_it_out_at_once_and_a_refusal_puts_it_back(
         open_menu(&mut rt, &row);
         choose(&mut rt, "Archive");
         assert_eq!(requests(&mut rx), [("conv-4".to_owned(), true)]);
-        assert!(rt.state.conversation_ui.menu.is_none());
+        assert!(rt.state.row_menu.is_none());
         assert_eq!(listed(&rt, prefix), ["conv-1", "conv-2", "conv-3"]);
 
         // A list that the server read before the request does not bring the row back.
@@ -356,7 +356,7 @@ fn a_row_offers_its_menu_entry_to_assistive_technology_and_the_menu_key() {
     keyboard::focus(&mut rt, "nav-conversation-conv-3");
     rt.key(KeyEvent::from(Key::ContextMenu));
     refresh(&mut rt);
-    assert!(rt.state.conversation_ui.menu.is_some());
+    assert!(rt.state.row_menu.is_some());
     rt.key(KeyEvent::from(Key::Escape));
     refresh(&mut rt);
     assert_eq!(

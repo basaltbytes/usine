@@ -1,10 +1,10 @@
 use super::{Origins, approval_reason, inline_pill, task_cell};
 use crate::commands::{OpensPage, ids};
-use crate::state::{AppState, Subject, clock_label, full_time_label};
+use crate::state::{AppState, RowItem, RunList, Subject, clock_label, full_time_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{
-    Column, DataTable, data_table, section_heading, usine_mark_running_el,
+    Column, DataTable, HasRowMenu, data_table, lit_row, section_heading, usine_mark_running_el,
 };
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::{reconnection_line, run_who_el, short_loop_name, upgrade_wait_line};
@@ -256,9 +256,14 @@ fn render_running_row(
         .center_y()
         .child(activity_el);
 
+    let of = RowItem::Run {
+        id: run.id.clone(),
+        list: RunList::Running,
+    };
     RUNNING.row(
-        row()
+        lit_row(state.row_menu_open(&of), theme)
             .key(format!("running-{}", run.id))
+            .row_menu(of)
             .py(12.0)
             .items_start()
             .hover(theme.colors.hover_subtle)

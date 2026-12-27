@@ -131,11 +131,11 @@ fn conversation_row(
     };
     let row = row
         .selected(selected)
-        .lit(menu::row_menu_open(state, &id))
+        .lit(state.row_menu_open(&menu::row_item(entry)))
         .trailing(trailing)
         .description(description)
         .build(key, theme, ids::CONVERSATION_OPEN.on(id));
-    menu::with_menu(row, entry, theme)
+    menu::with_menu(row, entry)
 }
 
 /// Whether a conversation shows its project: with a single project, every mark is the same.

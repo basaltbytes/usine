@@ -31,6 +31,7 @@ const APP_AREAS: &[&str] = &[
     "init",
     "inspector",
     "lane",
+    "link",
     "login-item",
     "loop",
     "member",

@@ -10,7 +10,7 @@ use super::scripts::{SYNC, Said, acme, chord, hears, says};
 use super::shared_keys::assert_item_shows;
 use super::*;
 use crate::commands::ids;
-use crate::state::ConversationMenu;
+use crate::state::{MenuAnchor, RowItem, RunList};
 use crate::ui::scenes::sample_run_summary;
 use crate::ui::stall::retry_description;
 use crate::ui::tests_layout::mount_scene;
@@ -62,10 +62,12 @@ fn the_key_of_a_script_shows_on_the_pull_request_that_it_acts_on() {
 }
 
 fn open_menu(rt: &mut Runtime<AppState>, conversation: &str) {
-    rt.state.conversation_ui.menu = Some(ConversationMenu::Row {
-        id: conversation.to_owned(),
+    let anchor = MenuAnchor::Row {
         at: PointerPress { x: 160.0, y: 482.0 },
-    });
+        row: None,
+    };
+    let of = RowItem::Conversation(conversation.to_owned());
+    rt.state.open_row_menu(of, anchor);
     rt.invalidate();
     frame(rt);
 }
@@ -202,16 +204,19 @@ fn retry_in_the_menu_of_a_step_shows_its_key_in_the_row_and_the_tooltip() {
         let run = &mut page.task.as_mut().expect("task").runs[0];
         *run = sample_run_summary("run-142", "core/implement", "Failed");
         assert!(run.can.retry.allowed);
-        page.step_menu_run = Some(run.id.clone());
+        let of = RowItem::Run {
+            id: run.id.clone(),
+            list: RunList::History,
+        };
+        state.open_row_menu(of, MenuAnchor::Button);
     });
     bind(&mut rt, "run.retry");
     let page = rt.state.active_task.as_ref().expect("page");
     let run = &page.task.as_ref().expect("task").runs[0];
     let sentence = retry_description(&run.agent_brain, &rt.state);
-    let row = format!("step-menu-retry-{}", run.id);
-    assert_item_shows(&rt, &row, Some('j'));
+    assert_item_shows(&rt, "retry", Some('j'));
     let mut elements = rt.elements().into_iter();
-    let item = elements.find(|e| e.key.as_deref() == Some(row.as_str()));
+    let item = elements.find(|e| e.key.as_deref() == Some("retry"));
     let help = item.and_then(|item| item.help).expect("tooltip");
     let keys = chord("mod+j").label();
     assert_eq!(help, format!("{sentence} ({keys})"));
@@ -250,7 +255,7 @@ fn every_control_shows_the_first_of_several_keys() {
                 open_menu(&mut rt, "conv-1");
                 let shown = shortcut_of(&rt, "archive");
                 assert_eq!(shown, format!("{first} or A"), "{one} before {other}");
-                rt.state.conversation_ui.menu = None;
+                rt.state.row_menu = None;
             }
             press(&mut rt, shortcut('k'));
             assert_eq!(shortcut_of(&rt, row), first, "{one} before {other}");

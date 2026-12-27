@@ -164,13 +164,15 @@ The sidebar lists the connected instance as a tree:
 - **Projects** lists **Board**, **Tasks**, **Loops**, and **Settings** for each project.
 - **Instance** lists **Agents**, **Workers**, **Plugins**, **Members**, and **Settings**. Each agent shows its harness, and each worker shows its status and slots. Select **Agents** or **Workers** to open the full list.
 
-Select the arrow beside **Running**, **Conversations**, a project, **Agents**, or **Workers** to fold or unfold it. With the keyboard, press **Tab** to reach a row, **Left arrow** to fold it, and **Right arrow** to unfold it. The app saves what you folded in `usine-rune/config.json`.
+Select the arrow beside **Running**, **Conversations**, a project, **Agents**, or **Workers** to fold or unfold it. Selecting the name of **Agents** or **Workers** opens the page and never folds the group. With the keyboard, press **Tab** to reach a row, **Left arrow** to fold it, and **Right arrow** to unfold it. The app saves what you folded in `usine-rune/config.json`.
 
 Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Desktop plugins…**, **Settings…**, **Updates…**, or **Sign out**.
 
 The path in the top bar, such as **Core › Tasks**, shows where the page is. Select an entry to open that page.
 
 The window shows one page, and a page you open replaces it. If the page on screen has unsaved changes, or the name of an entity that you haven't created yet, the app asks before it discards them. When you restart the app or return to a saved connection, the page you had open comes back with its scroll position. To keep several pages open, [turn on tabs](#work-in-tabs).
+
+When you open an item from a list and go back to the list, it shows the same place. This applies to **Overview**, **Board** and each of its lanes, **Tasks**, **Loops**, and the settings and administration lists. The app keeps these positions until you quit it or switch connections.
 
 ### Work in tabs
 
@@ -189,7 +191,7 @@ While tabs are off, a click with **Command** or **Ctrl** and a click with the mi
 The rest of this section describes the app with tabs on. The app opens pages in tabs at the top of the window, and the path moves to the first row of the page. A page you open replaces the page in the current tab. If a tab already shows that page, the app selects the tab instead. If a tab shows the task of a pull request, opening that pull request selects the tab. A pull request that you open before its task keeps its own tab, and the two tabs can then show the same task. **Loops**, **Conversations**, and the settings and administration pages use one tab each, whichever project, conversation, or entity you open in them.
 
 - To open a page in a new tab and stay on the current page, hold **Command** on macOS or **Ctrl** on Windows and Linux while you select a link, or select it with the middle mouse button. A run you open this way opens on its own page, not in the drawer. If a tab already shows the page, that tab flashes.
-- To open a conversation in a new tab, you can also right-click it and select **Open in new tab**.
+- You can also right-click a row, such as a task or a conversation, and select **Open in new tab**.
 - To open a new tab with a page of your choice, select **+** or press **Command+T** on macOS or **Ctrl+T** on Windows and Linux. Then choose the page in the command palette. In the open palette, **Command+Enter** or **Ctrl+Enter** opens the selected page in a new tab too.
 - To switch tabs, select one, or press **Command+1** to **Command+8** on macOS or **Ctrl+1** to **Ctrl+8** on Windows and Linux. **9** in place of the number selects the last tab. The command palette lists the open tabs under **Tabs**. When a tab has the keyboard focus, the arrow keys select the tab beside it, and the menu key or **Shift+F10** opens its menu.
 - To change the order of the tabs, drag one.
@@ -203,11 +205,19 @@ While an instance is not set up yet, the app shows only the tab of the setup, an
 
 Every task and run that has a tab stays in memory, in addition to the [recent ones](#reopen-tasks-and-runs). If two tabs show the same walkthrough, a section or file that you mark as reviewed in one is also marked in the other. If two tabs show the same task, one opened from its issue and one from its pull request, each tab has its own [comments on lines](#comment-on-lines-of-a-diff).
 
+### Right-click a row
+
+Every row for a page, project, conversation, task, or run has a menu. This includes the entries of the sidebar, the cards of the **Board**, and links to tasks, runs, and other pages in a text. To open the menu, right-click the row. If the row has the keyboard focus, you can also press the menu key or **Shift+F10**. A right click doesn't open the page.
+
+The menu lists only what you can do with that item now, such as **Approve**, **Move to**, or **Cancel run…** for a task. **Copy link** copies the address of the page in the web UI. The menu leaves it out when the instance has no web UI. With [tabs](#work-in-tabs) on, **Open in new tab** opens the page beside the current one.
+
+While the menu is open, press the letter beside an entry to select it. If you [set a shortcut](#change-keyboard-shortcuts) for an entry of that item, the menu shows it before the letter, for example `Ctrl+J or O`. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry.
+
 ### Archive and filter conversations
 
 To take a conversation out of your lists, hover over it in the sidebar or the supervisor inbox and select the archive button, or right-click it and select **Archive**. The conversation leaves the lists at once, and returns with an error if the server refuses. It is archived only for you and marked read. When someone posts a message or a later turn fails, it returns to your lists. To return it yourself, turn on the **Archived** filter, hover over the conversation, and select the unarchive button, or right-click it and select **Unarchive**.
 
-The same menu has **Open** and **Copy link**, which copies the conversation's address in the web UI. With [tabs](#work-in-tabs) on, it also has **Open in new tab**. While the menu is open, press the letter beside an entry to select it. If you set a shortcut for an entry of that conversation, the menu shows it before the letter, for example `Ctrl+J or O`. On the open conversation, the menu also shows a shortcut that you set without a conversation ID. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry. The filter menu shows only shortcuts with **Command**, **Ctrl**, or **Alt**, because it can use any other key itself, for example to move the highlight. If an entry has several shortcuts, the menu shows the first one with such a modifier.
+When you select the copied link of a conversation in a message in the app, the app opens the conversation. On the open conversation, the menu also shows a shortcut that you set without a conversation ID. The filter menu shows only shortcuts with **Command**, **Ctrl**, or **Alt**, because it can use any other key itself, for example to move the highlight. If an entry has several shortcuts, the menu shows the first one with such a modifier.
 
 To filter the conversations, select the filter button beside **Conversations** in the sidebar or in the supervisor inbox:
 
@@ -405,7 +415,7 @@ If your permissions prevent all actions on a run, the run page and drawer show t
 
 On **Board** and **Loops**, a divider separates the fixed heading and actions from the content you can scroll.
 
-When you move a card on the **Board**, it appears in the destination lane immediately. You can move another card in the same project as soon as the server confirms the move, even while the board syncs. If the move fails, the card returns to its original lane. If you can't move a card, you can't drag it, and **Move to** in its menu is disabled. Hover over **Move to** to read the server's reason.
+When you move a card on the **Board**, it appears in the destination lane immediately. You can move another card in the same project as soon as the server confirms the move, even while the board syncs. If the move fails, the card returns to its original lane. If you can't move a card, you can't drag it, and its menu has no **Move to**.
 
 In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists and editors use the full available width. The tabs stay in place when you switch views.
 
@@ -556,6 +566,7 @@ These commands work on any page where they apply:
 | `computer.copy-command:<agent>`, `computer.open-install-page:<agent>` | Copy the command that installs, updates, or signs in to an agent, or open the page about its installation | None |
 | `computer.remove:<computer ID>` | Remove one of your computers from the instance, after a confirmation | None |
 | `computer.keep` | Keep the computer that the app asks about before it removes it | None |
+| `link.copy:<command>`, such as `link.copy:nav.board:core` | Copy the address of a page in the web UI. The command is one that opens a page. It does nothing when the instance has no web UI. | None |
 | `history.open:<kind>/<identifier>@<project>`, such as `history.open:loop/core/implement@core` | Open the history of a loop or of another entity in a project | None |
 | `history.open:<kind>/<identifier>`, such as `history.open:agent/<agent>` or `history.open:worker/<worker>` | Open the history of an entity in the instance. If the identifier contains `@`, end the target with another `@`. | None |
 | `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a sidebar group: `running`, `conversations`, `agents`, `workers`, or `project:<project>` | None |
@@ -763,6 +774,8 @@ When you're connected to a remote instance, the supervisor can run on your compu
    - **Update required**: the row shows the version that you have and the lowest version that works. Run the command and select **Check again**.
    - **No models available**: the agent is signed in, but offers no model. Check your plan, and select **Check again**.
    - **Can't be checked**: usine can't use the agent's folder on this computer. Make sure that you can write to it, and select **Check again**.
+
+   **Check again** also finds an agent that you installed in a new folder of your login shell's `PATH`, or that moved to another one. It updates every connection whose switch is on, so **Runs on** soon shows the same in the app and in the web UI. In the app, you can choose this computer in **Runs on** as soon as the row says **Signed in**, while the instance still gets the result. If an instance doesn't answer, select **Check again** once more.
 3. Turn on **Run my conversations on this computer**. Below the switch, the app says **Connecting…**, **Connected**, or **Not connected** while it tries again.
 
 Your computer runs your conversations while the app is open, for each connection whose switch is on, also while another connection is open. It goes on when you [close the window](#close-the-window-or-quit) and the app stays behind its icon. When you quit, conversations on this computer wait until you open the app again. If a conversation is running, the app asks before it quits: **Quit** stops it, and **Keep running** returns to the app.

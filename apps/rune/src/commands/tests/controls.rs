@@ -11,7 +11,10 @@ use usine_rune_core::api::types::{
 
 use super::scripts::chord;
 use super::*;
-use crate::state::{ConversationPanelView, CreateEntityStep, MergeCheck, Pending, TaskState};
+use crate::state::{
+    ConversationPanelView, CreateEntityStep, MenuAnchor, MergeCheck, Pending, RowItem, RunList,
+    TaskState,
+};
 use crate::ui::statistics::scatter_point_px;
 use crate::ui::tests_layout::mount_scene;
 
@@ -104,8 +107,8 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
         "board-menu-runs",
         as_is,
         &[
-            ("card-menu-open-run", "run.open:run-142"),
-            ("card-menu-history-run-run-older", "run.open:run-older"),
+            ("open-run", "run.open:run-142"),
+            ("history-run-run-older", "run.open:run-older"),
         ],
     ),
     (
@@ -131,12 +134,15 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
     (
         "task",
         |s| {
-            let page = s.active_task.as_mut().expect("page");
-            page.step_menu_run = Some("run-142".to_owned());
+            let of = RowItem::Run {
+                id: "run-142".to_owned(),
+                list: RunList::History,
+            };
+            s.open_row_menu(of, MenuAnchor::Button);
         },
         &[
-            ("step-menu-open-run-142", "run.open:run-142"),
-            ("step-menu-page-run-142", "run.open-page:core/run-142"),
+            ("open", "run.open:run-142"),
+            ("open-run-page", "run.open-page:core/run-142"),
         ],
     ),
     (

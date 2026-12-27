@@ -372,7 +372,6 @@ impl std::fmt::Debug for AppCommand {
             Self::Computer(command) => f.debug_tuple("Computer").field(command).finish(),
             Self::RemoveComputer { id } => f.debug_tuple("RemoveComputer").field(id).finish(),
             Self::RenameComputer { id, .. } => f.debug_tuple("RenameComputer").field(id).finish(),
-            Self::ReportComputer { id } => f.debug_tuple("ReportComputer").field(id).finish(),
             Self::SendConversationMessage {
                 conversation_id, ..
             } => f

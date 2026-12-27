@@ -5,7 +5,7 @@ import { Harnesses, ProbeTarget } from "@usine/agents/harness/node";
 import { SupervisorUnavailable } from "@usine/agents/supervisor";
 import type { Harness } from "@usine/core/agent/brain";
 import { WorkerName } from "@usine/core/worker";
-import { Array as Arr, Duration, Effect, FileSystem, Option, Path } from "effect";
+import { Array as Arr, Duration, Effect, FileSystem, Option, Path, Ref } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { allowlistedEnvironment, collectOutput } from "../child-command.ts";
 import { HOST_ENVIRONMENT_ALLOWLIST, harnessDefaults } from "../child-environment.ts";
@@ -28,15 +28,15 @@ const LOGIN_SHELL_TIMEOUT = Duration.seconds(10);
 
 /**
  * Returns the `PATH` of the member's login shell, which an app started outside a terminal doesn't
- * have, or this process's `PATH` when the shell doesn't answer. The shell's profile can print
- * anything around it.
+ * have, or `fallback` when the shell doesn't answer. The shell's profile can print anything around
+ * it.
  */
 const loginShellPath = Effect.fn("SupervisorComputer.loginShellPath")(function* (
   environment: Readonly<Record<string, string>>,
+  fallback: string,
 ) {
-  const inherited = environment["PATH"] ?? "/usr/local/bin:/usr/bin:/bin";
   const shell = environment["SHELL"];
-  if (shell === undefined || shell === "") return inherited;
+  if (shell === undefined || shell === "") return fallback;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const printed = yield* collectOutput(
     "preflight",
@@ -57,10 +57,11 @@ const loginShellPath = Effect.fn("SupervisorComputer.loginShellPath")(function* 
     return found === "" ? Option.none() : Option.some(found);
   });
   if (Option.isNone(path))
-    yield* Effect.logWarning("Could not read PATH from the login shell; using this process's", {
+    yield* Effect.logWarning("Could not read PATH from the login shell; using the one before", {
       shell,
+      path: fallback,
     });
-  return Option.getOrElse(path, () => inherited);
+  return Option.getOrElse(path, () => fallback);
 });
 
 /** What separates the folders of a `PATH`. */
@@ -158,41 +159,67 @@ const launchBinaries = Effect.fn("SupervisorComputer.launchBinaries")(function* 
 });
 
 /**
- * The environment of a harness on a member's computer: the variables that every harness session
- * gets, without the model keys and base URLs that the member's shell can hold, so the harness uses
- * its stored sign-in. `PATH` is the login shell's, after the launchers of the binaries that the
- * member set, which last until the scope closes. It fails when a path that the member set has no
- * program.
+ * Prepares the environment of a harness on a member's computer, which `read` returns: the variables
+ * that every harness session gets, without the model keys and base URLs that the member's shell can
+ * hold, so the harness uses its stored sign-in. `PATH` is the one that the login shell has at that
+ * time, after the launchers of the binaries that the member set, which last until the scope closes.
+ * It fails when a path that the member set has no program.
  */
-export const computerEnvironment = Effect.fn("SupervisorComputer.environment")(function* ({
+const memberEnvironment = Effect.fn("SupervisorComputer.memberEnvironment")(function* ({
   root,
   binaries,
 }: ComputerSeatOptions) {
-  const environment = yield* allowlistedEnvironment(HOST_ENVIRONMENT_ALLOWLIST);
-  const path = yield* loginShellPath(environment);
-  if (binaries.size === 0) return { ...environment, PATH: path };
-  yield* requirePrograms(binaries);
-  const directory = yield* launchBinaries(root, binaries);
-  return { ...environment, PATH: `${directory}${yield* pathDelimiter}${path}` };
+  const inherited = yield* allowlistedEnvironment(HOST_ENVIRONMENT_ALLOWLIST);
+  const lastPath = yield* Ref.make(inherited["PATH"] ?? "/usr/local/bin:/usr/bin:/bin");
+  let launchers = "";
+  if (binaries.size > 0) {
+    yield* requirePrograms(binaries);
+    launchers = `${yield* launchBinaries(root, binaries)}${yield* pathDelimiter}`;
+  }
+  const read = Effect.gen(function* () {
+    const fallback = yield* Ref.get(lastPath);
+    const path = yield* loginShellPath(inherited, fallback);
+    yield* Ref.set(lastPath, path);
+    return { ...inherited, PATH: `${launchers}${path}` };
+  });
+  return { read };
 });
+
+/** The environment of a harness on a member's computer, as `memberEnvironment` reads it now. */
+export const computerEnvironment = Effect.fn("SupervisorComputer.environment")(
+  (options: ComputerSeatOptions) => Effect.flatMap(memberEnvironment(options), ({ read }) => read),
+);
 
 /**
  * Supervisor seats on a member's computer, on which the harness gets only the `read` tools. They
  * last until the scope closes. `inspect` reports each harness that can run there, without a model
- * call, and `binaryOf` returns the path of the program that a harness runs.
+ * call, and `binaryOf` returns the path of the program that a harness runs. Each `inspect` reads the
+ * login shell's `PATH` again, which the seats use until the next one.
  */
 export const makeComputerSeats = Effect.fn("SupervisorComputer.make")(function* (
   options: ComputerSeatOptions,
 ) {
   const harnesses = yield* Harnesses;
   const fs = yield* FileSystem.FileSystem;
-  const member = yield* computerEnvironment(options);
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const { read } = yield* memberEnvironment(options);
+  const last = yield* Ref.make(Option.none<Effect.Success<typeof read>>());
+  const readAgain = read.pipe(
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    Effect.tap((environment) => Ref.set(last, Option.some(environment))),
+  );
+  /** The environment of the last `inspect`, or a new one before the first. */
+  const current = Effect.flatMap(
+    Ref.get(last),
+    Option.match({ onNone: () => readAgain, onSome: Effect.succeed }),
+  );
   /**
    * Returns the environment of `harness` here. A harness that keeps its own folder on a computer
    * prepares it each time, so that a sign-in that changed meanwhile applies.
    */
   const environmentOf = Effect.fn("SupervisorComputer.environmentOf")(function* (harness: Harness) {
     const runtime = yield* harnesses.runtime(harness);
+    const member = yield* current;
     const environment =
       runtime.computerEnvironment === undefined
         ? member
@@ -204,7 +231,7 @@ export const makeComputerSeats = Effect.fn("SupervisorComputer.make")(function* 
             .pipe(Effect.provideService(FileSystem.FileSystem, fs));
     return environment;
   });
-  const seats = yield* processSeats({
+  const { forgetChecks, ...seats } = yield* processSeats({
     worker: COMPUTER_WORKER,
     root: `${options.root}/conversations`,
     environment: (harness) =>
@@ -241,6 +268,12 @@ export const makeComputerSeats = Effect.fn("SupervisorComputer.make")(function* 
       ),
   );
   const inspect = Effect.fn("SupervisorComputer.inspect")(function* () {
+    yield* readAgain;
+    // A refusal from before the member installed or signed in to a harness must not outlive this.
+    yield* forgetChecks;
+    yield* Effect.logInfo("Forgot the preflights of the harnesses: a new check of them starts", {
+      worker: COMPUTER_WORKER,
+    });
     const reports = yield* Effect.forEach(harnesses.catalog.ids, inspectOne, {
       concurrency: "unbounded",
     });
@@ -253,6 +286,7 @@ export const makeComputerSeats = Effect.fn("SupervisorComputer.make")(function* 
   const binaryOf = Effect.fn("SupervisorComputer.binaryOf")(function* (harness: Harness) {
     const set = options.binaries.get(harness);
     if (set !== undefined) return Option.some(set);
+    const member = yield* current;
     for (const folder of member.PATH.split(delimiter))
       for (const name of names(harness))
         if (folder !== "" && (yield* isProgram(path.join(folder, name))))

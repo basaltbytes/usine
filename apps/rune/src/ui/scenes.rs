@@ -14,6 +14,7 @@ mod permissions;
 pub(crate) mod plugins;
 mod reads;
 pub(crate) mod review;
+mod row_menus;
 mod run;
 mod setup;
 mod sidebar;
@@ -69,6 +70,8 @@ static SCENES: &[SceneEntry] = &[
     ("board-menu-runs", menus::board_runs),
     ("board-menu-lanes", menus::board_lanes),
     ("board-menu-read-only", permissions::board_menu),
+    ("board-row-menu", row_menus::board_card),
+    ("board-uncarded-menu", row_menus::board_uncarded),
     ("board-not-found", reads::board_missing),
     ("board-error", reads::board_failed),
     ("task-not-found", reads::task_missing),
@@ -82,9 +85,11 @@ static SCENES: &[SceneEntry] = &[
     ("notification-tray", scene_notification_tray),
     ("tasks", reads::tasks),
     ("tasks-empty", reads::tasks_empty),
+    ("tasks-row-menu", row_menus::tasks),
     ("task", scene_task),
     ("task-menu-lanes", menus::task_lanes),
     ("task-menu-run", menus::task_run),
+    ("task-row-menu", row_menus::task_history),
     ("task-from-card", reads::task_from_card),
     ("task-failed", reads::task_failed),
     ("task-loading", reads::task_loading),
@@ -231,6 +236,7 @@ static SCENES: &[SceneEntry] = &[
     ("loops-label-edit", scene_loops_label_edit),
     ("loops-list", scene_loops_list),
     ("conversations", scene_conversations),
+    ("conversations-chip-menu", row_menus::chip),
     ("conversations-turn-failed", scene_conversation_turn_failed),
     ("conversations-restarted", scene_conversation_restarted),
     (
@@ -248,6 +254,10 @@ static SCENES: &[SceneEntry] = &[
     ("sidebar-arranged", sidebar::arranged),
     ("sidebar-account-menu", sidebar::account_menu),
     ("sidebar-conversation-menu", sidebar::conversation_menu),
+    ("sidebar-page-menu", row_menus::sidebar_page),
+    ("sidebar-project-menu", row_menus::sidebar_project),
+    ("sidebar-agents-menu", row_menus::sidebar_agents),
+    ("sidebar-run-menu", row_menus::sidebar_run),
     ("sidebar-conversation-hover", sidebar::conversation_hover),
     (
         "sidebar-conversations-filtered",
@@ -260,6 +270,7 @@ static SCENES: &[SceneEntry] = &[
     ("tabs-menu", tabs::menu),
     ("tabs-unsaved", tabs::unsaved),
     ("tabs-breadcrumbs", tabs::breadcrumbs),
+    ("breadcrumb-menu", row_menus::breadcrumb),
     ("tabs-breadcrumbs-narrow", tabs::breadcrumbs_narrow),
     ("inbox-hover", sidebar::inbox_hover),
     ("inbox-menu", sidebar::inbox_menu),
@@ -276,6 +287,9 @@ static SCENES: &[SceneEntry] = &[
     ("setup-missing-owner", setup::missing_owner),
     ("setup-several-owners", setup::several_owners),
     ("overview-stats", scene_overview_stats),
+    ("overview-running-menu", row_menus::overview_running),
+    ("overview-recent-menu", row_menus::overview_recent),
+    ("cancel-run", row_menus::cancel_run),
     ("project-settings", scene_project_settings),
     ("agents", scene_agents),
     ("agent-detail", scene_agent_detail),
@@ -289,6 +303,7 @@ static SCENES: &[SceneEntry] = &[
     ("editor-changed-by", full::scene_changed_by),
     ("workers", scene_workers),
     ("worker-detail", scene_worker_detail),
+    ("worker-run-menu", row_menus::worker),
     ("plugins", scene_plugins),
     ("instance-settings", scene_instance_settings),
     (

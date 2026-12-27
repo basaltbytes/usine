@@ -38,6 +38,10 @@ type CreationFormProps = {
   readonly onSaved?: () => void;
 };
 
+const reveal = (form: HTMLElement | null) =>
+  form?.scrollIntoView({ block: "nearest", behavior: "instant" });
+
+/** Scrolls into view when it opens, because its page can be scrolled down. */
 export const CreationForm = ({
   kind,
   initialMember,
@@ -90,6 +94,7 @@ export const CreationForm = ({
           : { number: current.data.number, text: formatted.data.text, value: merged };
   return (
     <section
+      ref={reveal}
       aria-labelledby={titled ? headingId : undefined}
       aria-label={titled ? undefined : editorCopy.create(kind)}
       className="flex min-w-0 flex-col gap-4 border-b pb-6 last:border-b-0 last:pb-0"

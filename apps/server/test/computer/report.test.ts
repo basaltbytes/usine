@@ -6,19 +6,24 @@ import { ComputerName } from "@usine/core/computer";
 import { MessageCode } from "@usine/core/message";
 import { OperationName, PluginName } from "@usine/core/plugin";
 import { PluginOperations } from "@usine/orchestrator/plugins/operations";
-import { Effect, Layer, Queue, Redacted, Schema, Stream } from "effect";
+import { Effect, FileSystem, Layer, Queue, Redacted, Schema, Stream } from "effect";
 import { FetchHttpClient, HttpServerResponse } from "effect/http";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { CheckedAgents, ComputerReport } from "../../src/computer/report.ts";
 import { alice } from "../auth/fixture.ts";
 import {
   alpha,
+  CLI,
+  CODEX,
   computer,
   connected,
+  laptopId,
   localServer,
   onLaptop,
   serve,
   serveWith,
   text,
+  untilState,
 } from "./fixture.ts";
 
 const TIMEOUT = 60_000;
@@ -300,6 +305,74 @@ esac`;
         assert.include(failed.stderr, "Can't sign in to codex: codex exited with code 3");
         const others = yield* laptop.others;
         assert.isEmpty(others, "each sign-in ran the program that the member set");
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  // Catches an agent that Settings shows as ready and the instance as missing until a restart.
+  it.live(
+    "runs an agent that the member installed in a new folder of their PATH after a check",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "usine-installs-" });
+        // A login shell whose profile sets PATH from a file, as an installer changes `.zshrc`.
+        const shell = `${home}/shell`;
+        // The machine of the test can have a Codex in its own folders.
+        const programs = `${home}/programs`;
+        yield* fs.makeDirectory(programs);
+        yield* fs.symlink("/usr/bin/printenv", `${programs}/printenv`);
+        yield* fs.writeFileString(`${home}/path`, programs);
+        yield* fs.writeFileString(
+          shell,
+          `#!/bin/sh\nread -r PATH < "${home}/path"\nexport PATH\nexec /bin/sh -c "$4"\n`,
+        );
+        yield* fs.chmod(shell, 0o755);
+        const usine = (args: ReadonlyArray<string>, stdin: Stream.Stream<Uint8Array>) =>
+          spawner.spawn(
+            ChildProcess.make(
+              process.execPath,
+              ["--experimental-strip-types", "--no-warnings", CLI, "computer", ...args],
+              {
+                cwd: home,
+                env: { HOME: home, PATH: "/usr/bin:/bin", SHELL: shell },
+                extendEnv: false,
+                stdin,
+                stderr: "ignore",
+              },
+            ),
+          );
+        const instance = yield* serve;
+        const { client, token } = yield* instance.signIn(alice);
+        const link = yield* usine(
+          [instance.origin, "--id", laptopId, "--name", "Laptop"],
+          Stream.make(new TextEncoder().encode(`${Redacted.value(token)}\n`)),
+        );
+        yield* link.stdout.pipe(Stream.runDrain, Effect.forkScoped);
+        const lineOf = (
+          harnesses: ReadonlyArray<{ readonly harness: string; readonly line: string }>,
+        ) => harnesses.find(({ harness }) => harness === "codex")?.line;
+        const before = yield* connected(client);
+        assert.strictEqual(lineOf(before.harnesses), "Not installed");
+
+        yield* fs.makeDirectory(`${home}/.local/bin`, { recursive: true });
+        const codex = `${home}/.local/bin/codex`;
+        yield* fs.writeFileString(codex, `#!/bin/sh\nexec "${process.execPath}" "${CODEX}" "$@"\n`);
+        yield* fs.chmod(codex, 0o755);
+        yield* fs.writeFileString(`${home}/path`, `${home}/.local/bin:${programs}`);
+
+        const check = yield* usine(["check"], Stream.empty);
+        const printed = yield* check.stdout.pipe(Stream.decodeText(), Stream.mkString);
+        const settings = yield* decodeAgents(printed);
+        assert.strictEqual(lineOf(settings), "Codex · ChatGPT Plus");
+        const after = yield* client.computer.checkComputer({ params: { computer: laptopId } });
+        assert.strictEqual(lineOf(after.harnesses), lineOf(settings));
+
+        const { conversation } = yield* client.conversation.startConversation({
+          payload: { scope: alpha, message: { ...text("What needs me?"), place: onLaptop } },
+        });
+        yield* untilState(client, conversation.id, "Succeeded");
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );

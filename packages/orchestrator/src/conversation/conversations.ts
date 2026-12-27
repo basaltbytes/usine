@@ -33,7 +33,6 @@ import {
   moveToInstance,
   type PendingTurn,
   Reply,
-  restartTurn,
   type ResumePoint,
   resumePoint,
   type RunningTurn,
@@ -69,6 +68,7 @@ import { Computers, type Vacancy } from "../computers/computers.ts";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
 import { visibleRepository } from "../operator/access.ts";
 import { TurnAccess } from "./access.ts";
+import { turnRecord, type TurnRecord } from "./running.ts";
 import { type TurnInput, turnPrompt } from "./context.ts";
 import { earlierMessages, earlierPart } from "./earlier.ts";
 import { Conversations, SupervisorSourceTrees } from "./service.ts";
@@ -76,7 +76,7 @@ import { Permissions } from "./permissions/permissions.ts";
 import type { PermissionStoreError } from "./permissions/store.ts";
 import { TurnStopped } from "./turn-stopped.ts";
 import { resolvePlaces, type TurnPlacement } from "./places.ts";
-import { ConversationStore, type ConversationStoreError, type TurnConflict } from "./store.ts";
+import { ConversationStore } from "./store.ts";
 import { causeFields } from "./cause-fields.ts";
 import { isUsage, ranAt, spentBefore } from "./usage.ts";
 import { SupervisorHandover } from "./handover.ts";
@@ -201,9 +201,10 @@ export const conversationsLayer = Layer.effect(
 
     /**
      * Runs `running` at its placement with the member's access and passes each session event to
-     * `observe`. A turn that starts a new harness session after earlier messages, such as when the
-     * harness no longer has the saved one, sends them again: it runs `recordRestart` before the
-     * session opens, and again once the harness reports the session.
+     * `observe`. Records the turn's sign-in once the seat is open. A turn that starts a new harness
+     * session after earlier messages, such as when the harness no longer has the saved one, sends
+     * them again: it records the restart before the session opens, and again once the harness
+     * reports the session.
      * Returns the answer and the source that the turn read. Interrupting it stops the session and
      * releases its seat.
      */
@@ -211,9 +212,7 @@ export const conversationsLayer = Layer.effect(
       record: ConversationRecord,
       running: RunningTurn,
       { placement, brain }: TurnPlacement,
-      recordRestart: (
-        restarted: SessionRestart,
-      ) => Effect.Effect<void, ConversationStoreError | TurnConflict>,
+      turn: Pick<TurnRecord, "restart" | "signIn">,
       observe: (event: AgentSessionEvent) => Effect.Effect<void>,
     ) =>
       Effect.gen(function* () {
@@ -290,6 +289,7 @@ export const conversationsLayer = Layer.effect(
             }),
           )
           .pipe(Effect.mapError(unavailable));
+        yield* turn.signIn;
         const again = yield* Effect.transposeOption(
           Option.map(Option.fromUndefinedOr(running.state.cuts), () =>
             permissions.requestsOf(running.id).pipe(unread),
@@ -315,7 +315,7 @@ export const conversationsLayer = Layer.effect(
           );
         const saved = seat.restored ? resume.session : Option.none();
         const storeRestart = (restarted: SessionRestart) =>
-          recordRestart(restarted).pipe(
+          turn.restart(restarted).pipe(
             Effect.tapError((error) =>
               Effect.logError("The turn's new session could not be recorded", {
                 conversation: conversation.id,
@@ -480,7 +480,6 @@ export const conversationsLayer = Layer.effect(
     ) {
       const { conversation } = record;
       yield* Effect.annotateCurrentSpan({ conversation: conversation.id, turn: started.id });
-      const stamped = ranAt(place.ranOn);
       const seen = yield* Ref.make(Option.none<SessionTokensUpdated>());
       const events = yield* Queue.bounded<AgentSessionEvent, Cause.Done>(UNSTORED_EVENTS);
       const storedEvents = yield* Ref.make(0);
@@ -497,20 +496,17 @@ export const conversationsLayer = Layer.effect(
         Effect.ensuring(Queue.shutdown(events)),
         Effect.forkScoped,
       );
+      const turn = yield* turnRecord(store, started, place);
       const observe = (event: AgentSessionEvent) => {
         if (!isUsage(event)) return Effect.asVoid(Queue.offer(events, event));
-        const usage = stamped(event);
-        return Queue.offer(events, usage).pipe(Effect.andThen(Ref.set(seen, Option.some(usage))));
+        return Effect.gen(function* () {
+          const current = yield* turn.current;
+          const usage = ranAt(current)(event);
+          yield* Queue.offer(events, usage);
+          yield* Ref.set(seen, Option.some(usage));
+        });
       };
-      const latest = yield* Ref.make(started);
-      // `latest` changes before the store does, so a cancel or a failure during the write still
-      // ends the turn with the record. The change notice of the session's first event, which is
-      // stored after the confirmed record, announces both.
-      const recordRestart = (restarted: SessionRestart) =>
-        Ref.updateAndGet(latest, (turn) => restartTurn(turn, restarted)).pipe(
-          Effect.flatMap((turn) => store.transition(started, turn)),
-        );
-      const outcome = yield* execute(record, started, place, recordRestart, observe).pipe(
+      const outcome = yield* execute(record, started, place, turn, observe).pipe(
         // A defect ends this turn as failed, and the worker goes on with the next queued turn.
         Effect.catchDefect((defect) => {
           const { error, ...fields } = causeFields(Cause.die(defect));
@@ -541,9 +537,9 @@ export const conversationsLayer = Layer.effect(
       yield* Queue.end(events);
       const stored = yield* Fiber.join(persister).pipe(Effect.result);
       const usage = yield* Ref.get(seen);
+      const running = yield* turn.current;
       // A turn that reported no usage carries on the usage of an earlier turn, which ran elsewhere.
-      const total = Option.map(Option.isSome(usage) ? stamped : Function.identity);
-      const running = yield* Ref.get(latest);
+      const total = Option.map(Option.isSome(usage) ? ranAt(running) : Function.identity);
       if (stored._tag === "Failure") {
         yield* Effect.logError("Supervisor turn events could not be stored", {
           conversation: conversation.id,

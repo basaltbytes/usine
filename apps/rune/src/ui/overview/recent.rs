@@ -1,10 +1,10 @@
 use super::{approval_reason, clickable_task_cell, now};
 use crate::commands::{OpensPage, ids};
-use crate::state::{AppState, duration_label_web, full_time_label};
+use crate::state::{AppState, RowItem, RunList, duration_label_web, full_time_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{
-    Column, compact_empty_state, data_table, item_mark_el, section_heading,
+    Column, HasRowMenu, compact_empty_state, data_table, item_mark_el, lit_row, section_heading,
 };
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::{run_verdict_el, short_loop_name};
@@ -94,9 +94,14 @@ pub(super) fn recent_runs_section(state: &AppState, theme: &UsineTheme) -> El {
             state.deterministic_now_ms,
         );
 
+        let of = RowItem::Run {
+            id: run.id.clone(),
+            list: RunList::Recent,
+        };
         let r = table.row(
-            row()
+            lit_row(state.row_menu_open(&of), theme)
                 .key(format!("outcome-{}", run.id))
+                .row_menu(of)
                 .py(8.0)
                 .center_y()
                 .hover(theme.colors.hover_subtle)

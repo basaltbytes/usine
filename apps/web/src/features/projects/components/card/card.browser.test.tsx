@@ -491,6 +491,43 @@ it("keeps a card's Run again through a move to another lane and opens the new Ru
   await expect.element(moved.getByText(runAgainProgress, { exact: true })).not.toBeInTheDocument();
 });
 
+// Catches a new Run that covers what the operator opened while the server prepared it.
+it.each([
+  ["the drawer of another Run", "/?run=run-other", []],
+  ["the drawer of the Run it repeats", "/?run=run-dropped", ["run-again"]],
+  ["another page", "/elsewhere", []],
+] as const)(
+  "answers a card's Run again after the operator opened %s",
+  async (_, place, expected) => {
+    await runDroppedAgain();
+    router.history.push(place);
+    await expect.poll(() => router.state.resolvedLocation?.href).toBe(place);
+    await commands.releaseRunAgain(
+      200,
+      runAgainBody(
+        Claimed.make({ eventId: EventId.make("run-again-event"), runId: RunId.make("run-again") }),
+      ),
+    );
+    const card = page.elementLocator(cardOf(/^Cache the label catalog/u));
+    await expect.element(card.getByText(runAgainProgress, { exact: true })).not.toBeInTheDocument();
+    expect(opened).toEqual(expected);
+  },
+);
+
+// Catches a new Run that stays closed because a drawer was open beside the board all along.
+it("opens the new Run in place of the drawer that was open when the operator asked for it", async () => {
+  router.history.push("/?run=run-other");
+  await expect.poll(() => router.state.resolvedLocation?.href).toBe("/?run=run-other");
+  await runDroppedAgain();
+  await commands.releaseRunAgain(
+    200,
+    runAgainBody(
+      Claimed.make({ eventId: EventId.make("run-again-event"), runId: RunId.make("run-again") }),
+    ),
+  );
+  await expect.poll(() => opened).toEqual(["run-again"]);
+});
+
 it("says on the card why Run again opened no Run: a refusal, then a used-up cycle budget", async () => {
   const card = page.elementLocator(cardOf(/^Cache the label catalog/u));
   const refusal =

@@ -4,8 +4,8 @@ use rune::TextEdit;
 use usine_rune_core::api::types::{RunAgainResult, RunDetailView, RunGitHubChangesView};
 use usine_rune_core::commands::AttentionTarget;
 
+use crate::state::AppState;
 use crate::state::run::RunRead;
-use crate::state::{AppState, OpenIn, Route, RunState, TabKey};
 
 impl AppState {
     pub(super) fn on_run_github_changes_loaded(
@@ -122,10 +122,9 @@ impl AppState {
             rs.confirm_cancel = None;
             rs.action_error = error.clone();
         }
-        for active in self.all_tasks() {
-            if active.step_confirm_cancel.as_deref() == Some(run_id.as_str()) {
-                active.step_confirm_cancel = None;
-            }
+        let asked = self.cancel_run_confirm.as_ref();
+        if asked.is_some_and(|confirm| confirm.run_id == run_id) {
+            self.cancel_run_confirm = None;
         }
         match error {
             Some(msg) => {
@@ -148,6 +147,7 @@ impl AppState {
         open_on_claim: bool,
     ) {
         self.board_ui.pending_run_actions.remove(&run_id);
+        let asked = self.board_ui.run_again_from.remove(&run_id);
         if let Some(ref ik) = item_key {
             self.board_ui.pending_run_actions.remove(ik);
         }
@@ -174,7 +174,7 @@ impl AppState {
                 }
                 self.push_toast("Opened a new run".to_owned(), false);
                 if open_on_claim {
-                    self.open_claimed_run(&run_id, new_run_id, project);
+                    self.open_claimed_run(asked.as_ref(), &run_id, new_run_id, project);
                 }
             }
             Ok(RunAgainResult::CycleBlocked { .. }) => {
@@ -212,28 +212,6 @@ impl AppState {
                 }
                 self.push_toast(format!("Run again: {msg}"), true);
             }
-        }
-    }
-
-    /// Opens the run that **Run again** of `repeated` started.
-    fn open_claimed_run(&mut self, repeated: &str, run_id: String, project: Option<String>) {
-        // A form that is still there has a prompt that another action left alone.
-        let editing = |run: &mut RunState| run.editing.is_some();
-        let has_prompt = self.run_for_update(repeated).is_some_and(editing);
-        let tab = self
-            .tab_with(&TabKey::Run(repeated.to_owned()))
-            .filter(|_| self.run_drawer.is_none());
-        let route = || Route::RunDetail {
-            project: project.clone(),
-            run_id: run_id.clone(),
-        };
-        match tab {
-            // The run page shows the new run in the place of the old one, in its own tab.
-            Some(tab) if !has_prompt => self.replace_page_in(tab, route()),
-            Some(tab) if tab == self.workspace.selected() => {
-                self.show_page(route(), OpenIn::NewTab);
-            }
-            _ => self.open_project_run(run_id, project),
         }
     }
 }

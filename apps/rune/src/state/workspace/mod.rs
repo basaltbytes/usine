@@ -12,6 +12,7 @@ mod tests;
 
 use std::cell::{Cell, RefCell};
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::fmt;
 
 use rune::{PointerPress, Tx};
@@ -79,9 +80,9 @@ pub struct Tab {
 }
 
 impl Tab {
-    fn replace_page(&mut self) {
+    fn replace_page(&mut self, offsets: Offsets) {
         self.title.clear();
-        self.offsets = Offsets::default();
+        self.offsets = offsets;
         self.opens = None;
         self.reads = PageReads::default();
     }
@@ -123,6 +124,9 @@ pub struct Workspace {
     /// Whether the saved tabs are back, so that saving can't lose them.
     restored: bool,
     memory: Option<WorkspaceMemory>,
+    /// The positions of the [list pages](Route::is_list) that no tab shows, until the app closes or
+    /// connects to another instance.
+    lists: HashMap<Route, Offsets>,
     /// The page in the last frame. It changes without a handler.
     drawn: RefCell<Option<scroll::DrawnPage>>,
     /// Whether this handler selected a tab whose page goes back to its positions.
@@ -170,6 +174,7 @@ impl Workspace {
             overview_read: false,
             restored: false,
             memory,
+            lists: HashMap::new(),
             drawn: RefCell::new(None),
             restore_positions: false,
             saved_pages: SavedWorkspace::default(),
@@ -266,8 +271,8 @@ impl Workspace {
             id: TabId(self.last_id),
             title: String::new(),
             selected_at: 0,
+            offsets: self.offsets_of(&route),
             page: TabPage::Parked(route),
-            offsets: Offsets::default(),
             opens,
             reads: PageReads::default(),
             rings: 0,
@@ -304,23 +309,47 @@ impl Workspace {
         self.tabs.insert(at.min(self.tabs.len()), tab);
     }
 
-    /// Forgets what the selected tab kept of the page before.
-    fn replace_page(&mut self) {
+    /// Forgets what the selected tab kept of `left`, the page before `route`.
+    fn replace_page(&mut self, left: &Route, route: &Route) {
         let selected = self.selected;
-        self.restore_positions = false;
+        self.keep_list(selected, left);
+        let offsets = self.offsets_of(route);
+        self.restore_positions = route.is_list();
         if let Some(tab) = self.tab_mut(selected) {
-            tab.replace_page();
+            tab.replace_page(offsets);
         }
+    }
+
+    /// Keeps the positions of `route`, a page that leaves tab `id`, if it is a list.
+    fn keep_list(&mut self, id: TabId, route: &Route) {
+        if route.is_list()
+            && let Some(tab) = self.tab(id)
+        {
+            let offsets = tab.offsets.clone();
+            self.lists.insert(route.clone(), offsets);
+        }
+    }
+
+    /// The positions that `route` opens with: those of the last time if it is a list.
+    fn offsets_of(&mut self, route: &Route) -> Offsets {
+        self.lists.remove(route).unwrap_or_default()
+    }
+
+    /// Lets the list page `route` open at its top, to show something else than the last time.
+    pub(in crate::state) fn forget_list(&mut self, route: &Route) {
+        self.lists.remove(route);
     }
 
     /// Changes the page of a tab that isn't selected. Returns the page before.
     fn replace_parked(&mut self, id: TabId, route: Route) -> Option<Route> {
-        let tab = self.tab_mut(id)?;
-        let TabPage::Parked(page) = &mut tab.page else {
+        let TabPage::Parked(left) = self.tab(id)?.page.clone() else {
             return None;
         };
-        let left = std::mem::replace(page, route);
-        tab.replace_page();
+        self.keep_list(id, &left);
+        let offsets = self.offsets_of(&route);
+        let tab = self.tab_mut(id)?;
+        tab.page = TabPage::Parked(route);
+        tab.replace_page(offsets);
         Some(left)
     }
 

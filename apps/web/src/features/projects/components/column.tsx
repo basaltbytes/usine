@@ -11,10 +11,11 @@ import { ArrowsInLineHorizontalIcon } from "@phosphor-icons/react";
 import type { RunId } from "@usine/core/run";
 import type { BoardLaneView, BoardTaskView } from "@usine/api/board";
 import type { StalledItemView } from "@usine/api/desk";
-import { useRef, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { LabelBadge } from "~/components/label-badge";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { useKeptScroll } from "~/hooks/use-kept-scroll";
 import { useScrollEdges } from "~/hooks/use-scroll-edges";
 import { cn } from "~/lib/utils";
 import { BoardCard } from "~/features/projects/components/card/card";
@@ -118,12 +119,15 @@ export const BoardColumn = ({
   const items = lane.items;
   const count = lane.totalItems;
   const scroll = useRef<HTMLDivElement | null>(null);
+  const { keep, kept } = useKeptScroll(`lane ${lane.id}`);
   const virtual = useVirtualizer({
     count: items.length,
     getScrollElement: () => scroll.current,
     estimateSize: () => 150,
     overscan: 5,
     enabled: items.length >= 50,
+    initialOffset: () => kept().top,
+    initialMeasurementsCache: kept().rows,
   });
   const visible = virtual.getVirtualItems();
   const last = visible.at(-1)?.index ?? 0;
@@ -140,6 +144,20 @@ export const BoardColumn = ({
     items.length,
   ]);
   const [listRef, edges] = useScrollEdges();
+  // oxlint-disable-next-line usine/no-manual-memo -- useVirtualizer() makes the compiler skip this component (IncompatibleLibrary), and a new ref on each render would scroll the lane.
+  const attach = useCallback(
+    (node: HTMLDivElement) => {
+      scroll.current = node;
+      const stop = keep(node, () => virtual.takeSnapshot());
+      listRef(node);
+      return () => {
+        stop?.();
+        listRef(null);
+        scroll.current = null;
+      };
+    },
+    [keep, listRef, virtual],
+  );
   usePageCommands(
     foldable ? [{ label: laneFoldCommand(lane.name, folded), run: () => setFolded(!folded) }] : [],
   );
@@ -188,10 +206,7 @@ export const BoardColumn = ({
       {/* Scrolls on its own, so each lane scrolls independently; the faded edges show that more cards
           are above or below. The negative margin keeps card rings and shadows inside the clip. */}
       <div
-        ref={(node) => {
-          scroll.current = node;
-          listRef(node);
-        }}
+        ref={attach}
         aria-label={`${lane.name} cards`}
         tabIndex={edges.above || edges.below ? 0 : undefined}
         className={cn(

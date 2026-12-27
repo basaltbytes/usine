@@ -337,10 +337,6 @@ pub enum AppCommand {
         id: String,
         name: String,
     },
-    /// Has the instance ask one of the member's computers about its agents again.
-    ReportComputer {
-        id: String,
-    },
     CancelConversationTurn {
         conversation_id: String,
         turn_id: String,

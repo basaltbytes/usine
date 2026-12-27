@@ -6,16 +6,14 @@ use usine_rune_core::api::types::{
 
 use super::*;
 use crate::state::RunDrawerState;
+use crate::ui::scenes::sample_run_summary;
 
 /// The places that show run 142, and the controls that approve it there.
 const PLACES: [(&str, &[&str]); 4] = [
     ("overview", &["need-notice-action-need-142-0"]),
     ("run-approval", &["run-page-action-approve"]),
     ("run-drawer", &["run-drawer-action-approve"]),
-    (
-        "board",
-        &["card-menu-btn-acme/core#142", "card-menu-approve"],
-    ),
+    ("board", &["card-menu-btn-acme/core#142", "approve"]),
 ];
 
 fn mount(scene: &str) -> (Runtime<AppState>, Sent) {
@@ -155,7 +153,7 @@ fn a_place_that_shows_the_run_waits_for_the_approval_from_the_menu() {
 
         let refused = answered(&approval, Some("The branch is gone"));
         rt.update(|s, tx| {
-            s.board_ui.clear_transient();
+            s.row_menu = None;
             s.apply_backend_event(refused, tx);
         });
         rt.settle_all();
@@ -163,6 +161,57 @@ fn a_place_that_shows_the_run_waits_for_the_approval_from_the_menu() {
         press(&mut rt, controls);
         assert_eq!(approvals(&mut sent), ["run-142"], "{scene}");
     }
+}
+
+/// Makes run 142 wait for its approval in every read. Such a run has no attempt on the desk.
+fn run_142_waits(state: &mut AppState) {
+    state.desk.running.retain(|entry| entry.run.id != "run-142");
+    let mut found = 0;
+    let projects = state.projects.values_mut();
+    let projects = projects.chain(state.projects_full.values_mut());
+    for lane in projects.flat_map(|project| &mut project.board.lanes) {
+        let (BoardLaneView::WritableBoardLane { items, .. }
+        | BoardLaneView::ReadOnlyBoardLane { items, .. }) = lane;
+        let runs = items.iter_mut().filter_map(|item| item.run.as_mut());
+        for run in runs.filter(|run| run.id == "run-142") {
+            let mut waiting = sample_run_summary("run-142", "core/implement", "Waiting");
+            waiting.item_key.clone_from(&run.item_key);
+            waiting.can.cancel = Can::allowed();
+            *run = waiting;
+            found += 1;
+        }
+    }
+    assert_eq!(found, 2, "the run in both reads of the project");
+}
+
+/// Catches an approval from the menu of a run that a row of the window asks whether to cancel, one
+/// of another run that waits for the answer too, and a lock that outlives the question.
+#[test]
+fn the_menu_waits_while_a_task_row_asks_whether_to_cancel_the_run() {
+    let (mut rt, mut sent) = mount_scene("tasks", (1360.0, 860.0), |state| {
+        set_needs(state, [approval(9, true), approval(142, true)]);
+        run_142_waits(state);
+        state.assume_menu_bar(Some(true));
+    });
+    let (x, y) = rt.find("tasks-memo-core-acme/core#142").expect("row");
+    rt.pointer_move(x, y);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    press(&mut rt, &["cancel-run"]);
+    assert!(rt.find("cancel-run-keep-btn").is_some());
+    approvals(&mut sent);
+
+    pick(&mut rt, "need.approve:need-142");
+    assert!(approvals(&mut sent).is_empty());
+    assert!(rt.find("cancel-run-keep-btn").is_some());
+    pick(&mut rt, "need.approve:need-9");
+    assert_eq!(approvals(&mut sent), ["run-9"]);
+
+    press(&mut rt, &["cancel-run-keep-btn"]);
+    pick(&mut rt, "need.approve:need-142");
+    assert_eq!(approvals(&mut sent), ["run-142"]);
 }
 
 /// Drains the commands, and names the action and the run of each one that acts on a run.
@@ -217,7 +266,7 @@ fn enabled(rt: &Runtime<AppState>, control: &str) -> bool {
 /// way, the same in the opposite order, and a control that stays locked after a refusal.
 #[test]
 fn a_card_and_the_drawer_beside_it_run_a_run_again_once() {
-    const CARD: [&str; 2] = ["card-menu-btn-acme/core#139", "card-menu-run-again"];
+    const CARD: [&str; 2] = ["card-menu-btn-acme/core#139", "run-again"];
     const DRAWER: &str = "run-drawer-action-run-again";
     for first in [&CARD[..], &[DRAWER]] {
         let (mut rt, mut sent) = mount_scene("run-drawer", (2240.0, 1400.0), |state| {
@@ -241,7 +290,7 @@ fn a_card_and_the_drawer_beside_it_run_a_run_again_once() {
         assert!(!enabled(&rt, DRAWER), "{first:?}");
         press(&mut rt, &CARD[..1]);
         assert!(
-            rt.find("card-menu-acme/core#139-menu").is_some(),
+            rt.find("task-menu-acme/core#139-menu").is_some(),
             "{first:?}"
         );
         assert!(rt.find(CARD[1]).is_none(), "{first:?}");
@@ -251,7 +300,7 @@ fn a_card_and_the_drawer_beside_it_run_a_run_again_once() {
             .run_again_unchanged("run-139", Some("core"), item());
         assert!(run_commands(&mut sent).is_empty(), "{first:?}");
 
-        rt.state.board_ui.clear_transient();
+        rt.state.row_menu = None;
         let refused = Err("Unavailable".to_owned());
         apply(&mut rt, ran_again(139, first == CARD, refused));
         assert!(enabled(&rt, DRAWER), "{first:?}");

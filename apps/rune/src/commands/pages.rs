@@ -8,6 +8,7 @@ use usine_rune_core::api::types::OperatorView;
 use super::first_party::{no_surface_over_page, primary, starts_conversations};
 use super::{Command, CommandCall, CommandId, CommandScope, Outcome, Section, Target, ids};
 use crate::state::{AppState, Destination, Route};
+use crate::ui::components::{percent_encode, web_path};
 use crate::ui::settings::agents::loop_project_target;
 use crate::ui::shell;
 
@@ -77,10 +78,12 @@ fn destination(
     route: Route,
     shows: fn(&AppState) -> bool,
 ) -> Command {
+    let path = web_path(&route);
     Command::new(id, title, move |s, tx| {
         s.open_page(SCOPE, route.clone(), tx);
     })
     .opens_page()
+    .address(move |_, _| path.clone())
     .subtitle(subtitle)
     .section(Section::Destinations)
     .available(move |s| s.can_read_overview() && shows(s))
@@ -98,6 +101,7 @@ fn project_page(
         s.open_page(SCOPE, route(project.to_owned()), tx);
     })
     .opens_page()
+    .address(move |_, project| web_path(&route(project.to_owned())))
     .subtitle(subtitle)
     .section(Section::Destinations)
     .available(AppState::can_read_overview)
@@ -311,6 +315,7 @@ fn opens_route(id: CommandId, read: fn(&str) -> Option<Route>) -> Command {
             s.open_page(SCOPE, route, tx);
         }
     })
+    .address(move |_, target| web_path(&read(target)?))
     .target_form(move |target| read(target).is_some())
 }
 
@@ -323,6 +328,7 @@ fn opens_restricted(id: CommandId, read: fn(&str) -> Option<Route>) -> Command {
         s.open_page(SCOPE, route, tx);
         true
     })
+    .address(move |_, target| web_path(&read(target)?))
     .target_form(move |target| read(target).is_some())
 }
 
@@ -334,6 +340,7 @@ fn row_commands() -> Vec<Command> {
             let (project, run) = run_and_project(s, target);
             s.open_run(SCOPE, project, run, tx);
         })
+        .address(run_address)
         .target_form(names_run)
         .full_target(full_run)
         .open_to_plugins(),
@@ -345,16 +352,30 @@ fn row_commands() -> Vec<Command> {
             s.open_page(SCOPE, Destination::Loop { project, name }, tx);
             true
         })
+        .address(|s, name| {
+            let project = loop_project_target(s, name)?;
+            let name = name.split_once('/').map_or(name, |(_, name)| name);
+            let loops = web_path(&Route::Loops { project })?;
+            Some(format!("{loops}/{}", percent_encode(name)))
+        })
         .target_form(has_all_parts)
         .open_to_plugins(),
         opens(ids::AGENT_OPEN, |s, agent, tx| {
             let agent = agent.to_owned();
             s.open_page(SCOPE, Route::AgentDetail { agent }, tx);
         })
+        .address(|_, agent| {
+            let agent = agent.to_owned();
+            web_path(&Route::AgentDetail { agent })
+        })
         .open_to_plugins(),
         opens(ids::WORKER_OPEN, |s, worker, tx| {
             let worker = worker.to_owned();
             s.open_page(SCOPE, Route::WorkerDetail { worker }, tx);
+        })
+        .address(|_, worker| {
+            let worker = worker.to_owned();
+            web_path(&Route::WorkerDetail { worker })
         })
         .open_to_plugins(),
         opens(ids::HISTORY_OPEN, |s, target, tx| {
@@ -367,6 +388,7 @@ fn row_commands() -> Vec<Command> {
         opens(ids::CONVERSATION_OPEN, |s, id, tx| {
             s.open_page(SCOPE, Destination::conversation(id), tx);
         })
+        .address(|_, id| Some(format!("/?conversation={}", percent_encode(id))))
         .open_to_plugins(),
         Command::new(
             ids::CONVERSATION_NEW_INSTANCE,
@@ -423,6 +445,7 @@ fn surface_commands() -> Vec<Command> {
             let (project, run_id) = run_and_project(s, target);
             s.open_page(SCOPE, Route::RunDetail { project, run_id }, tx);
         })
+        .address(run_address)
         .target_form(names_run)
         .full_target(full_run)
         .default_target(|s| {
@@ -506,6 +529,17 @@ fn run_and_project(state: &AppState, target: &str) -> (Option<String>, String) {
             (project, target.to_owned())
         }
     }
+}
+
+/// The page of a run is in the project of its loop, which can differ from the one on screen.
+fn run_address(state: &AppState, target: &str) -> Option<String> {
+    let (project, run_id) = run_and_project(state, target);
+    let own = || state.project_of_run(state.run_summary(&run_id)?);
+    let project = match target.contains('/') {
+        true => project.or_else(own),
+        false => own().or(project),
+    };
+    web_path(&Route::RunDetail { project, run_id })
 }
 
 /// Writes `target` with the project that [`run_and_project`] reads from it.

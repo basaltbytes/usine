@@ -13,11 +13,11 @@ use super::helpers::{
 };
 use super::status::WorkerStatus;
 use crate::slots::InspectorSection;
-use crate::state::{AppState, age_label, day_time_label};
+use crate::state::{AppState, RowItem, RunList, age_label, day_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    Callout, Column, DataTable, Pill, brand_mark_el, compact_empty_state, data_table, empty_state,
-    loading_skeleton_row, slot_bars, usine_mark_running_el,
+    Callout, Column, DataTable, HasRowMenu, Pill, brand_mark_el, compact_empty_state, data_table,
+    empty_state, lit_row, loading_skeleton_row, slot_bars, usine_mark_running_el,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::status_pill;
@@ -35,12 +35,11 @@ fn machine_state_pill(state: &str, theme: &UsineTheme) -> El {
 }
 
 fn machines_block(state: &AppState, worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
-    let safe_name = sanitize_key_segment(&worker.name);
     let rows = worker
         .machines
         .iter()
         .enumerate()
-        .map(|(idx, machine)| machine_row(&safe_name, idx, machine, theme));
+        .map(|(idx, machine)| machine_row(state, &worker.name, idx, machine, theme));
     block(
         "Live machines",
         None,
@@ -119,7 +118,24 @@ const MACHINES: DataTable<5> = data_table(
 )
 .nested();
 
-fn machine_row(safe_worker: &str, idx: usize, machine: &MachineView, theme: &UsineTheme) -> El {
+fn machine_row(
+    state: &AppState,
+    worker: &str,
+    idx: usize,
+    machine: &MachineView,
+    theme: &UsineTheme,
+) -> El {
+    let safe_worker = sanitize_key_segment(worker);
+    let of = machine.run_id.as_ref().map(|run| RowItem::Run {
+        id: run.clone(),
+        list: RunList::Machines(worker.to_owned()),
+    });
+    let lit = of.as_ref().is_some_and(|of| state.row_menu_open(of));
+    let base = lit_row(lit, theme).key(format!("worker-machine-row-{safe_worker}-{idx}"));
+    let base = match of {
+        Some(of) => base.row_menu(of),
+        None => base,
+    };
     let id_el = match machine.id.as_deref() {
         Some(id) if !id.trim().is_empty() => text(id.to_owned())
             .help(id.to_owned())
@@ -160,10 +176,7 @@ fn machine_row(safe_worker: &str, idx: usize, machine: &MachineView, theme: &Usi
     };
 
     MACHINES.row(
-        row()
-            .key(format!("worker-machine-row-{safe_worker}-{idx}"))
-            .py(8.0)
-            .center_y(),
+        base.py(8.0).center_y(),
         [
             row().child(id_el),
             row().child(machine_state_pill(&machine.state, theme)),
@@ -427,8 +440,13 @@ fn attempt_row(state: &AppState, entry: &RunningAttemptView, theme: &UsineTheme)
         None,
         state.deterministic_now_ms,
     );
-    row()
+    let of = RowItem::Run {
+        id: run_id.clone(),
+        list: RunList::Attempts(entry.attempt.worker.clone()),
+    };
+    lit_row(state.row_menu_open(&of), theme)
         .key(format!("worker-attempt-{}", sanitize_key_segment(&run_id)))
+        .row_menu(of)
         .role("button")
         .label(format!("Open run: {title}"))
         .w_full()

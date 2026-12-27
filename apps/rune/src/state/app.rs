@@ -122,6 +122,8 @@ impl AppState {
             run_id_copied: None,
             tray_confirm_cancel: None,
             overview_confirm_cancel: None,
+            row_menu: None,
+            cancel_run_confirm: None,
             configuration: None,
             capabilities: ConfigurationCapabilitiesView::default(),
             capabilities_revision: 0,
@@ -179,6 +181,7 @@ impl AppState {
             config_error: None,
             toast_stack: ToastStack::default(),
             last_clock: 0.0,
+            second_press: Default::default(),
             toast_wake_dirty: false,
             toast_hovered_ids: HashSet::new(),
             toast_focused_ids: HashSet::new(),
@@ -263,6 +266,8 @@ impl AppState {
         self.approval_refusals.clear();
         self.tray_confirm_cancel = None;
         self.overview_confirm_cancel = None;
+        self.row_menu = None;
+        self.cancel_run_confirm = None;
         self.configuration = None;
         self.capabilities = ConfigurationCapabilitiesView::default();
         self.capabilities_revision = self.capabilities_revision.wrapping_add(1);
@@ -331,6 +336,15 @@ impl AppState {
     pub fn active_connection(&self) -> Option<&SavedConnection> {
         let id = self.effective_connection_id()?;
         self.connections.iter().find(|conn| conn.id == id)
+    }
+
+    /// Where a browser finds the web UI, or `None` for a server that runs without one. Until the
+    /// server has said, this is its own address.
+    pub(crate) fn web_url(&self) -> Option<&str> {
+        match &self.auth_info {
+            Some(_) => self.ui_url(),
+            None => self.server.url.as_deref(),
+        }
     }
 
     /// Returns the connected instance's public web UI origin from `GET /api/auth/info`, if any.
@@ -634,6 +648,12 @@ impl AppState {
                         .any(|r| r.eq_ignore_ascii_case(repository))
             })
             .map(|p| p.project_id().into_owned())
+    }
+
+    /// Whether the app lists `project`: one that was removed stays cached for a while.
+    pub(crate) fn lists_project(&self, project: &str) -> bool {
+        let projects = self.ordered_projects();
+        projects.iter().any(|listed| listed.project_id() == project)
     }
 
     pub fn api_key_input(&self, key: &str) -> TextEdit {

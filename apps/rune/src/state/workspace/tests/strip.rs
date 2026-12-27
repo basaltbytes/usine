@@ -172,7 +172,7 @@ fn a_task_returns_without_its_menus_and_its_confirmation() {
     };
     for (button, menu) in [
         ("task-move-to-btn", "task-move-to-menu"),
-        (STEP, "task-step-menu-run-142-menu"),
+        (STEP, "run-menu-run-142-menu"),
     ] {
         click(&mut rt, button);
         assert!(rt.find(menu).is_some(), "{menu}");
@@ -181,7 +181,7 @@ fn a_task_returns_without_its_menus_and_its_confirmation() {
     }
 
     click(&mut rt, STEP);
-    click(&mut rt, "step-menu-cancel-run-142");
+    click(&mut rt, "cancel-run");
     assert!(on_screen(&rt, CONFIRM));
     leave_and_return(&mut rt);
     assert!(!on_screen(&rt, CONFIRM));

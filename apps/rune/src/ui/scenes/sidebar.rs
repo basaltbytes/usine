@@ -10,7 +10,7 @@ use usine_rune_core::api::types::{
 use super::full::scene_overview_stats;
 use super::{sample_run_summary, scene_conversations};
 use crate::state::{
-    AppState, ConversationFilter, ConversationList, ConversationMenu, Route, ScopeFilter,
+    AppState, ConversationFilter, ConversationList, MenuAnchor, Route, RowItem, ScopeFilter,
 };
 
 fn project(id: &str, name: &str, repositories: &[&str], template: &ProjectView) -> ProjectView {
@@ -145,13 +145,20 @@ pub(super) fn account_menu(state: &mut AppState) {
     state.sidebar_ui.account_menu_open = true;
 }
 
+/// Opens the menu of a conversation, as a right click at `at` on its row `row` does.
+fn right_click_conversation(state: &mut AppState, row: &str, at: PointerPress) {
+    let anchor = MenuAnchor::Row {
+        at,
+        row: Some(row.to_owned()),
+    };
+    state.open_row_menu(RowItem::Conversation("conv-3".to_owned()), anchor);
+}
+
 /// A conversation's row with its menu open.
 pub(super) fn conversation_menu(state: &mut AppState) {
     tree(state);
-    state.conversation_ui.menu = Some(ConversationMenu::Row {
-        id: "conv-3".to_owned(),
-        at: PointerPress { x: 160.0, y: 482.0 },
-    });
+    let at = PointerPress { x: 160.0, y: 482.0 };
+    right_click_conversation(state, "nav-conversation-conv-3", at);
 }
 
 /// The pointer on a conversation, whose row shows its archive button.
@@ -165,7 +172,7 @@ pub(super) fn conversations_filtered(state: &mut AppState) {
     tree(state);
     state.toggle_conversation_filter(ConversationFilter::UNREAD);
     state.filter_conversations_by(ScopeFilter::Project("core".to_owned()));
-    state.conversation_ui.menu = Some(ConversationMenu::Filter(ConversationList::Sidebar));
+    state.conversation_ui.filter_menu = Some(ConversationList::Sidebar);
 }
 
 /// The panel that lists the conversations, over the page.
@@ -183,17 +190,15 @@ pub(super) fn inbox_hover(state: &mut AppState) {
 /// A row of the inbox with its menu open.
 pub(super) fn inbox_menu(state: &mut AppState) {
     inbox(state);
-    state.conversation_ui.menu = Some(ConversationMenu::Row {
-        id: "conv-3".to_owned(),
-        at: PointerPress { x: 960.0, y: 290.0 },
-    });
+    let at = PointerPress { x: 960.0, y: 290.0 };
+    right_click_conversation(state, "panel-conv-row-conv-3", at);
 }
 
 /// The inbox under the filters of [`conversations_filtered`], with its filter menu open.
 pub(super) fn inbox_filtered(state: &mut AppState) {
     conversations_filtered(state);
     state.toggle_conversation_panel();
-    state.conversation_ui.menu = Some(ConversationMenu::Filter(ConversationList::Inbox));
+    state.conversation_ui.filter_menu = Some(ConversationList::Inbox);
 }
 
 /// The composer for a new conversation, scoped to a project.

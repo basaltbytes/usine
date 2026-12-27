@@ -1,5 +1,4 @@
 import { type AgentSessionEvent, SessionTokensUpdated } from "@usine/core/agent/session";
-import type { RanOn } from "@usine/core/computer";
 import type { EventSequence, RunningTurn, Turn, TurnEvent } from "@usine/core/conversation";
 import { Array as Arr, Effect, Option } from "effect";
 import type { ConversationStore } from "./store.ts";
@@ -7,9 +6,11 @@ import type { ConversationStore } from "./store.ts";
 /** How many events a page of the restart scan reads. */
 const EVENT_PAGE = 500;
 
-/** Returns `usage` with where its turn ran. */
-export const ranAt = (ranOn: RanOn) => (usage: SessionTokensUpdated) =>
-  SessionTokensUpdated.make({ ...usage, ranOn: Option.some(ranOn) });
+/** Returns `usage` with where its `turn` ran. */
+export const ranAt =
+  ({ ranOn }: RunningTurn) =>
+  (usage: SessionTokensUpdated) =>
+    SessionTokensUpdated.make({ ...usage, ranOn });
 
 export const isUsage = (event: AgentSessionEvent): event is SessionTokensUpdated =>
   event._tag === "SessionTokensUpdated";

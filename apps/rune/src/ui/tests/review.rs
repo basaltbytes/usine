@@ -803,6 +803,8 @@ fn a_late_files_lookup_cannot_route_the_next_tasks_question_to_the_previous_thre
     let AppCommand::LoadTaskReview { request: first, .. } = rx.try_recv().unwrap() else {
         panic!("first lookup")
     };
+    // The next press on the same tab isn't a double click.
+    rt.frame(1.0);
     let previous = rt.state.active_task.as_ref().unwrap();
     let files = changes(&rt.state);
     let mut next = previous.task.clone().unwrap();
