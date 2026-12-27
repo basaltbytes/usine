@@ -5,7 +5,7 @@ use usine_rune_core::commands::{
 };
 use usine_rune_core::server::LinkEndReason;
 
-use crate::state::AppState;
+use crate::state::{AppState, Composer, PlaceId};
 use crate::ui::scenes::computers::{claude, codex, on_remote, signed_out};
 use crate::ui::tests_layout::{accessibility_node, mount_scene};
 
@@ -378,4 +378,33 @@ fn the_section_names_the_program_and_the_plan_of_each_computer() {
     let path = accessibility_node(&rt, "computer-path-codex").to_string();
     assert!(path.contains("/Users/ada/.local/bin/codex"), "{path}");
     assert!(shows(&rt, "Connected · Codex · ChatGPT Pro"));
+}
+
+/// Catches a place that can't be chosen for an agent that Settings shows as signed in, while the
+/// instance still has the report from before the sign-in.
+#[test]
+fn an_agent_that_signed_in_here_can_be_chosen_before_the_instance_knows() {
+    let (mut rt, _rx) = mount_scene("computer-signed-in", SIZE, |state| {
+        on_remote(state, true, vec![signed_out(claude()), codex()]);
+        for computer in &mut state.computers.listed {
+            if computer.id == state.computers.this.id {
+                computer.available = false;
+                computer.line = "Not signed in".to_owned();
+                computer.harnesses = vec![signed_out(claude()), signed_out(codex())];
+            }
+        }
+    });
+    let status = accessibility_node(&rt, "computer-agent-status-codex")["name"].clone();
+    assert_eq!(status, json!("Signed in · ChatGPT Pro"));
+    rt.state.start_new_conversation_view(true);
+    let composer = Composer::New;
+    let this = PlaceId::Computer(rt.state.computers.this.id.clone());
+    assert!(rt.state.run_on(&this), "this computer can be chosen");
+    let place = rt.state.place_for(&composer).expect("a place");
+    let agents = rt.state.agents_at(&place);
+    let agents: Vec<_> = agents.iter().map(|agent| agent.harness.as_str()).collect();
+    assert_eq!(agents, ["codex"]);
+    let places = rt.state.places(&composer);
+    let shown = places.iter().find(|place| place.id == this);
+    assert_eq!(shown.expect("this computer").detail.line, codex().line);
 }

@@ -189,6 +189,26 @@ impl ComputersState {
     }
 }
 
+/// Returns `listed`, this computer as the instance knows it, with the agents of `own` that can run
+/// by the check here. The app tells the instance of such a check, which gets its report later.
+fn with_own_agents(mut listed: ComputerView, own: &[HarnessReport]) -> ComputerView {
+    for report in runnable_agents(own) {
+        let mut known = listed.harnesses.iter_mut();
+        match known.find(|known| known.harness == report.harness) {
+            Some(known) if known.available => {}
+            Some(known) => known.clone_from(report),
+            None => listed.harnesses.push(report.clone()),
+        }
+    }
+    if !listed.available
+        && let Some(agent) = runnable_agents(&listed.harnesses).next()
+    {
+        listed.available = true;
+        listed.line.clone_from(&agent.line);
+    }
+    listed
+}
+
 impl AppState {
     /// Whether the open connection is one that this computer can run conversations for.
     pub fn can_use_this_computer(&self) -> bool {
@@ -280,11 +300,13 @@ impl AppState {
             let registered = computers.registered();
             let linked = registered.filter(|_| this.link == LinkState::Connected);
             all.push(match (linked, registered, &this.check.reports) {
-                // The instance runs a turn by the report that it has.
-                (Some(listed), ..) => ComputerView {
-                    connected: true,
-                    ..listed.clone()
-                },
+                (Some(listed), _, reports) => with_own_agents(
+                    ComputerView {
+                        connected: true,
+                        ..listed.clone()
+                    },
+                    reports.as_deref().unwrap_or_default(),
+                ),
                 (None, registered, reports) => ComputerView {
                     id: this.id.clone(),
                     name: computers.name().to_owned(),
