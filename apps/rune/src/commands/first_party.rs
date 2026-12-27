@@ -6,7 +6,7 @@ use usine_rune_core::config::Flag;
 use usine_rune_core::version_gate::UpdateChannel;
 
 use super::{
-    Command, CommandId, CommandScope, PageTarget, Section, Target, diff, ids, pages, tabs,
+    Command, CommandId, CommandScope, PageTarget, Section, Target, diff, ids, links, pages, tabs,
 };
 use crate::menu_bar::PLACE;
 use crate::state::{AppState, ConversationFilter, ScopeFilter};
@@ -31,7 +31,9 @@ pub(super) fn commands() -> Vec<Command> {
     commands.extend(loop_commands());
     commands.extend(page_commands());
     commands.extend(diff::commands());
+    let link = links::copies(&commands);
     let tabs = tabs::commands(&commands);
+    commands.push(link);
     commands.extend(tabs);
     commands
 }

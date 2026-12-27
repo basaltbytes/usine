@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 use usine_rune_core::api::types::{
-    Action, ConfigurationCapabilitiesView, DeskView, NeedView, ProjectView,
+    Action, ConfigurationCapabilitiesView, DeskView, NeedView, ProjectView, RunSummaryView,
 };
 use usine_rune_core::commands::{AppCommand, BrowserAuthState, ServerSnapshot, SetupManifestState};
 use usine_rune_core::config::{Experimental, SavedConnection};
@@ -331,6 +331,11 @@ impl AppState {
         self.connections.iter().find(|conn| conn.id == id)
     }
 
+    /// Where a browser finds the web UI. A server that doesn't say has it at its own address.
+    pub(crate) fn web_url(&self) -> Option<&str> {
+        self.ui_url().or(self.server.url.as_deref())
+    }
+
     /// Returns the connected instance's public web UI origin from `GET /api/auth/info`, if any.
     pub fn ui_url(&self) -> Option<&str> {
         self.auth_info.as_ref().and_then(|i| i.ui_url.as_deref())
@@ -633,6 +638,31 @@ impl AppState {
                         .any(|r| r.eq_ignore_ascii_case(repository))
             })
             .map(|p| p.project_id().into_owned())
+    }
+
+    /// Whether the app lists `project`: one that was removed stays cached for a while.
+    pub(crate) fn lists_project(&self, project: &str) -> bool {
+        let projects = self.ordered_projects();
+        projects.iter().any(|listed| listed.project_id() == project)
+    }
+
+    /// The project of a loop. Its name starts with the project, and the repository decides only when
+    /// that project is gone.
+    pub(crate) fn project_of(
+        &self,
+        loop_name: Option<&str>,
+        repository: Option<&str>,
+    ) -> Option<String> {
+        loop_name
+            .and_then(|name| name.split_once('/'))
+            .map(|(project, _)| project)
+            .filter(|project| self.lists_project(project))
+            .map(ToOwned::to_owned)
+            .or_else(|| self.project_for_repository(repository?))
+    }
+
+    pub(crate) fn project_of_run(&self, run: &RunSummaryView) -> Option<String> {
+        self.project_of(Some(&run.loop_name), Some(&run.repository))
     }
 
     pub fn api_key_input(&self, key: &str) -> TextEdit {

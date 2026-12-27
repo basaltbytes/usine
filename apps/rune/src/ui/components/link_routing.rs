@@ -1,11 +1,15 @@
 //! In-app route resolution for `uiUrl` and root-relative links, plus strict HTTP(S) external opens.
 
+mod address;
+
+pub(crate) use address::{percent_encode, web_path};
+
 use std::net::Ipv6Addr;
 
 use rune::Tx;
 use usine_rune_core::api::types::{FactoryOverview, ProjectView};
 
-use crate::commands::{CommandCall, page_call};
+use crate::commands::{CommandCall, ids, page_call};
 use crate::state::{AppState, Route};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -202,13 +206,8 @@ fn fallback_project_repository(project: &ProjectView) -> Option<String> {
     (!primary.is_empty()).then(|| primary.to_owned())
 }
 
-/// Resolves a root-relative path (`/runs/...`) or an absolute URL matching `ui_url`'s origin into
-/// an in-app desktop [`Route`].
-pub fn resolve_in_app_route(
-    url: &str,
-    ui_url: Option<&str>,
-    projects: &[ProjectView],
-) -> Option<Route> {
+/// Reads a link to a page of the app: the decoded parts of its path, and its query.
+fn page_address<'a>(url: &'a str, ui_url: Option<&str>) -> Option<(Vec<String>, Option<&'a str>)> {
     let (raw_path, raw_query) = extract_path_and_query(url, ui_url)?;
     if raw_path.contains('\\') {
         return None;
@@ -218,11 +217,10 @@ pub fn resolve_in_app_route(
         .strip_prefix('/')
         .unwrap_or(raw_path)
         .trim_end_matches('/');
-    if trimmed.is_empty() {
-        return Some(Route::Overview);
-    }
-
     let mut segments = Vec::new();
+    if trimmed.is_empty() {
+        return Some((segments, raw_query));
+    }
     for raw_seg in trimmed.split('/') {
         if raw_seg.is_empty() {
             return None;
@@ -233,9 +231,21 @@ pub fn resolve_in_app_route(
         }
         segments.push(decoded);
     }
+    Some((segments, raw_query))
+}
 
+/// Resolves a root-relative path (`/runs/...`) or an absolute URL matching `ui_url`'s origin into
+/// an in-app desktop [`Route`].
+pub fn resolve_in_app_route(
+    url: &str,
+    ui_url: Option<&str>,
+    projects: &[ProjectView],
+) -> Option<Route> {
+    let (segments, raw_query) = page_address(url, ui_url)?;
     let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
     match refs.as_slice() {
+        [] => Some(Route::Overview),
+        ["projects", "new"] => Some(Route::NewProject),
         ["projects", project] | ["projects", project, "board"] => Some(Route::Board {
             project: (*project).to_owned(),
         }),
@@ -268,6 +278,22 @@ pub fn resolve_in_app_route(
         ["projects", project, "settings"] => Some(Route::ProjectSettings {
             project: (*project).to_owned(),
         }),
+        ["projects", project, "settings", "repositories", owner, name] => {
+            Some(Route::ProjectRepository {
+                project: (*project).to_owned(),
+                repository: format!("{owner}/{name}"),
+            })
+        }
+        ["projects", project, "access"] => Some(Route::ProjectAccess {
+            project: (*project).to_owned(),
+        }),
+        ["projects", project, "access", binding] => Some(Route::ProjectBinding {
+            project: (*project).to_owned(),
+            binding: (*binding).to_owned(),
+        }),
+        ["projects", project, "history"] => Some(Route::ProjectHistory {
+            project: (*project).to_owned(),
+        }),
         ["projects", project, "runs", run_id] => Some(Route::RunDetail {
             project: Some((*project).to_owned()),
             run_id: (*run_id).to_owned(),
@@ -279,28 +305,52 @@ pub fn resolve_in_app_route(
         ["conversations"] => Some(Route::Conversations),
         ["setup"] => Some(Route::Setup),
         ["tokens"] => Some(Route::Tokens),
-        ["settings"] => Some(Route::InstanceSettings),
-        ["settings", "agents"] => Some(Route::Agents),
-        ["settings", "agents", agent] => Some(Route::AgentDetail {
-            agent: (*agent).to_owned(),
-        }),
-        ["settings", "workers"] => Some(Route::Workers),
-        ["settings", "workers", worker] => Some(Route::WorkerDetail {
-            worker: (*worker).to_owned(),
-        }),
-        ["settings", "plugins"] => Some(Route::Plugins),
-        ["settings", "plugins", name] => Some(Route::PluginDetail {
-            name: (*name).to_owned(),
-        }),
-        ["settings", "members"] => Some(Route::Members),
-        ["settings", "access"] => Some(Route::InstanceAccess),
-        ["settings", "history"] => Some(Route::InstanceHistory),
+        ["members"] | ["settings", "members"] => Some(Route::Members),
+        ["settings"] | ["configuration", "settings"] => Some(Route::InstanceSettings),
+        ["configuration", "settings", "repositories", owner, name] => {
+            Some(Route::InstanceRepository {
+                repository: format!("{owner}/{name}"),
+            })
+        }
+        // The web UI has these under `configuration`. Older links have them under `settings`.
+        ["configuration" | "settings", page @ ..] => instance_route(page),
         _ => None,
     }
 }
 
+fn instance_route(page: &[&str]) -> Option<Route> {
+    Some(match page {
+        ["agents"] => Route::Agents,
+        ["agents", agent] => Route::AgentDetail {
+            agent: (*agent).to_owned(),
+        },
+        ["workers"] => Route::Workers,
+        ["workers", worker] => Route::WorkerDetail {
+            worker: (*worker).to_owned(),
+        },
+        ["plugins"] => Route::Plugins,
+        ["plugins", name] => Route::PluginDetail {
+            name: (*name).to_owned(),
+        },
+        ["access"] => Route::InstanceAccess,
+        ["access", binding] => Route::InstanceBinding {
+            binding: (*binding).to_owned(),
+        },
+        ["history"] => Route::InstanceHistory,
+        _ => return None,
+    })
+}
+
 /// The command that opens the page of the Markdown link `url`, or `None` when the link leaves the app.
 pub(crate) fn in_app_link(state: &AppState, url: &str) -> Option<CommandCall> {
+    // A loop has no route of its own: it opens in a drawer over the loops of its project.
+    if let Some((path, _)) = page_address(url, state.ui_url())
+        && let [projects, project, loops, name] = path.as_slice()
+        && projects == "projects"
+        && loops == "loops"
+    {
+        return Some(ids::LOOP_OPEN.on(format!("{project}/{name}")));
+    }
     let projects = state
         .overview
         .as_ref()
