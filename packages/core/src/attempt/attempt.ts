@@ -30,6 +30,7 @@ import {
   AttemptFailure,
   isAutoRetryableFailure,
   isBranchUnpushed,
+  isCutBeforeAgentStarted,
   ProviderCapacityFailure,
 } from "./failure.ts";
 import { AttemptOutcome } from "./outcome.ts";
@@ -47,7 +48,7 @@ export type AttemptNumber = typeof AttemptNumber.Type;
 
 /**
  * The total attempt cap for automatic retries, including the first try. Attempts that a provider
- * refused for capacity don't count.
+ * refused for capacity, or that a restart ended before their agent started, don't count.
  */
 export const MAX_AUTO_ATTEMPTS = AttemptNumber.make(3);
 
@@ -452,21 +453,28 @@ export const capacityRefusals = <A extends Pick<Attempt, "outcome" | "worker" | 
 const leftBranchUnpushed = ({ outcome }: Pick<Attempt, "outcome">): boolean =>
   Option.exists(outcome, (ended) => ended._tag === "Failed" && isBranchUnpushed(ended.failure));
 
+/** Returns whether an Attempt that ended with `failure` leaves the retry cap as it was. */
+const isUncounted = (failure: AttemptFailure): boolean =>
+  failure._tag === "ProviderCapacityFailure" || isCutBeforeAgentStarted(failure);
+
 /**
- * Returns whether `failure` permits an automatic retry. A capacity refusal always
- * does. Another retryable failure does while the failed Attempt and the `earlier` ones, without
- * those that a provider refused for capacity, are fewer than `maxAutoAttempts`. A failure with
- * `branchUnpushed` doesn't if an `earlier` Attempt also ended with one.
+ * Returns whether `failure` permits an automatic retry. A capacity refusal and a restart before the
+ * agent started always do, and Attempts that ended with one don't count. Another retryable failure
+ * does while the failed Attempt and the counted `earlier` ones are fewer than `maxAutoAttempts`. A
+ * failure with `branchUnpushed` doesn't if an `earlier` Attempt also ended with one.
  */
 export const shouldAutoRetry = (options: {
   readonly failure: AttemptFailure;
   readonly earlier: ReadonlyArray<Pick<Attempt, "outcome">>;
   readonly maxAutoAttempts: AttemptNumber;
 }): boolean => {
-  if (options.failure._tag === "ProviderCapacityFailure") return true;
+  if (isUncounted(options.failure)) return true;
   if (!isAutoRetryableFailure(options.failure)) return false;
   if (isBranchUnpushed(options.failure) && options.earlier.some(leftBranchUnpushed)) return false;
-  const counted = options.earlier.filter((attempt) => Option.isNone(capacityRefusal(attempt)));
+  const counted = options.earlier.filter(
+    ({ outcome }) =>
+      !Option.exists(outcome, (ended) => ended._tag === "Failed" && isUncounted(ended.failure)),
+  );
   return counted.length + 1 < options.maxAutoAttempts;
 };
 

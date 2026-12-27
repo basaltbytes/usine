@@ -94,6 +94,7 @@ pub use route::{Route, TabKey};
 pub use row_menu::{
     CancelRunConfirm, MenuAnchor, PageList, RowItem, RowMenu, RowSubmenu, RunList, TaskList,
 };
+pub(crate) use run::Subject;
 pub use run::{
     AttemptCacheFingerprint, DisclosureState, OutlineSelection, ReaderDocumentCacheKey,
     RunDrawerState, RunDrawerTab, RunEditFormState, RunEditIntent, RunState,

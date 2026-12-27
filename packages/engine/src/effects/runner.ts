@@ -1,3 +1,4 @@
+import { startEffectsOwner } from "../engine/lifecycle.ts";
 import { retryingStore } from "../engine/store-retry.ts";
 import { ChangeBus } from "@usine/core/changes";
 import { InstanceId } from "@usine/core/instance";
@@ -126,7 +127,10 @@ const makeRunner = Effect.gen(function* () {
   const store = yield* RunStore;
   const outputs = yield* StepOutputStore;
   const digests = yield* Digest.Digest;
+  // `attemptId` delivers the effect. The key has the Attempt of `context`, which a replacement
+  // Attempt can share with the one that a restart cut.
   const values = Effect.fn("EffectRunner.prepare")(function* (
+    attemptId: AttemptId,
     prepared: PreparedEffect,
     context: BindingContext,
     origin: EffectOrigin,
@@ -138,14 +142,14 @@ const makeRunner = Effect.gen(function* () {
       refusal,
     } = prepared;
     const {
-      run: { id: runId, attempt: attemptId, loop: loopName },
+      run: { id: runId, attempt: owner, loop: loopName },
       moment,
       workRepository: repository,
     } = context;
     const outcome = Option.getOrNull(context.outcome);
     const digest = yield* digests.digest(
       Digest.sha256,
-      new TextEncoder().encode(jsonKey([runId, attemptId, moment, outcome, effect, args])),
+      new TextEncoder().encode(jsonKey([runId, owner, moment, outcome, effect, args])),
     );
     const targetJson = Option.isSome(target)
       ? yield* Schema.encodeEffect(ItemRef)(target.value)
@@ -377,7 +381,14 @@ const makeRunner = Effect.gen(function* () {
             ...(yield* Schema.decodeUnknownEffect(RecordedContext)(row.contextJson).pipe(
               Effect.mapError(() => refused("Could not decode the saved effect context")),
             )),
-            run: { id: row.runId, loop: row.loopName, attempt: row.attemptId },
+            run: {
+              id: row.runId,
+              loop: row.loopName,
+              attempt:
+                row.moment === "start"
+                  ? startEffectsOwner(snapshot.attempts, row.attemptId)
+                  : row.attemptId,
+            },
             moment: row.moment,
             outcome,
             workRepository: row.repository,
@@ -450,7 +461,8 @@ const makeRunner = Effect.gen(function* () {
       const entries = yield* host.declared(run, context, true);
       const pending = yield* Effect.forEach(
         Option.getOrElse(entries, () => []),
-        (entry) => values(entry, context, row.moment === "ci_green" ? "ci" : "driver", true),
+        (entry) =>
+          values(row.attemptId, entry, context, row.moment === "ci_green" ? "ci" : "driver", true),
       );
       const expandedAt = yield* now;
       const refusals = yield* database
@@ -664,7 +676,7 @@ const makeRunner = Effect.gen(function* () {
     applied: AppliedEffects = [],
   ) {
     yield* Effect.annotateCurrentSpan({ runId: run.id, itemKey: run.itemKey });
-    const starting = context.moment === "start" ? Option.some(run.attempt) : Option.none();
+    const starting = context.moment === "start" ? Option.some(context.run.attempt) : Option.none();
     const items = new Set<ItemKey>();
     for (const { bound } of effects)
       items.add(
@@ -678,7 +690,7 @@ const makeRunner = Effect.gen(function* () {
       yield* lock.takeScoped(1);
     }
     for (const entry of effects) {
-      const data = yield* values(entry, context, origin, false);
+      const data = yield* values(run.attempt, entry, context, origin, false);
       const previous = yield* latest(data.applicationKey).pipe(asRefusal);
       if (Option.isSome(previous)) {
         const prior = previous.value;

@@ -640,7 +640,7 @@ fn save_flow_submits_the_edited_loop_and_disappears_while_saving() {
     rt.click("drawer-trig-without-rm-blocked");
     run(&mut rt, "Save the Flow");
     let saved = std::iter::from_fn(|| rx.try_recv().ok()).find_map(|cmd| match cmd {
-        AppCommand::SaveFlowBatch { project, saves } => Some((project, saves)),
+        AppCommand::SaveFlowBatch { project, saves, .. } => Some((project, saves)),
         _ => None,
     });
     let (project, saves) = saved.unwrap();

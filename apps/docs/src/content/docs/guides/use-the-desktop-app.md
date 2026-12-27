@@ -159,7 +159,7 @@ The sidebar lists the connected instance as a tree:
 
 - **New conversation** starts a conversation with the supervisor. Press **Command+N** on macOS or **Ctrl+N** on Windows and Linux. On a project page, the new conversation belongs to that project.
 - **Overview** shows the number of entries that need attention.
-- **Running** lists work in progress and work that waits for you, grouped by project. Select an entry to open its run or task.
+- **Running** lists work in progress and work that waits for you, grouped by project. An entry has the number and title of the issue that the work started from, also while a loop works on its pull request. An entry without an issue or a pull request, such as a scheduled run, has the name of its loop. Select an entry to open its run or task.
 - **Conversations** lists the five most recent conversations and the open one, across all projects. Select **Show more** to list 20 more. A dot marks a conversation with unread messages. If the instance has several projects, a project's mark identifies its conversations.
 - **Projects** lists **Board**, **Tasks**, **Loops**, and **Settings** for each project.
 - **Instance** lists **Agents**, **Workers**, **Plugins**, **Members**, and **Settings**. Each agent shows its harness, and each worker shows its status and slots. Select **Agents** or **Workers** to open the full list.
@@ -250,11 +250,13 @@ To open the menu, select the icon on macOS, or secondary-click it on Windows and
 - **Running**: the running runs and how long each has been running.
 - **Open usine**, **Settings…**, and **Quit usine**.
 
+Entries have the same number and title as under **Running** in the sidebar: the issue that the work started from. If the instance has several repositories, the repository comes first. An entry that needs you without a known issue or pull request has the title of its notice. The time of a running run also matches the sidebar and **Overview**: `now` during the first minute, then `5m`, `2h`, or `3d`.
+
 A long group ends with **Show all** and the number of entries, which opens **Overview**. While the app isn't connected or you're signed out, the menu shows that state instead of the groups.
 
 #### Approve a run from the menu
 
-Under each approval, select **Approve** with the number of the issue or pull request. The run is approved without opening the window. The line reads **Approving…** until the server answers, and then the entry leaves the menu. The same happens when you approve the run in the window, for example on its page.
+Under each approval, select **Approve** with the number of the entry. The run is approved without opening the window. The line reads **Approving…** until the server answers, and then the entry leaves the menu. The same happens when you approve the run in the window, for example on its page.
 
 While **Overview** or the notification tray asks whether to cancel the same run, selecting **Approve** sends nothing. Instead, the window opens so that you can answer the question. **Approve** on the entry and on its item under **Stalled** is disabled until you answer.
 
@@ -713,6 +715,8 @@ When the entity has a revision, **Changed by** shows who made the last change an
 When you save a form, the app keeps settings it doesn't display, including nested settings added in newer server versions. Clear an optional field to remove it. Changing a worker's kind keeps shared settings such as the concurrency limit and pause status. For example, switching from **SSH** to **Local** removes the SSH destination, port, and identity file.
 
 - In **Loops > Flow**, select a loop and open **Loop actions** (•••) beside **Preview**. Choose **Edit as text** to change the Markdown or YAML source, including [agent tools](/reference/configuration/loops/#agent-tools). If you have unsaved Flow changes, choose **Keep editing** to return and save them or **Discard** to open the saved source. **Save changes** reloads the loop in the form.
+- To edit the source beside the canvas, switch the loop's drawer to **YAML**. Your edit stays when you switch back to **Form** and when the app reloads the project. On **Form**, **Save** writes the pending form changes and leaves your edit of the source unsaved. On **YAML**, it writes the source, or the pending form changes if the source has no edit. If another member changed the loop after you started, the save reports a conflict and leaves their change in place. When you close the drawer or open another loop, choose **Keep editing** to return to the source or **Discard** to drop your edit.
+- If another member deletes a loop that you have unsaved changes to, a message above the canvas names it. Copy what you need, then select **Discard changes**. If the form can't show a loop's newest revision, the drawer says so. Select **YAML** to read or edit that revision. If you have an unsaved edit of an older revision, **YAML** keeps showing your edit: copy what you need, then select **Discard YAML edit** to see the new source.
 - If you can't change a project's loops, **Loops** is read-only. Select a loop to read its settings and prompt, or switch its drawer to **YAML** to read and copy the source. In **List**, **View** takes the place of **Edit**. The page is also read-only while the app can't read the project's settings.
 - When project history is available, choose **View history** from the same menu to see revisions for this loop. If you have permission to delete the loop, choose **Delete loop**, check the loop name, and confirm.
 - In **Loops > List**, select **Open loop** under **Not loaded** to repair the YAML frontmatter or Markdown prompt. Save the correction, or select **Delete** and confirm to remove the loop.

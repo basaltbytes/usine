@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { LoopName } from "@usine/core/loop";
 import type { ProjectId } from "@usine/core/project";
-import type { ConfigurationEntityView } from "@usine/api/configuration";
+import type { ConfigurationEntityView, ConfigurationView } from "@usine/api/configuration";
 import { useState } from "react";
 import { entityKey } from "~/features/configuration/lib/entities";
 import {
@@ -80,9 +80,10 @@ const countsOf = (
 /**
  * Holds the drafts of the Loops page's Flow view until Save writes them or Discard drops them: one
  * whole form per changed loop, one per changed label, and the project's lanes. An entity whose
- * save failed keeps its draft with the reason.
+ * save failed keeps its draft with the reason. Save leaves out the loops that `configuration` no
+ * longer has.
  */
-export const useLoopDrafts = (project: ProjectId) => {
+export const useLoopDrafts = (project: ProjectId, configuration: ConfigurationView) => {
   const client = useQueryClient();
   const write = useSaveEntities();
   const [drafts, setDrafts] = useState<ReadonlyMap<LoopName, LoopDraft>>(new Map());
@@ -91,6 +92,10 @@ export const useLoopDrafts = (project: ProjectId) => {
   const [created, setCreated] = useState(0);
   const [summary, setSummary] = useState<string | null>(null);
   const streams = useStreams();
+  const { loops: loaded, quarantinedLoops } = configuration;
+  const existing = new Set<string>([...loaded, ...quarantinedLoops].map(({ name }) => name));
+  const deleted = [...drafts.keys()].filter((name) => !existing.has(name));
+  const counts = countsOf(drafts, labels, lanes);
   const edit = (stored: StoredLoop, change: DraftChange) => {
     setSummary(null);
     setDrafts((current) =>
@@ -116,8 +121,9 @@ export const useLoopDrafts = (project: ProjectId) => {
     setLanes((current) => editLanes(current, read, next));
   };
   const save = () => {
-    const before = countsOf(drafts, labels, lanes);
-    write.mutate(flowSaves(project, labels, lanes, [...drafts.values()], streams), {
+    const before = counts;
+    const savable = [...drafts.values()].filter(({ loop }) => existing.has(loop.name));
+    write.mutate(flowSaves(project, labels, lanes, savable, streams), {
       onSuccess: (results) => {
         const loops = loopsAfterSave(drafts, results);
         const nextLabels = labelsAfterSave(labels, results);
@@ -195,7 +201,10 @@ export const useLoopDrafts = (project: ProjectId) => {
     drafts,
     labels,
     lanes,
-    counts: countsOf(drafts, labels, lanes),
+    /** The loops with a draft that the configuration no longer has. */
+    deleted,
+    counts,
+    canSave: !write.isPending && counts.loops + counts.labels + counts.lanes > deleted.length,
     summary,
     saving: write.isPending,
     error: write.error,
@@ -206,6 +215,10 @@ export const useLoopDrafts = (project: ProjectId) => {
     reload,
     reloadLabel,
     reloadLanes,
+    discardLoop: (loop: LoopName) => {
+      setSummary(null);
+      setDrafts((current) => withDraft(current, loop, null));
+    },
     discard: () => {
       setDrafts(new Map());
       setLabels(new Map());

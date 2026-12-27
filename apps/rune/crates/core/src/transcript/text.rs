@@ -270,7 +270,12 @@ pub fn elapsed_label<Tz: TimeZone>(iso: &str, now: &DateTime<Tz>) -> String {
     let Ok(since) = DateTime::parse_from_rfc3339(iso) else {
         return iso.to_owned();
     };
-    let minutes = now.clone().signed_duration_since(since).num_minutes();
+    elapsed_ms_label(now.clone().signed_duration_since(since).num_milliseconds())
+}
+
+/// Formats an elapsed time in milliseconds as [`elapsed_label`] does.
+pub fn elapsed_ms_label(milliseconds: i64) -> String {
+    let minutes = milliseconds / 60_000;
     match minutes {
         ..1 => "now".to_owned(),
         1..60 => format!("{minutes}m"),

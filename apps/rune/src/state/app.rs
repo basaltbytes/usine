@@ -473,10 +473,8 @@ impl AppState {
 
         match &self.route {
             Route::Overview => {
-                if on_overview("running") && !self.desk.running.is_empty() {
-                    consider(Duration::from_secs(1));
-                }
-                if (on_overview("recent-runs") && !self.desk.last_outcomes.is_empty())
+                if (on_overview("running") && !self.desk.running.is_empty())
+                    || (on_overview("recent-runs") && !self.desk.last_outcomes.is_empty())
                     || self.desk.polls.iter().any(|p| p.polled_at.is_some())
                 {
                     consider(Duration::from_secs(15));

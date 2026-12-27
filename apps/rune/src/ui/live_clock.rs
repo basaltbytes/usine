@@ -12,6 +12,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use rune::{El, LiveText, Tx, WakeKey, text};
 use rune_kit::{ToastEffect, ToastEvent};
+use usine_rune_core::transcript::elapsed_ms_label;
 
 use crate::state::{AppState, duration_label_web};
 
@@ -92,7 +93,7 @@ impl LiveClockKind {
             Self::LastActivityPrefix => format!("Last activity {}", format_ago_seconds(secs)),
             Self::OverviewAgo => format_overview_ago(elapsed_ms / 1_000, fallback_date),
             Self::CheckedPrefix => format_checked_prefix(secs),
-            Self::BoardElapsed => format_board_elapsed(secs),
+            Self::BoardElapsed => elapsed_ms_label(elapsed_ms),
         }
     }
 }
@@ -182,21 +183,6 @@ fn format_checked_prefix(secs: u64) -> String {
     } else {
         format!("Checked {}d ago", secs / 86_400)
     }
-}
-
-fn format_board_elapsed(secs: u64) -> String {
-    if secs < 60 {
-        return "now".to_owned();
-    }
-    let mins = secs / 60;
-    if mins < 60 {
-        return format!("{mins}m");
-    }
-    let hours = mins / 60;
-    if hours < 24 {
-        return format!("{hours}h");
-    }
-    format!("{}d", hours / 24)
 }
 
 #[derive(Clone, Debug)]
@@ -367,7 +353,7 @@ impl LiveClockStore {
 
     /// Binds (or reuses) a `LiveClockKind::RunDuration` clock with an accumulated `base_ms`
     /// offset, optional prefix/suffix (such as `"at least "` or `"*"`), and optional cadence
-    /// override (e.g. `15s` on Overview or `30s` on Tasks/TaskDetail).
+    /// override (e.g. `30s` on Tasks/TaskDetail).
     #[allow(clippy::too_many_arguments)]
     pub fn bind_duration(
         &self,
@@ -1144,7 +1130,8 @@ mod tests {
             Some(Duration::from_secs(15))
         );
 
-        // Running attempt on Overview -> 1s cadence.
+        // Running attempt on Overview -> 15s cadence, for its last activity.
+        state.desk.last_outcomes.clear();
         state.desk.running.push(RunningAttemptView {
             run: summary_run.clone(),
             attempt: AttemptSummaryView {
@@ -1170,7 +1157,7 @@ mod tests {
         });
         assert_eq!(
             state.expected_live_clock_cadence(),
-            Some(Duration::from_secs(1))
+            Some(Duration::from_secs(15))
         );
 
         // Board and Tasks routes detect live runs inside unfolded `folded_lanes`.

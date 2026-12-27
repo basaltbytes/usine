@@ -44,18 +44,23 @@ export const LoopDetail = ({ project, name, configuration, pause }: LoopDetailPr
       </ConfigurationPage>
     );
   return (
-    <ConfigurationPage entity={entityKey("loop", name)} title={name}>
-      <Missing title="Loop not found">
-        The configuration has no file <code>loops/{name}.md</code>.{" "}
-        <Link
-          to="/projects/$project/loops"
-          params={{ project }}
-          className="text-primary hover:underline"
-        >
-          See the loops of the project
-        </Link>
-        .
-      </Missing>
-    </ConfigurationPage>
+    <ConfigurationPage
+      entity={entityKey("loop", name)}
+      title={name}
+      // A notice also shows above the draft of a loop that another member deleted.
+      notice={
+        <Missing title="Loop not found">
+          The configuration has no file <code>loops/{name}.md</code>.{" "}
+          <Link
+            to="/projects/$project/loops"
+            params={{ project }}
+            className="text-primary hover:underline"
+          >
+            See the loops of the project
+          </Link>
+          .
+        </Missing>
+      }
+    />
   );
 };

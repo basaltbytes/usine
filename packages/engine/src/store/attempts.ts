@@ -1,6 +1,6 @@
 import { ChangeBus } from "@usine/core/changes";
 import { Attempt, AttemptId } from "@usine/core/attempt";
-import { InfraFailure } from "@usine/core/attempt/failure";
+import { InfraFailure, isCutBeforeAgentStarted } from "@usine/core/attempt/failure";
 import { BaseMergeRefund } from "@usine/core/cycle-budget";
 import { StartedAfterRestart } from "@usine/core/attempt/start";
 import { Run, RunId } from "@usine/core/run";
@@ -13,6 +13,8 @@ import {
   beginAttempt as decideBeginAttempt,
   finishAttempt as decideFinishAttempt,
   interruptAttempt as decideInterruptAttempt,
+  openAttempt,
+  startEffectsOwner,
   operatorStop,
   type OperatorStop,
   type StopSuppression,
@@ -31,6 +33,8 @@ export class AttemptStarted extends Schema.TaggedClass<
   Brand.Brand<"@usine/engine/store/store/AttemptStarted">
 >("@usine/engine/internal/AttemptStarted")("AttemptStarted", {
   execution: StepExecution,
+  /** The Attempt whose start effects this one uses; see `startEffectsOwner` of the lifecycle. */
+  startEffectsOwner: AttemptId,
 }) {}
 
 /** A Run that failed because failing the interrupted Attempt used its last automatic retry. */
@@ -45,11 +49,24 @@ export class RunClosed extends Schema.TaggedClass<
   Brand.Brand<"@usine/engine/store/store/RunClosed">
 >("@usine/engine/internal/RunClosed")("RunClosed", {}) {}
 
-const restartInterruption = () =>
-  InfraFailure.make({
+/**
+ * Returns the failure of the Run's open Attempt if a restart interrupted it. An Attempt whose agent
+ * hadn't started doesn't count toward the retry cap.
+ */
+const restartInterruption = Effect.fn("RunStore.restartInterruption")(function* (
+  tx: RunQueries,
+  current: RunSnapshot,
+) {
+  yield* Effect.annotateCurrentSpan({ runId: current.run.id });
+  const open = openAttempt(current);
+  if (Option.isSome(open)) yield* Effect.annotateCurrentSpan({ attemptId: open.value.id });
+  const cut = Option.isSome(open) && !(yield* tx.agentStarted(open.value.id));
+  return InfraFailure.make({
     message: "The orchestrator stopped during the attempt",
     cause: new Error("attempt interrupted by orchestrator restart"),
+    ...(cut && { cutBeforeAgentStarted: true }),
   });
+});
 
 /** Returns the `RunStore` operations that start and finish Attempts and park Runs for approval. */
 export const attemptOperations = Effect.gen(function* () {
@@ -94,7 +111,11 @@ export const attemptOperations = Effect.gen(function* () {
     yield* Effect.logInfo(
       "Attempt completion decided",
       Match.valueTags(outcome, {
-        Failed: ({ failure }) => ({ ...fields, failure: failure._tag }),
+        Failed: ({ failure }) => ({
+          ...fields,
+          failure: failure._tag,
+          cutBeforeAgentStarted: isCutBeforeAgentStarted(failure),
+        }),
         Succeeded: () => fields,
         AwaitingCi: () => fields,
       }),
@@ -203,7 +224,8 @@ export const attemptOperations = Effect.gen(function* () {
       Effect.gen(function* () {
         const current = yield* tx.snapshot(runId);
         const requested = yield* tx.nextStart(runId);
-        const decision = decideBeginAttempt(current, restartInterruption(), live, requested);
+        const interruption = yield* restartInterruption(tx, current);
+        const decision = decideBeginAttempt(current, interruption, live, requested);
         if (decision._tag === "RunClosed") {
           yield* Effect.logInfo("Attempt start skipped", { runId, state: decision.state._tag });
           return RunClosed.make();
@@ -235,6 +257,7 @@ export const attemptOperations = Effect.gen(function* () {
               resume: decision.resume,
               reattach: true,
             }),
+            startEffectsOwner: startEffectsOwner(current.attempts, attempt.id),
           });
         }
         if (Option.isSome(decision.interrupted)) {
@@ -265,7 +288,10 @@ export const attemptOperations = Effect.gen(function* () {
           reattachedAt: Option.none(),
         });
         yield* tx.addAttempt(attempt);
-        yield* tx.recordMoment(runId, "start");
+        const { attempts } = yield* tx.snapshot(runId);
+        const effectsOwner = startEffectsOwner(attempts, attemptId);
+        // The owner of the start effects recorded their moment when it started.
+        if (effectsOwner === attemptId) yield* tx.recordMoment(runId, "start");
         if (Option.isSome(requested)) yield* tx.setNextStart(runId, Option.none());
         yield* Effect.logInfo("Attempt started", {
           runId,
@@ -274,6 +300,7 @@ export const attemptOperations = Effect.gen(function* () {
           worker,
           workerKind: kind,
           start: decision.start._tag,
+          startEffectsOwner: effectsOwner,
           resumesFrom: Option.map(decision.resume, ({ ref }) => ref),
         });
         return AttemptStarted.make({
@@ -283,6 +310,7 @@ export const attemptOperations = Effect.gen(function* () {
             resume: decision.resume,
             reattach: false,
           }),
+          startEffectsOwner: effectsOwner,
         });
       }),
     );
@@ -296,7 +324,8 @@ export const attemptOperations = Effect.gen(function* () {
     return yield* inTransaction((tx) =>
       Effect.gen(function* () {
         const current = yield* tx.snapshot(runId);
-        const decision = decideInterruptAttempt(current, attemptId, restartInterruption());
+        const interruption = yield* restartInterruption(tx, current);
+        const decision = decideInterruptAttempt(current, attemptId, interruption);
         yield* applyFinish(tx, runId, decision);
         if (decision._tag === "RetryAttempt") {
           // An operator retry can't be pending while the Attempt is open, so nothing is replaced.

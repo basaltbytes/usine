@@ -1,6 +1,7 @@
 import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
 import type { ConfigurationEntityView } from "@usine/api/configuration";
 import { useQuery } from "@tanstack/react-query";
+import type { ShouldBlockFn } from "@tanstack/react-router";
 import type { ConfigurationEntityKey } from "@usine/core/configuration";
 import { useState, type ReactNode } from "react";
 import { ErrorAlert } from "~/components/error-alert";
@@ -15,6 +16,8 @@ import { ConfigurationEditorForm, storedBase } from "./form";
 import { WriteFailure } from "./failure";
 import { ConfigurationHeader } from "~/features/configuration/components/header";
 import { FileError } from "~/features/configuration/components/file-error";
+
+const leavesPage: ShouldBlockFn = ({ current, next }) => current.pathname !== next.pathname;
 
 type EntityMode =
   | { readonly _tag: "read" }
@@ -143,6 +146,7 @@ export const EntityEditor = ({
         <ConfigurationEditorForm
           entity={entity}
           initial={storedBase(mode.initial)}
+          dropsDraft={entity.kind === "loop" ? leavesPage : undefined}
           onSaved={() => {
             setMode({ _tag: "read" });
             setSaved(true);

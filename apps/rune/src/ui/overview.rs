@@ -14,7 +14,7 @@ use rune::{Align, Cursor, El, Tx, col, icon, row, text};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use usine_rune_core::api::types::{BoardItemLink, DeskView, PollStatusView};
+use usine_rune_core::api::types::{BoardItemLink, DeskView, PollStatusView, RunSummaryView};
 
 use crate::commands::{OpensPage, task_target};
 use crate::state::{AppState, Route, full_time_label};
@@ -214,7 +214,8 @@ impl Origins {
         let running = desk.running.iter();
         let closed = desk.last_outcomes.iter();
         let runs = running
-            .map(|entry| (&entry.run.repository, entry.item.as_ref()))
+            // `AppState::running_subject` finds their tasks.
+            .map(|entry| (&entry.run.repository, None))
             .chain(closed.map(|entry| (&entry.run.repository, entry.item.as_ref())));
         let stalled = desk.not_moving.iter();
         let rows = runs.chain(stalled.map(|entry| (&entry.repository, Some(&entry.item))));
@@ -238,11 +239,7 @@ impl Origins {
         };
         let identities = state.overview.as_ref().map_or(&[][..], |o| o.identities());
         for identity in identities {
-            let issues = identity.items.iter().filter(|m| m.kind == "issue");
-            let origin = issues
-                .min_by_key(|m| m.number)
-                .or_else(|| identity.items.iter().min_by_key(|m| m.number));
-            if let Some(origin) = origin {
+            if let Some(origin) = identity.origin_item() {
                 settle(&identity.item_key, origin);
                 for member in &identity.items {
                     settle(&member.item_key, origin);
@@ -291,7 +288,7 @@ fn clickable_task_cell(
     lookup: &Origins,
     repository: &str,
     item: Option<&BoardItemLink>,
-    run: Option<&usine_rune_core::api::types::RunSummaryView>,
+    run: Option<&RunSummaryView>,
     theme: &UsineTheme,
 ) -> El {
     let run_id = run.map_or("", |r| r.id.as_str());
@@ -303,7 +300,17 @@ fn clickable_task_cell(
                 .truncate(),
         );
     };
-    let origin = lookup.resolve(link);
+    task_cell(lookup, repository, lookup.resolve(link), run, theme)
+}
+
+/// Links to the task that started from `origin`.
+fn task_cell(
+    lookup: &Origins,
+    repository: &str,
+    origin: &BoardItemLink,
+    run: Option<&RunSummaryView>,
+    theme: &UsineTheme,
+) -> El {
     let project = lookup
         .project_for_repository(repository)
         .unwrap_or_else(|| repository.to_owned());
@@ -835,7 +842,7 @@ mod tests {
             .timestamp_millis();
         state.deterministic_now_ms = Some(now_ms);
 
-        // 2 running rows: one <60s (20s old -> 1s cadence) and one >=60s (185s old -> 15s cadence).
+        // 2 running rows: 20s and 185s old.
         let mk_running = |id: &str, num: u64, age_secs: i64, harness: &str, model: &str| {
             let started = DateTime::from_timestamp_millis(now_ms - age_secs * 1_000)
                 .expect("started time")
@@ -1257,10 +1264,10 @@ mod tests {
             "sidebar-toggle must center at y=24 inside 48pt toolbar, got {toggle_y}"
         );
 
-        // Running cadence with both 20s and 185s runs -> 1s; removing <60s run relaxes to 15s.
+        // No column of a running row shows seconds.
         assert_eq!(
             rt.state.live_clocks.active_cadence(),
-            Some(std::time::Duration::from_secs(1))
+            Some(std::time::Duration::from_secs(15))
         );
 
         let chart_y_before = rt
@@ -1332,15 +1339,9 @@ mod tests {
 
         // Open Details disclosure and verify machine_starts cap (+15 earlier entries) and chart scroll.
         rt.state.statistics.details_open = true;
-        rt.state.desk.running.remove(0); // Leave only the 185s running row -> 15s cadence override.
         rt.invalidate();
         rt.frame(1.0 / 60.0);
 
-        assert_eq!(
-            rt.state.live_clocks.active_cadence(),
-            Some(std::time::Duration::from_secs(15)),
-            "running attempt >=60s must relax Overview elapsed timer cadence to 15s"
-        );
         let texts = collect_text(&rt);
         assert!(
             texts.iter().any(|t| t == "+15 earlier entries"),
