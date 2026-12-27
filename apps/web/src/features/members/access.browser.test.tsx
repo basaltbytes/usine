@@ -276,12 +276,14 @@ it.each([390])(
         await expect
           .element(page.getByRole("button", { name: "Approve", exact: true }))
           .not.toBeInTheDocument();
+        // The menu keeps what a viewer may do: the links and the run ID.
+        await page.getByRole("button", { name: "More actions", exact: true }).click();
+        await expect.element(page.getByRole("menuitem", { name: /^Copy run ID/u })).toBeVisible();
         await expect
-          .element(page.getByRole("button", { name: "Cancel run", exact: true }))
+          .element(page.getByRole("menuitem", { name: "Cancel run", exact: true }))
           .not.toBeInTheDocument();
-        await expect
-          .element(page.getByRole("group", { name: "Run actions", exact: true }))
-          .not.toBeInTheDocument();
+        await userEvent.keyboard("{Escape}");
+        await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
         await commands.configurationEditorScreenshot(`776-viewer-run-${device}-${theme}`);
       }
     } finally {

@@ -5,6 +5,7 @@ pub mod edits;
 pub mod graph;
 pub mod lanes;
 pub mod layout;
+pub mod loop_text;
 pub mod model;
 pub mod payload_fields;
 pub mod save;
@@ -39,6 +40,7 @@ pub use layout::{
     LayoutNode, LayoutRowInput, LayoutStartInput, arrowhead_triangle, hit_test_edges, label_slot,
     layout_flow, layout_flow_inputs, sample_rounded_polyline, split_dashed,
 };
+pub use loop_text::LoopText;
 pub use model::{
     FlowCi, FlowLabels, FlowLine, FlowLoop, FlowOutcome, FlowSelector, FlowStart, FlowStream,
     LabelChange, Moment, MomentRef, ProblemPlace, line_id, lines, moments, new_loop_template,
@@ -47,7 +49,8 @@ pub use model::{
 };
 pub use payload_fields::{PayloadGroup, insert_payload_field, payload_groups};
 pub use save::{
-    EntitySave, EntitySaveBase, EntitySavePayload, EntitySaveResult, EntitySaveStatus,
-    execute_flow_saves, new_save_id, plan_flow_saves, summarize_save_results,
+    EntitySave, EntitySaveBase, EntitySaveFailure, EntitySavePayload, EntitySaveResult,
+    EntitySaveStatus, execute_flow_saves, new_save_id, plan_flow_saves, save_failure,
+    summarize_save_results,
 };
 pub use trace::{Focus, LinkedSet, label_node_id, linked, loop_node_id};

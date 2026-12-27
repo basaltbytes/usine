@@ -49,11 +49,11 @@ Use the `task-walkthrough`, `run-tools`, and `history` scenes to inspect syntax 
 
 ## Run details
 
-[Inspect a run](../docs/src/content/docs/guides/use-the-desktop-app.md#inspect-a-run) on the run page or in the drawer. Both show the current attempt or wait reason, warn about personal token access, and offer retries with the current agent when its definition has changed and the server allows it.
+[Inspect a run](../docs/src/content/docs/guides/use-the-desktop-app.md#inspect-a-run) on the run page or in the drawer. Both have the header in `src/ui/run/parts/header.rs`: the issue, a line of facts, and the actions that `action_plan` allows. They warn about personal token access, and offer retries with the current agent when its definition has changed and the server allows it.
 
 The run page and drawer share reading positions, expanded transcript details, and unread counts. The app saves positions for up to 20 runs for 30 days in `reader.json`. On the run page, the outline follows the first visible entry. Select a checkpoint to scroll to it.
 
-Use `--scene run-earlier-stop`, `run-paused`, or `run-creating` to inspect waiting runs. Compare `run-token-read` with `run-token-write` and `run-long-output` with `run-long-output-expanded`. The `run-ansi-output` scene shows terminal output in each ANSI color. The `run-trigger` scene opens the copyable JSON payload.
+The scenes `run-header-*` and `run-drawer-header-*` show the header in each state, with its menu and the card of the state, and `sidebar-running-*` the rows of the sidebar with their card. Use `--scene run-earlier-stop`, `run-paused`, or `run-creating` to inspect waiting runs. Compare `run-token-read` with `run-token-write` and `run-long-output` with `run-long-output-expanded`. The `run-ansi-output` scene shows terminal output in each ANSI color. The `run-trigger` scene opens the copyable JSON payload.
 
 ## Status bar and app settings
 
@@ -61,7 +61,7 @@ The [status bar](../docs/src/content/docs/guides/use-the-desktop-app.md) shows t
 
 ## Menu bar and system tray
 
-`src/menu_bar/` owns the [icon and its menu](../docs/src/content/docs/guides/use-the-desktop-app.md#use-usine-from-the-menu-bar-or-system-tray). `model.rs` builds the menu from `AppState` as plain data, `icon.rs` holds the native tray, and `window.rs` hides the window and quits. A headless run makes no icon, so the tests read the model. A window that you open with `--scene` makes no icon either, doesn't change **Open at login**, and quits when you close it. A press on an item runs a registered command, such as `need.approve:<entry ID>`.
+`src/menu_bar/` owns the [icon and its menu](../docs/src/content/docs/guides/use-the-desktop-app.md#use-usine-from-the-menu-bar-or-system-tray). `model.rs` builds the menu from `AppState` as plain data, `icon.rs` holds the native tray, and `window.rs` hides the window and quits. `state/run/subject.rs` names a run or an entry by the issue it started from, for the menu, the sidebar, and **Overview**. A headless run makes no icon, so the tests read the model. A window that you open with `--scene` makes no icon either, doesn't change **Open at login**, and quits when you close it. A press on an item runs a registered command, such as `need.approve:<entry ID>`.
 
 On macOS the icon is the brand mark in one color, drawn in code. On Windows and Linux it is a PNG from `packaging/tray/`, which `scripts/generate-icons.sh` renders with each number. Use `--scene quit-confirm` to inspect the question before a quit that interrupts runs, `--scene conversations-quit` for one that stops a conversation of a remote instance on this computer, and `--scene quit-waits` to inspect the wait for the local server after it. `quit-waits-no-step` shows that wait while no run is in a short step. The runs and the conversations of the local server continue when the app opens again.
 
@@ -80,6 +80,8 @@ Without [project access](../docs/src/content/docs/guides/use-the-desktop-app.md#
 A member who can't move a card can't drag it, and **Move to** in its menu gives the server's reason. A member who can't merge sees **Merge** disabled with the reason.
 
 The **Loops** page is read-only unless the last read of the project's configuration entity allows `can.replaceConfigurationEntity`, and **New loop** needs the project's `can.createEntity.loop`. The drawer then shows each field as a fact and doesn't ask the server to check the loop. A failed reload of that entity, such as with **Reload lanes**, also ends edit access.
+
+`YamlEditor` (`src/ui/loops/state/yaml.rs`) holds the text of the drawer's **YAML** tab with the revision and text that it was loaded from. Only a load or the editor's own save changes that base, and a save sends it. The server can store a save formatted differently, and its reply doesn't have the stored text. `LoopText` therefore tells the text of a read (`Stored`) from that of a save (`Sent`), and a save from the drawer or from **Edit as text** makes the base `Sent` until a read of the page has that revision. If the reply lists no change of the loop, the save changed only the formatting, and the base keeps the text from before the save. If the configuration has a newer revision when the next save arrives, the core writes over it only if the loop is still the same. For a `Sent` base, it first reads what the server stored in the last revision in which a save changed the loop. If that read fails, the save fails with that error, and **Save** tries again. Text without an edit follows each read. Each save has a request ID, and only the reply with that ID makes **Save** available again, so a late reply from an earlier visit to the project leaves the running save alone. `src/ui/loops/state/reads.rs` keeps the last read of each loop, apart from what a save stored and no read has yet.
 
 Use `--scene board-menu-read-only`, `--scene task-read-only`, `--scene conversations-read-only`, `--scene loops-read-only`, `--scene loops-drawer-read-only`, `--scene run-without-intervene`, `--scene run-access-denied`, or `--scene no-project-access` to inspect these states.
 
@@ -195,6 +197,8 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | Tabs of a page | `page_tabs`, `page_tab` | `controls`, `instance-settings` |
 | Tabs of the window | `rune_kit::shell::TabStrip`, in `src/ui/shell/tabs.rs` | `controls`, `tabs`, `tabs-many` |
 | Menu | `rune_kit::Menu`. `build_trigger` wraps the button that opens it, and `ThemedOverlay::mount` shows it. If an item opens a page, use `mount_with_pages`, so that a middle click opens it in a tab behind. `MenuItemExt::chord` shows the key of an item. | `board-menu-lanes`, `loops-menu`, `task-menu-run` |
+| Entry of a menu with an icon or an ID at its end, or that asks before it acts | `MenuRow`, with `Menu::custom` | `run-header-menu`, `run-header-menu-confirm` |
+| Card beside what the pointer rests on | `mount_hover_card`. `HoverCards` in the state opens and closes it. | `run-header-card`, `sidebar-running-card` |
 | Filter, choice, or suggestion to press | `Pill::choice` | `controls`, `agent-detail` |
 | Link to another site | `external_pill`, `item_mark_el` | `controls`, `task` |
 | Return to the end of a transcript | `jump_pill`, `floating_pill` | `controls`, `run-long-output` |
@@ -299,6 +303,8 @@ SMOKE_DIR=$(mktemp -d)
 cargo run --manifest-path apps/rune/Cargo.toml -- --smoke-test "$SMOKE_DIR"
 rm -rf "$SMOKE_DIR"
 ```
+
+On macOS, `cargo test --locked --manifest-path apps/rune/Cargo.toml -p usine-rune --test macos_relaunch` runs the real update helper against a test app in a temporary folder, and checks that ten updates in a row each start the new version. A small window opens and closes during the test. The `rune-macos` CI job runs it on pull requests that change the updater.
 
 ## Packaging and releasing
 

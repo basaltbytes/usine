@@ -51,6 +51,16 @@ pub enum EntitySaveStatus {
     Saved {
         revision: u64,
     },
+    NotSaved(EntitySaveFailure),
+    /// A step that this one waits for wasn't saved.
+    Skipped {
+        reason: String,
+    },
+}
+
+/// Why a write of an entity wasn't saved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EntitySaveFailure {
     Stale {
         expected: u64,
         current: u64,
@@ -62,9 +72,6 @@ pub enum EntitySaveStatus {
     },
     Failed {
         message: String,
-    },
-    Skipped {
-        reason: String,
     },
 }
 
@@ -212,9 +219,9 @@ pub fn summarize_save_results(results: &[EntitySaveResult]) -> String {
     for res in results {
         match res.status {
             EntitySaveStatus::Saved { .. } => saved += 1,
-            EntitySaveStatus::Stale { .. } => stale += 1,
-            EntitySaveStatus::Invalid { .. } => invalid += 1,
-            EntitySaveStatus::Failed { .. } => failed += 1,
+            EntitySaveStatus::NotSaved(EntitySaveFailure::Stale { .. }) => stale += 1,
+            EntitySaveStatus::NotSaved(EntitySaveFailure::Invalid { .. }) => invalid += 1,
+            EntitySaveStatus::NotSaved(EntitySaveFailure::Failed { .. }) => failed += 1,
             EntitySaveStatus::Skipped { .. } => skipped += 1,
         }
     }
@@ -372,7 +379,7 @@ async fn execute_single_save<B: FlowSaveBackend>(
     match save.base.number {
         None => retry_after_read(backend, save).await,
         Some(expected) => match send_write(backend, save, expected).await {
-            EntitySaveStatus::Stale { .. } => {
+            EntitySaveStatus::NotSaved(EntitySaveFailure::Stale { .. }) => {
                 debug!(
                     step_id = %save.id,
                     entity = %save.key.as_key_string(),
@@ -389,7 +396,7 @@ async fn execute_single_save<B: FlowSaveBackend>(
 async fn retry_after_read<B: FlowSaveBackend>(backend: &B, save: &EntitySave) -> EntitySaveStatus {
     let current = match backend.read_entity(&save.key).await {
         Ok(read) => read,
-        Err(err) => return map_error(save, err),
+        Err(err) => return EntitySaveStatus::NotSaved(save_failure(&save.key, &err)),
     };
 
     if same_opt_json(current.value.as_ref(), save.base.value.as_ref()) {
@@ -401,11 +408,11 @@ async fn retry_after_read<B: FlowSaveBackend>(backend: &B, save: &EntitySave) ->
             current_revision = current.number,
             "Flow save aborted after re-read because stored entity changed"
         );
-        EntitySaveStatus::Stale {
+        EntitySaveStatus::NotSaved(EntitySaveFailure::Stale {
             expected: save.base.number.unwrap_or(0),
             current: current.number,
             message: "Another revision modified this entity since it was loaded.".to_owned(),
-        }
+        })
     }
 }
 
@@ -470,33 +477,38 @@ async fn send_write<B: FlowSaveBackend>(
             );
             EntitySaveStatus::Saved { revision }
         }
-        Err(err) => map_error(save, err),
+        Err(err) => EntitySaveStatus::NotSaved(save_failure(&save.key, &err)),
     }
 }
 
-fn map_error(save: &EntitySave, err: ApiError) -> EntitySaveStatus {
+/// Returns why a write of `key` wasn't saved: the server refused it, or it didn't reach the server.
+pub fn save_failure(key: &ConfigurationEntityKey, err: &ApiError) -> EntitySaveFailure {
     match err {
         ApiError::StaleRevision {
             expected,
             current,
             message,
-        } => EntitySaveStatus::Stale {
-            expected,
-            current,
-            message,
+        } => EntitySaveFailure::Stale {
+            expected: *expected,
+            current: *current,
+            message: message.clone(),
         },
         ApiError::ConfigurationInvalid { message, problems } => {
             let scoped: Vec<EntityConfigProblem> = problems
                 .iter()
-                .filter(|p| p.entity == save.key)
+                .filter(|p| p.entity == *key)
                 .cloned()
                 .collect();
-            EntitySaveStatus::Invalid {
-                message,
-                problems: if scoped.is_empty() { problems } else { scoped },
+            EntitySaveFailure::Invalid {
+                message: message.clone(),
+                problems: if scoped.is_empty() {
+                    problems.clone()
+                } else {
+                    scoped
+                },
             }
         }
-        other => EntitySaveStatus::Failed {
+        other => EntitySaveFailure::Failed {
             message: other.to_string(),
         },
     }

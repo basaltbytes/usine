@@ -18,11 +18,11 @@ import {
   Deferred,
   Effect,
   Exit,
-  Fiber,
   FileSystem,
   Layer,
   Option,
   Result,
+  Schedule,
   Schema,
   Scope,
 } from "effect";
@@ -153,7 +153,8 @@ it.live(
       assert.strictEqual(beforeStart.headers["retry-after"], "1");
       assert.strictEqual(beforeStart.headers["connection"], "close");
       yield* listener.started;
-      const starting = yield* Layer.build(runtime).pipe(Effect.forkChild);
+      const context = yield* Layer.build(runtime);
+      assert(Context.get(context, RunEngine));
       yield* Deferred.await(recovering);
       const version = yield* client.get("/api/version");
       assert.strictEqual(version.status, 200);
@@ -166,9 +167,10 @@ it.live(
       const waiting = yield* client.post("/api/runs");
       assert.strictEqual(waiting.status, 503);
       yield* Deferred.succeed(finish, undefined);
-      const context = yield* Fiber.join(starting);
-      assert(Context.get(context, RunEngine));
-      assert.strictEqual(recovered, 400);
+      yield* Effect.repeat(
+        Effect.sync(() => recovered),
+        { until: (count) => count === 400, schedule: Schedule.spaced("10 millis") },
+      ).pipe(Effect.timeout("20 seconds"));
       assert.strictEqual(
         machine.state.calls.length,
         firstCommands,

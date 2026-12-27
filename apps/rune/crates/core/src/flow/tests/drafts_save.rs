@@ -492,7 +492,10 @@ async fn execute_flow_saves_auto_retries_unchanged_entities_and_gates_dependents
         },
     ];
     let res2 = execute_flow_saves_with(&store2, saves2).await;
-    assert!(matches!(res2[0].status, EntitySaveStatus::Stale { .. }));
+    assert!(matches!(
+        res2[0].status,
+        EntitySaveStatus::NotSaved(EntitySaveFailure::Stale { .. })
+    ));
     assert!(matches!(res2[1].status, EntitySaveStatus::Saved { .. }));
     assert!(matches!(res2[2].status, EntitySaveStatus::Skipped { .. }));
     assert_eq!(store2.writes(), vec!["loop:usine/rebase-pr"]);
@@ -548,7 +551,7 @@ async fn execute_flow_saves_auto_retries_unchanged_entities_and_gates_dependents
     assert_eq!(remaining_label.created.as_deref(), Some("ready-for-dev"));
     assert!(matches!(
         drafts.loops["usine/start-dev"].failure,
-        Some(EntitySaveStatus::Invalid { .. })
+        Some(EntitySaveFailure::Invalid { .. })
     ));
 
     // Reloading loop re-applies active saved rename!

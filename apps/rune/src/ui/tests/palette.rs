@@ -228,7 +228,8 @@ fn session_commands_target_the_live_attempt_on_the_page_and_transcript_drawer() 
 fn drawer_cancel_stops_at_the_drawer_confirmation() {
     let (mut rt, mut rx) = build_scene_runtime("run-drawer");
     run(&mut rt, "Cancel run");
-    assert!(rt.state.run_drawer.as_ref().unwrap().confirm_cancel);
+    let drawer = rt.state.run_drawer.as_ref().unwrap();
+    assert!(drawer.confirm_cancel.is_some() && drawer.actions_more_open);
     assert!(rx.try_recv().is_err());
     assert!(commands(&mut rt, "Cancel run").is_empty());
 }
@@ -243,7 +244,14 @@ fn run_refusal_explains_missing_access_and_blocks_enter_and_click() {
     );
     rt.click("palette-item-page-Run actions");
     assert!(rt.state.palette_open);
-    assert!(!rt.state.run_drawer.as_ref().unwrap().confirm_cancel);
+    assert!(
+        rt.state
+            .run_drawer
+            .as_ref()
+            .unwrap()
+            .confirm_cancel
+            .is_none()
+    );
     assert!(rx.try_recv().is_err());
 }
 
@@ -640,7 +648,7 @@ fn save_flow_submits_the_edited_loop_and_disappears_while_saving() {
     rt.click("drawer-trig-without-rm-blocked");
     run(&mut rt, "Save the Flow");
     let saved = std::iter::from_fn(|| rx.try_recv().ok()).find_map(|cmd| match cmd {
-        AppCommand::SaveFlowBatch { project, saves } => Some((project, saves)),
+        AppCommand::SaveFlowBatch { project, saves, .. } => Some((project, saves)),
         _ => None,
     });
     let (project, saves) = saved.unwrap();

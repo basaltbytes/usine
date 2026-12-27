@@ -1,4 +1,3 @@
-import { Button } from "~/components/ui/button";
 import type {
   AttemptView,
   PoolUsageView,
@@ -8,7 +7,9 @@ import type {
   UsageCostView,
 } from "@usine/api/run";
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover";
-import { tokensLabel, usdLabel } from "~/lib/strings";
+import { Button } from "~/components/ui/button";
+import { TextTooltip } from "~/components/text-tooltip";
+import { shortTokensLabel, usdLabel } from "~/lib/strings";
 
 const count = new Intl.NumberFormat("en");
 
@@ -110,20 +111,21 @@ export const UsageBreakdown = ({ usage, attempts }: UsageBreakdownProps) => (
 type UsageFactProps = {
   readonly usage: RunUsageView;
   readonly attempts: ReadonlyArray<Pick<AttemptView, "id" | "number">>;
+  /** The price of all tokens, or null if a part of them has none. */
+  readonly cost: string | null;
 };
 
-/** Renders the token total, such as `27.3K tokens`, which opens the breakdown per pool and session. */
-export const UsageFact = ({ usage, attempts }: UsageFactProps) => (
+/** Renders the token total, such as `27.3k tokens`, which opens the breakdown per pool and session. */
+export const UsageFact = ({ usage, attempts, cost }: UsageFactProps) => (
   <Popover>
-    <PopoverTrigger
-      aria-label={`Tokens: ${count.format(usage.tokens)}. Show per pool and session`}
-      render={<Button variant="inline-link" size="text" />}
-    >
-      {/* One child, so the button's flex layout keeps the space before the word. */}
-      <span>
-        <span className="font-mono text-xs tabular-nums">{tokensLabel(usage.tokens)}</span> tokens
-      </span>
-    </PopoverTrigger>
+    <TextTooltip text={cost ?? undefined}>
+      <PopoverTrigger
+        aria-label={`Tokens: ${count.format(usage.tokens)}. Show per pool and session`}
+        render={<Button variant="text-link" size="text" />}
+      >
+        <span className="tabular-nums">{shortTokensLabel(usage.tokens)} tokens</span>
+      </PopoverTrigger>
+    </TextTooltip>
     <PopoverContent variant="usage" align="start" className="w-[26rem] max-w-[calc(100vw-2rem)]">
       <UsageBreakdown usage={usage} attempts={attempts} />
     </PopoverContent>

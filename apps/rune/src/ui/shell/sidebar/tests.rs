@@ -203,10 +203,13 @@ fn running_groups_work_by_project_even_when_the_project_has_several_repositories
     );
 
     click(&mut rt, "nav-run-run-31");
-    let drawer = rt.state.run_drawer.as_ref().map(|d| d.run_id.clone());
-    assert_eq!(drawer.as_deref(), Some("run-31"));
-    rt.key(KeyEvent::from(Key::Escape));
-    rt.settle_all();
+    assert_eq!(
+        rt.state.route,
+        Route::RunDetail {
+            project: Some("billing".to_owned()),
+            run_id: "run-31".to_owned(),
+        }
+    );
 
     // A used-up budget has no run to open.
     click(&mut rt, "nav-task-acme_core-139");

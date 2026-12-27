@@ -13,7 +13,7 @@ use rune_kit::{
 };
 use serde_json::Value;
 use usine_rune_core::commands::AppCommand;
-use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_place};
+use usine_rune_core::flow::{EntitySaveFailure, FlowLoop, ProblemPlace, problem_place};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
@@ -21,6 +21,7 @@ use crate::ui::components::code_lines::syntax_theme;
 use crate::ui::components::{
     Callout, Pill, SegmentedControl, keep_scroll, overlay_surface, status_badge,
 };
+use crate::ui::loops::actions::discard_yaml;
 use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
@@ -87,7 +88,7 @@ pub fn loop_drawer(
     let mut alerts = col().w_full().px(16.0).gap(8.0);
     let mut has_alerts = false;
 
-    if let Some(EntitySaveStatus::Stale { message, .. }) = failure {
+    if let Some(EntitySaveFailure::Stale { message, .. }) = failure {
         has_alerts = true;
         let proj = project_id.to_owned();
         let lid = flow.id.clone();
@@ -115,7 +116,7 @@ pub fn loop_drawer(
                 .build(&theme.kit)
                 .key("drawer-stale-callout"),
         );
-    } else if let Some(EntitySaveStatus::Failed { message }) = failure {
+    } else if let Some(EntitySaveFailure::Failed { message }) = failure {
         has_alerts = true;
         alerts = alerts.child(
             Callout::danger()
@@ -135,6 +136,43 @@ pub fn loop_drawer(
                 .build(&theme.kit)
                 .key("drawer-check-error"),
         );
+    }
+
+    if let Some(unreadable) = state.loops_ui.unreadable.get(loop_id) {
+        has_alerts = true;
+        let edited = state.loops_ui.yaml_edit_revision();
+        let older_edit = edited.filter(|revision| *revision < unreadable.number);
+        let source = match older_edit {
+            Some(revision) => format!(
+                " YAML keeps your edit of revision {revision}. Copy what you need, then discard it to see the new source."
+            ),
+            None if state.loops_ui.drawer_mode == DrawerEditorMode::Form => {
+                " Select YAML to read or edit the source.".to_owned()
+            }
+            None => String::new(),
+        };
+        let mut callout = Callout::warning()
+            .title(format!(
+                "The form can't show revision {}",
+                unreadable.number
+            ))
+            .description(format!(
+                "{}. The form still shows revision {}.{source}",
+                unreadable.error.trim_end_matches('.'),
+                stored.number
+            ));
+        if older_edit.is_some() {
+            callout = callout.action(
+                Button::new("Discard YAML edit")
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Small)
+                    .disabled(state.loops_ui.saving.is_some())
+                    .on_press(discard_yaml)
+                    .build(&theme.kit)
+                    .key("drawer-discard-yaml-btn"),
+            );
+        }
+        alerts = alerts.child(callout.build(&theme.kit).key("drawer-unreadable-callout"));
     }
 
     let general_probs: Vec<String> = problems
@@ -221,6 +259,9 @@ pub fn loop_drawer(
             .pin(None, Some(12.0), Some(16.0), Some(16.0))
             .w(DRAWER_WIDTH)
             .min_h(0.0)
+            // Without a handler here, a click on a disabled button reaches the canvas behind the
+            // drawer, which closes it.
+            .on_drag(|_: &mut AppState, _, tx| tx.live_only())
             .child(header)
             .child(scroll),
     )
@@ -249,7 +290,9 @@ fn drawer_header(
         .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
         .label("Close drawer")
-        .on_press(|s: &mut AppState| close_loop_drawer(s))
+        .on_press(|s: &mut AppState| {
+            close_loop_drawer(s);
+        })
         .build(&theme.kit)
         .key("drawer-close-btn");
 
@@ -479,7 +522,7 @@ fn yaml_mode_panel(
                             .variant(ButtonVariant::Neutral)
                             .control_size(ControlSize::Small)
                             .on_press(move |s: &mut AppState| {
-                                let raw = s.loops_ui.yaml_edit.text.clone();
+                                let raw = s.loops_ui.yaml.edit.text.clone();
                                 trigger_loop_check(s, &lid_check, Some(raw));
                             })
                             .build(&theme.kit)
@@ -489,7 +532,7 @@ fn yaml_mode_panel(
                         Button::new("Save YAML")
                             .variant(ButtonVariant::Contrast)
                             .control_size(ControlSize::Small)
-                            .disabled(!is_dirty || state.loops_ui.saving)
+                            .disabled(!state.loops_ui.can_save_yaml())
                             .on_press(save_flow_changes)
                             .build(&theme.kit)
                             .key("drawer-yaml-save-btn"),

@@ -21,7 +21,7 @@ import { RunId } from "@usine/core/run";
 import { Claimed } from "@usine/core/run/submission";
 import { RunAgainResult } from "@usine/core/run/again";
 import { ReadyNavigationView } from "@usine/api/overview";
-import { RunView } from "@usine/api/run";
+import { RunDetailView, RunView } from "@usine/api/run";
 import { Record, Schema } from "effect";
 import { refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
@@ -31,7 +31,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { SessionComposer } from "~/components/runs/intervention/session-composer";
-import { ContextualActions } from "~/components/runs/intervention/contextual-actions";
+import { RunHeader } from "~/components/runs/header/header";
+import { TextTooltipProvider } from "~/components/text-tooltip";
 import { EditAndRetry } from "~/components/runs/intervention/edit-and-retry";
 import "~/index.css";
 import { runState } from "~/lib/testing/run-state";
@@ -95,6 +96,39 @@ const succeededRun = RunView.make({
     failedRun.can,
   ),
 });
+type HeaderProps = {
+  readonly run: RunView;
+  readonly agentDefinitionChanged?: boolean;
+  readonly onEdit?: () => void;
+  readonly openRun?: (id: RunId) => void;
+};
+
+const Header = ({
+  run,
+  agentDefinitionChanged = false,
+  onEdit = () => {},
+  openRun = () => {},
+}: HeaderProps) => (
+  <TextTooltipProvider>
+    <RunHeader
+      detail={RunDetailView.make({
+        run,
+        agentDefinitionChanged,
+        eventDedupKey: "event",
+        eventPayload: {},
+        transcript: [],
+        sessionState: [],
+        earlierTranscript: [],
+      })}
+      overview={undefined}
+      placement="page"
+      shared={false}
+      onEdit={onEdit}
+      openRun={openRun}
+      showTrigger={() => {}}
+    />
+  </TextTooltipProvider>
+);
 const runAgainBody = (result: RunAgainResult) =>
   JSON.stringify(Schema.encodeSync(RunAgainResult)(result));
 let host: HTMLDivElement;
@@ -284,8 +318,9 @@ it("retries with the current definition, describes the saved retry brain, and ed
   let closed = false;
   host.style.width = "320px";
   mount(
-    <ContextualActions
-      detail={{ run, agentDefinitionChanged: true }}
+    <Header
+      run={run}
+      agentDefinitionChanged
       onEdit={() =>
         mount(
           <EditAndRetry
@@ -298,12 +333,11 @@ it("retries with the current definition, describes the saved retry brain, and ed
           />,
         )
       }
-      openRun={() => {}}
     />,
   );
   await expect
-    .element(page.getByText("The loaded definition of developer has changed.", { exact: false }))
-    .toBeVisible();
+    .element(page.getByRole("button", { name: "Retry with current agent", exact: true }))
+    .toHaveAccessibleDescription(/^The loaded definition of developer has changed\./u);
   expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
   await page.getByRole("button", { name: "Retry with current agent", exact: true }).click();
   await expect.poll(async () => (await commands.recordedInterventions()).length).toBe(1);
@@ -339,13 +373,7 @@ it("runs a succeeded Run again as it ended or with an edited task and agent, and
       Claimed.make({ eventId: EventId.make("run-again-event"), runId: RunId.make("opened-again") }),
     ),
   );
-  mount(
-    <ContextualActions
-      detail={{ run: succeededRun, agentDefinitionChanged: false }}
-      onEdit={() => {}}
-      openRun={(id) => void opened.push(id)}
-    />,
-  );
+  mount(<Header run={succeededRun} openRun={(id) => void opened.push(id)} />);
   await expect
     .element(page.getByRole("button", { name: "Retry", exact: true }))
     .not.toBeInTheDocument();
@@ -410,7 +438,7 @@ it("retains unsent guidance and displays a delivery failure", async () => {
   await expect.element(page.getByLabelText("Message the parent")).toHaveValue("Keep this guidance");
 });
 
-it("offers the run's overflow actions in the palette and retains cancellation confirmation", async () => {
+it("offers the run's overflow actions in the palette and asks before the one that cancels", async () => {
   const run = RunView.make({
     ...failedRun,
     state: runState("Waiting"),
@@ -438,11 +466,7 @@ it("offers the run's overflow actions in the palette and retains cancellation co
             webPages: "all",
           })}
         />
-        <ContextualActions
-          detail={{ run, agentDefinitionChanged: false }}
-          onEdit={() => {}}
-          openRun={() => {}}
-        />
+        <Header run={run} />
       </PageCommandsProvider>
     </WithRouter>,
   );
@@ -463,10 +487,15 @@ it("offers the run's overflow actions in the palette and retains cancellation co
     .not.toBeInTheDocument();
   await dialog.getByRole("combobox").fill("Cancel run");
   await userEvent.keyboard("{Enter}");
-  await expect
-    .element(page.getByRole("button", { name: "Confirm cancel", exact: true }))
-    .toBeVisible();
+  // The command opens the menu at the question, so that Enter answers it.
+  const confirm = page.getByRole("menuitem", { name: "Confirm cancel", exact: true });
+  await expect.element(confirm).toHaveFocus();
   expect(await commands.recordedInterventions()).toEqual([]);
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(async () => (await commands.recordedInterventions()).length).toBe(1);
+  expect((await commands.recordedInterventions())[0]?.url).toMatch(
+    /\/api\/runs\/intervention-test\/cancel$/u,
+  );
 });
 
 it("shows why a member can't act on a run instead of its actions", async () => {
@@ -481,13 +510,10 @@ it("shows why a member can't act on a run instead of its actions", async () => {
     ...failedRun,
     can: Record.map(failedRun.can, () => denied),
   });
-  mount(
-    <ContextualActions
-      detail={{ run, agentDefinitionChanged: false }}
-      onEdit={() => undefined}
-      openRun={() => undefined}
-    />,
-  );
+  mount(<Header run={run} />);
   await expect.element(page.getByText("You need the operate permission on alpha.")).toBeVisible();
-  expect(host.querySelector("button")).toBeNull();
+  await page.getByRole("button", { name: "More actions", exact: true }).click();
+  await expect.element(page.getByRole("menuitem", { name: /^Copy run ID/u })).toBeVisible();
+  expect(document.querySelectorAll("[role=menuitem]")).toHaveLength(1);
+  await userEvent.keyboard("{Escape}");
 });

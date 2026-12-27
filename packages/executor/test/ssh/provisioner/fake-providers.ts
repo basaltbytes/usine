@@ -83,6 +83,8 @@ interface HetznerState {
   createFails: CannedError | undefined;
   /** Whether every request gets no response. */
   unreachable: boolean;
+  /** How long a request without a response takes to fail. */
+  unreachableMillis: number;
   /** The reads of a new server before it runs. */
   startingReads: number;
   /** The error that deletions get, if set. */
@@ -198,6 +200,7 @@ export const fakeProviders = () => {
     ],
     createFails: undefined,
     unreachable: false,
+    unreachableMillis: 0,
     startingReads: 1,
     deleteFails: undefined,
     beforeDelete: Effect.void,
@@ -516,13 +519,6 @@ export const fakeProviders = () => {
               ? ("boat" as const)
               : undefined;
           if (provider === undefined) return yield* fallback.execute(request);
-          if (provider === "hetzner" && hetzner.unreachable)
-            return yield* new HttpClientError.HttpClientError({
-              reason: new HttpClientError.TransportError({
-                request,
-                description: "connect ETIMEDOUT",
-              }),
-            });
           const base = provider === "hetzner" ? HETZNER_TEST_API : BOAT_TEST_API;
           const call: ProviderCall = {
             method: request.method,
@@ -532,6 +528,15 @@ export const fakeProviders = () => {
             body: bodyOf(request.body),
           };
           calls.push({ ...call, provider });
+          if (provider === "hetzner" && hetzner.unreachable) {
+            if (hetzner.unreachableMillis > 0) yield* Effect.sleep(hetzner.unreachableMillis);
+            return yield* new HttpClientError.HttpClientError({
+              reason: new HttpClientError.TransportError({
+                request,
+                description: "connect ETIMEDOUT",
+              }),
+            });
+          }
           const [status, body] =
             provider === "hetzner" ? yield* handleHetzner(call) : yield* handleBoat(call);
           const { errorPage } = provider === "hetzner" ? hetzner : boat;

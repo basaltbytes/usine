@@ -278,10 +278,16 @@ it("resolves a failure from Needs attention while retaining unrelated attention,
       .click();
     await page.getByRole("button", { name: "More actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Mark resolved", exact: true }).click();
-    await expect
-      .element(page.getByRole("button", { name: "More actions", exact: true }))
-      .not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Retry", exact: true })).toBeEnabled();
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Edit and retry", exact: true }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Mark resolved", exact: true }))
+      .not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await expect
       .element(
@@ -329,7 +335,7 @@ it("resolves a failure from Needs attention while retaining unrelated attention,
   }
 });
 
-it("marks a closed issue in its drawer and refreshes the agent definition warning after configuration changes", async () => {
+it("names a run's issue in its drawer and offers the changed agent after configuration changes", async () => {
   const onIssue = RunView.make({
     ...run,
     itemKey: ItemKey.make('["github","resolution/project",1]'),
@@ -397,21 +403,11 @@ it("marks a closed issue in its drawer and refreshes the agent definition warnin
       ),
     );
     const drawer = page.getByRole("dialog");
-    // The title is the loop and the verdict; the task, the agent, and the opened time follow.
+    // No board card gives the issue's title, so the loop follows its number.
     await expect
-      .element(drawer.getByRole("heading", { name: "implement Failed", exact: true }))
+      .element(drawer.getByRole("heading", { name: "#1 implement", exact: true }))
       .toBeVisible();
-    const task = drawer.getByRole("link", { name: /^Issue #1, closed/u });
-    await expect
-      .element(task)
-      .toHaveAttribute(
-        "href",
-        "/projects/resolution-project/tasks/1?repository=resolution%2Fproject",
-      );
-    await expect.element(drawer.getByText("developer", { exact: true })).toBeVisible();
-    expect(document.querySelector("[data-slot=sheet-header] time")?.getAttribute("datetime")).toBe(
-      run.openedAt,
-    );
+    await expect.element(drawer.getByRole("button", { name: /^Failed/u })).toBeVisible();
     await expect
       .element(
         drawer
@@ -432,9 +428,7 @@ it("marks a closed issue in its drawer and refreshes the agent definition warnin
     await expect
       .element(needs.getByRole("region", { name: "Run failed (1)", includeHidden: true }))
       .not.toBeInTheDocument();
-    const warning = drawer.getByText("The loaded definition of developer has changed.", {
-      exact: false,
-    });
+    const warning = drawer.getByRole("button", { name: "Retry with current agent", exact: true });
     await expect.element(warning).not.toBeInTheDocument();
     const changed = JSON.stringify(
       Schema.encodeSync(RunDetailView)(
@@ -453,7 +447,9 @@ it("marks a closed issue in its drawer and refreshes the agent definition warnin
         changes: [{ kind: "configuration", id: "instance" }],
       }),
     );
-    await expect.element(warning).toBeVisible();
+    await expect
+      .element(warning)
+      .toHaveAccessibleDescription(/^The loaded definition of developer has changed\./u);
   } finally {
     flushSync(() => root.unmount());
     queryClient.clear();
@@ -948,10 +944,7 @@ it("shows a passed run's result without its outcome marker, and its transcript, 
   const { close } = await openDrawer(passedRun(RunId.make("tabs-run")));
   try {
     const drawer = page.getByRole("dialog");
-    // The title drops the loop's project, and the outcome is the verdict.
-    await expect
-      .element(drawer.getByRole("heading", { name: "review-pr Passed", exact: true }))
-      .toBeVisible();
+    await expect.element(drawer.getByRole("button", { name: /^Succeeded/u })).toBeVisible();
     const tabs = drawer.getByRole("tab");
     await expect
       .poll(() => tabs.elements().map((tab) => tab.textContent))
@@ -1023,12 +1016,14 @@ it("shows the label of a run state it doesn't know, and only the actions of the 
   try {
     const drawer = page.getByRole("dialog");
     await expect
-      .element(drawer.getByRole("heading", { name: "review-pr Parked until Monday", exact: true }))
+      .element(drawer.getByRole("button", { name: /^Parked until Monday/u }))
       .toBeVisible();
-    await expect.element(drawer.getByRole("button", { name: "Cancel run" })).toBeVisible();
     await expect
       .element(drawer.getByRole("button", { name: /Retry|Unpark/ }))
       .not.toBeInTheDocument();
+    await drawer.getByRole("button", { name: "More actions", exact: true }).click();
+    await expect.element(page.getByRole("menuitem", { name: "Cancel run" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: /Unpark/ })).not.toBeInTheDocument();
   } finally {
     close();
   }
@@ -1039,9 +1034,7 @@ it("leaves the page behind clickable, stays open after a click outside, and clos
   const { router, close } = await openDrawer(passedRun(RunId.make("beside-run")));
   try {
     const drawer = page.getByRole("dialog");
-    await expect
-      .element(drawer.getByRole("heading", { name: "review-pr Passed", exact: true }))
-      .toBeVisible();
+    await expect.element(drawer.getByRole("button", { name: /^Succeeded/u })).toBeVisible();
     expect(document.querySelector("[data-slot=sheet-overlay]")).toBeNull();
     const sidebar = () => document.querySelector("[data-slot=sidebar]")?.getAttribute("data-state");
     expect(sidebar()).toBe("expanded");
@@ -1061,9 +1054,7 @@ it("shows no message box to a session without a member", async () => {
   const { close } = await openDrawer(passedRun(RunId.make("local-run")));
   try {
     const drawer = page.getByRole("dialog");
-    await expect
-      .element(drawer.getByRole("heading", { name: "review-pr Passed", exact: true }))
-      .toBeVisible();
+    await expect.element(drawer.getByRole("button", { name: /^Succeeded/u })).toBeVisible();
     await expect
       .element(drawer.getByPlaceholder("Message the supervisor about this run", { exact: false }))
       .not.toBeInTheDocument();
@@ -1167,7 +1158,9 @@ it("shows the push refusal on the run page and in Needs attention alongside reta
       await tooltipText(needs.getByText("implement · resolution/project", { exact: false })),
     ).toBe(message);
     await userEvent.keyboard("{Escape}");
-    await expect.element(page.getByText("GitHub refused push", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("GitHub refused push", { exact: true }).first())
+      .toBeVisible();
     await expect.element(page.getByText(message, { exact: true }).last()).toBeVisible();
     await expect.element(page.getByText("/worker/checkout", { exact: true })).toBeVisible();
   } finally {

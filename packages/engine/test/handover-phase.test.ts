@@ -1,29 +1,15 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { type AttemptFailure, InfraFailure } from "@usine/core/attempt/failure";
+import { InfraFailure } from "@usine/core/attempt/failure";
 import type { InstanceDirectory } from "@usine/core/instance";
 import type { RunId } from "@usine/core/run";
 import { StepCompletion } from "@usine/core/step/result";
-import { Context, DateTime, Deferred, Effect, Exit, Fiber, Layer, Option, Scope } from "effect";
-import { SqlClient } from "effect/sql";
-import { RunEngine } from "../src/engine/engine.ts";
+import { DateTime, Deferred, Effect, Fiber, Option } from "effect";
+import type { RunEngine } from "../src/engine/engine.ts";
 import type { AttemptPhase } from "../src/engine/phase.ts";
-import { type ExecutionSink, type StepExecution, StepExecutor } from "../src/step-executor.ts";
-import {
-  engineLayer,
-  polling,
-  slottedExecutor,
-  stepResult,
-  submission,
-  waitFor,
-  withInstance,
-} from "./support.ts";
-
-type Execute = (
-  execution: StepExecution,
-  io: ExecutionSink,
-) => Effect.Effect<StepCompletion, AttemptFailure>;
+import type { ExecutionSink, StepExecution } from "../src/step-executor.ts";
+import { polling, startEngine, stepResult, submission, waitFor, withInstance } from "./support.ts";
 
 const result = stepResult("done");
 const completion = StepCompletion.fromResult(result);
@@ -47,38 +33,6 @@ const send = (
   );
 const started = AttemptChannel.Started.make({});
 const final = AttemptChannel.Final.make({ result });
-
-/** Builds an engine in its own scope. A live Attempt is one that the engine reattaches. */
-const startEngine = Effect.fn("test.startEngine")(function* (
-  directory: InstanceDirectory,
-  execute: Execute,
-  options: { readonly live?: boolean; readonly interrupt?: Effect.Effect<void> } = {},
-) {
-  const parent = yield* Scope.Scope;
-  const scope = yield* Scope.fork(parent);
-  const { executor } = yield* slottedExecutor([]);
-  const executorServices = yield* Layer.build(executor);
-  const base = Context.get(executorServices, StepExecutor);
-  const services = yield* Scope.provide(
-    Layer.build(
-      engineLayer(
-        directory,
-        Layer.succeed(StepExecutor)({
-          ...base,
-          isLive: () => Effect.succeed(options.live === true),
-          interrupt: () => options.interrupt ?? Effect.void,
-          execute,
-        }),
-      ),
-    ),
-    scope,
-  );
-  return {
-    engine: Context.get(services, RunEngine),
-    sql: Context.get(services, SqlClient.SqlClient),
-    stop: Scope.close(scope, Exit.void),
-  };
-});
 
 /** Waits until the Attempt of the Run is in `phase`, and fails if it doesn't get there. */
 const reaches = Effect.fn("test.reaches")(function* (

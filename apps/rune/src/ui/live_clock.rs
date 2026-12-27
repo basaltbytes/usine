@@ -12,6 +12,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use rune::{El, LiveText, Tx, WakeKey, text};
 use rune_kit::{ToastEffect, ToastEvent};
+use usine_rune_core::transcript::{age_ms_label, elapsed_ms_label};
 
 use crate::state::{AppState, duration_label_web};
 
@@ -31,6 +32,8 @@ pub enum LiveClockKind {
     /// 1s cadence: `duration_label_web` (`25s`, `2 min`, `1 h 4 min`), optionally with a base
     /// duration offset and prefix/suffix (e.g. `at least 2 min` or `4 min*`).
     RunDuration,
+    /// 1s cadence: `elapsed_ms_label` (`40s`, `22m`, `1h 4m`), optionally with a base duration.
+    RunElapsed,
     /// 1s cadence: compact `elapsed_since_label` (`14s`, `3m 12s`, `2h 5m`).
     ToolElapsed,
     /// 1s cadence: `just now`, `14s ago`, `2m ago`, `1h ago`, `3d ago`.
@@ -42,18 +45,20 @@ pub enum LiveClockKind {
     /// 15s cadence: `Checked just now`, `Checked 12s ago`, `Checked 1m ago`.
     CheckedPrefix,
     /// 30s cadence: `now`, `12m`, `3h`, `2d`.
-    BoardElapsed,
+    Age,
 }
 
 impl LiveClockKind {
     /// Default wake interval for this clock kind.
     pub const fn cadence(self) -> Duration {
         match self {
-            Self::RunDuration | Self::ToolElapsed | Self::AgoSeconds | Self::LastActivityPrefix => {
-                Duration::from_secs(1)
-            }
+            Self::RunDuration
+            | Self::RunElapsed
+            | Self::ToolElapsed
+            | Self::AgoSeconds
+            | Self::LastActivityPrefix => Duration::from_secs(1),
             Self::OverviewAgo | Self::CheckedPrefix => Duration::from_secs(15),
-            Self::BoardElapsed => Duration::from_secs(30),
+            Self::Age => Duration::from_secs(30),
         }
     }
 
@@ -61,12 +66,14 @@ impl LiveClockKind {
     const fn placeholder(self) -> &'static str {
         match self {
             Self::RunDuration => "10 h 59 min",
+            // Another fact follows it on the line, so it takes no more room than it needs.
+            Self::RunElapsed => "",
             Self::ToolElapsed => "59m 59s",
             Self::AgoSeconds => "999d ago",
             Self::LastActivityPrefix => "Last activity 999d ago",
             Self::OverviewAgo => "2026-12-08",
             Self::CheckedPrefix => "Checked 999d ago",
-            Self::BoardElapsed => "999d",
+            Self::Age => "999d",
         }
     }
 
@@ -87,12 +94,16 @@ impl LiveClockKind {
                 let body = duration_label_web(total_ms);
                 format!("{prefix}{body}{suffix}")
             }
+            Self::RunElapsed => {
+                let body = elapsed_ms_label(elapsed_ms.max(0).saturating_add_unsigned(base_ms));
+                format!("{prefix}{body}{suffix}")
+            }
             Self::ToolElapsed => format_tool_elapsed_secs(secs),
             Self::AgoSeconds => format_ago_seconds(secs),
             Self::LastActivityPrefix => format!("Last activity {}", format_ago_seconds(secs)),
             Self::OverviewAgo => format_overview_ago(elapsed_ms / 1_000, fallback_date),
             Self::CheckedPrefix => format_checked_prefix(secs),
-            Self::BoardElapsed => format_board_elapsed(secs),
+            Self::Age => age_ms_label(elapsed_ms),
         }
     }
 }
@@ -184,21 +195,6 @@ fn format_checked_prefix(secs: u64) -> String {
     }
 }
 
-fn format_board_elapsed(secs: u64) -> String {
-    if secs < 60 {
-        return "now".to_owned();
-    }
-    let mins = secs / 60;
-    if mins < 60 {
-        return format!("{mins}m");
-    }
-    let hours = mins / 60;
-    if hours < 24 {
-        return format!("{hours}h");
-    }
-    format!("{}d", hours / 24)
-}
-
 #[derive(Clone, Debug)]
 struct ClockEntry {
     handle: LiveText,
@@ -226,7 +222,11 @@ impl ClockEntry {
     fn fit(&mut self, shown: &str) -> bool {
         let outgrown = shown.chars().count() > self.reserved.chars().count();
         if outgrown {
-            shown.clone_into(&mut self.reserved);
+            self.reserved = match self.kind {
+                // Minutes follow the seconds, and an `m` is wider than an `s`.
+                LiveClockKind::RunElapsed => shown.replace('s', "m"),
+                _ => shown.to_owned(),
+            };
         }
         outgrown
     }
@@ -241,8 +241,11 @@ impl ClockEntry {
         if let Some(override_cadence) = self.cadence_override {
             return Some(override_cadence);
         }
-        // `RunDuration` switches from seconds to minute resolution past 60s, so relax 1s ticks to 15s.
-        if self.kind == LiveClockKind::RunDuration {
+        // These show whole minutes past 60s, so relax 1s ticks to 15s.
+        if matches!(
+            self.kind,
+            LiveClockKind::RunDuration | LiveClockKind::RunElapsed
+        ) {
             let elapsed_ms = now_ms.saturating_sub(since_ms).max(0) as u64;
             if self.base_ms.saturating_add(elapsed_ms) >= 60_000 {
                 return Some(Duration::from_secs(15));
@@ -336,7 +339,7 @@ impl LiveClockStore {
         self.bind_full(key, since_iso, kind, 0, "", "", None, fallback_now_ms)
     }
 
-    /// Binds (or reuses) a `LiveClockKind::BoardElapsed` clock for the age of settled work: it
+    /// Binds (or reuses) a `LiveClockKind::Age` clock for the age of settled work: it
     /// ticks each minute during the first hour, then at [`AGE_CADENCE`].
     pub fn bind_age(
         &self,
@@ -352,7 +355,7 @@ impl LiveClockStore {
         } else {
             AGE_CADENCE
         };
-        let kind = LiveClockKind::BoardElapsed;
+        let kind = LiveClockKind::Age;
         self.bind_full(
             key,
             since_iso,
@@ -367,7 +370,7 @@ impl LiveClockStore {
 
     /// Binds (or reuses) a `LiveClockKind::RunDuration` clock with an accumulated `base_ms`
     /// offset, optional prefix/suffix (such as `"at least "` or `"*"`), and optional cadence
-    /// override (e.g. `15s` on Overview or `30s` on Tasks/TaskDetail).
+    /// override (e.g. `30s` on Tasks/TaskDetail).
     #[allow(clippy::too_many_arguments)]
     pub fn bind_duration(
         &self,
@@ -387,6 +390,34 @@ impl LiveClockStore {
             prefix,
             suffix,
             cadence_override,
+            fallback_now_ms,
+        )
+    }
+
+    /// Binds (or reuses) a [`LiveClockKind::RunElapsed`] clock that starts at `base_ms`, after
+    /// `prefix`.
+    pub fn bind_elapsed(
+        &self,
+        key: impl Into<String>,
+        since_iso: &str,
+        base_ms: u64,
+        prefix: &'static str,
+        fallback_now_ms: Option<i64>,
+    ) -> LiveClock {
+        let kind = LiveClockKind::RunElapsed;
+        let now_ms = fallback_now_ms.unwrap_or_else(|| Utc::now().timestamp_millis());
+        let elapsed = DateTime::parse_from_rfc3339(since_iso)
+            .map_or(0, |since| (now_ms - since.timestamp_millis()).max(0));
+        // From the first minute on it shows whole minutes.
+        let minutes = base_ms.saturating_add(elapsed.unsigned_abs()) >= 60_000;
+        self.bind_full(
+            key,
+            since_iso,
+            kind,
+            base_ms,
+            prefix,
+            "",
+            minutes.then(|| Duration::from_secs(15)),
             fallback_now_ms,
         )
     }
@@ -590,7 +621,10 @@ pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let scripts_changed = state.poll_scripts(now, tx);
     let toast_changed = poll_toast_timers(state, now, tx);
     let image_decoded = state.poll_decodes();
-    let changed = press_ended || refresh_changed || scripts_changed || image_decoded;
+    let card_changed = state.hover_cards.poll(now, tx);
+    let feedback_changed = state.poll_copied(now, tx) || card_changed;
+    let changed =
+        press_ended || refresh_changed || scripts_changed || image_decoded || feedback_changed;
 
     if state.deterministic_now_ms.is_some() {
         tx.cancel_wake(LIVE_CLOCK_WAKE);
@@ -717,19 +751,19 @@ mod tests {
             "Checked 1m ago"
         );
         assert_eq!(
-            LiveClockKind::BoardElapsed.format_elapsed(45_000, 0, "", "", ""),
+            LiveClockKind::Age.format_elapsed(45_000, 0, "", "", ""),
             "now"
         );
         assert_eq!(
-            LiveClockKind::BoardElapsed.format_elapsed(720_000, 0, "", "", ""),
+            LiveClockKind::Age.format_elapsed(720_000, 0, "", "", ""),
             "12m"
         );
         assert_eq!(
-            LiveClockKind::BoardElapsed.format_elapsed(10_800_000, 0, "", "", ""),
+            LiveClockKind::Age.format_elapsed(10_800_000, 0, "", "", ""),
             "3h"
         );
         assert_eq!(
-            LiveClockKind::BoardElapsed.format_elapsed(172_800_000, 0, "", "", ""),
+            LiveClockKind::Age.format_elapsed(172_800_000, 0, "", "", ""),
             "2d"
         );
     }
@@ -752,7 +786,7 @@ mod tests {
         let board_h = store.bind(
             "board-1",
             base_iso,
-            LiveClockKind::BoardElapsed,
+            LiveClockKind::Age,
             Some(base_ms + 5_000),
         );
         store.end_frame();
@@ -778,7 +812,7 @@ mod tests {
         let board_h2 = store.bind(
             "board-1",
             base_iso,
-            LiveClockKind::BoardElapsed,
+            LiveClockKind::Age,
             Some(base_ms + 120_000),
         );
         store.end_frame();
@@ -948,7 +982,7 @@ mod tests {
                     out_of_memory: None,
                 }],
                 approval: None,
-                approval_reason: None,
+                approval_decision: None,
                 run_again: None,
                 result_message: None,
                 pull_request_url: None,
@@ -1116,7 +1150,7 @@ mod tests {
             closed_at: None,
             attempts: Vec::new(),
             approval: None,
-            approval_reason: None,
+            approval_decision: None,
             run_again: None,
             pull_request_url: None,
             failure_unresolved: false,
@@ -1146,7 +1180,8 @@ mod tests {
             Some(Duration::from_secs(15))
         );
 
-        // Running attempt on Overview -> 1s cadence.
+        // Running attempt on Overview -> 15s cadence, for its last activity.
+        state.desk.last_outcomes.clear();
         state.desk.running.push(RunningAttemptView {
             run: summary_run.clone(),
             attempt: AttemptSummaryView {
@@ -1168,11 +1203,12 @@ mod tests {
             },
             item: None,
             last_activity_at: None,
+            current_call: None,
             warnings: Vec::new(),
         });
         assert_eq!(
             state.expected_live_clock_cadence(),
-            Some(Duration::from_secs(1))
+            Some(Duration::from_secs(15))
         );
 
         // Board and Tasks routes detect live runs inside unfolded `folded_lanes`.
@@ -1208,6 +1244,8 @@ mod tests {
                 ..FoldedLaneState::default()
             },
         );
+        // The attempts in the sidebar ask for more.
+        state.desk.running.clear();
         state.route = Route::Board {
             project: "alpha".to_owned(),
         };

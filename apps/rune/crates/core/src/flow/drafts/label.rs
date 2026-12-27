@@ -1,7 +1,7 @@
 //! Label draft state, validation helpers, and post-save label draft reconciliation.
 
 use crate::flow::graph::{LabelFields, same_label};
-use crate::flow::save::{EntitySaveResult, EntitySaveStatus};
+use crate::flow::save::{EntitySaveFailure, EntitySaveResult, EntitySaveStatus};
 
 /// Active rename carried by a [`LabelDraft`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,7 +27,7 @@ pub struct LabelDraft {
     pub base: Option<LabelFields>,
     /// New label name when a rename created the target label but deleting the old label failed/skipped.
     pub created: Option<String>,
-    pub failure: Option<EntitySaveStatus>,
+    pub failure: Option<EntitySaveFailure>,
 }
 
 impl LabelDraft {
@@ -150,8 +150,10 @@ pub(super) fn label_after_save(
     let failure = [created, removed]
         .into_iter()
         .flatten()
-        .find(|r| !matches!(r.status, EntitySaveStatus::Saved { .. }))
-        .map(|r| r.status.clone());
+        .find_map(|r| match &r.status {
+            EntitySaveStatus::NotSaved(failure) => Some(failure.clone()),
+            EntitySaveStatus::Saved { .. } | EntitySaveStatus::Skipped { .. } => None,
+        });
 
     let next_created = if renamed && created_saved && !draft.deleted && next_base.is_some() {
         Some(draft.name.clone())

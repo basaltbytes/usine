@@ -3,6 +3,7 @@ import type { LoopName } from "@usine/core/loop";
 import { DateTime, Match, Option } from "effect";
 import type { ReactNode } from "react";
 import { messageText, nextTryLabel, resetsLabel } from "~/lib/needs-you/strings";
+import { approvalAskLine } from "~/lib/runs/strings";
 import { SeverityIcon } from "~/components/display/severity-icon";
 
 /** What a need's row shows from the need's own fields, in Needs attention and among the dismissed. */
@@ -40,10 +41,10 @@ export const needRow = (need: NeedView): NeedRow =>
       description: notice.message,
       since: DateTime.formatIso(since),
     }),
-    ApprovalNeed: ({ loop, approvalReason }) => ({
+    ApprovalNeed: ({ loop, approvalDecision }) => ({
       heading: loop,
       loop,
-      description: approvalReason,
+      description: approvalAskLine(approvalDecision),
     }),
     EffectExpansionFailureNeed: ({ loop, notice }) => ({
       loop,

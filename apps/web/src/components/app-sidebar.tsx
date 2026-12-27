@@ -10,7 +10,10 @@ import {
 import { conversationsTitle } from "~/lib/conversations/strings";
 import { Link, useMatchRoute } from "@tanstack/react-router";
 import type { ProjectId } from "@usine/core/project";
+import type { RunId } from "@usine/core/run";
 import { RepositoryMark } from "~/components/repository-mark";
+import { RunningSection } from "~/components/runs/running-section";
+import type { RunningGroup } from "~/lib/runs/running";
 import {
   Sidebar,
   SidebarContent,
@@ -97,6 +100,10 @@ type AppSidebarProps = {
   /** Total Needs you entries, including those without a Project. */
   readonly needsYouTotal: number;
   readonly runningTotal: number;
+  /** The work in progress and what waits for the operator, by project. */
+  readonly running: ReadonlyArray<RunningGroup>;
+  /** The run whose page is open, if any. */
+  readonly openRun: RunId | undefined;
   readonly live: boolean;
 };
 
@@ -107,6 +114,8 @@ export const AppSidebar = ({
   needsYou,
   needsYouTotal,
   runningTotal,
+  running,
+  openRun,
   live,
 }: AppSidebarProps) => {
   const conversations = useShowsView("conversations");
@@ -131,159 +140,163 @@ export const AppSidebar = ({
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  content="summary"
-                  isActive={view === "desk"}
-                  render={<Link to="/" />}
-                >
-                  <SquaresFourIcon aria-hidden="true" />
-                  <span>Overview</span>
-                </SidebarMenuButton>
-                <SidebarMenuBadge variant="summary" className="right-2">
-                  <span className="text-run-active">
-                    {runningTotal}
-                    <span className="sr-only"> running</span>
-                  </span>
-                  {needsYouTotal > 0 && (
-                    <span className="text-needs-you">
-                      {needsYouTotal}
-                      <span className="sr-only"> need attention</span>
-                    </span>
-                  )}
-                </SidebarMenuBadge>
-              </SidebarMenuItem>
-              {conversations && (
+      {/* The rows of Running fill the sidebar up to its edges, past the padding of the inset one. */}
+      <SidebarContent className="group-data-[variant=inset]:-mx-2">
+        <div className="group-data-[variant=inset]:px-2">
+          <SidebarGroup>
+            <SidebarGroupContent>
+              <SidebarMenu>
                 <SidebarMenuItem>
                   <SidebarMenuButton
-                    isActive={view === "conversations"}
-                    render={<Link to="/conversations" />}
+                    content="summary"
+                    isActive={view === "desk"}
+                    render={<Link to="/" />}
                   >
-                    <ChatsCircleIcon aria-hidden="true" />
-                    <span>{conversationsTitle}</span>
+                    <SquaresFourIcon aria-hidden="true" />
+                    <span>Overview</span>
                   </SidebarMenuButton>
+                  <SidebarMenuBadge variant="summary" className="right-2">
+                    <span className="text-run-active">
+                      {runningTotal}
+                      <span className="sr-only"> running</span>
+                    </span>
+                    {needsYouTotal > 0 && (
+                      <span className="text-needs-you">
+                        {needsYouTotal}
+                        <span className="sr-only"> need attention</span>
+                      </span>
+                    )}
+                  </SidebarMenuBadge>
                 </SidebarMenuItem>
-              )}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-        <SidebarGroup spacing="section">
-          <SidebarGroupLabel>Projects</SidebarGroupLabel>
-          {configuration && can.createEntity.project.allowed && (
-            <TextTooltip text={navigationCopy.newProject} repeats>
-              <SidebarGroupAction
-                aria-label={navigationCopy.newProject}
-                render={<Link to="/projects/new" />}
-              >
-                <PlusIcon aria-hidden="true" />
-              </SidebarGroupAction>
-            </TextTooltip>
-          )}
-          <SidebarGroupContent>
-            <SidebarMenu spacing="relaxed">
-              {projects.map((entry) => {
-                const count = needsYou.get(projectId(entry)) ?? 0;
-                const params = { project: projectId(entry) };
-                const current = project === projectId(entry);
-                const repositories = entry.repositories.length;
-                return (
-                  <SidebarMenuItem key={projectId(entry)}>
-                    {/* On Board and Tasks pages that row is active; on other Project pages, such as
-                      a Run page, the Project row is active. */}
-                    <TextTooltip
-                      text={repositories > 1 ? repositoryCountLabel(repositories) : undefined}
+                {conversations && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      isActive={view === "conversations"}
+                      render={<Link to="/conversations" />}
                     >
-                      <SidebarMenuButton
-                        content={count > 0 ? "action" : undefined}
-                        isActive={current && view === "project"}
-                        render={<Link to="/projects/$project" params={params} />}
+                      <ChatsCircleIcon aria-hidden="true" />
+                      <span>{conversationsTitle}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+          {running.length > 0 && <RunningSection groups={running} openRun={openRun} />}
+          <SidebarGroup spacing="section">
+            <SidebarGroupLabel>Projects</SidebarGroupLabel>
+            {configuration && can.createEntity.project.allowed && (
+              <TextTooltip text={navigationCopy.newProject} repeats>
+                <SidebarGroupAction
+                  aria-label={navigationCopy.newProject}
+                  render={<Link to="/projects/new" />}
+                >
+                  <PlusIcon aria-hidden="true" />
+                </SidebarGroupAction>
+              </TextTooltip>
+            )}
+            <SidebarGroupContent>
+              <SidebarMenu spacing="relaxed">
+                {projects.map((entry) => {
+                  const count = needsYou.get(projectId(entry)) ?? 0;
+                  const params = { project: projectId(entry) };
+                  const current = project === projectId(entry);
+                  const repositories = entry.repositories.length;
+                  return (
+                    <SidebarMenuItem key={projectId(entry)}>
+                      {/* On Board and Tasks pages that row is active; on other Project pages, such as
+                      a Run page, the Project row is active. */}
+                      <TextTooltip
+                        text={repositories > 1 ? repositoryCountLabel(repositories) : undefined}
                       >
-                        <RepositoryMark repository={entry.repository} />
-                        <span>{projectName(entry)}</span>
-                      </SidebarMenuButton>
-                    </TextTooltip>
-                    {count > 0 && <AttentionCount count={count} />}
-                    {/* The open project, and the only project, lists its pages. Sub-row icons line
+                        <SidebarMenuButton
+                          content={count > 0 ? "action" : undefined}
+                          isActive={current && view === "project"}
+                          render={<Link to="/projects/$project" params={params} />}
+                        >
+                          <RepositoryMark repository={entry.repository} />
+                          <span>{projectName(entry)}</span>
+                        </SidebarMenuButton>
+                      </TextTooltip>
+                      {count > 0 && <AttentionCount count={count} />}
+                      {/* The open project, and the only project, lists its pages. Sub-row icons line
                       up with the project name, and fills span the full row. */}
-                    {(current || projects.length === 1) && (
-                      <SidebarMenuSub variant="flat" className="mx-0 translate-x-0">
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton
-                            indent="icon"
-                            isActive={current && view === "board"}
-                            className="translate-x-0"
-                            render={<Link to="/projects/$project" params={params} />}
-                          >
-                            <KanbanIcon aria-hidden="true" />
-                            <span>Board</span>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton
-                            indent="icon"
-                            isActive={current && view === "tasks"}
-                            className="translate-x-0"
-                            render={<Link to="/projects/$project/tasks" params={params} />}
-                          >
-                            <ListChecksIcon aria-hidden="true" />
-                            <span>Tasks</span>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                        {projectPages
-                          .filter(({ tab }) => tab === null)
-                          .map(({ to, label, icon: Glyph }) => (
-                            <SidebarMenuSubItem key={to}>
-                              <SidebarMenuSubButton
-                                indent="icon"
-                                isActive={current && matchRoute({ to, fuzzy: true }) !== false}
-                                className="translate-x-0"
-                                render={<Link to={to} params={params} />}
-                              >
-                                <Glyph aria-hidden="true" />
-                                <span>{label}</span>
-                              </SidebarMenuSubButton>
-                            </SidebarMenuSubItem>
-                          ))}
-                        {/* Settings is one row for its tabs: it opens the first one that the
-                          member gets and is active on each of them. */}
-                        {settingsTabs[0] !== undefined && (
+                      {(current || projects.length === 1) && (
+                        <SidebarMenuSub variant="flat" className="mx-0 translate-x-0">
                           <SidebarMenuSubItem>
                             <SidebarMenuSubButton
                               indent="icon"
-                              isActive={
-                                current &&
-                                settingsTabs.some(
-                                  ({ to }) => matchRoute({ to, fuzzy: true }) !== false,
-                                )
-                              }
+                              isActive={current && view === "board"}
                               className="translate-x-0"
-                              render={<Link to={settingsTabs[0].to} params={params} />}
+                              render={<Link to="/projects/$project" params={params} />}
                             >
-                              <GearSixIcon aria-hidden="true" />
-                              <span>{navigationCopy.settings}</span>
+                              <KanbanIcon aria-hidden="true" />
+                              <span>Board</span>
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
-                        )}
-                      </SidebarMenuSub>
-                    )}
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-        {instancePages.length > 0 && (
-          <SidebarGroup spacing="section">
-            <SidebarGroupLabel>{navigationCopy.instance}</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <InstanceMenu />
+                          <SidebarMenuSubItem>
+                            <SidebarMenuSubButton
+                              indent="icon"
+                              isActive={current && view === "tasks"}
+                              className="translate-x-0"
+                              render={<Link to="/projects/$project/tasks" params={params} />}
+                            >
+                              <ListChecksIcon aria-hidden="true" />
+                              <span>Tasks</span>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                          {projectPages
+                            .filter(({ tab }) => tab === null)
+                            .map(({ to, label, icon: Glyph }) => (
+                              <SidebarMenuSubItem key={to}>
+                                <SidebarMenuSubButton
+                                  indent="icon"
+                                  isActive={current && matchRoute({ to, fuzzy: true }) !== false}
+                                  className="translate-x-0"
+                                  render={<Link to={to} params={params} />}
+                                >
+                                  <Glyph aria-hidden="true" />
+                                  <span>{label}</span>
+                                </SidebarMenuSubButton>
+                              </SidebarMenuSubItem>
+                            ))}
+                          {/* Settings is one row for its tabs: it opens the first one that the
+                          member gets and is active on each of them. */}
+                          {settingsTabs[0] !== undefined && (
+                            <SidebarMenuSubItem>
+                              <SidebarMenuSubButton
+                                indent="icon"
+                                isActive={
+                                  current &&
+                                  settingsTabs.some(
+                                    ({ to }) => matchRoute({ to, fuzzy: true }) !== false,
+                                  )
+                                }
+                                className="translate-x-0"
+                                render={<Link to={settingsTabs[0].to} params={params} />}
+                              >
+                                <GearSixIcon aria-hidden="true" />
+                                <span>{navigationCopy.settings}</span>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          )}
+                        </SidebarMenuSub>
+                      )}
+                    </SidebarMenuItem>
+                  );
+                })}
+              </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
-        )}
+          {instancePages.length > 0 && (
+            <SidebarGroup spacing="section">
+              <SidebarGroupLabel>{navigationCopy.instance}</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <InstanceMenu />
+              </SidebarGroupContent>
+            </SidebarGroup>
+          )}
+        </div>
       </SidebarContent>
       <SidebarFooter spacing="roomy">
         <SessionMenu />

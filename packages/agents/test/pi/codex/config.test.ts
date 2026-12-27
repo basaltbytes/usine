@@ -211,7 +211,8 @@ describe.skipIf(!pinnedCli)("Codex configuration with the pinned CLI", () => {
   );
 
   for (const remote of [false, true]) {
-    it.live(
+    // The owner of a remote child process reads Linux's /proc.
+    it.live.skipIf(remote && process.platform !== "linux")(
       `keeps an already trusted checkout's project config disabled ${remote ? "over SSH" : "locally"}`,
       () =>
         Effect.scoped(

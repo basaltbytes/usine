@@ -7,9 +7,12 @@ use usine_rune_core::api::types::{
     Can, ConfigurationEntityKey, ConfigurationEntityView, FactoryOverview, ProjectView,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent};
-use usine_rune_core::flow::{EntitySaveResult, EntitySaveStatus, Focus};
+use usine_rune_core::flow::{
+    EntitySaveFailure, EntitySaveResult, EntitySaveStatus, Focus, LoopText,
+};
 
 use super::drawer::click_in_drawer;
+use super::yaml::sent_in;
 use super::{build_loops_runtime, can, click_key, project_entity, stored_entity};
 use crate::commands::ids;
 use crate::state::{AppState, Route};
@@ -17,8 +20,8 @@ use crate::ui::loops::state::LoopsAccess;
 use crate::ui::loops::{LoopsViewMode, open_loop_drawer};
 use crate::ui::tests::open_page;
 
-const ID: &str = "core/implement";
-const REVIEW: &str = "core/review";
+pub(super) const ID: &str = "core/implement";
+pub(super) const REVIEW: &str = "core/review";
 
 /// The controls that change a loop in the drawer of `core/implement`.
 const DRAWER_CONTROLS: [&str; 12] = [
@@ -36,30 +39,30 @@ const DRAWER_CONTROLS: [&str; 12] = [
     "drawer-step-input",
 ];
 
-fn refresh(rt: &mut Runtime<AppState>) {
+pub(super) fn refresh(rt: &mut Runtime<AppState>) {
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     rt.settle_all();
     rt.frame(1.0 / 60.0);
 }
 
-fn shows_text(rt: &Runtime<AppState>, expected: &str) -> bool {
+pub(super) fn shows_text(rt: &Runtime<AppState>, expected: &str) -> bool {
     rt.elements()
         .iter()
         .any(|element| element.text.as_deref() == Some(expected))
 }
 
-fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
+pub(super) fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
     rt.update(|s, tx| s.apply_backend_event(event, tx));
     refresh(rt);
 }
 
-fn implement(rt: &Runtime<AppState>) -> ConfigurationEntityView {
+pub(super) fn implement(rt: &Runtime<AppState>) -> ConfigurationEntityView {
     stored_entity("loop", ID, &rt.state.loops_ui.stored_loops[ID].0)
 }
 
 /// Delivers a read of the page. The read of the project's entity failed when `project` is `None`.
-fn read(
+pub(super) fn read(
     rt: &mut Runtime<AppState>,
     project: Option<ConfigurationEntityView>,
     entity: ConfigurationEntityView,
@@ -382,7 +385,7 @@ fn denied(rt: &Runtime<AppState>) -> ConfigurationEntityView {
 }
 
 /// Returns the next revision of the open loop, as another member saves it.
-fn next_revision(rt: &Runtime<AppState>, prompt: &str) -> ConfigurationEntityView {
+pub(super) fn next_revision(rt: &Runtime<AppState>, prompt: &str) -> ConfigurationEntityView {
     let mut entity = implement(rt);
     entity.number += 1;
     entity.text.push_str(prompt);
@@ -390,7 +393,7 @@ fn next_revision(rt: &Runtime<AppState>, prompt: &str) -> ConfigurationEntityVie
     entity
 }
 
-fn command_key(rt: &mut Runtime<AppState>, key: char) {
+pub(super) fn command_key(rt: &mut Runtime<AppState>, key: char) {
     rt.key(KeyEvent {
         key: Key::Command(key),
         mods: Mods {
@@ -400,14 +403,14 @@ fn command_key(rt: &mut Runtime<AppState>, key: char) {
     });
 }
 
-fn open_yaml(rt: &mut Runtime<AppState>) {
+pub(super) fn open_yaml(rt: &mut Runtime<AppState>) {
     click_key(rt, "drawer-mode-seg/segment1");
     refresh(rt);
     click_key(rt, "drawer-yaml-editor");
 }
 
 /// Returns the text that a member copies from the **YAML** tab.
-fn copied_yaml(rt: &mut Runtime<AppState>) -> Option<String> {
+pub(super) fn copied_yaml(rt: &mut Runtime<AppState>) -> Option<String> {
     let clipboard = rune::clipboard::memory();
     rt.use_clipboard(&clipboard);
     click_key(rt, "drawer-yaml-editor");
@@ -418,38 +421,44 @@ fn copied_yaml(rt: &mut Runtime<AppState>) -> Option<String> {
     clipboard.text().map(|text| text.to_string())
 }
 
-/// Returns the reply to a save of the open loop's form and of the lanes, which failed.
-fn form_saved(revision: u64) -> BackendEvent {
+/// Returns the request ID of the save that the server hasn't answered yet.
+pub(super) fn running_save(rt: &Runtime<AppState>) -> u64 {
+    rt.state.loops_ui.saving.expect("a running save")
+}
+
+/// Returns the reply to the running save: the form of `loop_id` is saved, and the lanes aren't.
+pub(super) fn form_saved(rt: &Runtime<AppState>, loop_id: &str, revision: u64) -> BackendEvent {
     let result = |id: String, key, status| EntitySaveResult { id, key, status };
     BackendEvent::FlowSaveFinished {
+        request_id: running_save(rt),
         project: "core".into(),
         results: vec![
             result(
-                format!("loop:{ID}"),
-                ConfigurationEntityKey::new("loop", ID),
+                format!("loop:{loop_id}"),
+                ConfigurationEntityKey::new("loop", loop_id),
                 EntitySaveStatus::Saved { revision },
             ),
             result(
                 "lanes".into(),
                 ConfigurationEntityKey::new("project", "core"),
-                EntitySaveStatus::Failed {
+                EntitySaveStatus::NotSaved(EntitySaveFailure::Failed {
                     message: "service unavailable".into(),
-                },
+                }),
             ),
         ],
         summary: "Saved 1 of 2 changes.".into(),
     }
 }
 
-fn yaml_tab(rt: &Runtime<AppState>) -> &str {
+pub(super) fn yaml_tab(rt: &Runtime<AppState>) -> &str {
     &rt.state.loops_ui.shown_yaml().text
 }
 
 /// Saves the YAML and returns the revision, the original text, and the text that the command names.
-fn save_yaml(
+pub(super) fn save_yaml(
     rt: &mut Runtime<AppState>,
     rx: &mut UnboundedReceiver<AppCommand>,
-) -> Option<(u64, String, String)> {
+) -> Option<(u64, LoopText, String)> {
     while rx.try_recv().is_ok() {}
     click_key(rt, "loops-save-btn");
     refresh(rt);
@@ -494,7 +503,8 @@ fn an_edit_undone_during_its_save_comes_back_with_access() {
                 refresh(&mut rt);
                 let sent = yaml_tab(&rt).to_owned();
                 let save = save_yaml(&mut rt, &mut rx);
-                assert_eq!(save, Some((old.number, old.text.clone(), sent.clone())));
+                let base = LoopText::Stored(old.text.clone());
+                assert_eq!(save, Some((old.number, base, sent.clone())));
 
                 click_key(&mut rt, "drawer-yaml-editor");
                 if pastes {
@@ -516,10 +526,11 @@ fn an_edit_undone_during_its_save_comes_back_with_access() {
                 assert_eq!(yaml_tab(&rt), stored.text, "{case}");
                 assert!(!rt.state.loops_ui.has_unsaved_changes(), "{case}");
                 let reply = BackendEvent::LoopTextSaved {
+                    request_id: running_save(&rt),
                     project: "core".into(),
                     name: ID.into(),
                     revision: stored.number,
-                    text: sent,
+                    text: sent_in(stored.number, &sent),
                 };
                 apply(&mut rt, reply);
                 assert_eq!(yaml_tab(&rt), stored.text, "{case}");
@@ -527,7 +538,8 @@ fn an_edit_undone_during_its_save_comes_back_with_access() {
                 read(&mut rt, Some(allowed), stored.clone());
                 assert_eq!(yaml_tab(&rt), old.text, "{case}");
                 let save = save_yaml(&mut rt, &mut rx);
-                assert_eq!(save, Some((stored.number, stored.text, old.text)), "{case}");
+                let base = LoopText::Stored(stored.text);
+                assert_eq!(save, Some((stored.number, base, old.text)), "{case}");
             }
         }
     }
@@ -721,7 +733,8 @@ fn losing_access_after_a_form_save_shows_the_last_read_of_the_loop() {
                 read(&mut rt, Some(allowed.clone()), entity);
             }
             let last = implement(&rt);
-            apply(&mut rt, form_saved(saved));
+            let reply = form_saved(&rt, ID, saved);
+            apply(&mut rt, reply);
 
             let ended = if fails {
                 reload_failure("core", "project", "core")
@@ -747,59 +760,41 @@ fn losing_access_after_a_form_save_shows_the_last_read_of_the_loop() {
     }
 }
 
-/// Catches the read that is kept for a viewer when it changes the form, the YAML, or the next save of
-/// a member who can still edit.
-#[test]
-fn a_form_save_leaves_an_editor_the_loop_that_they_saved() {
-    let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
-    let old = implement(&rt);
-    let allowed = project_entity(&rt.state);
-    click_key(&mut rt, "drawer-trig-without-rm-blocked");
-    let (saved, ..) = rt.state.loops_ui.effective_loop_pair(ID).unwrap();
-    for prompt in ["Implement the issue.", "Add tests."] {
-        let entity = next_revision(&rt, prompt);
-        read(&mut rt, Some(allowed.clone()), entity);
-    }
-    apply(&mut rt, form_saved(old.number + 1));
-    let (shown, ..) = rt.state.loops_ui.effective_loop_pair(ID).unwrap();
-    assert_eq!(shown.body, saved.body);
-
-    open_yaml(&mut rt);
-    assert!(!rt.state.loops_ui.has_unsaved_changes());
-    rt.paste("# Mine");
-    refresh(&mut rt);
-    let edited = yaml_tab(&rt).to_owned();
-    let save = save_yaml(&mut rt, &mut rx);
-    assert_eq!(save, Some((old.number + 1, old.text, edited)));
-}
-
 /// Catches YAML from before the last read or the last save of the YAML, for a member who saved twice
 /// before a reload of the project ended their access.
 #[test]
 fn losing_access_after_a_second_save_shows_the_latest_yaml() {
     for saves_yaml in [false, true] {
-        let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+        let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
         let allowed = project_entity(&rt.state);
         click_key(&mut rt, "drawer-trig-without-rm-blocked");
+        click_key(&mut rt, "loops-save-btn");
         let last = next_revision(&rt, "Implement the issue.");
         read(&mut rt, Some(allowed), last.clone());
-        apply(&mut rt, form_saved(last.number));
+        let reply = form_saved(&rt, ID, last.number);
+        apply(&mut rt, reply);
 
         let second = last.number + 1;
         let latest = if saves_yaml {
-            let text = format!("{}Add tests.", last.text);
+            open_yaml(&mut rt);
+            rt.paste("# Add tests");
+            refresh(&mut rt);
+            let (.., text) = save_yaml(&mut rt, &mut rx).expect("a save");
             let saved = BackendEvent::LoopTextSaved {
+                request_id: running_save(&rt),
                 project: "core".into(),
                 name: ID.into(),
                 revision: second,
-                text: text.clone(),
+                text: sent_in(second, &text),
             };
             apply(&mut rt, saved);
             text
         } else {
             click_key(&mut rt, "drawer-stream/segment1");
             assert!(rt.state.loops_ui.drafts.loops.contains_key(ID));
-            apply(&mut rt, form_saved(second));
+            click_key(&mut rt, "loops-save-btn");
+            let reply = form_saved(&rt, ID, second);
+            apply(&mut rt, reply);
             last.text
         };
         let (saved, ..) = rt.state.loops_ui.effective_loop_pair(ID).unwrap();
@@ -824,7 +819,8 @@ fn a_form_save_that_ends_after_access_leaves_no_yaml_edit() {
     let denied = denied(&rt);
     let saved = next_revision(&rt, "Implement the issue.");
     read(&mut rt, Some(denied.clone()), saved.clone());
-    apply(&mut rt, form_saved(saved.number));
+    let reply = form_saved(&rt, ID, saved.number);
+    apply(&mut rt, reply);
     click_key(&mut rt, "drawer-mode-seg/segment1");
     refresh(&mut rt);
     assert_eq!(yaml_tab(&rt), saved.text);

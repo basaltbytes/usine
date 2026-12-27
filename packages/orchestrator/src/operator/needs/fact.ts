@@ -26,6 +26,7 @@ import {
   needCompletionKeys,
   type KnownNeedView,
 } from "@usine/api/needs";
+import type { AttemptSummaryView, RunSummaryView } from "@usine/api/run";
 import { Match, Schema, Struct } from "effect";
 import { allowed, refused } from "@usine/core/can";
 import { coreMessage } from "@usine/api/messages";
@@ -54,9 +55,25 @@ export type CheckRunsWithheldFact = typeof CheckRunsWithheldFact.Type;
 export const CycleBudgetFact = fact(CycleBudgetNeed.fields);
 export type CycleBudgetFact = typeof CycleBudgetFact.Type;
 export const BackgroundWaitFact = fact(BackgroundWaitNeed.fields);
+export type BackgroundWaitFact = typeof BackgroundWaitFact.Type;
 export const PermissionRequestFact = fact(PermissionRequestNeed.fields);
 export const ApprovalFact = fact(ApprovalNeed.fields);
 export type ApprovalFact = typeof ApprovalFact.Type;
+/** Returns the fields of a need that say which brain and worker `attempt` runs on, and since when. */
+export const attemptAtWork = ({
+  brain,
+  worker,
+  startedAt,
+}: Pick<AttemptSummaryView, "brain" | "worker" | "startedAt">) => ({ brain, worker, startedAt });
+/** Returns the fields of a need that say who works on `run`: its newest attempt, or its agent. */
+export const runAtWork = (
+  run: Pick<RunSummaryView, "agentBrain" | "attempts">,
+): Pick<ApprovalFact, "brain" | "worker" | "startedAt"> => {
+  const attempt = run.attempts.at(-1);
+  return attempt === undefined
+    ? { brain: run.agentBrain, worker: null, startedAt: null }
+    : attemptAtWork(attempt);
+};
 export const BoardProjectionFact = fact(BoardProjectionNeed.fields);
 export type BoardProjectionFact = typeof BoardProjectionFact.Type;
 export const EffectExpansionFailureFact = fact(EffectExpansionFailureNeed.fields);

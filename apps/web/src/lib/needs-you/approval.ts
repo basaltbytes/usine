@@ -6,6 +6,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { runState } from "~/lib/testing/run-state";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
+import { ApprovalDecision, ApprovalLabel } from "@usine/core/run/approval";
 import { RunView } from "@usine/api/run";
 import { BoardItemLink } from "@usine/api/board";
 import { ApprovalNeed } from "@usine/api/needs";
@@ -15,8 +16,18 @@ import { completion } from "./fixture";
 export const repository = RepositoryName.make("approval/project");
 export const runId = RunId.make("approval-run");
 export const loop = LoopName.make("start-dev");
-export const approvalReason =
-  "Approval required: condition evaluated to true. Label ready-for-agent was set by usine-phildl (Bot)";
+const approvalDecision = ApprovalDecision.make({
+  required: true,
+  basis: "condition",
+  condition: 'item.labelEvents["ready-for-agent"].actor.type != "User"',
+  error: null,
+  askLabel: "ready-for-agent",
+  labels: [
+    ApprovalLabel.make({ label: "ready-for-agent", actor: "usine-phildl", actorType: "Bot" }),
+  ],
+});
+/** What asks for the approval, as the server's notice and the web's rows say it. */
+export const approvalReason = "ready-for-agent added by usine-phildl";
 export const waiting = RunView.make({
   item: rawItemRef(ItemKey.make("github:approval/project:367")),
   agentBrain: BrainSpec.make({
@@ -36,7 +47,7 @@ export const waiting = RunView.make({
   task: "Complete the issue",
   attempts: [],
   approval: null,
-  approvalReason,
+  approvalDecision,
   runAgain: null,
   resultMessage: null,
   pullRequestUrl: null,
@@ -61,7 +72,7 @@ export const approvalOf = (id: RunId, number: number, title: string) =>
     id: `approval-${id}`,
     repository,
     runId: id,
-    approvalReason,
+    approvalDecision,
     loop,
     item: BoardItemLink.make({
       itemKey: ItemKey.make(`github:approval/project:${number}`),

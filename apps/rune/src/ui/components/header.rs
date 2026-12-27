@@ -47,19 +47,33 @@ pub fn page_heading(
 }
 
 pub(super) fn page_status(state: &AppState, theme: &UsineTheme) -> El {
-    let mut line = match &state.refresh.last_updated {
+    let time = match &state.refresh.last_updated {
         Some(time) => format!("Last updated {time}"),
         None => "Waiting for the first refresh".to_owned(),
     };
-    if !state.sse_live {
-        line.push_str(" · Live updates disconnected. Checking every minute.");
-    }
-    if let Some(error) = state.refresh.warning() {
-        line.push_str(&format!(
-            " · Refresh failing for over a minute: {}. Showing last available data.",
+    let parts: Vec<String> = [time].into_iter().chain(warnings(state)).collect();
+    status(parts.join(" · "), theme)
+}
+
+/// What is wrong with the updates of a page that doesn't say when it was last updated.
+pub(crate) fn refresh_warning(state: &AppState, theme: &UsineTheme) -> Option<El> {
+    let warnings: Vec<String> = warnings(state).collect();
+    (!warnings.is_empty()).then(|| status(warnings.join(" · "), theme))
+}
+
+fn warnings(state: &AppState) -> impl Iterator<Item = String> {
+    let disconnected =
+        (!state.sse_live).then(|| "Live updates disconnected. Checking every minute.".to_owned());
+    let failing = state.refresh.warning().map(|error| {
+        format!(
+            "Refresh failing for over a minute: {}. Showing last available data.",
             error.trim_end_matches('.')
-        ));
-    }
+        )
+    });
+    disconnected.into_iter().chain(failing)
+}
+
+fn status(line: String, theme: &UsineTheme) -> El {
     text(line)
         .key("refresh-status")
         .role("status")

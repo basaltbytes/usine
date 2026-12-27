@@ -316,7 +316,7 @@ fn label_edit_form_body(state: &AppState, scene: &FlowSceneData, theme: &UsineTh
     );
 
     page::dialog_command(ids::EDITOR_SAVE, "Save changes", move |s: &mut AppState| {
-        if !s.loops_ui.saving && apply_label_form_submit(s, &names) {
+        if s.loops_ui.saving.is_none() && apply_label_form_submit(s, &names) {
             save_flow_changes(s);
         }
     });
@@ -626,7 +626,7 @@ fn apply_label_form_submit(state: &mut AppState, existing_names: &[String]) -> b
     let stored_labels = state.loops_ui.stored_labels.clone();
     let stored_project = state.loops_ui.fallback_project_entity();
     let stored_lanes = state.loops_ui.stored_lanes.clone();
-    let stored_loops: Vec<_> = state.loops_ui.stored_loops.values().cloned().collect();
+    let stored_loops: Vec<_> = state.loops_ui.current_loops().cloned().collect();
 
     state.loops_ui.drafts.apply_label_edit(
         &stored_labels,

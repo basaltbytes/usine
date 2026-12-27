@@ -19,7 +19,7 @@ use crate::flow::lanes::{
     without_lane_label,
 };
 use crate::flow::model::{FlowLoop, read_flow_loop};
-use crate::flow::save::{EntitySaveResult, EntitySaveStatus};
+use crate::flow::save::{EntitySaveFailure, EntitySaveResult, EntitySaveStatus};
 
 /// Compares two JSON values for deep equality, ignoring object key insertion order.
 pub fn same_json(left: &Value, right: &Value) -> bool {
@@ -113,7 +113,7 @@ pub struct LoopDraftEntry {
     pub stored_loop: FlowLoop,
     pub value: Value,
     pub flow: FlowLoop,
-    pub failure: Option<EntitySaveStatus>,
+    pub failure: Option<EntitySaveFailure>,
 }
 
 /// Draft state for a project's board lanes.
@@ -121,7 +121,7 @@ pub struct LoopDraftEntry {
 pub struct LanesDraft {
     pub stored: StoredEntity,
     pub lanes: Vec<FlowLane>,
-    pub failure: Option<EntitySaveStatus>,
+    pub failure: Option<EntitySaveFailure>,
 }
 
 /// Count of dirty drafts by category.
@@ -667,9 +667,9 @@ impl FlowDrafts {
                     self.loops.remove(&id);
                 }
                 EntitySaveStatus::Skipped { .. } => {}
-                other => {
+                EntitySaveStatus::NotSaved(failure) => {
                     if let Some(entry) = self.loops.get_mut(&id) {
-                        entry.failure = Some(other.clone());
+                        entry.failure = Some(failure.clone());
                     }
                 }
             }
@@ -702,17 +702,15 @@ impl FlowDrafts {
             }
         }
 
-        if let Some(res) = results
-            .iter()
-            .find(|r| r.id == "lanes" && !matches!(r.status, EntitySaveStatus::Skipped { .. }))
-        {
+        if let Some(res) = results.iter().find(|r| r.id == "lanes") {
             match &res.status {
                 EntitySaveStatus::Saved { .. } => {
                     self.lanes = None;
                 }
-                other => {
+                EntitySaveStatus::Skipped { .. } => {}
+                EntitySaveStatus::NotSaved(failure) => {
                     if let Some(lanes_draft) = self.lanes.as_mut() {
-                        lanes_draft.failure = Some(other.clone());
+                        lanes_draft.failure = Some(failure.clone());
                     }
                 }
             }
@@ -738,9 +736,9 @@ pub(crate) fn stored_lanes_use_label(lanes_draft: &LanesDraft, label_name: &str)
     read_lanes(&lanes_draft.stored.value).is_some_and(|lanes| lane_of(&lanes, label_name).is_some())
 }
 
-fn stale_failure(failure: &Option<EntitySaveStatus>) -> Option<EntitySaveStatus> {
+fn stale_failure(failure: &Option<EntitySaveFailure>) -> Option<EntitySaveFailure> {
     match failure {
-        Some(status @ EntitySaveStatus::Stale { .. }) => Some(status.clone()),
+        Some(stale @ EntitySaveFailure::Stale { .. }) => Some(stale.clone()),
         _ => None,
     }
 }

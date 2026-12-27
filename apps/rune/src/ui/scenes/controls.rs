@@ -141,6 +141,7 @@ fn buttons(theme: &UsineTheme) -> El {
     for (name, group, size) in [
         ("Small", "button-small", ControlSize::Small),
         ("Regular", "button-regular", ControlSize::Regular),
+        ("Large", "button-large", ControlSize::Large),
     ] {
         let button = |label: &str| {
             Button::new(label)

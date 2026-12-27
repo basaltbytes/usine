@@ -80,6 +80,7 @@ describe("auto-retry law", () => {
   });
   const capacity = ProviderCapacityFailure.make({ message: "At capacity" });
   const unpushed = InfraFailure.make({ message: "unpushed", cause: "", branchUnpushed: true });
+  const cut = InfraFailure.make({ message: "cut", cause: "", cutBeforeAgentStarted: true });
 
   it.effect("keeps older infrastructure failures retryable when no issues were recorded", () =>
     Effect.gen(function* () {
@@ -108,6 +109,28 @@ describe("auto-retry law", () => {
       expect(both.message).toBe("Expected agentFinished or branchUnpushed, not both");
       expect(() =>
         InfraFailure.make({ message: "", cause: "", agentFinished: true, branchUnpushed: true }),
+      ).toThrow();
+      // Each would let a restart override a rule that stops or limits the retry.
+      const cutEncoded = { ...encoded, cutBeforeAgentStarted: true } as const;
+      for (const contradictory of [
+        { ...cutEncoded, agentFinished: true },
+        { ...cutEncoded, branchUnpushed: true },
+        { ...cutEncoded, reportedIssues: [7] },
+      ] as const) {
+        const rejected = yield* Effect.flip(Schema.decodeEffect(InfraFailure)(contradictory));
+        expect(rejected.message).toContain("Expected cutBeforeAgentStarted without");
+      }
+      const notCut = yield* Effect.result(
+        Schema.decodeUnknownEffect(InfraFailure)({ ...encoded, cutBeforeAgentStarted: false }),
+      );
+      expect(Result.isFailure(notCut)).toBe(true);
+      expect(() =>
+        InfraFailure.make({
+          message: "",
+          cause: "",
+          cutBeforeAgentStarted: true,
+          reportedIssues: Option.some([IssueNumber.make(7)]),
+        }),
       ).toThrow();
     }),
   );
@@ -200,6 +223,16 @@ describe("auto-retry law", () => {
     expect(retries(infra, [unpushed, infra])).toBe(false);
     expect(retries(infra, [infra, unpushed])).toBe(false);
     expect(retries(unpushed, [infra, infra])).toBe(false);
+  });
+
+  it("always retries after a restart cut the preparation, and doesn't count the cut Attempts", () => {
+    const retries = (failure: InfraFailure, earlier: ReadonlyArray<InfraFailure>) =>
+      shouldAutoRetry({ failure, earlier: earlier.map(failed), maxAutoAttempts: n(3) });
+    expect(retries(cut, [cut, cut, cut])).toBe(true);
+    // Earlier failures that used up the cap don't make a restart fail the Run.
+    expect(retries(cut, [infra, infra])).toBe(true);
+    expect(retries(infra, [cut, cut, infra])).toBe(true);
+    expect(retries(infra, [cut, infra, infra])).toBe(false);
   });
 
   it("always retries a capacity refusal, and doesn't count refusals toward the cap", () => {

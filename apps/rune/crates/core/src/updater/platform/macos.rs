@@ -1,5 +1,7 @@
 //! macOS `.app` bundle detection, sibling staging, launch cleanup, and detached `--apply-update` swap.
 
+mod relaunch;
+
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
@@ -10,10 +12,12 @@ use chrono::Utc;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
+use crate::updater::platform::helper::ApplyHelper;
+use crate::updater::platform::macos::relaunch::{BundleProcesses, open_macos_bundle};
 use crate::updater::platform::predecessor::wait_for_app_exit;
 use crate::updater::platform::{
     PlatformError, StageRequest, StagedUpdate, clear_staged_receipt, is_dir_writable,
-    load_staged_receipt,
+    load_staged_receipt, remove_dir_if_exists,
 };
 use crate::updater::policy::InstallSource;
 use crate::updater::protocol::is_version_name;
@@ -29,7 +33,6 @@ pub const MACOS_BACKUP_PREFIX: &str = ".usine-update-prev-";
 /// CLI flag invoking the detached same-volume bundle swap helper.
 pub const APPLY_UPDATE_FLAG: &str = "--apply-update";
 
-#[cfg(target_os = "macos")]
 const LSREGISTER_PATH: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 
 /// Extracts the enclosing `.app` bundle path when `exe` is `<App>.app/Contents/MacOS/<binary>`
@@ -545,13 +548,19 @@ where
 }
 
 /// Executes the detached macOS `--apply-update` workflow: waits for the parent process to exit,
-/// verifies the staged bundle exists, performs a two-step swap with rollback, refreshes
-/// LaunchServices, and relaunches via `/usr/bin/open -a` when requested.
-pub fn run_apply_update(args: &ApplyUpdateArgs) -> Result<(), String> {
-    wait_for_app_exit(args.parent_pid)?;
+/// swaps the bundles with rollback, refreshes LaunchServices, and starts the new bundle when
+/// requested. If it doesn't start, posts a notification that asks the user to open it.
+pub(super) fn run_apply_update(args: &ApplyUpdateArgs, helper: &ApplyHelper) -> Result<(), String> {
+    wait_for_app_exit(args.parent_pid, helper)?;
+
+    let app = BundleProcesses::before_swap(&args.installed_path, helper);
 
     let staging_parent = args.staged_path.parent().map(Path::to_path_buf);
     let backup = swap_bundles_atomically(&args.installed_path, &args.staged_path)?;
+    helper.log(&format!(
+        "Installed the new version at {}",
+        args.installed_path.display()
+    ));
 
     if let Some(dir) = staging_parent
         && dir
@@ -559,81 +568,33 @@ pub fn run_apply_update(args: &ApplyUpdateArgs) -> Result<(), String> {
             .and_then(OsStr::to_str)
             .is_some_and(|name| name.starts_with(MACOS_STAGING_PREFIX))
     {
-        remove_dir_best_effort(&dir);
+        helper.remove_dir(&dir);
     }
 
-    register_launch_services(&args.installed_path);
-
-    if args.relaunch {
-        relaunch_macos_bundle(&args.installed_path)?;
+    if let Err(err) = helper.run(
+        Command::new(LSREGISTER_PATH)
+            .arg("-f")
+            .arg(&args.installed_path),
+    ) {
+        helper.log(&format!("LaunchServices wasn't refreshed: {err}"));
     }
 
-    remove_dir_best_effort(&backup);
-    Ok(())
-}
-
-fn register_launch_services(bundle: &Path) {
-    #[cfg(target_os = "macos")]
-    {
-        match Command::new(LSREGISTER_PATH)
-            .args(["-f"])
-            .arg(bundle)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-        {
-            Ok(status) => {
-                debug!(
-                    bundle = %bundle.display(),
-                    status = %status,
-                    "Refreshed LaunchServices registration"
-                );
-            }
-            Err(err) => {
-                debug!(
-                    bundle = %bundle.display(),
-                    error = %err,
-                    "LaunchServices registration skipped"
-                );
-            }
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = bundle;
-    }
-}
-
-fn relaunch_macos_bundle(bundle: &Path) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        // Deliberately omit `-n` so LaunchServices reuses the macOS Dock registration.
-        let output = Command::new("/usr/bin/open")
-            .args(["-a"])
-            .arg(bundle)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|err| format!("failed to run /usr/bin/open: {err}"))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-            return Err(format!(
-                "/usr/bin/open -a {} failed: {}",
-                bundle.display(),
-                if stderr.is_empty() {
-                    output.status.to_string()
-                } else {
-                    stderr
-                }
-            ));
-        }
+    let relaunched = if args.relaunch {
+        helper.relaunch(|attempt| open_macos_bundle(&args.installed_path, attempt, &app, helper))
+    } else {
         Ok(())
-    }
-    #[cfg(not(target_os = "macos"))]
+    };
+    if relaunched.is_err()
+        && let Err(err) = helper.run(Command::new("/usr/bin/osascript").args([
+            "-e",
+            r#"display notification "Usine was updated. Open it from Applications." with title "Usine""#,
+        ]))
     {
-        let _ = bundle;
-        Err("macOS bundle relaunch requires macOS".to_owned())
+        helper.log(&format!("The notification wasn't posted: {err}"));
     }
+
+    helper.remove_dir(&backup);
+    relaunched
 }
 
 /// Spawns the detached `--apply-update` helper process so the running app can exit cleanly.
@@ -682,9 +643,7 @@ pub fn handoff_apply_macos(staged: &StagedUpdate, relaunch: bool) -> Result<(), 
 }
 
 fn remove_dir_best_effort(path: &Path) {
-    if let Err(err) = fs::remove_dir_all(path)
-        && err.kind() != io::ErrorKind::NotFound
-    {
+    if let Err(err) = remove_dir_if_exists(path) {
         warn!(
             path = %path.display(),
             error = %err,
@@ -703,7 +662,16 @@ mod tests {
 
     use super::*;
 
-    fn create_fake_bundle(root: &Path, name: &str, version: &str) -> PathBuf {
+    /// Creates a bundle with an identifier that no installed app has.
+    pub(in crate::updater::platform::macos) fn create_fake_bundle(
+        root: &Path,
+        name: &str,
+        version: &str,
+    ) -> PathBuf {
+        create_bundle(root, name, "dev.usine.desktop-unit-test", version)
+    }
+
+    fn create_bundle(root: &Path, name: &str, bundle_id: &str, version: &str) -> PathBuf {
         let bundle = root.join(name);
         let macos = bundle.join("Contents").join("MacOS");
         fs::create_dir_all(&macos).expect("create MacOS dir");
@@ -716,7 +684,7 @@ mod tests {
   <key>CFBundleExecutable</key>
   <string>usine-rune</string>
   <key>CFBundleIdentifier</key>
-  <string>{MACOS_BUNDLE_ID}</string>
+  <string>{bundle_id}</string>
   <key>CFBundleShortVersionString</key>
   <string>{version}</string>
 </dict>
@@ -881,7 +849,7 @@ mod tests {
 
         // Build a real ad-hoc signed bundle for 0.11.0 and zip it with ditto.
         let build_root = tmp.path().join("build");
-        let new_app = create_fake_bundle(&build_root, "Usine.app", "0.11.0");
+        let new_app = create_bundle(&build_root, "Usine.app", MACOS_BUNDLE_ID, "0.11.0");
         fs::copy("/usr/bin/true", new_app.join("Contents/MacOS/usine-rune"))
             .expect("copy executable");
         let sign = Command::new("/usr/bin/codesign")

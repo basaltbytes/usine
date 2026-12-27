@@ -19,16 +19,16 @@ Inspect the failure message and worker preflight before retrying.
 1. Open the failed run from **Needs attention** or under **History** on the task page.
 2. Review the attempt outcome and fix any infrastructure, harness, or credential error first. (For an agent question or blocker, see [Answer an agent question or blocker](/guides/answer-an-agent/).)
 3. Choose how to retry:
-   - **Retry**: runs another attempt with the existing prompt and agent definition. The run's entry in **Needs attention** also has this button.
+   - **Retry**: runs another attempt with the existing prompt and agent definition. Hover over the button to see the harness and model that it uses. The run's entry in **Needs attention** also has this button.
    - **Retry with current agent** (shown when the agent definition changed after the run opened): keeps the prompt and uses the agent's current saved definition.
-   - **Edit and retry**: lets you modify the prompt or select another agent before selecting **Save and retry**.
+   - **Edit and retry**: lets you modify the prompt or select another agent before selecting **Save and retry**. In the run drawer, it is in the **More actions** menu (`⋯`).
 4. If **Cycle budget exhausted** blocks new work on the item, inspect the completed rounds in **Needs attention** and select **Reset cycle budget**.
 
 ## Check the result
 
 Confirm that a new attempt starts inside the same run while keeping the original trigger event intact. Edited prompts and agents apply to all subsequent attempts in that run, and any salvage branch from the prior attempt supplies its work.
 
-The engine retries infrastructure failures automatically up to three attempts per run (provider capacity refusals do not count toward this limit). If the attempt reports issues and infrastructure fails while collecting results, usine skips the automatic retry. Check the issue numbers in the failure message on GitHub before retrying.
+The engine retries infrastructure failures automatically up to three attempts per run (provider capacity refusals, and attempts that a restart of usine ended before their agent started, do not count toward this limit). If the attempt reports issues and infrastructure fails while collecting results, usine skips the automatic retry. Check the issue numbers in the failure message on GitHub before retrying.
 
 If a loop requires CI and the agent's session ends without its branch on GitHub, the attempt fails with **The agent session ended without pushing its branch.** usine saves the work to a salvage branch and retries the attempt once in the run. The retry starts from the salvage branch if usine could push it. usine skips this retry if the attempt reported issues or the run has no automatic attempts left. A run that a pull request started isn't affected while the agent's checkout is still at the commit that the run started from: the report's [outcome](/guides/work-with-runs/#pick-an-outcome) decides that run. When the worker's kernel killed a process of the attempt for memory, the message also names the process and the container's memory limit. If the retry ends the same way, inspect the transcript and raise the worker's [memory limit](/reference/configuration/workers/) if the message names one before you select **Retry**.
 

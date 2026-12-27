@@ -31,7 +31,7 @@ pub(super) fn actions(
         .label("Loop actions")
         .help("Loop actions")
         .expanded(open)
-        .disabled(state.loops_ui.saving)
+        .disabled(state.loops_ui.saving.is_some())
         .on_press(|s: &mut AppState| s.loops_ui.drawer_overlay = Some(DrawerOverlay::Menu))
         .build(&theme.kit)
         .key("drawer-actions-btn");

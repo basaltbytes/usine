@@ -226,6 +226,7 @@ impl AppState {
         self.close_conversation_panel();
         self.notification_tray_open = false;
         self.tray_confirm_cancel = None;
+        self.hover_cards.close();
         self.palette_open = false;
         self.board_ui.open_menu_item = None;
         self.board_ui.open_menu_sub = None;

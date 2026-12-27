@@ -65,7 +65,7 @@ fn sample_detail() -> RunDetailView {
                 out_of_memory: None,
             }],
             approval: None,
-            approval_reason: None,
+            approval_decision: None,
             run_again: None,
             result_message: None,
             pull_request_url: None,
@@ -427,7 +427,9 @@ fn a_kept_attempt_header_shows_that_an_operator_steps_in() {
             state.apply_backend_event(event, tx);
         });
         rt.frame(1.0 / 60.0);
-        let mut texts = rt.elements().into_iter().filter_map(|el| el.text);
+        // A label that goes fades first.
+        let shown = rt.elements().into_iter().filter(|el| !el.exiting);
+        let mut texts = shown.filter_map(|el| el.text);
         texts.any(|text| text == "Operator intervened")
     };
     assert!(!load(false));

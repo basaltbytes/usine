@@ -265,8 +265,9 @@ export const attemptQueries = (database: RunDatabaseClient, record?: RecordChang
       .set({ salvageJson: salvageJson })
       .where(eq(attempts.attemptId, attemptId))
       .execute();
-    if (salvage._tag === "Retained" && Option.isSome(salvage.pushFailure))
-      yield* database
+    if (salvage._tag === "Retained" && Option.isSome(salvage.pushFailure)) {
+      // The retry cap and the start effects of later Attempts depend on `cutBeforeAgentStarted`.
+      const replaced = yield* database
         .update(attempts)
         .set({
           outcomeJson: yield* encodeOutcome(
@@ -278,9 +279,18 @@ export const attemptQueries = (database: RunDatabaseClient, record?: RecordChang
             eq(attempts.attemptId, attemptId),
             sql`${jsonExtract(attempts.outcomeJson, "$._tag")} = 'Failed'`,
             sql`${jsonExtract(attempts.outcomeJson, "$.failure._tag")} != 'GitHubPushFailure'`,
+            sql`${jsonExtract(attempts.outcomeJson, "$.failure.cutBeforeAgentStarted")} is null`,
           ),
         )
+        .returning({ attemptId: attempts.attemptId })
         .execute();
+      yield* Effect.logInfo(
+        replaced.length > 0
+          ? "A refused salvage push replaced the failure of the ended Attempt"
+          : "A refused salvage push is only on the Attempt's salvage; its outcome is unchanged",
+        { attemptId },
+      );
+    }
     yield* changedAttempt(attemptId);
   });
 

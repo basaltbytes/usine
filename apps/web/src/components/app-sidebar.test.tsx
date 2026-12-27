@@ -57,6 +57,8 @@ const links = (
               needsYou={new Map()}
               needsYouTotal={0}
               runningTotal={0}
+              running={[]}
+              openRun={undefined}
               live
             />
           </SidebarProvider>

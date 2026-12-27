@@ -4,7 +4,7 @@ import type { Harness } from "@usine/core/agent/brain";
 import { Match } from "effect";
 import { agoLabel } from "~/lib/strings";
 import { machineCreationLine } from "~/lib/workers/strings";
-import { upgradeWaitLine, failureReason, stopWaitLine } from "~/lib/runs/strings";
+import { approvalAskLine, upgradeWaitLine, failureReason, stopWaitLine } from "~/lib/runs/strings";
 import { runActivityAt } from "~/lib/tasks/model";
 
 const isQuestion = (run: RunSummaryView): boolean => {
@@ -23,7 +23,7 @@ export const stallSentence = (
   harnessLabel: (id: Harness) => string,
 ): string =>
   Match.valueTags(reason, {
-    AwaitingApproval: ({ run }) => run.approvalReason ?? "Waiting for approval",
+    AwaitingApproval: ({ run }) => approvalAskLine(run.approvalDecision) ?? "Waiting for approval",
     SuppressedForOperator: ({ run }) =>
       isQuestion(run) ? "Question from the agent" : "Blocked by the agent",
     ConfigurationHeld: ({ run }) =>

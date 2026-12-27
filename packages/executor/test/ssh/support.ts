@@ -203,6 +203,8 @@ interface FakeMachineState extends TemporaryDirectoryState {
   models: ListedModels;
   /** Runs while a harness has started and hasn't listed its models yet. */
   whileListing: Effect.Effect<void>;
+  /** Runs before the machine answers the connection check of a preflight. */
+  beforeConnect: Effect.Effect<void>;
   /** What `codex --version` prints on the machine; without it, the SSH connection drops. */
   codexVersion: string | undefined;
   /**
@@ -388,6 +390,7 @@ export const fakeMachine = () => {
     claudeLoggedIn: true,
     models: {},
     whileListing: Effect.void,
+    beforeConnect: Effect.void,
     codexVersion: `codex-cli ${CODEX_CLI_VERSION}`,
     stdinVariables: "received",
     gatewayReachable: true,
@@ -1052,6 +1055,7 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
           return oneShotHandle("", 255, "Connection to 203.0.113.7 closed by remote host.\n");
         }
       }
+      if (line === "exec 'true'") yield* state.beforeConnect;
       if (plainArgs(command).includes("-N")) {
         state.calls.push({ command, line, input, stdinEnvironment });
         return yield* startForward(command);

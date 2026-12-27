@@ -30,6 +30,7 @@ import {
   makeRemote,
   output,
   run,
+  startupReconciled,
   submission,
   testAgent,
   waitFor,
@@ -528,6 +529,7 @@ describe("local worker salvage", () => {
         // updates the record with the reason that push failed too.
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
+          yield* startupReconciled(engine, saved.runId);
           const salvage = (yield* engine.inspect(saved.runId)).attempts[0]?.salvage;
           assert(salvage !== undefined && Option.isSome(salvage));
           assert(salvage.value._tag === "Retained");
@@ -539,6 +541,7 @@ describe("local worker salvage", () => {
         yield* fileSystem.remove(hook);
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
+          yield* startupReconciled(engine, saved.runId);
           const salvage = (yield* engine.inspect(saved.runId)).attempts[0]?.salvage;
           assert(salvage !== undefined && Option.isSome(salvage));
           assert(salvage.value._tag === "Pushed");
@@ -598,6 +601,7 @@ describe("local worker salvage", () => {
         const restart = () =>
           Effect.gen(function* () {
             const engine = yield* RunEngine;
+            yield* startupReconciled(engine, saved.runId);
             const salvage = (yield* engine.inspect(saved.runId)).attempts[0]?.salvage;
             assert.deepStrictEqual(salvage, Option.some(saved.salvage));
           }).pipe(Effect.provide(runtime()));
@@ -651,6 +655,7 @@ describe("local worker salvage", () => {
         assert(currentExists);
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
+          yield* startupReconciled(engine, saved.runId);
           const salvage = (yield* engine.inspect(saved.runId)).attempts[0]?.salvage;
           assert.deepStrictEqual(salvage, Option.some(saved.salvage));
         }).pipe(Effect.provide(runtime()));

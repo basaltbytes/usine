@@ -250,7 +250,7 @@ pub(crate) fn refusal(title: &str, reason: String) {
     });
 }
 
-fn command_tx(
+fn supply_ready(
     call: impl Into<CommandCall>,
     title: impl Into<String>,
     in_dialog: bool,
@@ -271,9 +271,9 @@ fn command_tx(
 pub(crate) fn command(
     call: impl Into<CommandCall>,
     title: impl Into<String>,
-    handler: impl Fn(&mut AppState) + 'static,
+    handler: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) {
-    command_tx(call, title, false, move |s, _| handler(s));
+    supply_ready(call, title, false, handler);
 }
 
 /// Supplies the command of a form or dialog that is open over the page.
@@ -282,7 +282,7 @@ pub(crate) fn dialog_command(
     title: impl Into<String>,
     handler: impl Fn(&mut AppState) + 'static,
 ) {
-    command_tx(call, title, true, move |s, _| handler(s));
+    supply_ready(call, title, true, move |s, _| handler(s));
 }
 
 /// Runs `build`, in which [`runs`] knows the commands that cover one of a page.
@@ -364,7 +364,7 @@ pub(crate) trait PageControl: Sized {
         handler: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
     ) -> Self {
         let call = call.into();
-        command_tx(call.clone(), title, false, handler.clone());
+        command(call.clone(), title, handler.clone());
         if runs(&call) {
             self.on_command(press(call, handler))
         } else {

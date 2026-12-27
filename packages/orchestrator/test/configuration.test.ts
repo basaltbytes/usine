@@ -277,6 +277,7 @@ const workers = Layer.succeed(WorkerStatus)({
   checking: Effect.succeed(new Set()),
   runPreflight: () => Effect.die("unused"),
   unavailable: Effect.succeed([]),
+  startupFailures: Effect.succeed([]),
   slots: Effect.succeed([
     { worker: local, capacity: 2, leased: 1 },
     { worker: WorkerName.make("retired"), capacity: 0, leased: 1 },

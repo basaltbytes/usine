@@ -353,51 +353,6 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
       ),
     );
     it.live(
-      "caps interrupted Attempts and cancels an operator retry before another Attempt starts",
-      () =>
-        withPersistence(
-          adapter,
-          Effect.gen(function* () {
-            const store = yield* RunStore;
-            const runId = RunId.make("interrupted-cap");
-            yield* store.recordAndClaim(lifecycleSubmission, runId);
-            for (let number = 1; number <= 3; number += 1) {
-              const started = yield* store.beginAttempt(
-                runId,
-                WorkerName.make("local"),
-                "local",
-                Option.none(),
-              );
-              assert(started._tag === "AttemptStarted");
-              assert.strictEqual(started.execution.attempt.number, number);
-            }
-            const exhausted = yield* store.beginAttempt(
-              runId,
-              WorkerName.make("local"),
-              "local",
-              Option.none(),
-            );
-            assert.strictEqual(exhausted._tag, "AttemptRecoveryFailed");
-            const failed = yield* store.snapshot(runId);
-            assert.strictEqual(failed.run.state._tag, "Failed");
-            assert.strictEqual(failed.attempts.length, 3);
-            for (const attempt of failed.attempts) {
-              assert(Option.isSome(attempt.outcome) && attempt.outcome.value._tag === "Failed");
-              assert.strictEqual(attempt.outcome.value.failure._tag, "InfraFailure");
-            }
-            yield* store.retry(runId, plainRetry, Option.none());
-            const canceled = yield* store.cancel(runId);
-            assert(canceled._tag === "Canceled" && Option.isNone(canceled.openAttempt));
-            assert.strictEqual(
-              (yield* store.beginAttempt(runId, WorkerName.make("local"), "local", Option.none()))
-                ._tag,
-              "RunClosed",
-            );
-            assert.deepStrictEqual((yield* store.snapshot(runId)).attempts, failed.attempts);
-          }),
-        ),
-    );
-    it.live(
       "keeps the Loop's permissions with the Event, so each Attempt and its recovery use them",
       () =>
         withPersistence(

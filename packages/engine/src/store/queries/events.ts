@@ -2,6 +2,7 @@ import { BaseBranchFailsRefund } from "@usine/core/cycle-budget";
 import { CiMissingLoopLabels, CiPolicy } from "@usine/core/ci";
 import { EventId, type DedupKey } from "@usine/core/event";
 import type { RunAgain } from "@usine/core/run/again";
+import { ApprovalDecision } from "@usine/core/run/approval";
 import type { RunId } from "@usine/core/run";
 import { desc, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
@@ -36,7 +37,7 @@ export const eventRouteSelection = {
   loop: triggerEvents.loopName,
   step: triggerEvents.stepName,
   approval: triggerEvents.approval,
-  approvalReason: triggerEvents.approvalReason,
+  approvalDecision: triggerEvents.approvalDecisionJson,
   lane: triggerEvents.lane,
   itemMode: triggerEvents.itemMode,
   permissions: triggerEvents.permissions,
@@ -65,9 +66,13 @@ const loopSettingColumns = Effect.fnUntraced(function* (submission: Submission) 
     onNone: () => Effect.succeed(null),
     onSome: Schema.encodeEffect(CiPolicy),
   }).pipe(Effect.orDie);
+  const approvalDecisionJson = yield* Option.match(submission.approvalDecision, {
+    onNone: () => Effect.succeed(null),
+    onSome: Schema.encodeEffect(ApprovalDecision),
+  }).pipe(Effect.orDie);
   return {
     approval: submission.approval,
-    approvalReason: Option.getOrNull(submission.approvalReason),
+    approvalDecisionJson,
     itemMode: Option.getOrNull(submission.itemMode),
     permissions: submission.permissions,
     checkName: Option.getOrNull(submission.check),

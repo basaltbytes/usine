@@ -16,6 +16,17 @@ import { PreflightCheckView, WorkerSlotsView } from "./configuration/view.ts";
 import { RunSummaryView, UnconfirmedStopView } from "./run/view.ts";
 import { UsageSummaryView } from "./statistics.ts";
 
+/** A tool call as the harness reports it. */
+export class ToolCallView extends Schema.Class<
+  ToolCallView,
+  Brand.Brand<"@usine/api/desk/ToolCallView">
+>("@usine/orchestrator/ToolCallView")({
+  /** The tool name reported by the harness. */
+  tool: Schema.NonEmptyString,
+  /** The JSON arguments supplied to the tool. */
+  input: Schema.Json,
+}) {}
+
 /** The Attempt's Worker hasn't answered the executor's probe since `lastAnsweredAt`. */
 export class WorkerSilentView extends Schema.TaggedClass<
   WorkerSilentView,
@@ -75,6 +86,14 @@ export class RunningAttemptView extends Schema.Class<
    * provider retries. Null if the newest rows show none.
    */
   lastActivityAt: Schema.NullOr(Schema.String),
+  /**
+   * The newest tool call without a result, of the session that worked last, or null if none. Every
+   * string in `input` has at most 200 characters.
+   */
+  currentCall: Schema.NullOr(ToolCallView).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
   /** The connectivity problems still open after the newest rows. */
   warnings: Schema.Array(ConnectivityWarningView),
 }) {}

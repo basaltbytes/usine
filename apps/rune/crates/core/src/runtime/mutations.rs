@@ -4,14 +4,16 @@ use tracing::{debug, info, warn};
 
 use crate::api::client::ApiError;
 use crate::api::types::{
-    AddMemberRequest, AttentionRef, ConfigurationReplacement, ConfigurationWrite,
-    EditAndRetryRequest, RunAgainResult, UpgradeRequest,
+    AddMemberRequest, AttentionRef, ConfigurationEntityKey, ConfigurationReplacement,
+    ConfigurationWrite, EditAndRetryRequest, RunAgainResult, UpgradeRequest,
 };
 use crate::commands::{
     AppCommand, AttentionTarget, BackendEvent, ConfigurationWriteError, InterveneKind,
     ReviewOutcome, RunActionKind,
 };
-use crate::flow::{execute_flow_saves, new_save_id, summarize_save_results};
+use crate::flow::{
+    LoopText, execute_flow_saves, new_save_id, save_failure, summarize_save_results,
+};
 use crate::runtime::fetch::{ActiveView, FetchCtx, InternalEvent};
 use crate::runtime::invalidation::RefreshPlan;
 use crate::walkthrough::WalkthroughReviewState;
@@ -19,6 +21,7 @@ use crate::walkthrough::WalkthroughReviewState;
 mod admin;
 mod attachments;
 mod board;
+mod loop_text;
 mod setup;
 
 impl RefreshPlan {
@@ -279,7 +282,11 @@ impl FetchCtx {
                 }
                 self.finish_action(label, res.map(|_| ()));
             }
-            AppCommand::SaveFlowBatch { project, saves } => {
+            AppCommand::SaveFlowBatch {
+                request_id,
+                project,
+                saves,
+            } => {
                 let _ = self.ensure_member_session().await;
                 let results = execute_flow_saves(&self.client, saves).await;
                 let summary = summarize_save_results(&results);
@@ -294,6 +301,7 @@ impl FetchCtx {
                     info!(%project, "Skipped flow refresh because no entity was saved");
                 }
                 self.emit(BackendEvent::FlowSaveFinished {
+                    request_id,
                     project: project.clone(),
                     results,
                     summary,
@@ -384,6 +392,7 @@ impl FetchCtx {
                 }
             }
             AppCommand::SaveLoopText {
+                request_id,
                 project,
                 name,
                 expected,
@@ -392,50 +401,29 @@ impl FetchCtx {
                 message,
             } => {
                 let _ = self.ensure_member_session().await;
-                let save_id = new_save_id();
-                let mut res = self
-                    .client
-                    .replace_configuration_entity(
-                        "loop",
-                        &name,
-                        &ConfigurationReplacement {
-                            expected,
-                            value: None,
-                            text: Some(text.clone()),
-                            message: message.clone(),
-                            save: Some(save_id.clone()),
-                            position: None,
-                        },
-                    )
+                let res = self
+                    .write_loop_text(&name, expected, original_text, text, message)
                     .await;
-                if matches!(res, Err(ApiError::StaleRevision { .. }))
-                    && let Ok(current) = self.client.configuration_entity("loop", &name).await
-                    && current.text == original_text
-                {
-                    res = self
-                        .client
-                        .replace_configuration_entity(
-                            "loop",
-                            &name,
-                            &ConfigurationReplacement {
-                                expected: current.number,
-                                value: None,
-                                text: Some(text.clone()),
-                                message,
-                                save: Some(save_id),
-                                position: None,
-                            },
-                        )
-                        .await;
-                }
-                if let Ok(revision) = &res {
-                    self.emit(BackendEvent::LoopTextSaved {
-                        project,
-                        name,
-                        revision: revision.number,
-                        text,
-                    });
-                    plan = RefreshPlan::flow();
+                match &res {
+                    Ok((revision, text)) => {
+                        self.emit(BackendEvent::LoopTextSaved {
+                            request_id,
+                            project,
+                            name,
+                            revision: *revision,
+                            text: text.clone(),
+                        });
+                        plan = RefreshPlan::flow();
+                    }
+                    Err(err) => {
+                        let key = ConfigurationEntityKey::new("loop", &name);
+                        self.emit(BackendEvent::LoopTextSaveFailed {
+                            request_id,
+                            project,
+                            failure: save_failure(&key, err),
+                            name,
+                        });
+                    }
                 }
                 self.finish_action("Save loop", res.map(|_| ()));
             }

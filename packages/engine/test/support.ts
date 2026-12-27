@@ -1,5 +1,5 @@
 import { PluginName } from "@usine/core/plugin";
-import { LoopEffects } from "../src/effects/effects.ts";
+import { EffectApplications, LoopEffects } from "../src/effects/effects.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
@@ -18,9 +18,22 @@ import { ApprovalSource } from "@usine/core/run/approval";
 import { StepName } from "@usine/core/step";
 import { StepCompletion, StepResult } from "@usine/core/step/result";
 import { type WorkerKind, WorkerName } from "@usine/core/worker";
-import { DateTime, Effect, FileSystem, Layer, Option, Ref, Schedule, TxRef } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Ref,
+  Schedule,
+  Scope,
+  TxRef,
+} from "effect";
+import { SqlClient } from "effect/sql";
 import { layer, localSqliteLayer } from "../src/database/local-sqlite.ts";
-import type { RunEngine } from "../src/engine/engine.ts";
+import { RunEngine } from "../src/engine/engine.ts";
 import { Submission } from "../src/engine/submission.ts";
 import { StepExecutor, type WorkerLease } from "../src/step-executor.ts";
 import { RunStore } from "../src/store/store.ts";
@@ -123,7 +136,8 @@ export const slottedExecutor = Effect.fn("test.slottedExecutor")(function* (
   });
   const executor = Layer.succeed(StepExecutor)({
     workers: Effect.succeed([local]),
-    isLive: () => Effect.succeed(false),
+    // A parent task that can't be stopped still runs.
+    isLive: () => Ref.get(unstoppable),
     outcome: () => Effect.succeedNone,
     recover: () => Effect.succeed("found" as const),
     intervene: () => Effect.void,
@@ -160,6 +174,50 @@ export const slottedExecutor = Effect.fn("test.slottedExecutor")(function* (
       ),
   });
   return { leased, unstoppable, stops, executor };
+});
+
+/**
+ * Builds an engine in its own scope, which `stop` closes as a shutdown does. A live Attempt is one
+ * that the engine reattaches.
+ */
+export const startEngine = Effect.fn("test.startEngine")(function* (
+  directory: InstanceDirectory,
+  execute: StepExecutor["Service"]["execute"],
+  options: {
+    readonly live?: boolean;
+    readonly interrupt?: Effect.Effect<void>;
+    readonly recover?: StepExecutor["Service"]["recover"];
+    readonly effects?: Layer.Layer<LoopEffects>;
+  } = {},
+) {
+  const parent = yield* Scope.Scope;
+  const scope = yield* Scope.fork(parent);
+  const { executor } = yield* slottedExecutor([]);
+  const executorServices = yield* Layer.build(executor);
+  const base = Context.get(executorServices, StepExecutor);
+  const services = yield* Scope.provide(
+    Layer.build(
+      engineLayer(
+        directory,
+        Layer.succeed(StepExecutor)({
+          ...base,
+          isLive: () => Effect.succeed(options.live === true),
+          interrupt: () => options.interrupt ?? Effect.void,
+          recover: options.recover ?? base.recover,
+          execute,
+        }),
+        undefined,
+        options.effects,
+      ),
+    ),
+    scope,
+  );
+  return {
+    engine: Context.get(services, RunEngine),
+    applications: Context.get(services, EffectApplications),
+    sql: Context.get(services, SqlClient.SqlClient),
+    stop: Scope.close(scope, Exit.void),
+  };
 });
 
 export const submission = (options: {
@@ -214,6 +272,12 @@ export const progressTimeout = "20 seconds";
 export const polling = Schedule.spaced("10 millis").pipe(
   Schedule.upTo({ duration: progressTimeout }),
 );
+
+/** Reads `state` until `until` accepts it, as startup recovery runs behind a built engine. */
+export const eventually = <A, E, R>(
+  state: Effect.Effect<A, E, R>,
+  until: (state: A) => boolean,
+): Effect.Effect<A, E, R> => Effect.repeat(state, { until, schedule: polling });
 
 export const waitFor = Effect.fn("test.waitFor")(function* (
   engine: RunEngine["Service"],

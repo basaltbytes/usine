@@ -1,5 +1,6 @@
 mod dialogs;
 mod late_reads;
+mod names;
 mod quit;
 mod same_run;
 
@@ -233,7 +234,7 @@ fn approvals_come_first_each_with_its_button_and_empty_groups_leave_no_heading()
         "Approve #9",
         "#12 Fix the login redirect",
         "Approve #12",
-        "Cycle budget reached on acme/core#139",
+        "#139 Enforce strict JSON serialization without excess properties",
         "---",
         "# Failed",
         "Run failed in core/implement",
@@ -407,7 +408,7 @@ fn a_long_title_is_cut_to_one_line_and_a_long_group_ends_with_all_of_them() {
     );
     assert!(drawn[1].ends_with('…'), "{drawn:?}");
     assert!(
-        drawn[4].contains("… · ") && drawn[4].ends_with(" min"),
+        drawn[4].contains("… · ") && drawn[4].ends_with('m'),
         "{drawn:?}"
     );
     for line in [&drawn[1], &drawn[4]] {
@@ -444,18 +445,7 @@ fn the_elapsed_time_follows_the_time_of_the_opening() {
         drawn[1].rsplit_once(" · ").expect("time").1.to_owned()
     };
     let drawn = [-5, 59, 12 * 60 + 59, 64 * 60].map(line);
-    assert_eq!(drawn, ["0 min", "0 min", "12 min", "1 h 4 min"]);
-}
-
-/// Catches an entry that names an issue without its repository while another one has the same
-/// number.
-#[test]
-fn the_repository_comes_first_only_when_the_instance_has_several() {
-    let (mut state, _sent) = state_with([approval(9, true)]);
-    assert_eq!(lines(&state)[1], "#9 Fix the login redirect");
-    let project = state.projects.get_mut("core").expect("project");
-    project.repositories.push("acme/docs".to_owned());
-    assert_eq!(lines(&state)[1], "acme/core#9 Fix the login redirect");
+    assert_eq!(drawn, ["0s", "59s", "12m", "1h 4m"]);
 }
 
 /// Catches an item that does nothing, or something else than its label says.
@@ -488,7 +478,7 @@ fn the_id_of_every_drawn_item_does_what_its_label_says() {
     };
     for (label, page) in [
         ("#9 Fix the login redirect", run_page("run-9")),
-        ("Cycle budget reached", task),
+        ("#139 ", task),
         ("Run failed in core/implement", run_page("run-7")),
         ("Show all 11", Route::Overview),
     ] {

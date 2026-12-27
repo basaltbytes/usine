@@ -10,6 +10,7 @@ import {
   type ReattachmentError,
 } from "@usine/executor";
 import { DateTime, Effect, Option, Ref, type Scope } from "effect";
+import type { WorkerName } from "@usine/core/worker";
 import type { ReconnectingRun } from "../worker-status.ts";
 
 /** What the change notice of a Run needs. */
@@ -36,12 +37,28 @@ export const withinLimitOf =
       onSome: (retried) => step.pipe(reattaching(retried)),
     });
 
+/** What the preflight knows of the first check that each Worker passes in this process. */
+interface WorkerChecks {
+  /** Returns whether the Worker passed a check, or a configuration save removed it. */
+  readonly hasPassed: (worker: WorkerName) => Effect.Effect<boolean>;
+  /**
+   * Completes with `None` once `hasPassed` returns true, or before that with the reason why the
+   * Worker takes no Attempt, once that reason differs from `known`.
+   */
+  readonly passedOrReason: (
+    worker: WorkerName,
+    known: Option.Option<string>,
+  ) => Effect.Effect<Option.Option<string>>;
+}
+
 /**
  * Starts reattachments, and holds the last error of each one that is tried again, for the views of
- * its Run. `changed` publishes that the views of a Run changed.
+ * its Run. `checks` are the checks of the Workers. `changed` publishes that the views
+ * of a Run changed.
  */
 export const reattachmentsFor = Effect.fn("WorkerScheduler.reattachmentsFor")(function* (
   executor: Pick<Executor["Service"], "maxReattachMinutes">,
+  checks: WorkerChecks,
   changed: (run: ChangedRun) => Effect.Effect<void>,
 ) {
   const reconnecting = yield* Ref.make<ReadonlyMap<RunId, ReconnectingRun>>(new Map());
@@ -77,10 +94,31 @@ export const reattachmentsFor = Effect.fn("WorkerScheduler.reattachmentsFor")(fu
   });
 
   /**
+   * Waits until the Attempt's Worker passes a check, and shows on the Run why it doesn't pass yet. A
+   * Worker that answers can still lack what the Attempt needs, such as its container runtime.
+   */
+  const untilPassed = Effect.fn("WorkerScheduler.reattachmentUntilPassed")(function* (
+    execution: Execution,
+  ) {
+    const fields = fieldsOf(execution);
+    yield* Effect.annotateCurrentSpan(fields);
+    let reason = yield* checks.passedOrReason(fields.worker, Option.none());
+    while (Option.isSome(reason)) {
+      yield* Effect.logWarning(
+        "The Attempt reconnects once its Worker passes a check; the last one failed",
+        { ...fields, message: reason.value },
+      );
+      yield* failed(execution, new Error(reason.value));
+      reason = yield* checks.passedOrReason(fields.worker, reason);
+    }
+    yield* Effect.logInfo("The Attempt's Worker passed a check; reattaching", fields);
+  });
+
+  /**
    * Returns how `execution` is reattached: within the limit that the Attempt started with, counted
    * from now, with each failure that is tried again shown on its Run until the scope closes. The
    * read of that limit has no limit of its own; if it outlasts the limit, the next step fails
-   * without starting.
+   * without starting. Returns once the Attempt's Worker has passed a check.
    */
   const begin = Effect.fn("WorkerScheduler.beginReattachment")(function* (execution: Execution) {
     const fields = fieldsOf(execution);
@@ -103,7 +141,10 @@ export const reattachmentsFor = Effect.fn("WorkerScheduler.reattachmentsFor")(fu
       minutes,
       deadline: DateTime.add(startedAt, { minutes }),
     }));
-    return { ...unlimited, limit } satisfies Reattachment;
+    const reattachment: Reattachment = { ...unlimited, limit };
+    if (!(yield* checks.hasPassed(worker)))
+      yield* untilPassed(execution).pipe(reattaching(reattachment));
+    return reattachment;
   });
 
   return {

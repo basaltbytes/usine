@@ -4,12 +4,12 @@ use std::collections::HashSet;
 
 use chrono::DateTime;
 use rune::{Shortcut, TrayItem};
-use usine_rune_core::api::types::{BoardItemLink, NeedView, RunningAttemptView};
+use usine_rune_core::api::types::{NeedView, RunningAttemptView};
+use usine_rune_core::transcript::elapsed_ms_label;
 
 use crate::commands::{CommandCall, ids, run_target};
 use crate::slots::Entry;
-use crate::state::{AppState, Route, duration_label_web, may_approve, need_key, need_number};
-use crate::ui::run::parts::short_loop_name;
+use crate::state::{AppState, Route, Subject, may_approve, need_key, need_number};
 use crate::ui::shell::status_bar;
 
 const MAX_NEEDS: usize = 8;
@@ -118,11 +118,12 @@ fn needs_attention(state: &AppState) -> Vec<MenuLine> {
     let (_, mut needs) = failed_and_others(state);
     needs.sort_by_key(|need| need.tag() != "ApprovalNeed");
     group("Needs attention", &needs, MAX_NEEDS, |need| {
-        let mut lines = vec![need_line(state, need)];
+        let subject = state.need_subject(need);
+        let mut lines = vec![need_line(state, need, &subject)];
         if need.tag() == "ApprovalNeed" {
             let refusal = state.approval_refusal(&need_key(need));
             lines.extend(refusal.map(|why| MenuLine::Note(format!("Couldn't approve: {why}"))));
-            lines.push(approve_line(state, need));
+            lines.push(approve_line(state, need, &subject));
         }
         lines
     })
@@ -131,7 +132,7 @@ fn needs_attention(state: &AppState) -> Vec<MenuLine> {
 fn failed(state: &AppState) -> Vec<MenuLine> {
     let (failed, _) = failed_and_others(state);
     group("Failed", &failed, MAX_FAILED, |need| {
-        vec![need_line(state, need)]
+        vec![need_line(state, need, &state.need_subject(need))]
     })
 }
 
@@ -160,16 +161,22 @@ fn group<T>(
     group
 }
 
-fn need_line(state: &AppState, need: &NeedView) -> MenuLine {
-    let label = need.item_link().map_or_else(
-        || need.title(),
-        |item| item_label(state, need.repository().as_deref(), &item),
-    );
+fn need_line(state: &AppState, need: &NeedView, subject: &Subject) -> MenuLine {
+    let label = match subject {
+        Subject::Item(_) => subject_label(state, need.repository().as_deref(), subject),
+        // The title of the entry says more than the name of its loop.
+        Subject::Loop { .. } => need.title(),
+    };
     MenuLine::item(label, ids::NEED_OPEN.on(need_key(need)))
 }
 
-fn approve_line(state: &AppState, need: &NeedView) -> MenuLine {
-    let label = match need_number(need) {
+fn approve_line(state: &AppState, need: &NeedView, subject: &Subject) -> MenuLine {
+    // The number on the line above it.
+    let number = match subject {
+        Subject::Item(item) => Some(item.number),
+        Subject::Loop { .. } => need_number(need),
+    };
+    let label = match number {
         _ if need.run_id().is_some_and(|run| state.approving(run)) => "Approving…".to_owned(),
         Some(number) => format!("Approve #{number}"),
         None => "Approve".to_owned(),
@@ -185,10 +192,8 @@ fn approve_line(state: &AppState, need: &NeedView) -> MenuLine {
 
 fn running_line(state: &AppState, entry: &RunningAttemptView) -> MenuLine {
     let run = &entry.run;
-    let label = entry.item.as_ref().map_or_else(
-        || short_loop_name(&run.loop_name).to_owned(),
-        |item| item_label(state, Some(&run.repository), item),
-    );
+    let subject = state.running_subject(entry);
+    let label = subject_label(state, Some(&run.repository), &subject);
     let project = state.project_for_repository(&run.repository);
     let started = DateTime::parse_from_rfc3339(&entry.attempt.started_at);
     MenuLine::Item {
@@ -200,17 +205,19 @@ fn running_line(state: &AppState, entry: &RunningAttemptView) -> MenuLine {
     }
 }
 
-/// An issue or pull request, as in `#142 Fix the login redirect`. Its repository comes first when
-/// the instance has several.
-fn item_label(state: &AppState, repository: Option<&str>, item: &BoardItemLink) -> String {
+/// A subject, as in `#142 Fix the login redirect`. The repository of an issue or pull request comes
+/// first when the instance has several.
+fn subject_label(state: &AppState, repository: Option<&str>, subject: &Subject) -> String {
+    if matches!(subject, Subject::Loop { number: None, .. }) {
+        return subject.to_string();
+    }
     let mut repositories = HashSet::new();
     for project in state.ordered_projects() {
         let names = std::iter::once(&project.repository).chain(&project.repositories);
         repositories.extend(names.map(|name| name.to_ascii_lowercase()));
     }
     let repository = repository.filter(|_| repositories.len() > 1);
-    let (name, number) = (repository.unwrap_or_default(), item.number);
-    format!("{name}#{number} {}", item.title)
+    format!("{}{subject}", repository.unwrap_or_default())
 }
 
 /// The menu as the system draws it at `now`, in milliseconds since 1970. The ID of an item is its
@@ -227,7 +234,8 @@ pub(super) fn tray_items(lines: &[MenuLine], now: i64) -> Vec<TrayItem> {
             running_since,
             shortcut,
         } => {
-            let elapsed = running_since.map(|since| elapsed(since, now));
+            let elapsed =
+                running_since.map(|since| format!(" · {}", elapsed_ms_label(now - since)));
             let label = one_line(label, &elapsed.unwrap_or_default());
             let item = TrayItem::action(call.to_string(), label).enabled(*enabled);
             match shortcut {
@@ -237,17 +245,6 @@ pub(super) fn tray_items(lines: &[MenuLine], now: i64) -> Vec<TrayItem> {
         }
     };
     lines.iter().map(item).collect()
-}
-
-/// The time since `since` in whole minutes, as in ` · 12 min`.
-fn elapsed(since: i64, now: i64) -> String {
-    const MINUTE: u64 = 60_000;
-    let minutes = u64::try_from(now - since).unwrap_or_default() / MINUTE;
-    if minutes == 0 {
-        // The app writes a shorter time in seconds.
-        return " · 0 min".to_owned();
-    }
-    format!(" · {}", duration_label_web(minutes * MINUTE))
 }
 
 /// `text` and `end` on one line of at most [`MAX_LINE`] characters. Only `text` is cut.

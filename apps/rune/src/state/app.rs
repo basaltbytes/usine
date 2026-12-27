@@ -25,7 +25,7 @@ use super::{
     WorkersUiState,
 };
 use crate::theme::UsineTheme;
-use crate::ui::live_clock::{AGE_CADENCE, LiveClockKind, LiveClockStore};
+use crate::ui::live_clock::{AGE_CADENCE, LiveClockStore};
 
 impl AppState {
     pub fn new(instance_dir: PathBuf, cmd_tx: Option<UnboundedSender<AppCommand>>) -> Self {
@@ -118,6 +118,8 @@ impl AppState {
             notification_tray_open: false,
             pending_needs: Vec::new(),
             approval_refusals: HashMap::new(),
+            hover_cards: Default::default(),
+            run_id_copied: None,
             tray_confirm_cancel: None,
             overview_confirm_cancel: None,
             configuration: None,
@@ -453,7 +455,8 @@ impl AppState {
         }
 
         if self.sidebar_shows_attempt() {
-            consider(LiveClockKind::BoardElapsed.cadence());
+            // The clock itself asks for each second of the first minute.
+            consider(Duration::from_secs(15));
         }
         if self.sidebar_shows_conversation() {
             consider(AGE_CADENCE);
@@ -461,10 +464,8 @@ impl AppState {
 
         match &self.route {
             Route::Overview => {
-                if on_overview("running") && !self.desk.running.is_empty() {
-                    consider(Duration::from_secs(1));
-                }
-                if (on_overview("recent-runs") && !self.desk.last_outcomes.is_empty())
+                if (on_overview("running") && !self.desk.running.is_empty())
+                    || (on_overview("recent-runs") && !self.desk.last_outcomes.is_empty())
                     || self.desk.polls.iter().any(|p| p.polled_at.is_some())
                 {
                     consider(Duration::from_secs(15));

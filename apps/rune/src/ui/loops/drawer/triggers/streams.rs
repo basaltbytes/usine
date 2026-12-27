@@ -85,7 +85,8 @@ fn switch(state: &mut AppState, id: &str, stream: FlowStream) {
     flow.stream = stream;
     flow.cron = None;
     flow.time_zone = None;
-    if let Some((stored, parsed)) = state.loops_ui.stored_loops.get(id) {
+    if let Some((stored, parsed)) = state.loops_ui.current_loop(id).cloned() {
+        let (stored, parsed) = (&stored, &parsed);
         state.loops_ui.drafts.edit_loop_full(stored, parsed, flow);
         for field in &to.setting_fields {
             state.loops_ui.drafts.edit_loop_field(
@@ -96,7 +97,7 @@ fn switch(state: &mut AppState, id: &str, stream: FlowStream) {
             );
         }
     }
-    state.loops_ui.sync_drawer_buffers(id);
+    state.loops_ui.sync_form_buffers(id);
     state.loops_ui.save_summary = None;
     trigger_loop_check(state, id, None);
 }

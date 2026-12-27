@@ -69,12 +69,14 @@ import { PluginRegistry } from "../../plugins/registry.ts";
 import { OutcomePickView } from "@usine/api/needs";
 import {
   ApprovalFact,
+  attemptAtWork,
   BoardProjectionFact,
   ConfigFileFact,
   CycleBudgetFact,
   EffectExpansionFailureFact,
   GitHubTokenFact,
   type NeedFact,
+  runAtWork,
   RunFailureFact,
   UnconfiguredWorkerFact,
   UnconfirmedStopFact,
@@ -444,6 +446,10 @@ const makeOverviewReader = Effect.gen(function* () {
         ),
       ),
     ];
+    const loopBrain = (name: LoopName) => {
+      const loop = instance.loops.find((loaded) => loaded.name === name);
+      return instance.agents.find((agent) => agent.name === loop?.agent)?.agent.brain ?? null;
+    };
     for (const ask of cycleAsks) {
       const item = yield* describeItem(itemReader, ask.itemKey);
       needsYou.push(
@@ -452,6 +458,7 @@ const makeOverviewReader = Effect.gen(function* () {
           ask,
           itemLabel: item.label,
           itemUrl: Option.getOrNull(Option.map(item.url, String)),
+          brain: loopBrain(ask.loop),
         }),
       );
     }
@@ -491,7 +498,8 @@ const makeOverviewReader = Effect.gen(function* () {
             id: `approval:${run.id}`,
             repository: run.repository,
             runId: run.id,
-            approvalReason: run.approvalReason,
+            approvalDecision: run.approvalDecision,
+            ...runAtWork(run),
             loop: run.loop,
             item: approvalItems.get(run.itemKey) ?? null,
           }),
@@ -520,6 +528,8 @@ const makeOverviewReader = Effect.gen(function* () {
           runId: run.id,
           loop: run.loop,
           failure: attempt.outcome.failure,
+          outOfMemory: attempt.outOfMemory,
+          ...attemptAtWork(attempt),
           ...inlineFailures(refusals[attempt.id] ?? []),
           fixRun: fixRuns.get(run.id) ?? null,
         };

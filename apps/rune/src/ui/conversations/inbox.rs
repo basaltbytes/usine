@@ -6,9 +6,7 @@ use usine_rune_core::api::types::{ConversationListEntry, TurnStateView};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::conversations::computers::waiting_line;
 
-use crate::state::{
-    AppState, ConversationList, ConversationPanelView, elapsed_label, full_time_label,
-};
+use crate::state::{AppState, ConversationList, ConversationPanelView, age_label, full_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
     Callout, empty_state, loading_skeleton_row, state_dot, tone_pill, usine_mark_running_el,
@@ -200,7 +198,7 @@ fn inbox_row(
                 .a11y_hidden()
         }));
 
-    let time = text(elapsed_label(&entry.last_activity))
+    let time = text(age_label(&entry.last_activity))
         .font(theme.mono_sm())
         .color(if unread {
             theme.colors.text

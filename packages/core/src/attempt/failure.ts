@@ -22,8 +22,9 @@ export class GitHubPushFailure extends Schema.TaggedError<
 /**
  * An infrastructure failure outside the agent, such as an unreachable Worker or failed checkout.
  * The engine retries up to the attempt cap unless the attempt reported issues or its agent had
- * finished. A CI wait that times out or ends with partly run CI also records it, and needs the
- * operator: CI settlement sets the attempt and run outcome directly, without the automatic retry.
+ * finished. An attempt that a restart ended before its agent started doesn't count toward the cap.
+ * A CI wait that times out or ends with partly run CI also records it, and needs the operator: CI
+ * settlement sets the attempt and run outcome directly, without the automatic retry.
  */
 export class InfraFailure extends Schema.TaggedError<
   InfraFailure,
@@ -52,10 +53,26 @@ export class InfraFailure extends Schema.TaggedError<
      * with `agentFinished`.
      */
     branchUnpushed: Schema.optionalKey(Schema.Literal(true)),
+    /**
+     * Set if an orchestrator restart ended the attempt before its agent started. The engine always
+     * retries such a failure and doesn't count the attempt toward the cap. Absent for any other
+     * failure, and never set together with `reportedIssues`, `agentFinished`, or `branchUnpushed`,
+     * which only an agent that started can cause.
+     */
+    cutBeforeAgentStarted: Schema.optionalKey(Schema.Literal(true)),
   }).check(
     Schema.makeFilter(
       ({ agentFinished, branchUnpushed }) => agentFinished !== true || branchUnpushed !== true,
       { message: "Expected agentFinished or branchUnpushed, not both" },
+    ),
+    Schema.makeFilter(
+      ({ agentFinished, branchUnpushed, cutBeforeAgentStarted, reportedIssues }) =>
+        cutBeforeAgentStarted !== true ||
+        (agentFinished !== true && branchUnpushed !== true && Option.isNone(reportedIssues)),
+      {
+        message:
+          "Expected cutBeforeAgentStarted without reportedIssues, agentFinished, or branchUnpushed",
+      },
     ),
   ),
 ) {}
@@ -199,6 +216,10 @@ export const isAutoRetryableFailure = (failure: AttemptFailure): boolean =>
 export const isBranchUnpushed = (
   failure: AttemptFailure,
 ): failure is InfraFailure & { readonly branchUnpushed: true } => "branchUnpushed" in failure;
+
+/** Returns whether an orchestrator restart ended the attempt before its agent started. */
+export const isCutBeforeAgentStarted = (failure: AttemptFailure): boolean =>
+  "cutBeforeAgentStarted" in failure;
 
 /** A new attempt could open the reported issues a second time. */
 export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(function* (

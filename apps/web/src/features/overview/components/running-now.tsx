@@ -1,4 +1,4 @@
-import { upgradeWaitLine } from "~/lib/runs/strings";
+import { approvalAskLine, upgradeWaitLine } from "~/lib/runs/strings";
 import { WarningIcon } from "@phosphor-icons/react";
 import type { NavigationView } from "@usine/api/overview";
 import type { RunningAttemptView, WorkerView } from "@usine/api/desk";
@@ -44,6 +44,7 @@ const RunningRow = ({ running, overview, now }: RunningRowProps) => {
   const { run, attempt, item, lastActivityAt, warnings } = running;
   const origin = item === null ? null : itemIdentity(overview, item).origin;
   const reconnection = useReconnection(run);
+  const ask = approvalAskLine(run.approvalDecision);
   return (
     <RunRow run={run}>
       <FillCell size="roomy" className="whitespace-normal align-top">
@@ -67,8 +68,8 @@ const RunningRow = ({ running, overview, now }: RunningRowProps) => {
             {reconnection}
           </p>
         )}
-        {run.approvalReason !== null && (
-          <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">{run.approvalReason}</p>
+        {ask !== null && (
+          <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">{ask}</p>
         )}
         <p className="mt-0.5 truncate text-xs text-muted-foreground lg:hidden">
           <span className="md:hidden">

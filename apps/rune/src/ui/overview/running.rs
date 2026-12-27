@@ -1,6 +1,6 @@
-use super::{Origins, approval_reason, clickable_task_cell, inline_pill, now};
+use super::{Origins, approval_reason, inline_pill, task_cell};
 use crate::commands::{OpensPage, ids};
-use crate::state::{AppState, clock_label, full_time_label};
+use crate::state::{AppState, Subject, clock_label, full_time_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{
@@ -8,9 +8,7 @@ use crate::ui::components::{
 };
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::{reconnection_line, run_who_el, short_loop_name, upgrade_wait_line};
-use chrono::{DateTime, Utc};
 use rune::{Align, Cursor, El, Tx, col, row, text};
-use std::time::Duration;
 use usine_rune_core::api::types::{RunningAttemptView, RunningWarning, WorkerDeskView};
 
 fn nothing_running_copy(workers: &[WorkerDeskView]) -> String {
@@ -53,10 +51,9 @@ pub(super) fn running_section(state: &AppState, theme: &UsineTheme) -> El {
     }
 
     let lookup = &state.overview_origins.get(state);
-    let now = now(state);
     let rows = running
         .iter()
-        .map(|entry| render_running_row(entry, state, lookup, now, theme));
+        .map(|entry| render_running_row(entry, state, lookup, theme));
     section.child(RUNNING.build(rows, state, theme))
 }
 
@@ -74,26 +71,15 @@ fn render_running_row(
     entry: &RunningAttemptView,
     state: &AppState,
     lookup: &Origins,
-    now: DateTime<Utc>,
     theme: &UsineTheme,
 ) -> El {
     let run = &entry.run;
     let rid = run.id.clone();
-    let elapsed_cadence = DateTime::parse_from_rfc3339(&entry.attempt.started_at)
-        .ok()
-        .and_then(|started| {
-            let secs = now
-                .signed_duration_since(started.with_timezone(&Utc))
-                .num_seconds();
-            (secs >= 60).then_some(Duration::from_secs(15))
-        });
-    let elapsed_handle = state.live_clocks.bind_duration(
+    let elapsed_handle = state.live_clocks.bind_elapsed(
         format!("overview-running-dur-{}", run.id),
         &entry.attempt.started_at,
         0,
         "",
-        "",
-        elapsed_cadence,
         state.deterministic_now_ms,
     );
     let activity_tip = entry
@@ -195,16 +181,19 @@ fn render_running_row(
         }
     }
 
+    let subject = match state.running_subject(entry) {
+        Subject::Item(origin) => task_cell(lookup, &run.repository, &origin, Some(run), theme),
+        subject @ Subject::Loop { .. } => row().h(20.0).center_y().child(
+            text(subject.to_string())
+                .font(theme.body_sm())
+                .color(theme.colors.text)
+                .truncate(),
+        ),
+    };
     let mut item_col = col()
         .gap(4.0)
-        .child(row().w_full().child(clickable_task_cell(
-            lookup,
-            &run.repository,
-            entry.item.as_ref(),
-            Some(run),
-            theme,
-        )))
-        .children(approval_reason(run.approval_reason.as_deref(), theme))
+        .child(row().w_full().child(subject))
+        .children(approval_reason(run, theme))
         .child(
             row()
                 .w_full()

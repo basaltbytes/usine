@@ -19,6 +19,10 @@
       "types": "./dist/executor.d.ts",
       "default": "./dist/executor.js"
     },
+    "./check-limit": {
+      "types": "./dist/check-limit.d.ts",
+      "default": "./dist/check-limit.js"
+    },
     "./cloudflare": {
       "types": "./dist/cloudflare/cloudflare.d.ts",
       "default": "./dist/cloudflare/cloudflare.js"

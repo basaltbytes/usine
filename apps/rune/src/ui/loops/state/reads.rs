@@ -1,67 +1,198 @@
-//! The last read of each loop, for a member who can only read it.
+//! What the app knows about each stored loop: its last read, and the saves and revisions that this
+//! read doesn't have.
 
-use usine_rune_core::flow::{FlowLoop, StoredEntity};
+use std::collections::HashSet;
+
+use tracing::{info, warn};
+use usine_rune_core::api::types::{ConfigurationEntityView, ConfigurationView};
+use usine_rune_core::flow::{FlowLoop, LoopText, StoredEntity, read_flow_loop};
 
 use super::LoopsUiState;
+use super::yaml::YamlRevision;
+
+/// Why the form can't show the current revision of a loop.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::ui::loops) struct UnreadableForm {
+    pub number: u64,
+    pub error: String,
+}
 
 impl LoopsUiState {
-    /// Stores a loop as the server returned it.
-    pub(super) fn store_read_loop(&mut self, id: &str, entity: StoredEntity, flow: FlowLoop) {
-        self.replaced_reads.remove(id);
-        self.stored_loops.insert(id.to_owned(), (entity, flow));
+    /// Takes in a read of the project's loops. A loop that the read lacks stays while the drawer
+    /// shows it or it has a draft, unless another member deleted it and nothing is unsaved.
+    pub(super) fn store_read_loops(
+        &mut self,
+        entities: Vec<ConfigurationEntityView>,
+        head_number: u64,
+        config: Option<&ConfigurationView>,
+    ) {
+        let mut previous = std::mem::take(&mut self.stored_loops);
+        self.deleted.clear();
+        for entity in entities {
+            let id = entity.key.identifier.clone();
+            if !self.store_read_loop(&entity)
+                && self.holds_open(&id)
+                && let Some(kept) = previous.remove(&id)
+            {
+                self.stored_loops.insert(id, kept);
+            }
+        }
+        let listed: Option<HashSet<&str>> = config.map(|config| {
+            let loops = config.loops.iter().map(|entry| entry.name.as_str());
+            let quarantined = config.quarantined_loops.iter();
+            loops
+                .chain(quarantined.map(|entry| entry.name.as_str()))
+                .collect()
+        });
+        for (id, kept) in previous {
+            if self.stored_loops.contains_key(&id) || !self.holds_open(&id) {
+                continue;
+            }
+            // A read from before the loop's last revision doesn't tell whether it still exists.
+            let deleted = head_number > self.known_revision(&id, &kept.0)
+                && listed
+                    .as_ref()
+                    .is_some_and(|listed| !listed.contains(id.as_str()));
+            if deleted {
+                let unsaved = self.has_unsaved_loop(&id);
+                info!(loop_id = %id, unsaved, "Another member deleted the loop");
+                if !unsaved {
+                    continue;
+                }
+                self.deleted.insert(id.clone());
+            } else {
+                info!(loop_id = %id, "Kept the loop that the read lacks");
+            }
+            self.stored_loops.insert(id, kept);
+        }
+        let stored = &self.stored_loops;
+        self.saved_forms.retain(|id, _| stored.contains_key(id));
+        self.unreadable.retain(|id, _| stored.contains_key(id));
+        self.newer_yaml.retain(|id, _| stored.contains_key(id));
     }
 
-    /// Stores the draft of a loop that a form save stored at `revision`. The reply has no YAML, so the
-    /// stored copy has the draft's, from before the save. The read that it replaces stays available
-    /// to a member who can only read.
-    pub(super) fn store_saved_loop(&mut self, loop_id: &str, revision: u64) {
-        let Some(draft) = self.drafts.loops.get(loop_id) else {
-            return;
+    /// Returns whether the drawer shows the loop or its form has a draft.
+    fn holds_open(&self, id: &str) -> bool {
+        self.drawer_loop.as_deref() == Some(id) || self.drafts.loops.contains_key(id)
+    }
+
+    fn has_unsaved_loop(&self, id: &str) -> bool {
+        self.drafts.loops.contains_key(id)
+            || self.drawer_loop.as_deref() == Some(id) && self.is_yaml_dirty()
+    }
+
+    /// Returns the loops that another member deleted while this one has unsaved changes to them.
+    pub(in crate::ui::loops) fn deleted_unsaved(&self) -> impl Iterator<Item = &str> {
+        self.deleted
+            .iter()
+            .map(String::as_str)
+            .filter(|id| self.has_unsaved_loop(id))
+    }
+
+    /// Forgets the deleted loops whose unsaved changes are gone.
+    pub(in crate::ui::loops) fn forget_clean_deleted(&mut self) {
+        let clean = self.deleted.iter().filter(|id| !self.has_unsaved_loop(id));
+        for id in clean.cloned().collect::<Vec<_>>() {
+            info!(loop_id = %id, "Forgot the deleted loop: its changes are discarded");
+            self.forget_loop(&id);
+        }
+    }
+
+    /// Returns the newest revision of the loop that a read or a save delivered.
+    fn known_revision(&self, id: &str, read: &StoredEntity) -> u64 {
+        let form = self.saved_forms.get(id).map(|(saved, _)| saved.number);
+        let yaml = self.newer_yaml.get(id).map(|yaml| yaml.number);
+        read.number
+            .max(form.unwrap_or_default())
+            .max(yaml.unwrap_or_default())
+    }
+
+    /// Stores a loop as the server returned it. Returns `false` if the form can't show it: its YAML
+    /// is then the only thing that is stored.
+    pub(super) fn store_read_loop(&mut self, entity: &ConfigurationEntityView) -> bool {
+        let id = &entity.key.identifier;
+        self.deleted.remove(id);
+        let flow = match read_flow_loop(id, &entity.value) {
+            Ok(flow) => flow,
+            Err(error) => {
+                warn!(loop_id = %id, %error, "The form can't show the loop's revision");
+                let number = entity.number;
+                let text = LoopText::Stored(entity.text.clone());
+                self.newer_yaml
+                    .insert(id.clone(), YamlRevision { number, text });
+                self.unreadable
+                    .insert(id.clone(), UnreadableForm { number, error });
+                return false;
+            }
         };
-        if self.viewer_has_read(loop_id, revision) {
-            return;
-        }
-        let mut entity = draft.stored.clone();
-        entity.value = draft.value.clone();
-        entity.number = revision;
-        let saved = (entity, draft.flow.clone());
-        if let Some(replaced) = self.stored_loops.insert(loop_id.to_owned(), saved) {
-            // An earlier entry is the read, and `replaced` is then the copy of an earlier save.
-            self.replaced_reads
-                .entry(loop_id.to_owned())
-                .or_insert(replaced);
-        }
-    }
-
-    /// Returns whether a member who can only read has the loop at `revision` or later. The reply to a
-    /// form save doesn't replace that read.
-    fn viewer_has_read(&self, loop_id: &str, revision: u64) -> bool {
-        !self.can_edit()
-            && self
-                .stored_loops
-                .get(loop_id)
-                .is_some_and(|(stored, _)| stored.number >= revision)
-    }
-
-    /// Returns the loop that the page shows without its draft: the stored copy, or for a member who
-    /// can only read, the last read if it isn't older.
-    pub(super) fn current_loop(&self, id: &str) -> Option<&(StoredEntity, FlowLoop)> {
-        let stored = self.stored_loops.get(id)?;
-        let read = self
-            .replaced_reads
+        self.unreadable.remove(id);
+        let number = entity.number;
+        self.saved_forms
+            .retain(|saved, (form, _)| saved != id || form.number > number);
+        if self
+            .newer_yaml
             .get(id)
-            .filter(|(read, _)| !self.can_edit() && read.number >= stored.0.number);
-        Some(read.unwrap_or(stored))
+            .is_some_and(|yaml| yaml.number <= number)
+        {
+            self.newer_yaml.remove(id);
+            if !self.drafts.loops.contains_key(id) {
+                // The saved YAML can use a label that this page renames.
+                self.drafts.reload_loop(entity);
+            }
+        }
+        self.stored_loops
+            .insert(id.clone(), (StoredEntity::from(entity), flow));
+        true
     }
 
-    /// Returns the YAML of the last read of a loop that the reply to a form save replaced, unless a
-    /// later save of the YAML replaced it too.
-    pub(in crate::ui::loops) fn replaced_yaml(&self, id: &str) -> Option<&str> {
-        let (read, _) = self.replaced_reads.get(id)?;
-        let saved_later = self
-            .saved_yaml
-            .get(id)
-            .is_some_and(|(revision, _)| *revision > read.number);
-        (!saved_later).then_some(read.text.as_str())
+    /// Stores the draft of a loop that a form save stored at `revision`, until a read has that
+    /// revision. Returns `false` if one has it already, and stays as it is.
+    pub(super) fn store_saved_loop(&mut self, id: &str, revision: u64) -> bool {
+        let read = self.stored_loops.get(id);
+        if read.is_some_and(|(read, _)| read.number >= revision) {
+            return false;
+        }
+        if let Some(draft) = self.drafts.loops.get(id) {
+            let mut entity = draft.stored.clone();
+            entity.value = draft.value.clone();
+            // The reply has no YAML.
+            entity.text = String::new();
+            entity.number = revision;
+            self.saved_forms
+                .insert(id.to_owned(), (entity, draft.flow.clone()));
+        }
+        true
+    }
+
+    /// Returns the loop that the page shows without its draft: what the last form save stored, or
+    /// the last read once it has that revision. A saved form has no YAML.
+    pub(in crate::ui::loops) fn current_loop(&self, id: &str) -> Option<&(StoredEntity, FlowLoop)> {
+        let read = self.stored_loops.get(id)?;
+        Some(self.saved_forms.get(id).unwrap_or(read))
+    }
+
+    /// Returns [`Self::current_loop`] of each loop.
+    pub(in crate::ui::loops) fn current_loops(
+        &self,
+    ) -> impl Iterator<Item = &(StoredEntity, FlowLoop)> {
+        self.stored_loops
+            .keys()
+            .filter_map(|id| self.current_loop(id))
+    }
+
+    /// Removes everything that the app knows about a loop, and its draft. Closes its drawer.
+    pub(in crate::ui::loops) fn forget_loop(&mut self, id: &str) {
+        self.stored_loops.remove(id);
+        self.saved_forms.remove(id);
+        self.newer_yaml.remove(id);
+        self.unreadable.remove(id);
+        self.deleted.remove(id);
+        self.drafts.loops.remove(id);
+        self.loop_problems.remove(id);
+        self.check_errors.remove(id);
+        self.save_errors.remove(&format!("loop:{id}"));
+        if self.drawer_loop.as_deref() == Some(id) {
+            self.close_drawer();
+        }
     }
 }

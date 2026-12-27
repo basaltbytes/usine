@@ -64,7 +64,7 @@ export const Steer = ({ run, project, item }: SteerProps) => {
   });
   if (readOnly !== undefined) return null;
   return (
-    <div className="shrink-0 space-y-2 border-t px-5 py-3">
+    <div className="shrink-0 space-y-2 border-t px-4 py-3">
       {start.isError && <ErrorAlert message={rejectionMessage(start.error)} />}
       {places.loaded && !places.available ? (
         <SupervisorUnavailable />

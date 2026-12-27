@@ -30,7 +30,6 @@ import { CredentialHolders, Submission } from "@usine/engine/engine";
 import { StepExecution, StepExecutor } from "@usine/engine/step-executor";
 import {
   Executor,
-  ExecutorOperationError,
   WorkerCapabilityError,
   fullPreflight,
   type PreflightImage,
@@ -72,6 +71,7 @@ import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-
 import { attachedSourcesLayer, schedulerTestLayer } from "./support/sources.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { RunningSources } from "../src/plugins/supervisor.ts";
+import { startupChecked } from "./support/startup-checks.ts";
 import { gitHubPlugin } from "@usine/plugin-github";
 import { payloadLabels as gitHubLabels } from "@usine/github/items";
 import { gitHubSourceStreams } from "@usine/plugin-github";
@@ -112,9 +112,9 @@ describe("Worker scheduler startup", () => {
             Layer.provide(fixedConfigLayer(config)),
             Layer.provide(testAppLayer),
           ),
-        );
+        ).pipe(Effect.flatMap(startupChecked));
         const startupJournal = yield* bus.open;
-        assert.strictEqual(startupJournal.history.length, 2);
+        assert.strictEqual(startupJournal.history.length, 3);
         assert(
           startupJournal.history.every(
             ({ changes }) =>
@@ -154,49 +154,6 @@ describe("Worker scheduler startup", () => {
         ]);
       }).pipe(Effect.scoped, Effect.provide(changeBusLayer)),
     ),
-  );
-
-  it.effect("fails startup with the worker message when every worker fails preflight", () =>
-    Effect.gen(function* () {
-      const executor = Layer.succeed(Executor)({
-        kind: "local",
-        recover: unused,
-        isLive: unused,
-        outcome: unused,
-        preflight: () =>
-          Effect.fail(
-            ExecutorOperationError.make({
-              operation: "preflight",
-              message: "The harness probe timed out",
-              cause: new Error("timeout"),
-            }),
-          ),
-        prepare: unused,
-        maxReattachMinutes: unused,
-        cancel: unused,
-        intervene: unused,
-        sweep: Effect.void,
-      });
-      const config = yield* Schema.decodeEffect(UsineConfig)({
-        version: 1,
-        repos: [],
-        workers: [
-          { name: "local", kind: "local" },
-          { name: "spare", kind: "local" },
-        ],
-      });
-      const failure = yield* Layer.build(
-        stepExecutorLayer(config, []).pipe(
-          Layer.provide(schedulerTestLayer),
-          Layer.provide(executor),
-          Layer.provide(fixedConfigLayer(config)),
-          Layer.provide(testAppLayer),
-        ),
-      ).pipe(Effect.flip, Effect.scoped);
-      assert(failure._tag === "ExecutorOperationError", failure._tag);
-      assert.strictEqual(failure.operation, "preflight");
-      assert.strictEqual(failure.message, 'worker "local": The harness probe timed out');
-    }),
   );
 
   it.effect(
@@ -501,7 +458,7 @@ const withWorkers = <A, E>(
   ) => Effect.Effect<A, E, CurrentInstance | FileSystem.FileSystem | Path.Path>,
 ) => withInstance(instanceFiles(workers), test);
 
-/** Builds the scheduler on the current instance with a `recordingExecutor`. */
+/** Builds the scheduler on the current instance with a `recordingExecutor`, and checks its Workers. */
 const schedulerContext = (
   preflighted: Array<string>,
   options: Parameters<typeof recordingExecutor>[1] = {},
@@ -517,7 +474,7 @@ const schedulerContext = (
         Layer.provide(recordingExecutor(preflighted, options)),
         Layer.provide(testAppLayer),
       ),
-    );
+    ).pipe(Effect.flatMap(startupChecked));
   });
 
 /** Starts the scheduler on the current instance with a `recordingExecutor`. */
@@ -1877,7 +1834,7 @@ const sshSchedulerContext = (
           ConfigProvider.layer(ConfigProvider.fromEnv({ env: options.environment ?? {} })),
         ),
       ),
-    );
+    ).pipe(Effect.flatMap(startupChecked));
   });
 
 /** Starts the SSH scheduler of `sshSchedulerContext`. */
@@ -2279,7 +2236,7 @@ describe("Worker status", () => {
                 Layer.provide(executor),
                 Layer.provide(testAppLayer),
               ),
-            );
+            ).pipe(Effect.flatMap(startupChecked));
             const scheduler = Context.get(context, StepExecutor);
             const status = Context.get(context, WorkerStatus);
             const checks = Effect.map(status.preflights, (preflights) =>
@@ -2348,7 +2305,7 @@ describe("Worker status", () => {
                 ),
                 Layer.provide(testAppLayer),
               ),
-            );
+            ).pipe(Effect.flatMap(startupChecked));
             const status = Context.get(context, WorkerStatus);
             const harnesses = (preflight: WorkerPreflight) =>
               preflight.harnesses.map(({ harness }) => harness);
@@ -2457,7 +2414,7 @@ describe("Worker status", () => {
                   ),
                   Layer.provide(testAppLayer),
                 ),
-              );
+              ).pipe(Effect.flatMap(startupChecked));
               const status = Context.get(context, WorkerStatus);
               const atStartup = yield* status.unavailable;
               assert.deepStrictEqual(atStartup, [
@@ -2558,7 +2515,7 @@ const cloudflareScheduler = Effect.gen(function* () {
         ),
       ),
     ),
-  );
+  ).pipe(Effect.flatMap(startupChecked));
   return { scheduler: Context.get(context, StepExecutor), addresses, checked, slow };
 });
 

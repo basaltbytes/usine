@@ -12,6 +12,7 @@ mod dock_badge;
 mod events;
 mod experimental;
 mod formatting;
+mod hover_card;
 pub(crate) mod login_item;
 mod merge;
 mod operations;
@@ -84,17 +85,21 @@ pub use conversations::{
 pub use destination::{ConversationTarget, Destination, PendingLeave, SwitchedIn};
 pub(crate) use formatting::group_digits;
 pub use formatting::{
-    clock_label, clock_seconds_label, day_time_label, duration_label_web, elapsed_label,
-    format_cost, format_duration_ms, format_int, format_tokens, full_time_label,
-    machine_provider_label, relative_time,
+    age_label, clock_label, clock_seconds_label, day_time_label, duration_label_web, format_cost,
+    format_duration_ms, format_int, format_tokens, full_time_label, machine_provider_label,
+    relative_time,
 };
+pub use hover_card::{CardKind, HoverCards};
 pub use merge::{MergeCheck, MergeConfirmation, NO_HEAD, NO_METHOD, merge_refusal};
 pub use operations::{OperationCall, OperationStatus};
 pub use preview::TaskPreview;
 pub use route::{Route, TabKey};
+use run::Copied;
+pub(crate) use run::Subject;
 pub use run::{
-    AskedFrom, AttemptCacheFingerprint, DisclosureState, OutlineSelection, ReaderDocumentCacheKey,
-    RunDrawerState, RunDrawerTab, RunEditFormState, RunEditIntent, RunState,
+    AskedFrom, AttemptCacheFingerprint, CancelQuestion, DisclosureState, OutlineSelection,
+    ReaderDocumentCacheKey, RunDrawerState, RunDrawerTab, RunEditFormState, RunEditIntent,
+    RunState,
 };
 pub(crate) use second_press::REACH;
 pub use second_press::SecondPress;
@@ -227,6 +232,8 @@ pub struct AppState {
     pub pending_needs: Vec<NeedAction>,
     /// Why the last approval of an entry failed, by the key of the entry.
     approval_refusals: HashMap<String, String>,
+    pub hover_cards: HoverCards,
+    run_id_copied: Option<Copied>,
     pub tray_confirm_cancel: Option<String>,
     pub overview_confirm_cancel: Option<String>,
     pub configuration: Option<ConfigurationView>,
