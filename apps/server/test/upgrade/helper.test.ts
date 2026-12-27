@@ -378,6 +378,40 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     expect(result.failed, result.output).toBe(true);
     expect(result.record.status).toBe("installing");
     expect(result.unaccepted).toBe("2.0.0");
+    expect(result.running).toBe("@usine/server@2.0.0");
+  });
+
+  it(
+    "starts the previous version when it is killed between the stop and the start",
+    slowCli,
+    () => {
+      const result = run("killed-after-stop");
+      expect(result.failed, result.output).toBe(true);
+      expect(result.record.status).toBe("installing");
+      expect(result.stopPost).toContain("action=start");
+      expect(result.running).toBe("@usine/server@1.0.0");
+      expect(result.commands).not.toContain(`--prefix ${result.prefix} `);
+    },
+  );
+
+  it(
+    "restores the database before the previous version starts when it is killed in a rollback",
+    slowCli,
+    () => {
+      const result = run("killed-after-rollback-install");
+      expect(result.failed, result.output).toBe(true);
+      expect(result.migrated).toBe(true);
+      expect(result.running, result.stopPost).toBe("@usine/server@1.0.0");
+      expect(result.configuration).toEqual([{ kind: "settings", value: "before" }]);
+    },
+  );
+
+  it("does nothing while another run of the helper holds the lock", slowCli, () => {
+    const result = run("locked");
+    expect(result.failed, result.output).toBe(false);
+    expect(result.record.status).toBe("installing");
+    expect(result.commands).toBe("");
+    expect(result.running).toBe("@usine/server@1.0.0");
   });
 
   it.each([
@@ -475,10 +509,28 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     },
   );
 
-  it("does not replace packages when systemd cannot stop the server", slowCli, () => {
-    const result = run("bad-stop");
-    expect(result.failed).toBe(true);
-    expect(result.commands).not.toContain(`--prefix ${result.prefix} `);
+  it.each(["bad-stop", "query-fails"] as const)(
+    "starts the previous version and replaces no package when the stop fails: %s",
+    slowCli,
+    (scenario) => {
+      const result = run(scenario);
+      expect(result.failed).toBe(true);
+      assert(result.record.status === "failed");
+      expect(result.record.reason).toBe(
+        "Could not stop the server. The previous version runs again and no package was changed. Check the upgrade service output.",
+      );
+      expect(result.running).toBe("@usine/server@1.0.0");
+      expect(result.commands.trimEnd().split("\n").at(-1)).toBe("start usine.service");
+      expect(result.commands).not.toContain(`--prefix ${result.prefix} `);
+    },
+  );
+
+  it("asks again when systemd fails to report the state of the stopping server", slowCli, () => {
+    const result = run("query-fails-once");
+    expect(result.failed, result.output).toBe(false);
+    expect(result.output).toContain("reason=state-unavailable");
+    expect(result.record.status).toBe("good");
+    expect(result.running).toBe("@usine/server@2.0.0");
   });
 
   it.each(["exit-term", "exit-kill"] as const)(
@@ -580,7 +632,8 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
       expect(result.commands).toContain("launchctl bootout gui/501/dev.usine");
       if (scenario === "bad-stop") {
         expect(result.failed).toBe(true);
-        expect(result.record.status).toBe("failed");
+        assert(result.record.status === "failed");
+        expect(result.record.reason).toContain("The previous version runs again");
         expect(result.commands).not.toContain(`--prefix ${result.prefix} `);
         return;
       }

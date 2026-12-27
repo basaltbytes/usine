@@ -178,22 +178,32 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
           .fromFileUrl(new URL("./launchd.sh", import.meta.url))
           .pipe(Effect.flatMap((file) => fs.readFileString(file)))
       : "";
-    const variables = Object.entries({
-      folder,
-      previous,
-      target,
-      prefix,
-      unit: service,
-      service_manager: launchd ? "launchd" : "systemd",
-      plist,
-      port: String(record.launch.port),
-      api_url: localUrl(record.launch),
-    })
-      .map(([key, value]) => `${key}=${quote(value)}`)
-      .join("\n");
-    yield* fs.writeFileString(path.join(folder, "run.sh"), `${variables}\n${adapter}\n${helper}`, {
+    const helperScript = (mode: "upgrade" | "recover") => {
+      const variables = Object.entries({
+        mode,
+        folder,
+        previous,
+        target,
+        prefix,
+        unit: service,
+        service_manager: launchd ? "launchd" : "systemd",
+        plist,
+        port: String(record.launch.port),
+        api_url: localUrl(record.launch),
+      })
+        .map(([key, value]) => `${key}=${quote(value)}`)
+        .join("\n");
+      return `${variables}\n${adapter}\n${helper}`;
+    };
+    yield* fs.writeFileString(path.join(folder, "run.sh"), helperScript("upgrade"), {
       mode: 0o700,
     });
+    // A separate file for the unit's ExecStopPost: the run.sh of an earlier release has no mode, so
+    // it would run the upgrade a second time. launchd has no such hook.
+    if (!launchd)
+      yield* fs.writeFileString(path.join(folder, "recover.sh"), helperScript("recover"), {
+        mode: 0o700,
+      });
     const serializedRecord = yield* Schema.encodeEffect(Schema.fromJsonString(UpgradeRecord))(
       UpgradeRecord.make({ previous, target, status: "installing" }),
     ).pipe(Effect.orDie);

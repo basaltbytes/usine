@@ -48,19 +48,28 @@ start_server() {
   timeout 30s systemctl start "$unit"
 }
 
-# Returns 0 once the unit stopped, 1 if it still runs after the given number of seconds, 2 on an error.
+# Returns 0 once the unit stopped, and 1 if no answer said so within the given number of seconds.
 wait_until_stopped() {
   local deadline=$((SECONDS+$1))
   while true; do
-    state=$(service_state) || return 2
-    if [ "$state" = inactive ] || [ "$state" = failed ]; then return 0; fi
+    if ! state=$(service_state); then
+      printf 'upgrade shutdown unit=%s reason=state-unavailable; asking again\n' "$unit"
+    elif [ "$state" = inactive ] || [ "$state" = failed ]; then
+      return 0
+    fi
     if [ "$SECONDS" -ge "$deadline" ]; then return 1; fi
     sleep 1
   done
 }
 
+# Sends the signal $1. Asks for the server's process for at most $2 seconds.
 signal_server() {
-  main_pid=$(systemctl show --property=MainPID --value "$unit") || return 1
+  local deadline=$((SECONDS+$2))
+  until main_pid=$(systemctl show --property=MainPID --value "$unit"); do
+    printf 'upgrade shutdown unit=%s reason=pid-unavailable; asking again\n' "$unit"
+    if [ "$SECONDS" -ge "$deadline" ]; then return 1; fi
+    sleep 1
+  done
   if [ "$main_pid" -gt 0 ] && ! kill "-$1" "$main_pid"; then
     printf 'upgrade shutdown unit=%s pid=%s signal=%s failed; checking unit state\n' "$unit" "$main_pid" "$1"
   fi
@@ -69,16 +78,13 @@ signal_server() {
 # Sends one signal, so that the server finishes its handover in the given time. The second signal
 # skips the rest of the handover.
 stop_server() {
-  local limit=$1 status=0
+  local limit=$1
   systemctl stop --no-block "$unit" || return 1
-  wait_until_stopped "$limit" || status=$?
-  if [ "$status" -ne 1 ]; then return "$status"; fi
+  if wait_until_stopped "$limit"; then return 0; fi
   printf 'upgrade shutdown unit=%s reason=handover-exceeded limit_seconds=%s\n' "$unit" "$limit"
-  signal_server TERM || return 1
-  status=0
-  wait_until_stopped 60 || status=$?
-  if [ "$status" -ne 1 ]; then return "$status"; fi
-  signal_server KILL || return 1
+  signal_server TERM 60 || return 1
+  if wait_until_stopped 60; then return 0; fi
+  signal_server KILL 5 || return 1
   wait_until_stopped 5
 }
 
@@ -228,6 +234,7 @@ restore_data() {
   rm -f "$folder/../runtime.sqlite-wal" "$folder/../runtime.sqlite-shm" || return 1
   mv "$restore/runtime.sqlite" "$folder/../runtime.sqlite" || return 1
   rmdir "$restore" || return 1
+  rm -f "$folder/restore-pending" || return 1
   recovery_reason=
   printf 'upgrade restore previous=%s status=complete snapshot=%s\n' "$previous" "$snapshot"
 }
@@ -309,6 +316,47 @@ mark_unaccepted() {
   mv -f "$folder/unaccepted.tmp" "$folder/unaccepted"
 }
 
+# Names the copy that a rollback restores, so that `recover` can finish a rollback that was killed.
+mark_restore_pending() {
+  printf '%s\n' "$snapshot" > "$folder/restore-pending.tmp" || return 1
+  mv -f "$folder/restore-pending.tmp" "$folder/restore-pending"
+}
+
+# Ends an upgrade that changed no package, for the reason $1, with the previous version running.
+end_unchanged() {
+  if start_server || [ "$(service_state)" = active ]; then
+    record failed "$1. The previous version runs again and no package was changed. Check the upgrade service output."
+  else
+    record failed "$1, and could not start it again. No package was changed. Start it manually and check the upgrade service output."
+  fi
+  exit 1
+}
+
+# Starts the server after an upgrade that ended without a result. systemd runs this once the
+# processes of the upgrade are gone. The missing result and the mark of the target stay, so a target
+# that the upgrade didn't accept touches no attempt.
+recover() {
+  if ! grep -q '"status":"installing"' "$folder/result.json"; then
+    printf 'upgrade recovery previous=%s target=%s action=none reason=result-recorded\n' "$previous" "$target"
+    return 0
+  fi
+  # A server that still runs has the database open.
+  if [ -f "$folder/restore-pending" ] && wait_until_stopped 10; then
+    snapshot=$(< "$folder/restore-pending")
+    if ! restore_data; then
+      record failed "$recovery_reason"
+      return 1
+    fi
+  fi
+  rm -f "$folder/restore-pending" || return 1
+  # systemd keeps the queued start until a server that still stops has exited.
+  if ! systemctl start --no-block "$unit"; then
+    printf 'upgrade recovery previous=%s target=%s action=start status=failed; start %s manually\n' "$previous" "$target" "$unit" >&2
+    return 1
+  fi
+  printf 'upgrade recovery previous=%s target=%s action=start reason=helper-stopped\n' "$previous" "$target"
+}
+
 # The time of the server's handover and of the shutdown after it.
 handover_seconds=390
 # A server that the helper didn't accept touched no attempt, so it has nothing to hand over.
@@ -317,7 +365,11 @@ rejected_seconds=60
 # The lock is outside node_modules and survives replacement of the package.
 exec 9> "$folder/helper.lock"
 flock -n 9 || exit 0
+if [ "${mode-upgrade}" = recover ]; then
+  if recover; then exit 0; else exit 1; fi
+fi
 record installing ''
+rm -f "$folder/restore-pending"
 backup_reason='Could not prepare database backups; the server and packages were not changed. Check the upgrade service output.'
 if ! prepare_backup; then
   record failed "$backup_reason"
@@ -332,16 +384,10 @@ if ! backup_data; then
   exit 1
 fi
 if ! stop_server "$handover_seconds"; then
-  record failed 'Could not stop the server; no package was changed.'
-  exit 1
+  end_unchanged 'Could not stop the server'
 fi
 if ! final_backup; then
-  if start_server; then
-    record failed 'Could not back up the databases of the stopped server. The previous version runs again and no package was changed. Check the upgrade service output.'
-  else
-    record failed 'Could not back up the databases of the stopped server, and could not start it again. No package was changed. Start it manually and check the upgrade service output.'
-  fi
-  exit 1
+  end_unchanged 'Could not back up the databases of the stopped server'
 fi
 reason='The package could not be installed.'
 failure_stage=install
@@ -366,6 +412,9 @@ fi
 printf 'upgrade rollback previous=%s target=%s failure_stage=%s reason=%s\n' "$previous" "$target" "$failure_stage" "$reason"
 recovery_status=rolled-back
 recovery_reason=
+if ! mark_restore_pending; then
+  printf 'upgrade rollback snapshot=%s status=not-marked; a rollback that is killed now needs a manual restore\n' "$snapshot" >&2
+fi
 if stop_server "$rejected_seconds" && restore_previous && restore_data && start_server && healthy "$previous" version; then
   record "$recovery_status" "$reason"
   if [ "$recovery_status" = failed ]; then exit 1; fi

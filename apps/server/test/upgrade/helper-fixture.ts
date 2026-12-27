@@ -73,6 +73,11 @@ export const run = (
     | "bad-api"
     | "bad-install"
     | "killed-after-install"
+    | "killed-after-stop"
+    | "killed-after-rollback-install"
+    | "query-fails-once"
+    | "query-fails"
+    | "locked"
     | "unchanged-install"
     | "unchanged-unhealthy"
     | "previous-rollback"
@@ -240,7 +245,9 @@ if [ "$5" = @usine/server@1.0.0 ]; then
 fi
 echo "$5" > "$folder/installed"
 printf '{"version":"%s"}' "\${5#@usine/server@}" > "$manifest"
-if [ "$scenario" = killed-after-install ]; then kill -KILL "$(cat "$folder/helper.pid")"; fi
+case "$scenario:$5" in
+  killed-after-install:*|killed-after-rollback-install:@usine/server@1.0.0) kill -KILL "$(cat "$folder/helper.pid")";;
+esac
 if [ "$scenario" = previous-rollback ] && [ "$5" = @usine/server@1.0.0 ]; then exit 1; fi`,
     );
     command(
@@ -279,7 +286,7 @@ if [ "$1" = start ]; then
   printf '%043d' "$(cat "$folder/installed" | tr -cd '0-9')" > "$folder/../admin-token"
   if [ "$(cat "$folder/installed")" = @usine/server@2.0.0 ]; then
     case "$scenario" in
-      migrated-*|missing-backup) node "$folder/database.cjs" migrate;;
+      migrated-*|missing-backup|killed-after-rollback-install) node "$folder/database.cjs" migrate;;
       open-attempts) node "$folder/database.cjs" change-attempts;;
       engine-journal) node "$folder/database.cjs" change-journal;;
     esac
@@ -288,7 +295,20 @@ if [ "$1" = start ]; then
     node "$folder/database.cjs" resume >> "$folder/resumed"
   fi
 fi
-if [ "$2" = --property=ActiveState ]; then cat "$folder/state"; fi
+if [ "$2" = --property=ActiveState ]; then
+  if [ "$(cat "$folder/state")" = inactive ]; then
+    case "$scenario" in
+      query-fails) echo 'Failed to get properties: Connection timed out' >&2; exit 1;;
+      query-fails-once|killed-after-stop)
+        if [ ! -f "$folder/asked" ]; then
+          touch "$folder/asked"
+          if [ "$scenario" = killed-after-stop ]; then kill -KILL "$(cat "$folder/helper.pid")"; fi
+          exit 1
+        fi;;
+    esac
+  fi
+  cat "$folder/state"
+fi
 if [ "$2" = --property=ExecMainCode ]; then
   if [ "$scenario" = migrated-startup-signal ]; then echo 2; else echo 1; fi
 fi
@@ -366,7 +386,7 @@ read -r authorization
 [ "$authorization" = "Authorization: Bearer $(< "$folder/../admin-token")" ] || exit 1
 if [ "$scenario" = unchanged-unhealthy ]; then exit 1; fi
 if [ "$installed" = @usine/server@2.0.0 ]; then
-  case "$scenario" in bad-api|open-attempts|engine-journal|failed-retention|rollback-backup-hook|*-rollback|migrated-api|migrated-external|missing-backup) exit 1;; esac
+  case "$scenario" in bad-api|open-attempts|engine-journal|failed-retention|rollback-backup-hook|*-rollback|migrated-api|migrated-external|missing-backup|killed-after-rollback-install) exit 1;; esac
 else
   node "$folder/database.cjs" read || exit 1
 fi
@@ -409,9 +429,8 @@ if (runtime.prepare("SELECT kind FROM configuration WHERE kind != 'settings'").a
 runtime.close();`,
     );
     const script = join(folder, "run.sh");
-    writeFileSync(
-      script,
-      `folder='${folder}'\nprevious=1.0.0\ntarget=2.0.0\nprefix='${prefix}'\nunit=${manager === "launchd" ? "gui/501/dev.usine" : "usine.service"}\nport=7331
+    const recoverScript = join(folder, "recover.sh");
+    const contents = `folder='${folder}'\nprevious=1.0.0\ntarget=2.0.0\nprefix='${prefix}'\nunit=${manager === "launchd" ? "gui/501/dev.usine" : "usine.service"}\nport=7331
 unset SECONDS
 SECONDS=0
 echo "$$" > "$folder/helper.pid"
@@ -420,7 +439,13 @@ ${shutdown.startsWith("bootout-") ? liveServer : ""}
 service_manager=${manager}
 plist='/tmp/dev.usine.plist'
 ${manager === "launchd" ? launchdAdapter : ""}
-${helper}`,
+${helper}`;
+    writeFileSync(script, contents);
+    writeFileSync(recoverScript, `mode=recover\n${contents}`);
+    // The server writes this before it starts the helper.
+    writeFileSync(
+      join(folder, "result.json"),
+      jsonKey({ previous: "1.0.0", target: "2.0.0", status: "installing" }),
     );
     const environment: NodeJS.ProcessEnv = {
       ...process.env,
@@ -473,14 +498,28 @@ ${helper}`,
       chmodSync(hook, 0o600);
       environment.USINE_UPGRADE_BACKUP_HOOK = hook;
     }
-    const execute = () => {
-      const result = spawnSync("bash", [script], {
+    const bash = (file: string) => {
+      const [name, ...prefixed] =
+        scenario === "locked"
+          ? ["flock", join(folder, "helper.lock"), "bash", file]
+          : ["bash", file];
+      const result = spawnSync(name, prefixed, {
         cwd: root,
         env: environment,
         encoding: "utf8",
         timeout: helperTimeoutMs,
       });
       assert.ifError(result.error);
+      return result;
+    };
+    let stopPost = "";
+    /** Runs the helper as its systemd unit does: `ExecStopPost` follows, however the helper ended. */
+    const execute = () => {
+      const result = bash(script);
+      if (manager === "systemd") {
+        const recovered = bash(recoverScript);
+        stopPost = recovered.stdout + recovered.stderr;
+      }
       return result;
     };
     const snapshots = () =>
@@ -511,6 +550,8 @@ ${helper}`,
     return {
       failed: result.status !== 0,
       output: result.stdout + result.stderr,
+      /** The output of the unit's `ExecStopPost` after the last run of the helper. */
+      stopPost,
       prefix,
       retained,
       databaseBytes,

@@ -195,6 +195,40 @@ esac`,
     }),
 );
 
+it.live("writes a recovery script that starts the server and never upgrades it again", () =>
+  Effect.gen(function* () {
+    const folder = mkdtempSync(join(tmpdir(), "usine-upgrade-recovery-"));
+    const executable = (name: string, body: string) =>
+      writeFileSync(join(folder, name), `#!/bin/bash\n${body}\n`, { mode: 0o700 });
+    try {
+      executable(
+        "systemctl",
+        `case "$2" in --property=*) echo 4242;; *) echo "$*" >> '${folder}/calls';; esac`,
+      );
+      executable("npm", `echo "npm $*" >> '${folder}/calls'`);
+      executable("flock", "exit 0");
+      yield* Effect.gen(function* () {
+        const platform = yield* platformAt(folder);
+        assert(Option.isSome(platform));
+        yield* platform.value.launch(ReleaseVersion.make("1.1.0"));
+        rmSync(join(folder, "calls"));
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const exitCode = yield* spawner.exitCode(
+          ChildProcess.make("/bin/bash", [join(folder, ".usine/upgrade/recover.sh")], {
+            env: { PATH: `${folder}:/usr/bin:/bin` },
+          }),
+        );
+        expect(exitCode).toBe(0);
+        expect(readFileSync(join(folder, "calls"), "utf8")).toBe(
+          "start --no-block usine.service\n",
+        );
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }),
+);
+
 it.live("preflights and launches an independent launchd helper, and detects a stopped helper", () =>
   Effect.gen(function* () {
     const folder = mkdtempSync(join(tmpdir(), "usine-launchd-upgrade-"));
