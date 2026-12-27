@@ -405,12 +405,13 @@ fn a_row_of_an_attempt_offers_what_the_desk_allows() {
     }
 }
 
-/// `project` with the third task in the lane `to`, which has a label of the same name.
+/// `project` with the third task in the lane `to`, as [`task_in`] has it.
 fn third_in(project: ProjectView, to: &str) -> ProjectView {
     task_in(project, 135, to)
 }
 
-/// `project` with the task `number` in the lane `to`, which has a label of the same name.
+/// `project` with the task `number` in the lane `to`, which has a label of the same name. GitHub has
+/// that label in uppercase.
 fn task_in(mut project: ProjectView, number: u64, to: &str) -> ProjectView {
     let mut task = None;
     for lane in &mut project.board.lanes {
@@ -420,7 +421,7 @@ fn task_in(mut project: ProjectView, number: u64, to: &str) -> ProjectView {
         }
     }
     let mut task = task.expect("the task");
-    task.labels = vec![to.to_owned()];
+    task.labels = vec![to.to_uppercase()];
     let mut lanes = project.board.lanes.iter_mut();
     let lane = lanes.find(|lane| lane.id() == to).expect("the lane");
     cards(lane).push(task);
@@ -531,7 +532,8 @@ fn a_task_moves_from_tasks_once_and_again_after_a_read_shows_it() {
 }
 
 /// Catches a task that stays locked after it moved to the lane in which the read of the other page
-/// already had it, and one that unlocks when that read only catches up.
+/// already had it, or when GitHub has the labels of the lanes in another case, and one that unlocks
+/// when that read only catches up.
 #[test]
 fn a_task_that_moved_to_where_the_other_read_had_it_can_move_again() {
     type Read = fn(ProjectView) -> BackendEvent;

@@ -32,7 +32,8 @@ pub struct TrackedBoardMove {
     pub all_lane_labels: Vec<String>,
 }
 
-/// What places a card in a lane: its state, and those of its labels that belong to lanes.
+/// What places a card in a lane: its state, and those of its labels that belong to lanes. The names
+/// of the labels are in lowercase, because GitHub and the server ignore their case.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CardPlace {
     state: String,
@@ -41,10 +42,9 @@ pub struct CardPlace {
 
 impl CardPlace {
     pub fn new(state: &str, labels: &[String], all_lane_labels: &[String]) -> Self {
-        let in_lanes = labels
-            .iter()
-            .filter(|label| all_lane_labels.contains(label));
-        let mut lane_labels: Vec<String> = in_lanes.cloned().collect();
+        let of_lanes: HashSet<String> = all_lane_labels.iter().map(|l| l.to_lowercase()).collect();
+        let mut lane_labels: Vec<String> = labels.iter().map(|l| l.to_lowercase()).collect();
+        lane_labels.retain(|label| of_lanes.contains(label));
         lane_labels.sort_unstable();
         Self {
             state: state.to_owned(),
