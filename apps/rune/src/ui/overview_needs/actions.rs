@@ -80,9 +80,14 @@ pub(crate) fn asks_to_confirm(state: &AppState) -> bool {
     asked.any(|id| needs.iter().any(|need| asks_to_cancel(need, id)))
 }
 
-/// Whether Overview or the notification tray asks whether to cancel the run of `need`, or does so
-/// once the window shows again. A dismissed entry never asks, because it has no answers to press.
+/// Whether Overview, the notification tray, or the dialog of **Cancel run…** asks whether to cancel
+/// the run of `need`, or does so once the window shows again. A dismissed entry never asks, because
+/// it has no answers to press.
 pub(crate) fn asks_to_cancel_run_of(state: &AppState, need: &NeedView) -> bool {
+    let dialog = state.cancel_run_confirm.as_ref();
+    if dialog.is_some_and(|confirm| need.run_id() == Some(confirm.run_id.as_str())) {
+        return true;
+    }
     let asked = [&state.overview_confirm_cancel, &state.tray_confirm_cancel];
     let mut asked = asked.into_iter().flatten();
     asked.any(|id| asks_to_cancel(need, id)) && state.active_need(&need_key(need)).is_some()

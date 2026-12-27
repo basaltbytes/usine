@@ -7,6 +7,7 @@ use usine_rune_core::api::types::ConversationListEntry;
 use usine_rune_core::commands::AppCommand;
 
 use super::ConversationPanelView;
+use crate::commands::ids;
 use crate::state::AppState;
 
 /// Which scope the lists show.
@@ -269,9 +270,7 @@ impl AppState {
 
     /// The address of a conversation in the web app.
     pub fn conversation_link(&self, conversation_id: &str) -> Option<String> {
-        let server = self.server.url.as_deref()?;
-        let server = server.trim_end_matches('/');
-        Some(format!("{server}/?conversation={conversation_id}"))
+        self.page_link(&ids::CONVERSATION_OPEN.on(conversation_id))
     }
 
     pub fn filter_conversations_by(&mut self, scope: ScopeFilter) {

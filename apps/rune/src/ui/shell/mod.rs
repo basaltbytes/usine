@@ -2,7 +2,7 @@
 //! and global keyboard shortcuts.
 
 mod access;
-mod breadcrumbs;
+pub(crate) mod breadcrumbs;
 mod dialogs;
 pub(crate) mod inspector;
 pub(crate) mod sidebar;

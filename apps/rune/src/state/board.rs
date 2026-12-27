@@ -274,8 +274,17 @@ impl AppState {
             }
             _ => next_offset.map_or(LanePage::Complete, LanePage::Next),
         };
-        if let Some(proj) = self.projects.get(&project) {
-            self.board_ui.reconcile_moves(proj, &self.folded_lanes);
+        self.settle_moves(&project);
+    }
+
+    /// Forgets the moves of `project` that the last read shows. While **Tasks** is on screen, that is
+    /// its full read, because the read of the board leaves out the cards of a counted lane.
+    pub(super) fn settle_moves(&mut self, project: &str) {
+        let on_tasks = self.route.shows_project_read(project, true);
+        if let Some(full) = self.projects_full.get(project).filter(|_| on_tasks) {
+            self.board_ui.reconcile_moves(full, &HashMap::new());
+        } else if let Some(board) = self.projects.get(project) {
+            self.board_ui.reconcile_moves(board, &self.folded_lanes);
         }
     }
 
@@ -289,18 +298,16 @@ impl AppState {
         let id = project.project_id().into_owned();
         self.set_project_error(&id, full, None);
         if full {
-            // A task can also move from the Tasks page, which reads only this.
-            self.board_ui.reconcile_moves(&project, &self.folded_lanes);
             self.projects_full.insert(id.clone(), project.clone());
             // Preserve paginated lane totals from an existing board projection.
-            self.projects.entry(id).or_insert(project);
+            self.projects.entry(id.clone()).or_insert(project);
         } else {
             if self.projects.is_empty() || self.overview.is_none() {
                 tx.instant();
             }
-            self.board_ui.reconcile_moves(&project, &self.folded_lanes);
-            self.projects.insert(id, project);
+            self.projects.insert(id.clone(), project);
         }
+        self.settle_moves(&id);
     }
 
     pub(super) fn on_project_failed(&mut self, project: &str, full: bool, error: ReadError) {

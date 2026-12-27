@@ -8,7 +8,9 @@ use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use super::{Act, Does, Entry, Groups, copy_link, copy_text, open_in_new_tab};
 use crate::commands::{CommandId, ids, page, run_page_target, run_target};
-use crate::state::{AppState, CancelRunConfirm, Route, RunEditFormState, RunEditIntent, RunList};
+use crate::state::{
+    AppState, CancelRunConfirm, Route, RowItem, RunEditFormState, RunEditIntent, RunList,
+};
 use crate::theme::icons;
 use crate::ui::board::uncarded;
 use crate::ui::shell::sidebar;
@@ -60,11 +62,12 @@ impl RunAction {
     }
 }
 
-/// Approves or retries `run`, or asks before it is canceled. `subject` names its issue or pull
-/// request, as in `issue #142`.
+/// Approves or retries `run`, or asks before it is canceled. `of` is the item with the menu, and
+/// `subject` names the issue or pull request of the run, as in `issue #142`.
 pub(super) fn plain_actions(
     state: &AppState,
     run: &RunSummaryView,
+    of: RowItem,
     subject: Option<String>,
 ) -> Vec<RunAction> {
     let mut actions = Vec::new();
@@ -93,6 +96,7 @@ pub(super) fn plain_actions(
     }
     if run.can.cancel.allowed {
         let confirm = CancelRunConfirm {
+            of,
             run_id: run.id.clone(),
             loop_name: run.loop_name.clone(),
             subject,
@@ -122,20 +126,25 @@ pub(super) fn run_again(
     run.can.run_again.allowed.then_some(action)
 }
 
-/// What the operator can do with `run` now. In the history of a task, `edits` adds what opens a
-/// form there.
+/// What the operator can do with `run` now, from its row in `list`. Only the history of a task has
+/// the forms that edit a run, and closes a failure.
 pub(crate) fn run_actions(
     state: &AppState,
     run: &RunSummaryView,
     project: Option<&str>,
-    edits: bool,
+    list: &RunList,
 ) -> Vec<RunAction> {
     if state.run_busy(&run.id) {
         return Vec::new();
     }
-    let mut actions = plain_actions(state, run, subject(state, run));
+    let of = RowItem::Run {
+        id: run.id.clone(),
+        list: list.clone(),
+    };
+    let mut actions = plain_actions(state, run, of, subject(state, run));
     let last = actions.pop_if(|action| action.command == ids::RUN_CANCEL);
-    if edits && run.can.edit_and_retry.allowed {
+    let in_history = *list == RunList::History;
+    if in_history && run.can.edit_and_retry.allowed {
         actions.push(edit(
             run,
             RunEditIntent::Retry,
@@ -145,7 +154,7 @@ pub(crate) fn run_actions(
         ));
     }
     actions.extend(run_again(run, project.map(str::to_owned), None));
-    if edits && run.can.run_again.allowed {
+    if in_history && run.can.run_again.allowed {
         actions.push(edit(
             run,
             RunEditIntent::RunAgain,
@@ -154,7 +163,7 @@ pub(crate) fn run_actions(
             'w',
         ));
     }
-    if edits {
+    if in_history {
         actions.extend(resolve(run));
     }
     actions.extend(last);
@@ -253,15 +262,21 @@ fn listed<'a>(state: &'a AppState, id: &str, list: &RunList) -> Option<ListedRun
         project: state.project_of_run(summary),
         summary: Some(summary),
     };
-    let known = || {
-        state.run_summary(id).map(of).unwrap_or(ListedRun {
-            summary: None,
-            project: None,
-        })
-    };
     let mut running = state.desk.running.iter();
+    // The desk is read for the running attempts. The other reads of a run can be older.
+    let known = || {
+        let mut running = state.desk.running.iter().map(|entry| &entry.run);
+        let run = running.find(|run| run.id == id);
+        run.or_else(|| state.run_summary(id))
+    };
     match list {
-        RunList::Sidebar => sidebar::running::lists_run(state, id).then(known),
+        RunList::Sidebar => {
+            let row = sidebar::running::run_row(state, id)?;
+            Some(ListedRun {
+                summary: known(),
+                project: row.project,
+            })
+        }
         RunList::Running => {
             let entry = running.find(|entry| entry.run.id == id)?;
             Some(of(&entry.run))
@@ -293,7 +308,9 @@ fn listed<'a>(state: &'a AppState, id: &str, list: &RunList) -> Option<ListedRun
         }
         RunList::Attempts(worker) => {
             let mut attempts = running.filter(|entry| entry.attempt.worker == *worker);
-            attempts.any(|entry| entry.run.id == id).then(known)
+            attempts
+                .find(|entry| entry.run.id == id)
+                .map(|entry| of(&entry.run))
         }
         RunList::Machines(worker) => {
             let data = state.workers_ui.data.as_ref();
@@ -303,9 +320,20 @@ fn listed<'a>(state: &'a AppState, id: &str, list: &RunList) -> Option<ListedRun
                 .machines
                 .iter()
                 .map(|machine| machine.run_id.as_deref());
-            runs.any(|run| run == Some(id)).then(known)
+            runs.any(|run| run == Some(id)).then(|| match known() {
+                Some(run) => of(run),
+                None => ListedRun {
+                    summary: None,
+                    project: None,
+                },
+            })
         }
     }
+}
+
+/// The run `id` as `list` has it.
+pub(super) fn listed_run(state: &AppState, id: &str, list: &RunList) -> Option<RunSummaryView> {
+    listed(state, id, list)?.summary.cloned()
 }
 
 /// Whether the history of the task on screen gives the actions of this run as commands of the page:
@@ -343,7 +371,7 @@ pub(super) fn entries(state: &AppState, id: &str, list: &RunList) -> Option<Grou
 
     let history = *list == RunList::History;
     let mut actions = match run.summary {
-        Some(summary) => run_actions(state, summary, project, history),
+        Some(summary) => run_actions(state, summary, project, list),
         None => Vec::new(),
     };
     let cancel = actions.pop_if(|action| action.command == ids::RUN_CANCEL);

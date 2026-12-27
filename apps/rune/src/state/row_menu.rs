@@ -32,6 +32,13 @@ pub enum RunList {
     Machines(String),
 }
 
+/// The place that has the row of a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageList {
+    Sidebar,
+    Breadcrumbs,
+}
+
 /// An item with a menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowItem {
@@ -45,9 +52,9 @@ pub enum RowItem {
         id: String,
         list: RunList,
     },
-    /// A row or a crumb that opens a page. `row` is its key, because several can open the same page.
+    /// A row or a crumb that opens a page.
     Page {
-        row: String,
+        list: PageList,
         page: CommandCall,
     },
     /// A chip or a link in text to a page of the app. The text can be in a panel over the page.
@@ -96,6 +103,8 @@ pub struct RowMenu {
 /// The run that the operator is asked about before it is canceled.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CancelRunConfirm {
+    /// The item whose menu asks. Its list tells whether the run can still be canceled.
+    pub of: RowItem,
     pub run_id: String,
     pub loop_name: String,
     /// The issue or pull request of the run, as in `issue #142`.

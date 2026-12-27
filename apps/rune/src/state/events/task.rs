@@ -37,9 +37,7 @@ impl AppState {
             {
                 mv.phase = BoardMovePhase::Syncing;
             }
-            if let Some(proj) = self.projects.get(&project).cloned() {
-                self.board_ui.reconcile_moves(&proj, &self.folded_lanes);
-            }
+            self.settle_moves(&project);
         }
     }
 

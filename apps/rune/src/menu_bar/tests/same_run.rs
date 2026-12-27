@@ -162,6 +162,35 @@ fn a_place_that_shows_the_run_waits_for_the_approval_from_the_menu() {
     }
 }
 
+/// Catches an approval from the menu of a run that a row of the window asks whether to cancel, one
+/// of another run that waits for the answer too, and a lock that outlives the question.
+#[test]
+fn the_menu_waits_while_a_task_row_asks_whether_to_cancel_the_run() {
+    let (mut rt, mut sent) = mount_scene("tasks", (1360.0, 860.0), |state| {
+        set_needs(state, [approval(9, true), approval(142, true)]);
+        state.assume_menu_bar(Some(true));
+    });
+    let (x, y) = rt.find("tasks-memo-core-acme/core#142").expect("row");
+    rt.pointer_move(x, y);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    press(&mut rt, &["cancel-run"]);
+    assert!(rt.find("cancel-run-keep-btn").is_some());
+    approvals(&mut sent);
+
+    pick(&mut rt, "need.approve:need-142");
+    assert!(approvals(&mut sent).is_empty());
+    assert!(rt.find("cancel-run-keep-btn").is_some());
+    pick(&mut rt, "need.approve:need-9");
+    assert_eq!(approvals(&mut sent), ["run-9"]);
+
+    press(&mut rt, &["cancel-run-keep-btn"]);
+    pick(&mut rt, "need.approve:need-142");
+    assert_eq!(approvals(&mut sent), ["run-142"]);
+}
+
 /// Drains the commands, and names the action and the run of each one that acts on a run.
 fn run_commands(sent: &mut Sent) -> Vec<(&'static str, String)> {
     let sent = std::iter::from_fn(|| sent.try_recv().ok());

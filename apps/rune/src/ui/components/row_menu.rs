@@ -14,6 +14,7 @@ use rune::{Chord, ChordKey, ChordMod, El, Icon, Key, KeyEvent, Mods, PointerPres
 use rune_kit::{
     ControlSize, IconButton, IconButtonVariant, Menu, MenuEntry, MenuItem, Placement, context_menu,
 };
+use tracing::info;
 
 use super::{in_app_link, mount_with_pages};
 use crate::commands::{CommandCall, ids, is_plain};
@@ -316,11 +317,11 @@ fn entries(state: &AppState, of: &RowItem) -> Option<Groups> {
             list,
         } => task::entries(state, project, item_key, *list)?,
         RowItem::Run { id, list } => run::entries(state, id, list)?,
-        RowItem::Page { page, .. } => pages::page(state, page),
+        RowItem::Page { list, page } => pages::page(state, page, *list)?,
         RowItem::Link { page, .. } => pages::link(state, page),
         RowItem::Address(url) => pages::address(url),
         RowItem::Project(id) => pages::project(state, id)?,
-        RowItem::Group { fold_key, page } => pages::group(state, fold_key, page),
+        RowItem::Group { fold_key, page } => pages::group(state, fold_key, page)?,
     };
     for group in &mut groups {
         group.retain(|entry| entry.runs(state));
@@ -362,6 +363,30 @@ pub(crate) fn close_without_row(state: &mut AppState) {
     if state.row_menu.is_some() && !has_keyboard(state) {
         close(state);
     }
+}
+
+/// Closes the question of **Cancel run…** once its run can't be canceled. The list whose menu asks
+/// tells that while it has the run, and then the reads that every page keeps.
+pub(crate) fn close_refused_cancel(state: &mut AppState) {
+    let Some(confirm) = &state.cancel_run_confirm else {
+        return;
+    };
+    let id = &confirm.run_id;
+    let listed = match &confirm.of {
+        RowItem::Task {
+            project,
+            item_key,
+            list,
+        } => task::listed_run(state, project, item_key, *list, id),
+        RowItem::Run { list, .. } => run::listed_run(state, id, list),
+        _ => None,
+    };
+    let run = listed.as_ref().or_else(|| state.run_summary(id));
+    if run.is_some_and(|run| run.can.cancel.allowed) {
+        return;
+    }
+    info!(run = %id, "Closed the question: the run can't be canceled any more");
+    state.cancel_run_confirm = None;
 }
 
 fn close(state: &mut AppState) {

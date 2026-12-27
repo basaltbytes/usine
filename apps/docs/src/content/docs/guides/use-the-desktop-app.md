@@ -207,7 +207,7 @@ Every task and run that has a tab stays in memory, in addition to the [recent on
 
 Every row for a page, project, conversation, task, or run has a menu. This includes the entries of the sidebar, the cards of the **Board**, and links to tasks, runs, and other pages in a text. To open the menu, right-click the row. If the row has the keyboard focus, you can also press the menu key or **Shift+F10**. A right click doesn't open the page.
 
-The menu lists only what you can do with that item now, such as **Approve**, **Move to**, or **Cancel run…** for a task. **Copy link** copies the address of the page in the web UI. With [tabs](#work-in-tabs) on, **Open in new tab** opens the page beside the current one.
+The menu lists only what you can do with that item now, such as **Approve**, **Move to**, or **Cancel run…** for a task. **Copy link** copies the address of the page in the web UI. The menu leaves it out when the instance has no web UI. With [tabs](#work-in-tabs) on, **Open in new tab** opens the page beside the current one.
 
 While the menu is open, press the letter beside an entry to select it. If you [set a shortcut](#change-keyboard-shortcuts) for an entry of that item, the menu shows it before the letter, for example `Ctrl+J or O`. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry.
 
@@ -562,7 +562,7 @@ These commands work on any page where they apply:
 | `computer.copy-command:<agent>`, `computer.open-install-page:<agent>` | Copy the command that installs, updates, or signs in to an agent, or open the page about its installation | None |
 | `computer.remove:<computer ID>` | Remove one of your computers from the instance, after a confirmation | None |
 | `computer.keep` | Keep the computer that the app asks about before it removes it | None |
-| `link.copy:<command>`, such as `link.copy:nav.board:core` | Copy the address of a page in the web UI. The command is one that opens a page. | None |
+| `link.copy:<command>`, such as `link.copy:nav.board:core` | Copy the address of a page in the web UI. The command is one that opens a page. It does nothing when the instance has no web UI. | None |
 | `history.open:<kind>/<identifier>@<project>`, such as `history.open:loop/core/implement@core` | Open the history of a loop or of another entity in a project | None |
 | `history.open:<kind>/<identifier>`, such as `history.open:agent/<agent>` or `history.open:worker/<worker>` | Open the history of an entity in the instance. If the identifier contains `@`, end the target with another `@`. | None |
 | `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a sidebar group: `running`, `conversations`, `agents`, `workers`, or `project:<project>` | None |

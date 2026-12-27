@@ -84,25 +84,25 @@ pub(super) fn section(state: &AppState) -> El {
     Running::collect(state).section(state, &state.theme)
 }
 
-fn lists(state: &AppState, is_it: impl Fn(&Target) -> bool) -> bool {
-    let items = Running::collect(state).items;
-    items.iter().any(|item| is_it(&item.target))
+/// The row of a run in the section.
+pub(crate) struct RunRow {
+    pub(crate) project: Option<String>,
 }
 
-/// Whether the section has a row for this run.
-pub(crate) fn lists_run(state: &AppState, run: &str) -> bool {
-    lists(
-        state,
-        |target| matches!(target, Target::Run(id) if id == run),
-    )
+pub(crate) fn run_row(state: &AppState, run: &str) -> Option<RunRow> {
+    let mut items = Running::collect(state).items.into_iter();
+    let item = items.find(|item| matches!(&item.target, Target::Run(id) if id == run))?;
+    Some(RunRow {
+        project: item.project,
+    })
 }
 
 /// Whether the section has a row for this task, which has no run.
 pub(crate) fn lists_task(state: &AppState, item_key: &str) -> bool {
-    lists(
-        state,
-        |target| matches!(target, Target::Task { repository, number } if format!("{repository}#{number}") == item_key),
-    )
+    Running::collect(state).items.iter().any(|item| {
+        matches!(&item.target, Target::Task { repository, number }
+            if format!("{repository}#{number}") == item_key)
+    })
 }
 
 /// Returns whether the section shows the run of the open run page.

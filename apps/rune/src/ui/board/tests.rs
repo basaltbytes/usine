@@ -21,7 +21,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent, RunActionKind};
 
-use crate::state::{AppState, BoardMovePhase, Route, TrackedBoardMove, scenes};
+use crate::state::{AppState, BoardMovePhase, Route, TaskList, TrackedBoardMove, scenes};
 use crate::ui::board::flow::{FlowTone, lane_flows};
 use crate::ui::board::{apply_move, card};
 use crate::ui::tests_design::keyed;
@@ -228,8 +228,8 @@ fn second_card_move_waits_for_the_write_but_not_for_the_board_reload() {
     let first = ready.items()[0].clone();
     let second = ready.items()[1].clone();
     drain_commands(&mut rx);
-    super::commit_board_move(&mut rt.state, "core", &first, "working");
-    super::commit_board_move(&mut rt.state, "core", &second, "working");
+    super::commit_board_move(&mut rt.state, "core", &first, "working", TaskList::Board);
+    super::commit_board_move(&mut rt.state, "core", &second, "working", TaskList::Board);
     assert!(
         matches!(rx.try_recv(),Ok(AppCommand::MoveItemLane { item_key, .. }) if item_key == first.item_key)
     );
@@ -243,7 +243,7 @@ fn second_card_move_waits_for_the_write_but_not_for_the_board_reload() {
             error: None,
         },
     );
-    super::commit_board_move(&mut rt.state, "core", &second, "working");
+    super::commit_board_move(&mut rt.state, "core", &second, "working", TaskList::Board);
     assert!(
         matches!(rx.try_recv(),Ok(AppCommand::MoveItemLane { item_key, .. }) if item_key == second.item_key)
     );

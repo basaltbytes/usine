@@ -140,9 +140,21 @@ fn the_pointer_and_the_menu_wait_for_the_write_and_then_only_block_the_syncing_c
     assert_eq!(moves(&mut rx), 1);
 }
 
-/// Catches a board that moves cards before the instance is set up, though the server allows it.
+/// Opens the menu of #135, whose run failed, and returns whether it has **Retry**.
+fn menu_offers_retry(rt: &mut Runtime<AppState>) -> bool {
+    click_key(rt, "card-menu-btn-acme/core#135");
+    assert!(rt.find("copy-number").is_some());
+    let offered = rt.find("retry").is_some();
+    rt.state.row_menu = None;
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    offered
+}
+
+/// Catches a board that moves cards or acts on their runs before the instance is set up, though the
+/// server allows it.
 #[test]
-fn no_card_moves_before_the_instance_is_set_up() {
+fn no_card_moves_and_no_run_restarts_before_the_instance_is_set_up() {
     let (mut rt, mut rx) = build_board_runtime();
     refuse_move(&mut rt);
     let ready = rt.state.overview.replace(FactoryOverview::NeedsSetup {
@@ -158,12 +170,14 @@ fn no_card_moves_before_the_instance_is_set_up() {
     rt.frame(1.0 / 60.0);
     assert!(!drag(&mut rt, 142, "ready"));
     assert!(!menu_offers_move(&mut rt, 142));
+    assert!(!menu_offers_retry(&mut rt));
     assert_eq!(moves(&mut rx), 0);
 
     rt.state.overview = ready;
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     assert!(menu_offers_move(&mut rt, 142));
+    assert!(menu_offers_retry(&mut rt));
     assert!(drag(&mut rt, 142, "ready"));
     assert_eq!(moves(&mut rx), 1);
 }

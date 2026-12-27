@@ -231,7 +231,7 @@ fn row_commands() -> Vec<Command> {
         .default_target(AppState::commanded_conversation_listed)
         .titled(|_| "Copy link".into())
         .section(Section::Page)
-        .available(|s| s.shows_conversations() && s.server.url.is_some()),
+        .available(|s| s.shows_conversations() && s.web_url().is_some()),
         Command::new(ids::CONVERSATION_CLEAR_FILTERS, "Clear filters", |s, _| {
             s.clear_conversation_filters();
         })

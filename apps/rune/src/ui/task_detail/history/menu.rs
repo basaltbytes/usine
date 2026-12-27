@@ -16,7 +16,7 @@ use usine_rune_core::commands::RunActionKind;
 /// page, for the palette and the keys.
 pub(super) fn step_menu(state: &AppState, run: &RunSummaryView, project_id: &str) -> El {
     if page::collecting() && supplies_page_commands(state, &run.id) {
-        for action in run_actions(state, run, Some(project_id), true) {
+        for action in run_actions(state, run, Some(project_id), &RunList::History) {
             page::command_tx(action.command, action.label, move |s, tx| {
                 (action.act)(s, tx);
             });

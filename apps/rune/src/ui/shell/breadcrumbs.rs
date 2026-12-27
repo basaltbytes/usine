@@ -7,7 +7,7 @@ use rune::{Cursor, El, MotionIntent, Span, Tx, icon, row, text};
 use usine_rune_core::api::types::{FactoryOverview, is_pr_kind, repository_project_slug};
 
 use crate::commands::{CommandCall, OpensPage, ids, task_target};
-use crate::state::{AppState, Route, RowItem};
+use crate::state::{AppState, PageList, Route, RowItem};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{HasRowMenu, repository_mark_with_pixels};
 use crate::ui::{run::parts, task_detail};
@@ -23,16 +23,21 @@ pub(super) fn inset(route: &Route) -> f32 {
     }
 }
 
-/// A parent page in the trail. While its command can't run, it is plain text.
+/// Whether the trail links to `page`. While its command can't run, a crumb is plain text.
+pub(crate) fn links_to(state: &AppState, page: &CommandCall) -> bool {
+    state.commands.can_run(page, state)
+}
+
+/// A parent page in the trail.
 fn breadcrumb_parent(page: CommandCall, state: &AppState) -> El {
     let theme = &state.theme;
     let crumb = row().shrink().min_w(0.0).px(LINK_PADDING).py(2.0);
-    if !state.commands.can_run(&page, state) {
+    if !links_to(state, &page) {
         return crumb;
     }
     let row = format!("crumb-{page}");
     let of = RowItem::Page {
-        row: row.clone(),
+        list: PageList::Breadcrumbs,
         page: page.clone(),
     };
     let crumb = match state.row_menu_open(&of) {

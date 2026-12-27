@@ -4,24 +4,11 @@ use usine_rune_core::api::types::is_pr_kind;
 
 use super::{Entry, Groups, copy_link, open_in_new_tab};
 use crate::commands::{CommandCall, ids, task_route};
-use crate::state::{AppState, Route};
+use crate::state::{AppState, PageList, Route};
 use crate::theme::icons;
 use crate::ui::components::{is_http_or_https_url, open_external_url};
-
-/// The entry that archives the conversation, or returns it to the lists. A credential without a
-/// member has no archive.
-fn archive(archived: Option<bool>, id: &str) -> Option<Entry> {
-    Some(match archived? {
-        true => {
-            let call = ids::CONVERSATION_UNARCHIVE.on(id);
-            Entry::command("Unarchive", &icons::UNARCHIVE, call).access('u')
-        }
-        false => {
-            let call = ids::CONVERSATION_ARCHIVE.on(id);
-            Entry::command("Archive", &icons::ARCHIVE, call).access('a')
-        }
-    })
-}
+use crate::ui::conversations::menu::archive_action;
+use crate::ui::shell::{breadcrumbs, sidebar};
 
 pub(super) fn conversation(state: &AppState, id: &str) -> Option<Groups> {
     let mut listed = state.conversations.iter();
@@ -37,7 +24,12 @@ pub(super) fn conversation(state: &AppState, id: &str) -> Option<Groups> {
             open_in_new_tab(&open),
             Entry::command("Copy link", &icons::LINK, copy).access('c'),
         ],
-        archive(entry.archived, id).into_iter().collect(),
+        archive_action(entry)
+            .map(|archive| {
+                Entry::command(archive.label, archive.glyph, archive.call).access(archive.access)
+            })
+            .into_iter()
+            .collect(),
     ])
 }
 
@@ -87,10 +79,17 @@ fn opens(state: &AppState, call: &CommandCall) -> [Entry; 2] {
     ]
 }
 
-pub(super) fn page(state: &AppState, call: &CommandCall) -> Groups {
+pub(super) fn page(state: &AppState, call: &CommandCall, list: PageList) -> Option<Groups> {
+    let listed = match list {
+        PageList::Sidebar => sidebar::lists_page(state, call),
+        PageList::Breadcrumbs => breadcrumbs::links_to(state, call),
+    };
+    if !listed {
+        return None;
+    }
     let mut group = Vec::from(opens(state, call));
     group.extend(copy_link(state, call));
-    vec![group]
+    Some(vec![group])
 }
 
 /// A link in text can be in the panel or the drawer over the page, which make room for its page.
@@ -144,8 +143,11 @@ pub(super) fn project(state: &AppState, id: &str) -> Option<Groups> {
     ]])
 }
 
-pub(super) fn group(state: &AppState, fold_key: &str, page: &CommandCall) -> Groups {
+pub(super) fn group(state: &AppState, fold_key: &str, page: &CommandCall) -> Option<Groups> {
+    if !sidebar::lists_groups(state) {
+        return None;
+    }
     let mut group = Vec::from(opens(state, page));
     group.push(fold(state, fold_key));
-    vec![group]
+    Some(vec![group])
 }

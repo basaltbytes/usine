@@ -16,6 +16,7 @@ use crate::ui::tests::{build_scene_runtime, open_page, shortcut};
 
 mod controls;
 mod hints;
+mod links;
 mod loops;
 mod pages;
 mod presses;

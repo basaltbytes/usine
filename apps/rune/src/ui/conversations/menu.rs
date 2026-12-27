@@ -4,7 +4,7 @@ use rune::{Chord, ChordMod, El, Icon, Tx, el, icon, row};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Menu, MenuItem, Placement};
 use usine_rune_core::api::types::ConversationListEntry;
 
-use crate::commands::{CommandCall, CommandId, ids};
+use crate::commands::{CommandCall, ids};
 use crate::state::{AppState, ConversationFilter, ConversationList, RowItem, ScopeFilter};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::row_menu::{MENU_WIDTH, menu_takes};
@@ -65,26 +65,31 @@ pub(crate) fn filter_button(state: &AppState, list: ConversationList, size: Cont
         .shrink_by(0.0)
 }
 
-/// The command of the button on a row.
-struct RowAction {
-    label: &'static str,
-    glyph: &'static Icon,
-    command: CommandId,
+/// The command that the button and the menu of a conversation offer.
+pub(crate) struct ArchiveAction {
+    pub(crate) label: &'static str,
+    pub(crate) glyph: &'static Icon,
+    pub(crate) call: CommandCall,
+    /// Picks the entry while the menu is open.
+    pub(crate) access: char,
 }
 
 /// Archives the conversation or returns it to the lists. A credential without a member has no
 /// archive.
-fn archive_action(entry: &ConversationListEntry) -> Option<RowAction> {
+pub(crate) fn archive_action(entry: &ConversationListEntry) -> Option<ArchiveAction> {
+    let id = entry.conversation.id.as_str();
     Some(match entry.archived? {
-        true => RowAction {
+        true => ArchiveAction {
             label: "Unarchive",
             glyph: &icons::UNARCHIVE,
-            command: ids::CONVERSATION_UNARCHIVE,
+            call: ids::CONVERSATION_UNARCHIVE.on(id),
+            access: 'u',
         },
-        false => RowAction {
+        false => ArchiveAction {
             label: "Archive",
             glyph: &icons::ARCHIVE,
-            command: ids::CONVERSATION_ARCHIVE,
+            call: ids::CONVERSATION_ARCHIVE.on(id),
+            access: 'a',
         },
     })
 }
@@ -96,9 +101,9 @@ pub(crate) fn archive_button(
     list: ConversationList,
 ) -> Option<El> {
     let archive = archive_action(entry)?;
-    let id = entry.conversation.id.clone();
-    let key = format!("{}-archive-{}", filter_key(list), sanitize_key_segment(&id));
-    let call = archive.command.on(id);
+    let id = sanitize_key_segment(&entry.conversation.id);
+    let key = format!("{}-archive-{id}", filter_key(list));
+    let call = archive.call;
     let chord = state.chord(call.clone());
     let button = IconButton::new(archive.glyph)
         .variant(IconButtonVariant::GhostMuted)
@@ -145,7 +150,7 @@ pub(crate) fn row_item(entry: &ConversationListEntry) -> RowItem {
 pub(crate) fn with_menu(row: El, entry: &ConversationListEntry) -> El {
     let row = match archive_action(entry) {
         Some(archive) => {
-            let call = archive.command.on(entry.conversation.id.clone());
+            let call = archive.call;
             row.a11y_action(
                 "archive",
                 archive.label,

@@ -5,7 +5,7 @@ use rune::PointerPress;
 use super::{menus, reads, sample_run_summary, scene_conversations, sidebar, tabs};
 use super::{scene_overview_stats, scene_worker_detail};
 use crate::commands::{CommandCall, ids};
-use crate::state::{AppState, MenuAnchor, RowItem, RunList, TaskList};
+use crate::state::{AppState, CancelRunConfirm, MenuAnchor, PageList, RowItem, RunList, TaskList};
 
 fn right_click(state: &mut AppState, row: &str, of: RowItem, [x, y]: [f32; 2]) {
     let anchor = MenuAnchor::Row {
@@ -30,9 +30,9 @@ fn task(list: TaskList) -> RowItem {
     }
 }
 
-fn page(row: &str, page: impl Into<CommandCall>) -> RowItem {
+fn page(list: PageList, page: impl Into<CommandCall>) -> RowItem {
     RowItem::Page {
-        row: row.to_owned(),
+        list,
         page: page.into(),
     }
 }
@@ -45,13 +45,8 @@ fn tree(state: &mut AppState) {
 
 pub(super) fn sidebar_page(state: &mut AppState) {
     tree(state);
-    let row = "nav-tasks-core";
-    right_click(
-        state,
-        row,
-        page(row, ids::NAV_TASKS.on("core")),
-        [120.0, 626.0],
-    );
+    let of = page(PageList::Sidebar, ids::NAV_TASKS.on("core"));
+    right_click(state, "nav-tasks-core", of, [120.0, 626.0]);
 }
 
 pub(super) fn sidebar_project(state: &mut AppState) {
@@ -177,19 +172,15 @@ pub(super) fn chip(state: &mut AppState) {
 
 pub(super) fn breadcrumb(state: &mut AppState) {
     tabs::breadcrumbs(state);
-    let row = "crumb-agent.open:coding-agent";
-    right_click(
-        state,
-        row,
-        page(row, ids::AGENT_OPEN.on("coding-agent")),
-        [480.0, 74.0],
-    );
+    let of = page(PageList::Breadcrumbs, ids::AGENT_OPEN.on("coding-agent"));
+    right_click(state, "crumb-agent.open:coding-agent", of, [480.0, 74.0]);
 }
 
 /// The question that **Cancel run…** of any menu asks, over Overview.
 pub(super) fn cancel_run(state: &mut AppState) {
     overview(state);
-    state.cancel_run_confirm = Some(crate::state::CancelRunConfirm {
+    state.cancel_run_confirm = Some(CancelRunConfirm {
+        of: run(RunList::Running),
         run_id: "run-142".to_owned(),
         loop_name: "core/implement".to_owned(),
         subject: Some("issue #142".to_owned()),

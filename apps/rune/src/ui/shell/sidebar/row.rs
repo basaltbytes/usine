@@ -3,7 +3,7 @@
 use rune::{Anim, Chord, Color, El, Icon, Key, KeyEvent, Tx, col, el, icon, row, text};
 
 use crate::commands::{CommandCall, OpensPage, ids};
-use crate::state::{AppState, RowItem};
+use crate::state::{AppState, PageList, RowItem};
 use crate::theme::{UsineTheme, icons, painted};
 use crate::ui::components::{HasRowMenu, keycaps, keycaps_on};
 
@@ -176,13 +176,12 @@ impl TreeRow {
         state: &AppState,
         command: impl Into<CommandCall>,
     ) -> El {
-        let row = key.into();
         let page = command.into();
         let of = RowItem::Page {
-            row: row.clone(),
+            list: PageList::Sidebar,
             page: page.clone(),
         };
-        self.build_item(row, state, page, of)
+        self.build_item(key.into(), state, page, of)
     }
 
     /// [`Self::build`] for a row with the menu of `of`.
@@ -320,6 +319,25 @@ impl TreeRow {
             )
             .on_press_tx(on_press)
             .role("listitem")
+    }
+}
+
+/// A row that opens a page and has no details of its own.
+pub(super) struct PageRow {
+    pub(super) label: &'static str,
+    pub(super) glyph: &'static Icon,
+    pub(super) key: String,
+    pub(super) selected: bool,
+    pub(super) page: CommandCall,
+}
+
+impl PageRow {
+    pub(super) fn build(self, depth: u8, state: &AppState) -> El {
+        TreeRow::new(self.label)
+            .nested(depth)
+            .icon(self.glyph)
+            .selected(self.selected)
+            .build_page(self.key, state, self.page)
     }
 }
 

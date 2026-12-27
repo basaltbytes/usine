@@ -23,7 +23,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 
-use crate::state::{AppState, BoardMovePhase, Route, TrackedBoardMove};
+use crate::state::{AppState, BoardMovePhase, Route, TaskList, TrackedBoardMove};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::board::card::task_stall;
 use crate::ui::board::column::{BoardColumnParams, board_column};
@@ -248,11 +248,31 @@ pub(crate) fn card_of(state: &AppState, project: &str, item_key: &str) -> Option
         .cloned()
 }
 
-/// The lanes that the operator can move `item` to now.
+/// The lanes of `project` from the read that `list` shows, which has the card of `item_key`.
+fn lanes_with(
+    state: &AppState,
+    project: &str,
+    item_key: &str,
+    list: TaskList,
+) -> Option<Vec<BoardLaneView>> {
+    let project = match list {
+        TaskList::Board | TaskList::Sidebar => state.project_by_id(project)?,
+        TaskList::Tasks => state.project_tasks_by_id(project)?,
+    };
+    // Tasks shows the cards of its own read before those of the lanes that the board loaded.
+    let own = &project.board.lanes;
+    if list == TaskList::Tasks && find_item_in_lanes(own, item_key).is_some() {
+        return Some(own.clone());
+    }
+    Some(merge_loaded_lanes(state, project))
+}
+
+/// The lanes that the operator can move `item` to now, from its row in `list`.
 pub(crate) fn move_targets(
     state: &AppState,
     project: &str,
     item: &BoardTaskView,
+    list: TaskList,
 ) -> Vec<BoardLaneView> {
     let moves = active_moves(state, project);
     let busy = moves
@@ -262,18 +282,16 @@ pub(crate) fn move_targets(
     if state.in_setup() || busy || denied {
         return Vec::new();
     }
-    let Some(project) = state.project_by_id(project) else {
+    let Some(lanes) = lanes_with(state, project, &item.item_key, list) else {
         return Vec::new();
     };
-    let lanes = shown_lanes(state, project);
     let Some((lane, _)) = find_item_in_lanes(&lanes, &item.item_key) else {
         return Vec::new();
     };
-    let others = lanes.iter().filter(|other| other.id() != lane.id());
+    let current = lane.id().to_owned();
+    let mut others = order_board_lanes(&lanes);
+    others.retain(|other| other.is_writable() && other.id() != current);
     others
-        .filter(|other| other.is_writable())
-        .cloned()
-        .collect()
 }
 
 /// Mounts active Board overlays (the issue dialog, the floating `DraggedCard`) above the non-modal
@@ -543,22 +561,20 @@ pub(crate) fn apply_moves(
     moves.iter().fold(lanes, apply_move)
 }
 
-/// Records an optimistic [`TrackedBoardMove`] (`Saving`) and dispatches `AppCommand::MoveItemLane`.
+/// Records an optimistic [`TrackedBoardMove`] (`Saving`) and dispatches `AppCommand::MoveItemLane`,
+/// for the card of `item` in `list`.
 pub(crate) fn commit_board_move(
     state: &mut AppState,
     project_id: &str,
     item: &BoardTaskView,
     to_lane_id: &str,
+    list: TaskList,
 ) {
-    let Some(project) = state.project_by_id(project_id).cloned() else {
+    let Some(lanes) = lanes_with(state, project_id, &item.item_key, list) else {
         return;
     };
-    if !project
-        .board
-        .lanes
-        .iter()
-        .any(|lane| lane.id() == to_lane_id && lane.is_writable())
-    {
+    let writable = || lanes.iter().filter(|lane| lane.is_writable());
+    if !writable().any(|lane| lane.id() == to_lane_id) {
         return;
     }
 
@@ -570,19 +586,14 @@ pub(crate) fn commit_board_move(
         return;
     }
 
-    let merged = merge_loaded_lanes(state, &project);
-    let Some((source_lane, source_item)) = find_item_in_lanes(&merged, &item.item_key) else {
+    let Some((source_lane, source_item)) = find_item_in_lanes(&lanes, &item.item_key) else {
         return;
     };
     if source_lane.id() == to_lane_id {
         return;
     }
 
-    let all_lane_labels: Vec<String> = project
-        .board
-        .lanes
-        .iter()
-        .filter(|lane| lane.is_writable())
+    let all_lane_labels: Vec<String> = writable()
         .flat_map(|lane| lane.labels().iter().cloned())
         .collect();
     let source_lane_labels: Vec<String> = source_item

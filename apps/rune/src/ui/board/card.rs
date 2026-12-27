@@ -441,7 +441,7 @@ fn handle_card_drag(
                 if let Some(to_lane) = target
                     && to_lane != drag.source_lane_id
                 {
-                    commit_board_move(s, project_id, item, &to_lane);
+                    commit_board_move(s, project_id, item, &to_lane, TaskList::Board);
                 }
             }
             // Deliberately rebuild view to unmount DraggedCard, restore opacity, and apply move.

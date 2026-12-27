@@ -11,7 +11,7 @@ use super::run::{item_subject, plain_actions, run_again};
 use super::{Does, Entry, Groups, Mark, close, copy_link, copy_text, open_in_new_tab};
 use crate::commands::{CommandCall, ids, task_target};
 use crate::state::{
-    AppState, RowSubmenu, TaskList, TaskRunHistoryCache, elapsed_label, full_time_label,
+    AppState, RowItem, RowSubmenu, TaskList, TaskRunHistoryCache, elapsed_label, full_time_label,
 };
 use crate::theme::icons;
 use crate::ui::board::card::{current_run, origin_number};
@@ -42,6 +42,19 @@ fn listed(
         TaskList::Sidebar => sidebar::running::lists_task(state, item_key)
             .then(|| board::card_of(state, project, item_key)),
     }
+}
+
+/// The run `id` of the task as `list` has it.
+pub(super) fn listed_run(
+    state: &AppState,
+    project: &str,
+    item_key: &str,
+    list: TaskList,
+    id: &str,
+) -> Option<RunSummaryView> {
+    let item = listed(state, project, item_key, list)??;
+    let mut runs = current_run(&item).into_iter().chain(&item.run);
+    runs.find(|run| run.id == id).cloned()
 }
 
 pub(super) fn entries(
@@ -81,7 +94,13 @@ pub(super) fn entries(
         let changes = !state.in_setup();
         if changes && !sending(state, item) {
             let subject = Some(item_subject(&item.kind, item.number));
-            let mut offered = run.map_or_else(Vec::new, |run| plain_actions(state, run, subject));
+            let of = RowItem::Task {
+                project: project.to_owned(),
+                item_key: item_key.to_owned(),
+                list,
+            };
+            let mut offered =
+                run.map_or_else(Vec::new, |run| plain_actions(state, run, of, subject));
             cancel = offered.pop_if(|action| action.command == ids::RUN_CANCEL);
             actions.extend(offered.into_iter().map(|action| action.entry()));
             actions.extend(item.run.as_ref().and_then(|ended| {
@@ -93,7 +112,11 @@ pub(super) fn entries(
                 })
             }));
         }
-        actions.extend(changes.then(|| move_to(project, state, item)).flatten());
+        actions.extend(
+            changes
+                .then(|| move_to(project, state, item, list))
+                .flatten(),
+        );
         last.extend(github_links(state, item));
     }
     opens = opens
@@ -274,8 +297,8 @@ fn past_run(state: &AppState, run: &RunSummaryView) -> MenuEntry {
 }
 
 /// The submenu of the lanes that the task can move to.
-fn move_to(project: &str, state: &AppState, item: &BoardTaskView) -> Option<Entry> {
-    let lanes = board::move_targets(state, project, item);
+fn move_to(project: &str, state: &AppState, item: &BoardTaskView, list: TaskList) -> Option<Entry> {
+    let lanes = board::move_targets(state, project, item, list);
     if lanes.is_empty() {
         return None;
     }
@@ -287,7 +310,7 @@ fn move_to(project: &str, state: &AppState, item: &BoardTaskView) -> Option<Entr
             .key(format!("move-lane-{}", lane.id()))
             .on_select(move |s: &mut AppState| {
                 close(s);
-                commit_board_move(s, &project, &item, &to_lane);
+                commit_board_move(s, &project, &item, &to_lane, list);
             });
         MenuEntry::item(move_item)
     });

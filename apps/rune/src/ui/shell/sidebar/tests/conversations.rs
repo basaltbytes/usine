@@ -3,7 +3,9 @@ use usine_rune_core::api::types::{Can, ConversationListEntry, TranscriptEventVie
 use usine_rune_core::commands::{ConversationCreateOrigin, ReadError};
 
 use super::*;
-use crate::state::{CancelRunConfirm, IssueDraft, MergeConfirmation, OperationCall};
+use crate::state::{
+    CancelRunConfirm, IssueDraft, MergeConfirmation, OperationCall, RowItem, RunList,
+};
 use crate::ui::scenes::detail::sample_run_detail;
 use crate::ui::tests::{open_page, run};
 
@@ -389,6 +391,10 @@ fn page_shortcuts_wait_for_an_open_dialog() {
         ("board", "board-issue-dialog", open_issue),
         ("board", "cancel-run-dialog", |state| {
             state.cancel_run_confirm = Some(CancelRunConfirm {
+                of: RowItem::Run {
+                    id: "run-142".to_owned(),
+                    list: RunList::Running,
+                },
                 run_id: "run-142".to_owned(),
                 loop_name: "core/implement".to_owned(),
                 subject: Some("issue #142".to_owned()),

@@ -14,7 +14,7 @@ use rune::Tx;
 use usine_rune_core::api::types::{FactoryOverview, ProjectView, SetupIdentityOutcome};
 use usine_rune_core::commands::{BackendEvent, BrowserAuthState, ServerPhase};
 
-use crate::ui::components::row_menu::close_without_row;
+use crate::ui::components::row_menu::{close_refused_cancel, close_without_row};
 use crate::ui::live_clock::arm_wake_if_needed;
 
 use super::{AppState, LanePage, Route, SetupRead, TabKey};
@@ -27,6 +27,7 @@ impl AppState {
     pub fn apply_backend_event(&mut self, event: BackendEvent, tx: &mut Tx) {
         self.reduce(event, tx);
         close_without_row(self);
+        close_refused_cancel(self);
     }
 
     fn reduce(&mut self, event: BackendEvent, tx: &mut Tx) {

@@ -335,9 +335,13 @@ impl AppState {
         self.connections.iter().find(|conn| conn.id == id)
     }
 
-    /// Where a browser finds the web UI. A server that doesn't say has it at its own address.
+    /// Where a browser finds the web UI, or `None` for a server that runs without one. Until the
+    /// server has said, this is its own address.
     pub(crate) fn web_url(&self) -> Option<&str> {
-        self.ui_url().or(self.server.url.as_deref())
+        match &self.auth_info {
+            Some(_) => self.ui_url(),
+            None => self.server.url.as_deref(),
+        }
     }
 
     /// Returns the connected instance's public web UI origin from `GET /api/auth/info`, if any.
