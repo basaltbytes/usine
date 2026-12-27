@@ -159,7 +159,7 @@ The sidebar lists the connected instance as a tree:
 
 - **New conversation** starts a conversation with the supervisor. Press **Command+N** on macOS or **Ctrl+N** on Windows and Linux. On a project page, the new conversation belongs to that project.
 - **Overview** shows the number of entries that need attention.
-- **Running** lists work in progress and work that waits for you, grouped by project. An entry has the number and title of the issue that the work started from, also while a loop works on its pull request. An entry without an issue or a pull request, such as a scheduled run, has the name of its loop. Select an entry to open its run or task.
+- **Running** lists work in progress and work that waits for you, grouped by project. An entry has the number and title of the issue that the work started from, also while a loop works on its pull request. An entry without an issue or a pull request, such as a scheduled run, has the name of its loop. On the left is the icon of the harness, and on the right the time of the newest attempt, or `Approval`, `Question`, `Failed`, `Budget used`, or `Waiting`. Hover over an entry to see its whole title, what the agent does now or why the work waits, the loop, the model, and the worker. Select an entry to open its run or task.
 - **Conversations** lists the five most recent conversations and the open one, across all projects. Select **Show more** to list 20 more. A dot marks a conversation with unread messages. If the instance has several projects, a project's mark identifies its conversations.
 - **Projects** lists **Board**, **Tasks**, **Loops**, and **Settings** for each project.
 - **Instance** lists **Agents**, **Workers**, **Plugins**, **Members**, and **Settings**. Each agent shows its harness, and each worker shows its status and slots. Select **Agents** or **Workers** to open the full list.
@@ -242,7 +242,7 @@ To open the menu, select the icon on macOS, or secondary-click it on Windows and
 - **Running**: the running runs and how long each has been running.
 - **Open usine**, **Settings…**, and **Quit usine**.
 
-Entries have the same number and title as under **Running** in the sidebar: the issue that the work started from. If the instance has several repositories, the repository comes first. An entry that needs you without a known issue or pull request has the title of its notice. The time of a running run also matches the sidebar and **Overview**: `now` during the first minute, then `5m`, `2h`, or `3d`.
+Entries have the same number and title as under **Running** in the sidebar: the issue that the work started from. If the instance has several repositories, the repository comes first. An entry that needs you without a known issue or pull request has the title of its notice. The time of a running run matches **Overview**: `now` during the first minute, then `5m`, `2h`, or `3d`.
 
 A long group ends with **Show all** and the number of entries, which opens **Overview**. While the app isn't connected or you're signed out, the menu shows that state instead of the groups.
 
@@ -383,7 +383,7 @@ Comments that you haven't sent and the text of the open box stay on this compute
 
 ## Check when a page last updated
 
-Look for **Last updated** at the bottom of the page header. It shows the local time when the app last received data for the page. If the server confirms the saved data is still current, the time stays the same. On **Loops**, it appears below the loop counts. **Setup** and **Conversations** omit this line.
+Look for **Last updated** at the bottom of the page header. It shows the local time when the app last received data for the page. If the server confirms the saved data is still current, the time stays the same. On **Loops**, it appears below the loop counts. **Setup** and **Conversations** omit this line. On a run page, hover over the refresh button in the top bar instead.
 
 While the app loads a task or run, placeholder lines show where the details will appear. An empty board, task list, or conversation list explains how to get started. If the app can't load a task, a red alert shows the error. Select **Retry** to request the task again.
 
@@ -644,7 +644,11 @@ If a list has an unknown entry ID, the app skips it, names it in an error messag
 
 ## Inspect a run
 
-Check the line below the heading on the run page or in the drawer. It shows the current attempt, the result, or why the run is waiting. For example, it identifies the worker where an earlier attempt still needs to stop. Pausing a loop holds new attempts and retries. An attempt already in progress keeps running.
+The run page and the drawer have the same header. The line below the title starts with the run's state and the time of its newest attempt. Hover over the state for a card with the run's facts and the reason that it waits. For example, the card identifies the worker where an earlier attempt still needs to stop. The line also shows what asks for an approval, or why the run failed. See [Read a run's header](/guides/work-with-runs/#read-a-runs-header).
+
+To cancel a run, open the **More actions** menu (`⋯`), select **Cancel run**, then **Confirm cancel**. The menu also copies the run ID and opens the issue and the pull request on GitHub.
+
+Pausing a loop holds new attempts and retries. An attempt already in progress keeps running.
 
 In a small window, the details below the run's heading scroll, so that the transcript keeps its space.
 
@@ -675,7 +679,7 @@ While an action runs, its button shows the moving usine mark, or its progress fo
 
 Each item under **Stalled**, and each stalled card on **Board**, shows the one action that the server picks to unblock it, such as **Resume** or **Reset cycle budget**. The action is disabled, with the reason in its tooltip, if you can't use it.
 
-On **Overview**, **Running** and **Recent runs** show the approval reason when the run has one. Hover over the reason to read the full text.
+On **Overview**, **Running** and **Recent runs** show what asked for the approval when the run needed one.
 
 ## Read tables
 

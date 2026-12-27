@@ -5,6 +5,20 @@ description: Approve and follow runs, steer agents, and recover or repeat work.
 
 Follow runs from approval through their attempts and outcomes. Use these guides to inspect progress, intervene in live sessions, ask the supervisor, and recover or repeat work.
 
+## Read a run's header
+
+The run page and the run drawer have the same header. Its title is the number and title of the issue that the work started from, or the loop for a run without one, such as a scheduled run. The line under it has:
+
+- **The state and the time of the newest attempt**: `Running 22m`. Hover over the state for the loop, agent, model, worker, start, time of all attempts, tokens, cost, and run ID. The card also says what a queued, paused, or reconnecting run waits for.
+- **The reason**: what asks for an approval, such as `ready-for-agent added by usine-supervisor`, or why the run failed, such as `Out of memory`. Select what asks for the approval to open **Trigger**, which shows the condition and who set each label. Hover over a failure to read its message.
+- **The worker, the pull request, the loop, and the model**: the icon before the model is that of the harness. A scheduled run has its schedule in place of the loop. The run page also has the tokens: select them for the usage per pool and session.
+
+The buttons beside the title are the ones that the state calls for. The **More actions** menu (`⋯`) has the rest, the links to GitHub, and **Copy run ID**. On the run page, the run ID in the breadcrumb copies the whole ID too.
+
+## Find the work in progress
+
+**Running** in the sidebar lists what waits for you, then the runs in progress, by project. Each row has the harness's icon, the issue, and the time of the newest attempt, or `Approval`, `Question`, `Failed`, `Budget used`, or `Waiting`. Hover over a row to see the whole title, what the agent does now or why the work waits, the loop, the model, and the worker. Select a row to open its run, or for a used budget, its task. A run that waits for CI isn't listed.
+
 ## Follow and steer work
 
 1. [Approve a run](/guides/approve-a-run/)

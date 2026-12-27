@@ -25,10 +25,10 @@ Follow work on an issue or pull request from the task page, the run drawer, and 
    - **Result**: final report, CI-passed summary, or live status and failure details
    - **Transcript**: full attempt conversation with **Load earlier** pagination. Markdown renders as the agent responds. Expand a tool summary, then a call to see its input and output. **Raw details** shows the recorded payloads.
    - **Prompt**: rendered Markdown prompt sent to the agent
-   - **Trigger**: matched item summary, labels, and collapsible **Raw details** JSON payload
+   - **Trigger**: matched item summary, whether an approval was required and its condition, each label with who set it, and collapsible **Raw details** JSON payload
 
    If the supervisor is ready and you have operate access, the bottom of the drawer also includes a **Message the supervisor about this run** box.
-5. Select **Open run page** at the top right of the drawer for the full run workspace, which adds the worker name, attempt-by-attempt **Outline** (**Prompt**, **Trigger**, and each attempt's sessions and checkpoints), error navigation, token breakdown popover, and live session controls.
+5. Select **Open run page** at the top right of the drawer for the full run workspace, which adds the attempt-by-attempt **Outline** (**Prompt**, **Trigger**, and each attempt's sessions and checkpoints), error navigation, token breakdown popover, and live session controls.
 6. In an attempt's details, expand **Prompt received by** to inspect the exact initial prompt sent to a child session, or select the token count in the header to view per-pool and per-session token usage and estimated cost.
 
 ## Check the result
