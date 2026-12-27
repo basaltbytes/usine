@@ -1,6 +1,6 @@
 import type { AttemptId } from "@usine/core/attempt";
 import type { ItemKey } from "@usine/core/item";
-import { Deferred, Effect, Ref, type Scope } from "effect";
+import { Cause, Deferred, Effect, Ref, type Scope } from "effect";
 import type { RunStoreError } from "./error.ts";
 import { type WorkerRecovery, type WorkerRecoveryObserver, without } from "./checkout-recovery.ts";
 import type { SalvageCandidate } from "../store/store.ts";
@@ -14,11 +14,15 @@ interface Pending {
   readonly reconciled: Deferred.Deferred<void>;
 }
 
-/** The startup reconciliation of this process. */
+/**
+ * The startup reconciliation of this process. A defect on a Worker ends the reconciliation there, and
+ * each wait below for an Attempt that it left, now or later, dies with that defect.
+ */
 interface StartupRecovery {
   /**
-   * Keeps the checkouts of the open Attempts whose parent task is live, then starts the
-   * reconciliation of the other Attempts, one fiber per Worker, without waiting for any Worker.
+   * Keeps the checkout and a Worker slot (#177) of each Attempt whose parent task is live or
+   * unreadable, then starts the reconciliation of the Attempts that no Run reattaches, one fiber per
+   * Worker, without waiting for any Worker.
    */
   readonly start: Effect.Effect<void, RunStoreError>;
   /** Completes once `start` has kept the live Attempts and listed the others. */
@@ -76,6 +80,26 @@ export const startupRecoveryFor = Effect.fn("StartupRecovery.for")(function* (
       yield* Deferred.succeed(attempt.reconciled, undefined);
     });
 
+  /** Ends the waits for the Attempts of a Worker that aren't reconciled, with the defect in `cause`. */
+  const abandon = Effect.fn("StartupRecovery.abandon")(function* (
+    { worker, attempts }: WorkerRecovery,
+    cause: Cause.Cause<never>,
+  ) {
+    yield* Effect.annotateCurrentSpan({ worker });
+    const left = yield* Ref.get(pending);
+    const abandoned = attempts.flatMap(({ attemptId }) => left.get(attemptId) ?? []);
+    yield* Effect.logError(
+      "Startup reconciliation stopped on a Worker on an unexpected error; until the next start, no Attempt starts on the Items of its remaining Attempts, and no sweep removes a machine that one of them may need",
+      { worker, attempts: abandoned.length, cause },
+    );
+    yield* Effect.forEach(
+      abandoned,
+      ({ settled, reconciled }) =>
+        Effect.all([Deferred.failCause(settled, cause), Deferred.failCause(reconciled, cause)]),
+      { discard: true },
+    );
+  });
+
   const start = Effect.gen(function* () {
     const workers = yield* checkouts.atStartup();
     const attempts = workers.flatMap(({ attempts }) => attempts);
@@ -91,18 +115,8 @@ export const startupRecoveryFor = Effect.fn("StartupRecovery.for")(function* (
       workers,
       (recovery) =>
         checkouts.reconcileWorker(recovery, { settle, reconciled, unstopped }).pipe(
-          // A defect would otherwise leave the Runs on these Items waiting forever.
-          Effect.catchDefect((defect) =>
-            Effect.logError(
-              "Startup reconciliation stopped on a Worker; its remaining checkouts stay for the next start",
-              { worker: recovery.worker, defect },
-            ).pipe(
-              Effect.andThen(
-                Effect.forEach(recovery.attempts, ({ attemptId }) => reconciled(attemptId), {
-                  discard: true,
-                }),
-              ),
-            ),
+          Effect.tapCause((cause) =>
+            Cause.hasInterruptsOnly(cause) ? Effect.void : abandon(recovery, cause),
           ),
           Effect.forkIn(scope),
         ),
@@ -110,7 +124,7 @@ export const startupRecoveryFor = Effect.fn("StartupRecovery.for")(function* (
     );
     yield* Effect.forEach(entries, ([, attempt]) => Deferred.await(attempt.settled), {
       discard: true,
-    }).pipe(Effect.andThen(Deferred.succeed(settled, undefined)), Effect.forkIn(scope));
+    }).pipe(Deferred.into(settled), Effect.forkIn(scope));
     yield* Deferred.succeed(listed, undefined);
   }).pipe(Effect.withSpan("StartupRecovery.start"));
 

@@ -136,7 +136,8 @@ export const slottedExecutor = Effect.fn("test.slottedExecutor")(function* (
   });
   const executor = Layer.succeed(StepExecutor)({
     workers: Effect.succeed([local]),
-    isLive: () => Effect.succeed(false),
+    // A parent task that can't be stopped still runs.
+    isLive: () => Ref.get(unstoppable),
     outcome: () => Effect.succeedNone,
     recover: () => Effect.succeed("found" as const),
     intervene: () => Effect.void,

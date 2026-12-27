@@ -87,7 +87,8 @@ export class StepExecutor extends Context.Service<
     readonly workers: Effect.Effect<ReadonlyArray<WorkerName>>;
     /**
      * Returns whether the Attempt's parent task survived an orchestrator restart: it still runs,
-     * or it finished and its result is still on the Worker.
+     * or it finished and its result is still on the Worker. `interrupt` has no parent task to stop for
+     * an Attempt that isn't live.
      */
     readonly isLive: (attemptId: AttemptId) => Effect.Effect<boolean, AttemptFailure>;
     /**

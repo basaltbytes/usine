@@ -101,17 +101,13 @@ export class RunDriver extends Context.Service<
      * still apply. Returns the opened Runs.
      */
     readonly admitCiFixes: Effect.Effect<ReadonlyArray<RunId>, RunStoreError>;
-    /** Completes once startup reconciled every Attempt, or kept it until its Worker answers. */
+    /** Completes once startup reconciled or kept every Attempt. See `StartupRecovery.settled`. */
     readonly recovered: Effect.Effect<void>;
     /** Completes once `recovered` holds for the Item of a Run whose Attempts an operation reaches. */
     readonly recoveredFor: (runId: RunId) => Effect.Effect<void, RunStoreError>;
     /** Returns pending stops and failed stops that `reconcile` retries. */
     readonly unconfirmedStops: Effect.Effect<ReadonlyArray<UnconfirmedStop>>;
-    /**
-     * Keeps the checkout and a Worker slot (#177) of every open Attempt whose parent task is live or
-     * unreadable, and starts to reconcile the other Attempts in the background, on each configured
-     * Worker once its startup check ends. See `startupRecoveryFor`.
-     */
+    /** Keeps the live checkouts and starts to reconcile the others. See `StartupRecovery.start`. */
     readonly recoverWorkspaces: Effect.Effect<void, RunStoreError>;
     /**
      * Records the pending stop and moves the run fiber's slot to the attempt, whose parent
