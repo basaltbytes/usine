@@ -33,7 +33,7 @@ export const ProjectDetail = ({ project, configuration }: ProjectDetailProps) =>
     ({ name }) => repositoryProject(configuration, name)?.id === project.id,
   );
   return (
-    <ConfigurationPage title={navigationCopy.settings} entity={entity} direct>
+    <ConfigurationPage title={navigationCopy.settings} entity={entity} direct list>
       {!editable && (
         <Facts>
           <Fact label={projectCopy.name}>{project.name}</Fact>
