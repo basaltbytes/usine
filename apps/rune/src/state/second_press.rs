@@ -91,8 +91,9 @@ impl AppState {
         } else if let Some(press) = &mut self.second_press.last {
             press.at = f64::NEG_INFINITY;
             // The view can still have the dead point, and a key that nothing handles doesn't build it
-            // again. The press stays until the poll does, also when more keys come before it.
-            tx.wake_at_key(WAKE, tx.clock());
+            // again. The poll does, in the frame of this key. The press stays until then, also when
+            // more keys come before it.
+            tx.request_poll();
         }
     }
 

@@ -175,8 +175,12 @@ fn a_double_click_on_a_task_title_opens_the_task_alone() {
 #[test]
 fn a_press_after_a_key_is_not_the_second_one_of_a_double_click() {
     // The time until the keys, how many come before the next frame, whether a press on nothing
-    // follows them, and the time until the press at the same point.
+    // follows them, and the time until the press at the same point. The window handles a key when
+    // it arrives, in a frame that takes no time, so 0 is a press before the next drawn frame.
     let cases = [
+        (0.1, 1, false, 0.0),
+        (0.1, 2, false, 0.0),
+        (0.1, 1, false, FRAME),
         (2.0, 1, false, 0.04),
         (2.0, 1, false, 3.0),
         (2.0, 2, false, 0.04),
@@ -195,8 +199,8 @@ fn a_press_after_a_key_is_not_the_second_one_of_a_double_click() {
         if press_on_nothing {
             press_at(&mut rt, EMPTY);
         }
-        rt.frame(FRAME);
-        idle(&mut rt, after);
+        rt.frame(after.min(FRAME));
+        idle(&mut rt, after - FRAME);
         assert!(rt.state.run_drawer.is_none());
         press_at(&mut rt, (x + 1.0, y));
 
