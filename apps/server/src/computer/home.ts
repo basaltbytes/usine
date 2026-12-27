@@ -33,15 +33,27 @@ const BOUNDARY = [
 
 /**
  * Where a path can start: at a boundary, also with the markers of a line in a diff or an option such
- * as `-I` between them, or after the `://` of a URL without a host.
+ * as `-I` between them, after the `://` of a URL without a host, or after `file://localhost`.
  */
-const PATH_START = String.raw`(?<=(?:${BOUNDARY})[+\-]*(?:-[A-Za-z])?|:\/{2,3})`;
+const PATH_START = String.raw`(?<=(?:${BOUNDARY})[+\-]*(?:-[A-Za-z])?|:\/{2,3}|\bfile:\/\/localhost)`;
 
 /** The separators that a path can repeat at its start. Those of a URL belong to the URL. */
 const REPEATED = String.raw`(?:(?<![:\/])\/+)?`;
 
-/** Where the name of a folder ends. A `.` ends it only when no name follows, as in a sentence. */
-const NAME_END = String.raw`(?![${NAME}]|\.[${NAME}])`;
+/**
+ * What ends a path in a text: a space or control character, a closing bracket, a quote, other
+ * punctuation, or an escape such as `\n` or `\"`, but not the `\ ` of a space in a name.
+ */
+const DELIMITER = [
+  String.raw`[\p{Z}\p{Cc}\p{Pe}\p{Pi}\p{Pf}"'\x60,:;?*|&=<>{–—…。、，：；！？]`,
+  String.raw`\\+(?:[\w"'\x60\r\n]|$)`,
+].join("|");
+
+/**
+ * Where the name of a folder ends: at a separator, a delimiter, or the end of the text. Characters
+ * that names also have, such as the `.` of a sentence or the `$` of a prompt, can precede the last two.
+ */
+const NAME_END = String.raw`(?=\/|[.@~#$%^!]*(?:$|${DELIMITER}))`;
 
 /** Returns a function that replaces each of `folders` at the start of a path in a text by `~`. */
 const replacing = (folders: ReadonlyArray<string>) => {

@@ -224,6 +224,7 @@ it.live("a computer forwards only so many tool calls of a turn at once", () =>
 
 describe("the member's home folder in the frames of a turn", () => {
   const home = "/Users/ada.lovelace";
+  const realHome = "/private/ada";
   const cwd = `${home}/.usine/computer/usine.example.com/conversations/c1`;
   const saved = HarnessSession.make({
     id: HarnessSessionId.make("thread-1"),
@@ -296,7 +297,7 @@ describe("the member's home folder in the frames of a turn", () => {
             brainUnavailable: () => Effect.succeedNone,
             open: () => Effect.succeed(seatIn(cwd)),
           },
-          homes: [home],
+          homes: [home, realHome],
         },
         (message) => Effect.asVoid(Queue.offer(sent, message)),
       );
@@ -337,13 +338,16 @@ describe("the member's home folder in the frames of a turn", () => {
   it.live("is ~, except in the folders that resume the session", () =>
     Effect.gen(function* () {
       const { frames } = yield* framesOf({
-        output: { files: [`${home}/a.md`], changes: { [`${home}/b.md`]: null } },
+        output: {
+          files: [`${home}/a.md`, `file://localhost${home}/c.md`],
+          changes: { [`${home}/b.md`]: null },
+        },
         input: { body: `See ${home}/a.md` },
       });
       const expected = {
         SessionStarted: '"home":"~/.codex"',
         ToolStarted: '"file_path":"~/.usine/computer/usine.example.com/conversations/c1/README.md"',
-        ToolFinished: '"files":["~/a.md"],"changes":{"~/b.md":null}',
+        ToolFinished: '"files":["~/a.md","file://localhost~/c.md"],"changes":{"~/b.md":null}',
         TextOutput: '"text":"Read ~/a.md."',
         ToolCalled: '"body":"See ~/a.md"',
       };
@@ -382,33 +386,40 @@ describe("the member's home folder in the frames of a turn", () => {
       );
       yield* receive(openSeat(turn));
       const refused = yield* Queue.take(sent);
-      assert(refused._tag === "SeatRefused");
-      assert.strictEqual(refused.message, "Can't open ~/.codex");
+      assert.strictEqual(refused._tag, "SeatRefused");
+      const frame = yield* encodeComputerFrame(refused);
+      assert.include(frame, `"message":"Can't open ~/.codex"`);
     }).pipe(Effect.scoped, platform),
   );
 
-  const twice = [
-    { [`${home}/a.md`]: "full", "~/a.md": "short" },
-    { "~/a.md": "short", [`${home}/a.md`]: "full" },
+  // The names of each become the same. A name that is already short keeps its own.
+  const short = { "~/a.md": "short", "~/a.md (2)": "full" };
+  const sameNames = [
+    { files: { [`${home}/a.md`]: "full", "~/a.md": "short" }, shown: short },
+    { files: { "~/a.md": "short", [`${home}/a.md`]: "full" }, shown: short },
+    {
+      files: { [`${home}/a.md`]: "home", [`${realHome}/a.md`]: "real" },
+      shown: { "~/a.md": "home", "~/a.md (2)": "real" },
+    },
   ];
 
   // Catches a result that loses the entry of one of two names for the same file.
-  it.live("keeps both entries of a result that names a file with and without it", () =>
+  it.live("keeps both entries of a result that names a file in two ways", () =>
     Effect.gen(function* () {
-      for (const output of twice) {
-        const { frames } = yield* framesOf({ output });
+      for (const { files, shown } of sameNames) {
+        const { frames } = yield* framesOf({ output: files });
         const finished = yield* decodeComputerFrame(frames.get("ToolFinished") ?? "");
         assert(finished._tag === "TurnEmitted" && finished.event._tag === "ToolFinished");
-        assert.deepStrictEqual(finished.event.output, { "~/a.md": "short", "~/a.md (2)": "full" });
+        assert.deepStrictEqual(finished.event.output, shown);
       }
     }),
   );
 
   // Catches a tool that runs on the instance with one of its arguments missing or renamed.
-  it.live("refuses a tool call whose input names a file with and without it", () =>
+  it.live("refuses a tool call whose input names a file in two ways", () =>
     Effect.gen(function* () {
-      for (const files of twice) {
-        const { frames, result } = yield* framesOf({ input: { edits: [files] } });
+      for (const input of sameNames.flatMap(({ files }) => [files, { edits: [files] }])) {
+        const { frames, result } = yield* framesOf({ input });
         assert.isFalse(frames.has("ToolCalled"), "the instance doesn't get the call");
         assert.isTrue(result.isError);
         assert.include(result.text, "The tool didn't run.");
