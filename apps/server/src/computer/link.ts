@@ -221,7 +221,8 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
       yield* report({ _tag: "Connected", name: message.name });
       yield* welcomed;
       // The member can have installed or signed in to an agent since the report that `Hello` had.
-      if (reused) yield* Queue.offer(checks, "reconnected");
+      // A request that came first and still waits finds that too, and must not lose its place.
+      if (reused && (yield* Queue.size(checks)) === 0) yield* Queue.offer(checks, "reconnected");
     }
     if (message._tag === "CheckHarnesses") yield* Queue.offer(checks, "requested");
   });

@@ -417,11 +417,12 @@ describe("the agents that a computer reports", () => {
   /**
    * An instance that welcomes the computer, after it refused the first `refusals` connections.
    * `heard` has what the computer says, `refused` runs on each refusal, and `drop` closes the open
-   * connection.
+   * connection. The instance says `Welcome` with the messages that `greeting` adds.
    */
   const welcoming = Effect.fn(function* (
     refusals: number,
     refused: Effect.Effect<unknown> = Effect.void,
+    greeting: (welcome: InstanceMessage) => ReadonlyArray<InstanceMessage> = Arr.of,
   ) {
     const heard = yield* Queue.unbounded<ComputerMessage>();
     const left = yield* Ref.make(refusals);
@@ -444,8 +445,9 @@ describe("the agents that a computer reports", () => {
             yield* Queue.offer(heard, message);
             if (message._tag !== "Hello") continue;
             const name = ComputerName.make("Laptop");
-            const welcome = yield* encodeInstanceFrame({ _tag: "Welcome", name });
-            yield* write(welcome);
+            const said = greeting({ _tag: "Welcome", name });
+            const frames = yield* Effect.forEach(said, (each) => encodeInstanceFrame(each));
+            for (const reply of frames) yield* write(reply);
           }
         });
         const dropped = Queue.take(drops).pipe(
@@ -519,6 +521,53 @@ describe("the agents that a computer reports", () => {
           assert.isEmpty(reports);
           yield* Fiber.interrupt(linked);
         }
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  /** `socket`, which holds its messages back until it has `count`, and then hears them at once. */
+  const together = (socket: Socket.WebSocketLike, count: number): Socket.WebSocketLike => {
+    const listen = socket.addEventListener.bind(socket);
+    const held: Array<Socket.WebSocketEvent> = [];
+    const addEventListener: typeof listen = (type, listener, options) => {
+      if (type !== "message") return listen(type, listener, options);
+      listen(type, (event) => {
+        if (held.push(event) === count) for (const each of held) listener(each);
+      });
+    };
+    return Object.assign(socket, { addEventListener });
+  };
+
+  // Catches a request that the check after a reconnection replaces, so that the member waits a
+  // minute for its answer.
+  it.live(
+    "answer a request that comes before the welcome, and then let a turn open its seat",
+    () =>
+      Effect.gen(function* () {
+        const checking = yield* Deferred.make<void>();
+        const { origin, instance, next } = yield* welcoming(1, Effect.void, (welcome) => [
+          // The computer reads the first message alone, and those that come meanwhile in one go.
+          { _tag: "Ping" },
+          { _tag: "CheckHarnesses" },
+          welcome,
+          openSeat("turn-1"),
+        ]);
+        const place = waitingPlace(
+          Effect.succeed([report(true)]),
+          Deferred.succeed(checking, undefined),
+        );
+        const dial = yield* Socket.WebSocketConstructor;
+        yield* keepLinked(link(origin), place, instance).pipe(
+          Effect.provideService(Socket.WebSocketConstructor, (url, options) =>
+            together(dial(url, options), 4),
+          ),
+          Effect.forkScoped,
+        );
+        yield* next("Hello");
+        const answer = yield* next("HarnessesChecked").pipe(Effect.timeout("3 seconds"));
+        assert(answer._tag === "HarnessesChecked");
+        assert.deepStrictEqual(answer.harnesses, [report(true)]);
+        yield* Deferred.await(checking).pipe(Effect.timeout("3 seconds"));
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );
