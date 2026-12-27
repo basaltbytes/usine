@@ -9,6 +9,7 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::watch;
+use tokio::time::Instant;
 use tracing::{debug, info, warn};
 
 /// Has the server take stop requests from its standard input (`apps/server/src/input-requests.ts`).
@@ -18,6 +19,11 @@ const STOP_REQUESTS_VARIABLE: &str = "USINE_STOP_REQUESTS";
 /// before its handover. A release from before these requests, or a server that still starts and has
 /// no work, doesn't.
 const RECORDED_WITHIN: Duration = Duration::from_secs(10);
+
+/// How long the second `SIGTERM` waits at most for the server to record the first. The system merges
+/// a signal into the same one that the server didn't take yet, and the server then gets only one.
+#[cfg(unix)]
+const SIGNAL_RECORDED_WITHIN: Duration = Duration::from_secs(2);
 
 /// From the second request to `SIGKILL` when the system's session ends, which waits only seconds for
 /// the app.
@@ -74,8 +80,8 @@ impl Default for HandoverSkip {
 }
 
 impl HandoverSkip {
-    /// Sends the second request at once. A server that hasn't started to stop gets it right after
-    /// the first.
+    /// Sends the second request without waiting for the handover. A server that hasn't started to
+    /// stop gets it as soon as it took the first.
     pub fn skip(&self) {
         info!("Skipping the handover of the local server");
         self.0.send_modify(|urgency| {
@@ -162,12 +168,16 @@ impl StopChannel {
 
     /// Takes over the requests to `child`, whose instance is in `instance_dir`.
     pub(super) fn open(self, child: &mut Child, instance_dir: &Path) -> StopRequests {
+        let record = instance_dir.join(".usine").join("instance.json");
         match self {
             #[cfg(unix)]
-            Self::Signal => StopRequests::Signal { pid: child.id() },
+            Self::Signal => StopRequests::Signal {
+                pid: child.id(),
+                record,
+            },
             Self::Input => StopRequests::Input {
                 stdin: child.stdin.take(),
-                record: instance_dir.join(".usine").join("instance.json"),
+                record,
             },
         }
     }
@@ -176,7 +186,11 @@ impl StopChannel {
 /// The open channel to a server.
 pub(super) enum StopRequests {
     #[cfg(unix)]
-    Signal { pid: Option<u32> },
+    Signal {
+        pid: Option<u32>,
+        /// Where the server records when it got the first request.
+        record: PathBuf,
+    },
     Input {
         stdin: Option<ChildStdin>,
         /// Where the server records when it got the first request.
@@ -188,7 +202,7 @@ impl StopRequests {
     async fn send(&mut self) {
         match self {
             #[cfg(unix)]
-            Self::Signal { pid } => {
+            Self::Signal { pid, .. } => {
                 if let Some(pid) = pid {
                     send_sigterm(*pid).await;
                 }
@@ -229,6 +243,28 @@ impl StopRequests {
             std::future::pending::<()>().await;
         }
     }
+
+    /// Resolves once the server can tell another request from the one that was just sent. The time
+    /// that it has starts with the call.
+    fn distinct(&self) -> impl Future<Output = ()> + use<> {
+        let record: Option<(PathBuf, Instant)> = match self {
+            #[cfg(unix)]
+            Self::Signal { record, .. } => {
+                Some((record.clone(), Instant::now() + SIGNAL_RECORDED_WITHIN))
+            }
+            // Its input keeps every line.
+            Self::Input { .. } => None,
+        };
+        async move {
+            if let Some((record, deadline)) = record
+                && tokio::time::timeout_at(deadline, recorded(&record))
+                    .await
+                    .is_err()
+            {
+                warn!("The local server didn't record the first stop request in time");
+            }
+        }
+    }
 }
 
 /// Resolves once the server's record says that it stops.
@@ -248,8 +284,9 @@ async fn recorded(record: &Path) {
 ///
 /// `@usine/server` answers the first request with the handover of its attempts, and the second by
 /// skipping the rest of it (`apps/server/src/shutdown.ts`). The second one follows after
-/// `grace.handover`, or once `skip` changes. A server that takes no request is killed, whether or
-/// not it got the second one, and so is one that outlives the end of the session by seconds.
+/// `grace.handover`, or once `skip` changes, but not before the server can tell it from the first.
+/// A server that takes no request is killed, whether or not it got the second one, and so is one
+/// that outlives the end of the session by seconds.
 pub(super) async fn stop_child_gracefully(
     child: &mut Child,
     requests: &mut StopRequests,
@@ -276,6 +313,15 @@ pub(super) async fn stop_child_gracefully(
     requests.send().await;
     // One deadline for both requests, so that a skip never extends it.
     let mut unanswered = std::pin::pin!(requests.unanswered());
+    let distinct = requests.distinct();
+    let handover_ends = async {
+        let reason = tokio::select! {
+            () = tokio::time::sleep(grace.handover) => "timeout",
+            () = skipped(skip.as_deref_mut()) => "skipped",
+        };
+        distinct.await;
+        reason
+    };
 
     let reason = tokio::select! {
         exit = child.wait() => return match exit {
@@ -288,8 +334,7 @@ pub(super) async fn stop_child_gracefully(
                 None
             }
         },
-        () = tokio::time::sleep(grace.handover) => "timeout",
-        () = skipped(skip.as_deref_mut()) => "skipped",
+        reason = handover_ends => reason,
         () = &mut unanswered => return kill(child, "no answer").await,
     };
 
