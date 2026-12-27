@@ -50,6 +50,8 @@ A restart, a stop, and an upgrade hand the running attempts over to the next sta
 3. It gives the supervisor up to two minutes to finish its turns. A turn that still runs is stopped, and continues by itself in the same conversation after the start. An action that a member approved runs once.
 4. The server stops, and with it the command that each agent runs. The next start resumes each attempt in its checkout and session.
 
+An attempt that is still preparing after the five minutes, for example because it waits for a machine, ends with the restart, and its run starts another one, which shows **Started again after a restart**. The ended attempt doesn't count toward the run's [three automatic attempts](/guides/retry-a-run/).
+
 While the server restarts, a run stays **Running** and shows **Reconnecting**. Afterward, its attempt shows **Resumed; the command in progress was stopped**.
 
 **Instance > Settings** says what an upgrade does to the running attempts before you start it, and `GET /api/upgrade` lists each one with the reason. Wait for them with `--wait`, or with **Wait for running attempts**, when an attempt runs a command that you don't want to run again, such as a long test suite or a migration. The wait lasts as long as the longest attempt, and no other attempt starts until then.
