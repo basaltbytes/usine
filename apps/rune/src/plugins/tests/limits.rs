@@ -156,6 +156,10 @@ fn a_timer_that_fails_again_and_again_has_one_clean_entry() {
             "total += 1;",
             "ReferenceError: total is not defined\n    at ",
         ),
+        (
+            "(async () => { total += 1; })();",
+            "Unhandled promise rejection: ReferenceError: total is not defined",
+        ),
         ("toast('Again');", refused),
     ] {
         let init = format!(
@@ -185,6 +189,21 @@ fn a_timer_that_fails_again_and_again_has_one_clean_entry() {
         );
         assert_eq!(script.status(), Status::On);
     }
+}
+
+/// Catches a log that puts what the script writes in other words, such as an error that it quotes.
+#[test]
+fn what_a_script_writes_keeps_its_words() {
+    let init = r#"console.log("Unknown identifier 'custom'.");
+console.error("ReferenceError: Unknown identifier 'custom'.");
+try { total += 1; } catch (error) { console.warn(error.message); }"#;
+    let (rt, _sent) = mount(vec![user_script(init)], &[]);
+    let expected = [
+        "Unknown identifier 'custom'.",
+        "ReferenceError: Unknown identifier 'custom'.",
+        "Unknown identifier 'total'.",
+    ];
+    assert_eq!(log(&rt, "user"), expected);
 }
 
 /// Catches a loop that registers more than the window can hold.

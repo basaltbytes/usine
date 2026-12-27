@@ -10,6 +10,7 @@ use usine_rune_core::config::{DesktopPaths, LaunchOptions};
 use usine_rune_core::keychain::MemorySecretStore;
 use usine_rune_core::runtime::{RuntimeHandle, start_isolated_runtime};
 
+use super::versions::beside;
 use super::*;
 
 #[derive(Default)]
@@ -37,6 +38,19 @@ pub(super) fn eventually<T>(mut find: impl FnMut() -> Option<T>) -> T {
         assert!(Instant::now() < deadline, "it didn't happen in time");
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// A window that takes the result of a compile from the path of the real app.
+fn window() -> Runtime<AppState> {
+    let compiler = beside(|work| {
+        work();
+        Ok(())
+    });
+    let mounted = mount_scene("overview", (1360.0, 860.0), |state| {
+        state.is_scene_fixture = false;
+        state.desktop_plugins.compiler = compiler;
+    });
+    mounted.0
 }
 
 /// A window whose scripts are in a folder that the app watches.
@@ -69,7 +83,7 @@ impl Watched {
         );
         let events = Arc::new(Events::default());
         let mut watched = Self {
-            rt: mount_scene("overview", (1360.0, 860.0), |_| {}).0,
+            rt: window(),
             app: None,
             events: Arc::clone(&events),
             scripts: paths.config_dir.clone(),
@@ -205,14 +219,33 @@ fn only_a_file_that_a_script_uses_restarts_it() {
 
     app.save("plugins/builds/lib/step.ts", "export const step = 10;");
     assert_eq!(app.count().last().map(String::as_str), Some("run 10"));
-    app.save(
-        "plugins/builds/plugin.json",
-        &MANIFEST.replace("0.1.0", "0.2.0"),
-    );
+    let manifest = MANIFEST.replace("0.1.0", "0.2.0");
+    app.save("plugins/builds/plugin.json", &manifest);
     assert_eq!(app.count().last().map(String::as_str), Some("run 10"));
-    // The engine takes this one before `lib/step.ts`.
+    // The same declarations, but another file.
+    app.save("plugins/builds/plugin.json", &format!("{manifest}\n"));
+    assert_eq!(app.count().last().map(String::as_str), Some("run 10"));
+    // The engine takes this one before `lib/step.ts`, which then no longer counts.
     app.save("plugins/builds/lib/step.js", "export const step = 100;");
     assert_eq!(app.count().last().map(String::as_str), Some("run 100"));
+    app.save("plugins/builds/lib/step.ts", "export const step = {");
+    assert_eq!(status(&app.rt, "builds"), Status::On);
+    assert_eq!(app.count().last().map(String::as_str), Some("run 200"));
+}
+
+/// Catches a script that goes on with `init.ts` after the user adds the `init.js` that goes before
+/// it.
+#[test]
+fn a_file_that_the_app_starts_with_first_replaces_the_other_one() {
+    let mut app = Watched::start(&[
+        ("plugins/builds/plugin.json", MANIFEST),
+        ("plugins/builds/init.ts", COUNTS),
+        ("plugins/builds/lib/step.ts", "export const step = 1;"),
+    ]);
+    assert_eq!(app.count(), ["run 1"]);
+    let added = COUNTS.replace("run ${", "init.js ran ${");
+    app.save("plugins/builds/init.js", &added);
+    assert_eq!(app.count(), ["run 1", "init.js ran 1"]);
 }
 
 /// Catches a script that stays broken after the user creates the file that it lacks.
@@ -243,10 +276,11 @@ fn a_plugin_that_waits_says_why_a_save_or_a_reload_does_not_compile() {
             "{log:?}"
         );
     };
+    let starts = format!("console.log(\"started\");\n{COUNTS}");
     let waits = |app: &Watched| {
-        let script = app.rt.state.desktop_plugins.get("builds").expect("script");
-        assert_eq!(script.status(), Status::On);
-        assert!(matches!(script.state, ScriptState::Waiting(..)));
+        assert_eq!(status(&app.rt, "builds"), Status::On);
+        let log = log(&app.rt, "builds");
+        assert!(!log.iter().any(|line| line == "started"), "{log:?}");
     };
     waits(&app);
     app.reload("builds");
@@ -256,11 +290,14 @@ fn a_plugin_that_waits_says_why_a_save_or_a_reload_does_not_compile() {
         "plugins/builds/lib/step.ts",
         "export const step: number = 1;",
     );
-    app.save("plugins/builds/init.js", COUNTS);
+    app.save("plugins/builds/init.js", &starts);
     waits(&app);
     app.save("plugins/builds/init.js", "\nconst = 1;");
     broken(&app, 2);
-    app.save("plugins/builds/init.js", COUNTS);
+    app.save("plugins/builds/init.js", &starts);
     waits(&app);
-    assert_eq!(app.count().last().map(String::as_str), Some("run 1"));
+    assert!(
+        app.count()
+            .ends_with(&["started", "run 1"].map(str::to_owned))
+    );
 }

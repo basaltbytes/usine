@@ -8,12 +8,12 @@ use tracing::{info, warn};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::plugins::{PluginFiles, USER, USER_NAME};
 
-use super::engine::{Built, Cause, Compiler, Engine, Job, Kit, Running};
+use super::engine::{Built, Cause, Compiler, Engine, Job, Kit, Outcome, Running};
 use super::faults::{Limit, describe, notice};
 use super::snapshots::View;
 use super::version::Accepted;
 use super::watchdog::Watchdog;
-use super::{HostedScript, PluginHost, ScriptState, Stop};
+use super::{AfterStop, HostedScript, PluginHost, ScriptState, Stop};
 use crate::state::AppState;
 
 /// How long a script that a limit stopped stays stopped.
@@ -144,7 +144,7 @@ impl AppState {
                 // A plugin starts when it is needed.
                 let idle = match &script.state {
                     ScriptState::Off | ScriptState::Refused(_) | ScriptState::Waiting(..) => true,
-                    ScriptState::Stopped(stop) => stop.unneeded,
+                    ScriptState::Stopped(stop) => stop.then == AfterStop::WaitsForNeed,
                     ScriptState::Starting | ScriptState::Running(_) => false,
                 };
                 if idle && !script.is_users() {
@@ -286,8 +286,10 @@ impl AppState {
                 script.state = ScriptState::Stopped(Stop {
                     version: Rc::clone(&job.version),
                     error: problem.clone(),
-                    again: None,
-                    unneeded: job.cause == Cause::Checked,
+                    then: match job.cause {
+                        Cause::Checked => AfterStop::WaitsForNeed,
+                        Cause::Needed | Cause::Saved | Cause::Again => AfterStop::Stays,
+                    },
                 });
             }
             self.register_scripts();
@@ -318,18 +320,19 @@ impl AppState {
         };
         script.stops.retain(|at| now - at < STOPS_WITHIN_SECS);
         script.stops.push(now);
-        let again = (script.stops.len() < 2).then_some(now + PAUSE_SECS);
-        let reason = limit.words();
-        warn!(plugin = %id, reason, starts_again = again.is_some(), "Script stopped");
-        script.wanted.clear();
-        if again.is_none() {
+        let then = if script.stops.len() < 2 {
+            AfterStop::StartsAt(now + PAUSE_SECS)
+        } else {
             script.last = None;
-        }
+            AfterStop::Stays
+        };
+        let reason = limit.words();
+        warn!(plugin = %id, reason, ?then, "Script stopped");
+        script.wanted.clear();
         script.state = ScriptState::Stopped(Stop {
             version: Rc::clone(version),
             error: format!("Stopped: {reason}"),
-            again,
-            unneeded: false,
+            then,
         });
         let words = format!("{} stopped: {reason}", version.name());
         self.push_toast_tx(notice(&words), true, tx);
@@ -399,17 +402,23 @@ impl PluginHost {
     /// Takes what the compiler finished. Returns the jobs that failed.
     pub(super) fn take_built(&mut self) -> Vec<(String, Job, ScriptError)> {
         let mut failed = Vec::new();
-        while let Ok(Built { job, reach, result }) = self.built.1.try_recv() {
+        while let Ok(Built { job, outcome }) = self.built.1.try_recv() {
             let mut scripts = self.scripts.iter_mut();
             // A newer version of the files can have replaced the job.
             let script = scripts.find(|s| s.next.as_ref().is_some_and(|next| next.id == job));
             let Some(script) = script else {
                 continue;
             };
-            if let (Some(next), Some(reach)) = (&script.next, reach) {
-                next.version.set_reach(reach);
-            }
-            match (result, &mut script.next) {
+            let compiled = match outcome {
+                Outcome::Untried(error) => Err(error),
+                Outcome::Tried { reach, compiled } => {
+                    if let Some(next) = &script.next {
+                        next.version.set_reach(reach);
+                    }
+                    compiled
+                }
+            };
+            match (compiled, &mut script.next) {
                 (Ok(_), next) if next.as_ref().is_some_and(|n| n.cause == Cause::Checked) => {
                     info!(plugin = %script.files.id(), "Script checked: it starts when it is needed");
                     *next = None;

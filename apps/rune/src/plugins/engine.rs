@@ -81,12 +81,19 @@ pub(super) struct Ready {
     compiled: Compiled,
 }
 
-/// What the compiler made of the job `job`.
+/// What became of the job `job`.
 pub(super) struct Built {
     pub job: u64,
-    /// `None` when the code didn't get as far as the compiler.
-    pub reach: Option<Reach>,
-    pub result: Result<Ready, ScriptError>,
+    pub outcome: Outcome,
+}
+
+pub(super) enum Outcome {
+    /// The code didn't get as far as the compiler, so nothing knows what it reaches.
+    Untried(ScriptError),
+    Tried {
+        reach: Reach,
+        compiled: Result<Ready, ScriptError>,
+    },
 }
 
 impl Job {
@@ -100,9 +107,9 @@ impl Job {
         let job = self.id;
         let finish = {
             let (results, waker) = (results.clone(), waker.cloned());
-            move |reach, result| {
+            move |outcome| {
                 // Without a window, nobody waits for the result.
-                results.send(Built { job, reach, result }).ok();
+                results.send(Built { job, outcome }).ok();
                 if let Some(waker) = waker {
                     waker();
                 }
@@ -111,25 +118,25 @@ impl Job {
         match compiler {
             Compiler::InFrame => {
                 let code = self.version.code();
-                let reach = Reach::of(code, |_, _| {});
-                let result = compile(code, &reach);
-                finish(Some(reach), result);
+                finish(compile(code, Reach::of(code, |_, _| {})));
             }
             Compiler::Beside { spawn, trial } => {
-                let (script, compiled) = (Arc::clone(self.version.script()), finish.clone());
+                let (script, tried) = (Arc::clone(self.version.script()), finish.clone());
                 let trial = *trial;
-                let work = move || match trial(script.code()) {
-                    Ok(reach) => {
-                        let result = compile(script.code(), &reach);
-                        compiled(Some(reach), result);
-                    }
-                    Err(problem) => {
-                        compiled(None, Err(ScriptError::new(ErrorKind::Syntax, problem)));
-                    }
+                let work = move || {
+                    tried(match trial(script.code()) {
+                        Ok(reach) => compile(script.code(), reach),
+                        Err(problem) => {
+                            Outcome::Untried(ScriptError::new(ErrorKind::Syntax, problem))
+                        }
+                    });
                 };
                 if let Err(error) = spawn(Box::new(work)) {
                     let problem = format!("The script can't be compiled now: {error}");
-                    finish(None, Err(ScriptError::new(ErrorKind::Missing, problem)));
+                    finish(Outcome::Untried(ScriptError::new(
+                        ErrorKind::Missing,
+                        problem,
+                    )));
                 }
             }
         }
@@ -137,7 +144,7 @@ impl Job {
 }
 
 /// Compiles the files of `code` that it reaches, so that an error in another one stops nothing.
-fn compile(code: &ScriptCode, reach: &Reach) -> Result<Ready, ScriptError> {
+fn compile(code: &ScriptCode, reach: Reach) -> Outcome {
     let mut sources = Sources::new();
     for path in reach.paths() {
         if let Some(text) = code.files().get(path) {
@@ -145,8 +152,11 @@ fn compile(code: &ScriptCode, reach: &Reach) -> Result<Ready, ScriptError> {
         }
     }
     let sources = sources.entry(code.entry());
-    let compiled = sources.compile_parallel()?;
-    Ok(Ready { sources, compiled })
+    let compiled = sources.compile_parallel();
+    Outcome::Tried {
+        reach,
+        compiled: compiled.map(|compiled| Ready { sources, compiled }),
+    }
 }
 
 /// What every engine of the app shares.
@@ -229,9 +239,16 @@ impl Engine {
             .strict_props(version.unknown_fields() == UnknownFields::Refuse)
             .on_log({
                 let (log, speaks) = (Rc::clone(log), Rc::clone(&speaks));
+                let shared = Rc::clone(&shared);
                 move |level, text| {
-                    if speaks.get() {
-                        log.borrow_mut().push(level, text);
+                    if !speaks.get() {
+                        return;
+                    }
+                    let mut log = log.borrow_mut();
+                    if shared.prints.get() {
+                        log.print(level, text);
+                    } else {
+                        log.push(level, text);
                     }
                 }
             })

@@ -32,7 +32,7 @@ pub(super) fn mount_held(scripts: Vec<ScriptFiles>) -> (Mounted, Held) {
 }
 
 /// A compiler that hands its work to `spawn`, and tries no script in another process.
-fn beside(spawn: impl Fn(Work) -> io::Result<()> + 'static) -> Compiler {
+pub(super) fn beside(spawn: impl Fn(Work) -> io::Result<()> + 'static) -> Compiler {
     Compiler::Beside {
         spawn: Rc::new(spawn),
         trial: |code| Ok(Reach::of(code, |_, _| {})),
@@ -482,7 +482,7 @@ addCommand({ id: "back", title: "Back", key: "mod+shift+y", run: () => giveBack(
 }
 
 /// Catches a typo in the ID of a command that `bindKey` gets and that nothing tells the user, one
-/// that fills the log, and a line about a command that comes later or is only off.
+/// that fills the log, and a line about a command that comes later or that its plugin brings back.
 #[test]
 fn a_key_for_a_command_that_does_not_exist_is_named_once() {
     let init = r#"import { addCommand, bindKey } from "@usine/desktop/init";
@@ -490,13 +490,19 @@ addCommand({ id: "failed", title: "Failed", run: () => {} });
 bindKey("mod+u", "user.faild");
 bindKey("mod+y", "user.late");
 bindKey("mod+j", "builds.open");
+bindKey("mod+o", "builds.opne");
+bindKey("mod+p", "deploys.open");
 bindKey("mod+i", "nav.loops:core");
 setTimeout(() => addCommand({ id: "late", title: "Late", run: () => {} }), 100);"#;
     let builds = opens("builds", "mod+shift+b", &code("nav.board", "Builds"));
-    let (mut rt, _sent) = mount(vec![user_script(init), builds], &["builds"]);
+    // Its `plugin.json` doesn't say which commands it has.
+    let manifest = json!({ "id": "deploys" });
+    let deploys = plugin_from(PluginSource::Installed, "deploys", &manifest, "");
+    let (mut rt, _sent) = mount(vec![user_script(init), builds, deploys], &["builds"]);
     let named = [
         "mod+u is bound to user.faild, which isn't a command.",
         "mod+y is bound to user.late, which isn't a command.",
+        "mod+o is bound to builds.opne, which isn't a command.",
     ];
     assert_eq!(log(&rt, "user"), named);
     wait(&mut rt, 0.5);
@@ -504,12 +510,12 @@ setTimeout(() => addCommand({ id: "late", title: "Late", run: () => {} }), 100);
     assert_eq!(log(&rt, "user"), named);
 
     save(&mut rt, user_script(&init.replace("faild", "fail")));
-    let last = log(&rt, "user").split_off(2);
+    let last = log(&rt, "user").split_off(3);
     assert!(last[0].contains("user.fail,"), "{last:?}");
 }
 
-/// Catches a way to import a file that runs without it, and an import that the engine erases and
-/// that brings in the error of its file.
+/// Catches a way to import a file that runs without it, and an import that the engine erases, or a
+/// function of the script with the name `require`, that brings in the error of its file.
 #[test]
 fn every_import_brings_in_its_file_and_a_type_brings_in_none() {
     let plugin = |init: &str| {
@@ -564,6 +570,11 @@ export default definePlugin({{ slots: {{ status_bar: {{ item: () => ({{ text }})
         "import './lib/runs.js'; const text = 'here';",
         "import { text } from './data.json';",
         "const { text } = require('./data');",
+        "const { text } = require(('./lib/text'));",
+        "const { text } = require('./lib/text' as const);",
+        "const { text } = require(`./lib/text`);",
+        "declare const require: (path: string) => any; const { text } = require('./lib/text');",
+        "const own = (require: any) => require('./broken'); const text = own(() => 'here');",
         "import type { Text } from './broken'; const text: Text = 'here';",
         "import { type Text } from './broken'; const text: Text = 'here';",
         "export type { Text } from './broken'; const text = 'here';",

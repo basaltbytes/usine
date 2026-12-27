@@ -169,10 +169,18 @@ pub(crate) struct Stop {
     /// The version that `error` is about. The files on disk can be a newer one.
     version: Rc<Accepted>,
     error: String,
-    /// The clock at which the version starts again by itself.
-    again: Option<f64>,
-    /// Whether nothing needed the script yet when it failed, so that the next version waits too.
-    unneeded: bool,
+    then: AfterStop,
+}
+
+/// What follows the stop of a version.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum AfterStop {
+    /// Nothing needed the version that failed, so the next one also waits until something does.
+    WaitsForNeed,
+    /// Only the user starts the script again.
+    Stays,
+    /// The version starts again by itself at this clock.
+    StartsAt(f64),
 }
 
 /// The state of a script in **Desktop plugins**.
@@ -298,7 +306,7 @@ impl HostedScript {
     fn goes_on(&self) -> bool {
         match &self.state {
             ScriptState::Running(_) => true,
-            ScriptState::Stopped(stop) => stop.again.is_some(),
+            ScriptState::Stopped(stop) => matches!(stop.then, AfterStop::StartsAt(_)),
             _ => false,
         }
     }

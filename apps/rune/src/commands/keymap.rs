@@ -8,7 +8,8 @@ use serde_json::Value;
 use usine_rune_core::config::{Experimental, is_id_like};
 
 use super::{
-    Command, CommandCall, Commands, PageTarget, Run, TargetError, names_page_item, page_target,
+    Command, CommandCall, CommandId, Commands, PageTarget, Run, TargetError, names_page_item,
+    page_target,
 };
 use crate::registry::{Owner, Registry};
 
@@ -115,14 +116,22 @@ impl Commands {
 impl Commands {
     /// The scripts with a binding whose command belongs to an experimental feature that is off.
     pub(crate) fn refused_in_scripts(&self) -> Vec<(String, SkippedBinding)> {
-        let off = |(owner, binding): &(Owner, Binding)| {
-            let Owner::Script(id) = owner else {
-                return None;
-            };
+        let off = |(script, binding): (&str, &Binding)| {
             let skipped = binding.skipped(&self.registered, &self.experimental)?;
-            matches!(skipped.reason, SkipReason::Off(_)).then(|| (id.clone(), skipped))
+            matches!(skipped.reason, SkipReason::Off(_)).then(|| (script.to_owned(), skipped))
         };
-        self.keymap.code.iter().filter_map(off).collect()
+        self.keymap.of_scripts().filter_map(off).collect()
+    }
+
+    /// The keys that scripts bind to a command that isn't registered: the script, the chord, and
+    /// the command.
+    pub(crate) fn unknown_in_scripts(&self) -> Vec<(String, Chord, CommandId)> {
+        let unknown = |(script, binding): (&str, &Binding)| {
+            let id = &binding.call.as_ref()?.id;
+            let is_unknown = self.get(id).is_none();
+            is_unknown.then(|| (script.to_owned(), binding.chord, id.clone()))
+        };
+        self.keymap.of_scripts().filter_map(unknown).collect()
     }
 }
 
@@ -255,6 +264,14 @@ impl Keymap {
 
     pub(super) fn remove_owner(&mut self, owner: &Owner) {
         self.code.retain(|(other, _)| other != owner);
+    }
+
+    /// The bindings of scripts, each with the ID of its script.
+    fn of_scripts(&self) -> impl Iterator<Item = (&str, &Binding)> {
+        self.code.iter().filter_map(|(owner, binding)| match owner {
+            Owner::Script(id) => Some((id.as_str(), binding)),
+            Owner::App => None,
+        })
     }
 
     pub(super) fn unresolved(

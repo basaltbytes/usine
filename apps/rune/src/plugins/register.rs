@@ -98,6 +98,22 @@ impl PluginHost {
             .collect()
     }
 
+    /// Whether `command` belongs to a script that has nothing registered now, because it is off or
+    /// it failed. When its `plugin.json` can't be read, any command under its ID can be one of its.
+    fn brings_back(&self, command: &CommandId) -> bool {
+        let id = command.area();
+        let Some(script) = self.get(id) else {
+            return false;
+        };
+        if self.registered.iter().any(|registered| registered == id) {
+            return false;
+        }
+        script.declared().is_none_or(|added| {
+            let mut commands = added.commands.iter();
+            commands.any(|(own, ..)| added.script.full(own) == command.to_string())
+        })
+    }
+
     /// The title of the command that the script calls `command`.
     pub(super) fn command_title(&self, id: &str, command: &str) -> String {
         let added = self.get(id).and_then(HostedScript::declared);
@@ -127,26 +143,13 @@ impl AppState {
     /// Adds a line to the log of each script that has a key for a command that doesn't exist, once
     /// for as long as it doesn't.
     fn name_unbound_keys(&mut self) {
-        let host = &self.desktop_plugins;
-        // The commands of a script that is off, or that failed, come back with it.
-        let is_away = |area: &str| {
-            host.get(area).is_some() && !host.registered.iter().any(|script| script == area)
-        };
-        let is_unbound = |command: &str| {
-            let id = CommandCall::from(command).id;
-            self.commands.is_open_to_plugins(&id).is_none() && !is_away(id.area())
-        };
-        let mut unbound = Vec::new();
-        for script in &host.scripts {
-            let keys = script.running().into_iter().flat_map(|r| &r.listed.keys);
-            let named = keys.filter_map(|key| {
-                let command = key.command.as_deref().filter(|id| is_unbound(id))?;
-                let (chord, id) = (&key.chord, CommandCall::from(command).id);
-                Some(format!("{chord} is bound to {id}, which isn't a command."))
-            });
-            unbound.push(named.collect::<Vec<_>>());
-        }
-        for (script, unbound) in self.desktop_plugins.scripts.iter_mut().zip(unbound) {
+        let mut unbound = self.commands.unknown_in_scripts();
+        unbound.retain(|(_, _, command)| !self.desktop_plugins.brings_back(command));
+        for script in &mut self.desktop_plugins.scripts {
+            let own = unbound.iter().filter(|(of, ..)| of == script.files.id());
+            let unbound: Vec<_> = own
+                .map(|(_, chord, id)| format!("{chord} is bound to {id}, which isn't a command."))
+                .collect();
             let ScriptState::Running(running) = &mut script.state else {
                 continue;
             };

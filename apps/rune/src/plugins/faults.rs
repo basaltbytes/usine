@@ -122,48 +122,51 @@ fn split_place(message: &str) -> (&str, Option<u32>) {
 
 /// The message without the name of its class, in the words that other engines use.
 fn plain(message: &str) -> String {
+    let message = name_unknown(message);
     let message = match message.split_once(": ") {
         Some((class, rest)) if is_class(class) => rest,
-        _ => message,
+        _ => &message,
     };
-    let message = name_unknown(message);
     let message = message
         .split_once(". Code must be")
-        .map_or(message.as_str(), |(message, _)| message);
+        .map_or(message, |(message, _)| message);
     message.strip_suffix('.').unwrap_or(message).to_owned()
 }
 
-/// Writes `Unknown identifier 'total'.` as `total is not defined`, wherever `text` has it.
+/// Writes the engine's `ReferenceError: Unknown identifier 'total'.` as `ReferenceError: total is
+/// not defined`. Any other text stays, also one that quotes such an error.
 fn name_unknown(text: &str) -> String {
-    let next = |rest| {
-        let (before, quoted) = str::split_once(rest, "Unknown identifier '")?;
-        let (name, after) = quoted.split_once('\'')?;
-        Some((before, name, after.strip_prefix('.').unwrap_or(after)))
+    const REJECTED: &str = "Unhandled promise rejection: ";
+    let (rejected, error) = match text.strip_prefix(REJECTED) {
+        Some(error) => (REJECTED, error),
+        None => ("", text),
     };
-    let (mut written, mut rest) = (String::new(), text);
-    while let Some((before, name, after)) = next(rest) {
-        written.push_str(&format!("{before}{name} is not defined"));
-        rest = after;
+    let unknown = error.strip_prefix("ReferenceError: Unknown identifier '");
+    match unknown.and_then(|unknown| unknown.split_once("'.")) {
+        Some((name, rest)) => format!("{rejected}ReferenceError: {name} is not defined{rest}"),
+        None => text.to_owned(),
     }
-    written + rest
 }
 
 fn is_class(name: &str) -> bool {
     name.ends_with("Error") && name.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
-/// An entry of the log in the words of the toasts and without the frames of the engine and the
-/// host, or `None` when the user has no use for it.
+/// What the engine or the app says, as an entry of the log in the words of the toasts, or `None`
+/// when the user has no use for it.
 pub(super) fn log_line(level: LogLevel, text: &str) -> Option<String> {
-    if level == LogLevel::Info && text.starts_with("reloaded in ") {
-        return None;
-    }
+    let is_reload = level == LogLevel::Info && text.starts_with("reloaded in ");
+    (!is_reload).then(|| name_unknown(&without_own_frames(text)))
+}
+
+/// Leaves out the frames of the engine and the host.
+pub(super) fn without_own_frames(text: &str) -> String {
     let is_ours = |line: &str| {
         let place = line.strip_prefix("    at ").and_then(frame);
         place.is_some_and(|(file, _)| [HOST_FILE, ENGINE_FILE].contains(&file))
     };
     let lines = text.split('\n').filter(|line| !is_ours(line));
-    Some(name_unknown(&lines.collect::<Vec<_>>().join("\n")))
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 #[cfg(test)]

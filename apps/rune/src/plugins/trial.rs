@@ -19,14 +19,15 @@ use usine_rune_core::plugins::ScriptCode;
 
 use super::imports::Reach;
 
-/// Has the app compile the script that it gets as its input, and end.
+/// Has the app compile the script that it gets as its input, and end. The next argument is how long
+/// that can take, in milliseconds.
 const TRIAL_FLAG: &str = "--try-script";
 
 /// The stack for one file. The app compiles on threads with 2 MiB or more, so what fits here fits
 /// there. A level needs up to 3 KiB, and less than 1 KiB in an optimized build.
 const STACK: usize = 1 << 20;
-/// How long all files together can take.
-const LONGEST: Duration = Duration::from_secs(10);
+/// How long all files of a script together can take.
+pub const LONGEST: Duration = Duration::from_secs(10);
 
 const FAILED: u8 = 1;
 const TOO_LONG: u8 = 3;
@@ -36,14 +37,15 @@ const TOO_LONG: u8 = 3;
 /// the app itself then names the place.
 pub(super) fn try_script(code: &ScriptCode) -> Result<Reach, String> {
     let program = this_program().map_err(|error| cant_check(&error))?;
-    try_code(&program, code)
+    try_code(&program, code, LONGEST)
 }
 
 /// Does what the app does before it compiles `code`, in a process of `program`, which is a build of
-/// this app.
-pub fn try_code(program: &Path, code: &ScriptCode) -> Result<Reach, String> {
+/// this app. That process ends after `longest`.
+pub fn try_code(program: &Path, code: &ScriptCode, longest: Duration) -> Result<Reach, String> {
     let mut trial = Command::new(program)
         .arg(TRIAL_FLAG)
+        .arg(longest.as_millis().to_string())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -61,16 +63,22 @@ pub fn try_code(program: &Path, code: &ScriptCode) -> Result<Reach, String> {
         .wait_with_output()
         .map_err(|error| cant_check(&error))?;
     let tried = String::from_utf8_lossy(&ended.stdout);
-    let Some(last) = tried.lines().next_back() else {
-        let ended = format!("its process ended early ({})", ended.status);
-        return Err(cant_check(&io::Error::other(ended)));
+    let exit = ended.status.code().map(u8::try_from);
+    let last = match tried.lines().next_back() {
+        Some(last) => last,
+        // The time was over before the first file.
+        None if exit == Some(Ok(TOO_LONG)) => code.entry(),
+        None => {
+            let ended = format!("its process ended early ({})", ended.status);
+            return Err(cant_check(&io::Error::other(ended)));
+        }
     };
     if ended.status.success() {
         let reach = sent.and_then(|()| serde_json::from_str(last));
         return reach.map_err(|error| cant_check(&error.into()));
     }
     let file = last;
-    let problem = match ended.status.code().map(u8::try_from) {
+    let problem = match exit {
         Some(Ok(TOO_LONG)) => format!("{file} takes too long to compile"),
         Some(Ok(FAILED)) => format!("{file} can't be compiled"),
         _ => format!("{file} nests its code too deeply"),
@@ -98,7 +106,7 @@ pub fn run_trial(args: &[String]) -> Option<ExitCode> {
     if args.first()? != TRIAL_FLAG {
         return None;
     }
-    let ended = compile_input().unwrap_or_else(|error| {
+    let ended = compile_input(args.get(1)).unwrap_or_else(|error| {
         warn!(%error, "The script can't be tried");
         FAILED
     });
@@ -107,7 +115,10 @@ pub fn run_trial(args: &[String]) -> Option<ExitCode> {
 
 /// Writes the path of each file before it reads it, so that the last one is at fault, and at the
 /// end what the script reaches.
-fn compile_input() -> io::Result<u8> {
+fn compile_input(longest: Option<&String>) -> io::Result<u8> {
+    let longest = longest.and_then(|longest| longest.parse().ok());
+    let longest =
+        longest.ok_or_else(|| io::Error::other("the time that it can take is missing"))?;
     let (entry, files): (String, BTreeMap<String, String>) =
         serde_json::from_reader(io::stdin().lock())?;
     let code = ScriptCode::new(&[&entry], files)
@@ -129,7 +140,7 @@ fn compile_input() -> io::Result<u8> {
     std::thread::Builder::new()
         .stack_size(STACK)
         .spawn(compile)?;
-    Ok(match ended.recv_timeout(LONGEST) {
+    Ok(match ended.recv_timeout(Duration::from_millis(longest)) {
         Ok(reach) => {
             writeln!(io::stdout(), "{}", serde_json::to_string(&reach)?)?;
             0

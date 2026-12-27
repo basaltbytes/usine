@@ -9,11 +9,13 @@ use std::collections::BTreeSet;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    CallExpression, ExportAllDeclaration, ExportFromDeclaration, ExportSpecifier,
-    ImportDeclaration, ImportDeclarationSpecifier, ImportOrExportKind, StringLiteral,
+    Argument, CallExpression, ExportAllDeclaration, ExportFromDeclaration, ExportSpecifier,
+    Expression, IdentifierReference, ImportDeclaration, ImportDeclarationSpecifier,
+    ImportOrExportKind, StringLiteral,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::{ParseOptions, Parser};
+use oxc_semantic::{Scoping, SemanticBuilder};
 use oxc_span::SourceType;
 use serde::{Deserialize, Serialize};
 use usine_rune_core::plugins::ScriptCode;
@@ -50,7 +52,7 @@ impl Reach {
         reach
     }
 
-    pub(super) fn paths(&self) -> &BTreeSet<String> {
+    pub fn paths(&self) -> &BTreeSet<String> {
         &self.0
     }
 }
@@ -75,12 +77,22 @@ fn specifiers(path: &str, text: &str) -> Vec<String> {
     let parsed = Parser::new(&allocator, text, source_type)
         .with_options(options)
         .parse();
-    let mut imports = Imports(Vec::new());
-    imports.visit_program(&parsed.program);
-    imports.0
+    let program = allocator.alloc(parsed.program);
+    let mut imports = Imports {
+        scoping: SemanticBuilder::new()
+            .build(program)
+            .semantic
+            .into_scoping(),
+        found: Vec::new(),
+    };
+    imports.visit_program(program);
+    imports.found
 }
 
-struct Imports(Vec<String>);
+struct Imports {
+    scoping: Scoping,
+    found: Vec<String>,
+}
 
 /// Whether an import or an export is of types only, which the engine erases. `names` says of each
 /// name whether it is a type.
@@ -90,7 +102,29 @@ fn is_erased(kind: ImportOrExportKind, names: impl Iterator<Item = bool>) -> boo
 
 impl Imports {
     fn add(&mut self, specifier: &StringLiteral) {
-        self.0.push(specifier.value.display().to_string());
+        self.found.push(specifier.value.display().to_string());
+    }
+
+    /// The path that `call` requires, when the code spells it out.
+    fn required(&self, call: &CallExpression) -> Option<String> {
+        let callee = call.callee.get_identifier_reference()?;
+        if callee.name != "require" || self.is_own(callee) {
+            return None;
+        }
+        let path = call.arguments.first().and_then(Argument::as_expression)?;
+        let path = match path.get_inner_expression() {
+            Expression::StringLiteral(text) => text.value,
+            Expression::TemplateLiteral(text) => text.single_quasi()?,
+            _ => return None,
+        };
+        Some(path.display().to_string())
+    }
+
+    /// Whether the file itself defines `name`. The engine erases what the file only declares.
+    fn is_own(&self, name: &IdentifierReference) -> bool {
+        let reference = name.reference_id.get();
+        let symbol = reference.and_then(|id| self.scoping.get_reference(id).symbol_id());
+        symbol.is_some_and(|symbol| !self.scoping.symbol_flags(symbol).is_ambient())
     }
 }
 
@@ -120,9 +154,7 @@ impl<'a> Visit<'a> for Imports {
     }
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        if let Some(specifier) = call.common_js_require() {
-            self.add(specifier);
-        }
+        self.found.extend(self.required(call));
         walk::walk_call_expression(self, call);
     }
 }
