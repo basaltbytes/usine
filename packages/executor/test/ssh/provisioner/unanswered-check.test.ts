@@ -24,7 +24,7 @@ describe("the check of a provisioned Worker whose provider doesn't answer", () =
     }).pipe(Effect.scoped, Effect.provide(runtimeOf(fakeMachine(), providers, hetznerAddress)));
   });
 
-  it.effect("fails with the provider's reason after 3 tries", () => {
+  it.effect("fails with the provider's reason after 3 tries, 500 ms and 1 s apart", () => {
     const providers = fakeProviders();
     providers.hetzner.unreachable = true;
     return Effect.gen(function* () {
@@ -32,7 +32,13 @@ describe("the check of a provisioned Worker whose provider doesn't answer", () =
       const check = yield* executor
         .preflight(WORKER, [], 1)
         .pipe(Effect.flip, Effect.forkChild({ startImmediately: true }));
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("499 millis");
+      assert.lengthOf(providers.calls, 1);
+      yield* TestClock.adjust("1 millis");
+      assert.lengthOf(providers.calls, 2);
+      yield* TestClock.adjust("999 millis");
+      assert.lengthOf(providers.calls, 2);
+      yield* TestClock.adjust("1 millis");
       const error = yield* Fiber.join(check);
       assert.include(error.message, "Can't reach the Hetzner Cloud API");
       assert.lengthOf(providers.calls, 3);
