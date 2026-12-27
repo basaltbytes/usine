@@ -93,7 +93,7 @@ impl LoopsUiState {
     /// Returns whether there is a draft that the server can take now.
     fn can_save_drafts(&self) -> bool {
         let mut loops = self.drafts.loops.keys();
-        !self.saving
+        self.saving.is_none()
             && (!self.drafts.labels.is_empty()
                 || self.drafts.lanes.is_some()
                 || loops.any(|id| !self.deleted.contains(id)))
@@ -458,9 +458,10 @@ pub fn save_flow_changes(state: &mut AppState) {
     if matches!(ui.next_save(), Some(NextSave::Yaml))
         && let Some(name) = ui.drawer_loop.clone()
     {
-        let (base, text) = ui.start_yaml_save();
-        info!(loop_id = %name, expected = base.number, "Saving the loop's YAML");
+        let (request_id, base, text) = ui.start_yaml_save();
+        info!(loop_id = %name, request_id, expected = base.number, "Saving the loop's YAML");
         state.send(AppCommand::SaveLoopText {
+            request_id,
             project,
             name,
             expected: base.number,
@@ -476,9 +477,13 @@ pub fn save_flow_changes(state: &mut AppState) {
     if saves.is_empty() {
         return;
     }
-    state.loops_ui.saving = true;
-    state.loops_ui.save_summary = None;
-    state.send(AppCommand::SaveFlowBatch { project, saves });
+    let request_id = ui.start_save();
+    info!(%project, request_id, writes = saves.len(), "Saving the drafts");
+    state.send(AppCommand::SaveFlowBatch {
+        request_id,
+        project,
+        saves,
+    });
 }
 
 pub fn discard_flow_changes(state: &mut AppState) {

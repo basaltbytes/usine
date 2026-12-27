@@ -279,7 +279,11 @@ impl FetchCtx {
                 }
                 self.finish_action(label, res.map(|_| ()));
             }
-            AppCommand::SaveFlowBatch { project, saves } => {
+            AppCommand::SaveFlowBatch {
+                request_id,
+                project,
+                saves,
+            } => {
                 let _ = self.ensure_member_session().await;
                 let results = execute_flow_saves(&self.client, saves).await;
                 let summary = summarize_save_results(&results);
@@ -294,6 +298,7 @@ impl FetchCtx {
                     info!(%project, "Skipped flow refresh because no entity was saved");
                 }
                 self.emit(BackendEvent::FlowSaveFinished {
+                    request_id,
                     project: project.clone(),
                     results,
                     summary,
@@ -384,6 +389,7 @@ impl FetchCtx {
                 }
             }
             AppCommand::SaveLoopText {
+                request_id,
                 project,
                 name,
                 expected,
@@ -431,6 +437,7 @@ impl FetchCtx {
                 match &res {
                     Ok(revision) => {
                         self.emit(BackendEvent::LoopTextSaved {
+                            request_id,
                             project,
                             name,
                             revision: revision.number,
@@ -441,6 +448,7 @@ impl FetchCtx {
                     Err(err) => {
                         let key = ConfigurationEntityKey::new("loop", &name);
                         self.emit(BackendEvent::LoopTextSaveFailed {
+                            request_id,
                             project,
                             failure: save_failure(&key, err),
                             name,

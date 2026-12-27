@@ -131,6 +131,7 @@ fn a_flow_saves_once_until_the_server_answers() {
     assert_eq!(saves.count(), 1);
 
     let refused = BackendEvent::FlowSaveFinished {
+        request_id: rt.state.loops_ui.saving.expect("a running save"),
         project: "core".to_owned(),
         results: Vec::new(),
         summary: "Nothing was saved".to_owned(),

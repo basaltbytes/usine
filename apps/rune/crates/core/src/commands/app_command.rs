@@ -187,7 +187,10 @@ pub enum AppCommand {
         value: Option<Value>,
         item_key: Option<String>,
     },
+    /// Writes the drafts of the **Loops** page. [`super::BackendEvent::FlowSaveFinished`] answers
+    /// with the same `request_id`.
     SaveFlowBatch {
+        request_id: u64,
         project: String,
         saves: Vec<EntitySave>,
     },
@@ -198,7 +201,10 @@ pub enum AppCommand {
         item: String,
         message: Option<String>,
     },
+    /// Writes the YAML of a loop. [`super::BackendEvent::LoopTextSaved`] or
+    /// [`super::BackendEvent::LoopTextSaveFailed`] answers with the same `request_id`.
     SaveLoopText {
+        request_id: u64,
         project: String,
         name: String,
         expected: u64,

@@ -166,7 +166,7 @@ pub fn loop_drawer(
                 Button::new("Discard YAML edit")
                     .variant(ButtonVariant::Neutral)
                     .control_size(ControlSize::Small)
-                    .disabled(state.loops_ui.saving)
+                    .disabled(state.loops_ui.saving.is_some())
                     .on_press(discard_yaml)
                     .build(&theme.kit)
                     .key("drawer-discard-yaml-btn"),

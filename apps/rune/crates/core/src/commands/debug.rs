@@ -208,8 +208,13 @@ impl std::fmt::Debug for AppCommand {
                 .field("name", name)
                 .field("item_key", item_key)
                 .finish(),
-            Self::SaveFlowBatch { project, saves } => f
+            Self::SaveFlowBatch {
+                request_id,
+                project,
+                saves,
+            } => f
                 .debug_struct("SaveFlowBatch")
+                .field("request_id", request_id)
                 .field("project", project)
                 .field("saves_len", &saves.len())
                 .finish(),
@@ -223,12 +228,14 @@ impl std::fmt::Debug for AppCommand {
                 .field("short_name", short_name)
                 .finish(),
             Self::SaveLoopText {
+                request_id,
                 project,
                 name,
                 expected,
                 ..
             } => f
                 .debug_struct("SaveLoopText")
+                .field("request_id", request_id)
                 .field("project", project)
                 .field("name", name)
                 .field("expected", expected)

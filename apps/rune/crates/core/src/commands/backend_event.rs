@@ -232,12 +232,14 @@ pub enum BackendEvent {
         error: String,
     },
     LoopTextSaved {
+        request_id: u64,
         project: String,
         name: String,
         revision: u64,
         text: String,
     },
     LoopTextSaveFailed {
+        request_id: u64,
         project: String,
         name: String,
         failure: EntitySaveFailure,
@@ -253,6 +255,7 @@ pub enum BackendEvent {
         preview: Result<LoopPreviewResponse, String>,
     },
     FlowSaveFinished {
+        request_id: u64,
         project: String,
         results: Vec<EntitySaveResult>,
         summary: String,

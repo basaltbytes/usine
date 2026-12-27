@@ -1,6 +1,7 @@
 use rune::{Key, KeyEvent, Mods, Runtime};
 use usine_rune_core::commands::AppCommand;
 
+use super::read_only::running_save;
 use super::{build_loops_runtime, click_key};
 use crate::state::{AppState, Route};
 use crate::ui::tests::shortcut;
@@ -127,9 +128,11 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
     );
     assert!(ui.is_yaml_dirty());
     save_flow_changes(&mut rt.state);
+    let request_id = running_save(&rt);
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::LoopTextSaved {
+                request_id,
                 project: "core".into(),
                 name: id.into(),
                 revision: 13,
@@ -197,9 +200,11 @@ fn second_yaml_save_uses_the_acknowledged_revision_before_the_refresh() {
     rt.state.loops_ui.yaml.edit.text = saved.clone();
     save_flow_changes(&mut rt.state);
     rt.state.loops_ui.yaml.edit.text = next.clone();
+    let request_id = running_save(&rt);
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::LoopTextSaved {
+                request_id,
                 project: "core".into(),
                 name: "core/implement".into(),
                 revision: 13,
@@ -272,7 +277,7 @@ fn editing_drawer_field_marks_dirty_dispatches_check_and_discard_reverts() {
         }
     }
     assert!(saw_save, "Cmd+S while dirty should dispatch SaveFlowBatch");
-    rt.state.loops_ui.saving = false;
+    rt.state.loops_ui.saving = None;
     rt.invalidate();
     rt.frame(1.0 / 60.0);
 
@@ -375,7 +380,7 @@ fn primary_enter_validates_the_label_before_saving_the_flow() {
     rt.frame(0.1);
     assert!(rt.find("label-form-body").is_none());
     assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| matches!(cmd,
-        AppCommand::SaveFlowBatch { project, saves } if project == "core"
+        AppCommand::SaveFlowBatch { project, saves, .. } if project == "core"
             && saves.iter().any(|save| save.key.kind == "label")
             && saves.iter().any(|save| save.key.kind == "loop" && save.key.identifier == "core/implement")
     )));

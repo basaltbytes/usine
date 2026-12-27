@@ -390,6 +390,7 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
             },
         },
         AppCommand::SaveLoopText {
+            request_id: 5,
             project: "main".into(),
             name: "main/triage".into(),
             expected: 17,
@@ -497,7 +498,7 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
             if yaml {
                 assert!(
                     events.iter().any(|event| matches!(event,
-                        BackendEvent::LoopTextSaved { project, name, revision: 18, text }
+                        BackendEvent::LoopTextSaved { request_id: 5, project, name, revision: 18, text }
                         if project == "main" && name == "main/triage" && text == "agent: reviewer"
                     )),
                     "{events:?}"
@@ -862,6 +863,7 @@ async fn save_loop_text(revision: u64, stored: &'static str) -> (Vec<u64>, Vec<B
 
 fn loop_text_save() -> AppCommand {
     AppCommand::SaveLoopText {
+        request_id: 5,
         project: "main".into(),
         name: "main/triage".into(),
         expected: 12,
@@ -880,6 +882,7 @@ async fn a_loop_text_that_changed_is_refused_after_one_write() {
     assert!(
         events.iter().any(|event| matches!(event,
             BackendEvent::LoopTextSaveFailed {
+                request_id: 5,
                 project,
                 name,
                 failure: EntitySaveFailure::Stale { expected: 12, current: 13, .. },
@@ -896,11 +899,63 @@ async fn a_loop_text_that_is_the_same_again_is_saved_over_the_newer_revision() {
     assert_eq!(writes, [12, 14]);
     assert!(
         events.iter().any(|event| matches!(event,
-            BackendEvent::LoopTextSaved { name, revision: 15, text, .. }
+            BackendEvent::LoopTextSaved { request_id: 5, name, revision: 15, text, .. }
                 if name == "main/triage" && text == "agent: mine"
         )),
         "{events:?}"
     );
+}
+
+/// Catches a refusal that shows the problems of another loop as those of the saved one, and one that
+/// loses its only reason because that is the problem of another loop.
+#[tokio::test]
+async fn a_refused_loop_text_names_the_problems_of_its_loop() {
+    const SAVED: &str = "main/triage";
+    const NEIGHBOR: &str = "main/review";
+    for (refused, named) in [
+        (&[NEIGHBOR, SAVED][..], &[SAVED][..]),
+        (&[NEIGHBOR], &[NEIGHBOR]),
+    ] {
+        let (url, _) = spawn_mock_http(move |_| {
+            let problem = |loop_name: &&str| {
+                json!({
+                    "entity": { "kind": "loop", "identifier": loop_name },
+                    "path": ["agent"],
+                    "message": format!("{loop_name} has no agent."),
+                })
+            };
+            MockResponse::json(
+                422,
+                &json!({
+                    "code": "configuration.invalid",
+                    "data": { "problems": refused.iter().map(problem).collect::<Vec<_>>() },
+                    "message": "The configuration is invalid.",
+                }),
+            )
+        })
+        .await;
+        let sink = Arc::new(RecordingSink::new());
+        mutation_context(&url, sink.clone())
+            .execute_mutation(loop_text_save(), Default::default())
+            .await;
+        let failures = sink.snapshot().into_iter().filter_map(|event| match event {
+            BackendEvent::LoopTextSaveFailed {
+                name,
+                failure: EntitySaveFailure::Invalid { problems, .. },
+                ..
+            } => Some((name, problems)),
+            _ => None,
+        });
+        let failures: Vec<_> = failures.collect();
+        assert_eq!(failures.len(), 1, "{refused:?}");
+        let (name, problems) = &failures[0];
+        assert_eq!(name, SAVED);
+        let names: Vec<_> = problems
+            .iter()
+            .map(|problem| &problem.entity.identifier)
+            .collect();
+        assert_eq!(names, named);
+    }
 }
 
 /// Catches a save that the app waits for without an end while the local server is stopped.
@@ -914,6 +969,7 @@ async fn a_loop_text_save_fails_without_a_server() {
         events.iter().any(|event| matches!(
             event,
             BackendEvent::LoopTextSaveFailed {
+                request_id: 5,
                 failure: EntitySaveFailure::Failed { .. },
                 ..
             }

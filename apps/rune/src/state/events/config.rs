@@ -184,9 +184,9 @@ impl AppState {
                     {
                         let text = self.loops_ui.source.source_input.text.clone();
                         let project = project.clone();
-                        self.loops_ui.handle_loop_text_saved(
+                        self.loops_ui.handle_loop_source_saved(
                             &project,
-                            identifier.clone(),
+                            &identifier,
                             rev.number,
                             text,
                         );

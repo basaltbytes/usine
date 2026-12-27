@@ -187,9 +187,15 @@ impl RuntimeActor {
                         open_on_claim,
                     });
                 }
-                AppCommand::SaveLoopText { project, name, .. } => {
+                AppCommand::SaveLoopText {
+                    request_id,
+                    project,
+                    name,
+                    ..
+                } => {
                     let message = "Local server is not running".to_owned();
                     self.sink.emit(BackendEvent::LoopTextSaveFailed {
+                        request_id,
                         project,
                         name,
                         failure: EntitySaveFailure::Failed {

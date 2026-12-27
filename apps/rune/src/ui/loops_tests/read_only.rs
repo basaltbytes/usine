@@ -418,10 +418,16 @@ pub(super) fn copied_yaml(rt: &mut Runtime<AppState>) -> Option<String> {
     clipboard.text().map(|text| text.to_string())
 }
 
-/// Returns the reply to a save of the form of `loop_id` and of the lanes, which failed.
-pub(super) fn form_saved(loop_id: &str, revision: u64) -> BackendEvent {
+/// Returns the request ID of the save that the server hasn't answered yet.
+pub(super) fn running_save(rt: &Runtime<AppState>) -> u64 {
+    rt.state.loops_ui.saving.expect("a running save")
+}
+
+/// Returns the reply to the running save: the form of `loop_id` is saved, and the lanes aren't.
+pub(super) fn form_saved(rt: &Runtime<AppState>, loop_id: &str, revision: u64) -> BackendEvent {
     let result = |id: String, key, status| EntitySaveResult { id, key, status };
     BackendEvent::FlowSaveFinished {
+        request_id: running_save(rt),
         project: "core".into(),
         results: vec![
             result(
@@ -516,6 +522,7 @@ fn an_edit_undone_during_its_save_comes_back_with_access() {
                 assert_eq!(yaml_tab(&rt), stored.text, "{case}");
                 assert!(!rt.state.loops_ui.has_unsaved_changes(), "{case}");
                 let reply = BackendEvent::LoopTextSaved {
+                    request_id: running_save(&rt),
                     project: "core".into(),
                     name: ID.into(),
                     revision: stored.number,
@@ -721,7 +728,8 @@ fn losing_access_after_a_form_save_shows_the_last_read_of_the_loop() {
                 read(&mut rt, Some(allowed.clone()), entity);
             }
             let last = implement(&rt);
-            apply(&mut rt, form_saved(ID, saved));
+            let reply = form_saved(&rt, ID, saved);
+            apply(&mut rt, reply);
 
             let ended = if fails {
                 reload_failure("core", "project", "core")
@@ -752,17 +760,23 @@ fn losing_access_after_a_form_save_shows_the_last_read_of_the_loop() {
 #[test]
 fn losing_access_after_a_second_save_shows_the_latest_yaml() {
     for saves_yaml in [false, true] {
-        let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+        let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
         let allowed = project_entity(&rt.state);
         click_key(&mut rt, "drawer-trig-without-rm-blocked");
+        click_key(&mut rt, "loops-save-btn");
         let last = next_revision(&rt, "Implement the issue.");
         read(&mut rt, Some(allowed), last.clone());
-        apply(&mut rt, form_saved(ID, last.number));
+        let reply = form_saved(&rt, ID, last.number);
+        apply(&mut rt, reply);
 
         let second = last.number + 1;
         let latest = if saves_yaml {
-            let text = format!("{}Add tests.", last.text);
+            open_yaml(&mut rt);
+            rt.paste("# Add tests");
+            refresh(&mut rt);
+            let (.., text) = save_yaml(&mut rt, &mut rx).expect("a save");
             let saved = BackendEvent::LoopTextSaved {
+                request_id: running_save(&rt),
                 project: "core".into(),
                 name: ID.into(),
                 revision: second,
@@ -773,7 +787,9 @@ fn losing_access_after_a_second_save_shows_the_latest_yaml() {
         } else {
             click_key(&mut rt, "drawer-stream/segment1");
             assert!(rt.state.loops_ui.drafts.loops.contains_key(ID));
-            apply(&mut rt, form_saved(ID, second));
+            click_key(&mut rt, "loops-save-btn");
+            let reply = form_saved(&rt, ID, second);
+            apply(&mut rt, reply);
             last.text
         };
         let (saved, ..) = rt.state.loops_ui.effective_loop_pair(ID).unwrap();
@@ -798,7 +814,8 @@ fn a_form_save_that_ends_after_access_leaves_no_yaml_edit() {
     let denied = denied(&rt);
     let saved = next_revision(&rt, "Implement the issue.");
     read(&mut rt, Some(denied.clone()), saved.clone());
-    apply(&mut rt, form_saved(ID, saved.number));
+    let reply = form_saved(&rt, ID, saved.number);
+    apply(&mut rt, reply);
     click_key(&mut rt, "drawer-mode-seg/segment1");
     refresh(&mut rt);
     assert_eq!(yaml_tab(&rt), saved.text);

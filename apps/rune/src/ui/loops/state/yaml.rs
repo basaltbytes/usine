@@ -1,5 +1,7 @@
 //! The text in the **YAML** tab of the loop drawer, and the revision that it started from.
 
+use std::collections::BTreeMap;
+
 use rune::TextEdit;
 use tracing::info;
 use usine_rune_core::flow::EntitySaveFailure;
@@ -13,6 +15,15 @@ pub(in crate::ui::loops) struct YamlRevision {
     pub text: String,
 }
 
+/// A save of the YAML that the server hasn't answered yet.
+#[derive(Debug)]
+struct SentYaml {
+    text: String,
+    /// The text of each revision that was read since. The server can store the text that was sent
+    /// formatted, and its reply has only the number of the revision.
+    reads: BTreeMap<u64, String>,
+}
+
 /// The YAML editor of the loop in the drawer.
 #[derive(Debug, Default)]
 pub struct YamlEditor {
@@ -22,8 +33,7 @@ pub struct YamlEditor {
     /// The text that `edit` was loaded with. It differs from the base after a save during which the
     /// member went on typing.
     loaded: String,
-    /// The text of the save that the server hasn't answered yet.
-    sent: Option<String>,
+    sent: Option<SentYaml>,
 }
 
 impl YamlEditor {
@@ -37,7 +47,8 @@ impl YamlEditor {
 
     /// Returns whether the text differs from its base, or from what a running save makes its base.
     pub(super) fn is_edited(&self) -> bool {
-        self.edit.text != self.base.text || self.sent.as_ref().is_some_and(|s| *s != self.edit.text)
+        let sent = self.sent.as_ref();
+        self.edit.text != self.base.text || sent.is_some_and(|sent| sent.text != self.edit.text)
     }
 
     /// Returns whether the text is the one that the editor was loaded with.
@@ -48,8 +59,11 @@ impl YamlEditor {
     /// Moves text without an edit to `latest`. The cursor and the undo history stay when the text
     /// is the same. An edit stays, and so does its revision.
     fn follow(&mut self, latest: YamlRevision) {
+        if let Some(sent) = &mut self.sent {
+            sent.reads.insert(latest.number, latest.text.clone());
+        }
         if self.sent.is_some() || self.is_edited() {
-            // The reply to a save has the text that was sent. The server can store it formatted.
+            // After a save that no read had yet, the base has the text that was sent.
             if latest.number == self.base.number {
                 self.base.text = latest.text;
             }
@@ -65,14 +79,18 @@ impl YamlEditor {
         }
     }
 
-    /// Takes `stored`, what the server made of the text `sent`, as the new base.
-    fn acknowledge(&mut self, sent: &str, stored: YamlRevision) {
-        if self.sent.take().is_none() {
+    /// Takes the running save, which the server stored as revision `number`, as the new base.
+    fn acknowledge(&mut self, number: u64) {
+        let Some(SentYaml { text, mut reads }) = self.sent.take() else {
             return;
-        }
-        if self.edit.text != sent {
+        };
+        let stored = YamlRevision {
+            number,
+            text: reads.remove(&number).unwrap_or_else(|| text.clone()),
+        };
+        if self.edit.text != text {
             self.base = stored;
-        } else if stored.text == sent {
+        } else if stored.text == text {
             self.loaded.clone_from(&stored.text);
             self.base = stored;
         } else {
@@ -114,7 +132,7 @@ impl LoopsUiState {
 
     /// Returns whether the YAML has an edit that the server can take now.
     pub(in crate::ui::loops) fn can_save_yaml(&self) -> bool {
-        !self.saving
+        self.saving.is_none()
             && self.is_yaml_dirty()
             && self
                 .drawer_loop
@@ -134,69 +152,87 @@ impl LoopsUiState {
         }
     }
 
-    /// Marks the YAML as being saved, and returns what it is an edit of and its text.
-    pub(in crate::ui::loops) fn start_yaml_save(&mut self) -> (YamlRevision, String) {
+    /// Marks the YAML as being saved, and returns the request ID, what the YAML is an edit of, and its
+    /// text.
+    pub(in crate::ui::loops) fn start_yaml_save(&mut self) -> (u64, YamlRevision, String) {
         let text = self.yaml.edit.text.clone();
-        self.yaml.sent = Some(text.clone());
-        self.saving = true;
-        self.save_summary = None;
-        (self.yaml.base.clone(), text)
+        self.yaml.sent = Some(SentYaml {
+            text: text.clone(),
+            reads: BTreeMap::new(),
+        });
+        (self.start_save(), self.yaml.base.clone(), text)
     }
 
-    /// Makes **Save** available again after the reply to a save of the YAML of `name`. While the
-    /// editor waits for its own save, the reply for another loop is from an earlier visit.
-    fn end_yaml_save(&mut self, name: &str) {
-        if self.yaml.sent.is_none() || self.drawer_loop.as_deref() == Some(name) {
-            self.saving = false;
-        }
-    }
-
-    /// Takes in a save of the loop's YAML. A draft of its form stays.
+    /// Takes in a save of the drawer's YAML. A draft of the loop's form stays.
     pub fn handle_loop_text_saved(
         &mut self,
+        request_id: u64,
         project: &str,
-        name: String,
+        name: &str,
         revision: u64,
         text: String,
     ) {
         if self.project.as_deref() != Some(project) {
             return;
         }
-        self.end_yaml_save(&name);
-        self.head_number = self.head_number.max(revision);
-        self.save_errors.remove(&format!("loop:{name}"));
-        self.loop_problems.remove(&name);
-        self.check_errors.remove(&name);
-        let known = self.latest_yaml(&name);
-        let stored = match &known {
-            // The server can format the text that it stores.
-            Some(known) if known.number == revision => known.clone(),
-            _ => YamlRevision {
-                number: revision,
-                text: text.clone(),
-            },
-        };
-        if known.is_none_or(|known| known.number < revision) {
-            self.unreadable.remove(&name);
-            self.newer_yaml.insert(name.clone(), stored.clone());
+        if self.end_save(request_id) {
+            self.clear_problems(name);
+            if self.drawer_loop.as_deref() == Some(name) {
+                self.yaml.acknowledge(revision);
+            }
         }
-        if self.drawer_loop.as_ref() == Some(&name) {
-            self.yaml.acknowledge(&text, stored);
+        self.store_saved_yaml(name, revision, text);
+    }
+
+    /// Takes in a save of the editor that has the loop's source instead of the canvas.
+    pub fn handle_loop_source_saved(
+        &mut self,
+        project: &str,
+        name: &str,
+        revision: u64,
+        text: String,
+    ) {
+        if self.project.as_deref() != Some(project) {
+            return;
+        }
+        self.clear_problems(name);
+        self.store_saved_yaml(name, revision, text);
+    }
+
+    /// Keeps the YAML that a save stored at `revision`, until a read has that revision.
+    fn store_saved_yaml(&mut self, name: &str, revision: u64, text: String) {
+        self.head_number = self.head_number.max(revision);
+        let known = self.latest_yaml(name);
+        if known.is_none_or(|known| known.number < revision) {
+            self.unreadable.remove(name);
+            let saved = YamlRevision {
+                number: revision,
+                text,
+            };
+            self.newer_yaml.insert(name.to_owned(), saved);
+        }
+        if self.drawer_loop.as_deref() == Some(name) {
             self.follow_yaml();
         }
+    }
+
+    fn clear_problems(&mut self, name: &str) {
+        self.save_errors.remove(&format!("loop:{name}"));
+        self.loop_problems.remove(name);
+        self.check_errors.remove(name);
     }
 
     /// Takes in a save of the loop's YAML that the server refused or that didn't reach it.
     pub fn handle_loop_text_save_failed(
         &mut self,
+        request_id: u64,
         project: &str,
         name: &str,
         failure: EntitySaveFailure,
     ) {
-        if self.project.as_deref() != Some(project) {
+        if self.project.as_deref() != Some(project) || !self.end_save(request_id) {
             return;
         }
-        self.end_yaml_save(name);
         if self.drawer_loop.as_deref() != Some(name) || self.yaml.sent.take().is_none() {
             info!(loop_id = %name, "The YAML that wasn't saved is closed");
             return;

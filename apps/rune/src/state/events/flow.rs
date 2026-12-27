@@ -19,13 +19,14 @@ impl AppState {
 
     pub(super) fn on_flow_save_finished(
         &mut self,
+        request_id: u64,
         project: &str,
         results: &[EntitySaveResult],
         summary: String,
     ) {
         let had_error = self
             .loops_ui
-            .handle_save_finished(project, results, &summary);
+            .handle_save_finished(request_id, project, results, &summary);
         self.push_toast(summary, had_error);
     }
 

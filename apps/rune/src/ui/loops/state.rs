@@ -8,6 +8,7 @@ use std::rc::Rc;
 use rune::{Live, LiveRev, LiveText, TextEdit};
 use rune_kit::{NumberFieldState, SelectState};
 use serde_json::{Value, json};
+use tracing::info;
 use usine_rune_core::api::types::{
     ConfigProblem, ConfigurationEntityView, ConfigurationView, LoopPreviewResponse,
 };
@@ -151,7 +152,9 @@ pub struct LoopsUiState {
     pub(super) deleted: BTreeSet<String>,
     pub entities_hydrated: bool,
     pub loading_entities: bool,
-    pub saving: bool,
+    /// The request ID of the save that the server hasn't answered yet.
+    pub saving: Option<u64>,
+    next_save_id: u64,
     pub save_summary: Option<String>,
     pub save_errors: HashMap<String, EntitySaveFailure>,
 
@@ -235,7 +238,8 @@ impl Default for LoopsUiState {
             deleted: BTreeSet::new(),
             entities_hydrated: false,
             loading_entities: false,
-            saving: false,
+            saving: None,
+            next_save_id: 1,
             save_summary: None,
             save_errors: HashMap::new(),
             pan: [REVEAL_MARGIN, REVEAL_MARGIN],
@@ -295,6 +299,27 @@ impl LoopsUiState {
         self.drafts.is_dirty() || self.is_yaml_dirty()
     }
 
+    /// Starts a save, and returns the ID that its reply has.
+    pub(in crate::ui::loops) fn start_save(&mut self) -> u64 {
+        let request_id = self.next_save_id;
+        self.next_save_id += 1;
+        self.saving = Some(request_id);
+        self.save_summary = None;
+        request_id
+    }
+
+    /// Makes **Save** available again if `request_id` is the running save. Returns `false` for a save
+    /// from an earlier visit to the project.
+    fn end_save(&mut self, request_id: u64) -> bool {
+        let running = self.saving == Some(request_id);
+        if running {
+            self.saving = None;
+        } else {
+            info!(request_id, running = ?self.saving, "The reply is to an earlier save");
+        }
+        running
+    }
+
     /// Clears transient overlays and modals that should not persist across route round-trips.
     pub fn clear_transient_overlays(&mut self) {
         self.open_moment = None;
@@ -327,7 +352,7 @@ impl LoopsUiState {
         self.deleted.clear();
         self.entities_hydrated = false;
         self.loading_entities = true;
-        self.saving = false;
+        self.saving = None;
         self.save_summary = None;
         self.save_errors.clear();
         self.selected = None;
@@ -531,8 +556,11 @@ impl LoopsUiState {
     }
 
     /// Reconciles batch save results and returns `true` when any entity failed or conflicted.
+    /// The reply to a save from an earlier visit to the project says nothing about the drafts of this
+    /// one.
     pub fn handle_save_finished(
         &mut self,
+        request_id: u64,
         project: &str,
         results: &[EntitySaveResult],
         summary: &str,
@@ -540,7 +568,11 @@ impl LoopsUiState {
         if self.project.as_deref() != Some(project) {
             return false;
         }
-        self.saving = false;
+        if !self.end_save(request_id) {
+            return results
+                .iter()
+                .any(|result| !matches!(result.status, EntitySaveStatus::Saved { .. }));
+        }
         self.save_summary = Some(summary.to_owned());
 
         let mut read_already = Vec::new();

@@ -307,22 +307,24 @@ impl AppState {
                 error,
             } => self.on_flow_entity_reload_failed(&project, &key, &error),
             BackendEvent::LoopTextSaved {
+                request_id,
                 project,
                 name,
                 revision,
                 text,
             } => {
                 self.loops_ui
-                    .handle_loop_text_saved(&project, name, revision, text);
+                    .handle_loop_text_saved(request_id, &project, &name, revision, text);
                 self.release_held();
             }
             BackendEvent::LoopTextSaveFailed {
+                request_id,
                 project,
                 name,
                 failure,
             } => {
                 self.loops_ui
-                    .handle_loop_text_save_failed(&project, &name, failure);
+                    .handle_loop_text_save_failed(request_id, &project, &name, failure);
             }
             BackendEvent::LoopCheckLoaded {
                 request_id,
@@ -337,10 +339,11 @@ impl AppState {
                 self.loops_ui.handle_preview_loaded(name, preview);
             }
             BackendEvent::FlowSaveFinished {
+                request_id,
                 project,
                 results,
                 summary,
-            } => self.on_flow_save_finished(&project, &results, summary),
+            } => self.on_flow_save_finished(request_id, &project, &results, summary),
             BackendEvent::LoopCreated {
                 project,
                 name,
