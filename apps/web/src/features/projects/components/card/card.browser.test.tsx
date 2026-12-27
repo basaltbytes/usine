@@ -514,6 +514,20 @@ it.each([
   },
 );
 
+// Catches a new Run that stays closed because a drawer was open beside the board all along.
+it("opens the new Run in place of the drawer that was open when the operator asked for it", async () => {
+  router.history.push("/?run=run-other");
+  await expect.poll(() => router.state.resolvedLocation?.href).toBe("/?run=run-other");
+  await runDroppedAgain();
+  await commands.releaseRunAgain(
+    200,
+    runAgainBody(
+      Claimed.make({ eventId: EventId.make("run-again-event"), runId: RunId.make("run-again") }),
+    ),
+  );
+  await expect.poll(() => opened).toEqual(["run-again"]);
+});
+
 it("says on the card why Run again opened no Run: a refusal, then a used-up cycle budget", async () => {
   const card = page.elementLocator(cardOf(/^Cache the label catalog/u));
   const refusal =

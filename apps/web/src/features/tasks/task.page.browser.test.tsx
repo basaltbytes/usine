@@ -222,6 +222,42 @@ it("offers only the actions that apply to each Run, and never a disabled button"
     .toContainEqual({ method: "POST", path: "/api/runs/run-approve/approve" });
 });
 
+// Catches a new Run that opens over the same number of another repository, whose Task has the same
+// path, and one that stays closed on the Task that asked for it.
+it.each([
+  ["stays closed over the Task of another repository", "basaltbytes/primary", undefined],
+  ["opens over the Task that asked for it", taskRepository, "run-new"],
+])("a late new Run %s", async (_, repository, run) => {
+  const other = RepositoryName.make("basaltbytes/primary");
+  fake.overview = ReadyOverview.make({
+    ...taskOverview(),
+    projects: taskOverview().projects.map((project) =>
+      ProjectView.make({ ...project, repositories: [taskRepository, other] }),
+    ),
+  });
+  app.queryClient.setQueryData(overviewQuery().queryKey, navigationView(fake.overview));
+  let answer = () => {};
+  fake.runAgainDelay = new Promise((resolve) => {
+    answer = resolve;
+  });
+  await mount(40);
+  await stepOf("plan")
+    .getByRole("button", { name: /^Actions for/u })
+    .click();
+  await page.getByRole("menuitem", { name: "Run again", exact: true }).click();
+  await expect
+    .poll(() => fake.sent)
+    .toContainEqual({ method: "POST", path: "/api/runs/run-plan/run-again" });
+  const { pathname } = app.router.state.location;
+  await app.router.navigate({ to: ".", search: { repository: RepositoryName.make(repository) } });
+  expect(app.router.state.location.pathname).toBe(pathname);
+  await expect.element(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+  answer();
+  await expect.poll(() => app.queryClient.isMutating()).toBe(0);
+  expect(app.router.state.location.search.run).toBe(run);
+});
+
 it("links each Run to the comments it posted, and lists the pull requests with their state under Files", async () => {
   await mount(40);
   // The Result tab opens first, on the newest pull request and its description.

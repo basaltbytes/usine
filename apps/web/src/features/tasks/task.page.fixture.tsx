@@ -7,6 +7,9 @@ import { allowed, type Can } from "@usine/core/can";
 import { MergeMethod } from "@usine/core/merge";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
+import { RunAgainResult } from "@usine/core/run/again";
+import { EventId } from "@usine/core/event";
+import { Claimed } from "@usine/core/run/submission";
 import { ChangedFile, FileChanges } from "@usine/core/files";
 import { AttemptView, RunDetailView, RunTextPageView, RunView } from "@usine/api/run";
 import type { FactoryOverview } from "@usine/api/overview";
@@ -54,6 +57,8 @@ interface FakeServer {
   /** Holds every task read until it resolves. */
   taskDelay: Promise<void> | undefined;
   taskRequests: Array<string>;
+  /** Holds the answer to every Run again until it resolves. */
+  runAgainDelay: Promise<void> | undefined;
   overview: FactoryOverview;
   fileRequests: Array<string>;
   fileFailure: boolean;
@@ -87,6 +92,7 @@ const initialServer = (): FakeServer => ({
   taskUnavailable: false,
   taskDelay: undefined,
   taskRequests: [],
+  runAgainDelay: undefined,
   overview: taskOverview(),
   fileRequests: [],
   fileFailure: false,
@@ -439,6 +445,14 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
         );
   }
   fake.sent.push({ method, path: url.pathname });
+  if (url.pathname.endsWith("/run-again")) {
+    await fake.runAgainDelay;
+    const claimed = Claimed.make({
+      eventId: EventId.make("event-new"),
+      runId: RunId.make("run-new"),
+    });
+    return json(JSON.stringify(Schema.encodeSync(RunAgainResult)(claimed)));
+  }
   return json('{"ok":true}');
 };
 

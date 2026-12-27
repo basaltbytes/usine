@@ -81,7 +81,8 @@ export const ConfigurationPage = ({
   );
   const [creating, setCreating] = useState(initialMember !== undefined);
   return (
-    <Page width="full" list={list ?? entity === undefined}>
+    // With `initialMember`, the page opens at its form instead.
+    <Page width="full" list={initialMember === undefined && (list ?? entity === undefined)}>
       <div data-slot="configuration" className="flex min-w-0 flex-col gap-6">
         {entity === undefined ? (
           <CreationContext.Provider

@@ -9,6 +9,7 @@ import {
 import { useRouter } from "@tanstack/react-router";
 import { type AttemptId, AttemptTask } from "@usine/core/attempt";
 import type { OutcomeName } from "@usine/core/loop";
+import { canonicalRepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { Option, Schema } from "effect";
 import { ColdTranscriptRequest } from "@usine/api/transcript";
@@ -180,8 +181,16 @@ export const useRunAgain = ({
   const refresh = useRefreshRun();
   const router = useRouter();
   const place = () => {
-    const { pathname, search } = router.state.location;
-    return { pathname, drawer: search.run };
+    const { location, matches } = router.state;
+    // Items of two repositories in one project can have the same path. If the address names no
+    // repository, the route resolves it.
+    const task = matches.find((match) => match.routeId === "/projects/$project/tasks/$number");
+    const repository = location.search.repository ?? task?.loaderData?.repository;
+    return {
+      pathname: location.pathname,
+      repository: repository === undefined ? undefined : canonicalRepositoryName(repository),
+      drawer: location.search.run,
+    };
   };
   return useMutation({
     mutationKey,
@@ -195,9 +204,10 @@ export const useRunAgain = ({
     onMutate: place,
     onSuccess: async (result, { runId }, asked) => {
       await refresh(runId);
-      const { pathname, drawer } = place();
+      const { pathname, repository, drawer } = place();
       const stayed =
         pathname === asked.pathname &&
+        repository === asked.repository &&
         (drawer === undefined || drawer === runId || drawer === asked.drawer);
       if (result._tag === "Claimed" && stayed) openRun(result.runId);
     },
