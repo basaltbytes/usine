@@ -1,10 +1,12 @@
 //! What opens a page, and what the page before leaves for the next one.
 
-use usine_rune_core::api::types::{Can, RunAgainResult};
+use usine_rune_core::api::types::{Can, ConfigurationRevisionPage, RunAgainResult};
 
 use super::off::open_off;
+use super::scrolling::texts;
 use super::*;
-use crate::ui::components::in_app_link;
+
+type Texts = Vec<(String, [f32; 2])>;
 
 const TOAST: &str = "Opened a new run";
 const SERVER: &str = "http://127.0.0.1:4680";
@@ -41,6 +43,21 @@ fn press_twice(rt: &mut Runtime<AppState>, (x, y): (f32, f32), after: f64) {
     press_at(rt, (x, y));
     rt.frame(after);
     press_at(rt, (x + 1.0, y));
+}
+
+/// Lets `seconds` pass without input: the window draws only when something asked for a frame.
+fn idle(rt: &mut Runtime<AppState>, seconds: f64) {
+    let mut left = seconds;
+    let mut moving = false;
+    loop {
+        let wake = rt.next_wake().map_or(f64::INFINITY, |w| w.as_secs_f64());
+        let wait = if moving { FRAME } else { wake.max(FRAME) };
+        if wait > left {
+            return;
+        }
+        moving = rt.frame(wait);
+        left -= wait;
+    }
 }
 
 fn press_at(rt: &mut Runtime<AppState>, (x, y): (f32, f32)) {
@@ -89,31 +106,68 @@ fn title_of_running_task(rt: &Runtime<AppState>) -> (f32, f32) {
     (x + w / 2.0, y + h / 2.0)
 }
 
-/// Catches a second press that acts on the page that the first one opened, and a press that does
-/// nothing long after.
+/// Shows Overview with the title of a running task over the place where the page of the task has the
+/// loop of its run. Returns that place.
+fn title_over_the_loop_of_the_run() -> (Window, (f32, f32)) {
+    let (mut rt, rx) = open_off("overview", 860.0, |state| {
+        // The data of the page that the first press opens.
+        scene("task", state);
+        state.route = Route::Overview;
+    });
+    let title = title_of_running_task(&rt);
+    press_at(&mut rt, title);
+    let under = rt
+        .find("task-step-loop-run-142")
+        .expect("the loop of the run");
+    click(&mut rt, "nav-overview");
+    rt.frame(1.0);
+    wheel_over(&mut rt, "overview-scroll", title.1 - under.1);
+    let title = title_of_running_task(&rt);
+    assert!((title.1 - under.1).abs() < 8.0, "{title:?} over {under:?}");
+    ((rt, rx), (under.0, title.1))
+}
+
+/// Catches a second press that acts on the page that the first one opened, a press that does
+/// nothing long after or far from the first one, and a time that isn't the one of the system.
 #[test]
 fn a_double_click_on_a_task_title_opens_the_task_alone() {
-    for (after, opens_run) in [(0.1, false), (1.0, true)] {
-        let (mut rt, _rx) = open_off("overview", 860.0, |state| {
-            // The data of the page that the first press opens.
-            scene("task", state);
-            state.route = Route::Overview;
-        });
-        let title = title_of_running_task(&rt);
-        press_at(&mut rt, title);
-        let under = rt
-            .find("task-step-loop-run-142")
-            .expect("the loop of the run");
-        click(&mut rt, "nav-overview");
-        rt.frame(1.0);
-        // The loop of the run on the task page ends up under the title.
-        wheel_over(&mut rt, "overview-scroll", title.1 - under.1);
-        let title = title_of_running_task(&rt);
-        assert!((title.1 - under.1).abs() < 8.0, "{title:?} over {under:?}");
-        press_twice(&mut rt, (under.0, title.1), after);
+    // The double-click time of the system, the time between the presses, their distance, and
+    // whether the second one opens the run.
+    let cases = [
+        (0.5, 0.1, 1.0, false),
+        (0.5, 0.1, 3.5, false),
+        (0.5, 0.1, 5.0, true),
+        (0.5, 1.0, 1.0, true),
+        (0.2, 0.3, 1.0, true),
+        (0.9, 0.7, 1.0, false),
+    ];
+    for (interval, after, apart, opens_run) in cases {
+        let ((mut rt, _rx), (x, y)) = title_over_the_loop_of_the_run();
+        rt.state.second_press.set_interval(interval);
+        press_at(&mut rt, (x, y));
+        idle(&mut rt, after);
+        press_at(&mut rt, (x + apart, y));
 
         assert!(matches!(rt.state.route, Route::TaskDetail { .. }));
-        assert_eq!(rt.state.run_drawer.is_some(), opens_run, "after {after} s");
+        let case = format!("{after} s of {interval} s, {apart} points");
+        assert_eq!(rt.state.run_drawer.is_some(), opens_run, "{case}");
+    }
+}
+
+/// Catches a key that leaves the next press at the same point without effect, at once or for good.
+#[test]
+fn a_press_after_a_key_is_not_the_second_one_of_a_double_click() {
+    for after in [0.04, 3.0] {
+        let ((mut rt, _rx), (x, y)) = title_over_the_loop_of_the_run();
+        press_at(&mut rt, (x, y));
+        idle(&mut rt, 0.3);
+        // Nothing on the page of the task takes it.
+        rt.key(Key::Escape.into());
+        rt.frame(FRAME);
+        idle(&mut rt, after);
+        press_at(&mut rt, (x + 1.0, y));
+
+        assert!(rt.state.run_drawer.is_some(), "{after} s after the key");
     }
 }
 
@@ -138,52 +192,142 @@ fn only_the_arrow_of_a_sidebar_group_folds_it() {
     }
 }
 
-/// Catches a copied link of a conversation that opens Overview.
+/// Catches a copied link of a conversation that opens Overview, and an address of the conversation
+/// list or of its form that opens a conversation.
 #[test]
 fn the_copied_link_of_a_conversation_opens_it() {
-    let (mut rt, _rx) = open("conversations", 860.0, |state| {
-        state.server.url = Some(SERVER.to_owned());
-    });
-    let link = rt.state.conversation_link("conv-2").expect("a link");
-    let path = link.strip_prefix(SERVER).expect("a link of the server");
-    for link in [link.as_str(), path] {
-        let call = in_app_link(&rt.state, link).map(|call| call.to_string());
-        assert_eq!(call.as_deref(), Some("conversation.open:conv-2"), "{link}");
+    let opened_by = |link: &dyn Fn(&AppState) -> String| {
+        let (mut rt, _rx) = open("conversations", 1600.0, |state| {
+            state.server.url = Some(SERVER.to_owned());
+            let link = link(state);
+            let thread = state.active_conversation.as_mut().expect("a conversation");
+            let mut messages = thread.messages.iter_mut();
+            let answer = messages.find(|message| message.role == "supervisor");
+            answer.expect("an answer").body = json!(format!("See [this conversation]({link})."));
+        });
+        let mut elements = rt.elements().into_iter();
+        let shown = elements.find(|e| e.text.as_deref() == Some("this conversation"));
+        let [x, y, w, h] = shown.expect("the link in the message").rect;
+        press_at(&mut rt, (x + w / 2.0, y + h / 2.0));
+        let conversation = rt.state.page_conversation().map(str::to_owned);
+        (rt.state.route.clone(), conversation)
+    };
+    let copied = |state: &AppState| state.conversation_link("conv-2").expect("a link");
+    let path = |state: &AppState| copied(state).replace(SERVER, "");
+    let opened = (Route::Conversations, Some("conv-2".to_owned()));
+    assert_eq!(opened_by(&copied), opened);
+    assert_eq!(opened_by(&path), opened);
+    for id in ["", "inbox", "new"] {
+        let (route, _) = opened_by(&|_| format!("{SERVER}/?conversation={id}"));
+        assert_eq!(route, Route::Overview, "{id:?}");
     }
-
-    run(&mut rt, "conversation.open:conv-2");
-    assert_eq!(rt.state.page_conversation(), Some("conv-2"));
 }
 
-/// Catches a list that opens at its top after a page that one of its rows opened.
+/// Opens the scene `name` in a low window, scrolls `area`, and tells what it shows before and after.
+fn scrolled(name: &str, area: &str, tabs: bool) -> (Window, [Texts; 2]) {
+    let (mut rt, rx) = open_off(name, 420.0, |state| {
+        if tabs {
+            state.show_tabs();
+        }
+    });
+    let start = texts(&rt, area);
+    wheel_over(&mut rt, area, 40.0);
+    let left = texts(&rt, area);
+    assert_ne!(left, start, "{area} scrolls");
+    ((rt, rx), [start, left])
+}
+
+/// Catches a list that opens at its top after another page took its place.
 #[test]
 fn a_list_comes_back_at_its_position_in_the_same_session() {
-    // A scene, its area, a row, the row to open, and the row of the sidebar.
-    let cases = [(
-        "board",
-        "lane-scroll-ready",
-        "board-card-acme/core#151",
-        "nav-board-core",
-    )];
+    // A scene, its area, what opens another page, and the command that opens the list.
+    let cases = [
+        (
+            "board",
+            "lane-scroll-ready",
+            "board-card-acme/core#151",
+            "nav.board:core",
+        ),
+        (
+            "overview",
+            "overview-scroll",
+            "nav-board-core",
+            "nav.overview",
+        ),
+        ("tasks", "tasks-scroll", "nav-overview", "nav.tasks:core"),
+        ("agents", "agents-list-scroll", "nav-overview", "nav.agents"),
+    ];
     for tabs in [true, false] {
-        for (scene, area, item, page) in cases {
-            let (mut rt, _rx) = open_off(scene, 420.0, |state| {
-                if tabs {
-                    state.show_tabs();
-                }
-            });
+        for (scene, area, other, page) in cases {
+            let ((mut rt, _rx), [_, left]) = scrolled(scene, area, tabs);
             let list = rt.state.route.clone();
-            let start = top(&rt, item);
-            wheel_over(&mut rt, area, 40.0);
-            let left = top(&rt, item);
-            assert!(left < start - 20.0, "{scene} scrolls: {start} to {left}");
-
-            click(&mut rt, item);
+            click(&mut rt, other);
             assert_ne!(rt.state.route, list, "{scene}");
-            click(&mut rt, page);
+            run(&mut rt, page);
 
             assert_eq!(rt.state.route, list, "{scene}");
-            assert!((top(&rt, item) - left).abs() < 1.0, "{scene}, {tabs}");
+            assert_eq!(rt.state.workspace.len(), 1, "{scene}");
+            assert_eq!(texts(&rt, area), left, "{scene}, {tabs}");
         }
+    }
+}
+
+/// Catches a list that opens at its top after its tab closed.
+#[test]
+fn a_list_comes_back_at_its_position_in_a_new_tab() {
+    const CARD: &str = "board-card-acme/core#151";
+    let ((mut rt, _rx), _) = scrolled("board", "lane-scroll-ready", true);
+    let left = top(&rt, CARD);
+    primary_click(&mut rt, "nav-overview");
+    press(&mut rt, shortcut('w'));
+    assert_eq!(pages(&rt.state), [Route::Overview]);
+
+    primary_click(&mut rt, "nav-board-core");
+    press(&mut rt, shortcut('2'));
+    assert_eq!(rt.state.route, board());
+    assert!((top(&rt, CARD) - left).abs() < 1.0);
+}
+
+/// Catches the page of one item that opens where the operator left it, and not at its top.
+#[test]
+fn the_page_of_an_item_opens_at_its_top() {
+    const DOCUMENT: &str = "document-scroll-worker-eu-hetzner-1";
+    let ((mut rt, _rx), [start, _]) = scrolled("worker-detail", DOCUMENT, false);
+    let worker = rt.state.route.clone();
+    click(&mut rt, "nav-overview");
+    run(&mut rt, "worker.open:eu-hetzner-1");
+    assert_eq!(rt.state.route, worker);
+    assert_eq!(texts(&rt, DOCUMENT), start);
+}
+
+/// Catches a history that keeps its position when it lists other changes, or that loses it when it
+/// lists the same ones.
+#[test]
+fn a_history_opens_at_its_top_when_its_filter_changes() {
+    const HISTORY: &str = "history-scroll-instance";
+    for (page, same) in [
+        ("nav.history", true),
+        ("history.open:agent/coding-agent", false),
+    ] {
+        let ((mut rt, _rx), [start, left]) = scrolled("history", HISTORY, false);
+        let revisions = rt.state.history_ui.revisions.clone();
+        click(&mut rt, "nav-overview");
+        run(&mut rt, page);
+        let kind = rt.state.history_ui.kind_filter.clone();
+        apply(
+            &mut rt,
+            BackendEvent::ConfigurationRevisionsLoaded {
+                project: None,
+                kind,
+                identifier: None,
+                before: None,
+                result: Ok(ConfigurationRevisionPage {
+                    revisions,
+                    next_before: None,
+                }),
+            },
+        );
+        let expected = if same { &left } else { &start };
+        assert_eq!(texts(&rt, HISTORY).first(), expected.first(), "{page}");
     }
 }

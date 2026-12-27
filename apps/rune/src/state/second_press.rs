@@ -14,6 +14,7 @@ pub(crate) const REACH: f32 = 4.0;
 const DEFAULT_INTERVAL: f64 = 0.5;
 
 struct Press {
+    /// In seconds. `NEG_INFINITY` once a key was pressed since.
     at: f64,
     /// In window points.
     point: [f32; 2],
@@ -40,12 +41,6 @@ impl SecondPress {
     /// Sets the longest time between the two presses of a double click, in seconds.
     pub fn set_interval(&self, seconds: f64) {
         self.interval.set(seconds);
-    }
-
-    /// Forgets the last press, because a key was pressed since. The page that the key opens takes the
-    /// next press at once.
-    pub(crate) fn forget(&mut self) {
-        self.last = None;
     }
 
     fn ends(&self, press: &Press) -> f64 {
@@ -86,6 +81,18 @@ impl AppState {
             tab: self.workspace.selected(),
             page: self.route.clone(),
         });
+    }
+
+    /// Ends the double-click time, because a key was pressed. The page on screen takes the next press
+    /// at once.
+    pub(crate) fn end_second_press(&mut self, tx: &mut Tx) {
+        if self.dead_point().is_none() {
+            self.second_press.last = None;
+        } else if let Some(press) = &mut self.second_press.last {
+            press.at = f64::NEG_INFINITY;
+            // The view still has the dead point, and a key that nothing handles doesn't build it again.
+            tx.wake_at_key(WAKE, tx.clock());
+        }
     }
 
     /// Returns whether the view must be built again, because the double-click time ended.

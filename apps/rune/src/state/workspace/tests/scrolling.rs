@@ -66,7 +66,7 @@ fn on_board(state: &mut AppState) {
 }
 
 /// Every text in `area`, with its place.
-fn texts(rt: &Runtime<AppState>, area: &str) -> Vec<(String, [f32; 2])> {
+pub(super) fn texts(rt: &Runtime<AppState>, area: &str) -> Vec<(String, [f32; 2])> {
     let within = format!("/{area}/");
     let shown = rt.elements().into_iter().filter(|e| !e.exiting);
     shown
