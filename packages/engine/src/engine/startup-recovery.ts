@@ -1,6 +1,6 @@
 import type { AttemptId } from "@usine/core/attempt";
 import type { ItemKey } from "@usine/core/item";
-import { Cause, Deferred, Effect, Ref, type Scope } from "effect";
+import { Cause, Deferred, Effect, Option, Ref, type Scope } from "effect";
 import type { RunStoreError } from "./error.ts";
 import { type WorkerRecovery, type WorkerRecoveryObserver, without } from "./checkout-recovery.ts";
 import type { SalvageCandidate } from "../store/store.ts";
@@ -32,6 +32,11 @@ interface StartupRecovery {
   /** Completes once each Attempt on `itemKey` is reconciled or kept, as `settled` does for all. */
   readonly settledOn: (itemKey: ItemKey) => Effect.Effect<void>;
   /**
+   * Ends the waits for an Attempt that was reconciled, by startup or by a Run that closed it before
+   * its Worker answered. Does nothing for an Attempt that no wait is for.
+   */
+  readonly reconciled: (attemptId: AttemptId) => Effect.Effect<void>;
+  /**
    * Completes once a Run on `itemKey` can continue: each Attempt there is reconciled, or
    * `reattaches` returns true, because a reattachment starts no parent task and needs no salvage.
    */
@@ -60,6 +65,8 @@ export const startupRecoveryFor = Effect.fn("StartupRecovery.for")(function* (
   const pending = yield* Ref.make<ReadonlyMap<AttemptId, Pending>>(new Map());
   const listed = yield* Deferred.make<void>();
   const settled = yield* Deferred.make<void>();
+  // The first defect that ended the reconciliation on a Worker, which can come after `settled`.
+  const defect = yield* Ref.make(Option.none<Cause.Cause<never>>());
 
   const settle = (attemptId: AttemptId) =>
     Ref.get(pending).pipe(
@@ -86,8 +93,21 @@ export const startupRecoveryFor = Effect.fn("StartupRecovery.for")(function* (
     cause: Cause.Cause<never>,
   ) {
     yield* Effect.annotateCurrentSpan({ worker });
-    const left = yield* Ref.get(pending);
-    const abandoned = attempts.flatMap(({ attemptId }) => left.get(attemptId) ?? []);
+    yield* Ref.update(
+      defect,
+      Option.orElseSome(() => cause),
+    );
+    // An Attempt that was kept has already completed its `settled`, so a later wait gets a new one.
+    const failed = yield* Deferred.make<void>();
+    yield* Deferred.failCause(failed, cause);
+    const ids = new Set(attempts.map(({ attemptId }) => attemptId));
+    const abandoned = yield* Ref.modify(pending, (current) => {
+      const left = [...current].filter(([attemptId]) => ids.has(attemptId));
+      const held = left.map(
+        ([attemptId, attempt]) => [attemptId, { ...attempt, settled: failed }] as const,
+      );
+      return [left.map(([, attempt]) => attempt), new Map([...current, ...held])];
+    });
     yield* Effect.logError(
       "Startup reconciliation stopped on a Worker on an unexpected error; until the next start, no Attempt starts on the Items of its remaining Attempts, and no sweep removes a machine that one of them may need",
       { worker, attempts: abandoned.length, cause },
@@ -139,11 +159,15 @@ export const startupRecoveryFor = Effect.fn("StartupRecovery.for")(function* (
   return {
     start,
     listed: Deferred.await(listed),
-    settled: Deferred.await(settled),
+    settled: Deferred.await(settled).pipe(
+      Effect.andThen(Ref.get(defect)),
+      Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: Effect.failCause })),
+    ),
     settledOn: (itemKey) =>
       onItem(itemKey).pipe(
         Effect.flatMap(Effect.forEach(({ settled }) => Deferred.await(settled), { discard: true })),
       ),
+    reconciled,
     admits: Effect.fn("StartupRecovery.admits")(function* (itemKey, reattaches) {
       const attempts = yield* onItem(itemKey);
       if (attempts.length === 0 || (yield* reattaches)) return;

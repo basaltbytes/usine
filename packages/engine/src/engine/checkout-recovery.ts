@@ -498,11 +498,12 @@ export const checkoutRecoveryFor = Effect.fn("CheckoutRecovery.for")(function* (
    * Stops the parent task of `attemptId` for `reason` if a slot is kept for it, then reconciles a
    * checkout startup kept and releases the slot. Returns what the reconcile did, or `None` if no
    * slot or no checkout is kept. Fails with `ParentStopUnconfirmedError` and keeps both if the stop
-   * isn't confirmed.
+   * isn't confirmed. `reconciled` runs with the release if this call reconciled the checkout.
    */
   const reconcile = Effect.fn("CheckoutRecovery.reconcile")(function* (
     attemptId: AttemptId,
     reason: StopReason,
+    reconciled: Effect.Effect<void> = Effect.void,
   ) {
     yield* Effect.annotateCurrentSpan({ attemptId, reason });
     const notKept = Effect.logDebug("No slot kept for the Attempt awaits its parent task's stop", {
@@ -523,6 +524,7 @@ export const checkoutRecoveryFor = Effect.fn("CheckoutRecovery.for")(function* (
         // slot stays taken while the parent task can still run (#177).
         yield* Ref.update(kept, (leases) => without(leases, attemptId)).pipe(
           Effect.andThen(occupied.release),
+          Effect.andThen(occupied.checkoutKept ? reconciled : Effect.void),
           Effect.uninterruptible,
         );
         yield* Effect.logInfo(

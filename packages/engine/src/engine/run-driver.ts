@@ -888,10 +888,19 @@ export class RunDriver extends Context.Service<
           ),
         );
 
+      // Closed Attempts whose parent task stop wasn't confirmed before the restart block their Items.
+      const startup = yield* startupRecoveryFor(
+        checkouts,
+        ({ attemptId, runId, loop, itemKey, worker }) =>
+          recordUnconfirmed(
+            UnconfirmedStop.make({ attemptId, runId, loop, itemKey, worker, reason: "startup" }),
+          ),
+      );
+
       const reconcileKept = Effect.fn("RunDriver.reconcileKept")(function* (stop: UnconfirmedStop) {
         yield* Effect.annotateCurrentSpan({ ...stop });
         yield* recordUnconfirmed(stop);
-        yield* checkouts.reconcile(stop.attemptId, stop.reason);
+        yield* checkouts.reconcile(stop.attemptId, stop.reason, startup.reconciled(stop.attemptId));
         yield* Ref.update(unconfirmed, (stops) => without(stops, stop.attemptId));
         yield* changedStop(stop);
         yield* Effect.logInfo("Parent stop confirmed; runs on the item can start attempts again", {
@@ -913,15 +922,6 @@ export class RunDriver extends Context.Service<
           ),
         );
       });
-
-      // Closed Attempts whose parent task stop wasn't confirmed before the restart block their Items.
-      const startup = yield* startupRecoveryFor(
-        checkouts,
-        ({ attemptId, runId, loop, itemKey, worker }) =>
-          recordUnconfirmed(
-            UnconfirmedStop.make({ attemptId, runId, loop, itemKey, worker, reason: "startup" }),
-          ),
-      );
 
       const recoveredFor = Effect.fn("RunDriver.recoveredFor")(function* (runId: RunId) {
         yield* Effect.annotateCurrentSpan({ runId });

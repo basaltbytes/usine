@@ -83,10 +83,14 @@ const twoWorkers = Effect.fn("test.twoWorkers")(function* (
   return { executor, recovered, stopped, sweeps, occupied };
 });
 
-/** Starts one Attempt on each Worker of `order`, then stops the engine while they run. */
+/**
+ * Starts one Attempt on each Worker of `order`, on Items `item-1`, `item-2`, and so on, then stops the
+ * engine while they run. The Events are numbered from `firstNumber`.
+ */
 const leaveAttempts = Effect.fn("test.leaveAttempts")(function* (
   directory: InstanceDirectory,
   order: ReadonlyArray<WorkerName>,
+  firstNumber = 1,
 ) {
   const { executor } = yield* twoWorkers(order, () => Effect.never);
   const scope = yield* Scope.make();
@@ -98,7 +102,7 @@ const leaveAttempts = Effect.fn("test.leaveAttempts")(function* (
   const left = yield* Effect.forEach(order, (worker, index) =>
     Effect.gen(function* () {
       const accepted = yield* engine.submit(
-        submission({ number: index + 1, item: `item-${index + 1}` }),
+        submission({ number: firstNumber + index, item: `item-${index + 1}` }),
       );
       assert(accepted._tag === "Claimed");
       const { attempts } = yield* waitFor(
@@ -276,6 +280,142 @@ describe("startup recovery", () => {
           assert.lengthOf(attempts, 1);
           const sweeps = yield* Ref.get(after.sweeps);
           assert.strictEqual(sweeps, 0);
+        }).pipe(Effect.scoped),
+      ),
+  );
+
+  it.live(
+    "starts no sweep, and lets no cancel through, after a defect on a Worker that answered after the first sweep",
+    () =>
+      withInstance((directory) =>
+        Effect.gen(function* () {
+          const left = yield* leaveAttempts(directory, [silent, silent]);
+          const bug = new Error("a bug in the late recovery");
+          const answered = yield* Deferred.make<void>();
+          const after = yield* twoWorkers([], succeeds, () => Effect.die(bug));
+          const engine = yield* restart(directory, after.executor, {
+            ended: (worker) => Effect.succeed(worker !== silent),
+            answered: () => Deferred.await(answered),
+          });
+          yield* eventually(Ref.get(after.sweeps), (count) => count >= 1);
+
+          yield* Deferred.succeed(answered, undefined);
+          yield* eventually(Ref.get(after.recovered), (ids) => ids.length === 1);
+          yield* Effect.sleep("50 millis");
+          const sweeps = yield* Ref.get(after.sweeps);
+          // Several reconciles, each of which would start a sweep.
+          yield* Effect.sleep("100 millis");
+          const laterSweeps = yield* Ref.get(after.sweeps);
+          assert.strictEqual(laterSweeps, sweeps);
+          for (const { runId } of left) {
+            const cancel = yield* engine
+              .cancel(runId)
+              .pipe(Effect.timeout(progressTimeout), Effect.exit);
+            assert(Exit.isFailure(cancel));
+            assert.strictEqual(Cause.squash(cancel.cause), bug, "a cancel reports the defect");
+            const { run, attempts } = yield* engine.inspect(runId);
+            assert.strictEqual(run.state._tag, "Running");
+            assert.lengthOf(attempts, 1);
+          }
+          const occupied = yield* Ref.get(after.occupied);
+          assert.sameMembers(
+            [...occupied],
+            left.map(({ attempt }) => attempt.id),
+          );
+        }).pipe(Effect.scoped),
+      ),
+  );
+
+  it.live(
+    "starts a new Run on an Item whose kept Attempt a cancel reconciled, while the Worker stays silent",
+    () =>
+      withInstance((directory) =>
+        Effect.gen(function* () {
+          const [left] = yield* leaveAttempts(directory, [silent]);
+          assert(left !== undefined);
+          const after = yield* twoWorkers([], succeeds);
+          const engine = yield* restart(directory, after.executor, {
+            ended: (worker) => Effect.succeed(worker !== silent),
+            answered: () => Effect.never,
+          });
+          yield* engine.cancel(left.runId).pipe(Effect.timeout(progressTimeout));
+          const next = yield* engine.submit(submission({ number: 2, item: "item-1" }));
+          assert(next._tag === "Claimed");
+          yield* waitFor(engine, next.runId, ({ run }) => run.state._tag === "Succeeded");
+          const recovered = yield* Ref.get(after.recovered);
+          assert.deepStrictEqual(recovered, [left.attempt.id]);
+        }).pipe(Effect.scoped),
+      ),
+  );
+
+  it.live(
+    "keeps a new Run waiting for another kept Attempt on its Item after a cancel reconciled one",
+    () =>
+      withInstance((directory) =>
+        Effect.gen(function* () {
+          const [earlier] = yield* leaveAttempts(directory, [silent]);
+          assert(earlier !== undefined);
+          yield* committedBeforeCrash(directory, (store) => store.cancel(earlier.runId));
+          const [open] = yield* leaveAttempts(directory, [silent], 2);
+          assert(open !== undefined);
+          const answered = yield* Deferred.make<void>();
+          const after = yield* twoWorkers([], succeeds);
+          const engine = yield* restart(directory, after.executor, {
+            ended: (worker) => Effect.succeed(worker !== silent),
+            answered: () => Deferred.await(answered),
+          });
+          yield* engine.cancel(open.runId).pipe(Effect.timeout(progressTimeout));
+          const next = yield* engine.submit(submission({ number: 3, item: "item-1" }));
+          assert(next._tag === "Claimed");
+          // Several reconciles, each of which would start the Attempt.
+          yield* Effect.sleep("100 millis");
+          assert.lengthOf((yield* engine.inspect(next.runId)).attempts, 0);
+          const recovered = yield* Ref.get(after.recovered);
+          assert.deepStrictEqual(recovered, [open.attempt.id]);
+
+          yield* Deferred.succeed(answered, undefined);
+          yield* waitFor(engine, next.runId, ({ run }) => run.state._tag === "Succeeded");
+          const recoveredAfterwards = yield* Ref.get(after.recovered);
+          assert.deepStrictEqual(recoveredAfterwards, [open.attempt.id, earlier.attempt.id]);
+        }).pipe(Effect.scoped),
+      ),
+  );
+
+  it.live(
+    "takes one slot for a closed Attempt whose parent task may still run on a Worker that ran out of time, and frees it",
+    () =>
+      withInstance((directory) =>
+        Effect.gen(function* () {
+          const [canceled] = yield* stopDuringAttempts(directory, [submission({ number: 1 })]);
+          assert(canceled !== undefined);
+          // The process stopped after it stored the cancel and before it stopped the parent task.
+          yield* committedBeforeCrash(directory, (store) => store.cancel(canceled.runId));
+
+          const worker = yield* slottedExecutor([]);
+          yield* Ref.set(worker.unstoppable, true);
+          const services = yield* Layer.build(worker.executor);
+          const answered = yield* Deferred.make<void>();
+          const swept = yield* Deferred.make<void>();
+          yield* restart(
+            directory,
+            Layer.succeed(StepExecutor)({
+              ...Context.get(services, StepExecutor),
+              sweep: Effect.asVoid(Deferred.succeed(swept, undefined)),
+            }),
+            {
+              ended: () => Effect.succeed(false),
+              answered: () => Deferred.await(answered),
+            },
+          );
+          // The first sweep starts once the Attempt is kept.
+          yield* Deferred.await(swept).pipe(Effect.timeout(progressTimeout));
+          const leased = yield* TxRef.get(worker.leased);
+          assert.strictEqual(leased, 1);
+
+          yield* Ref.set(worker.unstoppable, false);
+          yield* Deferred.succeed(answered, undefined);
+          const left = yield* eventually(TxRef.get(worker.leased), (count) => count === 0);
+          assert.strictEqual(left, 0);
         }).pipe(Effect.scoped),
       ),
   );
