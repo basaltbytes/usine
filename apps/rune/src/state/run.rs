@@ -163,6 +163,33 @@ impl RunDrawerState {
     }
 }
 
+impl AppState {
+    pub(super) fn on_conversation_create_failed(&mut self, error: String) {
+        if let Some(drawer) = self.sending_drawer() {
+            drawer.steer_sending = false;
+            drawer.action_error = Some(error);
+        }
+    }
+
+    /// Ends the wait for the answer to a message from the drawer of a run, which was lost with the
+    /// connection. The message stays in its drawer, because nobody knows whether it arrived.
+    pub(super) fn interrupt_run_message(&mut self) {
+        let Some(drawer) = self.sending_drawer() else {
+            return;
+        };
+        let run = &drawer.run_id;
+        tracing::warn!(%run, "The connection was lost before a message to the supervisor had an answer");
+        let notice = format!(
+            "Couldn't confirm that your message about run {run} was sent. Look for it in \
+             Conversations before you send it again."
+        );
+        drawer.steer_sending = false;
+        drawer.action_error = Some(notice.clone());
+        // The drawer can be closed.
+        self.push_toast(notice, true);
+    }
+}
+
 /// Per-attempt state snapshot captured in [`ReaderDocumentCacheKey`] so direct test mutations
 /// and backend transitions always invalidate the cached [`ReaderDocument`].
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -14,6 +14,22 @@ const RUNS: usize = 4;
 pub(super) struct Recent {
     tasks: VecDeque<TaskState>,
     runs: VecDeque<RunState>,
+    /// How many tasks and runs the log said last that unsent text keeps beyond their limits.
+    logged: (usize, usize),
+}
+
+/// Why an entry stays beyond the limit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stays {
+    HasTab,
+    HasUnsentText,
+}
+
+/// How many entries stay beyond the limit, for each reason.
+#[derive(Default)]
+struct Extra {
+    with_tab: usize,
+    with_unsent_text: usize,
 }
 
 impl Recent {
@@ -32,7 +48,8 @@ impl Recent {
 }
 
 /// Takes the entries that were used longest ago, until `room` are left beside those that stay.
-fn trim<T>(entries: &mut VecDeque<T>, room: usize, stays: impl Fn(&T) -> bool) -> Vec<T> {
+fn trim<T>(entries: &mut VecDeque<T>, room: usize, stays: impl Fn(&T) -> Option<Stays>) -> Vec<T> {
+    let stays = |entry: &T| stays(entry).is_some();
     let mut extra = entries.iter().filter(|entry| !stays(entry)).count();
     extra = extra.saturating_sub(room);
     let mut taken = Vec::new();
@@ -43,6 +60,34 @@ fn trim<T>(entries: &mut VecDeque<T>, room: usize, stays: impl Fn(&T) -> bool) -
         extra -= 1;
     }
     taken
+}
+
+/// What stays for a reason, while more than `room` entries are left.
+fn over_limit<T>(entries: &VecDeque<T>, room: usize, stays: impl Fn(&T) -> Option<Stays>) -> Extra {
+    if entries.len() <= room {
+        return Extra::default();
+    }
+    let count = |reason| entries.iter().filter(|e| stays(e) == Some(reason)).count();
+    Extra {
+        with_tab: count(Stays::HasTab),
+        with_unsent_text: count(Stays::HasUnsentText),
+    }
+}
+
+/// Says how many details of a kind were forgotten, and why others stay beyond the limit. `logged`
+/// keeps the same unsent text from a second line.
+fn log_trim(kind: &str, forgotten: usize, extra: &Extra, logged: &mut usize) {
+    let unsent = extra.with_unsent_text;
+    if forgotten > 0 || (unsent > 0 && unsent != *logged) {
+        tracing::info!(
+            kind,
+            forgotten,
+            kept_with_tab = extra.with_tab,
+            kept_with_unsent_text = unsent,
+            "Trimmed the details in memory"
+        );
+    }
+    *logged = unsent;
 }
 
 impl AppState {
@@ -267,25 +312,34 @@ impl AppState {
             .collect();
         let has_tab = |key: TabKey| pages.contains(&key);
         let comments = &self.diff_comments;
+        let reason = |key: TabKey, unsent: bool| match (has_tab(key), unsent) {
+            (true, _) => Some(Stays::HasTab),
+            (false, true) => Some(Stays::HasUnsentText),
+            (false, false) => None,
+        };
         let task_stays = |task: &TaskState| {
             let form = task.step_editing.as_ref();
-            has_tab(TabKey::of_task(&task.key))
-                || form.is_some_and(|(_, form)| form.has_unsent_text())
-                || comments.has_typed_box(&task.key)
+            let unsent = form.is_some_and(|(_, form)| form.has_unsent_text())
+                || comments.has_typed_box(&task.key);
+            reason(TabKey::of_task(&task.key), unsent)
         };
-        let run_stays =
-            |run: &RunState| has_tab(TabKey::Run(run.id.clone())) || run.has_unsent_text();
+        let run_stays = |run: &RunState| reason(TabKey::Run(run.id.clone()), run.has_unsent_text());
         // Without its page, a task or a run that never loaded has nothing to keep.
         self.recent
             .tasks
-            .retain(|task| task.task.is_some() || task_stays(task));
+            .retain(|task| task.task.is_some() || task_stays(task).is_some());
         self.recent
             .runs
-            .retain(|run| run.detail.is_some() || run_stays(run));
+            .retain(|run| run.detail.is_some() || run_stays(run).is_some());
         let room = TASKS - usize::from(self.active_task.is_some());
         let tasks = trim(&mut self.recent.tasks, room, task_stays);
+        let extra_tasks = over_limit(&self.recent.tasks, room, task_stays);
         let room = RUNS - usize::from(self.active_run.is_some());
         let runs = trim(&mut self.recent.runs, room, run_stays);
+        let extra_runs = over_limit(&self.recent.runs, room, run_stays);
+        let (logged_tasks, logged_runs) = &mut self.recent.logged;
+        log_trim("task", tasks.len(), &extra_tasks, logged_tasks);
+        log_trim("run", runs.len(), &extra_runs, logged_runs);
         let tasks = tasks.into_iter().map(|task| DetailKey::Task(task.key));
         let runs = runs.into_iter().map(|run| DetailKey::Run(run.id));
         for key in tasks.chain(runs) {

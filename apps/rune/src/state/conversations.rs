@@ -659,13 +659,6 @@ impl AppState {
         self.maybe_mark_conversation_read(&conversation);
     }
 
-    pub(super) fn on_conversation_create_failed(&mut self, error: String) {
-        if let Some(drawer) = self.sending_drawer() {
-            drawer.steer_sending = false;
-            drawer.action_error = Some(error);
-        }
-    }
-
     pub(super) fn on_conversation_start_failed(&mut self, message: String, not_ready: bool) {
         self.conversation_ui.creating_pending = None;
         let restored = std::mem::take(&mut self.conversation_ui.last_new_draft);

@@ -50,6 +50,7 @@ impl AppState {
                     // The actor drops results from the previous server generation.
                     self.clear_pending_actions();
                     self.interrupt_reviews();
+                    self.interrupt_run_message();
                     self.setup_read = SetupRead::Idle;
                     for lane in self.folded_lanes.values_mut() {
                         if matches!(lane.page, LanePage::Loading(_) | LanePage::Retry(_)) {

@@ -1,13 +1,17 @@
 //! The text that the operator typed on a task or a run without a tab, and didn't send.
 
-use usine_rune_core::api::types::{ConversationStatusView, ConversationView};
-use usine_rune_core::commands::{ConversationCreateOrigin, TaskKey};
+use usine_rune_core::api::types::{
+    AttachmentUpload, ConversationStatusView, ConversationView, Uploads,
+};
+use usine_rune_core::commands::{ConversationCreateOrigin, ServerPhase, TaskKey};
 
 use super::run_forms::type_in_form;
 use super::task_pages::type_prompt;
 use super::*;
+use crate::state::Composer;
 use crate::ui::scenes::detail::sample_run_detail;
 use crate::ui::scenes::sample_run_summary;
+use crate::ui::tests::traced;
 
 const RUN: &str = "run-142";
 const MESSAGE: &str = "run-drawer-steer-input";
@@ -60,6 +64,34 @@ fn message(rt: &Runtime<AppState>) -> (&str, bool) {
     (&drawer.steer_input.text, drawer.steer_sending)
 }
 
+/// Lets the run on screen end so that it offers **Edit and retry**.
+fn failed(state: &mut AppState) {
+    let shown = state.active_run.as_mut().expect("a run");
+    let run = &mut shown.detail.as_mut().expect("a loaded run").run;
+    run.state = "Failed".into();
+    run.can = sample_run_summary(RUN, "core/implement", "Failed").can;
+    run.can.cancel = usine_rune_core::api::types::Can::denied();
+}
+
+/// How many messages to the supervisor the app sent since the last call.
+fn messages(rx: &mut UnboundedReceiver<AppCommand>) -> usize {
+    let sent = sent(rx).into_iter();
+    sent.filter(|command| matches!(command, AppCommand::CreateConversation { .. }))
+        .count()
+}
+
+/// The drawer of a run whose message "First" has no answer yet, and then the one of another run
+/// with the message "Second".
+fn two_messages() -> Window {
+    let (mut rt, mut rx) = open_drawer();
+    type_in(&mut rt, MESSAGE, "First");
+    click(&mut rt, "run-drawer-steer-send");
+    assert_eq!(messages(&mut rx), 1);
+    open_run(&mut rt, "run-other-0");
+    type_in(&mut rt, MESSAGE, "Second");
+    (rt, rx)
+}
+
 /// Catches a message that goes with its run once the app forgets that run, and a run without a
 /// message that stays.
 #[test]
@@ -103,13 +135,6 @@ fn the_text_in_the_drawer_of_a_run_is_there_after_five_other_runs() {
         assert!(on_screen(&rt, "Why?"));
     }
 
-    let failed = |state: &mut AppState| {
-        let shown = state.active_run.as_mut().expect("a run");
-        let run = &mut shown.detail.as_mut().expect("a loaded run").run;
-        run.state = "Failed".into();
-        run.can = sample_run_summary(RUN, "core/implement", "Failed").can;
-        run.can.cancel = usine_rune_core::api::types::Can::denied();
-    };
     let (mut rt, _rx) = open_off("run-drawer", failed);
     type_in_form(&mut rt, "run-drawer", "edit-retry", "Mine");
     open_other_runs(&mut rt);
@@ -126,19 +151,10 @@ fn the_text_in_the_drawer_of_a_run_is_there_after_five_other_runs() {
 /// another run.
 #[test]
 fn an_answer_to_a_message_goes_to_the_run_that_sent_it() {
-    let messages = |rx: &mut UnboundedReceiver<AppCommand>| {
-        let sent = sent(rx).into_iter();
-        sent.filter(|command| matches!(command, AppCommand::CreateConversation { .. }))
-            .count()
-    };
     let start = || {
-        let (mut rt, mut rx) = open_drawer();
-        type_in(&mut rt, MESSAGE, "First");
-        click(&mut rt, "run-drawer-steer-send");
-        assert_eq!(messages(&mut rx), 1);
-        open_run(&mut rt, "run-other-0");
-        type_in(&mut rt, MESSAGE, "Second");
+        let (mut rt, mut rx) = two_messages();
         // The answers name no run, so the second message waits for the first answer.
+        press(&mut rt, Key::Enter.into());
         click(&mut rt, "run-drawer-steer-send");
         assert_eq!(messages(&mut rx), 0);
         assert_eq!(message(&rt), ("Second", false));
@@ -176,6 +192,95 @@ fn an_answer_to_a_message_goes_to_the_run_that_sent_it() {
     assert_eq!(message(&rt), ("Second", false));
 }
 
+/// Catches a message that waits for its answer forever once the server has restarted, which holds
+/// back the messages of every run, and one that is lost or fails without a word.
+#[test]
+fn a_restart_of_the_server_ends_the_wait_for_an_answer() {
+    let (mut rt, mut rx) = two_messages();
+    for phase in [ServerPhase::Restarting, ServerPhase::Ready] {
+        let mut server = rt.state.server.clone();
+        server.phase = phase;
+        apply(&mut rt, BackendEvent::ServerStatusChanged(server));
+    }
+    let doubt = "Couldn't confirm that your message about run run-142 was sent";
+    assert!(rt.state.has_error_toast(doubt));
+    assert_eq!(message(&rt), ("Second", false));
+    let drawer = rt.state.run_drawer.as_ref().expect("the drawer");
+    assert_eq!(drawer.action_error, None);
+    click(&mut rt, "run-drawer-steer-send");
+    assert_eq!(messages(&mut rx), 1);
+
+    run(&mut rt, "run.open:core/run-142");
+    assert_eq!(message(&rt), ("First", false));
+    let mut shown = rt.elements().into_iter();
+    assert!(shown.any(|e| {
+        e.path.contains("/run-drawer/") && e.text.is_some_and(|text| text.contains(doubt))
+    }));
+}
+
+/// Catches a file that is lost because its drawer closed before the app had read it.
+#[test]
+fn a_file_goes_to_the_closed_drawer_that_asked_for_it() {
+    let (mut rt, mut rx) = open_drawer();
+    let drawer = Composer::Steer(RUN.to_owned());
+    rt.update(|state, _| drawer.read(state, vec!["/tmp/trace.txt".into()]));
+    let request = sent(&mut rx).into_iter().find_map(|command| match command {
+        AppCommand::ReadAttachments { request, .. } => Some(request),
+        _ => None,
+    });
+    open_run(&mut rt, "run-other-0");
+    let upload = AttachmentUpload {
+        name: "trace.txt".to_owned(),
+        media_type: "text/plain".to_owned(),
+        data: b"trace".to_vec().into(),
+    };
+    let read = BackendEvent::AttachmentsRead {
+        request: request.expect("a read"),
+        result: Uploads::new(vec![upload]).map_err(str::to_owned),
+    };
+    apply(&mut rt, read);
+    let files = |rt: &Runtime<AppState>| {
+        let drawer = rt.state.run_drawer.as_ref().expect("the drawer");
+        let files = drawer.steer_files.files.iter();
+        files.map(|file| file.name.clone()).collect::<Vec<_>>()
+    };
+    assert!(files(&rt).is_empty());
+    run(&mut rt, "run.open:core/run-142");
+    assert_eq!(files(&rt), ["trace.txt"]);
+}
+
+/// Catches a prompt on the page of a run that goes once the app forgets that run.
+#[test]
+fn a_prompt_on_the_page_of_a_run_is_there_after_five_other_runs() {
+    let (mut rt, _rx) = open_off("run", failed);
+    type_in_form(&mut rt, "run-page", "edit-retry", "Mine");
+    open_other_runs(&mut rt);
+    run(&mut rt, "run.open:core/run-142");
+    let shown = rt.state.active_run.as_ref().expect("a run");
+    let form = shown.editing.as_ref().expect("the form");
+    assert_eq!(form.task_edit.text, "Mine");
+}
+
+/// Catches details that go or stay without a reason in the log, a line for each page that opens,
+/// and typed text in the log.
+#[test]
+fn the_log_says_why_details_stay_or_go() {
+    let (mut rt, _rx) = open_off("run", |_| {});
+    type_in(&mut rt, "session-composer-input", "Go on");
+    let ((), written) = traced(|| open_other_runs(&mut rt));
+    let trims = written.lines().filter(|line| line.contains("Trimmed"));
+    let trims: Vec<&str> = trims.filter(|line| line.contains("kind=\"run\"")).collect();
+    let kept = "kept_with_unsent_text=1";
+    let forgot = |count: u8| format!("forgotten={count} ");
+    // The fourth run that opens is the first beyond the limit, and the fifth takes the place of
+    // the first.
+    assert_eq!(trims.len(), 2, "{written}");
+    assert!(trims.iter().all(|line| line.contains(kept)), "{trims:?}");
+    assert!(trims[0].contains(&forgot(0)), "{trims:?}");
+    assert!(trims[1].contains(&forgot(1)), "{trims:?}");
+    assert!(!written.contains("Go on"));
+}
+
 /// Catches a prompt or an open comment that goes with its task once the app forgets that task, and
 /// a form that keeps its task without an edit.
 #[test]
@@ -203,6 +308,12 @@ fn a_task_with_typed_text_stays_after_nine_other_tasks() {
             };
             apply(rt, loaded);
         }
+        // Text on one task keeps no other.
+        let first = TaskKey {
+            repository: "acme/core".to_owned(),
+            number: 201,
+        };
+        assert!(rt.state.loaded_task(&first).is_none());
     };
     let failed_run = |state: &mut AppState| {
         let page = state.active_task.as_mut().expect("a task");
