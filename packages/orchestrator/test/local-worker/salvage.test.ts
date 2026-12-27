@@ -26,7 +26,7 @@ import {
   TOKEN,
   credentialLayer,
   harnessReady,
-  localRuntime,
+  recoveredRuntime,
   makeRemote,
   output,
   run,
@@ -500,7 +500,7 @@ describe("local worker salvage", () => {
         );
         const storage = new StubStorage();
         const runtime = () =>
-          localRuntime(instance, remote, {
+          recoveredRuntime(instance, remote, {
             attemptRuntime: stubAttemptRuntime(storage, worksFor(60_000)),
           });
         const saved = yield* Effect.gen(function* () {
@@ -576,7 +576,7 @@ describe("local worker salvage", () => {
         );
         const storage = new StubStorage();
         const runtime = () =>
-          localRuntime(instance, remote, {
+          recoveredRuntime(instance, remote, {
             attemptRuntime: stubAttemptRuntime(storage, worksFor(60_000)),
           });
         const saved = yield* Effect.gen(function* () {
@@ -626,7 +626,7 @@ describe("local worker salvage", () => {
         const remote = yield* makeRemote(root);
         const storage = new StubStorage();
         const runtime = () =>
-          localRuntime(instance, remote, {
+          recoveredRuntime(instance, remote, {
             attemptRuntime: stubAttemptRuntime(storage, worksFor(60_000)),
           });
         const saved = yield* Effect.gen(function* () {

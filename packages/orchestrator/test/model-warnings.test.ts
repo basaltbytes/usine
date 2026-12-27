@@ -21,6 +21,7 @@ import { WorkerStatus } from "../src/worker-status.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
 import { cycleFailuresLayer, schedulerTestLayer, sourceReportsLayer } from "./support/sources.ts";
+import { startupChecked } from "./support/startup-checks.ts";
 
 const claude = Harness.make("claude");
 const codex = Harness.make("codex");
@@ -183,7 +184,7 @@ const withAgents = <A, E, R>(
           Layer.provide(executor),
           Layer.provide(testAppLayer),
         ),
-      );
+      ).pipe(Effect.flatMap(startupChecked));
       const status = Context.get(workers, WorkerStatus);
       const configuration = yield* Layer.build(
         OperatorConfiguration.layer.pipe(

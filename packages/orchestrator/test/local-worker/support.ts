@@ -27,7 +27,18 @@ import {
 import type { AttemptRuntime } from "@usine/durable/attempt-runtime";
 import { hostLoginLockLayer, CodeHost, MachineCheck, WorkerCredential } from "@usine/executor";
 import type { HarnessProbe, LocalExecutorOptions } from "@usine/executor/local";
-import { DateTime, Effect, FileSystem, Layer, Option, Path, Redacted, Schema } from "effect";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  FileSystem,
+  Layer,
+  Logger,
+  Option,
+  Path,
+  Redacted,
+  Schema,
+} from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { layer as localExecutorLayer } from "@usine/executor/local";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
@@ -290,6 +301,22 @@ export const localRuntime = (
         Layer.provide(options.labels ?? LoopEffects.none),
       ),
     ),
+  );
+
+/** Returns `localRuntime`, built once startup has reconciled the Attempts of an earlier runtime. */
+export const recoveredRuntime = (...args: Parameters<typeof localRuntime>) =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const recovered = yield* Deferred.make<void>();
+      const logger = Logger.make<unknown, void>(({ message }) => {
+        const [text] = Array.isArray(message) ? message : [message];
+        if (text === "Startup checkout reconciliation finished on a Worker")
+          Deferred.doneUnsafe(recovered, Effect.void);
+      });
+      const context = yield* Layer.build(localRuntime(...args)).pipe(Effect.withLogger(logger));
+      yield* Deferred.await(recovered);
+      return context;
+    }),
   );
 
 export const withLocalEngine = <A, E, R>(

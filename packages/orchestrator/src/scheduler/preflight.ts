@@ -12,9 +12,11 @@ import {
   type PreflightReport,
   type WorkerCapabilityError,
 } from "@usine/executor";
+import { isUnansweredCheck, withinCheckLimit } from "@usine/executor/check-limit";
 import {
   Array as Arr,
   DateTime,
+  Deferred,
   Duration,
   Effect,
   Exit,
@@ -84,6 +86,27 @@ type Recovery =
 const pullingMessage = (image: ContainerImage) =>
   `The worker doesn't have the attempt image ${image}; it takes attempts once a preflight pulls and checks it.`;
 
+/** Returns `error` with a message that names `worker`. */
+const named = (worker: WorkerName, error: ExecutorOperationError) =>
+  ExecutorOperationError.make({
+    operation: error.operation,
+    cause: error.cause,
+    message: `worker "${worker}": ${error.message}`,
+    progress: error.progress,
+  });
+
+/** Limits a startup check, and makes a defect in it the failure of its Worker only. */
+const asStartupCheck = <A>(check: Effect.Effect<A, ExecutorError>) =>
+  withinCheckLimit(check).pipe(
+    Effect.catchDefect((cause) =>
+      ExecutorOperationError.make({
+        operation: "preflight",
+        message: "The startup check stopped on an unexpected error.",
+        cause,
+      }),
+    ),
+  );
+
 export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* (
   executor: Pick<Executor["Service"], "preflight">,
   initialize: (worker: Worker) => Effect.Effect<void, ExecutorError>,
@@ -102,6 +125,11 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
   const blocked = yield* TxRef.make<ReadonlyMap<WorkerName, string>>(new Map());
   const requested = yield* TxRef.make<ReadonlySet<WorkerName>>(new Set());
   const checking = yield* TxRef.make<ReadonlySet<WorkerName>>(new Set());
+  // The Workers whose startup check runs, or ran out of time without an answer to a later check.
+  const unanswered = yield* TxRef.make<ReadonlyMap<WorkerName, "checking" | "timed-out">>(
+    new Map(),
+  );
+  const startupChecked = yield* Deferred.make<void>();
   const inFlight = Effect.all([TxRef.get(requested), TxRef.get(checking)]).pipe(
     Effect.map(([requested, checking]) => new Set([...requested, ...checking])),
   );
@@ -115,6 +143,8 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     outcome: Result.Result<PreflightReport, ExecutorError>,
   ) {
     yield* Effect.annotateCurrentSpan({ worker });
+    if (Result.isSuccess(outcome) || !isUnansweredCheck(outcome.failure))
+      yield* TxRef.update(unanswered, (current) => withoutWorker(current, worker));
     const dropped = yield* Ref.modify(records, ({ current, beforeMachineFailures }) => [
       beforeMachineFailures.has(worker),
       {
@@ -248,13 +278,14 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
   /**
    * Preflights `worker` for `roster`, and runs `onExit` with the result before the Worker leaves
    * `checking`. With `image` `defer`, as a configuration save runs it, an SSH Worker pulls no
-   * Attempt image.
+   * Attempt image. `limit` bounds the check.
    */
   const preflightWorker = (
     worker: Worker,
     roster: PreflightRoster,
     image: PreflightImage,
     onExit: (exit: Exit.Exit<PassedCheck, ExecutorError>) => Effect.Effect<void>,
+    limit: typeof asStartupCheck = (check) => check,
   ) =>
     Effect.acquireUseRelease(
       TxRef.update(checking, (current) => new Set([...current, worker.name])).pipe(
@@ -271,14 +302,10 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
               roster.decisions,
             ),
           ),
+          limit,
           Effect.mapError((error) =>
-            error._tag === "ExecutorOperationError"
-              ? ExecutorOperationError.make({
-                  operation: error.operation,
-                  cause: error.cause,
-                  message: `worker "${worker.name}": ${error.message}`,
-                  progress: error.progress,
-                })
+            error._tag === "ExecutorOperationError" && !isUnansweredCheck(error)
+              ? named(worker.name, error)
               : error,
           ),
           Effect.flatMap((report) =>
@@ -298,19 +325,25 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
         ).pipe(Effect.andThen(changed(worker.name))),
     );
 
-  /** Preflights `worker` for `roster` and records the result. */
+  /** Preflights `worker` for `roster` within `limit` and records the result. */
   const check = Effect.fn("WorkerScheduler.checkPreflight")(function* (
     worker: Worker,
     roster: PreflightRoster,
     image: PreflightImage,
+    limit?: typeof asStartupCheck,
   ) {
     yield* Effect.annotateCurrentSpan({ worker: worker.name, image });
-    const passed = yield* preflightWorker(worker, roster, image, (exit) =>
-      recordExit(
-        worker.name,
-        roster,
-        Exit.map(exit, ({ report }) => report),
-      ),
+    const passed = yield* preflightWorker(
+      worker,
+      roster,
+      image,
+      (exit) =>
+        recordExit(
+          worker.name,
+          roster,
+          Exit.map(exit, ({ report }) => report),
+        ),
+      limit,
     );
     return passed.report;
   });
@@ -325,7 +358,14 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     image: PreflightImage,
   ) {
     yield* Effect.annotateCurrentSpan({ worker: worker.name, image });
-    return yield* preflightWorker(worker, roster, image, () => Effect.void);
+    return yield* preflightWorker(worker, roster, image, () => Effect.void).pipe(
+      // The save shows the message without the Worker.
+      Effect.mapError((error) =>
+        error._tag === "ExecutorOperationError" && isUnansweredCheck(error)
+          ? named(worker.name, error)
+          : error,
+      ),
+    );
   });
 
   /**
@@ -449,41 +489,60 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     yield* FiberMap.run(retries, worker, retry(worker, "now"));
   });
 
+  /**
+   * Runs the startup check of `worker`. The Worker takes Attempts as soon as it passes; after a
+   * failure or without an answer in time, the retries run.
+   */
+  const checkAtStartup = Effect.fn("WorkerScheduler.startupPreflight")(function* (
+    worker: Worker,
+    roster: PreflightRoster,
+  ) {
+    const { name } = worker;
+    yield* Effect.annotateCurrentSpan({ worker: name });
+    const result = yield* check(worker, roster, "pull", asStartupCheck).pipe(Effect.result);
+    if (Result.isFailure(result)) {
+      const error = result.failure;
+      yield* TxRef.update(blocked, (current) => new Map(current).set(name, error.message));
+      yield* Effect.logWarning("Worker preflight failed; scheduling disabled", {
+        worker: name,
+        errorTag: error._tag,
+        message: error.message,
+      });
+      yield* FiberMap.run(retries, name, retry(name, "later"));
+    } else yield* Effect.logInfo("Worker startup preflight passed", { worker: name });
+    yield* TxRef.update(unanswered, (current) =>
+      current.has(name) ? new Map(current).set(name, "timed-out") : current,
+    );
+    yield* TxRef.update(
+      requested,
+      (current) => new Set([...current].filter((worker) => worker !== name)),
+    );
+    yield* changed(name);
+  });
+
+  /**
+   * Starts the startup check of each Worker and returns without waiting for one. No Worker takes an
+   * Attempt before its check passes, and a configuration save waits until every check has ended.
+   */
   const start = Effect.fn("WorkerScheduler.preflight")(function* (
     workers: ReadonlyArray<Worker>,
     roster: PreflightRoster,
   ) {
     yield* Ref.set(configuration, { workers, roster });
-    const results = yield* Effect.forEach(
-      workers,
-      (worker) =>
-        check(worker, roster, "pull").pipe(
-          Effect.tapError((error) =>
-            Effect.logWarning("Worker preflight failed; scheduling disabled", {
-              worker: worker.name,
-              errorTag: error._tag,
-              message: error.message,
-            }),
-          ),
-          Effect.result,
-          Effect.map((result) => ({ worker: worker.name, result })),
-        ),
-      { concurrency: "unbounded" },
-    );
-    const failures = results.flatMap(({ worker, result }) =>
-      Result.isFailure(result) ? [{ worker, error: result.failure }] : [],
-    );
-    const first = failures[0];
-    if (first !== undefined && failures.length === workers.length) return yield* first.error;
-    yield* TxRef.set(
-      blocked,
-      new Map(failures.map(({ worker, error }) => [worker, error.message])),
-    );
-    yield* Effect.forEach(
-      failures,
-      ({ worker }) => FiberMap.run(retries, worker, retry(worker, "later")),
-      { discard: true },
-    );
+    const names = workers.map(({ name }) => name);
+    yield* TxRef.set(unanswered, new Map(names.map((name) => [name, "checking"])));
+    yield* TxRef.set(requested, new Set(names));
+    yield* exclusive
+      .withPermit(
+        Effect.forEach(workers, (worker) => checkAtStartup(worker, roster), {
+          concurrency: "unbounded",
+          discard: true,
+        }),
+      )
+      .pipe(
+        Effect.andThen(Deferred.succeed(startupChecked, undefined)),
+        Effect.forkScoped({ startImmediately: true }),
+      );
   });
 
   const run = Effect.fn("WorkerScheduler.runPreflight")(function* (
@@ -597,6 +656,11 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
       ),
     );
     yield* Ref.set(configuration, { workers: declared, roster });
+    const names = new Set(declared.map(({ name }) => name));
+    yield* TxRef.update(
+      unanswered,
+      (current) => new Map([...current].filter(([worker]) => names.has(worker))),
+    );
     yield* Effect.forEach(
       passed,
       (check) => record(check.worker, check.roster, check.checkedAt, Result.succeed(check.report)),
@@ -608,7 +672,6 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
         Option.isSome(report.missingImage) ? [[worker, report.missingImage.value] as const] : [],
       ),
     );
-    const names = new Set(declared.map(({ name }) => name));
     const previous = yield* TxRef.get(blocked);
     const next = new Map([
       ...[...previous].filter(([worker]) => names.has(worker) && !checked.has(worker)),
@@ -688,11 +751,52 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
       }),
     );
 
+  /**
+   * Completes once the startup check of `worker` ends, and returns whether the Worker answered it
+   * or a later check.
+   */
+  const ended = (worker: WorkerName) =>
+    Effect.tx(
+      Effect.gen(function* () {
+        const state = (yield* TxRef.get(unanswered)).get(worker);
+        if (state === "checking") return yield* Effect.txRetry;
+        return state === undefined;
+      }),
+    );
+
+  /** Returns whether `worker` answered its startup check or a later one. */
+  const hasAnswered = (worker: WorkerName) =>
+    Effect.map(TxRef.get(unanswered), (current) => !current.has(worker));
+
+  /** Completes once `worker` answered a check, or a save removed it. */
+  const answered = (worker: WorkerName) =>
+    Effect.tx(
+      Effect.gen(function* () {
+        if ((yield* TxRef.get(unanswered)).has(worker)) return yield* Effect.txRetry;
+      }),
+    );
+
+  const unavailable = TxRef.get(blocked).pipe(
+    Effect.map((current) => [...current].map(([worker, message]) => ({ worker, message }))),
+  );
+
   return {
     wait,
     start,
+    /** The startup checks, for the engine and the reattachments. */
+    checks: { ended, hasAnswered, answered, unavailable },
+    /** The part of `WorkerStatus` that the checks give. */
+    status: {
+      checking: inFlight,
+      unavailable,
+      startupFailures: Deferred.await(startupChecked).pipe(Effect.andThen(unavailable)),
+      preflights: Effect.all([Ref.get(records), Ref.get(configuration)]).pipe(
+        Effect.map(([{ current }, { roster }]) =>
+          [...current.values()].map((preflight) => withRoster(preflight, roster)),
+        ),
+      ),
+    },
     run,
-    checking: inFlight,
     refresh,
     check,
     probeReload,
@@ -703,14 +807,6 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     exclusive,
     blocked: Effect.all([TxRef.get(blocked), TxRef.get(requested)]).pipe(
       Effect.map(([blocked, requested]) => new Set([...blocked.keys(), ...requested])),
-    ),
-    unavailable: TxRef.get(blocked).pipe(
-      Effect.map((current) => [...current].map(([worker, message]) => ({ worker, message }))),
-    ),
-    records: Effect.all([Ref.get(records), Ref.get(configuration)]).pipe(
-      Effect.map(([{ current }, { roster }]) =>
-        [...current.values()].map((preflight) => withRoster(preflight, roster)),
-      ),
     ),
   };
 });
