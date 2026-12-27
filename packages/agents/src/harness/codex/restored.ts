@@ -14,7 +14,7 @@ import type { AgentSessionError, InterruptedTool, RestartState } from "../../run
 import { checkContinuation } from "../continuation.ts";
 import type { SessionSpec, Start } from "../contract.ts";
 import { threadSandbox } from "./sandbox.ts";
-import type { RestoredItems } from "../conversation/conversation.ts";
+import type { RestoredItems } from "../receipts.ts";
 import { type CodexClient, type CodexConnection, operationError } from "./app-server.ts";
 import {
   AgentMessageKindItem,

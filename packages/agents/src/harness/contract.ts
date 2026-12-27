@@ -49,7 +49,8 @@ export class SessionSpec extends Schema.Class<
   /**
    * The minutes an idle child that answered waits for its background work to start a turn, or
    * `None` for no limit. When the limit passes, the child returns its answer, and closing it stops
-   * its background tasks.
+   * its background tasks. A child whose harness reports that it is idle fails with
+   * `AgentResultError` if it starts no turn for its pending input within the same time.
    */
   maxBackgroundWaitMinutes: Schema.OptionFromOptionalKey(
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),

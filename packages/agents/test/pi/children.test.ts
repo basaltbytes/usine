@@ -69,7 +69,6 @@ const backend = (selected: Harness): Pick<HarnessRuntime, "open" | "stop" | "com
         session: spec.session,
         events: Stream.empty,
         result: Effect.succeed(SessionResult.make({ message: selected })),
-        steer: () => Effect.void,
         interrupt: Effect.void,
         intervene: () =>
           Effect.succeed(AttemptChannel.InterventionState.make({ held: false, paused: false })),

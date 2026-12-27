@@ -138,7 +138,7 @@ const groups = (
         effect:
           settings.maxBackgroundWaitMinutes === null
             ? "A child that answers while its background tasks run waits for them without a limit."
-            : "Minutes a child that answered waits for its background tasks to start a turn. Then it returns its answer and its background tasks stop.",
+            : "Minutes a child that answered waits for its background tasks to start a turn. Then it returns its answer and its background tasks stop. An idle Claude Code child that starts no turn for a message fails after the same time.",
       },
       {
         key: "settings.max_reattach_minutes",

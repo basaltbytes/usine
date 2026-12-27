@@ -39,34 +39,30 @@ type WaitTimers = Readonly<Record<WaitTimer, Option.Option<Fiber.Fiber<void, unk
 /**
  * The answer of the session's last turn, before the session returns it. `Waiting` waits for the
  * session's background work; `timers` holds the running timers that end that wait, which stop when
- * another answer replaces it or a turn drops it, and `turnRequested` is true while operator input
- * during the wait asks the harness to start a turn, when only `limit` ends the wait. `Kept`
- * is an answer whose wait ended while the operator supervised the session, kept without an idle
- * report; `turnRequested` is true while a bare steer asks for a turn that replaces it, when a
- * Release doesn't return it. `Idle` is the idle report under operator supervision. A Release returns
- * a kept answer or an idle report. `limitPassed` marks an answer whose wait for background work
- * ended at its limit, rather than when the work ended.
+ * another answer replaces it or a turn drops it. `Kept` is an answer whose wait ended while the
+ * operator supervised the session, kept without an idle report. `Idle` is the idle report under
+ * operator supervision. A Release returns a kept answer or an idle report. `limitPassed` marks an
+ * answer whose wait for background work ended at its limit, rather than when the work ended.
  */
 export type Answer = Data.TaggedEnum<{
   Waiting: {
     readonly message: string;
     readonly timers: WaitTimers;
-    readonly turnRequested: boolean;
     /** When the wait started, which its limit counts from. */
     readonly since: DateTime.Utc;
   };
-  Kept: {
-    readonly message: string;
-    readonly limitPassed: boolean;
-    readonly turnRequested: boolean;
-  };
+  Kept: { readonly message: string; readonly limitPassed: boolean };
   Idle: { readonly message: string; readonly limitPassed: boolean };
 }>;
 export const Answer = Data.taggedEnum<Answer>();
 
-/** Returns whether input asks for a turn that replaces `answer`. */
-export const turnRequested = (answer: Answer): boolean =>
-  !Answer.$is("Idle")(answer) && answer.turnRequested;
+/** Operator input that the harness accepted and that asks for a turn, until that turn answers. */
+interface TurnRequest {
+  /** Whether the harness read the input at once, so its turn runs; otherwise it can end unread. */
+  readonly read: boolean;
+  /** Whether the input ended a pause. */
+  readonly paused: boolean;
+}
 
 /**
  * The log text for an answer whose wait for background work ended at its limit, if `limitPassed`,
@@ -83,6 +79,9 @@ export const waitEnded = (limitPassed: boolean) =>
         kept: "the answer kept after its background work ended",
       };
 
+/** What ends a wait of the conversation: a turn, a turn that is only reported, or a lost process. */
+export type WaitEnd = "turn started" | "turn reported" | "process restarted";
+
 /** The part of a conversation's state that its wait for background work reads and changes. */
 export interface WaitState {
   readonly held: boolean;
@@ -90,10 +89,15 @@ export interface WaitState {
   /** The answer that the session hasn't returned; a later answer replaces it. */
   readonly answer: Option.Option<Answer>;
   /**
-   * The answer that a reported turn dropped, until a message of the turn confirms it. A reported
-   * turn that ends without a model turn restores it.
+   * The answer that a requested or reported turn replaces, until the model answers in that turn. It
+   * returns if no such turn follows.
    */
   readonly dropped: Option.Option<Answer>;
+  /**
+   * The operator input that asks for a turn. While it does, only the wait limit returns an answer
+   * from before it.
+   */
+  readonly requested: Option.Option<TurnRequest>;
   /** The latest snapshot of the session's background work, or `None` if the harness doesn't report it. */
   readonly background: Option.Option<ReadonlyArray<BackgroundWork>>;
 }
@@ -168,9 +172,9 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
     endedBy: WaitTimer | "operator",
   ) {
     yield* Effect.annotateCurrentSpan({ sessionId: session.id, endedBy });
-    const { answer, held, paused, background } = yield* Ref.get(state);
+    const { answer, held, paused, background, requested } = yield* Ref.get(state);
     const waiting = Option.filter(answer, Answer.$is("Waiting"));
-    if (Option.isNone(waiting) || (endedBy !== "limit" && waiting.value.turnRequested)) {
+    if (Option.isNone(waiting) || (endedBy !== "limit" && Option.isSome(requested))) {
       const reason = Option.isNone(waiting)
         ? "This session has no waiting answer"
         : "Operator input has already requested a new turn";
@@ -207,7 +211,8 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
       yield* transition(
         (current) => ({
           ...current,
-          answer: Option.some(Answer.Kept({ message, limitPassed, turnRequested: false })),
+          answer: Option.some(Answer.Kept({ message, limitPassed })),
+          requested: Option.none(),
         }),
         running,
       );
@@ -262,10 +267,10 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
         Answer.Waiting({
           message: answer,
           timers: { limit, grace: Option.none() },
-          turnRequested: false,
           since,
         }),
       ),
+      requested: Option.none(),
     }));
     yield* channel.emit(AnswerWaiting.make({ session, since }));
     yield* Effect.flatMap(backgroundFields, (fields) =>
@@ -277,30 +282,29 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
    * Ends the wait for background work and logs `reason` for the answer that it drops and each timer
    * that it stops. A started turn also drops the answer that an ended wait kept for a Release; a process
    * restart keeps it, so that the recovery reports it. A turn that is only reported leaves the
-   * dropped answer for `restoreAnswer`, unless operator input already requested a turn. The caller
-   * holds the mutex.
+   * dropped answer for `restoreAnswer`. The caller holds the mutex.
    */
-  const cancelWait = Effect.fn("SessionConversation.cancelWait")(function* (
-    reason: "turn started" | "turn reported" | "process restarted",
-  ) {
+  const cancelWait = Effect.fn("SessionConversation.cancelWait")(function* (reason: WaitEnd) {
     yield* Effect.annotateCurrentSpan({ sessionId: session.id });
-    const restorable = (answer: Answer) =>
-      reason === "turn reported" && answer._tag !== "Idle" && !answer.turnRequested;
+    const restorable = reason === "turn reported";
     const { answer, dropped } = yield* transition((current) => ({
       ...current,
       answer: Option.filter(
         current.answer,
         ({ _tag }) => _tag === "Idle" || (_tag === "Kept" && reason === "process restarted"),
       ),
-      dropped:
-        reason === "turn reported"
-          ? Option.orElse(Option.filter(current.answer, restorable), () => current.dropped)
-          : Option.none(),
+      dropped: restorable
+        ? Option.orElse(
+            Option.filter(current.answer, ({ _tag }) => _tag !== "Idle"),
+            () => current.dropped,
+          )
+        : Option.none(),
+      requested: restorable ? current.requested : Option.none(),
     }));
     const fields = { ...(yield* backgroundFields), reason };
-    if (Option.isSome(dropped) && reason !== "turn reported")
+    if (Option.isSome(dropped) && !restorable)
       yield* Effect.logInfo(
-        "Session can no longer restore the answer that a reported turn dropped",
+        "Session can no longer restore the answer that a requested or reported turn dropped",
         {
           ...fields,
           answer: dropped.value._tag,
@@ -313,7 +317,7 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
           yield* channel.emit(AnswerWaitEnded.make({ session }));
           yield* Effect.logInfo("Session dropped the answer that waits for its background work", {
             ...fields,
-            restorable: restorable(waiting),
+            restorable,
           });
           if (Option.isSome(waiting.timers.limit))
             yield* Effect.logInfo(
@@ -352,72 +356,50 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
     Effect.gen(function* () {
       const { held, paused } = yield* Ref.get(state);
       if (!held && !paused) return yield* finish(kept.message, kept.limitPassed);
-      const answer = Answer.Kept({ ...kept, turnRequested: false });
-      yield* transition((current) => ({ ...current, answer: Option.some(answer) }));
+      yield* transition((current) => ({ ...current, answer: Option.some(kept) }));
     });
 
   /**
-   * Records that operator input that requested a turn ended without one. Unless `unread` counts
-   * other input that starts a turn, the grace period ends the wait again, and starts again if it
-   * passed meanwhile, and a Release returns a kept answer, at once if it came before. Takes the
-   * mutex, and runs `unread` under it.
-   */
-  const withdrawUnlessUnread = Effect.fn("SessionConversation.withdrawUnlessUnread")(function* (
-    unread: Effect.Effect<number>,
-  ) {
-    yield* Effect.annotateCurrentSpan({ sessionId: session.id });
-    if ((yield* unread) > 0) return;
-    const { answer, background } = yield* Ref.get(state);
-    const kept = Option.filter(answer, Answer.$is("Kept"));
-    if (Option.isSome(kept) && kept.value.turnRequested) {
-      const fields = yield* backgroundFields;
-      yield* Effect.logInfo(
-        `No input requests a turn any more; the session goes on with ${waitEnded(kept.value.limitPassed).kept}`,
-        fields,
-      );
-      return yield* keepAnswer(kept.value);
-    }
-    const waiting = Option.filter(answer, Answer.$is("Waiting"));
-    if (Option.isNone(waiting) || !waiting.value.turnRequested) return;
-    yield* transition((current) => ({
-      ...current,
-      answer: Option.some(Answer.Waiting({ ...waiting.value, turnRequested: false })),
-    }));
-    yield* Effect.flatMap(backgroundFields, (fields) =>
-      Effect.logInfo(
-        "No operator input requests a turn any more; the session's answer waits as before",
-        fields,
-      ),
-    );
-    if (
-      Option.exists(background, Arr.isReadonlyArrayEmpty) &&
-      Option.isNone(waiting.value.timers.grace)
-    )
-      yield* startGrace;
-  }, mutex.withPermits(1));
-
-  /**
-   * Restores the answer that a reported turn dropped, after the turn ended without a model turn. A
-   * waiting answer waits again, within its first limit. A kept answer returns if the operator ended
-   * the supervision meanwhile. Does nothing if no answer was dropped. The caller holds the mutex.
+   * Goes back to the answer from before a requested or reported turn, because no such turn follows.
+   * A waiting answer waits again, within its first limit, and its grace period starts again if the
+   * work ended. A kept answer or an idle report returns if the operator ended the supervision
+   * meanwhile, and an idle report brings back the pause that the input ended. Does nothing if no turn
+   * was requested or reported. The caller holds the mutex.
    */
   const restoreAnswer = Effect.gen(function* () {
-    const { dropped, background } = yield* Ref.get(state);
-    if (Option.isNone(dropped)) return;
-    yield* transition((current) => ({ ...current, dropped: Option.none() }));
-    yield* Effect.logInfo("The reported turn ran no model turn; restoring the session's answer", {
+    const { answer, dropped, background, requested } = yield* Ref.get(state);
+    if (Option.isNone(dropped) && Option.isNone(requested)) return;
+    yield* transition((current) => ({
+      ...current,
+      dropped: Option.none(),
+      requested: Option.none(),
+    }));
+    const restored = Option.orElse(dropped, () => answer);
+    yield* Effect.logInfo("No requested or reported turn follows; going back to the last answer", {
       ...(yield* backgroundFields),
-      answer: dropped.value._tag,
+      requested: Option.isSome(requested),
+      answer: Option.getOrUndefined(Option.map(restored, ({ _tag }) => _tag)),
     });
+    const workEnded = Option.exists(background, Arr.isReadonlyArrayEmpty);
+    if (Option.isNone(dropped)) {
+      const waits = Option.exists(
+        answer,
+        (last) => Answer.$is("Waiting")(last) && Option.isNone(last.timers.grace),
+      );
+      if (waits && workEnded) yield* startGrace;
+      return;
+    }
     yield* Answer.$match(dropped.value, {
       Waiting: ({ message, since }) =>
         awaitBackgroundWork(message, since).pipe(
-          Effect.andThen(
-            Option.exists(background, Arr.isReadonlyArrayEmpty) ? startGrace : Effect.void,
-          ),
+          Effect.andThen(workEnded ? startGrace : Effect.void),
         ),
       Kept: keepAnswer,
-      Idle: () => Effect.void,
+      Idle: ({ message, limitPassed }) =>
+        transition((current) => ({
+          ...current,
+          paused: current.paused || Option.exists(requested, ({ paused }) => paused),
+        })).pipe(Effect.andThen(finish(message, limitPassed))),
     });
   }).pipe(Effect.withSpan("SessionConversation.restoreAnswer"));
 
@@ -443,9 +425,9 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
     if (changed) yield* channel.emit(BackgroundWorkUpdated.make({ session, work }));
     const waiting = Option.filter(previous.answer, Answer.$is("Waiting"));
     if (Option.isNone(waiting)) return;
-    const { timers, turnRequested } = waiting.value;
+    const { timers } = waiting.value;
     if (Option.exists(work, Arr.isReadonlyArrayEmpty)) {
-      if (turnRequested)
+      if (Option.isSome(previous.requested))
         yield* Effect.flatMap(backgroundFields, (fields) =>
           Effect.logInfo(
             "Session's background work ended; it waits for the turn that operator input requested",
@@ -469,6 +451,5 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
     reportBackground,
     restoreAnswer,
     returnAnswer: endWait("operator"),
-    withdrawUnlessUnread,
   };
 };

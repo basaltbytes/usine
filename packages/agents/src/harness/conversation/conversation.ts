@@ -21,6 +21,7 @@ import {
   Option,
   Predicate,
   Ref,
+  Result,
   Semaphore,
 } from "effect";
 import {
@@ -35,15 +36,17 @@ import {
   advanceTurn,
   type Inbox,
   match,
-  type MessageDelivery,
   Receipt,
   type ReadPoint,
   resetProcess,
+  type RestoredItems,
   type Unread,
 } from "../receipts.ts";
 import type { SessionChannel } from "../session.ts";
-import { Answer, backgroundWait, turnRequested, waitEnded } from "./background.ts";
-import type { WaitState, WaitTimer } from "./background.ts";
+import { Answer, backgroundWait, waitEnded } from "./background.ts";
+import type { WaitEnd, WaitTimer } from "./background.ts";
+import { HarnessTurn, inputWait, pendingInput } from "./input.ts";
+import type { ConversationState, QueuedMessage } from "./state.ts";
 import { operatorTurn, type UserTurnText } from "../user-turn.ts";
 
 /**
@@ -54,17 +57,6 @@ import { operatorTurn, type UserTurnText } from "../user-turn.ts";
  * harness holds the input until `turnEnded` before sending it to the next turn.
  */
 export type MessageTaken = "read" | "queued" | "next-turn" | "after-turn";
-
-/** How this process delivered an operator message that the harness took, or `unsent` if none. */
-const deliveryOf = (taken: MessageTaken | "unsent"): MessageDelivery =>
-  taken === "after-turn" || taken === "unsent" ? taken : "sent";
-
-/** The native records of input that a restored session counted; see `Inbox`. */
-export interface RestoredItems {
-  readonly counted: ReadonlyArray<string>;
-  readonly turn: Option.Option<string>;
-  readonly saved: ReadonlyArray<string>;
-}
 
 interface ConversationOptions<S> {
   readonly session: AgentSession;
@@ -94,38 +86,10 @@ interface ConversationOptions<S> {
   readonly beforeFinish: Effect.Effect<void, AgentSessionError>;
   /**
    * The minutes that a session that answered waits for its background work to end or start a
-   * turn, or `None` for no limit.
+   * turn, and that an idle harness takes to start the turn of its pending input, or `None` for no
+   * limit.
    */
   readonly maxBackgroundWaitMinutes: Option.Option<number>;
-}
-
-/** The recovery of a session from a lost harness process, from `processLost` until `recover` succeeds. */
-interface Recovery {
-  /** Whether an operator message or steer was queued during the recovery. */
-  readonly guided: boolean;
-}
-
-/** An operator message that the harness hasn't read, and what to run when it is read or not. */
-interface QueuedMessage extends Unread {
-  readonly message: UserTurnText;
-  readonly onDelivery: OnDelivery;
-}
-
-/** The supervision of one conversation and the operator input that its session read. */
-interface ConversationState extends WaitState {
-  /** Whether the session's last report was `SessionIdle`, which a `SessionResumed` ends. */
-  readonly idleReported: boolean;
-  /**
-   * The session's tool-call count when it last read an operator message or steer, or `None` after
-   * its own input, such as a continuation turn.
-   */
-  readonly operatorInput: Option.Option<number>;
-  readonly closing: boolean;
-  /** Completes when operator input ends the current pause. */
-  readonly resume: Deferred.Deferred<void>;
-  readonly inbox: Inbox<QueuedMessage>;
-  /** The session's recovery from a lost harness process, or `None` outside a recovery. */
-  readonly recovery: Option.Option<Recovery>;
 }
 
 /**
@@ -143,8 +107,8 @@ interface ConversationState extends WaitState {
  * replaces the answer, and an answer whose work ended returns once `BACKGROUND_TURN_GRACE` passes
  * without a turn. Operator input that the harness accepts during the wait requests a turn, so only
  * `maxBackgroundWaitMinutes` then returns the earlier answer. The adapter calls `turnStarted`,
- * `turnReported`, `turnSkipped`, `turnEnded`, `processLost`, and `processRestarted` from one fiber
- * or several: each takes the conversation's lock.
+ * `turnReported`, `messageStarted`, `settle`, `turnEnded`, `processLost`, and `processRestarted`
+ * from one fiber or several: each takes the conversation's lock.
  *
  * From `processLost` until `recover` succeeds, an operator message or steer is queued unsent
  * without a send, and `recover` sends it to the new process. A recovery that fails never sends it.
@@ -165,12 +129,14 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     paused: restored.paused,
     answer: Option.none(),
     dropped: Option.none(),
+    requested: Option.none(),
     idleReported: false,
     operatorInput: Option.none(),
     closing: false,
     background: Option.none(),
     resume,
     recovery: Option.none(),
+    harness: HarnessTurn.Unknown(),
     inbox: {
       unread: restored.unread.map((message) => ({
         id: message.id,
@@ -179,9 +145,12 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
         queuedAfter: restoredAfter,
         delivery: submitted.includes(message.id) ? ("sent" as const) : ("unsent" as const),
         turnStart: Option.none(),
+        spent: false,
       })),
       own: [],
       nextOwn: [],
+      otherTurns: 0,
+      reported: new Map(),
       counted: options.items?.counted ?? [],
       turn: options.items?.turn ?? Option.none(),
       saved: options.items?.saved ?? [],
@@ -288,6 +257,13 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     if (Option.isSome(matched.save)) yield* journal.received(matched.save.value);
     yield* updateInbox(() => matched.inbox);
     yield* deliver(matched.read);
+    for (const { id, onDelivery } of matched.cancelled) {
+      yield* Effect.logInfo("The harness cancelled a queued message before a turn read it", {
+        sessionId: session.id,
+        messageId: id,
+      });
+      yield* onDelivery(Option.none());
+    }
     return {
       read: matched.read.map(({ message }) => message.id),
       repeated: Option.isSome(matched.repeated) ? 1 : 0,
@@ -308,7 +284,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
           message.id === id
             ? {
                 ...message,
-                delivery: deliveryOf(taken),
+                delivery: taken === "after-turn" ? taken : "sent",
                 turnStart: taken === "next-turn" ? Option.some(calls) : Option.none(),
               }
             : message,
@@ -336,12 +312,11 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
    * The harness's record of it in that turn then reads no operator message with the same text, and
    * an `after-turn` input stays separate until `turnEnded` so a delayed receipt of the ending turn
    * never consumes it. If `send` fails, `message` stays an own input until a turn ends or a
-   * process restart clears the own inputs, unless `failed` is `forget`. The caller holds the mutex.
+   * process restart clears the own inputs. The caller holds the mutex.
    */
   const sendOwn = <A extends MessageTaken | void, E>(
     message: UserTurnText,
     send: (message: UserTurnText) => Effect.Effect<A, E>,
-    failed: "keep" | "forget" = "keep",
   ) =>
     send(message).pipe(
       Effect.tap((taken) =>
@@ -351,14 +326,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
             : { ...inbox, own: [...inbox.own, message] },
         ),
       ),
-      Effect.onError(() =>
-        failed === "keep"
-          ? updateInbox((inbox) => ({ ...inbox, own: [...inbox.own, message] }))
-          : Effect.logInfo(
-              "The session's steer failed; it leaves no own input for the harness's record",
-              { sessionId: session.id },
-            ),
-      ),
+      Effect.onError(() => updateInbox((inbox) => ({ ...inbox, own: [...inbox.own, message] }))),
     );
 
   const turnEnded = Effect.fn("SessionConversation.turnEnded")(function* () {
@@ -457,34 +425,42 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     });
 
   /**
-   * Applies `f` to the state for input that the harness accepted, which requests a turn: the turn
-   * replaces an answer that a reported turn dropped. An answer that waits or is kept stays until
-   * the turn starts, and neither the end of its grace period nor a Release returns it. Returns the
-   * state before. The caller holds the mutex.
+   * Applies `f` to the state for operator input that the harness accepted, which asks for a turn. That
+   * turn's answer replaces the current one: a waiting answer stays until the turn starts, because
+   * its limit still returns it, and a kept answer or an idle report is dropped. Unless the harness
+   * `taken` the input with `read`, the dropped answer returns if the input ends without a turn.
+   * Returns the state before. The caller holds the mutex.
    */
-  const requestTurn = (f: (current: ConversationState) => ConversationState) =>
+  const requestTurn = (
+    taken: MessageTaken | "unsent",
+    f: (current: ConversationState) => ConversationState,
+  ) =>
     Effect.gen(function* () {
-      const previous = yield* transition((current) => {
-        const next = f(current);
-        return {
-          ...next,
-          answer: Option.map(next.answer, (answer) =>
-            Answer.$is("Idle")(answer) ? answer : { ...answer, turnRequested: true },
-          ),
-          dropped: Option.none(),
-        };
-      });
-      const kept = Option.filter(previous.answer, Answer.$is("Kept"));
-      const stays = Option.isSome((yield* Ref.get(state)).answer);
-      if (Option.isSome(kept))
+      const read = taken === "read";
+      const waits = Answer.$is("Waiting");
+      const previous = yield* transition((current) => ({
+        ...f(current),
+        answer: Option.filter(current.answer, waits),
+        dropped: read
+          ? Option.none()
+          : Option.orElse(
+              Option.filter(current.answer, Predicate.not(waits)),
+              () => current.dropped,
+            ),
+        requested: Option.some({
+          read: read || Option.exists(current.requested, (request) => request.read),
+          paused: current.paused || Option.exists(current.requested, ({ paused }) => paused),
+        }),
+      }));
+      const replaced = Option.orElse(previous.answer, () => previous.dropped);
+      if (Option.isSome(replaced))
         yield* Effect.logInfo(
-          `The operator's input starts a turn; ${stays ? "holding back" : "dropping"} ${waitEnded(kept.value.limitPassed).kept}`,
-          { sessionId: session.id },
-        );
-      if (Option.isSome(previous.dropped))
-        yield* Effect.logInfo(
-          "The operator's input starts a turn; the session can no longer restore the answer that a reported turn dropped",
-          { sessionId: session.id, answer: previous.dropped.value._tag },
+          "The operator's input asks for a turn that replaces the last answer",
+          {
+            sessionId: session.id,
+            answer: replaced.value._tag,
+            taken,
+          },
         );
       return previous;
     });
@@ -507,6 +483,8 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       yield* transition((current) => ({
         ...current,
         answer: Option.some(Answer.Idle({ message, limitPassed })),
+        dropped: Option.none(),
+        requested: Option.none(),
         idleReported: true,
       }));
       yield* channel.emit(
@@ -536,12 +514,23 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     maxBackgroundWaitMinutes: options.maxBackgroundWaitMinutes,
   });
 
+  const input = inputWait({
+    session,
+    channel,
+    state,
+    mutex,
+    scope,
+    maxWaitMinutes: options.maxBackgroundWaitMinutes,
+  });
+
+  const endWaits = (reason: WaitEnd) =>
+    Effect.andThen(input.ended(reason), wait.cancelWait(reason));
+
   /** Ends a takeover: returns the idle report, or the kept answer, unless the session is paused. */
   const release = Effect.gen(function* () {
     const current = yield* Ref.updateAndGet(state, (latest) => ({ ...latest, held: false }));
-    if (current.paused || Option.isNone(current.answer)) return "read" as const;
-    // The answer of the requested turn replaces this one.
-    if (turnRequested(current.answer.value)) return "read" as const;
+    if (current.paused) return "read" as const;
+    if (Option.isNone(current.answer)) return yield* Effect.as(input.restart, "read" as const);
     yield* Answer.$match(current.answer.value, {
       Waiting: () => Effect.void,
       Idle: ({ message, limitPassed }) => finish(message, limitPassed),
@@ -596,7 +585,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     const stopped = Option.exists(before.answer, Answer.$is("Idle")) || before.paused;
     // No turn runs after an answer, even one that waits for background work, until operator input
     // during that wait asks for a turn.
-    const answered = Option.exists(before.answer, Predicate.not(turnRequested));
+    const answered = Option.isSome(before.answer) && Option.isNone(before.requested);
     const sendNow = Effect.gen(function* () {
       const replayed = stopped
         ? before.inbox.unread.filter(({ delivery }) => delivery === "unsent")
@@ -628,12 +617,10 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       : yield* sendNow;
     if (taken === "read") yield* readOperatorInput;
     const next = yield* Deferred.make<void>();
-    const previous = yield* requestTurn((current) => ({
+    const previous = yield* requestTurn(taken, (current) => ({
       ...current,
       held: action._tag === "OperatorMessage" || current.held,
       paused: false,
-      // The turn replaces an idle report and a kept answer.
-      answer: Option.filter(current.answer, Answer.$is("Waiting")),
       idleReported: false,
       resume: next,
       recovery: Option.map(current.recovery, () => ({ guided: true })),
@@ -650,8 +637,9 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
             message: text,
             onDelivery,
             queuedAfter,
-            delivery: deliveryOf(taken),
+            delivery: taken === "after-turn" || taken === "unsent" ? taken : "sent",
             turnStart: Option.none(),
+            spent: false,
           },
         ],
       }));
@@ -660,6 +648,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     if (stopped || previous.idleReported) yield* channel.emit(SessionResumed.make({ session }));
     if (taken === "read")
       yield* channel.emit(OperatorMessageRead.make({ session, messageId: action.id }));
+    yield* input.ended("new input");
     return taken;
   });
 
@@ -713,19 +702,40 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     );
 
   /**
-   * Ends the turn with `end` unless `unread` counts input, which starts another turn. Returns
-   * whether it ended the turn.
+   * Settles the session once its harness runs no turn. `turn` is what its last turn ended with, the
+   * answer or the error of a turn without one, or `None` if the model answered in no turn since the
+   * last call that returned true.
+   *
+   * This is the one place that chooses the answer of a session whose harness reports its turns. An
+   * answer belongs to the turn that produced it, and the session returns the answer of the last turn
+   * that its input started. So while the harness has input that can still start a turn, nothing is
+   * settled, and this returns false: the next turn, or the end of that input, settles the session,
+   * and the wait limit fails it. Otherwise the session takes `turn`'s answer, or fails with its error.
+   * Without a turn, it goes back to the answer that a requested or reported turn replaced. The caller
+   * holds the mutex.
    */
-  const endUnlessUnread = <E>(unread: Effect.Effect<number>, end: Effect.Effect<void, E>) =>
-    Effect.gen(function* () {
-      const count = yield* unread;
-      if (count === 0) return yield* Effect.as(end, true);
-      yield* Effect.logInfo(
-        "Session's turn ended with input that starts another turn; waiting for that turn",
-        { sessionId: session.id, unread: count },
-      );
+  const settle = Effect.fn("SessionConversation.settle")(function* (
+    turn: Option.Option<Result.Result<string, AgentSessionError>>,
+  ) {
+    yield* Effect.annotateCurrentSpan({ sessionId: session.id });
+    const pending = yield* Effect.map(Ref.get(state), pendingInput);
+    if (Option.isSome(pending)) {
+      yield* Effect.logInfo("The harness has input that starts a turn; waiting for that turn", {
+        sessionId: session.id,
+        ...pending.value,
+      });
       return false;
-    });
+    }
+    if (Option.isNone(turn)) yield* wait.restoreAnswer;
+    else if (Result.isSuccess(turn.value)) yield* answer(turn.value.success);
+    else {
+      yield* Effect.logWarning("Session's turn ended without a result; failing the session", {
+        sessionId: session.id,
+      });
+      yield* channel.fail(turn.value.failure);
+    }
+    return true;
+  });
 
   return {
     /**
@@ -742,42 +752,19 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
      * answer the session returns instead. Returns whether the conversation took `message`.
      */
     finishUnlessUnread: (message: string, unread: Effect.Effect<number>) =>
-      mutex.withPermits(1)(endUnlessUnread(unread, answer(message))),
-    /**
-     * Fails the session with `error` because its turn ended without an answer, unless the session
-     * has an unread operator message or `unread` counts input that starts another turn. `unread`
-     * runs under the conversation's lock, as in `finishUnlessUnread`.
-     */
-    failUnlessUnread: (error: AgentSessionError, unread: Effect.Effect<number>) =>
-      mutex.withPermits(1)(
-        endUnlessUnread(
-          Effect.zipWith(unread, Ref.get(state), (count, { inbox }) =>
-            Math.max(count, inbox.unread.length),
-          ),
-          Effect.logWarning("Session's turn ended without a result; failing the session", {
-            sessionId: session.id,
-          }).pipe(Effect.andThen(channel.fail(error))),
-        ),
-      ),
-    /** Reports operator message `id` unread, because the harness cancelled it before a turn read it. */
-    messageCancelled: (id: OperatorMessageId) =>
       mutex.withPermits(1)(
         Effect.gen(function* () {
-          const { inbox } = yield* Ref.get(state);
-          const cancelled = inbox.unread.filter((message) => message.id === id);
-          const unread = inbox.unread.filter((message) => message.id !== id);
-          yield* updateInbox((latest) => ({ ...latest, unread }));
-          yield* Effect.logInfo("The harness cancelled a queued message before a turn read it", {
-            sessionId: session.id,
-            messageId: id,
-            operatorMessage: cancelled.length > 0,
-          });
-          yield* Effect.forEach(cancelled, ({ onDelivery }) => onDelivery(Option.none()), {
-            discard: true,
-          });
+          const count = yield* unread;
+          if (count === 0) return yield* Effect.as(answer(message), true);
+          yield* Effect.logInfo(
+            "Session's turn ended with input that starts another turn; waiting for that turn",
+            { sessionId: session.id, unread: count },
+          );
+          return false;
         }),
       ),
-    withdrawUnlessUnread: wait.withdrawUnlessUnread,
+    settle: (turn: Option.Option<Result.Result<string, AgentSessionError>>) =>
+      turn.pipe(settle, mutex.withPermits(1)),
     /**
      * Records a snapshot of the session's background work that replaces the previous one: every
      * piece of work that runs, or `None` if the harness doesn't report it.
@@ -788,18 +775,21 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
      * Records that the session started a turn: ends the wait for its background work and drops the
      * answer that an ended wait kept for a Release.
      */
-    turnStarted: mutex.withPermits(1)(wait.cancelWait("turn started")),
+    turnStarted: mutex.withPermits(1)(endWaits("turn started")),
+    /** Records that the harness is idle although `settle` waits for its input, which can be lost. */
+    idleWithInput: mutex.withPermits(1)(input.idle),
+    /**
+     * Records that the harness started a message, which can run without another sign while later
+     * input waits behind it: ends the wait limit for that input until `idleWithInput`. The answer
+     * stays, because the message can end without a turn.
+     */
+    messageStarted: mutex.withPermits(1)(input.ended("message started")),
     /**
      * Records that the harness reported a turn that no message confirms yet: does what
-     * `turnStarted` does, but `turnSkipped` can restore the answer until `turnStarted`, operator
-     * input, or `processLost`.
+     * `turnStarted` does, but `settle` can restore the answer until `turnStarted`, a later answer,
+     * or `processLost`.
      */
-    turnReported: mutex.withPermits(1)(wait.cancelWait("turn reported")),
-    /**
-     * Records that the reported turn ended without a model turn, and restores the answer that
-     * `turnReported` dropped. Does nothing if there is no such answer.
-     */
-    turnSkipped: mutex.withPermits(1)(wait.restoreAnswer),
+    turnReported: mutex.withPermits(1)(endWaits("turn reported")),
     /**
      * Records that the session's turn ended: drops the session's own inputs that the harness didn't
      * record, activates any inputs held with `after-turn` for the next turn, and optionally runs
@@ -815,7 +805,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       Ref.update(state, (current) => ({
         ...current,
         recovery: Option.orElseSome(current.recovery, () => ({ guided: false })),
-      })).pipe(Effect.andThen(wait.cancelWait("process restarted"))),
+      })).pipe(Effect.andThen(endWaits("process restarted"))),
     ),
     /**
      * Records that a new harness process replaced the lost one: clears the earlier process's own
@@ -852,19 +842,6 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       message: UserTurnText,
       send: (message: UserTurnText) => Effect.Effect<A, E>,
     ) => mutex.withPermits(1)(sendOwn(message, send)),
-    /**
-     * Sends a steer without an operator message ID as the session's own input, as `sendOwn` does.
-     * An accepted steer requests a turn, as an operator message does, so the end of a grace period
-     * no longer returns the waiting answer. If `send` fails, the steer leaves no own input, so a
-     * later operator message with the same text is read at its record.
-     */
-    steer: <A extends MessageTaken | void, E>(
-      message: UserTurnText,
-      send: (message: UserTurnText) => Effect.Effect<A, E>,
-    ) =>
-      mutex.withPermits(1)(
-        sendOwn(message, send, "forget").pipe(Effect.tap(() => requestTurn((current) => current))),
-      ),
     recover: Effect.fn("SessionConversation.recover")(function* (
       tools: ReadonlyArray<InterruptedTool>,
       send: (

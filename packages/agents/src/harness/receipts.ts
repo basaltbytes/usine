@@ -50,9 +50,27 @@ export type Receipt = Data.TaggedEnum<{
   ByCount: { readonly unread: number; readonly sent: ReadonlyArray<string> };
   /**
    * The last `turns` messages in `sent` that the harness hasn't read each start a turn after this
-   * receipt. `sent` lists the IDs of the messages sent before the harness counted.
+   * receipt, and it queued any further turns for input that the inbox doesn't list. `sent` lists the
+   * IDs of the messages sent before the harness counted.
    */
   TurnsQueued: { readonly turns: number; readonly sent: ReadonlyArray<string> };
+  /** A turn started, so the harness no longer queues it. */
+  TurnOpened: {};
+  /** The harness queues the messages, so each can start a turn. */
+  Queued: { readonly ids: ReadonlyArray<string> };
+  /**
+   * The messages start no later turn, because a turn took them. This doesn't say where the session
+   * read them.
+   */
+  Spent: { readonly ids: ReadonlyArray<string> };
+  /**
+   * The harness finished with the messages, so they start no later turn. The harness can report
+   * this after the result of the turn that read a message, so for a message that the inbox doesn't
+   * list, it ends a queued turn only if the harness reported the message queued.
+   */
+  Completed: { readonly ids: ReadonlyArray<string> };
+  /** The harness dropped the messages before a turn read them. */
+  Cancelled: { readonly ids: ReadonlyArray<string> };
   /**
    * The native records of `turn`, from before the session saved the records it counted. They
    * acknowledge nothing, because each may record an earlier message with the same text.
@@ -66,7 +84,7 @@ export const Receipt = Data.taggedEnum<Receipt>();
  * restored from the journal without this process sending it, `sent` when sent to the active or
  * starting turn, and `after-turn` when the harness holds it until the running turn ends.
  */
-export type MessageDelivery = "unsent" | "sent" | "after-turn";
+type MessageDelivery = "unsent" | "sent" | "after-turn";
 
 /** An operator message that the session hasn't read. */
 export interface Unread {
@@ -78,6 +96,8 @@ export interface Unread {
   readonly queuedAfter: number;
   /** The tool-call count where the message starts a turn of its own, if it does. */
   readonly turnStart: Option.Option<number>;
+  /** Whether the harness reported that the message starts no later turn; see `Receipt.Spent`. */
+  readonly spent: boolean;
 }
 
 /** The operator messages that the session hasn't read, and the native records it counted. */
@@ -96,9 +116,27 @@ export interface Inbox<A extends Unread> {
   readonly nextOwn: ReadonlyArray<string>;
   /** The native items that the session already counted, which acknowledge nothing again. */
   readonly counted: ReadonlyArray<string>;
+  /**
+   * How many turns the harness queues for input that `unread` doesn't list, such as input that an
+   * earlier usine process sent.
+   */
+  readonly otherTurns: number;
+  /**
+   * What the harness last said about each message, by ID: it queues the message, or the message is
+   * over, because a turn took it or the harness dropped it. A later report of a message that is over
+   * doesn't lower `otherTurns`, which counts the turns of other messages.
+   */
+  readonly reported: ReadonlyMap<string, "queued" | "over">;
   /** The turn whose items `saved` lists. */
   readonly turn: Option.Option<string>;
   /** The items of `turn` that `ChildSessionJournal.received` saved. */
+  readonly saved: ReadonlyArray<string>;
+}
+
+/** The native records of input that a restored session counted; see `Inbox`. */
+export interface RestoredItems {
+  readonly counted: ReadonlyArray<string>;
+  readonly turn: Option.Option<string>;
   readonly saved: ReadonlyArray<string>;
 }
 
@@ -120,6 +158,8 @@ export interface Matched<A extends Unread> {
   readonly turnsQueued: number;
   /** The messages that no longer start a turn of their own, because another message opened it. */
   readonly folded: number;
+  /** The messages that the harness dropped, which left the inbox unread. */
+  readonly cancelled: ReadonlyArray<A>;
 }
 
 /** Where a message that a turn-ending receipt acknowledges was read. */
@@ -132,6 +172,50 @@ const sentBefore = <A extends Unread>(
   sent: ReadonlyArray<string>,
 ): ReadonlyArray<A> =>
   inbox.unread.filter(({ id, delivery }) => delivery === "sent" && sent.includes(id));
+
+/**
+ * Returns the messages that can still start a turn: the harness has them, and hasn't reported that
+ * a turn read or took them.
+ */
+export const pendingTurns = <A extends Unread>({ unread }: Inbox<A>): ReadonlyArray<A> =>
+  unread.filter(({ delivery, spent }) => delivery !== "unsent" && !spent);
+
+/** Sets whether the messages `ids` start no later turn. */
+const markSpent = <A extends Unread>(
+  inbox: Inbox<A>,
+  ids: ReadonlyArray<string>,
+  spent: boolean,
+): Inbox<A> => ({
+  ...inbox,
+  unread: inbox.unread.map((message) =>
+    ids.includes(message.id) ? { ...message, spent } : message,
+  ),
+});
+
+/** Records that the harness is done with the messages `ids`, so that no later report counts them. */
+const over = <A extends Unread>(inbox: Inbox<A>, ids: ReadonlyArray<string>): Inbox<A> => ({
+  ...inbox,
+  reported: new Map([...inbox.reported, ...ids.map((id) => [id, "over"] as const)]),
+});
+
+/**
+ * Ends the messages `ids`, and counts one queued turn less for each of them that the inbox doesn't
+ * list and that `ends` selects by what the harness last said about it.
+ */
+const endOtherTurns = <A extends Unread>(
+  inbox: Inbox<A>,
+  ids: ReadonlyArray<string>,
+  ends: (last: "queued" | "over" | undefined) => boolean,
+): Inbox<A> => ({
+  ...over(inbox, ids),
+  otherTurns: Math.max(
+    0,
+    inbox.otherTurns -
+      ids.filter(
+        (id) => !inbox.unread.some((message) => message.id === id) && ends(inbox.reported.get(id)),
+      ).length,
+  ),
+});
 
 /** Counts `item` in the inbox, which saves it with the other items of its turn. */
 const count = <A extends Unread>(inbox: Inbox<A>, { id, turn }: NativeItem): Inbox<A> => ({
@@ -152,7 +236,10 @@ const acknowledged = <A extends Unread>(
   changes: Partial<Omit<Matched<A>, "inbox" | "read">> = {},
 ): Matched<A> => ({
   inbox: {
-    ...inbox,
+    ...over(
+      inbox,
+      read.map(({ message }) => message.id),
+    ),
     unread: inbox.unread.filter((message) => !read.some((entry) => entry.message === message)),
   },
   read,
@@ -161,6 +248,7 @@ const acknowledged = <A extends Unread>(
   own: Option.none(),
   turnsQueued: 0,
   folded: 0,
+  cancelled: [],
   ...changes,
 });
 
@@ -199,9 +287,12 @@ export const resetProcess = <A extends Unread>(inbox: Inbox<A>) => {
         ...queued,
         delivery: "unsent" as const,
         turnStart: Option.none(),
+        spent: false,
       })),
       own: [],
       nextOwn: [],
+      otherTurns: 0,
+      reported: new Map(),
     },
     droppedOwn,
     droppedNextOwn,
@@ -223,13 +314,14 @@ export const match = <A extends Unread>(
       const read = inbox.unread
         .filter(({ id }) => ids.includes(id))
         .map((message) => ({ message, at: at === "turn" ? atTurnEnd(message) : at }));
-      if (!opensTurn) return acknowledged(inbox, read);
+      const named = over(inbox, ids);
+      if (!opensTurn) return acknowledged(named, read);
       const later = inbox.unread.filter(
         ({ id, turnStart }) => Option.isSome(turnStart) && !ids.includes(id),
       );
       return acknowledged(
         {
-          ...inbox,
+          ...named,
           unread: inbox.unread.map((message) =>
             later.includes(message) ? { ...message, turnStart: Option.none() } : message,
           ),
@@ -273,14 +365,53 @@ export const match = <A extends Unread>(
       return acknowledged(
         {
           ...inbox,
+          otherTurns: turns - queued.length,
           unread: inbox.unread.map((message) =>
-            queued.includes(message) ? { ...message, turnStart: Option.some(calls) } : message,
+            queued.includes(message)
+              ? { ...message, turnStart: Option.some(calls), spent: false }
+              : message,
           ),
         },
         [],
         { turnsQueued: queued.length },
       );
     },
+    TurnOpened: () => acknowledged({ ...inbox, otherTurns: 0 }, []),
+    Queued: ({ ids }) =>
+      acknowledged(
+        {
+          ...markSpent(inbox, ids, false),
+          reported: new Map([...inbox.reported, ...ids.map((id) => [id, "queued"] as const)]),
+        },
+        [],
+      ),
+    Spent: ({ ids }) =>
+      acknowledged(
+        markSpent(
+          endOtherTurns(inbox, ids, (last) => last !== "over"),
+          ids,
+          true,
+        ),
+        [],
+      ),
+    Completed: ({ ids }) =>
+      acknowledged(
+        markSpent(
+          endOtherTurns(inbox, ids, (last) => last === "queued"),
+          ids,
+          true,
+        ),
+        [],
+      ),
+    Cancelled: ({ ids }) =>
+      acknowledged(
+        {
+          ...endOtherTurns(inbox, ids, (last) => last !== "over"),
+          unread: inbox.unread.filter(({ id }) => !ids.includes(id)),
+        },
+        [],
+        { cancelled: inbox.unread.filter(({ id }) => ids.includes(id)) },
+      ),
     Seen: ({ turn, items }) =>
       acknowledged(
         {

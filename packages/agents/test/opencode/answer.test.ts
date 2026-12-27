@@ -16,7 +16,6 @@ import {
   shell,
   tokens,
 } from "./scripted-bridge.ts";
-import { taskTurn } from "../../src/harness/user-turn.ts";
 
 const CHILD = "ses_child";
 
@@ -392,7 +391,9 @@ describe("OpenCode answer", () => {
   it.live("answers when the steer that the answer waited for fails", () =>
     Effect.gen(function* () {
       const { bridge, running } = yield* launched("OLD");
-      const steering = yield* Effect.forkScoped(running.steer(taskTurn("Reply STEERED instead.")));
+      const steering = yield* Effect.forkScoped(
+        running.intervene(Steer.make({ message: "Reply STEERED instead." }), () => Effect.void),
+      );
       const posted = yield* bridge.request;
       for (const line of firstExecutionEnds) yield* bridge.emit(line);
       const early = yield* running.result.pipe(Effect.timeoutOption("200 millis"));
@@ -411,7 +412,7 @@ describe("OpenCode answer", () => {
         Effect.gen(function* () {
           const { bridge, running, seen, until } = yield* launched("OLD");
           const steering = yield* Effect.forkScoped(
-            running.steer(taskTurn("Reply STEERED instead.")),
+            running.intervene(Steer.make({ message: "Reply STEERED instead." }), () => Effect.void),
           );
           const posted = yield* bridge.request;
           for (const line of [
@@ -471,7 +472,9 @@ describe("OpenCode answer", () => {
   it.live("doesn't finish a check that waits for the lock while the next execution starts", () =>
     Effect.gen(function* () {
       const { bridge, running, seen, until } = yield* launched("OLD");
-      const steering = yield* Effect.forkScoped(running.steer(taskTurn("Reply STEERED instead.")));
+      const steering = yield* Effect.forkScoped(
+        running.intervene(Steer.make({ message: "Reply STEERED instead." }), () => Effect.void),
+      );
       const posted = yield* bridge.request;
       for (const line of [
         ...firstExecutionEnds,
@@ -525,7 +528,9 @@ describe("OpenCode answer", () => {
   it.live("doesn't finish a check whose answer the next execution supersedes", () =>
     Effect.gen(function* () {
       const { bridge, running, until } = yield* launched("OLD");
-      const steering = yield* Effect.forkScoped(running.steer(taskTurn("Reply STEERED instead.")));
+      const steering = yield* Effect.forkScoped(
+        running.intervene(Steer.make({ message: "Reply STEERED instead." }), () => Effect.void),
+      );
       const posted = yield* bridge.request;
       for (const line of [
         ...firstExecutionEnds,

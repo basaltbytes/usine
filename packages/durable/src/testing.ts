@@ -248,7 +248,6 @@ const launchStub = Effect.fn("StubChildBackend.launch")(function* (request: Chil
     session,
     events: Stream.fromQueue(events),
     result: Deferred.await(result),
-    steer: () => Effect.void,
     interrupt: Deferred.succeed(interrupted, undefined).pipe(
       Effect.andThen(Effect.suspend(() => (stalled ? Effect.never : Queue.end(events)))),
       Effect.asVoid,

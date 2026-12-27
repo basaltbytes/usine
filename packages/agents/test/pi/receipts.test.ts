@@ -38,6 +38,7 @@ const unread = (index: number, message: string, options: Partial<Unread> = {}): 
   delivery: "sent",
   queuedAfter: 0,
   turnStart: Option.none(),
+  spent: false,
   ...options,
 });
 
@@ -45,6 +46,8 @@ const inbox = (...messages: ReadonlyArray<Unread>): Inbox<Unread> => ({
   unread: messages,
   own: [],
   nextOwn: [],
+  otherTurns: 0,
+  reported: new Map(),
   counted: [],
   turn: Option.none(),
   saved: [],
@@ -71,6 +74,7 @@ describe("receipt matching on Claude Code's decoder", () => {
       claudeReceipts({
         message: { type: "user", user_message_uuids: [id(2)] },
         sent: [id(1), id(2), id(3), id(4)],
+        unconfirmed: [],
         betweenTurns: false,
       }),
     );
@@ -90,6 +94,7 @@ describe("receipt matching on Claude Code's decoder", () => {
       claudeReceipts({
         message: { type: "assistant", user_message_uuids: [id(1)] },
         sent: [id(1), id(2), id(3), id(4)],
+        unconfirmed: [],
         betweenTurns: true,
       }),
     );
@@ -112,6 +117,7 @@ describe("receipt matching on Claude Code's decoder", () => {
           user_message_uuids: [id(1), id(2)],
         },
         sent: [id(1), id(2), id(3), id(4)],
+        unconfirmed: [],
         betweenTurns: false,
       }),
     );
@@ -131,6 +137,7 @@ describe("receipt matching on Claude Code's decoder", () => {
       claudeReceipts({
         message: { type: "result", subtype: "success", result: "Done", queued_turn_count: 1 },
         sent: [id(1), id(2), id(3), id(4)],
+        unconfirmed: [],
         betweenTurns: false,
       }),
       5,
@@ -155,6 +162,7 @@ describe("receipt matching on Claude Code's decoder", () => {
       claudeReceipts({
         message: { type: "result", subtype: "success", result: "Done", queued_turn_count: 1 },
         sent: [id(1), id(2)],
+        unconfirmed: [],
         betweenTurns: false,
       }),
       5,
@@ -180,6 +188,7 @@ describe("receipt matching on Claude Code's decoder", () => {
       claudeReceipts({
         message: { type: "result", subtype: "success", result: "Done", queued_turn_count: 1 },
         sent: [id(1), id(2), id(3), id(4)],
+        unconfirmed: [],
         betweenTurns: false,
       }),
       5,
@@ -228,6 +237,7 @@ describe("receipt matching on Claude Code's decoder", () => {
           queued_turn_count: 0,
         },
         sent: [id(1), id(2), id(3), id(4)],
+        unconfirmed: [],
         betweenTurns: true,
       }),
       [],
@@ -239,6 +249,7 @@ describe("receipt matching on Claude Code's decoder", () => {
       claudeReceipts({
         message: { type: "result", subtype: "error_during_execution", queued_turn_count: 0 },
         sent: [id(1), id(2), id(3), id(4)],
+        unconfirmed: [],
         betweenTurns: false,
       }),
       [],
@@ -413,6 +424,8 @@ describe("receipt matching on Codex's decoder", () => {
       ],
       own: ["Task"],
       nextOwn: ["Continue"],
+      otherTurns: 0,
+      reported: new Map(),
       counted: ["item-1"],
       turn: Option.some("turn-1"),
       saved: ["item-1"],
@@ -444,6 +457,8 @@ describe("receipt matching on Codex's decoder", () => {
       ],
       own: ["Old"],
       nextOwn: ["Continue"],
+      otherTurns: 0,
+      reported: new Map(),
       counted: [],
       turn: Option.none(),
       saved: [],

@@ -636,7 +636,6 @@ const makeOpenCodeSessions = Effect.gen(function* () {
       events: Stream.fromQueue(channel.events),
       interrupt: stopExecution,
       result: Deferred.await(channel.result),
-      steer: (message: UserTurnText) => steer(message).pipe(Effect.asVoid),
       intervene: conversation.intervene,
     } satisfies RunningSession;
     return {

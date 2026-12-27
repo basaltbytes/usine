@@ -260,6 +260,12 @@ export const answered = (result: string) => ({
   result,
   queued_turn_count: 0,
 });
+/** Claude's report that background work ended, which no model turn answers. */
+export const turnlessNotification = {
+  ...answered(""),
+  num_turns: 0,
+  origin: { kind: "task-notification" },
+};
 export const assistant = (text: string) => ({
   type: "assistant",
   message: { model: "claude-sonnet-4-6", content: [{ type: "text", text }] },

@@ -616,6 +616,7 @@
         "method": "POST",
         "path": "/api/session/ses_dfd8a75c6ffeuKNl4eoxIpSs8c/prompt",
         "body": {
+          "id": "msg_usine_replay_1",
           "text": "Change the final reply to exactly REPLAY_GUIDED. Do not use any more tools.",
           "delivery": "steer"
         }
@@ -629,7 +630,7 @@
         "status": 200,
         "body": {
           "data": {
-            "id": "msg_202758acc001x3hGa3C2QcrkAy",
+            "id": "msg_usine_replay_1",
             "sessionID": "ses_dfd8a75c6ffeuKNl4eoxIpSs8c",
             "time": { "created": 1795337587405 },
             "type": "user",
@@ -651,7 +652,7 @@
           "type": "session.inbox.enqueued",
           "location": { "directory": "$WORKTREE" },
           "data": {
-            "inboxID": "msg_202758acc001x3hGa3C2QcrkAy",
+            "inboxID": "msg_usine_replay_1",
             "sessionID": "ses_dfd8a75c6ffeuKNl4eoxIpSs8c",
             "item": {
               "type": "user",
@@ -800,7 +801,7 @@
           "location": { "directory": "$WORKTREE" },
           "data": {
             "sessionID": "ses_dfd8a75c6ffeuKNl4eoxIpSs8c",
-            "inboxID": "msg_202758acc001x3hGa3C2QcrkAy"
+            "inboxID": "msg_usine_replay_1"
           },
           "durable": { "aggregateID": "ses_dfd8a75c6ffeuKNl4eoxIpSs8c", "seq": 14, "version": 1 }
         }

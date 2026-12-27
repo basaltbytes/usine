@@ -31,7 +31,7 @@ import {
   type RunningSession,
   WorkingDirectory,
 } from "../../src/runtime.ts";
-import { taskTurn } from "../../src/harness/user-turn.ts";
+import { Steer } from "@usine/core/attempt/channel";
 
 // The command exits when the test creates `release`, so model and network latency cannot race a
 // fixed sleep. The PID file shows that the tool spawned the command; the script exits after two
@@ -207,8 +207,11 @@ export const steeringContract = (
     Effect.gen(function* () {
       const uuid1 = yield* (yield* SecureRandom.SecureRandom).uuidV4();
       const marker = `STEER_${uuid1.replaceAll("-", "")}`;
-      yield* running.steer(
-        taskTurn(`Change the final reply: after the command exits, reply with exactly ${marker}.`),
+      yield* running.intervene(
+        Steer.make({
+          message: `Change the final reply: after the command exits, reply with exactly ${marker}.`,
+        }),
+        () => Effect.void,
       );
       yield* release;
       const result = yield* running.result.pipe(Effect.timeout("90 seconds"));

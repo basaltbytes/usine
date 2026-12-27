@@ -52,13 +52,13 @@ const decodeAssistantError = Schema.decodeUnknownOption(
   }),
 );
 
-const decodeMessageAcknowledgement = Schema.decodeUnknownOption(
+export const decodeMessageAcknowledgement = Schema.decodeUnknownOption(
   Schema.Struct({ user_message_uuids: Schema.Array(OperatorMessageId) }),
 );
 
 /**
- * Decodes Claude Code's report about a message: it queues the message, a turn reads it, or Claude
- * dropped it or finished with it. A cancelled or completed message starts no later turn.
+ * Decodes Claude Code's report about a message: it queues the message, a turn takes it, or Claude
+ * dropped it or finished with it.
  */
 export const decodeMessageReport = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -140,7 +140,7 @@ export const backgroundWork = (
         description: task.description ?? "",
       }),
     );
-const ClaudeSessionState = Schema.Struct({
+export const ClaudeSessionState = Schema.Struct({
   type: Schema.Literal("system"),
   subtype: Schema.Literal("session_state_changed"),
   state: Schema.Literals(["idle", "running", "requires_action"]),
@@ -170,8 +170,16 @@ export const isAssistantMessage = Schema.is(Schema.Struct({ type: Schema.Literal
 /** A Claude Code message, and what the session knew when it arrived. */
 export interface ClaudeSignal {
   readonly message: Schema.Json;
-  /** The IDs of the messages that the session had sent to the process when `message` arrived. */
+  /**
+   * The IDs of the messages that Claude had when it wrote `message`, as far as the session knows:
+   * those that it had sent to the process when `message` arrived.
+   */
   readonly sent: ReadonlyArray<string>;
+  /**
+   * The IDs of the restored messages that Claude may not have had when it wrote `message`. A result
+   * says that it read none of them, but any of them can be a turn that it counts as queued.
+   */
+  readonly unconfirmed: ReadonlyArray<OperatorMessageId>;
   /** Whether no turn ran before the message: after a result, until the next assistant message. */
   readonly betweenTurns: boolean;
 }
@@ -182,35 +190,54 @@ export interface ClaudeSignal {
  * frame of a turn names the messages that started it, and a result names every message that the
  * turn folded in. A successful result without names counts the messages still queued in
  * `queued_turn_count`, each of which starts a turn of its own. That count covers only the messages
- * sent before the result arrived. A result without a turn read none.
+ * sent before the result arrived. With names or without a count, the other messages sent before the
+ * result start no turn, unless the count or a later report queues them. A result without a turn
+ * read none. A `command_lifecycle` report tells whether a
+ * message can still start a turn.
  */
 export const claudeReceipts = ({
   message,
   sent,
+  unconfirmed,
   betweenTurns,
 }: ClaudeSignal): ReadonlyArray<Receipt> => {
+  const report = decodeMessageReport(message);
+  if (Option.isSome(report)) {
+    const { command_uuid: id, state } = report.value;
+    if (state === "queued") return [Receipt.Queued({ ids: [id] })];
+    if (state === "cancelled") return [Receipt.Cancelled({ ids: [id] })];
+    if (state === "completed") return [Receipt.Completed({ ids: [id] })];
+    return [Receipt.Spent({ ids: [id] })];
+  }
   const named = Option.map(
     decodeMessageAcknowledgement(message),
     ({ user_message_uuids }) => user_message_uuids,
   );
   if (!Schema.is(ClaudeResultMessage)(message))
-    return Option.match(named, {
-      onNone: () => [],
-      onSome: (ids) => [
-        Receipt.ById({ ids, at: "now", opensTurn: betweenTurns && isAssistantMessage(message) }),
-      ],
-    });
+    return [
+      ...Option.match(named, {
+        onNone: () => [],
+        onSome: (ids) => [
+          Receipt.ById({ ids, at: "now", opensTurn: betweenTurns && isAssistantMessage(message) }),
+        ],
+      }),
+      ...(betweenTurns && isTurnAnswer(message) ? [Receipt.TurnOpened()] : []),
+    ];
   if (isTurnlessNotification(message)) return [];
-  const queued =
-    message.subtype === "success" && message.result !== undefined
-      ? message.queued_turn_count
-      : undefined;
+  const reads = Option.match(named, {
+    onNone: () => [],
+    onSome: (ids) => [Receipt.ById({ ids, at: "turn", opensTurn: false })],
+  });
+  if (message.subtype !== "success" || message.result === undefined) return reads;
+  const queued = message.queued_turn_count;
   return [
-    ...Option.match(named, {
-      onSome: (ids) => [Receipt.ById({ ids, at: "turn", opensTurn: false })],
-      onNone: () => (queued === undefined ? [] : [Receipt.ByCount({ unread: queued, sent })]),
-    }),
-    ...(queued !== undefined && queued > 0 ? [Receipt.TurnsQueued({ turns: queued, sent })] : []),
+    ...reads,
+    queued === undefined || Option.isSome(named)
+      ? Receipt.Spent({ ids: sent })
+      : Receipt.ByCount({ unread: queued, sent }),
+    ...(queued === undefined
+      ? []
+      : [Receipt.TurnsQueued({ turns: queued, sent: [...unconfirmed, ...sent] })]),
   ];
 };
 

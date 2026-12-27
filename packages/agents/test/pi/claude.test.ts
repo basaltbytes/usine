@@ -68,7 +68,6 @@ import {
   Steer,
 } from "@usine/core/attempt/channel";
 import { type ChildHost, RemoteShell } from "../../src/child-host/child-host.ts";
-import { taskTurn } from "../../src/harness/user-turn.ts";
 import { ChildProcessLost } from "../../src/child-host/process.ts";
 import {
   AgentResultError,
@@ -2522,9 +2521,7 @@ describe("Claude child backend", () => {
           yield* running.intervene(OperatorMessage.make({ message: "Is CI done?" }), noDelivery);
           assert.isTrue(
             logs.lines.some((line) =>
-              line.includes(
-                "The operator's input starts a turn; dropping the answer whose wait limit passed",
-              ),
+              line.includes("The operator's input asks for a turn that replaces the last answer"),
             ),
           );
           // The Release lands before Claude's first frame of the message's turn.
@@ -2762,7 +2759,7 @@ describe("Claude child backend", () => {
           const result = yield* Effect.forkChild(running.result);
           yield* Deferred.await(prompted);
           assert.strictEqual((yield* Queue.take(inputs)).message.content, request().prompt);
-          yield* running.steer(taskTurn("Run the tests."));
+          yield* running.intervene(Steer.make({ message: "Run the tests." }), () => Effect.void);
           assert.strictEqual((yield* Queue.take(inputs)).message.content, "Run the tests.");
           yield* Queue.offerAll(outputs[0]!, [
             turn("before", 100, [

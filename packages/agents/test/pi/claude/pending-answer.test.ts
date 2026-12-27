@@ -5,7 +5,6 @@ import { TestClock } from "effect/testing";
 import { BACKGROUND_TURN_GRACE } from "../../../src/harness/conversation/background.ts";
 import { ConversationFactory } from "../../../src/harness/conversation/conversation.ts";
 import { ChildBackend, ChildRequest } from "../../../src/runtime.ts";
-import { taskTurn } from "../../../src/harness/user-turn.ts";
 import { noDelivery } from "../conversation/fixture.ts";
 import {
   answered,
@@ -19,6 +18,7 @@ import {
   snapshots,
   state,
   tasks,
+  turnlessNotification,
   waiting,
 } from "./fixture.ts";
 
@@ -35,12 +35,6 @@ const subagentCall = {
     model: "claude-sonnet-4-6",
     content: [{ type: "tool_use", id: "read-1", name: "Read", input: {} }],
   },
-};
-
-const turnlessNotification = {
-  ...answered(""),
-  num_turns: 0,
-  origin: { kind: "task-notification" },
 };
 
 it.effect.each([
@@ -222,10 +216,8 @@ it.effect("answers a steer that is being sent when Claude reports its idle state
                     : Effect.void,
                 ),
               ),
-          finishUnlessUnread: (message: string, unread: Effect.Effect<number>) =>
-            Deferred.succeed(finishing, undefined).pipe(
-              Effect.andThen(conversation.finishUnlessUnread(message, unread)),
-            ),
+          settle: (turn: Parameters<typeof conversation.settle>[0]) =>
+            Deferred.succeed(finishing, undefined).pipe(Effect.andThen(conversation.settle(turn))),
         })),
       );
     yield* Effect.gen(function* () {
@@ -271,7 +263,7 @@ it.effect("reports a steer read on the turn after a notification without a turn"
 it.effect.each([
   { sent: "is accepted", max: Option.none<number>(), answer: "Lint passed" },
   { sent: "is accepted under a wait limit", max: Option.some(6), answer: "Waiting for CI" },
-])("answers a bare steer that $sent before the grace period ends", ({ max, answer }) =>
+])("answers a steer that $sent before the grace period ends", ({ max, answer }) =>
   Effect.gen(function* () {
     const { output, sdk } = yield* openOutput([...answeredWithWork, tasks()]);
     const logs = infoLines();
@@ -282,7 +274,7 @@ it.effect.each([
       const result = yield* Effect.forkChild(running.result);
       while (snapshots(logs.lines) < 2) yield* Effect.yieldNow;
       yield* TestClock.adjust(Duration.subtract(BACKGROUND_TURN_GRACE, Duration.seconds(1)));
-      yield* running.steer(taskTurn("Also run the linter."));
+      yield* running.intervene(Steer.make({ message: "Also run the linter." }), noDelivery);
       yield* TestClock.adjust("2 seconds");
       assert.isUndefined(result.pollUnsafe(), "the steer's turn replaces the answer");
       if (Option.isSome(max)) yield* TestClock.adjust("1 minute");
@@ -371,18 +363,16 @@ it.effect("fails a session whose turn answered and went idle without a result", 
 );
 
 it.effect.each([
-  { steer: "a steer that Claude hasn't read", bare: false, sentFirst: true },
-  { steer: "a bare steer sent after the turn's last message", bare: true, sentFirst: false },
-])("answers $steer after a turn that goes idle without a result", ({ bare, sentFirst }) =>
+  { steer: "a steer that Claude hasn't read", sentFirst: true },
+  { steer: "a steer sent after the turn's last message", sentFirst: false },
+])("answers $steer after a turn that goes idle without a result", ({ sentFirst }) =>
   Effect.gen(function* () {
     const { output, sdk } = yield* openOutput([state("running")]);
     const logs = infoLines();
     yield* Effect.gen(function* () {
       const running = yield* (yield* ChildBackend).launch(request());
       const result = yield* Effect.forkChild(running.result);
-      const steer = bare
-        ? running.steer(taskTurn("Also run the linter."))
-        : running.intervene(Steer.make({ message: "Also run the linter." }), noDelivery);
+      const steer = running.intervene(Steer.make({ message: "Also run the linter." }), noDelivery);
       if (sentFirst) yield* steer;
       yield* Queue.offerAll(output, [assistant("Checking the logs."), tasks()]);
       while (snapshots(logs.lines) < 1) yield* Effect.yieldNow;
@@ -498,4 +488,172 @@ it.effect(
         Effect.scoped,
       );
     }),
+);
+
+/** Launches a child whose answer waits for background work, with a steer that Claude hasn't read. */
+const steeredWait = (frames: ReadonlyArray<ReturnType<typeof tasks>>) =>
+  Effect.gen(function* () {
+    const { output, sdk } = yield* openOutput([...answeredWithWork, ...frames]);
+    const logs = infoLines();
+    const context = yield* Layer.build(
+      claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer)),
+    );
+    const running = yield* Effect.flatMap(ChildBackend, (backend) =>
+      backend.launch(request()),
+    ).pipe(Effect.provide(context));
+    const result = yield* Effect.forkScoped(running.result);
+    while (!waiting(logs.lines) || snapshots(logs.lines) < 1 + frames.length)
+      yield* Effect.yieldNow;
+    const steer = Steer.make({ message: "Also run the linter." });
+    yield* running.intervene(steer, noDelivery);
+    /** Ends the steer without a turn, and waits until the session goes back to its answer. */
+    const withdraw = (...reports: ReadonlyArray<Parameters<typeof lifecycle>[1]>) =>
+      Effect.gen(function* () {
+        yield* Queue.offerAll(
+          output,
+          reports.map((report) => lifecycle(steer.id, report)),
+        );
+        while (!logs.lines.some((line) => line.includes("No requested or reported turn follows")))
+          yield* Effect.yieldNow;
+      });
+    return { output, logs, result, withdraw };
+  });
+
+it.effect.each([
+  { end: "cancels", reports: ["cancelled"] },
+  { end: "starts and completes", reports: ["queued", "started", "completed"] },
+] as const)(
+  "returns the waiting answer without another report once Claude $end the steer after the grace period",
+  ({ reports }) =>
+    Effect.gen(function* () {
+      const { result, withdraw } = yield* steeredWait([tasks()]);
+      yield* TestClock.adjust("1 day");
+      yield* withdraw(...reports);
+      assert.isUndefined(result.pollUnsafe(), "the grace period starts again");
+      yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
+      assert.strictEqual((yield* Fiber.join(result)).message, "Waiting for CI");
+    }).pipe(Effect.scoped),
+);
+
+it.effect("keeps waiting for background work that runs when Claude cancels the steer", () =>
+  Effect.gen(function* () {
+    const { output, logs, result, withdraw } = yield* steeredWait([]);
+    yield* withdraw("cancelled");
+    yield* TestClock.adjust("1 day");
+    assert.isUndefined(result.pollUnsafe(), "the work still runs");
+    yield* Queue.offer(output, tasks());
+    while (snapshots(logs.lines) < 2) yield* Effect.yieldNow;
+    yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
+    assert.strictEqual((yield* Fiber.join(result)).message, "Waiting for CI");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("counts the grace period from the end of the steer that outlasted the work", () =>
+  Effect.gen(function* () {
+    const { output, logs, result, withdraw } = yield* steeredWait([]);
+    yield* Queue.offer(output, tasks());
+    while (snapshots(logs.lines) < 2) yield* Effect.yieldNow;
+    const beforeGrace = Duration.subtract(BACKGROUND_TURN_GRACE, Duration.seconds(1));
+    yield* TestClock.adjust(beforeGrace);
+    yield* withdraw("cancelled");
+    yield* TestClock.adjust(beforeGrace);
+    assert.isUndefined(result.pollUnsafe(), "the steer ended less than a grace period ago");
+    yield* TestClock.adjust("1 second");
+    assert.strictEqual((yield* Fiber.join(result)).message, "Waiting for CI");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("answers a turn that only its assistant message shows, after a grace period", () =>
+  Effect.gen(function* () {
+    const { output, sdk } = yield* openOutput([...answeredWithWork, tasks()]);
+    const logs = infoLines();
+    yield* Effect.gen(function* () {
+      const running = yield* (yield* ChildBackend).launch(request());
+      const result = yield* Effect.forkChild(running.result);
+      while (snapshots(logs.lines) < 2) yield* Effect.yieldNow;
+      yield* Queue.offerAll(output, [assistant("CI failed; fixing it."), tasks()]);
+      while (snapshots(logs.lines) < 3) yield* Effect.yieldNow;
+      yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
+      assert.isUndefined(result.pollUnsafe(), "the turn runs");
+      yield* Queue.offerAll(output, [answered("CI fixed"), state("idle")]);
+      assert.strictEqual((yield* Fiber.join(result)).message, "CI fixed");
+    }).pipe(
+      Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
+      Effect.scoped,
+    );
+  }),
+);
+
+it.effect("returns the waiting answer after a notification without a turn or an idle state", () =>
+  Effect.gen(function* () {
+    const { output, sdk } = yield* openOutput(answeredWithWork);
+    const logs = infoLines();
+    yield* Effect.gen(function* () {
+      const running = yield* (yield* ChildBackend).launch(request());
+      const result = yield* Effect.forkChild(running.result);
+      while (!waiting(logs.lines)) yield* Effect.yieldNow;
+      yield* Queue.offerAll(output, [tasks(), state("running"), turnlessNotification, tasks()]);
+      while (snapshots(logs.lines) < 3) yield* Effect.yieldNow;
+      yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
+      assert.strictEqual((yield* Fiber.join(result)).message, "Waiting for CI");
+    }).pipe(
+      Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
+      Effect.scoped,
+    );
+  }),
+);
+
+it.effect("gives a result's queued turn to the steer sent before it, not to a later one", () =>
+  Effect.gen(function* () {
+    const { output, query, sdk } = yield* openOutput([state("running")]);
+    yield* Effect.gen(function* () {
+      const running = yield* (yield* ChildBackend).launch(request());
+      const result = yield* Effect.forkChild(running.result);
+      const reading = yield* Deferred.make<void>();
+      const read = yield* Deferred.make<void>();
+      const [first, queued, later] = ["Check the logs.", "Run the linter.", "Push."].map(
+        (message) => Steer.make({ message }),
+      );
+      assert(first !== undefined && queued !== undefined && later !== undefined);
+      // The read report of the first steer holds the conversation's lock.
+      yield* running.intervene(first, () =>
+        Deferred.succeed(reading, undefined).pipe(Effect.andThen(Deferred.await(read))),
+      );
+      yield* running.intervene(queued, noDelivery);
+      yield* Queue.offerAll(output, [
+        { ...assistant("Logs checked"), user_message_uuids: [first.id] },
+        { ...answered("Logs checked"), queued_turn_count: 1 },
+      ]);
+      yield* Deferred.await(reading);
+      // The child asks for a message after the login event, the running state, and both frames.
+      while (query.reads < 5) yield* Effect.promise(() => Promise.resolve());
+      const sending = yield* running
+        .intervene(later, noDelivery)
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.succeed(read, undefined);
+      yield* Fiber.join(sending);
+      yield* Queue.offerAll(output, [
+        state("idle"),
+        state("running"),
+        {
+          type: "assistant",
+          message: {
+            model: "claude-sonnet-4-6",
+            content: [{ type: "tool_use", id: "lint", name: "Bash", input: { command: "lint" } }],
+          },
+        },
+        {
+          type: "user",
+          message: { content: [{ type: "tool_result", tool_use_id: "lint", content: "ok" }] },
+        },
+        assistant("Lint passed"),
+        { ...answered("Lint passed"), user_message_uuids: [queued.id] },
+        lifecycle(later.id, "cancelled"),
+        state("idle"),
+      ]);
+      const { message, answeredOperator } = yield* Fiber.join(result);
+      assert.strictEqual(message, "Lint passed");
+      assert.isFalse(answeredOperator, "the steer started the turn, before its tool call");
+    }).pipe(Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk))), Effect.scoped);
+  }),
 );

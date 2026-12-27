@@ -11,7 +11,6 @@ import { Clock, Deferred, Duration, Effect, Fiber, Option, Predicate } from "eff
 import { TestClock } from "effect/testing";
 import { RestartState, SessionOperationError } from "../../../src/runtime.ts";
 import { sessionChannel } from "../../../src/harness/session.ts";
-import { taskTurn } from "../../../src/harness/user-turn.ts";
 import { BACKGROUND_TURN_GRACE } from "../../../src/harness/conversation/background.ts";
 import { sessionConversation } from "../../../src/harness/conversation/conversation.ts";
 import {
@@ -462,7 +461,7 @@ describe("background work", () => {
         yield* session.turnReported;
         yield* TestClock.adjust("7 minutes");
         assert.isUndefined(session.result.pollUnsafe(), "the reported turn keeps the session open");
-        yield* session.turnSkipped;
+        yield* session.settle(Option.none());
         yield* TestClock.adjust(Duration.subtract(after, Duration.seconds(1)));
         assert.isUndefined(session.result.pollUnsafe(), "the answer waits again");
         yield* TestClock.adjust("1 second");
@@ -485,37 +484,16 @@ describe("background work", () => {
         yield* session.finish("Watching CI");
         yield* TestClock.adjust("10 minutes");
         yield* session.turnReported;
-        yield* session.turnSkipped;
+        yield* session.settle(Option.none());
         assert.isUndefined(session.result.pollUnsafe(), "the Hold keeps the restored answer");
         yield* session.turnReported;
         yield* session.intervene(Release.make(), noDelivery);
         assert.isUndefined(session.result.pollUnsafe(), "the reported turn keeps the session open");
-        yield* session.turnSkipped;
+        yield* session.settle(Option.none());
         assert.strictEqual((yield* Fiber.join(session.result)).message, "Watching CI");
         const events = yield* session.events;
         assert.deepStrictEqual(limitsPassed(events), [true]);
       }),
-  );
-
-  it.effect("keeps the passed limit of a kept answer when the bare steer ends without a turn", () =>
-    Effect.gen(function* () {
-      const session = yield* conversation(
-        child("kept-steer-withdrawn"),
-        { held: true },
-        Option.some(10),
-      );
-      yield* session.reportBackground(Option.some([ciWatch]));
-      yield* session.finish("Watching CI");
-      yield* TestClock.adjust("10 minutes");
-      yield* session.steer(taskTurn("Check the logs."), () => Effect.succeed("next-turn" as const));
-      yield* session.intervene(Release.make(), noDelivery);
-      yield* session.withdrawUnlessUnread(Effect.succeed(1));
-      assert.isUndefined(session.result.pollUnsafe(), "a pending steer starts a turn");
-      yield* session.withdrawUnlessUnread(Effect.succeed(0));
-      assert.strictEqual((yield* Fiber.join(session.result)).message, "Watching CI");
-      const events = yield* session.events;
-      assert.deepStrictEqual(limitsPassed(events), [true]);
-    }),
   );
 
   it.effect("reports no idle session when it restores the kept answer of a paused session", () =>
@@ -526,7 +504,7 @@ describe("background work", () => {
       yield* session.intervene(Interrupt.make(), noDelivery);
       yield* session.intervene(ReturnAnswer.make(), noDelivery);
       yield* session.turnReported;
-      yield* session.turnSkipped;
+      yield* session.settle(Option.none());
       const emitted = yield* session.emitted;
       assert.deepStrictEqual(emitted, [
         "BackgroundWorkUpdated",
@@ -563,7 +541,7 @@ describe("background work", () => {
           [
             "Info",
             [
-              "Session can no longer restore the answer that a reported turn dropped",
+              "Session can no longer restore the answer that a requested or reported turn dropped",
               { ...fields, reason: "turn started", answer: "Waiting" },
             ],
           ],
@@ -586,7 +564,7 @@ describe("background work", () => {
         if (successor === "a model turn") yield* session.turnStarted;
         else if (successor === "a steer") yield* steer;
         else if (successor === "a process restart") yield* session.processLost;
-        yield* session.turnSkipped;
+        yield* session.settle(Option.none());
         yield* TestClock.adjust("1 day");
         assert.isUndefined(session.result.pollUnsafe(), "the old answer doesn't return");
         yield* session.turnStarted;
@@ -727,9 +705,10 @@ describe("background work", () => {
 
   /**
    * Starts a conversation whose harness takes a steer only after `unlock`, or refuses it after
-   * `refuse`. `lock` sends a steer, which holds the conversation's lock until then.
+   * `refuse`. `lock` sends a steer, which holds the conversation's lock until then. With `lost`, the
+   * harness got that steer from an earlier process and has a two-minute wait limit for its turn.
    */
-  const lockedBySteer = (id: string, held = false) =>
+  const lockedBySteer = (id: string, held = false, lost: Option.Option<Steer> = Option.none()) =>
     Effect.gen(function* () {
       const session = child(id);
       const channel = yield* sessionChannel({ sessionId: session.id, label: "Conversation test" });
@@ -738,7 +717,8 @@ describe("background work", () => {
       const controls = yield* sessionConversation({
         session,
         channel,
-        policy: policyOf(RestartState.make({ held })),
+        policy: policyOf(RestartState.make({ held, unread: Option.toArray(lost) })),
+        submitted: Option.toArray(lost).map((steer) => steer.id),
         decode: testReceipts,
         send: () =>
           Deferred.succeed(sending, undefined).pipe(
@@ -747,7 +727,7 @@ describe("background work", () => {
           ),
         pause: Effect.void,
         beforeFinish: Effect.void,
-        maxBackgroundWaitMinutes: Option.none(),
+        maxBackgroundWaitMinutes: Option.as(lost, 2),
       });
       const lock = controls
         .intervene(Steer.make({ message: "Check the logs too." }), noDelivery)
@@ -780,7 +760,7 @@ describe("background work", () => {
         yield* session.reportBackground(nothingRuns);
         if (restored) {
           yield* session.turnReported;
-          yield* session.turnSkipped;
+          yield* session.settle(Option.none());
         }
         yield* TestClock.adjust(almostGrace);
         yield* session.intervene(Steer.make({ message: "Check the logs." }), noDelivery);
@@ -820,6 +800,33 @@ describe("background work", () => {
     }),
   );
 
+  it.effect.each([
+    { send: "is accepted", fails: false },
+    { send: "fails", fails: true },
+    { send: "is interrupted", fails: true },
+  ])("a steer that $send at the limit for a lost one fails the session: $fails", (example) =>
+    Effect.gen(function* () {
+      const { channel, controls, lock, refuse, unlock } = yield* lockedBySteer(
+        "steer-at-input-limit",
+        false,
+        Option.some(Steer.make({ message: "Also check lint." })),
+      );
+      yield* controls.idleWithInput;
+      yield* TestClock.adjust("119 seconds");
+      const steer = yield* lock;
+      yield* TestClock.adjust("2 seconds");
+      const during = yield* Deferred.isDone(channel.result);
+      assert.isFalse(during, "the steer that is being sent can start a turn");
+      if (example.send === "is accepted") yield* unlock;
+      else if (example.send === "fails") yield* refuse;
+      else yield* Fiber.interrupt(steer);
+      yield* Fiber.await(steer);
+      yield* TestClock.adjust("10 hours");
+      const failed = yield* Deferred.isDone(channel.result);
+      assert.strictEqual(failed, example.fails);
+    }),
+  );
+
   it.effect("applies a reported turn after an answer that waits for the lock before it", () =>
     Effect.gen(function* () {
       const { channel, controls, lock, unlock } = yield* lockedBySteer("reported-turn-order");
@@ -851,9 +858,9 @@ describe("background work", () => {
       yield* controls.turnReported;
       yield* controls.intervene(Release.make(), noDelivery);
       const steer = yield* lock;
-      const skipped = yield* controls.turnSkipped.pipe(
-        Effect.forkChild({ startImmediately: true }),
-      );
+      const skipped = yield* controls
+        .settle(Option.none())
+        .pipe(Effect.forkChild({ startImmediately: true }));
       yield* unlock;
       yield* Fiber.join(steer);
       yield* Fiber.join(skipped);

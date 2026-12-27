@@ -1,7 +1,7 @@
 // @module-tag timing
 import { assert, it } from "@effect/vitest";
 import { HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
-import { OperatorMessage, Release, Steer } from "@usine/core/attempt/channel";
+import { Interrupt, OperatorMessage, Release, Steer } from "@usine/core/attempt/channel";
 import {
   type Cause,
   Deferred,
@@ -35,6 +35,7 @@ import {
   state,
   tasks,
   turnDriver,
+  turnlessNotification,
   workerCommands,
 } from "./fixture.ts";
 
@@ -204,6 +205,483 @@ it.effect("answers a restored steer that Claude reports long after a turn withou
       ]);
       assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
     }).pipe(Effect.scoped, Effect.provide(layer.pipe(Layer.provideMerge(logs.layer))));
+  }).pipe(Effect.scoped),
+);
+
+// Claude can write the result of the turn that ran before the restart after the restore, so that
+// result says nothing about the restored steer.
+it.effect.each([
+  { old: "counts no queued turn", names: false, sessionStates: true, queued: false },
+  { old: "names only an earlier message", names: true, sessionStates: true, queued: false },
+  {
+    old: "arrives before the steer's queued report",
+    names: false,
+    sessionStates: true,
+    queued: true,
+  },
+  {
+    old: "names an earlier message without session states",
+    names: true,
+    sessionStates: false,
+    queued: false,
+  },
+])(
+  "answers a restored steer when the earlier turn's result $old",
+  ({ names, sessionStates, queued }) =>
+    Effect.gen(function* () {
+      const { output, layer } = yield* retainedSdk;
+      const steer = Steer.make({ message: "Also check lint" });
+      const earlier = Steer.make({ message: "Build it" });
+      const logs = infoLines();
+      yield* Effect.gen(function* () {
+        const running = yield* (yield* ChildBackend).launch(
+          reattach({ unread: [{ id: steer.id, message: steer.message }] }),
+        );
+        const events = yield* running.events.pipe(Stream.runCollect, Effect.forkScoped);
+        const result = yield* Effect.forkScoped(running.result);
+        const states = (next: "running" | "idle") => (sessionStates ? [state(next)] : []);
+        const named = (id: string) => (names ? { user_message_uuids: [id] } : {});
+        yield* Queue.offerAll(output, [
+          ...states("running"),
+          assistant("Built"),
+          { ...answered("Built"), ...named(earlier.id) },
+          ...(queued ? [lifecycle(steer.id, "queued")] : []),
+          ...states("idle"),
+          tasks(),
+        ]);
+        while (snapshots(logs.lines) < 1) yield* Effect.yieldNow;
+        assert.isUndefined(result.pollUnsafe(), "the restored steer starts a turn");
+        yield* Queue.offerAll(output, [
+          ...states("running"),
+          assistant("Lint passed"),
+          { ...answered("Lint passed"), ...named(steer.id) },
+          ...states("idle"),
+        ]);
+        assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+        const tags = (yield* Fiber.join(events)).map(({ _tag }) => _tag);
+        assert.deepStrictEqual(
+          tags.filter((tag) => ["BackgroundWorkUpdated", "OperatorMessageRead"].includes(tag)),
+          ["BackgroundWorkUpdated", "OperatorMessageRead"],
+          "only the steer's own turn, after the snapshot, reads it",
+        );
+      }).pipe(Effect.scoped, Effect.provide(layer.pipe(Layer.provideMerge(logs.layer))));
+    }).pipe(Effect.scoped),
+);
+
+/** Reattaches a process that has an unread steer, and returns its controls. */
+const restoredSteer = (fields: Parameters<typeof reattach>[0] = {}) =>
+  Effect.gen(function* () {
+    const { inputs, output, outputs, lost, layer } = yield* retainedSdk;
+    const steer = Steer.make({ message: "Also check lint" });
+    const logs = infoLines();
+    const context = yield* Layer.build(layer.pipe(Layer.provideMerge(logs.layer)));
+    const running = yield* Effect.flatMap(ChildBackend, (backend) =>
+      backend.launch(reattach({ unread: [{ id: steer.id, message: steer.message }], ...fields })),
+    ).pipe(Effect.provide(context));
+    const events = yield* running.events.pipe(
+      Stream.runCollect,
+      Effect.map((all) => all.map(({ _tag }) => _tag)),
+      Effect.forkScoped,
+    );
+    const result = yield* Effect.forkScoped(running.result);
+    /** Writes `frames` and waits until the child read them. */
+    const write = (...frames: ReadonlyArray<Schema.Json>) =>
+      Effect.gen(function* () {
+        const before = snapshots(logs.lines);
+        yield* Queue.offerAll(output, [...frames, tasks()]);
+        while (snapshots(logs.lines) === before) yield* Effect.yieldNow;
+      });
+    return { running, inputs, output, outputs, lost, steer, events, result, logs, write };
+  });
+
+it.effect.each([
+  {
+    evidence: "an earlier result counted it",
+    before: () => [
+      assistant("Built"),
+      { ...answered("Built"), queued_turn_count: 1 },
+      state("running"),
+    ],
+  },
+  {
+    evidence: "Claude reported it queued and started",
+    before: (id: string) => [lifecycle(id, "queued"), lifecycle(id, "started")],
+  },
+])("reads a restored steer at a result's count, before any idle state, once $evidence", (row) =>
+  Effect.gen(function* () {
+    const { output, steer, events, result, write } = yield* restoredSteer();
+    yield* write(state("running"), ...row.before(steer.id));
+    assert.isUndefined(result.pollUnsafe(), "the steer's turn follows");
+    yield* Queue.offerAll(output, [
+      assistant("Lint passed"),
+      answered("Lint passed"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+    const read = (yield* Fiber.join(events)).filter((tag) => tag === "OperatorMessageRead");
+    assert.lengthOf(read, 1);
+  }).pipe(Effect.scoped),
+);
+
+it.effect.each(["cancelled", "completed"] as const)(
+  "returns the result that counted a restored steer once Claude reports the steer %s",
+  (end) =>
+    Effect.gen(function* () {
+      const { output, steer, result, write } = yield* restoredSteer();
+      yield* write(
+        state("running"),
+        assistant("Built"),
+        { ...answered("Built"), queued_turn_count: 1 },
+        state("idle"),
+      );
+      assert.isUndefined(result.pollUnsafe(), "the restored steer starts a turn");
+      yield* Queue.offer(output, lifecycle(steer.id, end));
+      assert.strictEqual((yield* Fiber.join(result)).message, "Built");
+    }).pipe(Effect.scoped),
+);
+
+// Claude reads its input in order, so what it shows about one restored steer holds for those before
+// it and says nothing about those after it.
+it.effect("answers the second restored steer after a turn that Claude started for the first", () =>
+  Effect.gen(function* () {
+    const [first, second] = ["Check the logs", "Also check lint"].map((message) =>
+      Steer.make({ message }),
+    );
+    assert(first !== undefined && second !== undefined);
+    const { output, events, result, write } = yield* restoredSteer({ unread: [first, second] });
+    yield* write(
+      state("running"),
+      lifecycle(first.id, "queued"),
+      lifecycle(first.id, "started"),
+      assistant("Logs checked"),
+      answered("Logs checked"),
+      state("idle"),
+    );
+    assert.isUndefined(result.pollUnsafe(), "the second steer starts a turn");
+    yield* Queue.offerAll(output, [
+      state("running"),
+      assistant("Lint passed"),
+      answered("Lint passed"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+    assert.deepStrictEqual(
+      (yield* Fiber.join(events)).filter((tag) =>
+        ["BackgroundWorkUpdated", "OperatorMessageRead"].includes(tag),
+      ),
+      ["OperatorMessageRead", "BackgroundWorkUpdated", "OperatorMessageRead"],
+      "each turn reads its own steer",
+    );
+  }).pipe(Effect.scoped),
+);
+
+it.effect("reads both restored steers in a turn whose answer names only the second", () =>
+  Effect.gen(function* () {
+    const [first, second] = ["Check the logs", "Also check lint"].map((message) =>
+      Steer.make({ message }),
+    );
+    assert(first !== undefined && second !== undefined);
+    const { output, events, result } = yield* restoredSteer({ unread: [first, second] });
+    yield* Queue.offerAll(output, [
+      state("running"),
+      { ...assistant("Both checked"), user_message_uuids: [second.id] },
+      answered("Both checked"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(result)).message, "Both checked");
+    const read = (yield* Fiber.join(events)).filter((tag) => tag === "OperatorMessageRead");
+    assert.lengthOf(read, 2);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("returns the result that counted an unlisted message once Claude completes it", () =>
+  Effect.gen(function* () {
+    const { output, steer, result, write } = yield* restoredSteer();
+    const unlisted = Steer.make({ message: "Check the logs" });
+    yield* write(
+      state("running"),
+      assistant("Built"),
+      { ...answered("Built"), queued_turn_count: 2 },
+      state("idle"),
+      lifecycle(unlisted.id, "queued"),
+      lifecycle(steer.id, "cancelled"),
+    );
+    assert.isUndefined(result.pollUnsafe(), "the unlisted message starts a turn");
+    yield* Queue.offer(output, lifecycle(unlisted.id, "completed"));
+    assert.strictEqual((yield* Fiber.join(result)).message, "Built");
+  }).pipe(Effect.scoped),
+);
+
+const oldTurn = [state("running"), assistant("Built"), answered("Built"), state("idle")];
+const limited = { maxBackgroundWaitMinutes: Option.some(2) };
+const lostInput =
+  "The agent started no turn for a message within the wait limit of 2m. The message can be lost.";
+
+it.effect("fails at the wait limit when Claude never reports a restored steer", () =>
+  Effect.gen(function* () {
+    const { result, write } = yield* restoredSteer(limited);
+    yield* write(...oldTurn);
+    yield* TestClock.adjust("119 seconds");
+    // A turn that Claude reports and ends without a model turn doesn't extend the limit.
+    yield* write(state("running"), state("idle"));
+    assert.isUndefined(result.pollUnsafe(), "the steer can still start a turn");
+    yield* TestClock.adjust("1 second");
+    const failure = yield* result.pipe(Fiber.join, Effect.flip);
+    assert.strictEqual(failure._tag, "AgentResultError");
+    assert.strictEqual(failure.message, lostInput);
+  }).pipe(Effect.scoped),
+);
+
+it.effect.each([
+  {
+    shown: "Claude's reports show",
+    frames: (id: string) => [state("running"), lifecycle(id, "started")],
+  },
+  { shown: "only an assistant message shows", frames: () => [assistant("Linting")] },
+  { shown: "only a running state shows", frames: () => [state("running")] },
+  { shown: "only a started report shows", frames: (id: string) => [lifecycle(id, "started")] },
+])("answers a restored steer whose turn, which $shown, outlasts the wait limit", ({ frames }) =>
+  Effect.gen(function* () {
+    const { output, steer, result, write } = yield* restoredSteer(limited);
+    yield* write(...oldTurn);
+    yield* TestClock.adjust("1 minute");
+    yield* write(...frames(steer.id));
+    yield* TestClock.adjust("10 minutes");
+    assert.isUndefined(result.pollUnsafe(), "the steer's turn runs");
+    yield* Queue.offerAll(output, [
+      assistant("Lint passed"),
+      answered("Lint passed"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("answers a steer sent while Claude doesn't report an earlier one", () =>
+  Effect.gen(function* () {
+    const { running, output, result, write } = yield* restoredSteer(limited);
+    yield* write(...oldTurn);
+    yield* TestClock.adjust("1 minute");
+    yield* running.intervene(Steer.make({ message: "Check lint now" }), noDelivery);
+    yield* TestClock.adjust("90 seconds");
+    assert.isUndefined(result.pollUnsafe(), "the new steer ends the wait for the earlier one");
+    yield* Queue.offerAll(output, [
+      state("running"),
+      assistant("Lint passed"),
+      answered("Lint passed"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+  }).pipe(Effect.scoped),
+);
+
+it.effect.each([
+  { end: "cancelled", reports: ["queued", "cancelled"] },
+  { end: "completed", reports: ["queued", "completed"] },
+  { end: "started and completed", reports: ["queued", "started", "completed"] },
+] as const)(
+  "fails at the wait limit for a lost steer after a later steer is $end without a turn",
+  ({ reports }) =>
+    Effect.gen(function* () {
+      const { running, result, logs, write } = yield* restoredSteer(limited);
+      yield* write(...oldTurn);
+      yield* TestClock.adjust("1 minute");
+      const later = Steer.make({ message: "Check lint now" });
+      yield* running.intervene(later, noDelivery).pipe(Effect.provide(logs.layer));
+      assert.isTrue(
+        logs.lines.some((line) => line.includes("Stopping the wait") && line.includes("new input")),
+        "the log says why the limit stopped",
+      );
+      yield* write(...reports.map((report) => lifecycle(later.id, report)));
+      yield* TestClock.adjust("119 seconds");
+      assert.isUndefined(result.pollUnsafe(), "the limit counts from the end of the later steer");
+      yield* TestClock.adjust("1 second");
+      const failure = yield* result.pipe(Fiber.join, Effect.flip);
+      assert.strictEqual(failure.message, lostInput);
+    }).pipe(Effect.scoped),
+);
+
+it.effect("answers a later steer whose turn outlasts the wait limit of a lost one", () =>
+  Effect.gen(function* () {
+    const { running, output, result, write } = yield* restoredSteer(limited);
+    yield* write(...oldTurn);
+    const later = Steer.make({ message: "Check lint now" });
+    yield* running.intervene(later, noDelivery);
+    yield* write(lifecycle(later.id, "queued"), lifecycle(later.id, "started"));
+    yield* TestClock.adjust("10 minutes");
+    assert.isUndefined(result.pollUnsafe(), "the later steer's turn runs");
+    yield* Queue.offerAll(output, [
+      assistant("Lint passed"),
+      answered("Lint passed"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+  }).pipe(Effect.scoped),
+);
+
+/** Restores two unread steers, and has an idle Claude start only the first after one minute. */
+const firstStarted = (restarted = false) =>
+  Effect.gen(function* () {
+    const first = Steer.make({ message: "Check the logs" });
+    const second = Steer.make({ message: "Also check lint" });
+    const session = yield* restoredSteer({ ...limited, unread: [first, second] });
+    yield* session.write(...oldTurn);
+    if (restarted) {
+      const later = Steer.make({ message: "Check the docs" });
+      yield* session.running.intervene(later, noDelivery);
+      yield* session.write(lifecycle(later.id, "queued"), lifecycle(later.id, "cancelled"));
+    }
+    yield* TestClock.adjust("1 minute");
+    yield* session.write(lifecycle(first.id, "started"));
+    yield* TestClock.adjust("10 minutes");
+    assert.isUndefined(session.result.pollUnsafe(), "the first steer can run a turn");
+    return { ...session, first, second };
+  });
+
+// Claude reads its input in order, so the second steer waits for the first without being lost.
+it.effect.each([
+  { limit: "the wait limit", restarted: false },
+  { limit: "a wait limit that a cancelled steer restarted", restarted: true },
+])("answers a started steer whose turn outlasts $limit for the steer behind it", ({ restarted }) =>
+  Effect.gen(function* () {
+    const { output, result } = yield* firstStarted(restarted);
+    yield* Queue.offerAll(output, [
+      assistant("Both checked"),
+      answered("Both checked"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(result)).message, "Both checked");
+  }).pipe(Effect.scoped),
+);
+
+it.effect.each([
+  { end: "Claude completes", frames: (id: string) => [lifecycle(id, "completed")] },
+  { end: "an idle state ends", frames: () => [state("idle")] },
+])("fails at the wait limit for a lost steer after $end the one before it", ({ frames }) =>
+  Effect.gen(function* () {
+    const { first, result, write } = yield* firstStarted();
+    yield* write(...frames(first.id));
+    yield* TestClock.adjust("119 seconds");
+    assert.isUndefined(result.pollUnsafe(), "the limit counts from the end of the first steer");
+    yield* TestClock.adjust("1 second");
+    const failure = yield* result.pipe(Fiber.join, Effect.flip);
+    assert.strictEqual(failure.message, lostInput);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("returns the earlier answer when a started steer and the one behind it get no turn", () =>
+  Effect.gen(function* () {
+    const { output, first, second, result, write } = yield* firstStarted();
+    yield* write(lifecycle(first.id, "completed"));
+    assert.isUndefined(result.pollUnsafe(), "the second steer can start a turn");
+    yield* Queue.offer(output, lifecycle(second.id, "cancelled"));
+    assert.strictEqual((yield* Fiber.join(result)).message, "Built");
+  }).pipe(Effect.scoped),
+);
+
+// Without an idle state after it, the restored steer's turn can run without a sign.
+it.effect.each([
+  {
+    unseen: "Claude reports a running state and a notification",
+    old: oldTurn,
+    after: [state("running"), turnlessNotification],
+  },
+  {
+    unseen: "a version without session states answers an earlier message",
+    old: [
+      assistant("Built"),
+      {
+        ...answered("Built"),
+        user_message_uuids: [Steer.make({ message: "Build it" }).id],
+      },
+    ],
+    after: [],
+  },
+])("sets no wait limit once $unseen", ({ old, after }) =>
+  Effect.gen(function* () {
+    const { running, output, result, write } = yield* restoredSteer(limited);
+    yield* write(...old);
+    const later = Steer.make({ message: "Check lint now" });
+    yield* running.intervene(later, noDelivery);
+    yield* write(lifecycle(later.id, "queued"), ...after, lifecycle(later.id, "cancelled"));
+    yield* TestClock.adjust("10 minutes");
+    assert.isUndefined(result.pollUnsafe(), "the restored steer's turn can run");
+    yield* Queue.offerAll(output, [
+      assistant("Lint passed"),
+      answered("Lint passed"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+  }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "doesn't fail an answer that waits for background work at the limit of a cancelled steer",
+  () =>
+    Effect.gen(function* () {
+      const { steer, result, write } = yield* restoredSteer(limited);
+      yield* write(...oldTurn);
+      yield* TestClock.adjust("1 minute");
+      yield* write(tasks("CI"), lifecycle(steer.id, "cancelled"));
+      yield* TestClock.adjust("90 seconds");
+      assert.isUndefined(result.pollUnsafe(), "the answer waits for its own limit");
+      yield* TestClock.adjust("30 seconds");
+      assert.strictEqual((yield* Fiber.join(result)).message, "Built");
+    }).pipe(Effect.scoped),
+);
+
+it.effect("keeps a paused session open past the wait limit for a lost steer", () =>
+  Effect.gen(function* () {
+    const { running, output, result, write } = yield* restoredSteer(limited);
+    yield* write(...oldTurn);
+    yield* running.intervene(Interrupt.make(), noDelivery);
+    yield* TestClock.adjust("10 minutes");
+    assert.isUndefined(result.pollUnsafe(), "the pause waits for the operator");
+    yield* running.intervene(Steer.make({ message: "Check lint now" }), noDelivery);
+    yield* Queue.offerAll(output, [
+      state("running"),
+      assistant("Lint passed"),
+      answered("Lint passed"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("doesn't apply the wait limit of a lost process to the process that replaces it", () =>
+  Effect.gen(function* () {
+    const { inputs, output, outputs, lost, steer, result, write } = yield* restoredSteer(limited);
+    yield* write(...oldTurn);
+    yield* TestClock.adjust("1 minute");
+    yield* Queue.offer(output, lost);
+    let sent = yield* Queue.take(inputs);
+    while (sent.uuid !== steer.id) sent = yield* Queue.take(inputs);
+    yield* TestClock.adjust("4 minutes");
+    assert.isUndefined(result.pollUnsafe(), "the new process runs the steer's turn");
+    const replacement = outputs[1];
+    assert(replacement !== undefined);
+    yield* Queue.offerAll(replacement, [
+      state("running"),
+      assistant("Lint passed"),
+      answered("Lint passed"),
+      state("idle"),
+    ]);
+    assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("counts the wait limit for a restored steer from the Release of a held session", () =>
+  Effect.gen(function* () {
+    const { running, result, write } = yield* restoredSteer({ ...limited, held: true });
+    yield* write(...oldTurn);
+    yield* TestClock.adjust("10 minutes");
+    assert.isUndefined(result.pollUnsafe(), "the Hold keeps the session open");
+    yield* running.intervene(Release.make(), noDelivery);
+    yield* TestClock.adjust("119 seconds");
+    assert.isUndefined(result.pollUnsafe(), "the limit counts from the Release");
+    yield* TestClock.adjust("1 second");
+    const failure = yield* result.pipe(Fiber.join, Effect.flip);
+    assert.strictEqual(failure.message, lostInput);
   }).pipe(Effect.scoped),
 );
 

@@ -713,7 +713,8 @@ export class Settings extends Schema.Class<Settings, Brand.Brand<"@usine/config/
   /**
    * The minutes an idle child that answered waits for its background work to start a turn, or
    * `None` for no limit. When the limit passes, the child returns its answer and its background
-   * tasks stop.
+   * tasks stop. It also limits how long an idle Claude Code child can take to start the turn of a
+   * message, after which the child fails.
    */
   maxBackgroundWaitMinutes: Schema.OptionFromOptionalKey(PositiveInt),
   /**

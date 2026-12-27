@@ -6,6 +6,7 @@ import {
   HarnessSession,
   HarnessSessionId,
 } from "@usine/core/agent/session";
+import { Steer } from "@usine/core/attempt/channel";
 import { WorkerName } from "@usine/core/worker";
 import { Effect, Fiber, Logger, Option, Schema, Stream } from "effect";
 import { LocalProcess } from "../../src/child-host/child-host.ts";
@@ -63,7 +64,10 @@ await Effect.gen(function* () {
               message: "Pi session was not found",
               cause: "missing",
             });
-          yield* reopened.value.running.steer(request.prompt);
+          yield* reopened.value.running.intervene(
+            Steer.make({ message: request.prompt }),
+            () => Effect.void,
+          );
           return reopened.value.running;
         });
   const events = yield* running.events.pipe(Stream.runCollect, Effect.forkChild);

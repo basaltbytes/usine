@@ -928,10 +928,6 @@ const makeCodexSessions = Effect.gen(function* () {
       events: Stream.fromQueue(channel.events),
       interrupt,
       result: Deferred.await(channel.result),
-      steer: (message: UserTurnText) =>
-        conversation
-          .steer(message, (own) => steer({ kind: "own", message: own }))
-          .pipe(Effect.asVoid),
       intervene: conversation.intervene,
     } satisfies RunningSession;
     const { turnActive } = yield* Ref.get(state);

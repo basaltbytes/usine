@@ -13,7 +13,6 @@ import {
   SESSION,
   shell,
 } from "./scripted-bridge.ts";
-import { taskTurn } from "../../src/harness/user-turn.ts";
 
 const CHILD = "ses_child";
 
@@ -104,7 +103,7 @@ describe("OpenCode turn", () => {
       Effect.gen(function* () {
         const { bridge, running } = yield* launched("OLD");
         const steering = yield* Effect.forkScoped(
-          running.steer(taskTurn("Reply STEERED instead.")),
+          running.intervene(Steer.make({ message: "Reply STEERED instead." }), () => Effect.void),
         );
         const posted = yield* bridge.request;
         yield* bridge.reply(posted, 200, { data: { id: "msg_own" } });
@@ -128,33 +127,30 @@ describe("OpenCode turn", () => {
       }).pipe(Effect.scoped),
   );
 
-  for (const { end, order, answer } of [
-    { end: "delivered", order: "after", answer: "STEERED" },
-    { end: "delivered", order: "before", answer: "OLD" },
-    { end: "cancelled", order: "after", answer: "OLD" },
+  for (const { end, answer } of [
+    { end: "delivered", answer: "STEERED" },
+    { end: "cancelled", answer: "OLD" },
   ] as const)
     it.live(
-      `ends the paused turn with ${answer} once OpenCode ${end} the late steer ${order} the interrupt, before its post's answer`,
+      `answers ${answer} once OpenCode ${end} the late steer after the interrupt, before its post's answer`,
       () =>
         Effect.gen(function* () {
-          const { bridge, running, until } = yield* launched("OLD");
+          const { bridge, running } = yield* launched("OLD");
           yield* interrupted(bridge, running);
-          // A steer without an operator message ID gets its inbox ID only from the post's answer.
           const steering = yield* Effect.forkScoped(
-            running.steer(taskTurn("Reply STEERED instead.")),
+            running.intervene(Steer.make({ message: "Reply STEERED instead." }), () => Effect.void),
           );
           const posted = yield* bridge.request;
+          const id = assertPrompt(posted, "Reply STEERED instead.");
+          assert(Option.isSome(id));
           const steerEnds = event(
             end === "delivered" ? "session.inbox.delivered" : "session.inbox.cancelled",
-            { inboxID: "msg_late" },
+            { inboxID: id.value },
           );
-          // Delivered before the interrupt, the steer is read by the interrupted execution.
-          const lines =
-            order === "after" ? [...oldExecutionEnds, steerEnds] : [steerEnds, ...oldExecutionEnds];
-          for (const line of lines) yield* bridge.emit(line);
+          for (const line of [...oldExecutionEnds, steerEnds]) yield* bridge.emit(line);
           // OpenCode answers the post only after it reported the steer's end.
           yield* Effect.sleep("50 millis");
-          yield* bridge.reply(posted, 200, { data: { id: "msg_late" } });
+          yield* bridge.reply(posted, 200, { data: { id: id.value } });
           yield* Fiber.join(steering);
           if (answer === "STEERED")
             for (const line of [
@@ -164,12 +160,11 @@ describe("OpenCode turn", () => {
               event("session.execution.succeeded"),
             ])
               yield* bridge.emit(line);
-          const idle = yield* until("SessionIdle").pipe(Effect.timeoutOption("2 seconds"));
-          assert(Option.isSome(idle), "the turn ended");
-          assert(idle.value._tag === "SessionIdle");
-          assert.deepStrictEqual(
-            idle.value.message,
-            Option.some(answer),
+          const done = yield* running.result.pipe(Effect.timeoutOption("2 seconds"));
+          assert(Option.isSome(done), "the turn ended");
+          assert.strictEqual(
+            done.value.message,
+            answer,
             answer === "STEERED"
               ? "the successor that read the steer ends the turn"
               : "the interrupted execution's answer ends the turn",
@@ -215,7 +210,9 @@ describe("OpenCode turn", () => {
   it.live("pauses an execution that starts while a re-run done check reads the jobs", () =>
     Effect.gen(function* () {
       const { bridge, running, until } = yield* launched("OLD");
-      const steering = yield* Effect.forkScoped(running.steer(taskTurn("Reply STEERED instead.")));
+      const steering = yield* Effect.forkScoped(
+        running.intervene(Steer.make({ message: "Reply STEERED instead." }), () => Effect.void),
+      );
       const posted = yield* bridge.request;
       for (const line of firstExecutionEnds) yield* bridge.emit(line);
       yield* Effect.sleep("50 millis");
@@ -264,7 +261,9 @@ describe("OpenCode turn", () => {
   it.live("answers after a steer whose post was interrupted", () =>
     Effect.gen(function* () {
       const { bridge, running } = yield* launched("OLD");
-      const steering = yield* Effect.forkScoped(running.steer(taskTurn("Reply STEERED instead.")));
+      const steering = yield* Effect.forkScoped(
+        running.intervene(Steer.make({ message: "Reply STEERED instead." }), () => Effect.void),
+      );
       yield* bridge.request;
       yield* Fiber.interrupt(steering);
       for (const line of firstExecutionEnds) yield* bridge.emit(line);
