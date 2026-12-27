@@ -364,6 +364,7 @@ fn move_to_dropdown(
                                     item_key: item_key.clone(),
                                     to_lane: to_lane.clone(),
                                     phase: BoardMovePhase::Saving,
+                                    on_task_page: Some(from.clone()),
                                     from,
                                     seen,
                                     all_lane_labels,

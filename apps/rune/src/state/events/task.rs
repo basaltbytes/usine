@@ -51,6 +51,7 @@ impl AppState {
         merge: Option<PullRequestMergeCheckView>,
         etag: Option<String>,
     ) {
+        self.settle_moves_of_task(&task);
         let page = self.route.task_key().filter(|page| page.same_as(&key));
         let on_screen = page.is_some();
         let shown = self.active_task.take_if(|page| page.key.same_as(&key));

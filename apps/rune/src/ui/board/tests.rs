@@ -344,6 +344,7 @@ fn board_optimistic_dnd_move_and_rollback_with_zero_live_only_warnings() {
             phase: BoardMovePhase::Saving,
             from: CardPlace::new("issue-open", &[], &[]),
             seen: CardPlaces::default(),
+            on_task_page: None,
             all_lane_labels: vec!["ready".to_owned(), "working".to_owned()],
         },
     );

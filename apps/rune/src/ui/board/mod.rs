@@ -616,6 +616,7 @@ pub(crate) fn commit_board_move(
             phase: BoardMovePhase::Saving,
             from,
             seen,
+            on_task_page: None,
             all_lane_labels,
         });
 

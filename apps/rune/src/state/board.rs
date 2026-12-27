@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use super::{AppState, Route};
 use rune::{Live, TextEdit};
 use usine_rune_core::api::types::{
-    BoardLaneView, BoardTaskView, CreatedIssue, ProjectView, RunSummaryView,
+    BoardLaneView, BoardTaskView, CreatedIssue, ProjectView, RunSummaryView, TaskView,
 };
 use usine_rune_core::commands::{AppCommand, ReadError};
 use usine_rune_core::config::lane_fold_key;
@@ -27,6 +27,8 @@ pub struct TrackedBoardMove {
     pub from: CardPlace,
     /// The last place in each read that doesn't show the move.
     pub seen: CardPlaces,
+    /// Where the last read of the task has the card. `None` if a row started the move.
+    pub on_task_page: Option<CardPlace>,
     pub all_lane_labels: Vec<String>,
 }
 
@@ -309,11 +311,31 @@ impl AppState {
         };
         moves.retain_mut(|mv| {
             let now = self.card_places(project, &mv.item_key, &mv.all_lane_labels);
-            let moved = mv.seen.show_move(now, &mv.from);
+            let left_on_page = mv.on_task_page.as_ref().is_some_and(|now| *now != mv.from);
+            let moved = mv.seen.show_move(now, &mv.from) || left_on_page;
             mv.phase == BoardMovePhase::Saving || !moved
         });
         if !moves.is_empty() {
             self.board_ui.moves.insert(project.to_owned(), moves);
+        }
+    }
+
+    /// Takes in where a new read of `task` has the cards that moved from its page, and forgets the
+    /// saved moves that it shows.
+    pub(super) fn settle_moves_of_task(&mut self, task: &TaskView) {
+        let mut projects = Vec::new();
+        for (project, moves) in &mut self.board_ui.moves {
+            for mv in moves {
+                let mut items = task.items.iter();
+                let item = items.find(|item| item.item_key == mv.item_key);
+                if let (Some(place), Some(item)) = (&mut mv.on_task_page, item) {
+                    *place = CardPlace::new(&item.state, &item.labels, &mv.all_lane_labels);
+                    projects.push(project.clone());
+                }
+            }
+        }
+        for project in projects {
+            self.settle_moves(&project);
         }
     }
 
