@@ -4,24 +4,18 @@
 
 use std::sync::Arc;
 
-use rune::{Cursor, El, ScrollSpec, Tx, col, row, text};
+use rune::{El, ScrollSpec, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use usine_rune_core::api::types::RunDetailView;
 use usine_rune_core::transcript::ReaderDocument;
 
-use crate::commands::{OpensPage, task_target};
-use crate::state::{AppState, OutlineSelection, RunState, day_time_label, full_time_label};
+use crate::state::{AppState, OutlineSelection, RunState};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{
-    item_mark_el, keep_scroll, loading_skeleton_panel, open_external_url, page_frame, page_header,
-    worker_pill,
-};
+use crate::ui::components::{keep_scroll, loading_skeleton_panel};
 use crate::ui::run::outline;
 use crate::ui::run::parts::{
-    RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
-    event_document_for_target, personal_token_badge_el, personal_token_warning_el,
-    resolve_run_task_heading, result_message_el, run_issues_strip_el, run_item_ref_el,
-    run_markdown_el, run_state_line_el, run_summary_el, run_who_el, short_loop_name, usage_fact_el,
+    RunTarget, edit_and_retry_el, event_document_for_target, personal_token_els, result_message_el,
+    run_header_el, run_markdown_el, run_summary_el,
 };
 use crate::ui::transcript::{
     ConversationParams, conversation_view, reader_document_for, session_composer_view,
@@ -137,190 +131,36 @@ fn workspace_header(
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) -> El {
-    let run = &detail.run;
-    let latest_brain = run
-        .attempts
-        .last()
-        .map(|a| &a.brain)
-        .unwrap_or(&run.agent_brain);
-    let task_heading = resolve_run_task_heading(detail, state);
-
-    let mut meta = row()
+    let mut header = col()
+        .key(HEADER_SCROLL)
         .w_full()
+        .px(theme.layout.page_pad_x)
+        .pt(16.0)
+        .pb(14.0)
         .gap(12.0)
-        .center_y()
-        .flex_wrap()
-        .child(run_state_line_el(detail, state, theme));
-
-    let has_task_heading = task_heading.is_some();
-    if let Some(task) = task_heading {
-        let proj = state
-            .project_for_repository(&task.repository)
-            .or_else(|| state.route.active_project().map(ToOwned::to_owned))
-            .unwrap_or_else(|| {
-                usine_rune_core::api::types::repository_project_slug(&task.repository)
-            });
-        let command = task_target(&proj, &task.repository, task.number);
-        meta = meta.child(
-            row()
-                .key("run-page-task-link")
-                .shrink()
-                .min_w(0.0)
-                .gap(6.0)
-                .center_y()
-                .px(4.0)
-                .py(2.0)
-                .radius(theme.kit.radius.sm)
-                .hover(theme.colors.hover_subtle)
-                .cursor(Cursor::Pointer)
-                .opens_page(command.clone())
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    s.follow_link(command.clone(), tx);
-                })
-                .child(item_mark_el(
-                    &task.kind,
-                    &task.state,
-                    task.number,
-                    None,
-                    theme,
-                ))
-                .children((!task.title.is_empty()).then(|| {
-                    text(task.title)
-                        .font(theme.kit.ty.ui)
-                        .color(theme.colors.text_secondary)
-                        .truncate()
-                        .shrink()
-                })),
-        );
-    }
-
-    if let Some(item_ref) = &run.item
-        && (!has_task_heading || item_ref.source != "github")
-        && let Some(chip) = run_item_ref_el(item_ref, "run-page-item-ref", theme)
-    {
-        meta = meta.child(chip);
-    }
-
-    meta = meta.child(
-        text(run.id.clone())
-            .font(theme.kit.ty.ui)
-            .color(theme.detail_ink)
-            .truncate()
-            .shrink()
-            .min_w(0.0)
-            .help(run.id.clone()),
-    );
-
-    let mut facts = row()
-        .key("run-workspace-facts")
-        .w_full()
-        .gap(12.0)
-        .center_y()
-        .flex_wrap()
-        .child(
-            text(run.repository.clone())
-                .font(theme.mono_sm())
-                .color(theme.colors.text_muted),
-        )
-        .child(run_who_el(&run.agent, latest_brain, state, theme))
-        .child(
-            text(day_time_label(&run.opened_at))
-                .font(theme.mono_sm())
-                .color(theme.colors.text_muted)
-                .help(format!("Opened {}", full_time_label(&run.opened_at))),
-        );
-
-    if detail.worker.is_some() {
-        facts = facts.child(duration_fact_el(&detail.duration, &run.id, state, theme));
-    }
-
-    let has_usage = !detail.usage.sessions.is_empty()
-        || !detail.usage.pools.is_empty()
-        || detail.usage.tokens > 0;
-    if has_usage {
-        facts = facts.child(usage_fact_el(
-            &detail.usage,
-            &run.attempts,
-            RunTarget::Page,
-            state,
-            theme,
-            Some(overlays),
-        ));
-    }
-
-    if let Some(worker) = &detail.worker {
-        facts = facts.child(worker_pill(worker, theme));
-    }
-
-    if let Some(pr_url) = run.pull_request_url.clone() {
-        meta = meta.child(
-            Button::new("Open PR")
-                .icon(&icons::EXTERNAL)
-                .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &pr_url, tx))
-                .build(&theme.kit)
-                .key("run-action-open-pr"),
-        );
-    }
-
-    if let Some(pt) = &detail.personal_token {
-        facts = facts.child(personal_token_badge_el(
-            pt,
-            "run-page-personal-token",
-            theme,
-        ));
-    }
-
-    let (actions, details) = contextual_actions_el(detail, RunTarget::Page, state, theme, overlays)
-        .map(|actions| (Some(actions.bar), actions.details))
-        .unwrap_or_default();
-    let mut header = page_frame(col().key(HEADER_SCROLL), theme)
         .shrink()
         .min_h(0.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(page_header(
+        .child(run_header_el(
+            detail,
+            RunTarget::Page,
             state,
-            text(short_loop_name(&run.loop_name).to_owned()).truncate(),
             None,
-            Some(col().w_full().gap(8.0).child(meta).child(facts)),
-            actions,
-            theme,
+            overlays,
         ))
-        .children(
-            detail
-                .personal_token
-                .as_ref()
-                .map(|token| personal_token_warning_el(token, theme)),
-        )
-        .children(details);
-
-    if let Some(issues_strip) = run_issues_strip_el(&run.issues, "run-page", theme) {
-        header = header.child(issues_strip);
-    }
-
-    if run.loop_paused {
-        header = header.child(
-            text("Loop paused")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted),
-        );
-    }
-    if let Some(reason) = &run.approval_reason {
-        header = header.child(
-            text(reason.clone())
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
-                .wrap()
-                .w_full(),
-        );
-    }
+        .children(personal_token_els(detail, RunTarget::Page, theme));
 
     if let Some(form) = &run_state.editing
-        && let Some(editor) =
-            edit_and_retry_el(run, form, RunTarget::Page, state, theme, Some(overlays))
+        && let Some(editor) = edit_and_retry_el(
+            &detail.run,
+            form,
+            RunTarget::Page,
+            state,
+            theme,
+            Some(overlays),
+        )
     {
         header = header.child(col().w_full().max_w(720.0).child(editor));
     }
@@ -333,6 +173,7 @@ fn workspace_header(
         .shrink()
         .fill(theme.colors.canvas)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+        .border_layout()
         .child(keep_scroll(header, HEADER_SCROLL, state).scroll_bar_styled(theme.scroll_bar()))
 }
 
@@ -774,7 +615,7 @@ mod tests {
                     },
                 ],
                 approval: None,
-                approval_reason: None,
+                approval_decision: None,
                 run_again: None,
                 result_message: None,
                 pull_request_url: None,
@@ -993,7 +834,7 @@ mod tests {
                 });
             });
         assert!(rt.elements().iter().any(|el| {
-            el.path.contains("run-state-line") && el.text.as_deref() == Some("Waiting for CI")
+            el.path.contains("run-page-state") && el.text.as_deref() == Some("Waiting for CI")
         }));
         click(&mut rt, "run-ci-wait-link");
         assert_eq!(
@@ -2387,7 +2228,6 @@ mod tests {
         rt.frame(1.0 / 60.0);
         rt.settle_all();
         assert!(rt.find("run-page-item-ref").is_some());
-        assert!(rt.find("run-page-issues").is_some());
         assert!(rt.find("run-page-issue-0").is_some());
         assert!(rt.find("run-page-personal-token").is_some());
 
@@ -2397,8 +2237,11 @@ mod tests {
                 .iter()
                 .any(|t| t == "LIN-88 · Migrate worker snapshots")
         );
-        assert!(texts.iter().any(|t| t == "#309"));
-        assert!(texts.iter().any(|t| t == "Follow up on snapshot pruning"));
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "#309 Follow up on snapshot pruning")
+        );
         assert!(texts.iter().any(|t| t == "Personal token @alice · write"));
         assert!(texts.iter().any(|t| t == "Attempts use alice's GitHub token: access to every repository alice can access, no expiry"));
         assert!(!texts.iter().any(|t| t.contains("pre-push hook")));

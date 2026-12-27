@@ -294,6 +294,41 @@ impl TreeRow {
     }
 }
 
+/// The frame of a row that reaches both edges of the sidebar and runs `command` on a press. The
+/// caller adds the paddings and what the row shows.
+pub(super) fn full_width_row(
+    key: String,
+    label: String,
+    selected: bool,
+    theme: &UsineTheme,
+    command: impl Into<CommandCall>,
+) -> El {
+    let k = &theme.kit;
+    let command = command.into();
+    let page = command.clone();
+    let line = row()
+        .key(key)
+        .label(label)
+        .w_full()
+        .h(ROW_HEIGHT)
+        .center_y()
+        .hover_motion(Anim::INSTANT, Anim::INSTANT)
+        .focusable(true)
+        .focus_ring(2.0, -2.0, k.c.border_focus)
+        .focus_selected(selected);
+    let line = k.interactive(line);
+    let line = if selected {
+        line.fill(k.c.pressed).hover(Color::TRANSPARENT)
+    } else {
+        line
+    };
+    line.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        s.run_command(command.clone(), tx);
+    })
+    .opens_page(page)
+    .role("listitem")
+}
+
 fn chevron_slot() -> El {
     row().size(CHEVRON, 16.0).center().shrink_by(0.0)
 }

@@ -270,10 +270,8 @@ fn poll_at(rt: &mut Runtime<AppState>, now: f64) {
 fn status(rt: &Runtime<AppState>) -> String {
     rt.elements()
         .into_iter()
-        .filter_map(|element| element.text)
-        .find(|line| {
-            line.starts_with("Last updated") || line.starts_with("Waiting for the first refresh")
-        })
+        .find(|element| element.key.as_deref() == Some("refresh-status"))
+        .and_then(|element| element.text)
         .expect("page refresh status")
 }
 
@@ -407,7 +405,6 @@ fn disconnect_polls_the_active_view_each_minute_until_reconnected() {
 fn a_run_reconnects_through_a_restart_and_then_says_that_it_resumed() {
     let resumed = "Resumed; the command in progress was stopped";
     let (mut rt, _commands) = mount_scene("run-reconnecting", SIZE, |_| {});
-    assert!(shows(&rt, "Running, attempt 2"));
     assert!(shows(&rt, "Reconnecting"));
     assert!(!shows(&rt, resumed));
 
@@ -426,21 +423,10 @@ fn a_run_reconnects_through_a_restart_and_then_says_that_it_resumed() {
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     rt.settle_all();
-    assert!(shows(&rt, "Running, attempt 2"));
     assert!(!shows(&rt, "Reconnecting"));
 
     let (rt, _commands) = mount_scene("run-resumed", SIZE, |_| {});
     assert!(shows(&rt, resumed));
-}
-
-#[test]
-fn a_run_whose_reattachment_failed_shows_the_error_without_a_second_reconnecting_line() {
-    let (rt, _commands) = mount_scene("run-reattaching", SIZE, |_| {});
-    assert!(shows(
-        &rt,
-        "Reconnecting to the attempt on build_1 after a server restart. Last error: The machine can't be reached"
-    ));
-    assert!(!shows(&rt, "Reconnecting"));
 }
 
 #[test]

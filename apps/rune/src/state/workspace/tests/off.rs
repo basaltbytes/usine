@@ -113,11 +113,11 @@ fn a_middle_drag_leaves_a_card_in_its_lane() {
 #[test]
 fn every_click_on_a_run_of_a_list_opens_the_drawer() {
     for open_run in [click, primary_click, middle_click] {
-        let (mut rt, _rx) = open_off("sidebar", 860.0, |_| {});
+        let (mut rt, _rx) = open_off("overview", 2000.0, |_| {});
         let before = pages(&rt.state);
-        open_run(&mut rt, "nav-run-run-31");
+        open_run(&mut rt, "running-run-142");
         let drawer = rt.state.run_drawer.as_ref();
-        assert_eq!(drawer.map(|drawer| drawer.run_id.as_str()), Some("run-31"));
+        assert_eq!(drawer.map(|drawer| drawer.run_id.as_str()), Some("run-142"));
         assert_eq!(pages(&rt.state), before);
     }
 }

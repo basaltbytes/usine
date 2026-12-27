@@ -16,7 +16,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::state::{
-    AppState, BoardCancelConfirm, BoardMenuSub, TaskRunHistoryCache, elapsed_label, full_time_label,
+    AppState, BoardCancelConfirm, BoardMenuSub, TaskRunHistoryCache, age_label, full_time_label,
 };
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::board::card::{current_run, origin_number, retry_description};
@@ -398,7 +398,7 @@ fn past_run(state: &AppState, run: &RunSummaryView, theme: &UsineTheme) -> MenuI
         .description(format!(
             "{} · {}",
             run.state.label_text(),
-            elapsed_label(&run.opened_at)
+            age_label(&run.opened_at)
         ))
         .tip(
             format!("Opened {}", full_time_label(&run.opened_at)),

@@ -17,8 +17,8 @@ pub(crate) use palettes::{default_preset, first_party};
 use rune::color::{over, srgb_decode};
 use rune::{Color, Shadow, TextStyle};
 use rune_kit::{
-    CheckboxColors, DialogMetrics, Kit, PaletteFocus, PaletteSeed, ScrollBarStyle, StateColors,
-    SwitchLook, SwitchMetrics, TextAreaMetrics, legible, legible_on_all,
+    ButtonMetrics, CheckboxColors, DialogMetrics, Kit, PaletteFocus, PaletteSeed, ScrollBarStyle,
+    StateColors, SwitchLook, SwitchMetrics, TextAreaMetrics, legible, legible_on_all,
 };
 use usine_rune_core::flow::label_text_color_rgb;
 
@@ -366,6 +366,13 @@ impl UsineTheme {
             border: tone_border(colors.accent),
             mark: colors.ink_on_accent,
         });
+        // A large button is a regular one with more height, not a capsule.
+        let mut buttons = ButtonMetrics::kit(&kit);
+        buttons.large = ButtonMetrics {
+            height: buttons.large.height,
+            ..buttons.regular
+        };
+        kit.metrics.button = Some(buttons);
         kit.metrics.dialog = Some(DialogMetrics {
             radius: kit.radius.lg,
             title: Some(kit.ty.ui_medium),

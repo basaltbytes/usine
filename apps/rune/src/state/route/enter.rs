@@ -117,6 +117,7 @@ impl AppState {
         self.notification_tray_open = false;
         self.tray_confirm_cancel = None;
         self.overview_confirm_cancel = None;
+        self.hover_cards.close();
         self.board_ui.clear_transient();
     }
 
