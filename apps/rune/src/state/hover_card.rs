@@ -130,7 +130,6 @@ impl HoverCards {
         tx.live_only();
     }
 
-    #[cfg(any(test, debug_assertions, feature = "tooling"))]
     pub(crate) fn show(&mut self, kind: CardKind, owner: &str) {
         self.next = None;
         self.open = Some(Card {
