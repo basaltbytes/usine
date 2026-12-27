@@ -14,7 +14,17 @@ import { WorkerName } from "@usine/core/worker";
 import { stubAttemptRuntime, StubStorage } from "@usine/durable/testing";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { hostLoginLockLayer } from "@usine/executor";
-import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Logger, Option, Schema } from "effect";
+import {
+  ConfigProvider,
+  Context,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Logger,
+  Option,
+  Schema,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { idleTriggersLayer } from "../src/idle-triggers.ts";
@@ -48,7 +58,7 @@ const unreachableCloudflare = {
   image: "usine",
 } as const;
 
-const startupFailure = (
+const engineOf = (
   workers: NonNullable<(typeof UsineConfig.Encoded)["workers"]>,
   app: Option.Option<AppId> = Option.some(AppId.make(4242)),
 ) =>
@@ -77,30 +87,37 @@ const startupFailure = (
         Layer.provide(fixedConfigLayer(config)),
         Layer.provide(testAppLayer),
       ),
-    ).pipe(Effect.flip);
-  }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]));
+    );
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
+
+const startupFailure = (...args: Parameters<typeof engineOf>) =>
+  engineOf(...args).pipe(Effect.flip, Effect.scoped);
+
+/** Starts the engine and returns why its only Worker failed the startup check. */
+const failedCheck = (worker: Parameters<typeof engineOf>[0][number]) =>
+  Effect.gen(function* () {
+    const engine = yield* engineOf([worker]);
+    const failures = yield* Context.get(engine, WorkerStatus).startupFailures;
+    assert.lengthOf(failures, 1);
+    return failures[0]?.message;
+  }).pipe(Effect.scoped);
 
 describe("Worker engine selection", () => {
   it.live("runs SSH Workers on the SSH executor, which preflights their machines", () =>
     Effect.gen(function* () {
-      const failure = yield* startupFailure([unreachable]);
-      assert(failure._tag === "WorkerCapabilityError", failure._tag);
-      assert.strictEqual(
-        failure.message,
-        'Can\'t connect to SSH worker "eu-one" at usine@127.0.0.1',
-      );
+      const message = yield* failedCheck(unreachable);
+      assert.strictEqual(message, 'Can\'t connect to SSH worker "eu-one" at usine@127.0.0.1');
     }),
   );
 
   it.live("names the variable when a Cloudflare Worker's Access token is not set", () =>
     Effect.gen(function* () {
-      const failure = yield* startupFailure([
-        { ...unreachableCloudflare, access_client_secret_env: "USINE_TEST_UNSET_ACCESS_SECRET" },
-      ]);
-      assert(failure._tag === "WorkerCapabilityError", failure._tag);
-      assert.strictEqual(failure.capability, "credentials");
+      const message = yield* failedCheck({
+        ...unreachableCloudflare,
+        access_client_secret_env: "USINE_TEST_UNSET_ACCESS_SECRET",
+      });
       assert.strictEqual(
-        failure.message,
+        message,
         'The orchestrator\'s environment has no USINE_TEST_UNSET_ACCESS_SECRET, which cloudflare worker "cf-one" names in usine.yaml. Set it and restart usine up.',
       );
     }),

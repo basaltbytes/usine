@@ -4,9 +4,7 @@ import { browserPage } from "../support/browser.ts";
 import { plainText } from "@usine/core/message";
 import { allowed } from "@usine/core/can";
 import { jsonKey } from "@usine/core/json-key";
-// This synchronous Node crypto boundary requires native key and cipher operations.
-// @effect-diagnostics-next-line nodeBuiltinImport:off
-import { generateKeyPairSync } from "node:crypto";
+import { appPrivateKey } from "../support/app-key.ts";
 import { NodeServices, NodeHttpServer } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { RepositoryName } from "@usine/core/repository";
@@ -67,9 +65,7 @@ import { alice, authFixture, bob, localSecret } from "../auth/fixture.ts";
 const entry = (problem: AccessProblem) =>
   AccessProblemEntry.make({ problem, notice: accessProblemNotice(problem) });
 
-const pem = generateKeyPairSync("rsa", { modulusLength: 2048 })
-  .privateKey.export({ type: "pkcs1", format: "pem" })
-  .toString();
+const pem = appPrivateKey();
 const conversion = {
   id: 123,
   pem,

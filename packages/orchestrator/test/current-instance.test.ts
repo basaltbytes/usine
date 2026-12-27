@@ -47,6 +47,7 @@ import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
 import { schedulerTestLayer } from "./support/sources.ts";
+import { startupChecked } from "./support/startup-checks.ts";
 
 const usineYaml = (maxConcurrentAttempts = 1) => `version: 2
 repos:
@@ -152,7 +153,7 @@ const startWorkers = (preflighted: Array<string>) =>
         Layer.provide(executor),
         Layer.provide(testAppLayer),
       ),
-    );
+    ).pipe(Effect.flatMap(startupChecked));
   });
 
 describe("CurrentInstance", () => {

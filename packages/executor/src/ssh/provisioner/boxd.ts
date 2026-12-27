@@ -21,6 +21,7 @@ import {
   type BoxdUnknownRegion,
 } from "./boxd/client.ts";
 import { BoxdExec, boxdTransport } from "./boxd/exec.ts";
+import { ProviderUnanswered } from "./http.ts";
 import {
   attemptTag,
   attemptsFromTag,
@@ -111,7 +112,7 @@ const placeOf = (region: string): string =>
 const providerFault = (
   worker: WorkerName,
   message: string,
-  cause = new Error(message),
+  cause: Error = new Error(message),
 ): WorkerCapabilityError =>
   WorkerCapabilityError.make({ worker, capability: "provider", message, cause });
 
@@ -141,6 +142,9 @@ export const boxdPreflightError = (
         : isTransient(failure.code)
           ? transientMessage(worker, failure)
           : `boxd preflight couldn't ${failure.operation}: ${failure.code}: ${failure.message}.${failure.operation === "snapshot" ? " Check the snapshot; build it with boxd snapshots save." : ""}`,
+    failure._tag === "BoxdCallError" && reasonOf(failure.code) === "unreachable"
+      ? ProviderUnanswered.make({ detail: `${failure.code}: ${failure.message}` })
+      : failure,
   );
 };
 

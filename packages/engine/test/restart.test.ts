@@ -6,6 +6,7 @@ import {
   StepOutputSha256,
 } from "@usine/core/step/output";
 import { StepOutputContext, StepOutputStore } from "../src/step-outputs/store.ts";
+import { NodeCrypto } from "@effect/platform-node";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
 import type { Attempt, AttemptId, StopReason } from "@usine/core/attempt";
@@ -15,7 +16,6 @@ import {
   type RecoveredLeftovers,
   SalvagePushed,
 } from "@usine/core/attempt/salvage";
-import type { InstanceDirectory } from "@usine/core/instance";
 import { CommitSha } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import { StepCompletion, Comment, type StepResult } from "@usine/core/step/result";
@@ -34,10 +34,8 @@ import {
   Scope,
   TxRef,
 } from "effect";
-import { checkoutRecoveryFor } from "../src/engine/checkout-recovery.ts";
+import { SqlClient } from "effect/sql";
 import { localSqliteLayer } from "../src/database/local-sqlite.ts";
-import { EnginePersistenceError } from "../src/engine/error.ts";
-import { RunStore } from "../src/store/store.ts";
 import {
   LeftoversDiscardRejectedError,
   ReconcileInterval,
@@ -51,6 +49,7 @@ import { RunReader } from "../src/run-reader/run-reader.ts";
 import { StepExecutor, type WorkerLease } from "../src/step-executor.ts";
 import {
   approvalEvent,
+  eventually,
   uiApproval,
   type AttemptPlan,
   committedBeforeCrash,
@@ -62,34 +61,11 @@ import {
   progressTimeout,
   waitFor,
   withInstance,
-  undeclaredPools,
 } from "./support.ts";
+import { deliverOneAttempt, stopDuringAttempts } from "./stopped-runtimes.ts";
 import { noGreenLabels } from "./store/fixtures.ts";
 
 const POSTED_COMMENT = "https://github.com/acme/demo/issues/57#issuecomment-1";
-
-/** Runs one Attempt to success on Worker `local`, then closes that runtime. */
-const deliverOneAttempt = (directory: InstanceDirectory, number: number) =>
-  Effect.gen(function* () {
-    const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
-      Effect.succeed(stepResult("delivered before the restart")),
-    ]);
-    const scope = yield* Scope.make();
-    const services = yield* Scope.provide(
-      Layer.build(engineLayer(directory, executorLayer(plans))),
-      scope,
-    );
-    const engine = Context.get(services, RunEngine);
-    const accepted = yield* engine.submit(submission({ number }));
-    assert(accepted._tag === "Claimed");
-    const delivered = yield* waitFor(
-      engine,
-      accepted.runId,
-      ({ run }) => run.state._tag === "Succeeded",
-    );
-    yield* Scope.close(scope, Exit.void);
-    return delivered;
-  });
 
 /**
  * Returns a restarted runtime's executor that runs `workers`, starts nothing, and records each
@@ -120,32 +96,6 @@ const recordingExecutor = (
         ? Effect.void
         : Ref.update(discarded, (calls) => [...calls, [worker, attempts] as const]),
     execute: () => Effect.die("no Attempt starts after the restart"),
-  });
-
-/** Starts the first Attempt of each submission, then stops the runtime while their parent tasks run. */
-const stopDuringAttempts = (directory: InstanceDirectory, submissions: ReadonlyArray<Submission>) =>
-  Effect.gen(function* () {
-    const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>(submissions.map(() => Effect.never));
-    const scope = yield* Scope.make();
-    const services = yield* Scope.provide(
-      Layer.build(engineLayer(directory, executorLayer(plans))),
-      scope,
-    );
-    const engine = Context.get(services, RunEngine);
-    const running = yield* Effect.forEach(submissions, (pending) =>
-      Effect.gen(function* () {
-        const accepted = yield* engine.submit(pending);
-        assert(accepted._tag === "Claimed");
-        const started = yield* waitFor(
-          engine,
-          accepted.runId,
-          ({ attempts }) => attempts.length === 1,
-        );
-        return started.attempts;
-      }),
-    );
-    yield* Scope.close(scope, Exit.void);
-    return running.flat();
   });
 
 /**
@@ -401,7 +351,7 @@ describe("engine restart", () => {
           });
           const secondScope = yield* Scope.make();
           yield* Scope.provide(Layer.build(engineLayer(directory, restarted)), secondScope);
-          const steps = yield* Ref.get(order);
+          const steps = yield* eventually(Ref.get(order), (steps) => steps.includes("sweep"));
           const firstSweep = steps.indexOf("sweep");
           assert.isAtLeast(firstSweep, 1, "startup sweeps");
           assert.isTrue(
@@ -1105,7 +1055,10 @@ describe("engine restart", () => {
             scope,
           ).pipe(Effect.provideService(ReconcileInterval, "50 millis"));
           const engine = Context.get(currentServices, RunEngine);
-          const currentLeasedState = yield* TxRef.get(second.leased);
+          const currentLeasedState = yield* eventually(
+            TxRef.get(second.leased),
+            (leased) => leased === 1,
+          );
           assert.strictEqual(currentLeasedState, 1);
           const fresh = yield* engine.submit(
             submission({ number: 36, item: "after-the-second-restart" }),
@@ -1219,9 +1172,12 @@ describe("engine restart", () => {
           yield* Ref.set(second.unstoppable, new Set([canceled.id]));
           const secondScope = yield* Scope.make();
           const after = yield* started(second.executor, secondScope);
-          const currentLeasedState = yield* TxRef.get(second.leased);
+          const currentLeasedState = yield* eventually(
+            TxRef.get(second.leased),
+            (leased) => leased === 1,
+          );
           assert.strictEqual(currentLeasedState, 1);
-          const nextList = yield* after.stops.list;
+          const nextList = yield* eventually(after.stops.list, (stops) => stops.length > 0);
           assert.deepStrictEqual(nextList, unconfirmed("startup"));
           yield* Deferred.succeed(second.gate, undefined);
           const [, stillWaiting] = yield* Effect.repeat(
@@ -1325,9 +1281,12 @@ describe("engine restart", () => {
           yield* Ref.set(second.unstoppable, true);
           const secondScope = yield* Scope.make();
           const after = yield* started(second.executor, secondScope);
-          const currentLeasedState = yield* TxRef.get(second.leased);
+          const currentLeasedState = yield* eventually(
+            TxRef.get(second.leased),
+            (leased) => leased === 1,
+          );
           assert.strictEqual(currentLeasedState, 1);
-          const currentList = yield* after.stops.list;
+          const currentList = yield* eventually(after.stops.list, (stops) => stops.length > 0);
           assert.deepStrictEqual(currentList, unconfirmed("startup"));
           const [stops, waiting] = yield* Effect.repeat(
             Effect.all([Ref.get(second.stops), after.engine.inspect(accepted.runId)]),
@@ -1371,7 +1330,7 @@ describe("engine restart", () => {
           RunEngine.pipe(Effect.asVoid, Layer.effectDiscard, Layer.provide(engine));
         const scope = yield* Scope.make();
         yield* Scope.provide(Layer.build(Layer.mergeAll(engine, consumer(), consumer())), scope);
-        const recoveredState = yield* Ref.get(recovered);
+        const recoveredState = yield* eventually(Ref.get(recovered), (ids) => ids.length > 0);
         assert.deepStrictEqual(
           recoveredState,
           delivered.attempts.map(({ id }) => id),
@@ -1418,6 +1377,10 @@ describe("engine restart", () => {
             ),
             firstScope,
           ).pipe(Effect.provide(Logger.layer([logger])));
+          yield* eventually(
+            Effect.sync(() => summaries.length),
+            (count) => count === 2,
+          );
           const recoveredState = yield* Ref.get(recovered);
           assert.sameMembers([...recoveredState], [...gone, ...failing, ...open]);
           assert.deepStrictEqual(summaries, [
@@ -1445,7 +1408,10 @@ describe("engine restart", () => {
             Layer.build(engineLayer(directory, recordingExecutor(["local"], revisited))),
             secondScope,
           );
-          const revisitedState = yield* Ref.get(revisited);
+          const revisitedState = yield* eventually(
+            Ref.get(revisited),
+            (ids) => ids.length === failing.length + open.length,
+          );
           assert.sameMembers([...revisitedState], [...failing, ...open]);
           yield* Scope.close(secondScope, Exit.void);
         }),
@@ -1499,6 +1465,7 @@ describe("engine restart", () => {
             if (logLevel === "Info" && line.includes("finished on a Worker")) summaries.push(line);
           });
           const start = Effect.fn("start")(function* () {
+            const finished = summaries.length + 1;
             const recovered = yield* Ref.make<ReadonlyArray<AttemptId>>([]);
             const scope = yield* Scope.make();
             yield* Scope.provide(
@@ -1512,6 +1479,10 @@ describe("engine restart", () => {
               ),
               scope,
             ).pipe(Effect.provide(Logger.layer([logger])));
+            yield* eventually(
+              Effect.sync(() => summaries.length),
+              (count) => count === finished,
+            );
             yield* Scope.close(scope, Exit.void);
             return yield* Ref.get(recovered);
           });
@@ -1564,76 +1535,61 @@ describe("engine restart", () => {
             if (line.includes("finished on a Worker")) summaries.push(line);
             if (line.includes("stays tracked")) stayTracked.push(line);
           });
+          // One Attempt can't be untracked; another is untracked while its recovery runs.
+          yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* sql`${sql.literal(`CREATE TRIGGER disk_full BEFORE UPDATE OF leftovers_discarded_at ON usine_attempts
+              WHEN NEW.attempt_id = '${notUntracked}' BEGIN SELECT RAISE(ABORT, 'disk full'); END`)}`;
+          }).pipe(Effect.provide(localSqliteLayer(directory)));
           const recovered = yield* Ref.make<ReadonlyArray<AttemptId>>([]);
-          const executor = StepExecutor.of({
-            workers: Effect.succeed([WorkerName.make("local")]),
-            isLive: (attemptId) => Effect.succeed(attemptId === live),
-            outcome: () => Effect.succeedNone,
+          const recording = yield* Layer.build(recordingExecutor(["local"], recovered));
+          const base = Context.get(recording, StepExecutor);
+          const executor = Layer.succeed(StepExecutor)({
+            ...base,
+            isLive: (attemptId) => Effect.succeed(attemptId === live || attemptId === unstopped),
             recover: (attempt) =>
-              Ref.update(recovered, (ids) => [...ids, attempt.attemptId]).pipe(
-                Effect.as(attempt.attemptId === crashedFound ? "found" : "gone"),
-              ),
-            intervene: () => Effect.void,
+              Effect.gen(function* () {
+                yield* Ref.update(recovered, (ids) => [...ids, attempt.attemptId]);
+                if (attempt.attemptId === alreadyUntracked)
+                  yield* committedBeforeCrash(directory, (store) =>
+                    store.discardClosedAttempt(attempt.attemptId),
+                  ).pipe(Effect.orDie, Effect.provide(NodeCrypto.layer));
+                return attempt.attemptId === crashedFound ? "found" : "gone";
+              }),
             interrupt: (attemptId) =>
               attemptId === unstopped
-                ? Effect.fail(
-                    InfraFailure.make({
-                      message: "Could not cancel the parent task",
-                      cause: undefined,
-                    }),
-                  )
+                ? InfraFailure.make({
+                    message: "Could not cancel the parent task",
+                    cause: undefined,
+                  })
                 : Effect.void,
-            reserve: () => Effect.never,
             occupy: (worker) => Effect.succeed({ worker, kind: "local", release: Effect.void }),
-            sweep: Effect.void,
-            discard: () => Effect.void,
-            execute: () => Effect.die("no Attempt starts"),
+            execute: () => Effect.never,
           });
 
-          const [returned, tracked] = yield* Effect.gen(function* () {
-            const store = yield* RunStore;
-            // One Attempt can't be untracked; another is untracked while its recovery runs.
-            const checkouts = yield* checkoutRecoveryFor(
-              {
-                ...store,
-                discardClosedAttempt: (attemptId) =>
-                  attemptId === notUntracked
-                    ? Effect.fail(
-                        EnginePersistenceError.make({
-                          operation: "discard a closed Attempt",
-                          cause: "disk full",
-                        }),
-                      )
-                    : attemptId === alreadyUntracked
-                      ? store
-                          .discardClosedAttempt(attemptId)
-                          .pipe(Effect.andThen(store.discardClosedAttempt(attemptId)))
-                      : store.discardClosedAttempt(attemptId),
-              },
-              executor,
-            );
-            const returned = yield* checkouts
-              .atStartup()
-              .pipe(Effect.provide(Logger.layer([logger])));
-            const tracked = yield* store.salvageCandidates;
-            return [returned, tracked] as const;
-          }).pipe(
-            Effect.provide(
-              RunStore.layer.pipe(
-                Layer.provide(localSqliteLayer(directory)),
-                Layer.provide(undeclaredPools),
-              ),
-            ),
+          const context = yield* Layer.build(engineLayer(directory, executor)).pipe(
+            Effect.provide(Logger.layer([logger])),
           );
-
+          const unconfirmed = yield* eventually(
+            Context.get(context, UnconfirmedStops).list,
+            (stops) => stops.length > 0,
+          );
+          assert.deepStrictEqual(
+            unconfirmed.map(({ attemptId, reason }) => [attemptId, reason]),
+            [[unstopped, "startup"]],
+          );
+          yield* eventually(
+            Effect.sync(() => summaries.length),
+            (count) => count === 1,
+          );
           const recoveredState = yield* Ref.get(recovered);
           assert.sameMembers(
             [...recoveredState],
             [notUntracked, alreadyUntracked, crashedFound, crashedGone],
           );
-          assert.deepStrictEqual(
-            returned.map(({ attemptId }) => attemptId),
-            [unstopped],
+          const tracked = yield* committedBeforeCrash(
+            directory,
+            (store) => store.salvageCandidates,
           );
           assert.sameMembers(
             tracked.map(({ attemptId }) => attemptId),
@@ -1654,7 +1610,7 @@ describe("engine restart", () => {
             stayTracked.find((line) => line.includes(crashedGone)) ?? "",
             /left nothing/u,
           );
-        }),
+        }).pipe(Effect.scoped),
       ),
   );
 

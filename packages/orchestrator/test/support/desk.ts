@@ -629,6 +629,7 @@ export const deskLayer = (
     checking: Effect.succeed(new Set()),
     runPreflight: () => Effect.die("unused"),
     unavailable: Effect.succeed([]),
+    startupFailures: Effect.succeed([]),
     slots: Effect.succeed([
       { worker: WorkerName.make("local"), capacity: 2, leased: 1 },
       { worker: WorkerName.make("spare"), capacity: 1, leased: 0 },

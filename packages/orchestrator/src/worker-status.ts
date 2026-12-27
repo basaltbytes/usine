@@ -399,6 +399,8 @@ export class WorkerStatus extends Context.Service<
     ) => Effect.Effect<WorkerPreflight, WorkerPreflightRejectedError>;
     /** Startup failures that still prevent scheduling, including the latest retry message. */
     readonly unavailable: Effect.Effect<ReadonlyArray<WorkerPreflightFailure>>;
+    /** Completes once every startup check ended, and returns what `unavailable` has then. */
+    readonly startupFailures: Effect.Effect<ReadonlyArray<WorkerPreflightFailure>>;
     /** The machines of the provisioned Workers in flight, oldest first. */
     readonly machines: Effect.Effect<ReadonlyArray<MachineStatus>>;
     /** Persisted provider creation counts by UTC day. */
@@ -424,6 +426,7 @@ export class WorkerStatus extends Context.Service<
         }),
       ),
     unavailable: Effect.succeed([]),
+    startupFailures: Effect.succeed([]),
     machines: Effect.succeed([]),
     machineStarts: Effect.succeed([]),
     provisioning: Effect.succeed([]),

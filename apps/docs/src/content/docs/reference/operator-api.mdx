@@ -48,7 +48,7 @@ Each operation, sign-in, member, token, setup, and provider routes included, lis
 
 ## Paths and versions
 
-All operator routes start with `/api/...`. `GET /api/version` returns the running release string, and `GET /api/ready` returns HTTP 200 after startup recovery (HTTP 503 while starting).
+All operator routes start with `/api/...`. `GET /api/version` returns the running release string, and `GET /api/ready` returns HTTP 200 once every route is available (HTTP 503 while starting).
 
 `GET /api/versions` is public and returns the versions that a client checks before any other request:
 

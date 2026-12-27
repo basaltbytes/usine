@@ -102,7 +102,7 @@ flowchart TD
   ssh --> same{"every Worker has<br/>the executor's kind?"}
   local --> same
   same -->|no| refused(["UnsupportedWorkerError:<br/>usine up stops"])
-  same -->|yes| preflight(["preflight every Worker"])
+  same -->|yes| preflight(["preflight every Worker<br/>in the background"])
 ```
 
 ## Executor behavior by worker kind
@@ -280,7 +280,7 @@ A refused token, a missing resource, or an unreachable API is a `provider` capab
 
 ## Preflight
 
-`stepExecutorLayer` preflights every worker with every rostered brain while the runtime layer is built, and a failure stops `usine up` ([scheduler.ts:96][]). `prepare` rechecks the attempt's brain ([local.ts:331][], [remote.ts:236][]): a missing capability is an `AgentFailure`, and a transport failure or timeout a retryable `InfraFailure` ([scheduler.ts:51][]). Checks ([local.ts:256][], [agents/src/preflight/preflight.ts][], [ssh/preflight.ts:31][], [gateway/preflight.ts:47][]):
+`stepExecutorLayer` preflights every worker with every rostered brain in the background, for at most 60 seconds each, and the server starts without waiting ([#2005](https://github.com/basaltbytes/usine/issues/2005)). A worker whose check fails or doesn't answer in time takes no attempts until a retry passes ([scheduler.ts:96][]). `prepare` rechecks the attempt's brain ([local.ts:331][], [remote.ts:236][]): a missing capability is an `AgentFailure`, and a transport failure or timeout a retryable `InfraFailure` ([scheduler.ts:51][]). Checks ([local.ts:256][], [agents/src/preflight/preflight.ts][], [ssh/preflight.ts:31][], [gateway/preflight.ts:47][]):
 
 ```mermaid
 flowchart TD
@@ -626,7 +626,7 @@ No token goes through the orchestrator; each repository needs a persistent exe.d
   </TabItem>
 </Tabs>
 
-The orchestrator reads the gateway's admin token from the `admin_token_env` variable, at startup or at the reload that adds the worker. If it's unset, startup stops with a `gateway` capability error ([orchestrator/src/ssh.ts:27][]), and a reload is refused with a `ReloadPreflightError` of that kind. The variable must be in the environment that `usine up` starts with.
+The orchestrator reads the gateway's admin token from the `admin_token_env` variable, at startup or at the reload that adds the worker. If it's unset at startup, the worker is unavailable with a `gateway` capability error ([orchestrator/src/ssh.ts:27][]), and a reload is refused with a `ReloadPreflightError` of that kind. The variable must be in the environment that `usine up` starts with.
 
 ## Harness logins
 

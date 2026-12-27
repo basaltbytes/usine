@@ -211,6 +211,7 @@ export const harness = (
         ),
       ),
     );
+    yield* Context.get(scheduler, WorkerStatus).startupFailures;
     const editorContext = yield* Layer.build(
       ConfigurationEditor.layer.pipe(
         Layer.provide(celWithStreams),

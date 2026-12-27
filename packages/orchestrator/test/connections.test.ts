@@ -22,6 +22,7 @@ import {
   WORKER,
 } from "../../executor/test/ssh/support.ts";
 import { schedulerTestLayer } from "./support/sources.ts";
+import { startupChecked } from "./support/startup-checks.ts";
 
 const yaml = (destination: string) => `version: 1
 repos: [{ name: acme/project }]
@@ -86,7 +87,7 @@ for (const restart of [false, true]) {
                 Layer.provide(testAppLayer),
                 Layer.provide(schedulerTestLayer),
               ),
-            );
+            ).pipe(Effect.flatMap(startupChecked));
             return Context.get(context, Executor);
           });
         const verify = (executor: Executor["Service"]) =>
