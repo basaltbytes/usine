@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{AttemptOutcomeView, FailureView, RunSummaryVie
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use super::{Act, Does, Entry, Groups, copy_link, copy_text, open_in_new_tab};
-use crate::commands::{CommandId, ids, page, run_page_target, run_target};
+use crate::commands::{CommandId, ids, page, run_page_target};
 use crate::state::{
     AppState, CancelRunConfirm, Route, RowItem, RunEditFormState, RunEditIntent, RunList,
 };
@@ -356,16 +356,18 @@ pub(crate) fn supplies_page_commands(state: &AppState, id: &str) -> bool {
 pub(super) fn entries(state: &AppState, id: &str, list: &RunList) -> Option<Groups> {
     let run = listed(state, id, list)?;
     let project = run.project.as_deref();
-    let open = match list {
-        RunList::Sidebar => run_target(project, id),
-        _ => ids::RUN_OPEN.on(id),
-    };
     let open_page = run_page_target(project, id);
-    let mut opens = vec![
-        Entry::command("Open", &icons::PLAY, open.clone()).access('o'),
-        Entry::command("Open run page", &icons::EXPAND, open_page).access('p'),
-        open_in_new_tab(&open),
-    ];
+    // A press on a row of the sidebar opens the page of its run, so **Open** does too.
+    let on_sidebar = *list == RunList::Sidebar;
+    let open = match on_sidebar {
+        true => open_page.clone(),
+        false => ids::RUN_OPEN.on(id),
+    };
+    let mut opens = vec![Entry::command("Open", &icons::PLAY, open.clone()).access('o')];
+    if !on_sidebar {
+        opens.push(Entry::command("Open run page", &icons::EXPAND, open_page).access('p'));
+    }
+    opens.push(open_in_new_tab(&open));
     opens = opens
         .into_iter()
         .map(|entry| entry.run_with(|s, call, tx| s.follow_link(call, tx)))

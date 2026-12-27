@@ -641,6 +641,22 @@ fn the_menu_of_a_running_row_closes_when_its_section_folds() {
     }
 }
 
+/// Catches a Running row whose **Open** opens the drawer, though a press on the row opens the page of
+/// its run, and one that offers that page a second time.
+#[test]
+fn open_in_the_menu_of_a_running_row_opens_the_page_of_its_run() {
+    let (mut rt, _sent) = mount("sidebar", |state| state.row_menu = None);
+    right_click(&mut rt, "nav-run-run-142");
+    assert!(rt.find("open-run-page").is_none());
+    click(&mut rt, "open");
+    let shown = match &rt.state.route {
+        Route::RunDetail { run_id, .. } => Some(run_id.as_str()),
+        _ => None,
+    };
+    assert_eq!(shown, Some("run-142"));
+    assert!(rt.state.run_drawer.is_none());
+}
+
 /// Catches a Running row whose card stays beside its menu or opens over it, and one that isn't lit
 /// under its menu.
 #[test]
