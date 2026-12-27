@@ -19,6 +19,8 @@ import { schedulerTestLayer } from "./support/sources.ts";
 const local = WorkerName.make("local");
 const spare = WorkerName.make("spare");
 const noAnswer = "The check didn't answer within 60 seconds.";
+const crashed =
+  "The check stopped on an unexpected error. The orchestrator log has the cause. Select Run preflight to check the worker again.";
 
 const sink = {
   append: () => Effect.void,
@@ -30,23 +32,32 @@ const sink = {
   checkoutAcquired: Effect.void,
 };
 
-/** How each check of a Worker ends; a Worker without an entry passes. */
-type Checks = Map<WorkerName, "hangs" | "fails">;
+/**
+ * How each check of a Worker ends: `hangs` never answers, `crashes` ends on a defect, and another text
+ * is the message of a failure. A Worker without an entry passes.
+ */
+type Checks = Map<
+  WorkerName,
+  "hangs" | "crashes" | "The harness probe timed out" | "Git is missing"
+>;
 
 /** Starts the scheduler on Workers `local` and `spare`, whose checks end as `checks` says then. */
 const start = Effect.fn("test.start")(function* (checks: Checks) {
   const prepared = yield* Queue.unbounded<WorkerName>();
+  const checked: Array<WorkerName> = [];
   const executor = Layer.mock(Executor)({
     kind: "local",
     preflight: (worker) => {
+      checked.push(worker);
       const check = checks.get(worker);
       if (check === "hangs") return Effect.never;
+      if (check === "crashes") return Effect.die(new Error("a bug in the check"));
       return check === undefined
         ? Effect.succeed(fullPreflight)
         : ExecutorOperationError.make({
             operation: "preflight",
-            message: "The harness probe timed out",
-            cause: new Error("timeout"),
+            message: check,
+            cause: new Error("the check failed"),
           });
     },
     maxReattachMinutes: () => Effect.succeedSome(15),
@@ -79,7 +90,7 @@ const start = Effect.fn("test.start")(function* (checks: Checks) {
         sink,
       )
       .pipe(Effect.forkScoped);
-  return { status: Context.get(context, WorkerStatus), reattach, prepared };
+  return { status: Context.get(context, WorkerStatus), reattach, prepared, checked };
 });
 
 describe("startup checks", () => {
@@ -89,7 +100,7 @@ describe("startup checks", () => {
       Effect.gen(function* () {
         const checks: Checks = new Map([
           [local, "hangs"],
-          [spare, "fails"],
+          [spare, "The harness probe timed out"],
         ]);
         const { status, reattach, prepared } = yield* start(checks);
         yield* reattach(local);
@@ -147,6 +158,88 @@ describe("startup checks", () => {
       const reconnected = yield* Queue.take(prepared);
       assert.strictEqual(reconnected, local);
     }).pipe(Effect.scoped, Effect.provide(changeBusLayer)),
+  );
+
+  it.effect(
+    "reattaches after neither a failed check nor a failed retry, only after a check passes",
+    () =>
+      Effect.gen(function* () {
+        const checks: Checks = new Map([
+          [local, "hangs"],
+          [spare, "The harness probe timed out"],
+        ]);
+        const { status, reattach, prepared } = yield* start(checks);
+        yield* reattach(local);
+        yield* reattach(spare);
+        const errors = Effect.map(
+          status.reconnecting,
+          (runs) => new Map(runs.map(({ worker, error }) => [worker, error])),
+        );
+        // `spare` answers its check and its retry, and fails both.
+        yield* TestClock.adjust("59 seconds");
+        const afterCheck = yield* errors;
+        assert.deepStrictEqual(
+          afterCheck,
+          new Map([[spare, 'worker "spare": The harness probe timed out']]),
+        );
+        checks.set(spare, "Git is missing");
+        yield* TestClock.adjust("1 second");
+        const afterRetry = yield* errors;
+        assert.deepStrictEqual(
+          afterRetry,
+          new Map([
+            [spare, 'worker "spare": Git is missing'],
+            [local, noAnswer],
+          ]),
+        );
+
+        // `local` ran out of time, then answers its retry and fails it.
+        checks.set(local, "Git is missing");
+        yield* TestClock.adjust("1 minute");
+        const afterAnswer = yield* errors;
+        assert.strictEqual(afterAnswer.get(local), 'worker "local": Git is missing');
+        const early = yield* Queue.size(prepared);
+        assert.strictEqual(early, 0);
+
+        checks.clear();
+        yield* TestClock.adjust("2 minutes");
+        const reattached = yield* Queue.takeN(prepared, 2);
+        assert.sameMembers([...reattached], [local, spare]);
+      }).pipe(Effect.scoped, Effect.provide(changeBusLayer)),
+  );
+
+  it.effect(
+    "keeps a worker whose check or retry crashes unavailable without another try, and checks the others",
+    () =>
+      Effect.gen(function* () {
+        const checks: Checks = new Map([
+          [local, "crashes"],
+          [spare, "Git is missing"],
+        ]);
+        const { status, checked } = yield* start(checks);
+        const failures = yield* status.startupFailures;
+        assert.sameDeepMembers(
+          [...failures],
+          [
+            { worker: local, message: crashed },
+            { worker: spare, message: 'worker "spare": Git is missing' },
+          ],
+        );
+        const checking = yield* status.checking;
+        assert.deepStrictEqual([...checking], []);
+
+        checks.set(spare, "crashes");
+        yield* TestClock.adjust("1 hour");
+        const unavailable = yield* status.unavailable;
+        assert.sameDeepMembers(
+          [...unavailable],
+          [
+            { worker: local, message: crashed },
+            { worker: spare, message: crashed },
+          ],
+        );
+        assert.deepStrictEqual(checked, [local, spare, spare]);
+      }).pipe(Effect.scoped, Effect.provide(changeBusLayer)),
   );
 
   it.effect("ends an attempt whose worker doesn't answer within the reattachment limit", () =>
