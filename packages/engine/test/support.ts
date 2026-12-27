@@ -187,6 +187,7 @@ export const startEngine = Effect.fn("test.startEngine")(function* (
     readonly live?: boolean;
     readonly interrupt?: Effect.Effect<void>;
     readonly recover?: StepExecutor["Service"]["recover"];
+    readonly outcome?: StepExecutor["Service"]["outcome"];
     readonly effects?: Layer.Layer<LoopEffects>;
   } = {},
 ) {
@@ -204,6 +205,7 @@ export const startEngine = Effect.fn("test.startEngine")(function* (
           isLive: () => Effect.succeed(options.live === true),
           interrupt: () => options.interrupt ?? Effect.void,
           recover: options.recover ?? base.recover,
+          outcome: options.outcome ?? base.outcome,
           execute,
         }),
         undefined,

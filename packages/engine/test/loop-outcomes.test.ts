@@ -1,8 +1,15 @@
 // @module-tag timing
 import { testEffects, labelApply } from "./label-writer.ts";
 import { assert, describe, it } from "@effect/vitest";
-import { GitHubPushFailure, InfraFailure } from "@usine/core/attempt/failure";
+import {
+  type AttemptFailure,
+  BlockedFailure,
+  GitHubPushFailure,
+  InfraFailure,
+  QuestionFailure,
+} from "@usine/core/attempt/failure";
 import { SalvageRetained } from "@usine/core/attempt/salvage";
+import type { InstanceDirectory } from "@usine/core/instance";
 import { OperatorLogin } from "@usine/core/operator";
 import { jsonKey } from "@usine/core/json-key";
 import { GitHubLabelName } from "@usine/core/label";
@@ -635,80 +642,159 @@ const failedAttempt = Effect.fn("test.failedAttempt")(function* (
   return { failed, attempt };
 });
 
-it.live.each(["a stop", "a crash"] as const)(
-  "after %s during an outcome's comment, leaves the uncertain comment to the operator's pick",
-  (cut) =>
+/** Returns a `LoopEffects` that declares one comment for `moment`, which `apply` posts. */
+const commentsOn = (
+  moment: "outcome" | "question" | "blocked",
+  idempotent: boolean,
+  apply: LoopEffects["Service"]["apply"],
+) =>
+  Layer.succeed(LoopEffects)({
+    ...LoopEffects.empty,
+    outcomes: () => Effect.succeedSome(outcomes),
+    declared: (_run, context, deferred) =>
+      Effect.succeedSome(
+        context.moment === moment && !deferred
+          ? [
+              {
+                bound: BoundEffect.make({
+                  effect: EffectName.make("fixture.comment"),
+                  target: Option.none(),
+                  args: { text: "Reviewed" },
+                }),
+                idempotent,
+                refusal: Option.none(),
+              },
+            ]
+          : [],
+      ),
+    apply,
+  });
+
+/**
+ * Stops the engine while it posts the comment of an Attempt that ended with `ended`, sets the
+ * comment's application to `left`, if any, as a crash leaves it, and starts the engine again. The
+ * next start reattaches the Attempt if `live` is true. Otherwise, it reads the stored `ended`.
+ */
+const restartedDuringComment = Effect.fn("test.restartedDuringComment")(function* (
+  directory: InstanceDirectory,
+  options: {
+    readonly moment: "outcome" | "question" | "blocked";
+    readonly ended: Result.Result<StepCompletion, AttemptFailure>;
+    readonly live: boolean;
+    readonly left?: Partial<typeof effectApplications.$inferInsert>;
+    readonly idempotentAfterRestart?: boolean;
+  },
+) {
+  const { ended, left, live, moment } = options;
+  const writing = yield* Deferred.make<void>();
+  const comments = yield* Ref.make(0);
+  // The first comment is posted, and the response doesn't arrive before the cut.
+  const apply = () =>
+    Ref.update(comments, (count) => count + 1).pipe(
+      Effect.andThen(Deferred.succeed(writing, undefined)),
+      Effect.flatMap((first) => (first ? Effect.never : Effect.void)),
+    );
+  const first = yield* startEngine(directory, () => Effect.fromResult(ended), {
+    effects: commentsOn(moment, false, apply),
+  });
+  const claimed = yield* first.engine.submit(submission({ number: 21 }));
+  assert(claimed._tag === "Claimed");
+  yield* Deferred.await(writing).pipe(Effect.timeout(progressTimeout));
+  yield* first.stop;
+  if (left !== undefined)
+    yield* Effect.flatMap(RunDatabase, (database) =>
+      database.update(effectApplications).set(left).execute(),
+    ).pipe(Effect.provide(localSqliteLayer(directory)));
+
+  const { engine } = yield* startEngine(directory, () => Effect.fromResult(ended), {
+    effects: commentsOn(moment, options.idempotentAfterRestart === true, apply),
+    live,
+    outcome: () => Effect.succeed(live ? Option.none() : Option.some(ended)),
+  });
+  const { attempts, run } = yield* waitFor(
+    engine,
+    claimed.runId,
+    (snapshot) => snapshot.run.state._tag !== "Running",
+  );
+  const [attempt] = attempts;
+  assert(attempt !== undefined && attempts.length === 1);
+  return { attempt, comments, engine, run };
+});
+
+const passed = Result.succeed(
+  StepCompletion.fromResult(stepResult("[usine:outcome passed]\nDone.")),
+);
+
+it.live.each([
+  { cut: "a stop", live: true },
+  { cut: "a crash", live: true, left: { state: "applying", failure: null, endedAt: null } },
+  { cut: "a stop that a plugin update follows", live: false, idempotentAfterRestart: true },
+] as const)(
+  "after $cut during an outcome's comment, leaves the uncertain comment to the operator's pick",
+  (restart) =>
     withInstance((directory) =>
       Effect.scoped(
         Effect.gen(function* () {
-          const writing = yield* Deferred.make<void>();
-          const comments = yield* Ref.make(0);
-          const effects = Layer.succeed(LoopEffects)({
-            ...LoopEffects.empty,
-            outcomes: () => Effect.succeedSome(outcomes),
-            declared: (_run, { moment }, deferred) =>
-              Effect.succeedSome(
-                moment === "outcome" && !deferred
-                  ? [
-                      {
-                        bound: BoundEffect.make({
-                          effect: EffectName.make("fixture.comment"),
-                          target: Option.none(),
-                          args: { text: "Reviewed" },
-                        }),
-                        idempotent: false,
-                        refusal: Option.none(),
-                      },
-                    ]
-                  : [],
-              ),
-            // The first comment is posted, and the response doesn't arrive before the cut.
-            apply: () =>
-              Ref.update(comments, (count) => count + 1).pipe(
-                Effect.andThen(Deferred.succeed(writing, undefined)),
-                Effect.flatMap((first) => (first ? Effect.never : Effect.void)),
-              ),
+          const { attempt, comments, engine, run } = yield* restartedDuringComment(directory, {
+            ...restart,
+            moment: "outcome",
+            ended: passed,
           });
-          const completion = StepCompletion.fromResult(stepResult("[usine:outcome passed]\nDone."));
-          const start = startEngine(directory, () => Effect.succeed(completion), {
-            effects,
-            live: true,
-          });
-          const first = yield* start;
-          const claimed = yield* first.engine.submit(submission({ number: 21 }));
-          assert(claimed._tag === "Claimed");
-          yield* Deferred.await(writing).pipe(Effect.timeout(progressTimeout));
-          yield* first.stop;
-          // A crash leaves the application as it was during the delivery.
-          if (cut === "a crash")
-            yield* Effect.flatMap(RunDatabase, (database) =>
-              database
-                .update(effectApplications)
-                .set({ state: "applying", failure: null, endedAt: null })
-                .execute(),
-            ).pipe(Effect.provide(localSqliteLayer(directory)));
-
-          const { engine } = yield* start;
-          const failed = yield* waitFor(
-            engine,
-            claimed.runId,
-            ({ run }) => run.state._tag !== "Running",
-          );
           const afterRestart = yield* Ref.get(comments);
           assert.strictEqual(afterRestart, 1, "the restart posts no second comment");
-          const [attempt] = failed.attempts;
-          assert(attempt !== undefined && failed.run.state._tag === "Failed");
-          assert.isTrue(Option.isSome(failed.run.state.pickableOutcomes));
+          assert(run.state._tag === "Failed");
+          assert.isTrue(Option.isSome(run.state.pickableOutcomes));
 
           const picked = OutcomeName.make("passed");
-          yield* engine.pickOutcome(claimed.runId, attempt.id, picked, Option.none());
-          const { run } = yield* engine.inspect(claimed.runId);
-          assert.strictEqual(run.state._tag, "Succeeded");
+          yield* engine.pickOutcome(run.id, attempt.id, picked, Option.none());
+          const after = yield* engine.inspect(run.id);
+          assert.strictEqual(after.run.state._tag, "Succeeded");
           const afterPick = yield* Ref.get(comments);
           assert.strictEqual(afterPick, 2, "the operator chose to post it again");
         }),
       ),
     ),
+);
+
+it.live.each([
+  { moment: "question", failure: QuestionFailure.make({ question: "Which transport?" }) },
+  { moment: "blocked", failure: BlockedFailure.make({ message: "Main fails its gate." }) },
+] as const)(
+  "keeps a stored $moment result after a stop during its comment, without a second comment",
+  ({ failure, moment }) =>
+    withInstance((directory) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { attempt, comments } = yield* restartedDuringComment(directory, {
+            moment,
+            ended: Result.fail(failure),
+            live: false,
+          });
+          assert(Option.isSome(attempt.outcome) && attempt.outcome.value._tag === "Failed");
+          assert.deepStrictEqual(attempt.outcome.value.failure, failure);
+          const posted = yield* Ref.get(comments);
+          assert.strictEqual(posted, 1);
+        }),
+      ),
+    ),
+);
+
+it.live("applies an outcome's refused effect again after a crash, because it didn't apply", () =>
+  withInstance((directory) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { comments, run } = yield* restartedDuringComment(directory, {
+          moment: "outcome",
+          ended: passed,
+          live: false,
+          left: { failure: "GitHub returned 502" },
+        });
+        assert.strictEqual(run.state._tag, "Succeeded");
+        const deliveries = yield* Ref.get(comments);
+        assert.strictEqual(deliveries, 2);
+      }),
+    ),
+  ),
 );
 
 describe("The operator's outcome pick", () => {
@@ -829,5 +915,40 @@ describe("The operator's outcome pick", () => {
           );
         }),
       ),
+  );
+
+  it.live("refuses a second pick while the first pick's delivery has no saved result", () =>
+    withInstance((directory) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const comments = yield* Ref.make(0);
+          const { engine, sql } = yield* startEngine(
+            directory,
+            () => Effect.succeed(StepCompletion.fromResult(stepResult("Posted the review."))),
+            {
+              effects: commentsOn("outcome", false, () =>
+                Ref.update(comments, (count) => count + 1),
+              ),
+            },
+          );
+          const claimed = yield* engine.submit(submission({ number: 24 }));
+          assert(claimed._tag === "Claimed");
+          const { attempt } = yield* failedAttempt(engine, claimed.runId);
+          const refusedPick = engine
+            .pickOutcome(claimed.runId, attempt.id, OutcomeName.make("passed"), operator)
+            .pipe(Effect.flip);
+
+          yield* sql`CREATE TRIGGER unavailable BEFORE UPDATE ON usine_effect_applications
+            WHEN NEW.state = 'applied' BEGIN SELECT RAISE(ABORT, 'busy'); END`;
+          yield* refusedPick;
+          yield* sql`DROP TRIGGER unavailable`;
+          const refused = yield* refusedPick;
+          assert.strictEqual(refused._tag, "OutcomeLabelsRefusedError");
+          assert.include(refused.message, "may have applied");
+          const posted = yield* Ref.get(comments);
+          assert.strictEqual(posted, 1);
+        }),
+      ),
+    ),
   );
 });
