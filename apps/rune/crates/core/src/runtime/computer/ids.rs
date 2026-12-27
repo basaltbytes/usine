@@ -113,6 +113,10 @@ impl ComputerIds {
     pub(super) fn read(&mut self) {
         if let Err(file) = &self.saved {
             info!(file = %file.display(), "Reading the ID of this computer again");
+            // The member can have deleted a replacement that the app couldn't use, as Settings says.
+            if file.ends_with(REPLACEMENT_ID) && !self.file().exists() {
+                prepare_replacement(file);
+            }
             self.saved = read_ids(&self.data_dir);
         }
         if let Ok(saved) = &self.saved {
@@ -223,20 +227,27 @@ fn remove_replacement(replacement: &Path) -> Result<bool, PathBuf> {
     }
 }
 
-/// Makes `replacement` the first ID, if there is one, or another new ID when it is damaged. The later
-/// IDs are lost with their file, and an instance can have removed the first one. Fails with the file
-/// that the app can't change.
+/// Makes `replacement` the first ID, if there is one. The later IDs are lost with their file, and an
+/// instance can have removed the first one. Fails with the file that the app can't use or change, and
+/// leaves `first` as it is then.
 fn use_replacement(replacement: &Path, first: &Path) -> Result<(), PathBuf> {
-    let id = match read(replacement, parse_id) {
-        Ok(None) => return Ok(()),
-        Ok(Some(id)) => id,
-        Err(_) => new_id(),
-    };
-    if let Err(error) = atomic_write(first, id.as_bytes()) {
-        warn!(file = %first.display(), %error, "The new ID of this computer can't be saved");
+    let pending = read(replacement, parse_id);
+    if matches!(pending, Ok(None)) {
+        return Ok(());
+    }
+    read(first, parse_id)?;
+    if pending.is_err() {
+        // No instance knows the ID in this file yet, so another one can take its place.
+        if let Err(error) = atomic_write(replacement, new_id().as_bytes()) {
+            warn!(file = %replacement.display(), %error, "The new ID of this computer can't be saved");
+            return Err(replacement.to_owned());
+        }
+        info!("This computer gets another new ID, since the app can't use the one that it saved");
+    }
+    if let Err(error) = std::fs::rename(replacement, first) {
+        warn!(file = %first.display(), %error, "The new ID of this computer can't take the place of the first one");
         return Err(first.to_owned());
     }
-    remove_replacement(replacement)?;
     info!("This computer gets a new ID, since its damaged file was deleted");
     Ok(())
 }
