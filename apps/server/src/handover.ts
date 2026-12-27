@@ -50,9 +50,9 @@ const waitRequested = Effect.fn("Handover.waitRequested")(function* (
 
 /**
  * How a stopping server ends its work before the runtime closes. It hands over: it starts no attempt
- * and no supervisor turn, and waits for the short phases of its attempts and for its turns. The next
- * start resumes the attempts whose agents still run. After `requestWait`, it first waits until every
- * attempt finishes, for at most `attemptLimit`.
+ * and no supervisor turn, and waits for its turns and then for the short phases of its attempts. The
+ * next start resumes the attempts whose agents still run. After `requestWait`, it first waits until
+ * every attempt finishes, for at most `attemptLimit`.
  */
 export const instanceHandover = Effect.fn("Handover.instance")(function* (options: {
   readonly directory: InstanceDirectory;
@@ -93,10 +93,7 @@ export const instanceHandover = Effect.fn("Handover.instance")(function* (option
         });
         yield* Effect.raceFirst(engine.drain, withdrawn).pipe(Effect.timeoutOption(limit));
       }
-      yield* Effect.all([engine.handover, turns.finish(TURN_LIMIT)], {
-        concurrency: "unbounded",
-        discard: true,
-      });
+      yield* engine.handover(turns.finish(TURN_LIMIT));
     }),
   };
 });

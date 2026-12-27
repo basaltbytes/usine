@@ -46,10 +46,13 @@ export class AttemptAdmission extends Context.Service<
     readonly phases: Effect.Effect<ReadonlyMap<RunId, AttemptPhase>>;
     readonly drain: Effect.Effect<void>;
     /**
-     * Closes admission until restart, and waits at most `limit` until no admitted Attempt is in a
-     * short phase. Doesn't wait for running agents.
+     * Closes admission until restart, runs `meanwhile`, and then waits until no admitted Attempt is
+     * in a short phase, for at most `limit` in total. Doesn't wait for running agents.
      */
-    readonly handover: (limit: Duration.Input) => Effect.Effect<void>;
+    readonly handover: (
+      limit: Duration.Input,
+      meanwhile: Effect.Effect<void>,
+    ) => Effect.Effect<void>;
     /** Defers new Attempts for the upgrade to `target`, without waiting for admitted ones. */
     readonly deferForUpgrade: (target: ReleaseVersion) => Effect.Effect<void>;
     readonly waitForUpgrade: (target: ReleaseVersion) => Effect.Effect<void>;
@@ -245,7 +248,10 @@ export class AttemptAdmission extends Context.Service<
         if (entered) yield* Effect.logDebug("The Attempt entered a phase", { runId, phase });
       });
 
-      const handover = Effect.fn("AttemptAdmission.handover")(function* (limit: Duration.Input) {
+      const handover = Effect.fn("AttemptAdmission.handover")(function* (
+        limit: Duration.Input,
+        meanwhile: Effect.Effect<void>,
+      ) {
         yield* Deferred.succeed(shutdown, undefined);
         const named = (phases: ReadonlyMap<RunId, AttemptPhase>) =>
           [...phases].map(([runId, phase]) => ({ runId, phase }));
@@ -258,7 +264,11 @@ export class AttemptAdmission extends Context.Service<
           const current = yield* TxRef.get(active);
           if ([...current.values()].some(isShort)) return yield* Effect.txRetry;
         });
-        const settled = yield* noneShort.pipe(Effect.tx, Effect.timeoutOption(limit));
+        // An agent can finish during `meanwhile`, so the phases count only after it.
+        const settled = yield* meanwhile.pipe(
+          Effect.andThen(Effect.tx(noneShort)),
+          Effect.timeoutOption(limit),
+        );
         const left = yield* TxRef.get(active);
         const attempts = named(left);
         yield* Option.isSome(settled)

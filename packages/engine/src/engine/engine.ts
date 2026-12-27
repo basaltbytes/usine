@@ -80,7 +80,10 @@ export const ReconcileInterval = Context.Reference<Duration.Input>(
   { defaultValue: () => "3 minutes" },
 );
 
-/** How long a handover waits in total for the short phases of admitted Attempts. */
+/**
+ * How long a handover takes at most: the work that the host ends meanwhile, and the short phases of
+ * admitted Attempts.
+ */
 export const HANDOVER_LIMIT = Duration.minutes(5);
 
 // Operations that commit a Run transition also hand it to the Run's fiber, uninterruptibly, so an
@@ -463,7 +466,7 @@ const makeRunEngine = Effect.gen(function* () {
     cancel,
     discardLeftovers,
     drain: admission.drain,
-    handover: admission.handover(HANDOVER_LIMIT),
+    handover: (meanwhile: Effect.Effect<void>) => admission.handover(HANDOVER_LIMIT, meanwhile),
     startedAt,
     attemptPhases: admission.phases,
     deferForUpgrade: admission.deferForUpgrade,
@@ -510,11 +513,12 @@ export class RunEngine extends Context.Service<
     /** Stops admitting Attempts, including retries, and waits for admitted Attempts to finish. Admission stays closed until restart. */
     readonly drain: Effect.Effect<void>;
     /**
-     * Stops admitting Attempts and waits, at most `HANDOVER_LIMIT`, for those that prepare,
-     * reattach, or finish. Doesn't wait for running agents: the caller then closes the runtime,
-     * which stops them, and the next start resumes them.
+     * Stops admitting Attempts, runs `meanwhile`, and then waits for the Attempts that prepare,
+     * reattach, or finish, including those whose agent finished during `meanwhile`. Takes at most
+     * `HANDOVER_LIMIT` in total. Doesn't wait for running agents: the caller then closes the
+     * runtime, which stops them, and the next start resumes them.
      */
-    readonly handover: Effect.Effect<void>;
+    readonly handover: (meanwhile: Effect.Effect<void>) => Effect.Effect<void>;
     /** When this engine started. An earlier process left the open Attempts that began before. */
     readonly startedAt: DateTime.Utc;
     /** What each admitted Attempt does now, by its Run. */

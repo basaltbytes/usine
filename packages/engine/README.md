@@ -156,7 +156,7 @@ A reset records a fresh polling request. Trigger adapters read `CycleBudgets.gen
 
 ## Drain and shutdown
 
-`RunEngine.handover` prepares a restart that doesn't wait for running agents. It closes attempt admission for good and waits, at most `HANDOVER_LIMIT` (5 minutes in total), until no admitted attempt prepares its checkout, reattaches, collects its results, salvages, or applies labels. The host closes its runtime scope afterward, which stops the running agents, and the next start resumes them. `attemptPhases` returns what each admitted attempt does now, by run; `isShort` tells the phases that a handover waits for.
+`RunEngine.handover` prepares a restart that doesn't wait for running agents. `handover(meanwhile)` closes attempt admission for good, runs `meanwhile`, the work that the host ends at the same time, and then waits until no admitted attempt prepares its checkout, reattaches, collects its results, salvages, or applies labels. An agent can finish during `meanwhile`, so its attempt counts too. The handover takes at most `HANDOVER_LIMIT` (5 minutes) in total. The host closes its runtime scope afterward, which stops the running agents, and the next start resumes them. `attemptPhases` returns what each admitted attempt does now, by run; `isShort` tells the phases that a handover waits for.
 
 `RunEngine.drain()` closes attempt admission for good and waits for admitted attempts to store their outcomes. Pending reservations release their slots; approval gates and retries resume after a restart; interrupting the wait leaves admission closed. The host sets a deadline and closes its runtime scope afterward ([Drain](../../docs/architecture/run-lifecycle.mdx#drain)).
 

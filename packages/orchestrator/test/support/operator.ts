@@ -491,7 +491,7 @@ export const testLayer = (
     drain: Effect.void,
     waitForUpgrade: () => Effect.void,
     deferForUpgrade: () => Effect.void,
-    handover: Effect.void,
+    handover: (meanwhile) => meanwhile,
     startedAt: DateTime.makeUnsafe("2026-08-24T12:00:00Z"),
     attemptPhases: Effect.succeed(new Map()),
     cancelUpgrade: Effect.void,
