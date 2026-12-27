@@ -1,5 +1,5 @@
 import type { MachineProvider, WorkerName } from "@usine/core/worker";
-import { Clock, Duration, Effect, Schedule, Schema } from "effect";
+import { Clock, Duration, Effect, Result, Schema } from "effect";
 import {
   ExecutorOperationError,
   MachineUnavailableError,
@@ -21,36 +21,43 @@ const isUnanswered = (error: { readonly _tag: string }): error is WorkerCapabili
 /** How long the check of a provider can have taken for `retryUnanswered` to try it again. */
 const UNANSWERED_RETRY_MILLIS = 5000;
 
+/** The waits before the second and the third try of `retryUnanswered`. */
+const UNANSWERED_RETRY_DELAYS = [Duration.millis(500), Duration.seconds(1)];
+
 /**
- * Tries `check`, the check of a Worker's provider, up to 3 times while the provider doesn't answer,
- * so that one lost request doesn't make the Worker unavailable. A check that has taken 5 seconds
- * isn't tried again: a provider that hangs fails with its own reason.
+ * Tries `check`, the check of a Worker's provider, up to 3 times while it fails because the provider
+ * doesn't answer. Doesn't try again once the check has taken 5 seconds: a provider that hangs fails
+ * with its own reason, and the retries of the Worker's check follow.
  */
-export const retryUnanswered = <A, E extends { readonly _tag: string }, R>(
-  worker: WorkerName,
-  check: Effect.Effect<A, E | WorkerCapabilityError, R>,
-): Effect.Effect<A, E | WorkerCapabilityError, R> =>
-  Effect.gen(function* () {
-    const startedAt = yield* Clock.currentTimeMillis;
-    return yield* check.pipe(
-      Effect.tapError((error) =>
-        isUnanswered(error)
-          ? Effect.logInfo("The provider of the Worker didn't answer its check", {
-              worker,
-              message: error.message,
-            })
-          : Effect.void,
-      ),
-      Effect.retry({
-        times: 2,
-        schedule: Schedule.exponential("500 millis"),
-        while: (error) =>
-          Clock.currentTimeMillis.pipe(
-            Effect.map((now) => isUnanswered(error) && now - startedAt < UNANSWERED_RETRY_MILLIS),
-          ),
-      }),
-    );
-  });
+export const retryUnanswered = Effect.fn("SshExecutor.retryUnanswered")(function* <
+  A,
+  E extends { readonly _tag: string },
+  R,
+>(worker: WorkerName, check: Effect.Effect<A, E | WorkerCapabilityError, R>) {
+  yield* Effect.annotateCurrentSpan({ worker });
+  const startedAt = yield* Clock.currentTimeMillis;
+  for (let tries = 1; ; tries += 1) {
+    const result = yield* Effect.result(check);
+    if (Result.isSuccess(result)) return result.success;
+    const error = result.failure;
+    if (!isUnanswered(error)) return yield* Effect.fail(error);
+    const elapsedMillis = (yield* Clock.currentTimeMillis) - startedAt;
+    const delay = UNANSWERED_RETRY_DELAYS[tries - 1];
+    const fields = { worker, tries, elapsedMillis, message: error.message };
+    if (delay === undefined || elapsedMillis >= UNANSWERED_RETRY_MILLIS) {
+      yield* Effect.logInfo(
+        "The provider of the Worker didn't answer its check; the check fails without another try",
+        fields,
+      );
+      return yield* error;
+    }
+    yield* Effect.logInfo("The provider of the Worker didn't answer its check; trying again", {
+      ...fields,
+      retryAfterMillis: Duration.toMillis(delay),
+    });
+    yield* Effect.sleep(delay);
+  }
+});
 
 /** Returns the failure of a machine that didn't answer within `readyTimeout`. */
 export const machineTimedOut = (
