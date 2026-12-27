@@ -6,6 +6,9 @@ use usine_rune_core::plugins::{ScriptCode, one_line};
 /// The name of the host's own code in the engine's traces.
 pub(super) const HOST_FILE: &str = "usine:host";
 
+/// The name of the engine's own code there.
+const ENGINE_FILE: &str = "=rune-psychoscript";
+
 const TRACE: &str = "\n    at ";
 
 /// The longest text of a toast about a script, and of an error in **Desktop plugins**. The window
@@ -91,10 +94,9 @@ pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
 
 /// The file and the line of `total (init.js:12:3)`.
 fn frame(frame: &str) -> Option<(&str, u32)> {
-    let place = frame
-        .trim()
-        .rsplit_once('(')
-        .map_or(frame.trim(), |(_, place)| place);
+    let frame = frame.trim();
+    let frame = frame.strip_prefix("async ").unwrap_or(frame);
+    let place = frame.rsplit_once('(').map_or(frame, |(_, place)| place);
     let (place, _column) = place.trim_end_matches(')').rsplit_once(':')?;
     let (file, line) = place.rsplit_once(':')?;
     Some((file, line.parse().ok()?))
@@ -124,30 +126,44 @@ fn plain(message: &str) -> String {
         Some((class, rest)) if is_class(class) => rest,
         _ => message,
     };
-    if let Some(name) = message
-        .strip_prefix("Unknown identifier '")
-        .and_then(|rest| rest.split_once('\'').map(|(name, _)| name))
-    {
-        return format!("{name} is not defined");
-    }
+    let message = name_unknown(message);
     let message = message
         .split_once(". Code must be")
-        .map_or(message, |(message, _)| message);
+        .map_or(message.as_str(), |(message, _)| message);
     message.strip_suffix('.').unwrap_or(message).to_owned()
+}
+
+/// Writes `Unknown identifier 'total'.` as `total is not defined`, wherever `text` has it.
+fn name_unknown(text: &str) -> String {
+    let next = |rest| {
+        let (before, quoted) = str::split_once(rest, "Unknown identifier '")?;
+        let (name, after) = quoted.split_once('\'')?;
+        Some((before, name, after.strip_prefix('.').unwrap_or(after)))
+    };
+    let (mut written, mut rest) = (String::new(), text);
+    while let Some((before, name, after)) = next(rest) {
+        written.push_str(&format!("{before}{name} is not defined"));
+        rest = after;
+    }
+    written + rest
 }
 
 fn is_class(name: &str) -> bool {
     name.ends_with("Error") && name.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
-/// A line of the log without the frames of the host, or `None` when the user has no use for it.
+/// An entry of the log in the words of the toasts and without the frames of the engine and the
+/// host, or `None` when the user has no use for it.
 pub(super) fn log_line(level: LogLevel, text: &str) -> Option<String> {
     if level == LogLevel::Info && text.starts_with("reloaded in ") {
         return None;
     }
-    let lines = text.split('\n');
-    let lines = lines.filter(|line| !(line.starts_with("    at ") && line.contains(HOST_FILE)));
-    Some(lines.collect::<Vec<_>>().join("\n"))
+    let is_ours = |line: &str| {
+        let place = line.strip_prefix("    at ").and_then(frame);
+        place.is_some_and(|(file, _)| [HOST_FILE, ENGINE_FILE].contains(&file))
+    };
+    let lines = text.split('\n').filter(|line| !is_ours(line));
+    Some(name_unknown(&lines.collect::<Vec<_>>().join("\n")))
 }
 
 #[cfg(test)]

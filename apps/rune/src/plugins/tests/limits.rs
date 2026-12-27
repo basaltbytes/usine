@@ -145,6 +145,47 @@ task.delay(30 * 24 * 3600, () => console.log("task"));"#;
     assert_eq!(log(&rt, "user"), Vec::<String>::new());
 }
 
+/// Catches a timer that fills the log with one error, or with one refusal, and an entry that has
+/// frames of the engine or other words than the toasts.
+#[test]
+fn a_timer_that_fails_again_and_again_has_one_clean_entry() {
+    let refused = "Toast left out: at most three show in ten seconds";
+    for (body, expected) in [
+        (
+            "total += 1;",
+            "ReferenceError: total is not defined\n    at ",
+        ),
+        ("toast('Again');", refused),
+    ] {
+        let init = format!(
+            "import {{ toast }} from \"@usine/desktop\";\nsetInterval(() => {{ {body} }}, 100);"
+        );
+        let (mut rt, _sent) = mount(vec![user_script(&init)], &[]);
+        wait(&mut rt, 2.0);
+        let script = rt.state.desktop_plugins.get("user").expect("script");
+        let lines = script.log();
+        let [line] = lines.as_slice() else {
+            panic!("{lines:?}");
+        };
+        let mut places = line.text.lines().skip(1);
+        assert!(line.text.starts_with(expected), "{}", line.text);
+        assert!(
+            places.all(|place| place.contains("init.js:2:")),
+            "{}",
+            line.text
+        );
+        let repeats = line.repeats().expect("a count");
+        let (count, last) = repeats.split_once(", last at ").expect("a time");
+        let count: usize = count.trim_start_matches('×').parse().expect("a count");
+        assert!(count > 10, "{repeats}");
+        assert!(
+            chrono::NaiveTime::parse_from_str(last, "%H:%M:%S").is_ok(),
+            "{repeats}"
+        );
+        assert_eq!(script.status(), Status::On);
+    }
+}
+
 /// Catches a loop that registers more than the window can hold.
 #[test]
 fn a_script_adds_at_most_a_hundred_of_each() {

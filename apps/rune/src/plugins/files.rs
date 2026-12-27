@@ -232,6 +232,7 @@ impl AppState {
             version: job.version,
             engine: Rc::new(engine),
             listed,
+            unbound: Vec::new(),
             unlisted: None,
             drawn: Vec::new(),
             told: View::ALL.map(|view| kit.snapshots.revision(view)),

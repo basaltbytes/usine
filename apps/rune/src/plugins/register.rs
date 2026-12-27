@@ -1,6 +1,7 @@
 //! What the running scripts add to the app's commands, keys, and slots.
 
 use rune::Chord;
+use rune_psychoscript::LogLevel;
 use tracing::warn;
 use usine_rune_core::plugins::{ScriptId, one_line};
 
@@ -119,6 +120,41 @@ impl AppState {
             let id = added.script.as_str().to_owned();
             self.desktop_plugins.registered.push(id);
             self.register_additions(added);
+        }
+        self.name_unbound_keys();
+    }
+
+    /// Adds a line to the log of each script that has a key for a command that doesn't exist, once
+    /// for as long as it doesn't.
+    fn name_unbound_keys(&mut self) {
+        let host = &self.desktop_plugins;
+        // The commands of a script that is off, or that failed, come back with it.
+        let is_away = |area: &str| {
+            host.get(area).is_some() && !host.registered.iter().any(|script| script == area)
+        };
+        let is_unbound = |command: &str| {
+            let id = CommandCall::from(command).id;
+            self.commands.is_open_to_plugins(&id).is_none() && !is_away(id.area())
+        };
+        let mut unbound = Vec::new();
+        for script in &host.scripts {
+            let keys = script.running().into_iter().flat_map(|r| &r.listed.keys);
+            let named = keys.filter_map(|key| {
+                let command = key.command.as_deref().filter(|id| is_unbound(id))?;
+                let (chord, id) = (&key.chord, CommandCall::from(command).id);
+                Some(format!("{chord} is bound to {id}, which isn't a command."))
+            });
+            unbound.push(named.collect::<Vec<_>>());
+        }
+        for (script, unbound) in self.desktop_plugins.scripts.iter_mut().zip(unbound) {
+            let ScriptState::Running(running) = &mut script.state else {
+                continue;
+            };
+            let named = std::mem::replace(&mut running.unbound, unbound.clone());
+            for problem in unbound.iter().filter(|problem| !named.contains(problem)) {
+                warn!(plugin = %script.files.id(), %problem, "Key of a script has no effect");
+                script.log.borrow_mut().push(LogLevel::Warn, problem);
+            }
         }
     }
 

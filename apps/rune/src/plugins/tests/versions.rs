@@ -480,6 +480,33 @@ addCommand({ id: "back", title: "Back", key: "mod+shift+y", run: () => giveBack(
     );
 }
 
+/// Catches a typo in the ID of a command that `bindKey` gets and that nothing tells the user, one
+/// that fills the log, and a line about a command that comes later or is only off.
+#[test]
+fn a_key_for_a_command_that_does_not_exist_is_named_once() {
+    let init = r#"import { addCommand, bindKey } from "@usine/desktop/init";
+addCommand({ id: "failed", title: "Failed", run: () => {} });
+bindKey("mod+u", "user.faild");
+bindKey("mod+y", "user.late");
+bindKey("mod+j", "builds.open");
+bindKey("mod+i", "nav.loops:core");
+setTimeout(() => addCommand({ id: "late", title: "Late", run: () => {} }), 100);"#;
+    let builds = opens("builds", "mod+shift+b", &code("nav.board", "Builds"));
+    let (mut rt, _sent) = mount(vec![user_script(init), builds], &["builds"]);
+    let named = [
+        "mod+u is bound to user.faild, which isn't a command.",
+        "mod+y is bound to user.late, which isn't a command.",
+    ];
+    assert_eq!(log(&rt, "user"), named);
+    wait(&mut rt, 0.5);
+    assert!(rt.state.chord("user.late").is_some());
+    assert_eq!(log(&rt, "user"), named);
+
+    save(&mut rt, user_script(&init.replace("faild", "fail")));
+    let last = log(&rt, "user").split_off(2);
+    assert!(last[0].contains("user.fail,"), "{last:?}");
+}
+
 /// Catches a typo in a field that whoever writes the plugin only finds by luck, and one that takes
 /// an installed plugin's entry away.
 #[test]

@@ -214,9 +214,13 @@ fn newer(code: &str) -> ScriptFiles {
     plugin_from(PluginSource::Installed, "builds", &manifest, code)
 }
 
+/// The log of a script, with an entry that it counts as often as that came.
 fn log(rt: &Runtime<AppState>, id: &str) -> Vec<String> {
     let script = rt.state.desktop_plugins.get(id).expect("script");
-    script.log().into_iter().map(|line| line.text).collect()
+    let lines = script.log().into_iter();
+    lines
+        .flat_map(|line| std::iter::repeat_n(line.text, line.count))
+        .collect()
 }
 
 /// The code of a plugin whose command opens `page`, and whose entry says `text`.

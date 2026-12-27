@@ -393,7 +393,10 @@ fn logs(script: &HostedScript, theme: &UsineTheme) -> El {
             theme,
         );
     }
-    let all = lines.iter().map(|line| line.text.as_str());
+    let all = lines.iter().map(|line| match line.repeats() {
+        Some(repeats) => format!("{} ({repeats})", line.text),
+        None => line.text.clone(),
+    });
     let all = all.collect::<Vec<_>>().join("\n");
     let copy = small_button("Copy logs")
         .on_press_tx(move |_: &mut AppState, tx: &mut Tx| tx.copy(all.clone()))
@@ -410,11 +413,17 @@ fn logs(script: &HostedScript, theme: &UsineTheme) -> El {
             LogLevel::Warn => theme.ink(theme.colors.warning),
             LogLevel::Error => theme.ink(theme.colors.run_failed),
         };
-        text(line.text)
-            .font(theme.mono_sm())
-            .color(color)
-            .wrap()
+        let repeats = line.repeats().map(|repeats| {
+            text(repeats)
+                .font(theme.mono_sm())
+                .color(theme.colors.text_muted)
+        });
+        let words = text(line.text).font(theme.mono_sm()).color(color).wrap();
+        row()
             .w_full()
+            .gap(8.0)
+            .child(words.grow(1.0).min_w(0.0))
+            .children(repeats)
     });
     let shown = surface_card(col(), theme)
         .key("desktop-plugins-log")

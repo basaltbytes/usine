@@ -12,10 +12,10 @@ use rune_psychoscript::{
 };
 use usine_rune_core::plugins::ScriptCode;
 
-use super::ScriptLog;
 use super::api::{self, Calls, Reading, Shared};
 use super::draw::Drawn;
-use super::faults::{Limit, log_line};
+use super::faults::Limit;
+use super::log::ScriptLog;
 use super::snapshots::{Snapshots, View};
 use super::trial::try_script;
 use super::version::{Accepted, UnknownFields};
@@ -145,6 +145,8 @@ pub(crate) struct Running {
     pub(super) engine: Rc<Engine>,
     /// What `init.js` had registered when it last changed that. A plugin has its manifest.
     pub(super) listed: Listed,
+    /// The keys of `listed` that its log already names, because their command doesn't exist.
+    pub(super) unbound: Vec<String>,
     /// Why `listed` isn't what `init.js` has registered since.
     pub(super) unlisted: Option<String>,
     /// What its entries showed last, by the script's own IDs.
@@ -210,8 +212,8 @@ impl Engine {
             .on_log({
                 let (log, speaks) = (Rc::clone(log), Rc::clone(&speaks));
                 move |level, text| {
-                    if let Some(text) = log_line(level, text).filter(|_| speaks.get()) {
-                        log.borrow_mut().push(level, &text);
+                    if speaks.get() {
+                        log.borrow_mut().push(level, text);
                     }
                 }
             })
