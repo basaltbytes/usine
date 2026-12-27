@@ -1,4 +1,5 @@
 import { declaredPool, type PoolDescriptor } from "@usine/core/agent/pool";
+import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 
 import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
@@ -155,6 +156,26 @@ export const transcriptQueries = (
       );
     }
     return "appended" as const;
+  });
+
+  /** Returns whether the agent of the open Attempt started. Only closed Attempts have sealed rows. */
+  const agentStarted = Effect.fn("RunStoreQueries.agentStarted")(function* (attemptId: AttemptId) {
+    yield* Effect.annotateCurrentSpan({ attemptId });
+    const rows = yield* database
+      .select({ sequence: attemptTranscripts.sequence })
+      .from(attemptTranscripts)
+      .where(
+        and(
+          eq(attemptTranscripts.attemptId, attemptId),
+          eq(
+            attemptTranscripts.payloadTag,
+            "Started" satisfies AttemptChannel.OutboundPayload["_tag"],
+          ),
+        ),
+      )
+      .limit(1)
+      .execute();
+    return rows.length > 0;
   });
 
   const transcript = Effect.fn("RunStoreQueries.transcript")(function* (query: TranscriptQuery) {
@@ -314,5 +335,5 @@ export const transcriptQueries = (
       .sort((left, right) => left.sequence - right.sequence);
   });
 
-  return { appendTranscript, transcript };
+  return { agentStarted, appendTranscript, transcript };
 };

@@ -384,8 +384,8 @@ const failInterrupted = (
 
 /**
  * Returns the changes that close the open Attempt `attemptId` without a new Attempt, after an
- * orchestrator restart left it without a parent task. The failure counts against the retry cap,
- * as in `beginAttempt`. A closed Run or another open Attempt returns `Unchanged`.
+ * orchestrator restart left it without a parent task. The failure counts against the retry cap as
+ * in `beginAttempt`. A closed Run or another open Attempt returns `Unchanged`.
  */
 export const interruptAttempt = (
   current: RunProgress,
@@ -400,8 +400,9 @@ export const interruptAttempt = (
 /**
  * Returns how the next Attempt starts after a Worker reservation. If an open Attempt's parent
  * task is `live`, reattaches it without using a retry; otherwise fails it with `interruption`,
- * counted against the retry cap. `requested` is the operator retry that reopened the Run, or the
- * restart that closed its previous Attempt before this reservation, if any.
+ * counted against the retry cap unless it has `cutBeforeAgentStarted`. `requested` is the operator
+ * retry that reopened the Run, or the restart that closed its previous Attempt before this
+ * reservation, if any.
  */
 export const beginAttempt = (
   current: RunProgress,
