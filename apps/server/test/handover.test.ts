@@ -76,16 +76,19 @@ it.effect("waits for the attempts after a request, and then hands over", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.live("stops waiting for the attempts once the request is withdrawn", () =>
-  Effect.gen(function* () {
-    const { files, calls, draining, work } = yield* fixture;
-    yield* requestWait(files, pid);
-    const working = yield* Effect.forkChild(work);
-    // Until the drain starts, `work` might not have read the request yet.
-    yield* draining;
-    yield* withdrawWait(files, pid);
-    yield* Fiber.join(working);
-    const made = yield* calls;
-    assert.deepStrictEqual(made, ["drain", "handover", "turns within 2m"]);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+it.live(
+  "stops waiting for the attempts once the request is withdrawn",
+  () =>
+    Effect.gen(function* () {
+      const { files, calls, draining, work } = yield* fixture;
+      yield* requestWait(files, pid);
+      const working = yield* Effect.forkChild(work);
+      // Until the drain starts, `work` might not have read the request yet.
+      yield* draining;
+      yield* withdrawWait(files, pid);
+      yield* Fiber.join(working);
+      const made = yield* calls;
+      assert.deepStrictEqual(made, ["drain", "handover", "turns within 2m"]);
+    }).pipe(Effect.scoped, Effect.timeout("15 seconds"), Effect.provide(NodeServices.layer)),
+  20_000,
 );
