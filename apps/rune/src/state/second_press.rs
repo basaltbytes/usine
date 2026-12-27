@@ -67,7 +67,7 @@ impl AppState {
         let near = |dead: [f32; 2]| {
             (dead[0] - point[0]).abs() <= REACH && (dead[1] - point[1]).abs() <= REACH
         };
-        if dead.is_none() {
+        if self.press_of_page_before().is_none() {
             // The window looks the same.
             tx.live_only();
         } else if dead.is_some_and(near) {
@@ -86,11 +86,12 @@ impl AppState {
     /// Ends the double-click time, because a key was pressed. The page on screen takes the next press
     /// at once.
     pub(crate) fn end_second_press(&mut self, tx: &mut Tx) {
-        if self.dead_point().is_none() {
+        if self.press_of_page_before().is_none() {
             self.second_press.last = None;
         } else if let Some(press) = &mut self.second_press.last {
             press.at = f64::NEG_INFINITY;
-            // The view still has the dead point, and a key that nothing handles doesn't build it again.
+            // The view can still have the dead point, and a key that nothing handles doesn't build it
+            // again. The press stays until the poll does, also when more keys come before it.
             tx.wake_at_key(WAKE, tx.clock());
         }
     }

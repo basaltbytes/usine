@@ -5,10 +5,16 @@ use usine_rune_core::api::types::{Can, ConfigurationRevisionPage, RunAgainResult
 use super::off::open_off;
 use super::scrolling::texts;
 use super::*;
+use crate::ui::on_frame_drawn;
 
 type Texts = Vec<(String, [f32; 2])>;
 
 const TOAST: &str = "Opened a new run";
+/// A double-click time that ends after the page stops moving, in seconds. No frame that something
+/// else asked for ends it then.
+const IDLE_BEFORE_END: f64 = 3.0;
+/// A point of the task page without a control.
+const EMPTY: (f32, f32) = (1350.0, 700.0);
 const SERVER: &str = "http://127.0.0.1:4680";
 
 fn claimed(run_id: &str) -> BackendEvent {
@@ -106,6 +112,13 @@ fn title_of_running_task(rt: &Runtime<AppState>) -> (f32, f32) {
     (x + w / 2.0, y + h / 2.0)
 }
 
+/// Sets the double-click time of the system, and draws a frame as the window of the app does.
+fn set_double_click_time(rt: &mut Runtime<AppState>, seconds: f64) {
+    rt.double_click_interval = seconds;
+    rt.frame(FRAME);
+    on_frame_drawn(rt);
+}
+
 /// Shows Overview with the title of a running task over the place where the page of the task has the
 /// loop of its run. Returns that place.
 fn title_over_the_loop_of_the_run() -> (Window, (f32, f32)) {
@@ -113,6 +126,8 @@ fn title_over_the_loop_of_the_run() -> (Window, (f32, f32)) {
         // The data of the page that the first press opens.
         scene("task", state);
         state.route = Route::Overview;
+        // No clock on the page draws a frame while the window is idle.
+        state.deterministic_now_ms = Some(chrono::Utc::now().timestamp_millis());
     });
     let title = title_of_running_task(&rt);
     press_at(&mut rt, title);
@@ -140,10 +155,11 @@ fn a_double_click_on_a_task_title_opens_the_task_alone() {
         (0.5, 1.0, 1.0, true),
         (0.2, 0.3, 1.0, true),
         (0.9, 0.7, 1.0, false),
+        (IDLE_BEFORE_END, IDLE_BEFORE_END + 0.5, 1.0, true),
     ];
     for (interval, after, apart, opens_run) in cases {
         let ((mut rt, _rx), (x, y)) = title_over_the_loop_of_the_run();
-        rt.state.second_press.set_interval(interval);
+        set_double_click_time(&mut rt, interval);
         press_at(&mut rt, (x, y));
         idle(&mut rt, after);
         press_at(&mut rt, (x + apart, y));
@@ -154,20 +170,38 @@ fn a_double_click_on_a_task_title_opens_the_task_alone() {
     }
 }
 
-/// Catches a key that leaves the next press at the same point without effect, at once or for good.
+/// Catches a key that leaves the next press at the same point without effect, at once or for good,
+/// also when more input follows the key before the window draws again.
 #[test]
 fn a_press_after_a_key_is_not_the_second_one_of_a_double_click() {
-    for after in [0.04, 3.0] {
+    // The time until the keys, how many come before the next frame, whether a press on nothing
+    // follows them, and the time until the press at the same point.
+    let cases = [
+        (2.0, 1, false, 0.04),
+        (2.0, 1, false, 3.0),
+        (2.0, 2, false, 0.04),
+        (2.0, 2, false, 3.0),
+        (0.1, 1, true, 3.0),
+    ];
+    for (before, keys, press_on_nothing, after) in cases {
         let ((mut rt, _rx), (x, y)) = title_over_the_loop_of_the_run();
+        set_double_click_time(&mut rt, IDLE_BEFORE_END);
         press_at(&mut rt, (x, y));
-        idle(&mut rt, 0.3);
-        // Nothing on the page of the task takes it.
-        rt.key(Key::Escape.into());
+        idle(&mut rt, before);
+        for _ in 0..keys {
+            // Nothing on the page of the task takes it.
+            rt.key(Key::Escape.into());
+        }
+        if press_on_nothing {
+            press_at(&mut rt, EMPTY);
+        }
         rt.frame(FRAME);
         idle(&mut rt, after);
+        assert!(rt.state.run_drawer.is_none());
         press_at(&mut rt, (x + 1.0, y));
 
-        assert!(rt.state.run_drawer.is_some(), "{after} s after the key");
+        let case = format!("{keys} keys, a press on nothing: {press_on_nothing}, {after} s");
+        assert!(rt.state.run_drawer.is_some(), "{case}");
     }
 }
 

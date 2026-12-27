@@ -413,10 +413,7 @@ fn main() -> ExitCode {
     .font_smoothing(FontSmoothing::Off)
     .standard_menus()
     .recover_panics(true)
-    .on_frame_drawn(|window| {
-        let presses = &window.state.second_press;
-        presses.set_interval(window.double_click_interval);
-    })
+    .on_frame_drawn(ui::on_frame_drawn)
     .on_ready(move |window| {
         if started.replace(true) {
             return;

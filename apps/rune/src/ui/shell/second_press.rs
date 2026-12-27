@@ -1,6 +1,6 @@
 //! The place where the second press of a double click does nothing.
 
-use rune::{El, PointerButton, el};
+use rune::{El, PointerButton, Runtime, el};
 
 use crate::state::{AppState, REACH};
 
@@ -20,4 +20,10 @@ pub(super) fn dead_spot([x, y]: [f32; 2]) -> El {
         .hover_passes_below()
         .wheel_passes_below()
         .a11y_hidden()
+}
+
+/// `App::on_frame_drawn` callback that takes the system's double-click time from the window.
+pub fn on_frame_drawn(window: &Runtime<AppState>) {
+    let presses = &window.state.second_press;
+    presses.set_interval(window.double_click_interval);
 }

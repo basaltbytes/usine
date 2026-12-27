@@ -13,6 +13,7 @@ pub(crate) mod tabs;
 #[cfg(test)]
 mod tests;
 
+pub use second_press::on_frame_drawn;
 pub(crate) use sidebar::{can_sign_out, lists_tokens};
 pub(crate) use status_bar::HEIGHT as STATUS_BAR_HEIGHT;
 
