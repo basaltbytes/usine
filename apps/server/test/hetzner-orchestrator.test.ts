@@ -184,6 +184,11 @@ describe("the orchestrator's Hetzner server", () => {
       "ExecStopPost=-/bin/bash /home/usine/factory/.usine/upgrade/recover.sh",
       "a killed helper leaves no stopped server",
     );
+    assert.include(
+      helper,
+      "TimeoutStopSec=5min",
+      "systemd doesn't kill the restore of a large database after its default 90 seconds",
+    );
     assert.include(helper, "User=usine");
   });
 });
