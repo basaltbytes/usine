@@ -355,6 +355,15 @@ describe("the agents that a computer reports", () => {
     version: "0.0.0-test",
   });
 
+  /** A connection that failed already, so that a test on the `TestClock` waits for no network. */
+  const closedSocket: Socket.WebSocketLike = {
+    readyState: 3,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    close: () => {},
+    send: () => {},
+  };
+
   // Catches a retry that starts every harness again, and one that sends a report of any age.
   it.effect("are checked every 10 minutes while the instance can't be reached", () =>
     Effect.gen(function* () {
@@ -366,11 +375,11 @@ describe("the agents that a computer reports", () => {
       ).pipe(Effect.as([]));
       yield* keepLinked(link(origin), waitingPlace(inspect), {
         refusal: Ref.update(tries, (count) => count + 1).pipe(Effect.as(Option.none())),
-      }).pipe(Effect.forkScoped);
-      yield* TestClock.adjust("5 seconds").pipe(
-        Effect.andThen(TestClock.withLive(Effect.sleep("4 millis"))),
-        Effect.repeat({ times: 719 }),
+      }).pipe(
+        Effect.provideService(Socket.WebSocketConstructor, () => closedSocket),
+        Effect.forkScoped,
       );
+      yield* TestClock.adjust("1 hour");
       const tried = yield* Ref.get(tries);
       assert.isAbove(tried, 60, "the computer goes on trying");
       const times = yield* Ref.get(checks);
