@@ -72,6 +72,9 @@ pub struct ThisComputer {
     pub settings: ComputerSettings,
     pub harnesses: Harnesses,
     pub check: AgentCheck,
+    /// Whether the instance of the open connection is being asked for its own report of the agents,
+    /// which is older than `check` until then.
+    pub reporting: bool,
     /// The agent whose sign-in waits for the member.
     pub signing_in: Option<String>,
     pub sign_in_error: Option<SignInError>,

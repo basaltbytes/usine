@@ -89,7 +89,7 @@ impl EventSink for EventRecorder {
 pub(super) struct RecordedReq {
     pub(super) method: String,
     pub(super) target: String,
-    headers: HashMap<String, String>,
+    pub(super) headers: HashMap<String, String>,
     body: String,
 }
 

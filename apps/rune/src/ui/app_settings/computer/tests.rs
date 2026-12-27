@@ -1,5 +1,6 @@
 use rune::{Key, KeyEvent, Runtime, TextEdit};
 use serde_json::json;
+use usine_rune_core::api::types::HarnessReport;
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, CommandFailure, ComputerCommand, LinkState, SignInError, ThisComputer,
 };
@@ -380,31 +381,71 @@ fn the_section_names_the_program_and_the_plan_of_each_computer() {
     assert!(shows(&rt, "Connected · Codex · ChatGPT Pro"));
 }
 
-/// Catches a place that can't be chosen for an agent that Settings shows as signed in, while the
-/// instance still has the report from before the sign-in.
-#[test]
-fn an_agent_that_signed_in_here_can_be_chosen_before_the_instance_knows() {
-    let (mut rt, _rx) = mount_scene("computer-signed-in", SIZE, |state| {
+/// Mounts this computer with a Codex that is signed in by the check here. The instance knows this
+/// computer with the agents `known`, none of which can run.
+fn mount_stale(known: Vec<HarnessReport>, reporting: bool) -> (Runtime<AppState>, Sent) {
+    mount_scene("computer-signed-in", SIZE, |state| {
         on_remote(state, true, vec![signed_out(claude()), codex()]);
+        state.computers.this.reporting = reporting;
         for computer in &mut state.computers.listed {
             if computer.id == state.computers.this.id {
                 computer.available = false;
                 computer.line = "Not signed in".to_owned();
-                computer.harnesses = vec![signed_out(claude()), signed_out(codex())];
+                computer.harnesses.clone_from(&known);
             }
         }
+    })
+}
+
+/// Catches a place that can't be chosen for an agent that Settings shows as signed in, while the
+/// instance still has the report from before the sign-in, or from before the agent was installed.
+#[test]
+fn an_agent_that_signed_in_here_can_be_chosen_before_the_instance_knows() {
+    let signed_out_there = vec![signed_out(claude()), signed_out(codex())];
+    for known in [signed_out_there, vec![signed_out(claude())], vec![]] {
+        let (mut rt, _rx) = mount_stale(known, true);
+        let status = accessibility_node(&rt, "computer-agent-status-codex")["name"].clone();
+        assert_eq!(status, json!("Signed in · ChatGPT Pro"));
+        rt.state.start_new_conversation_view(true);
+        let composer = Composer::New;
+        let this = PlaceId::Computer(rt.state.computers.this.id.clone());
+        assert!(rt.state.run_on(&this), "this computer can be chosen");
+        let place = rt.state.place_for(&composer).expect("a place");
+        let agents = rt.state.agents_at(&place);
+        let agents: Vec<_> = agents.iter().map(|agent| agent.harness.as_str()).collect();
+        assert_eq!(agents, ["codex"]);
+        let places = rt.state.places(&composer);
+        let shown = places.iter().find(|place| place.id == this);
+        assert_eq!(shown.expect("this computer").detail.line, codex().line);
+    }
+}
+
+/// Catches a sign-in from an earlier check here that hides a newer refusal of the instance, such as
+/// after the member signed out in a terminal, and an answer of the instance that the app doesn't
+/// show until it reads the list again.
+#[test]
+fn the_instance_decides_once_it_has_its_own_report() {
+    let refused = |rt: &mut Runtime<AppState>| {
+        rt.state.start_new_conversation_view(true);
+        let this = PlaceId::Computer(rt.state.computers.this.id.clone());
+        assert!(!rt.state.run_on(&this), "this computer can't be chosen");
+        let places = rt.state.places(&Composer::New);
+        let shown = places.iter().find(|place| place.id == this);
+        assert_eq!(shown.expect("this computer").detail.line, "Not signed in");
+    };
+    let signed_out_there = vec![signed_out(claude()), signed_out(codex())];
+    let (mut rt, _rx) = mount_stale(signed_out_there.clone(), false);
+    refused(&mut rt);
+
+    let (mut rt, _rx) = mount_scene("computer-signed-in", SIZE, |_| {});
+    let this = rt.state.computers.this.id.clone();
+    let mut listed = rt.state.computers.listed.iter();
+    let mut answer = listed.find(|c| c.id == this).expect("listed").clone();
+    answer.available = false;
+    answer.line = "Not signed in".to_owned();
+    answer.harnesses = signed_out_there;
+    rt.update(|state, tx| {
+        state.apply_backend_event(BackendEvent::ComputerChecked(answer), tx);
     });
-    let status = accessibility_node(&rt, "computer-agent-status-codex")["name"].clone();
-    assert_eq!(status, json!("Signed in · ChatGPT Pro"));
-    rt.state.start_new_conversation_view(true);
-    let composer = Composer::New;
-    let this = PlaceId::Computer(rt.state.computers.this.id.clone());
-    assert!(rt.state.run_on(&this), "this computer can be chosen");
-    let place = rt.state.place_for(&composer).expect("a place");
-    let agents = rt.state.agents_at(&place);
-    let agents: Vec<_> = agents.iter().map(|agent| agent.harness.as_str()).collect();
-    assert_eq!(agents, ["codex"]);
-    let places = rt.state.places(&composer);
-    let shown = places.iter().find(|place| place.id == this);
-    assert_eq!(shown.expect("this computer").detail.line, codex().line);
+    refused(&mut rt);
 }

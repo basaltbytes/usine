@@ -381,6 +381,7 @@ impl AppState {
             BackendEvent::TaskReviewSent { request, outcome } => self.review_sent(request, outcome),
             BackendEvent::ReviewCommentsSaved(result) => self.comments_saved(result),
             BackendEvent::ComputersLoaded(result) => self.on_computers_loaded(result),
+            BackendEvent::ComputerChecked(computer) => self.on_computer_checked(computer),
             BackendEvent::ThisComputerChanged(this) => self.on_this_computer_changed(this),
             BackendEvent::TurnActionFinished { turn_id, error, .. } => {
                 self.on_turn_action_finished(turn_id, error);

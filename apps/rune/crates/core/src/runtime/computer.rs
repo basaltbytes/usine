@@ -9,7 +9,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tracing::{debug, info, warn};
 
-use crate::api::types::HarnessReport;
+use crate::api::types::{ComputerView, HarnessReport};
 use crate::commands::{
     AgentCheck, AppCommand, BackendEvent, CommandFailure, ComputerCommand, LinkState, SignInError,
     ThisComputer,
@@ -55,10 +55,12 @@ pub(crate) enum ComputerEvent {
         failure: CommandFailure,
     },
     Checked(Result<Vec<HarnessReport>, CommandFailure>),
-    /// The instance of a link couldn't be asked to have the agents checked again.
-    NotAsked {
+    /// The instance of a link was asked to have the agents checked again. It answered with this
+    /// computer, or `None` when it didn't take the check.
+    Asked {
         connection: String,
         run: u64,
+        answer: Option<Box<ComputerView>>,
     },
     SignInEnded {
         harness: String,
@@ -412,6 +414,9 @@ impl RuntimeActor {
                 .unwrap_or_default(),
             harnesses: config.harnesses.clone(),
             check: computers.check.clone(),
+            reporting: open
+                .and_then(|id| computers.links.get(id))
+                .is_some_and(|link| link.known.is_asked()),
             signing_in: computers.sign_in.as_ref().map(|run| run.harness.clone()),
             sign_in_error: computers.sign_in_error.clone(),
             link,
@@ -586,11 +591,11 @@ impl RuntimeActor {
                 }
             }
             ComputerEvent::Checked(result) => self.on_checked(result),
-            ComputerEvent::NotAsked { connection, run } => {
-                if let Some(link) = self.link(&connection, run) {
-                    link.known.pass_on_next();
-                }
-            }
+            ComputerEvent::Asked {
+                connection,
+                run,
+                answer,
+            } => self.on_asked(&connection, run, answer),
             ComputerEvent::SignInEnded { harness, result } => {
                 self.computers.sign_in = None;
                 match result {
