@@ -84,6 +84,7 @@ const waitingPlace = (
     },
     downloads: { hold: () => Effect.die("No turn passes its check") },
     instance: { attachment: () => Effect.die("No turn passes its check") },
+    homes: [],
   }) satisfies TurnPlace;
 
 const openSeat = (id: string): TurnRequest => ({

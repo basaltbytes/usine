@@ -450,7 +450,7 @@ export const computer = Effect.gen(function* () {
   );
   /** Has the scripted Codex remove its saved threads. */
   const forget = fs.writeFileString(`${home}/forgotten`, "");
-  return { start, run, log, others, forget };
+  return { home, start, run, log, others, forget };
 });
 
 /** Waits until the member's computer is connected. */

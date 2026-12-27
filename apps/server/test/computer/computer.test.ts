@@ -4,7 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { LINK_PATH, LINK_PROTOCOL, sourcePath } from "@usine/api/computer/link";
 import { PermissionGrant } from "@usine/core/access";
 import { RunId } from "@usine/core/run";
-import { DateTime, Effect, Option, Redacted, Schedule, Schema } from "effect";
+import { DateTime, Effect, Inspectable, Option, Redacted, Schedule, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { Socket } from "effect/socket";
 import { TokenName } from "../../src/auth/model.ts";
@@ -125,6 +125,35 @@ describe("a supervisor turn on a member's computer", () => {
         assert.include(environments, "HOME");
         assert.notInclude(environments, "ANTHROPIC_API_KEY");
         assert.notInclude(environments, "OPENAI_API_KEY");
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  // Catches a tool call or an answer that names the member's account to the other members.
+  it.live(
+    "shows the member's home folder as ~ to every reader",
+    () =>
+      Effect.gen(function* () {
+        const { ask, client, laptop, signIn, start } = yield* setup;
+        yield* start;
+        yield* connected(client);
+        const conversation = yield* ask("HOME");
+        yield* untilState(client, conversation, "Succeeded");
+        const other = yield* signIn(bob);
+        const { messages } = yield* other.client.conversation.conversation({
+          params: { conversation },
+        });
+        assert.strictEqual(String(lastTurn(messages).body), "The notes are in ~/notes.md.");
+        const { events } = yield* other.client.conversation.conversationEvents({
+          params: { conversation },
+          query: {},
+        });
+        const seen = events.map(({ event }) => event);
+        const started = seen.find((event) => event._tag === "ToolStarted");
+        const finished = seen.find((event) => event._tag === "ToolFinished");
+        assert.deepInclude(started?.input, { command: "ls ~/notes.md" });
+        assert.deepInclude(finished?.output, { aggregatedOutput: "~/notes.md\n" });
+        assert.notInclude(Inspectable.toStringUnknown(seen), laptop.home);
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );

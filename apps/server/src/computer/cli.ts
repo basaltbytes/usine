@@ -34,6 +34,7 @@ import { packageVersion } from "../cli.ts";
 import type { ServerOrigin } from "../deployment.ts";
 import type { ComputerCheckCommand, ComputerCommand, ComputerSignInCommand } from "./command.ts";
 import { ComputerStartError } from "./errors.ts";
+import { homeFolders } from "./home.ts";
 import { instanceAt } from "./instance.ts";
 import { keepLinked } from "./link.ts";
 import { writeAgents, type WriteReport, writeReport } from "./report.ts";
@@ -170,9 +171,10 @@ export const computerCommand = Effect.fnUntraced(
       instance.sources(id),
       SOURCE_LIMITS,
     );
+    const homes = yield* homeFolders(home);
     const linked = keepLinked(
       { origin, token, id, name, version },
-      { seats, downloads, instance },
+      { seats, downloads, instance, homes },
       instance,
       report,
     ).pipe(

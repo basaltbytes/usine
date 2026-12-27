@@ -13,12 +13,14 @@ import {
   type InstanceMessage,
   LINK_MAX_CALLS,
   LINK_MAX_TURNS,
+  type TurnMessage,
   type TurnRequest,
 } from "@usine/api/computer/link";
 import { type AgentSessionEvent, PoolRateLimitsUpdated } from "@usine/core/agent/session";
 import type { ConversationId, TurnId } from "@usine/core/conversation";
 import type { makeComputerSeats, makeSourceDownloads } from "@usine/executor/supervisor";
 import { Cause, Deferred, Effect, Exit, Option, Queue, Schema, Semaphore } from "effect";
+import { hidingHome } from "./home.ts";
 import type { Instance } from "./instance.ts";
 
 type OpenSeat = Extract<TurnRequest, { readonly _tag: "OpenSeat" }>;
@@ -35,6 +37,8 @@ export interface TurnPlace {
   >;
   readonly downloads: Effect.Success<ReturnType<typeof makeSourceDownloads>>;
   readonly instance: Pick<Instance, "attachment">;
+  /** The paths of the member's home folder, which the turns' messages show as `~`. */
+  readonly homes: ReadonlyArray<string>;
 }
 
 /** A turn that the instance opened here. */
@@ -72,10 +76,12 @@ const MAX_KEPT_TURNS = 2 * LINK_MAX_TURNS;
  */
 export const linkTurns = Effect.fn("ComputerTurns.make")(function* (
   place: TurnPlace,
-  send: Send,
+  sendToInstance: Send,
   changed: (open: number) => Effect.Effect<void> = () => Effect.void,
 ) {
-  const { seats, downloads, instance } = place;
+  const { seats, downloads, instance, homes } = place;
+  const hideHome = hidingHome(homes);
+  const send = (message: TurnMessage) => Effect.flatMap(hideHome(message), sendToInstance);
   const scope = yield* Effect.scope;
   const open = new Map<TurnId, OpenTurn>();
   const slots = yield* Semaphore.make(LINK_MAX_TURNS);
