@@ -214,6 +214,7 @@ it.live(
               Effect.flatMap((response) => response.text),
               Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(FactoryOverview))),
             );
+            yield* status.startupFailures;
             const before = yield* overview;
             assert.deepStrictEqual(
               before.needsYou.map((need) => need._tag),

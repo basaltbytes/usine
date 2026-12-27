@@ -70,6 +70,7 @@ import type { LoadedPlugins } from "@usine/orchestrator/plugins/loaded";
 import { SourceFailures } from "@usine/orchestrator/plugins/source-failures";
 import { instancePluginsLayer } from "./plugins/plugins.ts";
 import { WebUiUrl } from "@usine/orchestrator/run-checks";
+import { type WorkerPreflightFailure, WorkerStatus } from "@usine/orchestrator/worker-status";
 import {
   Cause,
   Console,
@@ -134,6 +135,8 @@ const serve = Effect.fnUntraced(function* (options: {
     HttpRouter.HttpRouter | OperatorToolCatalog
   >;
   readonly listener: StartupListener;
+  /** The Workers that failed their startup check, once every check has ended. */
+  readonly unavailable?: Effect.Effect<ReadonlyArray<WorkerPreflightFailure>>;
 }) {
   yield* Layer.build(
     serverLayer(
@@ -166,6 +169,19 @@ const serve = Effect.fnUntraced(function* (options: {
       onNone: () => "Run usine sign-in-link in the instance folder to sign in.",
       onSome: (link) => `Sign in: ${link}`,
     }),
+  );
+  // A check takes up to a minute, and the server serves meanwhile.
+  yield* (options.unavailable ?? Effect.succeed([])).pipe(
+    Effect.flatMap(
+      Effect.forEach(
+        ({ worker, message }) =>
+          Console.log(
+            `Worker ${worker} is unavailable: ${message.replace(`worker "${worker}": `, "")}`,
+          ),
+        { discard: true },
+      ),
+    ),
+    Effect.forkScoped,
   );
   yield* options.listener.started;
   if (
@@ -409,6 +425,7 @@ const start = Effect.fnUntraced(function* (
           listener,
           webhooks,
           upgrades,
+          unavailable: Context.get(context, WorkerStatus).startupFailures,
           // Turns run in the runtime's supervisor sandbox, with the access of their member; the
           // calls that members allow run with the access of those members.
           conversations: conversationsLayer.pipe(

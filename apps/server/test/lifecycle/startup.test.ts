@@ -1,5 +1,5 @@
 // @module-tag timing
-import { Duration, Effect, Option } from "effect";
+import { Duration, Effect, Option, Schedule, Schema } from "effect";
 import {
   existsSync,
   mkdirSync,
@@ -17,7 +17,7 @@ import {
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { join } from "node:path";
 import { type InstanceDirectory } from "@usine/core/instance";
-import { HttpClient } from "effect/http";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { assert, describe, it } from "@effect/vitest";
 import { packageVersion, type Port, SERVER_HOST } from "../../src/cli.ts";
 import { startDetached } from "../../src/detach.ts";
@@ -40,19 +40,42 @@ import {
   services,
   startFixture,
 } from "./support.ts";
+import { appPrivateKey } from "../support/app-key.ts";
 import { freePort } from "../support/port.ts";
 
 registerLifecycleCleanup();
 
-/** Returns the status of `GET /api/setup` on `port` with the instance's admin token. */
-const setupStatus = (directory: InstanceDirectory, port: Port) =>
+/** Returns the response to `GET <path>` on `port` with the instance's admin token. */
+const adminGet = (directory: InstanceDirectory, port: Port, path: string) =>
   Effect.flatMap(HttpClient.HttpClient, (client) =>
-    client.get(`http://${SERVER_HOST}:${port}/api/setup`, {
+    client.get(`http://${SERVER_HOST}:${port}${path}`, {
       headers: {
         authorization: `Bearer ${readFileSync(join(directory, ".usine/admin-token"), "utf8").trim()}`,
       },
     }),
-  ).pipe(Effect.map(({ status }) => status));
+  );
+
+/** Returns the status of `GET /api/setup` on `port` with the instance's admin token. */
+const setupStatus = (directory: InstanceDirectory, port: Port) =>
+  Effect.map(adminGet(directory, port, "/api/setup"), ({ status }) => status);
+
+const WorkersUnavailable = Schema.Struct({
+  workers: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      slots: Schema.Struct({ capacity: Schema.Finite }),
+      prerequisites: Schema.Struct({ message: Schema.String }),
+    }),
+  ),
+});
+
+/** The environment of an instance with a GitHub App, whose requests to GitHub can't leave. */
+const appEnvironment = () => ({
+  ...process.env,
+  USINE_GITHUB_APP_ID: "4242",
+  USINE_GITHUB_PRIVATE_KEY: appPrivateKey(),
+  HTTPS_PROXY: "http://127.0.0.1:1",
+});
 
 describe("instance startup lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
   it.live("keeps waiting past the timeout while the starting process writes to its log", () =>
@@ -225,6 +248,54 @@ describe("usine up --detach and usine restart", { timeout: SCENARIO_TIMEOUT_MS }
         assert.strictEqual(restarted.match(/running in setup mode/gu)?.length, 2, restarted);
         yield* runCli(directory, ["stop"]);
       }),
+  );
+
+  it.live("serve a first start whose workers all fail their check, and name each reason", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      for (const folder of ["agents", "loops"]) mkdirSync(join(directory, folder));
+      // Nothing listens on port 1.
+      const worker = (name: string) =>
+        `  - { name: ${name}, kind: ssh, destination: usine@127.0.0.1, port: 1, root: /srv/usine }`;
+      writeFileSync(
+        join(directory, "usine.yaml"),
+        ["version: 1", "repos: []", "workers:", worker("eu-one"), worker("eu-two"), ""].join("\n"),
+      );
+      const port = yield* freePort;
+      yield* runCli(
+        directory,
+        ["up", "--detach", "--port", String(port), "--allow-volatile-instance"],
+        appEnvironment(),
+      );
+      const state = yield* probeInstance(directory).pipe(Effect.provide(services));
+      assert(state._tag === "Running");
+      pids.add(state.record.pid);
+      const version = yield* run(adminGet(directory, port, "/api/version"));
+      assert.strictEqual(version.status, 200);
+
+      const reason = (name: string) => `Can't connect to SSH worker "${name}" at usine@127.0.0.1`;
+      const readLog = Effect.sync(() => readFileSync(instanceFiles(directory).log, "utf8"));
+      const log = yield* Effect.repeat(readLog, {
+        until: (text) => text.includes("Worker eu-two is unavailable"),
+        schedule: Schedule.spaced("50 millis"),
+      }).pipe(Effect.timeout("20 seconds"));
+      for (const name of ["eu-one", "eu-two"])
+        assert.include(log, `Worker ${name} is unavailable: ${reason(name)}\n`);
+      const { workers } = yield* run(
+        adminGet(directory, port, "/api/workers").pipe(
+          Effect.flatMap(HttpClientResponse.schemaBodyJson(WorkersUnavailable)),
+        ),
+      );
+      assert.deepStrictEqual(
+        workers,
+        ["eu-one", "eu-two"].map((name) => ({
+          name,
+          slots: { capacity: 0 },
+          prerequisites: { message: reason(name) },
+        })),
+      );
+      yield* runCli(directory, ["stop"]);
+    }),
   );
 
   it.live("fail when usine up exits after its port opened, as with an unreadable store", () =>
