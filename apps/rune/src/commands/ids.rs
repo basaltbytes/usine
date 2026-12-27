@@ -30,6 +30,7 @@ ids! {
     APP_QUIT = "app.quit";
     APP_KEEP_RUNNING = "app.keep-running";
     THEME_SELECT = "theme.select";
+    EXPERIMENTAL_TOGGLE = "experimental.toggle";
     CONVERSATION_NEW = "conversation.new";
     CONVERSATION_NEW_INSTANCE = "conversation.new-instance";
     CONVERSATION_OPEN = "conversation.open";

@@ -168,11 +168,25 @@ Select the arrow beside **Running**, **Conversations**, a project, **Agents**, o
 
 Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Desktop plugins…**, **Settings…**, **Updates…**, or **Sign out**.
 
-The path at the top of a page, such as **Core › Tasks**, stays in place while the page scrolls. Select an entry to open that page.
+The path in the top bar, such as **Core › Tasks**, shows where the page is. Select an entry to open that page.
+
+The window shows one page, and a page you open replaces it. If the page on screen has unsaved changes, or the name of an entity that you haven't created yet, the app asks before it discards them. When you restart the app or return to a saved connection, the page you had open comes back with its scroll position. To keep several pages open, [turn on tabs](#work-in-tabs).
 
 ### Work in tabs
 
-The app opens pages in tabs at the top of the window. A page you open replaces the page in the current tab. If a tab already shows that page, the app selects the tab instead. If a tab shows the task of a pull request, opening that pull request selects the tab. A pull request that you open before its task keeps its own tab, and the two tabs can then show the same task. **Loops**, **Conversations**, and the settings and administration pages use one tab each, whichever project, conversation, or entity you open in them.
+Tabs are an experimental feature, and they're off by default. They can change or go away in a later version. To turn them on, open the [settings of the app](#change-app-settings) and turn on **Tabs** under **Experimental**. The tabs show at once. You can also set `experimental.tabs` to `true` in `usine-rune/config.json` and run **Reload config.json** in the command palette:
+
+```json
+{
+  "experimental": { "tabs": true }
+}
+```
+
+When you turn tabs off, the page of the selected tab stays and the other tabs close. If one of them has unsaved changes, the app asks first. The closed tabs don't come back when you turn tabs on again.
+
+While tabs are off, a click with **Command** or **Ctrl** and a click with the middle mouse button open a page as any click does. The [`tab` commands](#change-keyboard-shortcuts) don't run, and the app doesn't use their default shortcuts.
+
+The rest of this section describes the app with tabs on. The app opens pages in tabs at the top of the window, and the path moves to the first row of the page. A page you open replaces the page in the current tab. If a tab already shows that page, the app selects the tab instead. If a tab shows the task of a pull request, opening that pull request selects the tab. A pull request that you open before its task keeps its own tab, and the two tabs can then show the same task. **Loops**, **Conversations**, and the settings and administration pages use one tab each, whichever project, conversation, or entity you open in them.
 
 - To open a page in a new tab and stay on the current page, hold **Command** on macOS or **Ctrl** on Windows and Linux while you select a link, or select it with the middle mouse button. A run you open this way opens on its own page, not in the drawer. If a tab already shows the page, that tab flashes.
 - To open a conversation in a new tab, you can also right-click it and select **Open in new tab**.
@@ -187,11 +201,13 @@ When you restart the app or return to a saved connection, its tabs come back wit
 
 While an instance is not set up yet, the app shows only the tab of the setup, and **+** is hidden. If this happens to an instance you already work in, your tabs return in their order, with their unsaved changes, when the setup is complete. If the **Supervisor setup** form has unsaved changes then, save or discard them first.
 
+Every task and run that has a tab stays in memory, in addition to the [recent ones](#reopen-tasks-and-runs). If two tabs show the same walkthrough, a section or file that you mark as reviewed in one is also marked in the other. If two tabs show the same task, one opened from its issue and one from its pull request, each tab has its own [comments on lines](#comment-on-lines-of-a-diff).
+
 ### Archive and filter conversations
 
 To take a conversation out of your lists, hover over it in the sidebar or the supervisor inbox and select the archive button, or right-click it and select **Archive**. The conversation leaves the lists at once, and returns with an error if the server refuses. It is archived only for you and marked read. When someone posts a message or a later turn fails, it returns to your lists. To return it yourself, turn on the **Archived** filter, hover over the conversation, and select the unarchive button, or right-click it and select **Unarchive**.
 
-The same menu has **Open**, **Open in new tab**, and **Copy link**, which copies the conversation's address in the web UI. While the menu is open, press the letter beside an entry to select it. If you set a shortcut for an entry of that conversation, the menu shows it before the letter, for example `Ctrl+J or O`. On the open conversation, the menu also shows a shortcut that you set without a conversation ID. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry. The filter menu shows only shortcuts with **Command**, **Ctrl**, or **Alt**, because it can use any other key itself, for example to move the highlight. If an entry has several shortcuts, the menu shows the first one with such a modifier.
+The same menu has **Open** and **Copy link**, which copies the conversation's address in the web UI. With [tabs](#work-in-tabs) on, it also has **Open in new tab**. While the menu is open, press the letter beside an entry to select it. If you set a shortcut for an entry of that conversation, the menu shows it before the letter, for example `Ctrl+J or O`. On the open conversation, the menu also shows a shortcut that you set without a conversation ID. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry. The filter menu shows only shortcuts with **Command**, **Ctrl**, or **Alt**, because it can use any other key itself, for example to move the highlight. If an entry has several shortcuts, the menu shows the first one with such a modifier.
 
 To filter the conversations, select the filter button beside **Conversations** in the sidebar or in the supervisor inbox:
 
@@ -263,6 +279,8 @@ The app saves the last three in `usine-rune/config.json`, as `menu_bar`, `theme`
 
 **Supervisor**, below these settings, sets up this computer for your conversations. See [Run conversations on this computer](#run-conversations-on-this-computer).
 
+**Experimental** turns on features that are still being tried out. **Tabs** keeps several pages open. See [Work in tabs](#work-in-tabs). The app saves these switches under `experimental` in the same file.
+
 #### Themes
 
 The app saves the ID of your theme as `theme`:
@@ -302,7 +320,7 @@ If you see **No project access**, ask an instance admin to grant you a role. You
 
 Rest the pointer on a board card, task row, or run entry for 150 milliseconds to start loading its details. If you open it while it loads, the app uses the same request. The heading shows information from the list while the rest of the page loads.
 
-The app keeps every task and run that has a tab in memory, and otherwise the eight most recent tasks and four most recent runs. When you return to one, you can read the saved copy while the app checks for changes. A run keeps up to 1,500 transcript events. Expand the drawer to continue reading on the run page.
+The app keeps the eight most recent tasks and four most recent runs in memory. It also keeps every task and run with text that you haven't sent, such as a message, a prompt, or an open comment box, until you restart the app. When you return to one, you can read the saved copy while the app checks for changes. A run keeps up to 1,500 transcript events. Expand the drawer to continue reading on the run page.
 
 Switching connections, restarting the app, or receiving a reset from the server clears these copies. While live updates stay connected, returning to **Overview**, **Board**, or **Tasks** reuses list data until the server reports a relevant change.
 
@@ -338,7 +356,7 @@ Open a task from **Board** or **Tasks**. If the project has several repositories
 
 - On **Result**, select **Download JSON** beside a step output and choose where to save `<name>.json`. The app marks outputs removed by the retention policy as **Pruned**.
 - If the server returned only part of an issue or pull request description, select **The rest is on GitHub** to read the full text.
-- On **Walkthrough**, code excerpts and file diffs use syntax highlighting for recognized file types. In **Unified** and **Split** views, a stronger background marks the words that changed. If two tabs show the same walkthrough, a section or file that you mark as reviewed in one is also marked in the other.
+- On **Walkthrough**, code excerpts and file diffs use syntax highlighting for recognized file types. In **Unified** and **Split** views, a stronger background marks the words that changed.
 - On **Files**, compare the whole pull request or select an attempt that pushed commits. If only the whole pull request is available, the page tells you whether usine recorded any attempts for that pull request and whether they pushed new commits.
 
 ### Comment on lines of a diff
@@ -359,7 +377,7 @@ If a message fails, its comments stay in the diff with the error. Select **Retry
 
 To list the comments that you haven't sent, select the comment count above the diff. Select a comment to scroll to its lines. When new commits move the lines, their comments move with them. When new commits change or remove the lines, the comment is **Outdated** and shows only in the list, with all the lines that you selected. You can still edit, send, or delete it. While the box holds a change of a comment, **Delete** is unavailable for that comment. An open box whose lines are gone moves to the list too, with its text.
 
-Comments that you haven't sent and the text of the open box stay on this computer. You find them again after you restart the app. If two tabs show the same task, one opened from its issue and one from its pull request, each tab has its own comments. Comments belong to the instance and to the member who wrote them, so the app shows them only while that member is signed in to that instance. When you remove the connection to an instance, the app deletes its comments. If the app can't read the saved comments, it keeps the file as `review-comments.json.bad` and starts a new one.
+Comments that you haven't sent and the text of the open box stay on this computer. You find them again after you restart the app. Comments belong to the instance and to the member who wrote them, so the app shows them only while that member is signed in to that instance. When you remove the connection to an instance, the app deletes its comments. If the app can't read the saved comments, it keeps the file as `review-comments.json.bad` and starts a new one.
 
 ## Check when a page last updated
 
@@ -447,7 +465,7 @@ To apply your changes without restarting the app, open the command palette and r
 - Holding a shortcut runs its command once. Only the zoom commands, `tab.next`, and `tab.previous` repeat while you hold the key.
 - While a run drawer is open, shortcuts for the page beside it still work. The `run` and `session` commands act on the run in the drawer.
 
-If an entry has an unknown key or command ID, or a target that the command can't use, the app skips it, names it in an error message, and applies the others. If another value in the file is wrong, such as an unknown `update_channel`, the app names it in the same way, uses the default, and keeps your value in the file. One wrong connection or folded lane doesn't affect the other entries. If two connections have the same `id`, the app uses the first one. If you change the `id` of a connection while the app runs, you stay signed in. An error message shows a wrong key or value only when it looks like a chord or an ID. Otherwise, the message gives its place in the file.
+If an entry has an unknown key or command ID, or a target that the command can't use, the app skips it, names it in an error message, and applies the others. It does the same with a `tab` command while [tabs](#work-in-tabs) are off, and names those shortcuts again when you turn tabs off. If another value in the file is wrong, such as an unknown `update_channel`, the app names it in the same way, uses the default, and keeps your value in the file. One wrong connection or folded lane doesn't affect the other entries. If two connections have the same `id`, the app uses the first one. If you change the `id` of a connection while the app runs, you stay signed in. An error message shows a wrong key or value only when it looks like a chord or an ID. Otherwise, the message gives its place in the file.
 
 If the file isn't valid JSON, the app keeps the current shortcuts and layout, and an alert shows the error. Until you correct the file, the app saves nothing to it, and you can't add, rename, or remove a connection or switch the update channel. To clear the alert, correct the file and select **Reload** in the alert.
 
@@ -468,6 +486,7 @@ These commands work on any page where they apply:
 | `browser.open` | Open the web interface in your browser | None |
 | `connections.open` | Open **Connections…** | None |
 | `settings.open` | Open the [settings of the app](#change-app-settings) | `mod+,` |
+| `experimental.toggle:<feature>`, such as `experimental.toggle:tabs` | Turn an experimental feature on or off | None |
 | `login-item.toggle` | Turn opening usine at login on or off | None |
 | `menu-bar.toggle` | Show or hide the icon in the menu bar or system tray | None |
 | `theme.select:<theme>`, such as `theme.select:catppuccin-latte` | Change the [theme](#change-app-settings) | None |
@@ -487,18 +506,18 @@ These commands work on any page where they apply:
 | `<plugin>.<command>`, such as `builds.open` | Run a command of a desktop plugin | Set by the plugin |
 | `update-channel.toggle` | Start or stop [getting pre-release versions](#get-pre-release-versions) of the app | None |
 | `account.sign-out` | Sign out, after a confirmation | None |
-| `tab.new` | Choose a page to open in a new tab | `mod+t` |
-| `tab.open:<command>`, such as `tab.open:nav.board:core` | Open a page in a new tab. The command is one that opens a page. | None |
-| `tab.open-behind:<command>` | Open a page in a new tab and stay on the current page | None |
-| `tab.select:1` to `tab.select:8` | Select a tab by its position | `mod+1` to `mod+8` |
-| `tab.select:last` | Select the last tab | `mod+9` |
-| `tab.next` | Select the next tab | `mod+shift+]`, `mod+alt+right` |
-| `tab.previous` | Select the previous tab | `mod+shift+[`, `mod+alt+left` |
-| `tab.close[:<position>]` | Close a tab. Without a position, this command and the next three act on the selected tab. | `mod+w` |
-| `tab.close-others[:<position>]` | Close every other tab | None |
-| `tab.close-right[:<position>]` | Close the tabs to the right of a tab | None |
-| `tab.move-left[:<position>]`, `tab.move-right[:<position>]` | Move a tab by one position | None |
-| `tab.reopen` | Open the last closed tab again | `mod+shift+t` |
+| `tab.new` | Experimental: choose a page to open in a new tab | `mod+t` |
+| `tab.open:<command>`, such as `tab.open:nav.board:core` | Experimental: open a page in a new tab. The command is one that opens a page. | None |
+| `tab.open-behind:<command>` | Experimental: open a page in a new tab and stay on the current page | None |
+| `tab.select:1` to `tab.select:8` | Experimental: select a tab by its position | `mod+1` to `mod+8` |
+| `tab.select:last` | Experimental: select the last tab | `mod+9` |
+| `tab.next` | Experimental: select the next tab | `mod+shift+]`, `mod+alt+right` |
+| `tab.previous` | Experimental: select the previous tab | `mod+shift+[`, `mod+alt+left` |
+| `tab.close[:<position>]` | Experimental: close a tab. Without a position, this command and the next three act on the selected tab. | `mod+w` |
+| `tab.close-others[:<position>]` | Experimental: close every other tab | None |
+| `tab.close-right[:<position>]` | Experimental: close the tabs to the right of a tab | None |
+| `tab.move-left[:<position>]`, `tab.move-right[:<position>]` | Experimental: move a tab by one position | None |
+| `tab.reopen` | Experimental: open the last closed tab again | `mod+shift+t` |
 | `nav.overview` | Open **Overview** | `mod+shift+o` |
 | `nav.conversations`, `nav.setup`, `nav.agents`, `nav.workers`, `nav.plugins`, `nav.members`, `nav.settings`, `nav.access`, `nav.history`, `nav.tokens` | Open a page of the instance | None |
 | `nav.board:<project>`, `nav.tasks:<project>`, `nav.loops:<project>`, `nav.project-settings:<project>`, `nav.project-access:<project>`, `nav.project-history:<project>` | Open a page of a project | None |
@@ -608,7 +627,7 @@ This table lists the entries in their default order:
 | `inspector.agent` | `model-warning`, `execution`, `used-by`, `history`, `delete` |
 | `inspector.worker` | `settings`, `logins`, `history`, `delete` |
 | `overview` | `statistics`, `no-projects`, `needs-attention`, `running`, `stalled`, `recent-runs`, `workers` |
-| `app_settings` | `login-item`, `menu-bar`, `theme`, `app-badge`, `supervisor` |
+| `app_settings` | `login-item`, `menu-bar`, `theme`, `app-badge`, `supervisor`, `experimental` |
 | `menu_bar` | `needs-attention`, `failed`, `running` |
 
 Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, `usage` shows while a run is running, `model-warning` shows while no connected worker offers the agent's model, `app-badge` shows on macOS and Windows, `login-item` shows where the system can open the app at login, `supervisor` shows while you're signed in and conversations are available, and `instance` shows only the pages that you can open.
@@ -697,7 +716,7 @@ Hover over a board title, repository, loop, or worker name to read the full text
 
 ## Message the supervisor
 
-Select **New conversation** in the sidebar to start a thread, or select a conversation under **Conversations** to reply. The conversation uses the full width of the window. To ask about a specific run, open the run drawer and use **Message the supervisor about this run**. Press **Enter** to send or **Shift+Enter** to start a new line. Your message stays visible while the thread refreshes.
+Select **New conversation** in the sidebar to start a thread, or select a conversation under **Conversations** to reply. The conversation uses the full width of the window. To ask about a specific run, open the run drawer and use **Message the supervisor about this run**. Press **Enter** to send or **Shift+Enter** to start a new line. Your message stays visible while the thread refreshes. If the connection to the server is lost before it confirms a message from a run drawer, the app says so and keeps the text in the drawer. Look for the message in **Conversations** before you send it again.
 
 The scope picker lists only the projects and instance where you can post. Posting requires **operate** access to the selected scope. If you lack access, the app shows a read-only notice in place of the message box and attachment controls.
 

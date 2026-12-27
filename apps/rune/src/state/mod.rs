@@ -10,6 +10,7 @@ mod conversations;
 mod destination;
 mod dock_badge;
 mod events;
+mod experimental;
 mod formatting;
 pub(crate) mod login_item;
 mod merge;
@@ -50,7 +51,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{
     AppCommand, BrowserAuthState, LogLine, ReadError, ServerSnapshot, SetupManifestState, TokenView,
 };
-use usine_rune_core::config::SavedConnection;
+use usine_rune_core::config::{Experimental, SavedConnection};
 use usine_rune_core::keychain::KeychainStatus;
 use usine_rune_core::updater::UpdaterSnapshot;
 use usine_rune_core::version_gate::VersionGateState;
@@ -79,7 +80,7 @@ pub use conversations::{
     ConversationFilter, ConversationList, ConversationMenu, ConversationPanelState,
     ConversationPanelView, ConversationUiState, ScopeFilter,
 };
-pub use destination::{ConversationTarget, Destination, PendingLeave};
+pub use destination::{ConversationTarget, Destination, PendingLeave, SwitchedIn};
 pub(crate) use formatting::group_digits;
 pub use formatting::{
     clock_label, clock_seconds_label, day_time_label, duration_label_web, elapsed_label,
@@ -134,6 +135,9 @@ pub struct AppState {
     pub theme: Provided<UsineTheme>,
     pub(crate) themes: Themes,
     pub(crate) theme_select: SelectState,
+    /// The experimental features that are on. The root of the view provides them, as it does the
+    /// theme.
+    pub(crate) experimental: Provided<Experimental>,
     pub cmd_tx: Option<UnboundedSender<AppCommand>>,
     pub avatar_cache: Option<ImageCache>,
     /// Images whose decode [`AppState::poll_decodes`] hasn't reported yet.

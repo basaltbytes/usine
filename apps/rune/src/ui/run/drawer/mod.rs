@@ -6,7 +6,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar, TextArea};
 use usine_rune_core::api::types::{ConversationAnchorPayload, RunDetailView};
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 
-use crate::commands::{OpensPage, asks_for_tab, ids, task_target};
+use crate::commands::{OpensPage, ids, task_target};
 use crate::state::{
     AppState, Composer, RunDrawerState, RunDrawerTab, RunState, day_time_label, full_time_label,
 };
@@ -318,7 +318,7 @@ fn clickable_task_heading(task: &ResolvedTaskHeading, state: &AppState, theme: &
         .cursor(Cursor::Pointer)
         .opens_page(command.clone())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            if !asks_for_tab(tx) {
+            if !s.asks_for_tab(tx) {
                 s.close_run_drawer();
             }
             s.follow_link(command.clone(), tx);
@@ -600,7 +600,7 @@ fn steer_footer(
         .control_size(ControlSize::Small)
         .label("Send to supervisor")
         .help("Message the supervisor about this run")
-        .disabled(sending || empty_draft || !sends)
+        .disabled(state.is_messaging_from_run() || empty_draft || !sends)
         .on_press(move |s: &mut AppState| {
             submit_drawer_steer(s, &proj_btn, &rid_btn, &loop_btn, &repo_btn, item_number);
         })
@@ -657,15 +657,15 @@ fn submit_drawer_steer(
     item_number: Option<u64>,
 ) {
     let composer = Composer::Steer(run_id.to_owned());
-    if !state.can_converse(Some(project)) || !state.can_send_from(&composer) {
+    if !state.can_converse(Some(project))
+        || !state.can_send_from(&composer)
+        || state.is_messaging_from_run()
+    {
         return;
     }
     let Some(drawer) = state.run_drawer.as_mut() else {
         return;
     };
-    if drawer.steer_sending {
-        return;
-    }
     let draft = drawer.steer_input.text.trim().to_owned();
     if !drawer.steer_files.can_send(&draft) {
         return;

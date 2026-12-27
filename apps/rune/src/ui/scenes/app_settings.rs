@@ -22,6 +22,12 @@ pub(super) fn themes(state: &mut AppState) {
     state.theme_select.open();
 }
 
+/// The switch of an experimental feature is on, and the window behind the dialog shows its tabs.
+pub(super) fn experimental(state: &mut AppState) {
+    state.show_tabs();
+    dialog(state);
+}
+
 /// The badge is off, and its switch has the focus.
 pub(super) fn focused(state: &mut AppState) {
     dialog(state);

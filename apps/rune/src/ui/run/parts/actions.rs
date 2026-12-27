@@ -1,9 +1,8 @@
 //! Contextual Run actions (`ActionPlan`, `PlannedAction`, primary/secondary/overflow bar).
 
-use rune::{Chord, El, TextEdit, Tx, col, row, text};
+use rune::{Chord, El, Tx, col, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Menu, MenuItem, Placement,
-    SelectState,
 };
 use usine_rune_core::api::types::{
     AttemptOutcomeView, FailureView, RunCan, RunDetailView, RunView,
@@ -603,14 +602,7 @@ fn dispatch_planned_action(
             target.clear_cycle_blocked(state);
             target.set_editing(
                 state,
-                Some(RunEditFormState {
-                    intent: RunEditIntent::Retry,
-                    task_edit: TextEdit::new(task.to_owned()),
-                    agent: agent.to_owned(),
-                    agent_select: SelectState::default(),
-                    submitting: false,
-                    error: None,
-                }),
+                Some(RunEditFormState::new(RunEditIntent::Retry, task, agent)),
             );
         }
         PlannedAction::RunAgain => {
@@ -625,14 +617,7 @@ fn dispatch_planned_action(
             target.clear_cycle_blocked(state);
             target.set_editing(
                 state,
-                Some(RunEditFormState {
-                    intent: RunEditIntent::RunAgain,
-                    task_edit: TextEdit::new(task.to_owned()),
-                    agent: agent.to_owned(),
-                    agent_select: SelectState::default(),
-                    submitting: false,
-                    error: None,
-                }),
+                Some(RunEditFormState::new(RunEditIntent::RunAgain, task, agent)),
             );
         }
         PlannedAction::Resolve { attempt_id, .. } => {

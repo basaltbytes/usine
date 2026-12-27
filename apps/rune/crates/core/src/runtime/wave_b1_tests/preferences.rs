@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use super::*;
-use crate::config::PresenceChange;
+use crate::config::{PresenceChange, TABS};
 use crate::keychain::SecretStoreError;
 use crate::runtime::RuntimeHandle;
 use crate::version_gate::UpdateChannel;
@@ -499,6 +499,36 @@ async fn the_theme_outlives_a_restart_and_follows_the_file() {
         _ => None,
     };
     app.sink.wait_for(from, named).await;
+    app.quit();
+}
+
+/// Catches an experimental feature that is off again after a restart, an edit of the file that
+/// **Reload config.json** ignores, and one that comes with the key bindings of an earlier read.
+#[tokio::test]
+async fn an_experimental_feature_outlives_a_restart_and_follows_the_file() {
+    let tabs = |event: &BackendEvent| match event {
+        BackendEvent::ExperimentalLoaded { flags, keymap } => Some((
+            flags.is_on(TABS),
+            keymap["mod+j"].as_str().map(str::to_owned),
+        )),
+        _ => None,
+    };
+    let tmp = TempDir::new().expect("temp dir");
+    let app = App::launch(&tmp, "{}");
+    assert_eq!(app.sink.wait_for(0, tabs).await, (false, None));
+    app.handle.send(AppCommand::SetExperimental {
+        flag: TABS,
+        on: true,
+    });
+    let file = app.quit();
+
+    let app = App::launch(&tmp, &file.to_string());
+    assert_eq!(app.sink.wait_for(0, tabs).await, (true, None));
+    let from = app.sink.len();
+    app.edit(r#"{ "keymap": { "mod+j": "nav.overview" } }"#);
+    app.handle.send(AppCommand::ReloadConfig);
+    let bound = Some("nav.overview".to_owned());
+    assert_eq!(app.sink.wait_for(from, tabs).await, (false, bound));
     app.quit();
 }
 

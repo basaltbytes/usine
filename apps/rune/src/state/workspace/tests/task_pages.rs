@@ -168,7 +168,7 @@ fn a_number_selects_its_own_tab_or_one_that_shows_its_task() {
 }
 
 /// Types a prompt in **Edit and retry** on the page on screen.
-fn type_prompt(rt: &mut Runtime<AppState>, prompt: &str) {
+pub(super) fn type_prompt(rt: &mut Runtime<AppState>, prompt: &str) {
     click(rt, "task-tab-result");
     click(rt, "task-step-menu-btn-run-142");
     click(rt, "step-menu-edit-retry-run-142");

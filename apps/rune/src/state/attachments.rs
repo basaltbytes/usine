@@ -121,10 +121,15 @@ impl Composer {
 impl AppState {
     pub(super) fn attachments_read(&mut self, request: u64, result: Result<Uploads, String>) {
         let ui = &mut self.conversation_ui;
-        let mut drafts = std::iter::once(&mut ui.new_files)
-            .chain(ui.reply_files.values_mut())
-            .chain(self.run_drawer.as_mut().map(|d| &mut d.steer_files));
-        if let Some(draft) = drafts.find(|d| d.reading == Some(request)) {
+        let mut drafts = std::iter::once(&mut ui.new_files).chain(ui.reply_files.values_mut());
+        let draft = match drafts.find(|d| d.reading == Some(request)) {
+            Some(draft) => Some(draft),
+            None => {
+                let mut drafts = self.drawers().map(|drawer| &mut drawer.steer_files);
+                drafts.find(|d| d.reading == Some(request))
+            }
+        };
+        if let Some(draft) = draft {
             draft.append(result);
         }
     }

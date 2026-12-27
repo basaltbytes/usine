@@ -209,40 +209,40 @@ impl AppState {
     }
 
     /// Writes why the app didn't do what the script `id` asked for to its log, and to the app's.
-    pub(super) fn note_refusal(&self, id: &str, reason: &str) {
+    pub(crate) fn note_refusal(&self, id: &str, reason: &str) {
         if let Some(script) = self.desktop_plugins.get(id) {
             script.note(LogLevel::Warn, reason);
         }
         warn!(plugin = %id, reason, "Refused what a script asked for");
     }
 
-    /// Why the script `id` can never run `call`, or `None` when it can. `init.js` runs every
-    /// command, and a plugin its own and those that only open or arrange something.
+    /// Why the script `id` can't run `call` whatever the app shows, or `None` when it can.
+    /// `init.js` runs every command, and a plugin its own and those that only open or arrange
+    /// something. Neither runs one of an experimental feature that is off.
     pub(super) fn refuses_script(&self, id: &str, call: &CommandCall) -> Option<String> {
-        // These run the command in their target, which the script names too.
+        let refusal = self.refuses_command(id, &call.id);
         let opens_tab = [ids::TAB_OPEN, ids::TAB_OPEN_BEHIND];
-        if opens_tab.contains(&call.id)
-            && let Some(page) = call.target.as_deref()
-        {
-            let page = match read_call(page, None) {
-                Ok(page) => page.id,
-                Err(refusal) => return Some(refusal),
-            };
-            if opens_tab.contains(&page) {
-                return Some(format!(
-                    "{} can't run {page}: name a command that opens a page",
-                    call.id
-                ));
-            }
-            let refusal = self.refuses_command(id, &page);
-            if refusal.is_some() {
-                return refusal;
-            }
+        if refusal.is_some() || !opens_tab.contains(&call.id) {
+            return refusal;
         }
-        self.refuses_command(id, &call.id)
+        // These run the command in their target, which the script names too.
+        let page = match read_call(call.target.as_deref()?, None) {
+            Ok(page) => page.id,
+            Err(refusal) => return Some(refusal),
+        };
+        if opens_tab.contains(&page) {
+            return Some(format!(
+                "{} can't run {page}: name a command that opens a page",
+                call.id
+            ));
+        }
+        self.refuses_command(id, &page)
     }
 
     fn refuses_command(&self, id: &str, command: &CommandId) -> Option<String> {
+        if let Some(reason) = self.commands.refusal(command) {
+            return Some(reason.to_owned());
+        }
         match self.commands.is_open_to_plugins(command) {
             None => Some(format!("There is no command {command}")),
             Some(open) if open || self.is_users(id) || command.area() == id => None,

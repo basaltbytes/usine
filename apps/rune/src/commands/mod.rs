@@ -21,11 +21,11 @@ mod tabs;
 mod tests;
 
 pub(crate) use desktop_plugins::REVEAL_PLUGINS;
-pub(crate) use dispatch::{OpensPage, Press, asks_for_tab, before_fields, dispatch};
+pub(crate) use dispatch::{OpensPage, Press, before_fields, dispatch};
 pub(crate) use first_party::no_surface_over_page;
 pub use id::{CommandCall, CommandId, InvalidCommandId};
 pub use keymap::SkippedBinding;
-pub(crate) use keymap::{is_plain, json_type};
+pub(crate) use keymap::{StoppedBindings, is_plain, json_type};
 pub(crate) use pages::{
     binding_target, history_target, page_call, repository_target, rule_target, run_page_target,
     run_target, task_route, task_target,
@@ -37,6 +37,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rune::{Chord, KeyEvent, Tx};
+use usine_rune_core::config::{Experimental, Flag};
 
 use crate::registry::{Owner, Registered, Registry};
 use crate::state::AppState;
@@ -180,6 +181,8 @@ pub struct Command {
     open_to_plugins: bool,
     /// Whether a call can name a tab to open the page in.
     opens_page: bool,
+    /// The feature that the command belongs to, and why it is refused while that is off.
+    experimental: Option<(Flag, &'static str)>,
     keeps_key: Shared<bool>,
     run: Run,
     /// See [`Command::off_page`].
@@ -202,6 +205,7 @@ impl Command {
             when: Rc::new(|state, _| !state.palette_open),
             open_to_plugins: false,
             opens_page: false,
+            experimental: None,
             keeps_key: Rc::new(|_| false),
             run,
             fallback: None,
@@ -332,6 +336,19 @@ impl Command {
         self
     }
 
+    /// Makes the command a part of an experimental feature. While that is `off`, the palette leaves
+    /// the command out, its default chords are free, and whoever runs it is refused with `reason`.
+    fn experimental(mut self, flag: Flag, reason: &'static str) -> Self {
+        self.experimental = Some((flag, reason));
+        self
+    }
+
+    /// Why the command is refused while its experimental feature is off.
+    fn refusal(&self, flags: &Experimental) -> Option<&'static str> {
+        let (flag, reason) = self.experimental?;
+        (!flags.is_on(flag)).then_some(reason)
+    }
+
     /// Takes the command's key also while the command can't run, so that the key never reaches
     /// what is behind the app, such as the window.
     fn keeps_key(mut self, keeps: impl Fn(&AppState) -> bool + 'static) -> Self {
@@ -383,6 +400,8 @@ pub(crate) struct Entry {
 pub struct Commands {
     registered: Registry<Command>,
     keymap: Keymap,
+    /// The experimental features that are on, as in [`AppState`].
+    experimental: Experimental,
     page: RefCell<Vec<PageCommand>>,
     /// See [`AppState::keys_revision`]. `None` until the view being built asks for it.
     keys_revision: Cell<Option<u64>>,
@@ -398,6 +417,7 @@ impl Default for Commands {
         let mut commands = Self {
             registered: Registry::default(),
             keymap: Keymap::default(),
+            experimental: Experimental::default(),
             page: RefCell::default(),
             keys_revision: Cell::default(),
             scope: page::Scope::default(),
@@ -423,21 +443,39 @@ impl Commands {
     /// of registration, whose [`Command::when`] holds and that can run now.
     pub fn register_for(&mut self, owner: Owner, command: Command) {
         self.registered.register(owner, command);
-        self.keymap.rebuild(&self.registered);
+        self.rebuild_keymap();
     }
 
     /// Removes a command of `owner`, and puts back the one it covered. Keys bound to it work
     /// again once it is back.
     pub fn unregister(&mut self, owner: &Owner, id: &CommandId) {
         self.registered.unregister(owner, &id.0);
-        self.keymap.rebuild(&self.registered);
+        self.rebuild_keymap();
     }
 
     /// Removes the commands and key bindings of `owner`. See [`AppState::remove_owner`].
     pub(crate) fn remove_owner(&mut self, owner: &Owner) {
         self.registered.remove_owner(owner);
         self.keymap.remove_owner(owner);
-        self.keymap.rebuild(&self.registered);
+        self.rebuild_keymap();
+    }
+
+    /// Lists and binds the commands of the features that are on, and refuses the others. Returns
+    /// the bindings that this stops.
+    pub(crate) fn set_experimental(&mut self, flags: Experimental) -> StoppedBindings {
+        let before = (self.unresolved(), self.refused_in_scripts());
+        self.experimental = flags;
+        self.rebuild_keymap();
+        let (mut keymap, mut scripts) = (self.unresolved(), self.refused_in_scripts());
+        keymap.retain(|binding| !before.0.contains(binding));
+        scripts.retain(|binding| !before.1.contains(binding));
+        StoppedBindings { keymap, scripts }
+    }
+
+    /// Why the command `id` is refused whatever the app shows, because its experimental feature is
+    /// off.
+    pub(crate) fn refusal(&self, id: &CommandId) -> Option<&'static str> {
+        self.get(id)?.refusal(&self.experimental)
     }
 
     /// The commands that `ev` can run, in the order to try them, and the chord that matched.
@@ -473,6 +511,9 @@ impl Commands {
     /// The handler of `call`, or `None` when it can't run now.
     fn handler(&self, call: &CommandCall, state: &AppState) -> Option<Handler> {
         let command = self.get(&call.id)?;
+        if command.refusal(&self.experimental).is_some() {
+            return None;
+        }
         let page = self.page.borrow();
         let dialog = crate::ui::shell::dialog_open(state);
         let call = &self.with_target(call, state, |id| page::first(&page, id, dialog).cloned())?;
@@ -592,7 +633,10 @@ impl Commands {
             .iter()
             .filter_map(|command| self.page_entry(command, state))
             .collect();
-        let listed: Vec<&Command> = self.registered.iter().filter(|c| c.listed).collect();
+        let listed = self.registered.iter();
+        let listed: Vec<&Command> = listed
+            .filter(|c| c.listed && c.refusal(&self.experimental).is_none())
+            .collect();
         let per_item = |command: &&Command| matches!(command.run, Run::On { .. });
         for group in listed.chunk_by(|a, b| per_item(a) && per_item(b)) {
             let start = entries.len();

@@ -11,7 +11,7 @@ use usine_rune_core::api::types::{
     Action, ConfigurationCapabilitiesView, DeskView, NeedView, ProjectView,
 };
 use usine_rune_core::commands::{AppCommand, BrowserAuthState, ServerSnapshot, SetupManifestState};
-use usine_rune_core::config::SavedConnection;
+use usine_rune_core::config::{Experimental, SavedConnection};
 use usine_rune_core::keychain::KeychainStatus;
 use usine_rune_core::updater::{InstallSource, UpdaterSnapshot, UpdaterStatus};
 use usine_rune_core::version_gate::{
@@ -34,6 +34,7 @@ impl AppState {
             theme: Provided::new(UsineTheme::new(themes.active())),
             themes,
             theme_select: Default::default(),
+            experimental: Provided::new(Experimental::default()),
             cmd_tx,
             avatar_cache: None,
             decoding: Vec::new(),

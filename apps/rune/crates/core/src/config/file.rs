@@ -18,10 +18,11 @@ use super::{
     PersistedConfig, SavedConnection, is_id_like, same_origin, write_atomically,
 };
 
+mod experimental;
 mod plugins;
 
 /// The top-level keys that the app writes.
-const APP_KEYS: [&str; 12] = [
+const APP_KEYS: [&str; 13] = [
     "instance_dir",
     "recent_instances",
     FOLDED_LANES,
@@ -34,11 +35,13 @@ const APP_KEYS: [&str; 12] = [
     "harnesses",
     "menu_bar",
     "theme",
+    EXPERIMENTAL,
 ];
 const CONNECTIONS: &str = "connections";
 const FOLDED_LANES: &str = "folded_lanes";
 const ACTIVE_CONNECTION: &str = "active_connection_id";
 const PLUGINS: &str = "plugins";
+const EXPERIMENTAL: &str = "experimental";
 
 /// The keys of a connection that the app leaves out when they have no value.
 const OPTIONAL_CONNECTION_KEYS: [&str; 3] = ["device_token_name", "last_used_at", COMPUTER];
@@ -84,6 +87,7 @@ pub(crate) struct HandEdits {
     pub plugins: bool,
     pub harnesses: bool,
     pub theme: bool,
+    pub experimental: bool,
     pub operator: bool,
 }
 
@@ -319,6 +323,7 @@ impl ConfigFile {
             self.edits.plugins |= values.plugins != old.plugins;
             self.edits.harnesses |= values.harnesses != old.harnesses;
             self.edits.theme |= values.theme != old.theme;
+            self.edits.experimental |= values.experimental != old.experimental;
             self.edits.operator |= values.operator != old.operator;
             let moved = moved_connections(&old.connections, &values.connections, &document);
             if !moved.is_empty() {
@@ -406,6 +411,13 @@ impl ConfigFile {
                 // The app never removes an entry, so without settings the key stays as it is.
                 if let Some(Value::Object(plugins)) = value {
                     let entries = self.render_plugins(plugins);
+                    document.insert(key.to_owned(), Value::Object(entries));
+                }
+                continue;
+            }
+            if key == EXPERIMENTAL {
+                if let Some(Value::Object(flags)) = value {
+                    let entries = self.render_experimental(flags);
                     document.insert(key.to_owned(), Value::Object(entries));
                 }
                 continue;
@@ -544,6 +556,7 @@ fn parse(document: &Document) -> (PersistedConfig, Unread) {
         harnesses: reader.key("harnesses", "an object with an agent's `path`"),
         menu_bar: reader.key("menu_bar", "`true` or `false`"),
         theme: reader.key("theme", "a string"),
+        experimental: reader.experimental(),
         operator: OperatorConfig::default(),
     };
     values.recent_instances.truncate(MAX_RECENT_INSTANCES);

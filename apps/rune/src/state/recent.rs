@@ -1,7 +1,8 @@
 //! The active detail occupies one reserved place. Inactive entries are ordered oldest first. An
-//! entry that has a tab stays as long as the tab.
+//! entry that has a tab stays as long as the tab, and one with text that wasn't sent until that text
+//! is sent or deleted.
 
-use super::{AppState, Pending, RunEditFormState, RunState, TabKey, TaskState};
+use super::{AppState, Pending, RunDrawerState, RunEditFormState, RunState, TabKey, TaskState};
 use std::collections::VecDeque;
 use usine_rune_core::api::types::{RunDetailView, TaskView};
 use usine_rune_core::commands::{AppCommand, DetailKey, TaskKey};
@@ -13,6 +14,22 @@ const RUNS: usize = 4;
 pub(super) struct Recent {
     tasks: VecDeque<TaskState>,
     runs: VecDeque<RunState>,
+    /// How many tasks and runs the log said last that unsent text keeps beyond their limits.
+    logged: (usize, usize),
+}
+
+/// Why an entry stays beyond the limit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stays {
+    HasTab,
+    HasUnsentText,
+}
+
+/// How many entries stay beyond the limit, for each reason.
+#[derive(Default)]
+struct Extra {
+    with_tab: usize,
+    with_unsent_text: usize,
 }
 
 impl Recent {
@@ -30,18 +47,47 @@ impl Recent {
     }
 }
 
-/// Takes the entries that were used longest ago, until `room` are left without a tab.
-fn trim<T>(entries: &mut VecDeque<T>, room: usize, has_tab: impl Fn(&T) -> bool) -> Vec<T> {
-    let mut extra = entries.iter().filter(|entry| !has_tab(entry)).count();
+/// Takes the entries that were used longest ago, until `room` are left beside those that stay.
+fn trim<T>(entries: &mut VecDeque<T>, room: usize, stays: impl Fn(&T) -> Option<Stays>) -> Vec<T> {
+    let stays = |entry: &T| stays(entry).is_some();
+    let mut extra = entries.iter().filter(|entry| !stays(entry)).count();
     extra = extra.saturating_sub(room);
     let mut taken = Vec::new();
     while extra > 0
-        && let Some(at) = entries.iter().position(|entry| !has_tab(entry))
+        && let Some(at) = entries.iter().position(|entry| !stays(entry))
     {
         taken.extend(entries.remove(at));
         extra -= 1;
     }
     taken
+}
+
+/// What stays for a reason, while more than `room` entries are left.
+fn over_limit<T>(entries: &VecDeque<T>, room: usize, stays: impl Fn(&T) -> Option<Stays>) -> Extra {
+    if entries.len() <= room {
+        return Extra::default();
+    }
+    let count = |reason| entries.iter().filter(|e| stays(e) == Some(reason)).count();
+    Extra {
+        with_tab: count(Stays::HasTab),
+        with_unsent_text: count(Stays::HasUnsentText),
+    }
+}
+
+/// Says how many details of a kind were forgotten, and why others stay beyond the limit. `logged`
+/// keeps the same unsent text from a second line.
+fn log_trim(kind: &str, forgotten: usize, extra: &Extra, logged: &mut usize) {
+    let unsent = extra.with_unsent_text;
+    if forgotten > 0 || (unsent > 0 && unsent != *logged) {
+        tracing::info!(
+            kind,
+            forgotten,
+            kept_with_tab = extra.with_tab,
+            kept_with_unsent_text = unsent,
+            "Trimmed the details in memory"
+        );
+    }
+    *logged = unsent;
 }
 
 impl AppState {
@@ -176,6 +222,27 @@ impl AppState {
         self.recent.runs.iter_mut().find(|run| run.id == id)
     }
 
+    /// The drawer on screen, and the closed ones with text that wasn't sent.
+    pub(super) fn drawers(&mut self) -> impl Iterator<Item = &mut RunDrawerState> {
+        let runs = self.active_run.iter_mut().chain(&mut self.recent.runs);
+        let closed = runs.filter_map(|run| run.closed_drawer.as_deref_mut());
+        self.run_drawer.iter_mut().chain(closed)
+    }
+
+    /// The drawer whose message has no answer yet, on screen or closed. One message at a time is on
+    /// its way.
+    pub(super) fn sending_drawer(&mut self) -> Option<&mut RunDrawerState> {
+        self.drawers().find(|drawer| drawer.steer_sending)
+    }
+
+    /// Whether a message from the drawer of some run has no answer yet.
+    pub fn is_messaging_from_run(&self) -> bool {
+        let runs = self.active_run.iter().chain(&self.recent.runs);
+        let closed = runs.filter_map(|run| run.closed_drawer.as_deref());
+        let mut drawers = self.run_drawer.iter().chain(closed);
+        drawers.any(|drawer| drawer.steer_sending)
+    }
+
     /// Passes each form that edits the task of a run to `keep`, with the ID of the run, and closes
     /// the form when `keep` returns false. Includes the forms of the runs and tasks that aren't
     /// open.
@@ -183,7 +250,7 @@ impl AppState {
         &mut self,
         mut keep: impl FnMut(&str, &mut RunEditFormState) -> bool,
     ) {
-        if let Some(drawer) = &mut self.run_drawer {
+        for drawer in self.drawers() {
             let run = &drawer.run_id;
             drawer.editing.take_if(|form| !keep(run, form));
         }
@@ -235,7 +302,8 @@ impl AppState {
         }
     }
 
-    /// Forgets the tasks and runs without a tab that were used longest ago.
+    /// Forgets the tasks and runs that were used longest ago, and have neither a tab nor text that
+    /// wasn't sent.
     pub(super) fn trim_recent(&mut self) {
         let pages: Vec<TabKey> = self
             .workspace
@@ -243,19 +311,35 @@ impl AppState {
             .filter_map(|tab| Some(self.tab_route(tab.id)?.tab_key()))
             .collect();
         let has_tab = |key: TabKey| pages.contains(&key);
-        let task_has_tab = |task: &TaskState| has_tab(TabKey::of_task(&task.key));
-        let run_has_tab = |run: &RunState| has_tab(TabKey::Run(run.id.clone()));
+        let comments = &self.diff_comments;
+        let reason = |key: TabKey, unsent: bool| match (has_tab(key), unsent) {
+            (true, _) => Some(Stays::HasTab),
+            (false, true) => Some(Stays::HasUnsentText),
+            (false, false) => None,
+        };
+        let task_stays = |task: &TaskState| {
+            let form = task.step_editing.as_ref();
+            let unsent = form.is_some_and(|(_, form)| form.has_unsent_text())
+                || comments.has_typed_box(&task.key);
+            reason(TabKey::of_task(&task.key), unsent)
+        };
+        let run_stays = |run: &RunState| reason(TabKey::Run(run.id.clone()), run.has_unsent_text());
         // Without its page, a task or a run that never loaded has nothing to keep.
         self.recent
             .tasks
-            .retain(|task| task.task.is_some() || task_has_tab(task));
+            .retain(|task| task.task.is_some() || task_stays(task).is_some());
         self.recent
             .runs
-            .retain(|run| run.detail.is_some() || run_has_tab(run));
+            .retain(|run| run.detail.is_some() || run_stays(run).is_some());
         let room = TASKS - usize::from(self.active_task.is_some());
-        let tasks = trim(&mut self.recent.tasks, room, task_has_tab);
+        let tasks = trim(&mut self.recent.tasks, room, task_stays);
+        let extra_tasks = over_limit(&self.recent.tasks, room, task_stays);
         let room = RUNS - usize::from(self.active_run.is_some());
-        let runs = trim(&mut self.recent.runs, room, run_has_tab);
+        let runs = trim(&mut self.recent.runs, room, run_stays);
+        let extra_runs = over_limit(&self.recent.runs, room, run_stays);
+        let (logged_tasks, logged_runs) = &mut self.recent.logged;
+        log_trim("task", tasks.len(), &extra_tasks, logged_tasks);
+        log_trim("run", runs.len(), &extra_runs, logged_runs);
         let tasks = tasks.into_iter().map(|task| DetailKey::Task(task.key));
         let runs = runs.into_iter().map(|run| DetailKey::Run(run.id));
         for key in tasks.chain(runs) {

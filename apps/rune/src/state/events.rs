@@ -50,6 +50,7 @@ impl AppState {
                     // The actor drops results from the previous server generation.
                     self.clear_pending_actions();
                     self.interrupt_reviews();
+                    self.interrupt_run_message();
                     self.setup_read = SetupRead::Idle;
                     for lane in self.folded_lanes.values_mut() {
                         if matches!(lane.page, LanePage::Loading(_) | LanePage::Retry(_)) {
@@ -437,6 +438,9 @@ impl AppState {
             }
             BackendEvent::PresenceLoaded(presence) => self.show_presence(presence),
             BackendEvent::ThemeLoaded(id) => self.on_theme_loaded(id, tx),
+            BackendEvent::ExperimentalLoaded { flags, keymap } => {
+                self.on_experimental_loaded(flags, &keymap);
+            }
             BackendEvent::OperatorConfigLoaded(config) => self.apply_operator_config(config, tx),
             BackendEvent::ConversationEventsLoaded {
                 conversation_id,

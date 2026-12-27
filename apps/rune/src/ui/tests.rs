@@ -8,6 +8,7 @@ mod run_edits;
 mod stacking;
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use rune::{Env, ImageCache, Key, KeyEvent, Mods, Runtime, TextEdit, Tx};
 use serde_json::json;
@@ -44,6 +45,24 @@ fn collect_visible_text(rt: &Runtime<AppState>) -> Vec<String> {
         }
     }
     out
+}
+
+/// Runs `work`, and returns what the app wrote to its log meanwhile.
+pub(crate) fn traced<T>(work: impl FnOnce() -> T) -> (T, String) {
+    let folder = tempfile::tempdir().expect("a folder");
+    let file = folder.path().join("usine.log");
+    let writer = std::fs::File::create(&file).expect("a file");
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(Mutex::new(writer))
+        .with_ansi(false)
+        .finish();
+    // With one subscriber alone, `tracing` asks the thread that first comes to a line whether
+    // anybody listens, and that can be the thread of another test. With two, it asks both.
+    let second = tracing::Dispatch::new(tracing_subscriber::registry());
+    let done = tracing::subscriber::with_default(subscriber, work);
+    drop(second);
+    let written = std::fs::read_to_string(&file).expect("the log");
+    (done, written)
 }
 
 /// Command and a character, as the window delivers it (Ctrl off macOS).
@@ -1488,6 +1507,8 @@ fn set_web_pages(state: &mut AppState, mode: &str) {
 #[test]
 fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
     let (mut rt, mut rx) = build_scene_runtime("overview");
+    // A page without a path has its name only on its tab.
+    rt.state.show_tabs();
 
     // Essential mode: full-mode nav rows hidden and navigating to hidden routes shows PageNotShown.
     assert!(rt.find("nav-new-project").is_none());
@@ -1860,6 +1881,7 @@ fn full_mode_permission_card_unlocks_allow_always_and_dispatches_always_answer()
 #[test]
 fn full_mode_loops_drawer_unlocks_edit_agent_button_and_keeps_its_edits() {
     let (mut rt, _rx) = build_scene_runtime("loops-drawer");
+    rt.state.show_tabs();
 
     // Essential mode hides "Edit agent".
     assert!(

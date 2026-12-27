@@ -25,6 +25,7 @@ const APP_AREAS: &[&str] = &[
     "desktop-plugins",
     "diff",
     "editor",
+    "experimental",
     "flow",
     "history",
     "init",

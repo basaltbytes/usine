@@ -2,6 +2,7 @@
 
 use rune::{Chord, ChordKey, ChordMod, Tx};
 use usine_rune_core::commands::AppCommand;
+use usine_rune_core::config::Flag;
 use usine_rune_core::version_gate::UpdateChannel;
 
 use super::{
@@ -131,6 +132,15 @@ fn actions() -> Vec<Command> {
                     })
                     .collect()
             }),
+        Command::on_target(ids::EXPERIMENTAL_TOGGLE, |s, name, _| {
+            let flag = Flag::named(name);
+            if let Some(flag) = flag {
+                s.toggle_experimental(flag);
+            }
+            flag.is_some()
+        })
+        .target_form(|name| Flag::named(name).is_some())
+        .unlisted(),
         Command::new(ids::UPDATES_OPEN, "Updates…", |s, _| {
             updates::open_updates_modal(s);
         })

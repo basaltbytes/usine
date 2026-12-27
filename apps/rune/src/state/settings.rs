@@ -264,6 +264,18 @@ impl EntityEditorState {
         self.dirty && !self.saving
     }
 
+    /// Whether the editor holds text that another page would lose: an edit, or the name of an entity
+    /// that isn't created yet.
+    pub fn is_unsaved(&self) -> bool {
+        self.dirty || self.creating && !self.create_name_input.text.trim().is_empty()
+    }
+
+    /// Lets another page take the place of the edits.
+    pub fn discard(&mut self) {
+        self.dirty = false;
+        self.create_name_input = TextEdit::default();
+    }
+
     /// Whether a save or a deletion is pending. The fields are read-only until the server answers,
     /// because the answer can close the editor.
     pub fn is_writing(&self) -> bool {

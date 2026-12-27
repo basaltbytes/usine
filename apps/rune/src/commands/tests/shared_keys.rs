@@ -322,6 +322,7 @@ fn a_past_run_on_a_card_shows_its_own_key() {
 fn the_menu_of_a_conversation_shows_its_own_key_beside_the_letter() {
     for scene in ["sidebar-conversation-menu", "inbox-menu"] {
         let (mut rt, _sent) = open(scene, Value::Null);
+        rt.state.show_tabs();
         share_on_target(&mut rt, ids::CONVERSATION_OPEN, "conv-3");
         let both = format!("{} or O", chord("mod+j").label());
         for (conversation, open) in [("conv-3", both.as_str()), ("conv-2", "O")] {

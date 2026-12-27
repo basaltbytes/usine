@@ -168,6 +168,11 @@ impl std::fmt::Debug for AppCommand {
                 .finish(),
             Self::ChangePresence(change) => f.debug_tuple("ChangePresence").field(change).finish(),
             Self::SetTheme(id) => f.debug_tuple("SetTheme").field(id).finish(),
+            Self::SetExperimental { flag, on } => f
+                .debug_struct("SetExperimental")
+                .field("flag", &flag.name())
+                .field("on", on)
+                .finish(),
             Self::ReloadConfig => f.write_str("ReloadConfig"),
             Self::LoadDesktopPlugins { id } => f
                 .debug_struct("LoadDesktopPlugins")

@@ -74,7 +74,7 @@ impl AppState {
     /// Whether the page of a tab has edits that closing it would lose.
     pub fn tab_unsaved(&self, id: TabId) -> bool {
         match self.tab_route(id).map(Route::tab_key) {
-            Some(TabKey::Settings) => self.editor(self.editor_slot(id)).dirty,
+            Some(TabKey::Settings) => self.editor(self.editor_slot(id)).is_unsaved(),
             Some(TabKey::Loops) => {
                 self.loops_ui.source.dirty || self.loops_ui.has_unsaved_changes()
             }
@@ -100,7 +100,8 @@ impl AppState {
 
     /// Shows `route` in the tab that has the page, or the task of that page. Without one, the page
     /// takes the place of the page on screen, or gets a tab after it when that page has unsaved
-    /// edits. The only tab of the setup shows every page. A pull request of the task on screen only
+    /// edits. Without tabs, and in the only tab of the setup, it always takes that place, so the
+    /// caller asks about the edits first. A pull request of the task on screen only
     /// closes what floats over the page, and reads nothing.
     pub(in crate::state) fn show_page(&mut self, route: Route, open_in: OpenIn) {
         let asked = route.tab_key();
@@ -111,11 +112,12 @@ impl AppState {
         if shown == Some(selected) && key != asked {
             tracing::info!(?asked, ?key, "Stayed on the page that shows the task");
             self.close_floating();
-        } else if shown == Some(selected) || !self.can_add_tabs() {
+        } else if shown == Some(selected) {
             self.show_here(route);
         } else if let Some(id) = shown {
             self.show_tab(id, route);
-        } else if open_in == OpenIn::Current && !self.tab_unsaved(selected) {
+        } else if !self.can_add_tabs() || open_in == OpenIn::Current && !self.tab_unsaved(selected)
+        {
             self.show_here(route);
         } else {
             let id = self.workspace.insert_next(route.clone(), None);
@@ -277,6 +279,19 @@ impl AppState {
                 self.workspace.remember_closed(ClosedTab { tab, at });
             }
         }
+        self.trim_recent();
+    }
+
+    /// Closes the tabs that don't [stay](AppState::stays_without_tabs) without the strip, and
+    /// forgets the closed ones.
+    pub(in crate::state) fn keep_one_tab(&mut self) {
+        let tabs = self.workspace.with_set_aside().map(|tab| tab.id);
+        let closing: Vec<_> = tabs.filter(|id| !self.stays_without_tabs(*id)).collect();
+        tracing::info!(closed = closing.len(), "Kept the page of one tab");
+        for id in closing {
+            self.drop_tab(id);
+        }
+        self.workspace.forget_strip();
         self.trim_recent();
     }
 

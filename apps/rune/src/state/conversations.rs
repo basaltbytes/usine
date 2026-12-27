@@ -597,12 +597,17 @@ impl AppState {
                 self.review_started(request, &conversation);
             }
             ConversationCreateOrigin::RunDrawer => {
-                if let Some(drawer) = self.run_drawer.as_mut() {
+                if let Some(drawer) = self.sending_drawer() {
                     drawer.steer_sending = false;
                     drawer.steer_input = TextEdit::default();
+                    drawer.steer_files = Default::default();
                     drawer.action_error = None;
                 }
                 self.close_run_drawer();
+                if self.guard_leave(&Destination::conversation(&cid)) {
+                    // The conversation opens once the operator discards the edits of the page.
+                    return;
+                }
                 if self.route != Route::Conversations {
                     self.show_page(Route::Conversations, OpenIn::Current);
                 }
@@ -652,13 +657,6 @@ impl AppState {
         self.preload_conversation_references(&conversation);
         self.active_conversation = Some(conversation.clone());
         self.maybe_mark_conversation_read(&conversation);
-    }
-
-    pub(super) fn on_conversation_create_failed(&mut self, error: String) {
-        if let Some(drawer) = self.run_drawer.as_mut() {
-            drawer.steer_sending = false;
-            drawer.action_error = Some(error);
-        }
     }
 
     pub(super) fn on_conversation_start_failed(&mut self, message: String, not_ready: bool) {

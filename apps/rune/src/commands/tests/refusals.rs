@@ -50,6 +50,7 @@ fn with_panel() -> (Runtime<AppState>, Sent) {
 #[test]
 fn a_malformed_target_opens_nothing_and_no_key_can_name_it() {
     let (mut rt, mut sent) = open("agents", Value::Null);
+    rt.state.show_tabs();
     let before = rt.state.route.clone();
     for call in [
         "task.open:acme/app#1",

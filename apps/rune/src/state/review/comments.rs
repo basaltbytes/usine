@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use rune::Tx;
 use rune_kit::diff::DiffState;
 use usine_rune_core::api::types::FileChangesScope;
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::commands::{AppCommand, TaskKey};
 pub use usine_rune_core::config::{Destination, ReviewKey};
 use usine_rune_core::config::{InstanceRef, ReviewComments, ReviewedTask, SavedConnection};
 use uuid::Uuid;
@@ -167,6 +167,21 @@ pub struct DiffComments {
 impl DiffComments {
     pub fn get(&self, key: &ReviewKey) -> Option<&PullComments> {
         self.reviews.get(key)
+    }
+
+    /// Whether a box that is open on the task of the page `key` has text that no comment has.
+    pub(in crate::state) fn has_typed_box(&self, key: &TaskKey) -> bool {
+        let Some(author) = &self.author else {
+            return false;
+        };
+        self.reviews.iter().any(|(ReviewKey { task, .. }, review)| {
+            task.number == key.number
+                && task.repository.eq_ignore_ascii_case(&key.repository)
+                && task.member == author.member
+                && task.instance == author.instance
+                && review.draft.is_some()
+                && !review.box_is_unchanged()
+        })
     }
 
     pub(super) fn of_task<'a>(

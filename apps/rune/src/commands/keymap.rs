@@ -5,7 +5,7 @@ use std::fmt;
 
 use rune::{Chord, ChordKey, ChordMod, KeyEvent, KeyPlatform, Tx};
 use serde_json::Value;
-use usine_rune_core::config::is_id_like;
+use usine_rune_core::config::{Experimental, is_id_like};
 
 use super::{
     Command, CommandCall, Commands, PageTarget, Run, TargetError, names_page_item, page_target,
@@ -20,6 +20,15 @@ pub struct SkippedBinding {
     reason: SkipReason,
 }
 
+/// The key bindings that worked until an experimental feature was turned off.
+#[must_use]
+pub(crate) struct StoppedBindings {
+    /// Those of the operator's `keymap`.
+    pub keymap: Vec<SkippedBinding>,
+    /// Those of scripts, each with the ID of its script.
+    pub scripts: Vec<(String, SkippedBinding)>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum SkipReason {
     NotAnObject,
@@ -29,6 +38,8 @@ enum SkipReason {
     UnknownCommand(String),
     NeedsTarget(String),
     TakesNoTarget(String),
+    /// The experimental feature of the command is off. Holds why the command is refused.
+    Off(&'static str),
     EmptyTarget(String),
     Target {
         id: String,
@@ -37,25 +48,29 @@ enum SkipReason {
 }
 
 impl Commands {
+    pub(super) fn rebuild_keymap(&mut self) {
+        self.keymap.rebuild(&self.registered, &self.experimental);
+    }
+
     /// Binds a chord to a command from code. The binding goes before the default chords and an
     /// earlier binding of the same chord, and after the operator's own `keymap`. It can name a
     /// command that is registered later.
     pub fn bind(&mut self, owner: Owner, chord: Chord, call: impl Into<CommandCall>) {
         self.keymap.bind(owner, chord, Some(call.into()));
-        self.keymap.rebuild(&self.registered);
+        self.rebuild_keymap();
     }
 
     /// Takes a chord from the default command and from an earlier binding, so that no command
     /// has it. It ranks as a binding from [`Self::bind`], and [`Self::unbind`] removes it.
     pub fn free(&mut self, owner: Owner, chord: Chord) {
         self.keymap.bind(owner, chord, None);
-        self.keymap.rebuild(&self.registered);
+        self.rebuild_keymap();
     }
 
     /// Removes a binding of `owner`, and puts back what the chord ran before it.
     pub fn unbind(&mut self, owner: &Owner, chord: &Chord) {
         self.keymap.unbind(owner, chord);
-        self.keymap.rebuild(&self.registered);
+        self.rebuild_keymap();
     }
 
     /// Does what [`Self::register_for`] does for each of `commands`, and then [`Self::bind`] for
@@ -72,26 +87,42 @@ impl Commands {
         for (chord, call) in keys {
             self.keymap.bind(owner.clone(), chord, call);
         }
-        self.keymap.rebuild(&self.registered);
+        self.rebuild_keymap();
     }
 
     /// Applies the `keymap` object of `config.json` over the default chords and the bindings from
     /// code. Returns the entries that no command could make valid. [`Self::unresolved`] names the
     /// others that have no effect.
     pub fn set_keymap(&mut self, config: &Value) -> Vec<SkippedBinding> {
-        self.keymap.configure(config, &self.registered)
+        self.keymap
+            .configure(config, &self.registered, &self.experimental)
     }
 
     /// The operator's bindings that don't fit the commands registered now. Each starts to work
     /// when a command that fits it is registered.
     pub fn unresolved(&self) -> Vec<SkippedBinding> {
-        self.keymap.unresolved(&self.registered)
+        self.keymap.unresolved(&self.registered, &self.experimental)
     }
 
     /// The bindings from code and the default chords that have no effect, and that the operator
     /// didn't override.
     pub fn unresolved_in_code(&self) -> Vec<SkippedBinding> {
-        self.keymap.unresolved_in_code(&self.registered)
+        self.keymap
+            .unresolved_in_code(&self.registered, &self.experimental)
+    }
+}
+
+impl Commands {
+    /// The scripts with a binding whose command belongs to an experimental feature that is off.
+    pub(crate) fn refused_in_scripts(&self) -> Vec<(String, SkippedBinding)> {
+        let off = |(owner, binding): &(Owner, Binding)| {
+            let Owner::Script(id) = owner else {
+                return None;
+            };
+            let skipped = binding.skipped(&self.registered, &self.experimental)?;
+            matches!(skipped.reason, SkipReason::Off(_)).then(|| (id.clone(), skipped))
+        };
+        self.keymap.code.iter().filter_map(off).collect()
     }
 }
 
@@ -126,6 +157,7 @@ impl fmt::Display for SkippedBinding {
             SkipReason::UnknownCommand(id) => write!(f, "{entry} (no command {id})"),
             SkipReason::NeedsTarget(id) => write!(f, "{entry} ({id} needs a target)"),
             SkipReason::TakesNoTarget(id) => write!(f, "{entry} ({id} takes no target)"),
+            SkipReason::Off(reason) => write!(f, "{entry} ({reason})"),
             SkipReason::EmptyTarget(id) => write!(f, "{entry} (no target after {id}:)"),
             SkipReason::Target { id, target } if !is_id_like(target) => {
                 write!(f, "{entry} ({id} can't use its target, a string)")
@@ -146,8 +178,12 @@ struct Binding {
 }
 
 impl Binding {
-    fn skipped(&self, commands: &Registry<Command>) -> Option<SkippedBinding> {
-        let reason = check(self.call.as_ref()?, commands).err()?;
+    fn skipped(
+        &self,
+        commands: &Registry<Command>,
+        flags: &Experimental,
+    ) -> Option<SkippedBinding> {
+        let reason = check(self.call.as_ref()?, commands, flags).err()?;
         let entry = format!("\"{}\"", self.entry);
         Some(SkippedBinding { entry, reason })
     }
@@ -178,6 +214,7 @@ impl Keymap {
         &mut self,
         config: &Value,
         commands: &Registry<Command>,
+        flags: &Experimental,
     ) -> Vec<SkippedBinding> {
         self.operator.clear();
         let mut skipped = Vec::new();
@@ -197,7 +234,7 @@ impl Keymap {
             }
             _ => skip("\"keymap\"".to_owned(), SkipReason::NotAnObject),
         }
-        self.rebuild(commands);
+        self.rebuild(commands, flags);
         skipped
     }
 
@@ -220,24 +257,35 @@ impl Keymap {
         self.code.retain(|(other, _)| other != owner);
     }
 
-    pub(super) fn unresolved(&self, commands: &Registry<Command>) -> Vec<SkippedBinding> {
+    pub(super) fn unresolved(
+        &self,
+        commands: &Registry<Command>,
+        flags: &Experimental,
+    ) -> Vec<SkippedBinding> {
         let operator = self.operator.iter();
-        operator.filter_map(|b| b.skipped(commands)).collect()
+        operator
+            .filter_map(|b| b.skipped(commands, flags))
+            .collect()
     }
 
-    pub(super) fn unresolved_in_code(&self, commands: &Registry<Command>) -> Vec<SkippedBinding> {
-        let code = self.code.iter().filter_map(|(_, b)| b.skipped(commands));
+    pub(super) fn unresolved_in_code(
+        &self,
+        commands: &Registry<Command>,
+        flags: &Experimental,
+    ) -> Vec<SkippedBinding> {
+        let code = self.code.iter();
+        let code = code.filter_map(|(_, b)| b.skipped(commands, flags));
         code.chain(self.skipped_defaults.iter().cloned()).collect()
     }
 
-    pub(super) fn rebuild(&mut self, commands: &Registry<Command>) {
+    pub(super) fn rebuild(&mut self, commands: &Registry<Command>, flags: &Experimental) {
         self.revision += 1;
         let mut taken: Vec<Chord> = Vec::new();
         let mut layer = |bindings: &mut dyn DoubleEndedIterator<Item = &Binding>| {
             let mut own = Vec::new();
             // Two spellings can name the same keys, such as mod+k and cmd+k on macOS. The last wins.
             for binding in bindings.rev() {
-                let valid = binding.skipped(commands).is_none();
+                let valid = binding.skipped(commands, flags).is_none();
                 if !valid || taken.iter().any(|other| same_keys(&binding.chord, other)) {
                     continue;
                 }
@@ -257,7 +305,8 @@ impl Keymap {
 
         self.skipped_defaults.clear();
         let mut defaults: Vec<(Chord, Vec<CommandCall>)> = Vec::new();
-        for command in commands.by_registration() {
+        let on = commands.by_registration();
+        for command in on.filter(|command| command.refusal(flags).is_none()) {
             for (chord, target) in &command.chords {
                 if taken.iter().any(|other| same_keys(chord, other)) {
                     continue;
@@ -266,7 +315,7 @@ impl Keymap {
                     id: command.id.clone(),
                     target: target.clone(),
                 };
-                if let Err(reason) = check(&call, commands) {
+                if let Err(reason) = check(&call, commands, flags) {
                     self.skipped_defaults.push(SkippedBinding {
                         entry: format!("\"{}\"", chord.label()),
                         reason,
@@ -337,7 +386,11 @@ fn parse(entry: &str, value: &Value) -> Result<Binding, SkipReason> {
 }
 
 /// Whether `call` fits a registered command.
-fn check(call: &CommandCall, commands: &Registry<Command>) -> Result<(), SkipReason> {
+fn check(
+    call: &CommandCall,
+    commands: &Registry<Command>,
+    flags: &Experimental,
+) -> Result<(), SkipReason> {
     let id = call.id.to_string();
     let Some(command) = commands.get(&id) else {
         let shown = is_id_like(&id) && call.target.as_deref().is_none_or(is_id_like);
@@ -347,6 +400,9 @@ fn check(call: &CommandCall, commands: &Registry<Command>) -> Result<(), SkipRea
             SkipReason::Value("a string")
         });
     };
+    if let Some(reason) = command.refusal(flags) {
+        return Err(SkipReason::Off(reason));
+    }
     // A command that covers one of a page takes what that one takes.
     let covers = match (&command.run, call.target.as_deref()) {
         (Run::App(_), Some(target)) => !target.is_empty() && names_page_item(commands, call),

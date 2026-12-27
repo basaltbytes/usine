@@ -260,12 +260,12 @@ fn row_menu(state: &AppState, entry: &ConversationListEntry, at: PointerPress) -
         glyph: &icons::CONVERSATIONS,
         command: ids::CONVERSATION_OPEN,
     };
-    let open_in_tab = RowAction {
+    let open_in_tab = state.tabs_on().then_some(RowAction {
         label: "Open in new tab",
         access: 't',
         glyph: &icons::EXTERNAL_SQUARE,
         command: ids::TAB_OPEN,
-    };
+    });
     let copy_link = state.server.url.is_some().then_some(RowAction {
         label: "Copy link",
         access: 'c',
@@ -275,7 +275,7 @@ fn row_menu(state: &AppState, entry: &ConversationListEntry, at: PointerPress) -
     let archive = archive_action(entry);
     let shown = [
         Some(&open),
-        Some(&open_in_tab),
+        open_in_tab.as_ref(),
         copy_link.as_ref(),
         archive.as_ref(),
     ];
@@ -306,8 +306,11 @@ fn row_menu(state: &AppState, entry: &ConversationListEntry, at: PointerPress) -
     };
     let menu = context_menu(row_menu_key(id), el(), Some(at))
         .label(entry.conversation.title.clone())
-        .item(item(open))
-        .item(item(open_in_tab));
+        .item(item(open));
+    let menu = match open_in_tab {
+        Some(open_in_tab) => menu.item(item(open_in_tab)),
+        None => menu,
+    };
     let menu = match copy_link {
         Some(copy_link) => menu.item(item(copy_link)),
         None => menu,

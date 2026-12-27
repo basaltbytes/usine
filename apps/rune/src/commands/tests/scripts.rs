@@ -160,6 +160,7 @@ fn an_unknown_id_is_reported_only_once_the_scripts_had_their_turn() {
 #[test]
 fn a_script_opens_only_pages_in_a_tab() {
     let (mut rt, mut sent) = open("overview", Value::Null);
+    rt.state.show_tabs();
     let commands = &mut rt.state.commands;
     commands.bind(acme(), chord("mod+j"), "tab.open:nav.board:core");
     commands.bind(acme(), chord("mod+u"), "tab.open:view.refresh");

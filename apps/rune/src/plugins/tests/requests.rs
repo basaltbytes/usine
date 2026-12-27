@@ -1,7 +1,5 @@
 //! What scripts read, and what they ask of the app.
 
-use std::sync::Mutex;
-
 use usine_rune_core::api::types::NeedView;
 
 use super::versions::{compile, mount_held};
@@ -9,6 +7,7 @@ use super::*;
 use crate::commands::Command;
 use crate::slots::Tone;
 use crate::theme::icons;
+use crate::ui::tests::traced;
 
 /// Catches a request that is lost because a later entry of the script never returns.
 #[test]
@@ -434,24 +433,6 @@ setTimeout(() => toast("Timer ready"), 500);"#;
     assert!(shows(&rt, "init.js: Timer ready"));
 }
 
-/// Runs `work`, and returns what the app wrote to its log meanwhile.
-fn traced<T>(work: impl FnOnce() -> T) -> (T, String) {
-    let folder = tempfile::tempdir().expect("a folder");
-    let file = folder.path().join("usine.log");
-    let writer = std::fs::File::create(&file).expect("a file");
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(Mutex::new(writer))
-        .with_ansi(false)
-        .finish();
-    // With one subscriber alone, `tracing` asks the thread that first comes to a line whether
-    // anybody listens, and that can be the thread of another test. With two, it asks both.
-    let second = tracing::Dispatch::new(tracing_subscriber::registry());
-    let done = tracing::subscriber::with_default(subscriber, work);
-    drop(second);
-    let written = std::fs::read_to_string(&file).expect("the log");
-    (done, written)
-}
-
 /// Catches a refusal that leaves no trace, or one in every frame.
 #[test]
 fn each_refusal_is_in_both_logs_once() {
@@ -685,6 +666,8 @@ fn a_plugin_opens_only_its_pages_in_a_tab() {
       }
     }"#;
     let (mut rt, _sent) = mount(vec![two_commands(open, "() => {}")], &[]);
+    rt.update(|state, _| state.show_tabs());
+    frame(&mut rt);
     let tabs = rt.state.workspace.len();
     press(&mut rt, 'U');
     frame(&mut rt);
@@ -694,6 +677,55 @@ fn a_plugin_opens_only_its_pages_in_a_tab() {
     assert_eq!(count(&lines, "conversation.new: false"), 1, "{lines:?}");
     assert_eq!(count(&lines, "nav.loops:core: true"), 1, "{lines:?}");
     assert_eq!(rt.state.workspace.len(), tabs + 1);
+}
+
+/// Catches a script that reaches tabs while they are off, and a refusal that it isn't told about.
+#[test]
+fn a_command_on_tabs_is_refused_while_tabs_are_off() {
+    let open = r#"async () => {
+      for (const command of ["tab.new", "tab.open:nav.loops:core"]) {
+        const answer = await commands.run(command);
+        console.log(`${command}: ${answer.ran}, ${answer.reason}`);
+      }
+    }"#;
+    let (mut rt, _sent) = mount(vec![two_commands(open, "() => {}")], &[]);
+    let before = page(&rt);
+    press(&mut rt, 'U');
+    frame(&mut rt);
+    let lines = log(&rt, "builds");
+    assert_eq!(count(&lines, "Tabs are off"), 2, "{lines:?}");
+    for command in ["tab.new", "tab.open:nav.loops:core"] {
+        let answer = format!("{command}: false, Tabs are off");
+        assert_eq!(count(&lines, &answer), 1, "{lines:?}");
+    }
+    assert!(!rt.state.palette_open);
+    assert_eq!(page(&rt), before);
+}
+
+/// Catches a key of `init.js` that does nothing without a word in its log, from the start or once
+/// tabs are turned off.
+#[test]
+fn a_key_of_init_js_for_a_tab_is_refused_while_tabs_are_off() {
+    let init = r#"import { bindKey } from "@usine/desktop/init";
+bindKey("mod+u", "tab.new");"#;
+    let (mut rt, _sent) = mount(vec![user_script(init)], &[]);
+    configure(&mut rt, Value::Null, Value::Null);
+    let refusals = |rt: &Runtime<AppState>| {
+        let lines = log(rt, "user").into_iter();
+        lines
+            .filter(|line| line.ends_with("(Tabs are off)"))
+            .count()
+    };
+    let before = refusals(&rt);
+    assert!(before > 0, "{:?}", log(&rt, "user"));
+    press(&mut rt, 'u');
+    assert!(!rt.state.palette_open);
+
+    for refused in [before, before + 1] {
+        rt.update(|state, tx| assert!(state.run_command("experimental.toggle:tabs", tx)));
+        frame(&mut rt);
+        assert_eq!(refusals(&rt), refused, "{:?}", log(&rt, "user"));
+    }
 }
 
 /// Catches a command that never opens a page because `tab.open` has another one inside, and that
@@ -707,6 +739,7 @@ fn a_tab_opens_a_page_and_not_another_tab() {
       }
     }"#;
     let (mut rt, _sent) = mount(vec![two_commands(open, "() => {}")], &[]);
+    rt.update(|state, _| state.show_tabs());
     rt.state.route = Route::Workers;
     frame(&mut rt);
     let tabs = rt.state.workspace.len();
@@ -744,7 +777,10 @@ fn a_command_that_nests_itself_is_refused() {
 {nested}
 addEntry("status_bar", {{ id: "a", show: () => ({{ text: "A", {item} }}) }});"#
         );
-        let (rt, _sent) = mount(vec![user_script(&init)], &[]);
+        let (mut rt, _sent) = mount(vec![user_script(&init)], &[]);
+        // While tabs are off, that is the reason for the refusal.
+        rt.update(|state, _| state.show_tabs());
+        frame(&mut rt);
         assert_eq!(status(&rt, "user"), Status::On, "{item}");
         assert_eq!(entry(&rt, "user.a").as_deref(), Some("A"), "{item}");
         log(&rt, "user")

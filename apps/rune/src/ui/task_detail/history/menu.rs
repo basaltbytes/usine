@@ -8,10 +8,10 @@ use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{MenuItemExt, mount_with_pages, reveal_current_option, surface_card};
 use crate::ui::run::parts::short_prefix;
 use crate::ui::stall::retry_description;
-use rune::{El, TextEdit, Tx, col, row, text};
+use rune::{El, Tx, col, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Menu, MenuItem, Placement,
-    Select, SelectAppearance, SelectOption, SelectState, TextArea,
+    Select, SelectAppearance, SelectOption, TextArea,
 };
 use usine_rune_core::api::types::{AttemptOutcomeView, FailureView, RunSummaryView};
 use usine_rune_core::commands::{AppCommand, RunActionKind};
@@ -249,14 +249,7 @@ fn edit(run: &RunSummaryView, intent: RunEditIntent) -> impl Fn(&mut AppState) +
             return;
         };
         active.step_confirm_cancel = None;
-        let form = RunEditFormState {
-            intent,
-            task_edit: TextEdit::default(),
-            agent: agent.clone(),
-            agent_select: SelectState::default(),
-            submitting: false,
-            error: None,
-        };
+        let form = RunEditFormState::new(intent, "", &agent);
         active.step_editing = Some((id.clone(), form));
         let task = active.key.clone();
         s.send(AppCommand::LoadRunText {

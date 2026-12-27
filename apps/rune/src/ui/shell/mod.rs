@@ -41,7 +41,9 @@ pub(crate) const PAGE: &str = "page-container";
 
 /// Main Rune view entry point for `usine-rune`.
 pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
-    cx.provide(&state.theme, |cx| window(state, cx))
+    cx.provide(&state.theme, |cx| {
+        cx.provide(&state.experimental, |cx| window(state, cx))
+    })
 }
 
 fn window(state: &AppState, cx: &mut Cx<AppState>) -> El {
@@ -649,7 +651,7 @@ fn page_container(state: &AppState) -> El {
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .border_layout();
 
-    if state.can_read_overview() && breadcrumbs::shows_path(&state.route) {
+    if state.tabs_on() && state.can_read_overview() && breadcrumbs::shows_path(&state.route) {
         container = container.child(
             row()
                 .key("breadcrumbs")
@@ -672,8 +674,6 @@ fn page_container(state: &AppState) -> El {
 }
 
 fn build_toolbar(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> Toolbar {
-    let lead = tabs::strip(state, cx, theme);
-
     let mut palette_btn = Button::new("Search")
         .icon(&icons::SEARCH)
         .variant(ButtonVariant::GhostMuted)
@@ -690,6 +690,11 @@ fn build_toolbar(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> Too
         palette_btn = palette_btn.shortcut_hint(chord.label());
     }
 
+    let lead = if state.tabs_on() {
+        tabs::strip(state, cx, theme)
+    } else {
+        breadcrumbs::build_breadcrumbs(state, theme)
+    };
     let mut tb = Toolbar::new().leading(lead).trailing(palette_btn);
 
     if state.shows_conversations() {

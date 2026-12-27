@@ -153,6 +153,11 @@ pub enum AppCommand {
     ChangePresence(crate::config::PresenceChange),
     /// Saves the ID of the theme that the operator chose.
     SetTheme(String),
+    /// Saves whether an experimental feature is on.
+    SetExperimental {
+        flag: crate::config::Flag,
+        on: bool,
+    },
     /// Reads the operator's own settings from `config.json` again.
     ReloadConfig,
     /// Reads `init.js` and the plugin folders of the desktop app again, or one of them, and starts

@@ -1,11 +1,11 @@
 //! Saves the app's preferences in `config.json`, and shows what the operator edits there.
 
-use tracing::warn;
+use tracing::{info, warn};
 
 use super::RuntimeActor;
 use crate::commands::{AppCommand, BackendEvent};
 use crate::config::{
-    ConfigFile, PersistedConfig, PresenceChange, ReaderMemory, ReviewComments, SaveError,
+    ConfigFile, Flag, PersistedConfig, PresenceChange, ReaderMemory, ReviewComments, SaveError,
     WorkspaceMemory, lane_fold_key,
 };
 use crate::runtime::connections::ActiveTarget;
@@ -61,6 +61,14 @@ impl RuntimeActor {
     pub(super) fn emit_theme(&self) {
         let theme = self.config.values().theme.clone();
         self.sink.emit(BackendEvent::ThemeLoaded(theme));
+    }
+
+    pub(super) fn emit_experimental(&self) {
+        let config = self.config.values();
+        self.sink.emit(BackendEvent::ExperimentalLoaded {
+            flags: config.experimental.clone(),
+            keymap: config.operator.keymap.clone(),
+        });
     }
 
     /// Emits the operator's own settings, then why changes are not being saved, if they are not.
@@ -169,6 +177,9 @@ impl RuntimeActor {
         if edits.theme {
             self.emit_theme();
         }
+        if edits.experimental {
+            self.emit_experimental();
+        }
         if edits.update_channel {
             self.start_updater();
         }
@@ -181,6 +192,11 @@ impl RuntimeActor {
 
     pub(super) fn persist_theme(&mut self, id: String) {
         self.keep_preference(move |config| config.theme = Some(id.clone()));
+    }
+
+    pub(super) fn persist_experimental(&mut self, flag: Flag, on: bool) {
+        info!(flag = flag.name(), on, "Changing an experimental feature");
+        self.keep_preference(move |config| config.experimental.set(flag, on));
     }
 
     pub(super) fn persist_sidebar_folded(&mut self, key: String, folded: bool) {

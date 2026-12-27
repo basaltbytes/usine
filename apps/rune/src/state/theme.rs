@@ -249,6 +249,7 @@ mod tests {
         };
         let (mut rt, _sent) = build_scene_runtime("task-walkthrough");
         rt.update(|state, tx| {
+            state.show_tabs();
             let task = state.route.clone();
             assert!(state.run_command("tab.open:nav.overview", tx));
             assert!(state.choose_theme(LATTE, tx));
