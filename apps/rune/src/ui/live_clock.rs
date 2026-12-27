@@ -12,9 +12,9 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use rune::{El, LiveText, Tx, WakeKey, text};
 use rune_kit::{ToastEffect, ToastEvent};
-use usine_rune_core::transcript::elapsed_ms_label;
+use usine_rune_core::transcript::{age_ms_label, elapsed_ms_label};
 
-use crate::state::{AppState, duration_label_web, run_time_label};
+use crate::state::{AppState, duration_label_web};
 
 /// Keyed Rune timer token dedicated to live relative/elapsed clocks.
 pub const LIVE_CLOCK_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_434C);
@@ -32,7 +32,7 @@ pub enum LiveClockKind {
     /// 1s cadence: `duration_label_web` (`25s`, `2 min`, `1 h 4 min`), optionally with a base
     /// duration offset and prefix/suffix (e.g. `at least 2 min` or `4 min*`).
     RunDuration,
-    /// 1s cadence: `run_time_label` (`40s`, `22m`, `1h 4m`), optionally with a base duration.
+    /// 1s cadence: `elapsed_ms_label` (`40s`, `22m`, `1h 4m`), optionally with a base duration.
     RunElapsed,
     /// 1s cadence: compact `elapsed_since_label` (`14s`, `3m 12s`, `2h 5m`).
     ToolElapsed,
@@ -45,7 +45,7 @@ pub enum LiveClockKind {
     /// 15s cadence: `Checked just now`, `Checked 12s ago`, `Checked 1m ago`.
     CheckedPrefix,
     /// 30s cadence: `now`, `12m`, `3h`, `2d`.
-    BoardElapsed,
+    Age,
 }
 
 impl LiveClockKind {
@@ -58,7 +58,7 @@ impl LiveClockKind {
             | Self::AgoSeconds
             | Self::LastActivityPrefix => Duration::from_secs(1),
             Self::OverviewAgo | Self::CheckedPrefix => Duration::from_secs(15),
-            Self::BoardElapsed => Duration::from_secs(30),
+            Self::Age => Duration::from_secs(30),
         }
     }
 
@@ -73,7 +73,7 @@ impl LiveClockKind {
             Self::LastActivityPrefix => "Last activity 999d ago",
             Self::OverviewAgo => "2026-12-08",
             Self::CheckedPrefix => "Checked 999d ago",
-            Self::BoardElapsed => "999d",
+            Self::Age => "999d",
         }
     }
 
@@ -95,7 +95,7 @@ impl LiveClockKind {
                 format!("{prefix}{body}{suffix}")
             }
             Self::RunElapsed => {
-                let body = run_time_label(base_ms.saturating_add(clamped_ms));
+                let body = elapsed_ms_label(elapsed_ms.max(0).saturating_add_unsigned(base_ms));
                 format!("{prefix}{body}{suffix}")
             }
             Self::ToolElapsed => format_tool_elapsed_secs(secs),
@@ -103,7 +103,7 @@ impl LiveClockKind {
             Self::LastActivityPrefix => format!("Last activity {}", format_ago_seconds(secs)),
             Self::OverviewAgo => format_overview_ago(elapsed_ms / 1_000, fallback_date),
             Self::CheckedPrefix => format_checked_prefix(secs),
-            Self::BoardElapsed => elapsed_ms_label(elapsed_ms),
+            Self::Age => age_ms_label(elapsed_ms),
         }
     }
 }
@@ -339,7 +339,7 @@ impl LiveClockStore {
         self.bind_full(key, since_iso, kind, 0, "", "", None, fallback_now_ms)
     }
 
-    /// Binds (or reuses) a `LiveClockKind::BoardElapsed` clock for the age of settled work: it
+    /// Binds (or reuses) a `LiveClockKind::Age` clock for the age of settled work: it
     /// ticks each minute during the first hour, then at [`AGE_CADENCE`].
     pub fn bind_age(
         &self,
@@ -355,7 +355,7 @@ impl LiveClockStore {
         } else {
             AGE_CADENCE
         };
-        let kind = LiveClockKind::BoardElapsed;
+        let kind = LiveClockKind::Age;
         self.bind_full(
             key,
             since_iso,
@@ -757,19 +757,19 @@ mod tests {
             "Checked 1m ago"
         );
         assert_eq!(
-            LiveClockKind::BoardElapsed.format_elapsed(45_000, 0, "", "", ""),
+            LiveClockKind::Age.format_elapsed(45_000, 0, "", "", ""),
             "now"
         );
         assert_eq!(
-            LiveClockKind::BoardElapsed.format_elapsed(720_000, 0, "", "", ""),
+            LiveClockKind::Age.format_elapsed(720_000, 0, "", "", ""),
             "12m"
         );
         assert_eq!(
-            LiveClockKind::BoardElapsed.format_elapsed(10_800_000, 0, "", "", ""),
+            LiveClockKind::Age.format_elapsed(10_800_000, 0, "", "", ""),
             "3h"
         );
         assert_eq!(
-            LiveClockKind::BoardElapsed.format_elapsed(172_800_000, 0, "", "", ""),
+            LiveClockKind::Age.format_elapsed(172_800_000, 0, "", "", ""),
             "2d"
         );
     }
@@ -792,7 +792,7 @@ mod tests {
         let board_h = store.bind(
             "board-1",
             base_iso,
-            LiveClockKind::BoardElapsed,
+            LiveClockKind::Age,
             Some(base_ms + 5_000),
         );
         store.end_frame();
@@ -818,7 +818,7 @@ mod tests {
         let board_h2 = store.bind(
             "board-1",
             base_iso,
-            LiveClockKind::BoardElapsed,
+            LiveClockKind::Age,
             Some(base_ms + 120_000),
         );
         store.end_frame();
@@ -1250,6 +1250,8 @@ mod tests {
                 ..FoldedLaneState::default()
             },
         );
+        // The attempts in the sidebar ask for more.
+        state.desk.running.clear();
         state.route = Route::Board {
             project: "alpha".to_owned(),
         };

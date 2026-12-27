@@ -71,15 +71,13 @@ fn group(state: &AppState, heading: &str) -> Vec<String> {
 }
 
 /// Catches a list that names a run by its pull request while another one names it by its issue,
-/// and one that writes the elapsed time in another form. The sidebar has room for the minutes.
+/// and one that writes the elapsed time in another form.
 #[test]
-fn a_run_on_a_pull_request_has_the_name_of_its_issue_everywhere() {
-    for (minutes, elapsed, in_sidebar) in
-        [(0, "now", "59s"), (19, "19m", "19m"), (125, "2h", "2h 5m")]
-    {
+fn a_run_on_a_pull_request_has_the_name_of_its_issue_and_one_time_everywhere() {
+    for (minutes, elapsed) in [(0, "59s"), (19, "19m"), (125, "2h 5m")] {
         let rt = mount_run(minutes, "acme/core#2034", Some(pull_request()));
         let sidebar = texts(&rt, "nav-run-run-142");
-        assert_eq!(sidebar, [&format!("#2006 {ISSUE}"), in_sidebar]);
+        assert_eq!(sidebar, [&format!("#2006 {ISSUE}"), elapsed]);
         let overview = texts(&rt, "running-run-142");
         assert_eq!(overview[..2], ["#2006", ISSUE]);
         assert_eq!(overview[overview.len() - 2], elapsed, "{overview:?}");

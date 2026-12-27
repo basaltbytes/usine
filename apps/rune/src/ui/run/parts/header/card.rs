@@ -3,13 +3,12 @@
 use rune::{Align, El, Side, Tx, col, icon, row, text};
 use rune_kit::HoverCard;
 use usine_rune_core::api::types::RunUsageView;
+use usine_rune_core::transcript::elapsed_ms_label;
 
 use super::super::state_line::state_sentence;
 use super::super::{RunTarget, short_prefix};
 use super::{RunHeader, harness_mark};
-use crate::state::{
-    AppState, CardKind, day_time_label, format_cost, format_tokens, run_time_label,
-};
+use crate::state::{AppState, CardKind, day_time_label, format_cost, format_tokens};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::mount_hover_card;
 
@@ -121,7 +120,10 @@ impl RunHeader<'_> {
                     .el()
                     .align(Align::End)
             }
-            None => text(format!("{prefix}{}", run_time_label(duration.ended_millis))),
+            None => {
+                let ended = i64::try_from(duration.ended_millis).unwrap_or(i64::MAX);
+                text(format!("{prefix}{}", elapsed_ms_label(ended)))
+            }
         };
         time.font(theme.tabular_xs()).color(theme.colors.text)
     }

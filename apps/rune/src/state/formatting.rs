@@ -39,9 +39,9 @@ pub fn relative_time(iso: &str) -> String {
     parsed.format("%Y-%m-%d").to_string()
 }
 
-/// Formats the time since an ISO-8601 timestamp as `now`, `12m`, `3h`, or `4d`.
-pub fn elapsed_label(iso: &str) -> String {
-    usine_rune_core::transcript::elapsed_label(iso, &Utc::now())
+/// Formats the age of an ISO-8601 timestamp as `now`, `12m`, `3h`, or `4d`.
+pub fn age_label(iso: &str) -> String {
+    usine_rune_core::transcript::age_label(iso, &Utc::now())
 }
 
 /// Formats an ISO-8601 timestamp as short day + 24h clock (`09 Dec 21:30`) in local time.
@@ -84,17 +84,6 @@ pub fn clock_seconds_label(iso: &str) -> String {
 /// (`25s`, `22 min`, `1 h 4 min`).
 pub fn duration_label_web(ms: u64) -> String {
     core_duration_label(ms.min(i64::MAX as u64) as i64)
-}
-
-/// Formats how long an attempt runs, rounded down (`40s`, `22m`, `1h 4m`).
-pub fn run_time_label(ms: u64) -> String {
-    let seconds = ms / 1_000;
-    let minutes = seconds / 60;
-    match minutes {
-        0 => format!("{seconds}s"),
-        1..60 => format!("{minutes}m"),
-        _ => format!("{}h {}m", minutes / 60, minutes % 60),
-    }
 }
 
 /// Formats milliseconds as a compact tabular duration (e.g. `42s`, `3m 12s`, `1h 04m`).

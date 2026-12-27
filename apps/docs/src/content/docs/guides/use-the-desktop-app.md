@@ -242,7 +242,7 @@ To open the menu, select the icon on macOS, or secondary-click it on Windows and
 - **Running**: the running runs and how long each has been running.
 - **Open usine**, **Settings…**, and **Quit usine**.
 
-Entries have the same number and title as under **Running** in the sidebar: the issue that the work started from. If the instance has several repositories, the repository comes first. An entry that needs you without a known issue or pull request has the title of its notice. The time of a running run has the same form as on **Overview**: `now` during the first minute, then `5m`, `2h`, or `3d`.
+Entries have the same number and title as under **Running** in the sidebar: the issue that the work started from. If the instance has several repositories, the repository comes first. An entry that needs you without a known issue or pull request has the title of its notice. The time of a running run also matches the sidebar and **Overview**: `40s` during the first minute, then `22m` or `1h 4m`.
 
 A long group ends with **Show all** and the number of entries, which opens **Overview**. While the app isn't connected or you're signed out, the menu shows that state instead of the groups.
 

@@ -3,9 +3,10 @@
 use chrono::DateTime;
 use rune::{Color, El, el, icon, row, text};
 use usine_rune_core::api::types::{AttemptView, RunDetailView};
+use usine_rune_core::transcript::elapsed_ms_label;
 
 use super::super::state_line::{held_by_paused_loop, reconnection_line};
-use crate::state::{AppState, run_time_label};
+use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::usine_mark_working_el;
 
@@ -100,6 +101,6 @@ pub(super) fn attempt_time(
     }
     let at = |iso: &str| DateTime::parse_from_rfc3339(iso).ok();
     let took = at(attempt.ended_at.as_deref()?)? - at(&attempt.started_at)?;
-    let label = run_time_label(u64::try_from(took.num_milliseconds()).ok()?);
+    let label = elapsed_ms_label(took.num_milliseconds());
     Some((text(label.clone()), label))
 }

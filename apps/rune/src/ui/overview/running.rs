@@ -75,10 +75,11 @@ fn render_running_row(
 ) -> El {
     let run = &entry.run;
     let rid = run.id.clone();
-    let elapsed_handle = state.live_clocks.bind(
+    let elapsed_handle = state.live_clocks.bind_elapsed(
         format!("overview-running-dur-{}", run.id),
         &entry.attempt.started_at,
-        LiveClockKind::BoardElapsed,
+        0,
+        "",
         state.deterministic_now_ms,
     );
     let activity_tip = entry

@@ -264,17 +264,30 @@ pub(crate) fn clock_label(iso: &str) -> String {
     }
 }
 
-/// Formats the time from an ISO instant to `now` in the largest whole unit: `now`, `12m`, `3h`, or
-/// `2d`. Matches `apps/web/src/lib/strings.ts::elapsedLabel`.
-pub fn elapsed_label<Tz: TimeZone>(iso: &str, now: &DateTime<Tz>) -> String {
+/// Formats how long a run or an attempt has been going, rounded down: `40s`, `22m`, or `1h 4m`.
+/// Every list, header, and menu that shows this time uses this function.
+pub fn elapsed_ms_label(milliseconds: i64) -> String {
+    let seconds = milliseconds.max(0) / 1_000;
+    let minutes = seconds / 60;
+    match minutes {
+        0 => format!("{seconds}s"),
+        1..60 => format!("{minutes}m"),
+        _ => format!("{}h {}m", minutes / 60, minutes % 60),
+    }
+}
+
+/// Formats how long ago something happened, in the largest whole unit: `now`, `12m`, `3h`, or `2d`.
+/// Matches `apps/web/src/lib/strings.ts::elapsedLabel`. For the time of a run, see
+/// [`elapsed_ms_label`].
+pub fn age_label<Tz: TimeZone>(iso: &str, now: &DateTime<Tz>) -> String {
     let Ok(since) = DateTime::parse_from_rfc3339(iso) else {
         return iso.to_owned();
     };
-    elapsed_ms_label(now.clone().signed_duration_since(since).num_milliseconds())
+    age_ms_label(now.clone().signed_duration_since(since).num_milliseconds())
 }
 
-/// Formats an elapsed time in milliseconds as [`elapsed_label`] does.
-pub fn elapsed_ms_label(milliseconds: i64) -> String {
+/// Formats an age in milliseconds as [`age_label`] does.
+pub fn age_ms_label(milliseconds: i64) -> String {
     let minutes = milliseconds / 60_000;
     match minutes {
         ..1 => "now".to_owned(),

@@ -1265,7 +1265,7 @@ mod tests {
             "sidebar-toggle must center at y=24 inside 48pt toolbar, got {toggle_y}"
         );
 
-        // No column of a running row shows seconds.
+        // Both runs are older than a minute, so no time shows seconds.
         assert_eq!(
             rt.state.live_clocks.active_cadence(),
             Some(std::time::Duration::from_secs(15))
