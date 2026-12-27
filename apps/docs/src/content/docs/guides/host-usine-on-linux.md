@@ -90,11 +90,13 @@ On an instance without a local worker, the [supervisor](/reference/configuration
    WorkingDirectory=/home/usine/factory
    Environment=PATH=/home/usine/.local/bin:/usr/local/bin:/usr/bin:/bin
    ExecStart=/bin/bash /home/usine/factory/.usine/upgrade/run.sh
+   ExecStopPost=-/bin/bash /home/usine/factory/.usine/upgrade/recover.sh
    TimeoutStartSec=infinity
+   TimeoutStopSec=5min
    NoNewPrivileges=yes
    ```
 
-   Leave this unit disabled at boot. The orchestrator writes `run.sh` and starts it on demand so package replacement and rollback continue while `usine.service` stops.
+   Leave this unit disabled at boot. The orchestrator writes `run.sh` and `recover.sh`, and starts the unit on demand so package replacement and rollback continue while `usine.service` stops. If the helper is killed before it records a result, `ExecStopPost` starts `usine.service` again. `TimeoutStopSec` gives it time to restore the database first when the helper was rolling back.
 
 5. Create `/etc/polkit-1/rules.d/50-usine.rules` so `usine` can manage only these two units:
 

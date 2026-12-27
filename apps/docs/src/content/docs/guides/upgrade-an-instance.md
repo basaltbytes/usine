@@ -64,7 +64,27 @@ The server and the upgrade helper that run now perform the upgrade, so the first
 
 Confirm that `usine status` reports the target version and the web UI loads after sign-in.
 
-During a managed upgrade, the helper downloads the target package into the npm cache and backs up `.usine/runtime.sqlite` to check that a backup works (requiring free space equal to twice the database and WAL size on both the backup and instance filesystems). It then stops the server, copies the database again, installs the new release, and waits up to 180 seconds for `/api/ready` and `/api/version`. Until the helper records the upgrade as good, the new server touches no attempt. If installation or readiness fails, the helper restores the prior package and the last copy, so the prior server finds the attempts as it left them, and records the failure in **Instance > Settings**. If the helper itself stops before it records a result, the new server answers but starts no attempt, and a crash of the server doesn't change that: check the output of the helper's service, then restart usine to run the version that is installed. Fix the reported cause before retrying; automatic mode skips a failed version and tries the next newer release.
+During a managed upgrade, the helper downloads the target package into the npm cache and backs up `.usine/runtime.sqlite` to check that a backup works (requiring free space equal to twice the database and WAL size on both the backup and instance filesystems). It then stops the server, copies the database again, installs the new release, and waits up to 180 seconds for `/api/ready` and `/api/version`. Until the helper records the upgrade as good, the new server touches no attempt. If installation or readiness fails, the helper restores the prior package and the last copy, so the prior server finds the attempts as it left them, and records the failure in **Instance > Settings**. If the helper can't stop the server, it starts the prior version again and changes no package. Fix the reported cause before retrying; automatic mode skips a failed version and tries the next newer release.
+
+If the helper itself is killed before it records a result, what runs next depends on when that happened:
+
+- **Before the new release is installed**: on systemd, the helper's unit starts the prior server again, and its attempts resume.
+- **After the new release is installed**: the new server answers but starts no attempt, and a crash of the server doesn't change that. On systemd, the helper's unit starts the server if it was stopped. Check the output of the helper's service, then restart usine to run the version that is installed.
+- **During a rollback**: on systemd, the helper's unit finishes restoring the last copy of the database if the server is stopped, then starts the version that is installed.
+
+The systemd unit does this with `ExecStopPost`. If your `usine-upgrade.service` doesn't have that line, [add it](#start-the-server-again-after-a-killed-helper). On macOS, and on systemd without that line, a server that the helper stopped stays stopped until you start it.
+
+## Start the server again after a killed helper
+
+The unit in [Host usine on a Linux server](/guides/host-usine-on-linux/) starts `usine.service` again when the upgrade helper is killed. To add this to a `usine-upgrade.service` that you installed earlier, run `sudo systemctl edit usine-upgrade.service` while no upgrade is active, and replace `/home/usine/factory` with your instance folder:
+
+```ini
+[Service]
+ExecStopPost=-/bin/bash /home/usine/factory/.usine/upgrade/recover.sh
+TimeoutStopSec=5min
+```
+
+Run `sudo systemctl daemon-reload` after saving. The running server writes `recover.sh` when it starts an upgrade, so this protects the upgrades that a server with this feature starts. After an upgrade that recorded its result, `recover.sh` does nothing.
 
 ## Clients after an upgrade
 
