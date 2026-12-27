@@ -8,8 +8,10 @@ use rune::{Tx, WakeKey};
 use super::{AppState, Route, TabId};
 
 const WAKE: WakeKey = WakeKey::new(0x7072_6573);
-/// How far apart the two presses of a double click can be along each axis, in points.
-pub(crate) const REACH: f32 = 4.0;
+/// How far apart the two presses of a double click can be along each axis, in points: 4, and a little
+/// more. Rune rounds the edges of an element to 1/64 of a point and gives it no press on its right or
+/// bottom edge, so a reach of 4 would leave out a press exactly 4 points away.
+pub(crate) const REACH: f32 = 4.0 + 1.0 / 32.0;
 /// Until the window tells the system's double-click time, in seconds.
 const DEFAULT_INTERVAL: f64 = 0.5;
 

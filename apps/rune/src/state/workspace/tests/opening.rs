@@ -1,5 +1,6 @@
 //! What opens a page, and what the page before leaves for the next one.
 
+use rune::PhysicalKeyCode;
 use usine_rune_core::api::types::{Can, ConfigurationRevisionPage, RunAgainResult};
 
 use super::off::open_off;
@@ -121,8 +122,11 @@ fn set_double_click_time(rt: &mut Runtime<AppState>, seconds: f64) {
 
 /// Shows Overview with the title of a running task over the place where the page of the task has the
 /// loop of its run. Returns that place.
-fn title_over_the_loop_of_the_run() -> (Window, (f32, f32)) {
+fn title_over_the_loop_of_the_run(tabs: bool) -> (Window, (f32, f32)) {
     let (mut rt, rx) = open_off("overview", 860.0, |state| {
+        if tabs {
+            state.show_tabs();
+        }
         // The data of the page that the first press opens.
         scene("task", state);
         state.route = Route::Overview;
@@ -142,32 +146,104 @@ fn title_over_the_loop_of_the_run() -> (Window, (f32, f32)) {
     ((rt, rx), (under.0, title.1))
 }
 
+/// Presses the left Ctrl key or lets it go, as the window reports it on Linux.
+fn control(rt: &mut Runtime<AppState>, pressed: bool) {
+    let held = Mods {
+        cmd: pressed,
+        ctrl: pressed,
+        ..Mods::default()
+    };
+    rt.physical_input(PhysicalInput::Modifiers(held));
+    rt.physical_input(PhysicalInput::Key {
+        key: PhysicalKeyCode::ControlLeft,
+        mods: held,
+        pressed,
+        repeat: false,
+        text: None,
+        consumed_mods: Mods::default(),
+    });
+    // The window handles a key when it arrives, in a frame that takes no time.
+    rt.frame(0.0);
+}
+
 /// Catches a second press that acts on the page that the first one opened, a press that does
-/// nothing long after or far from the first one, and a time that isn't the one of the system.
+/// nothing long after the first one, and a time that isn't the one of the system.
 #[test]
 fn a_double_click_on_a_task_title_opens_the_task_alone() {
-    // The double-click time of the system, the time between the presses, their distance, and
-    // whether the second one opens the run.
+    // The double-click time of the system, the time between the presses, and whether the second
+    // one opens the run.
     let cases = [
-        (0.5, 0.1, 1.0, false),
-        (0.5, 0.1, 3.5, false),
-        (0.5, 0.1, 5.0, true),
-        (0.5, 1.0, 1.0, true),
-        (0.2, 0.3, 1.0, true),
-        (0.9, 0.7, 1.0, false),
-        (IDLE_BEFORE_END, IDLE_BEFORE_END + 0.5, 1.0, true),
+        (0.5, 0.1, false),
+        (0.5, 1.0, true),
+        (0.2, 0.3, true),
+        (0.9, 0.7, false),
+        (IDLE_BEFORE_END, IDLE_BEFORE_END + 0.5, true),
     ];
-    for (interval, after, apart, opens_run) in cases {
-        let ((mut rt, _rx), (x, y)) = title_over_the_loop_of_the_run();
+    for (interval, after, opens_run) in cases {
+        let ((mut rt, _rx), (x, y)) = title_over_the_loop_of_the_run(false);
         set_double_click_time(&mut rt, interval);
         press_at(&mut rt, (x, y));
         idle(&mut rt, after);
-        press_at(&mut rt, (x + apart, y));
+        press_at(&mut rt, (x + 1.0, y));
 
         assert!(matches!(rt.state.route, Route::TaskDetail { .. }));
-        let case = format!("{after} s of {interval} s, {apart} points");
+        let case = format!("{after} s of {interval} s");
         assert_eq!(rt.state.run_drawer.is_some(), opens_run, "{case}");
     }
+}
+
+/// Catches a reach that isn't 4 points on every side, from a whole point and from between two.
+#[test]
+fn a_double_click_reaches_four_points_in_each_direction() {
+    for whole in [false, true] {
+        for (right, down) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            for (apart, opens_run) in [(4.0, false), (4.1, true)] {
+                let ((mut rt, _rx), (x, y)) = title_over_the_loop_of_the_run(false);
+                let (x, y) = if whole {
+                    (x.round(), y.round())
+                } else {
+                    (x, y)
+                };
+                press_at(&mut rt, (x, y));
+                idle(&mut rt, 0.1);
+                press_at(&mut rt, (x + right * apart, y + down * apart));
+
+                assert!(matches!(rt.state.route, Route::TaskDetail { .. }));
+                let case = format!("({right}, {down}) * {apart} from ({x}, {y})");
+                assert_eq!(rt.state.run_drawer.is_some(), opens_run, "{case}");
+            }
+        }
+    }
+}
+
+/// Catches a click with Ctrl that does nothing because Ctrl alone didn't count as a key.
+#[test]
+fn a_click_with_control_after_a_page_opened_opens_a_tab() {
+    let ((mut rt, _rx), (x, y)) = title_over_the_loop_of_the_run(true);
+    press_at(&mut rt, (x, y));
+    idle(&mut rt, 0.3);
+    control(&mut rt, true);
+    press_at(&mut rt, (x + 1.0, y));
+    control(&mut rt, false);
+
+    assert!(matches!(rt.state.route, Route::TaskDetail { .. }));
+    let opened = pages(&rt.state);
+    assert_eq!(opened.len(), 2, "{opened:?}");
+    assert!(matches!(&opened[1], Route::RunDetail { run_id, .. } if run_id == "run-142"));
+}
+
+/// Catches a key that ends the double-click time when it comes up, though it was down before the
+/// first press.
+#[test]
+fn a_released_control_key_leaves_the_second_press_without_effect() {
+    let ((mut rt, _rx), (x, y)) = title_over_the_loop_of_the_run(false);
+    control(&mut rt, true);
+    press_at(&mut rt, (x, y));
+    assert!(matches!(rt.state.route, Route::TaskDetail { .. }));
+    control(&mut rt, false);
+    press_at(&mut rt, (x + 1.0, y));
+
+    assert!(rt.state.run_drawer.is_none());
 }
 
 /// Catches a key that leaves the next press at the same point without effect, at once or for good,
@@ -188,7 +264,7 @@ fn a_press_after_a_key_is_not_the_second_one_of_a_double_click() {
         (0.1, 1, true, 3.0),
     ];
     for (before, keys, press_on_nothing, after) in cases {
-        let ((mut rt, _rx), (x, y)) = title_over_the_loop_of_the_run();
+        let ((mut rt, _rx), (x, y)) = title_over_the_loop_of_the_run(false);
         set_double_click_time(&mut rt, IDLE_BEFORE_END);
         press_at(&mut rt, (x, y));
         idle(&mut rt, before);

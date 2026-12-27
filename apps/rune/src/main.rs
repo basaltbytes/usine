@@ -411,6 +411,8 @@ fn main() -> ExitCode {
     // Rune picks the target of a press when the press arrives. The view that a key asked for is
     // there by then, also when no frame was drawn in between.
     .keyboard_dispatch(KeyboardDispatch::Immediate)
+    // `on_key` also gets Ctrl or Command before a click with it.
+    .modifier_keys()
     .on_open_url(handle_open_url)
     .ambient_fps(30.0)
     .unfocused_fps(12.0)
