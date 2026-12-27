@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::updater::platform::helper::{ApplyHelper, RELAUNCH_ATTEMPTS};
+use crate::updater::platform::helper::{ATTEMPT_WATCH, ApplyHelper, RELAUNCH_ATTEMPTS};
 
 /// Finds the processes that run the executables of a bundle.
 pub(super) struct BundleProcesses {
@@ -24,7 +24,7 @@ impl BundleProcesses {
             earlier: None,
         };
         app.earlier = helper
-            .watch(|| app.list(helper).map(Some))
+            .watch(ATTEMPT_WATCH, || app.list(helper).map(Some))
             .unwrap_or_default();
         if let Some(earlier) = &mut app.earlier {
             // This process also runs from the old bundle.
@@ -73,7 +73,12 @@ pub(super) fn open_macos_bundle(
 ) -> Result<(), String> {
     // An app that took longer than the last attempt watched for would run twice after `open -n`.
     let is_absent = match app.find_new(helper) {
-        Ok(Some(_)) => return Ok(()),
+        Ok(Some(pid)) => {
+            helper.log(&format!(
+                "The app already runs as process {pid}, so this attempt doesn't open it"
+            ));
+            return Ok(());
+        }
         Ok(None) => true,
         Err(err) => {
             helper.log(&format!("Failed to check the app before opening it: {err}"));
@@ -85,13 +90,16 @@ pub(super) fn open_macos_bundle(
     // Without `-n`, LaunchServices reuses the Dock registration. But it can take the app that quit
     // for a running one, and then starts nothing.
     if is_absent && attempt + 1 >= RELAUNCH_ATTEMPTS {
+        helper.log("Opening a new instance of the app with open -n");
         open.arg("-n");
+    } else {
+        helper.log("Opening the app without open -n");
     }
     if let Err(err) = helper.run(open.arg("-a").arg(bundle)) {
         helper.log(&err);
     }
 
-    match helper.watch(|| app.find_new(helper)) {
+    match helper.watch(ATTEMPT_WATCH, || app.find_new(helper)) {
         Ok(Some(_)) => Ok(()),
         Ok(None) => Err("no process of the app shows".to_owned()),
         Err(err) => Err(format!("can't tell whether the app runs: {err}")),

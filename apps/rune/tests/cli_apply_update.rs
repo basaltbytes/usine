@@ -1,8 +1,12 @@
 //! Executable-level CLI dispatch tests for detached desktop update helpers.
 
 #[cfg(unix)]
+use std::fs;
+#[cfg(unix)]
 use std::io;
 use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 use std::process::Command;
 #[cfg(unix)]
 use std::process::{Output, Stdio};
@@ -23,7 +27,7 @@ fn app_command(home: &Path) -> Command {
 /// The end of an update to version 0.11.0 that the binary installed.
 #[cfg(unix)]
 struct AppliedUpdate {
-    home: TempDir,
+    data_dir: TempDir,
     output: Output,
     /// How often the helper started the new version.
     launches: usize,
@@ -31,23 +35,32 @@ struct AppliedUpdate {
     log: Vec<String>,
 }
 
-/// Runs the update helper, with a shell script in place of the new version. The script runs `body`,
+/// Returns the log of an update helper that runs with its folders in `home`.
+#[cfg(unix)]
+fn apply_log(home: &Path) -> PathBuf {
+    let cache = if cfg!(target_os = "macos") {
+        "Library/Caches"
+    } else {
+        ".cache"
+    };
+    home.join(cache).join("usine-rune/updates/apply.log")
+}
+
+/// Runs the update helper in `home`, with a shell script in place of the new version. The script runs `body`,
 /// which finds the number of its launch in `$launch`.
 #[cfg(unix)]
-fn apply_linux_update(body: &str, options: &[&str]) -> io::Result<AppliedUpdate> {
-    use std::fs;
+fn apply_linux_update(home: &Path, body: &str, options: &[&str]) -> io::Result<AppliedUpdate> {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
-    let home = TempDir::new()?;
-    let data_dir = home.path().join("data");
-    let old_dir = data_dir.join("versions/0.10.0");
-    let new_dir = data_dir.join("versions/0.11.0");
+    let data_dir = TempDir::new_in(home)?;
+    let old_dir = data_dir.path().join("versions/0.10.0");
+    let new_dir = data_dir.path().join("versions/0.11.0");
     fs::create_dir_all(&old_dir)?;
     fs::create_dir_all(&new_dir)?;
-    let current = data_dir.join("current");
+    let current = data_dir.path().join("current");
     symlink("versions/0.10.0", &current)?;
 
-    let launches = home.path().join("launches");
+    let launches = data_dir.path().join("launches");
     fs::write(&launches, "")?;
     let new_bin = new_dir.join("usine-rune");
     let script = format!(
@@ -58,12 +71,12 @@ fn apply_linux_update(body: &str, options: &[&str]) -> io::Result<AppliedUpdate>
     fs::set_permissions(&new_bin, fs::Permissions::from_mode(0o755))?;
 
     let mut old_app = Command::new("/bin/sleep").arg("60").spawn()?;
-    let helper = app_command(home.path())
+    let helper = app_command(home)
         .args([APPLY_LINUX_UPDATE_FLAG, "--pid", &old_app.id().to_string()])
         .args(["--version", "0.11.0", "--channel", "stable", "--sha256"])
         .arg("a".repeat(64))
         .arg("--data-dir")
-        .arg(&data_dir)
+        .arg(data_dir.path())
         .args(options)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -75,15 +88,10 @@ fn apply_linux_update(body: &str, options: &[&str]) -> io::Result<AppliedUpdate>
     let output = helper.wait_with_output()?;
     assert_eq!(version_beside_old_app, Path::new("versions/0.10.0"));
 
-    let cache = if cfg!(target_os = "macos") {
-        "Library/Caches"
-    } else {
-        ".cache"
-    };
-    let log = fs::read_to_string(home.path().join(cache).join("usine-rune/updates/apply.log"))?;
+    let log = fs::read_to_string(apply_log(home))?;
     let launches = fs::read_to_string(launches)?;
     Ok(AppliedUpdate {
-        home,
+        data_dir,
         output,
         launches: launches.lines().count(),
         log: log.lines().map(str::to_owned).collect(),
@@ -95,7 +103,8 @@ fn apply_linux_update(body: &str, options: &[&str]) -> io::Result<AppliedUpdate>
 fn binary_dispatches_apply_linux_update_and_activates_staged_version() {
     use usine_rune_core::updater::platform::linux::load_linux_install_receipt;
 
-    let update = apply_linux_update("exit 0", &[]).expect("run the helper");
+    let home = TempDir::new().expect("temp dir");
+    let update = apply_linux_update(home.path(), "exit 0", &[]).expect("run the helper");
 
     assert!(
         update.output.status.success(),
@@ -103,12 +112,12 @@ fn binary_dispatches_apply_linux_update_and_activates_staged_version() {
         update.output.status,
         String::from_utf8_lossy(&update.output.stderr)
     );
-    let data_dir = update.home.path().join("data");
+    let data_dir = update.data_dir.path();
     assert_eq!(
-        std::fs::read_link(data_dir.join("current")).expect("read updated current symlink"),
+        fs::read_link(data_dir.join("current")).expect("read updated current symlink"),
         Path::new("versions/0.11.0")
     );
-    let receipt = load_linux_install_receipt(&data_dir).expect("load updated install.json");
+    let receipt = load_linux_install_receipt(data_dir).expect("load updated install.json");
     assert_eq!(receipt.version, "0.11.0");
     assert_eq!(receipt.channel.as_deref(), Some("stable"));
     assert_eq!(receipt.sha256, Some("a".repeat(64)));
@@ -133,7 +142,9 @@ fn an_update_starts_the_new_version_until_it_keeps_running() {
         ("exit 0", 1, true),
         ("exit 1", 5, false),
     ] {
-        let update = apply_linux_update(body, &["--relaunch"]).expect("run the helper");
+        let home = TempDir::new().expect("temp dir");
+        let update =
+            apply_linux_update(home.path(), body, &["--relaunch"]).expect("run the helper");
 
         assert_eq!(update.launches, launches, "{body}: {:?}", update.log);
         assert_eq!(update.output.status.success(), succeeds, "{body}");
@@ -150,6 +161,33 @@ fn an_update_starts_the_new_version_until_it_keeps_running() {
         let last = update.log.last().expect("a line");
         assert!(last.contains(end), "{body}: {last}");
     }
+}
+
+/// Catches an update that clears the log of the updates before it.
+#[cfg(unix)]
+#[test]
+fn an_update_keeps_the_log_of_earlier_updates() {
+    let home = TempDir::new().expect("temp dir");
+    let log_file = apply_log(home.path());
+    fs::create_dir_all(log_file.parent().expect("folder")).expect("create the log folder");
+    let earlier: String = (1..=200).map(|line| format!("line {line}\n")).collect();
+    fs::write(&log_file, earlier).expect("write the log");
+
+    let first = apply_linux_update(home.path(), "exit 0", &[]).expect("run the helper");
+    let second = apply_linux_update(home.path(), "exit 0", &[]).expect("run the helper again");
+
+    let added = first
+        .log
+        .iter()
+        .filter(|line| !line.starts_with("line "))
+        .count();
+    assert_eq!(second.log.len(), 200);
+    assert_eq!(second.log[0], format!("line {}", 2 * added + 1));
+    let ends = second
+        .log
+        .iter()
+        .filter(|line| line.ends_with(" The update is complete"));
+    assert_eq!(ends.count(), 2, "{:?}", second.log);
 }
 
 #[test]

@@ -21,7 +21,7 @@ const APPLY_LOG_LINES: usize = 200;
 
 pub(super) const RELAUNCH_ATTEMPTS: u32 = 5;
 /// How long an attempt watches the app.
-const ATTEMPT_WATCH: Duration = Duration::from_secs(3);
+pub(super) const ATTEMPT_WATCH: Duration = Duration::from_secs(3);
 /// How long the helper waits after a failed attempt.
 const ATTEMPT_PAUSE: Duration = Duration::from_secs(1);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -155,37 +155,25 @@ impl ApplyHelper {
         }
     }
 
-    /// Polls `check` until it finds a value or the time of one attempt is over. Returns the result
-    /// of the last check, so a failed check is never taken for one that found nothing.
+    /// Polls `check` until it finds a value or `limit` is over. Returns the result of the last
+    /// check, so a failed check is never taken for one that found nothing.
     pub(super) fn watch<T>(
         &self,
+        limit: Duration,
         mut check: impl FnMut() -> Result<Option<T>, String>,
     ) -> Result<Option<T>, String> {
-        let mut last = Ok(None);
-        self.poll(ATTEMPT_WATCH, || {
+        let deadline = self.system.now() + limit;
+        let mut logged = None;
+        loop {
             let result = check();
             if let Err(err) = &result
-                && last.as_ref().err() != Some(err)
+                && logged.as_ref() != Some(err)
             {
                 self.log(&format!("Failed to check the app: {err}"));
+                logged = Some(err.clone());
             }
-            last = result;
-            matches!(last, Ok(Some(_))).then_some(())
-        });
-        last
-    }
-
-    /// Polls `check` until it returns a value or `limit` is over.
-    pub(super) fn poll<T>(
-        &self,
-        limit: Duration,
-        mut check: impl FnMut() -> Option<T>,
-    ) -> Option<T> {
-        let deadline = self.system.now() + limit;
-        loop {
-            let found = check();
-            if found.is_some() || self.system.now() >= deadline {
-                return found;
+            if matches!(result, Ok(Some(_))) || self.system.now() >= deadline {
+                return result;
             }
             self.system.sleep(POLL_INTERVAL);
         }
@@ -229,13 +217,17 @@ pub(super) mod tests {
 
     /// What a command of a [`FakeSystem`] prints, and how it ends.
     #[cfg(unix)]
-    #[derive(Default)]
+    #[derive(Clone, Default)]
     pub(in crate::updater::platform) struct Answer {
         pub(in crate::updater::platform) code: i32,
         pub(in crate::updater::platform) stdout: String,
         pub(in crate::updater::platform) stderr: &'static str,
         /// How long a started command runs.
         pub(in crate::updater::platform) runs_for: Duration,
+        /// Why the command can't run.
+        pub(in crate::updater::platform) spawn_error: Option<io::ErrorKind>,
+        /// Why every check of a started command fails.
+        pub(in crate::updater::platform) poll_error: Option<io::ErrorKind>,
     }
 
     #[cfg(unix)]
@@ -289,14 +281,17 @@ pub(super) mod tests {
                 .collect()
         }
 
-        fn answer(&self, command: &Command) -> Answer {
+        fn answer(&self, command: &Command) -> io::Result<Answer> {
             let command: Vec<String> = std::iter::once(command.get_program())
                 .chain(command.get_args())
                 .map(|arg| arg.to_string_lossy().into_owned())
                 .collect();
             let program = command[0].clone();
             self.commands.borrow_mut().push(command);
-            (self.respond)(self, &program)
+            let answer = (self.respond)(self, &program);
+            answer
+                .spawn_error
+                .map_or(Ok(answer), |kind| Err(kind.into()))
         }
     }
 
@@ -310,7 +305,7 @@ pub(super) mod tests {
     #[cfg(unix)]
     impl System for Rc<FakeSystem> {
         fn output(&self, command: &mut Command) -> io::Result<Output> {
-            let answer = self.answer(command);
+            let answer = self.answer(command)?;
             Ok(Output {
                 status: exit_status(answer.code),
                 stdout: answer.stdout.into_bytes(),
@@ -319,10 +314,13 @@ pub(super) mod tests {
         }
 
         fn start(&self, command: &mut Command) -> io::Result<PollExit> {
-            let answer = self.answer(command);
+            let answer = self.answer(command)?;
             let elapsed = Rc::clone(&self.elapsed);
             let end = elapsed.get().saturating_add(answer.runs_for);
             Ok(Box::new(move || {
+                if let Some(kind) = answer.poll_error {
+                    return Err(kind.into());
+                }
                 Ok((elapsed.get() >= end).then(|| exit_status(answer.code)))
             }))
         }

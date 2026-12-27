@@ -14,7 +14,7 @@ use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use crate::config::atomic_write;
-use crate::updater::platform::helper::ApplyHelper;
+use crate::updater::platform::helper::{ATTEMPT_WATCH, ApplyHelper};
 use crate::updater::platform::predecessor::wait_for_app_exit;
 use crate::updater::platform::{
     PlatformError, StageRequest, StagedUpdate, clear_staged_receipt, is_cargo_target_exe,
@@ -627,7 +627,7 @@ fn start_linux_app(binary: &Path, helper: &ApplyHelper) -> Result<(), String> {
     let mut poll_exit = helper
         .start(&mut Command::new(binary))
         .map_err(|err| format!("{} didn't run: {err}", binary.display()))?;
-    match helper.watch(|| poll_exit().map_err(|err| err.to_string())) {
+    match helper.watch(ATTEMPT_WATCH, || poll_exit().map_err(|err| err.to_string())) {
         Ok(None) => Ok(()),
         // The app ends this way after it brings the window of a running one forward.
         Ok(Some(status)) if status.success() => {
@@ -701,11 +701,20 @@ fn remove_dir_best_effort(path: &Path) {
 #[cfg(test)]
 mod tests {
     #[cfg(unix)]
+    use std::io;
+    #[cfg(unix)]
+    use std::time::Duration;
+
+    #[cfg(unix)]
     use ring::rand::SystemRandom;
     #[cfg(unix)]
     use ring::signature::{Ed25519KeyPair, KeyPair};
     use tempfile::TempDir;
 
+    #[cfg(unix)]
+    use crate::updater::platform::helper::tests::{Answer, FakeSystem};
+    #[cfg(unix)]
+    use crate::updater::platform::predecessor::EXIT_WAIT;
     #[cfg(unix)]
     use crate::updater::platform::publish_staged_update;
     #[cfg(unix)]
@@ -917,32 +926,42 @@ mod tests {
         assert!(LinuxApplyUpdateArgs::parse(&bad_args).is_err());
     }
 
-    /// Catches an update that takes an app that ends during its start for a running one.
+    /// The end of an update to version 0.11.0 on a [`FakeSystem`].
     #[cfg(unix)]
-    #[test]
-    fn an_update_watches_the_started_app_for_three_seconds() {
-        use std::time::Duration;
+    struct AppliedUpdate {
+        result: Result<(), String>,
+        /// The version that `current` names.
+        active: PathBuf,
+        /// How often the helper started the app.
+        launches: usize,
+        took: Duration,
+        log: String,
+    }
 
-        use crate::updater::platform::helper::tests::{Answer, FakeSystem};
-
+    /// Runs an update of an app that quits after `quits_after`. `start` answers each start of the
+    /// new version, given its number from 1.
+    #[cfg(unix)]
+    fn apply_update(quits_after: Duration, start: fn(usize) -> Answer) -> AppliedUpdate {
         let tmp = TempDir::new().expect("temp dir");
         let data_dir = tmp.path().join("data");
         let version_dir = data_dir.join("versions/0.11.0");
         fs::create_dir_all(&version_dir).expect("create the version folder");
         fs::write(version_dir.join(LINUX_BINARY_NAME), b"elf").expect("write the app");
-        let app = data_dir.join("current").join(LINUX_BINARY_NAME);
+        let current = data_dir.join(CURRENT_SYMLINK_NAME);
+        symlink("versions/0.10.0", &current).expect("activate the old version");
+        let log_file = tmp.path().join("apply.log");
+        let app = current.join(LINUX_BINARY_NAME);
         let app = app.to_str().expect("path").to_owned();
         let system = FakeSystem::new({
             let app = app.clone();
-            move |system, _| Answer {
-                code: 1,
-                runs_for: match system.calls(&app).len() {
-                    1 => Duration::from_millis(2900),
-                    2 => Duration::from_secs(60),
-                    // The app that the update replaces is gone.
-                    _ => Duration::ZERO,
-                },
-                ..Answer::default()
+            move |system, program| {
+                if program == app {
+                    return start(system.calls(&app).len());
+                }
+                Answer {
+                    code: i32::from(system.elapsed() >= quits_after),
+                    ..Answer::default()
+                }
             }
         });
 
@@ -955,12 +974,68 @@ mod tests {
                 sha256: "a".repeat(64),
                 relaunch: true,
             },
-            &system.helper(&tmp.path().join("apply.log")),
+            &system.helper(&log_file),
         );
 
-        assert_eq!(result, Ok(()));
-        assert_eq!(system.calls(&app).len(), 2);
+        AppliedUpdate {
+            result,
+            active: fs::read_link(current).expect("read the active version"),
+            launches: system.calls(&app).len(),
+            took: system.elapsed(),
+            log: fs::read_to_string(log_file).expect("read the log"),
+        }
+    }
+
+    /// Catches an update that takes an app that ends during its start for a running one.
+    #[cfg(unix)]
+    #[test]
+    fn an_update_watches_the_started_app_for_three_seconds() {
+        let update = apply_update(Duration::ZERO, |launch| Answer {
+            code: 1,
+            runs_for: Duration::from_millis(if launch == 1 { 2900 } else { 60_000 }),
+            ..Answer::default()
+        });
+
+        assert_eq!(update.result, Ok(()));
+        assert_eq!(update.active, Path::new("versions/0.11.0"));
+        assert_eq!(update.launches, 2);
         // The first attempt, the pause, and the second attempt.
-        assert_eq!(system.elapsed(), Duration::from_millis(2900 + 1000 + 3000));
+        assert_eq!(update.took, Duration::from_millis(2900 + 1000 + 3000));
+    }
+
+    /// Catches an update that replaces an app which never quits, or starts a second one beside it.
+    #[cfg(unix)]
+    #[test]
+    fn an_update_keeps_the_version_of_an_app_that_does_not_quit() {
+        let update = apply_update(Duration::MAX, |_| Answer::default());
+
+        assert!(update.result.is_err_and(|err| err.contains("timed out")));
+        assert_eq!(update.took, EXIT_WAIT);
+        assert_eq!(update.active, Path::new("versions/0.10.0"));
+        assert_eq!(update.launches, 0);
+    }
+
+    /// Catches an update that reports a running app when it can't check the process.
+    #[cfg(unix)]
+    #[test]
+    fn an_update_does_not_take_an_app_it_cannot_check_for_a_running_one() {
+        let update = apply_update(Duration::ZERO, |_| Answer {
+            runs_for: Duration::MAX,
+            poll_error: Some(io::ErrorKind::OutOfMemory),
+            ..Answer::default()
+        });
+
+        assert!(
+            update
+                .result
+                .is_err_and(|err| err.contains("out of memory"))
+        );
+        assert_eq!(update.launches, 5);
+        assert!(
+            update.log.contains("Attempt 5 failed: can't check"),
+            "{}",
+            update.log
+        );
+        assert!(update.log.contains("out of memory"), "{}", update.log);
     }
 }
