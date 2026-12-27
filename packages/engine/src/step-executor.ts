@@ -171,3 +171,21 @@ export class StepExecutor extends Context.Service<
     ) => Effect.Effect<StepCompletion, AttemptFailure>;
   }
 >()("@usine/engine/step-executor/StepExecutor") {}
+
+/**
+ * The checks that the host runs of its Workers at startup. The engine reconciles the Attempts on a
+ * Worker once that Worker's check ends. Without a host's checks, every Worker has answered.
+ */
+export const WorkerStartupChecks = Context.Reference<{
+  /**
+   * Completes once the startup check of `worker` ends, and returns whether the Worker answered it,
+   * passed or not. A check that ran out of time has no answer.
+   */
+  readonly ended: (worker: WorkerName) => Effect.Effect<boolean>;
+  /**
+   * Completes once `worker` answered a check, or the configuration no longer has it.
+   */
+  readonly answered: (worker: WorkerName) => Effect.Effect<void>;
+}>("@usine/engine/WorkerStartupChecks", {
+  defaultValue: () => ({ ended: () => Effect.succeed(true), answered: () => Effect.void }),
+});

@@ -2,7 +2,7 @@ import { AttemptId, type StopReason } from "@usine/core/attempt";
 import type { AttemptRecovery } from "@usine/core/attempt/salvage";
 import { WorkerName } from "@usine/core/worker";
 import { type Brand, Data, Effect, Option, Ref, Result, Schema } from "effect";
-import type { StepExecutor, WorkerLease } from "../step-executor.ts";
+import { type StepExecutor, WorkerStartupChecks, type WorkerLease } from "../step-executor.ts";
 import type { RunStore, SalvageCandidate } from "../store/store.ts";
 
 /**
@@ -41,6 +41,25 @@ type StartupVisit = Data.TaggedEnum<{
 }>;
 const StartupVisit = Data.taggedEnum<StartupVisit>();
 
+/** What startup has to do on one configured Worker. */
+export interface WorkerRecovery {
+  readonly worker: WorkerName;
+  /** The number of open Attempts whose checkout and slot startup kept for their Runs. */
+  readonly live: number;
+  /** The Attempts to reconcile once the Worker's startup check ends. */
+  readonly attempts: ReadonlyArray<SalvageCandidate>;
+}
+
+/** Who learns of the Attempts that `reconcileWorker` handled. */
+export interface WorkerRecoveryObserver {
+  /** Runs for an Attempt that stays kept until its Worker answers. */
+  readonly settle: (attemptId: AttemptId) => Effect.Effect<void>;
+  /** Runs for an Attempt that was visited, whatever the outcome. */
+  readonly reconciled: (attemptId: AttemptId) => Effect.Effect<void>;
+  /** Runs, before `reconciled`, for a closed Attempt whose parent task isn't confirmed stopped. */
+  readonly unstopped: (attempt: SalvageCandidate) => Effect.Effect<void>;
+}
+
 /** Returns `map` without `key`. */
 export const without = <K, V>(map: ReadonlyMap<K, V>, key: K): ReadonlyMap<K, V> => {
   const remaining = new Map(map);
@@ -57,11 +76,11 @@ interface Occupied extends WorkerLease {
 /**
  * Creates the checkout recovery steps that `RunDriver` uses at startup, on reattach, and on cancel.
  *
- * `atStartup` reconciles the checkouts left on Workers through `StepExecutor.recover`. It keeps
- * the checkout, and occupies a Worker slot through `StepExecutor.occupy` (#177), for an open
- * Attempt whose parent task is live or unreadable and for a closed Attempt whose parent task
- * isn't confirmed stopped. `acquired` hands a kept checkout and slot to the reattaching
- * execution. `hold` keeps the slot of an Attempt whose parent task may still run after a cancel
+ * `atStartup` keeps the checkout, and occupies a Worker slot through `StepExecutor.occupy` (#177),
+ * for an open Attempt whose parent task is live or unreadable. `reconcileWorker` reconciles the
+ * other checkouts left on one Worker through `StepExecutor.recover`, once the Worker's startup check
+ * ends, and keeps a closed Attempt whose parent task isn't confirmed stopped. `acquired` hands a
+ * kept checkout and slot to the reattaching execution. `hold` keeps the slot of an Attempt whose parent task may still run after a cancel
  * or a failure (#475, #512). `reconcile` reconciles a kept checkout that the Run closes without
  * that hand-off (#180), and releases the slot once the parent task is confirmed stopped.
  */
@@ -69,6 +88,7 @@ export const checkoutRecoveryFor = Effect.fn("CheckoutRecovery.for")(function* (
   store: RunStore["Service"],
   executor: StepExecutor["Service"],
 ) {
+  const checks = yield* WorkerStartupChecks;
   // The slots of Attempts whose parent task may still run, by Attempt.
   const kept = yield* Ref.make<ReadonlyMap<AttemptId, Occupied>>(new Map());
 
@@ -150,15 +170,13 @@ export const checkoutRecoveryFor = Effect.fn("CheckoutRecovery.for")(function* (
 
   /**
    * Keeps the checkout and a slot for an open Attempt whose parent task is live or whose liveness
-   * can't be read. Otherwise reconciles the checkout. The Attempt stays tracked either way.
+   * can't be read, and returns whether it did. Sends no command to the Worker.
    */
-  const recoverOpen = Effect.fn("CheckoutRecovery.recoverOpen")(function* (
-    attempt: AttemptRecovery,
-  ) {
+  const keepLive = Effect.fn("CheckoutRecovery.keepLive")(function* (attempt: AttemptRecovery) {
     const fields = { attemptId: attempt.attemptId, worker: attempt.worker };
     yield* Effect.annotateCurrentSpan(fields);
     const live = yield* executor.isLive(attempt.attemptId).pipe(Effect.result);
-    if (Result.isSuccess(live) && !live.success) return yield* recover(attempt);
+    if (Result.isSuccess(live) && !live.success) return false;
     if (Result.isFailure(live))
       yield* Effect.logWarning(
         "Could not read whether an open Attempt's parent task is live; its checkout stays for its Run to decide",
@@ -174,7 +192,7 @@ export const checkoutRecoveryFor = Effect.fn("CheckoutRecovery.for")(function* (
       "Occupied a slot on the Worker of an open Attempt kept for its Run to reattach",
       fields,
     );
-    return StartupVisit.Kept();
+    return true;
   });
 
   /**
@@ -199,10 +217,8 @@ export const checkoutRecoveryFor = Effect.fn("CheckoutRecovery.for")(function* (
   });
 
   /**
-   * Reconciles every persisted Attempt on a configured Worker, then logs, per configured Worker,
-   * how many Attempts it visited, how many of them kept leftovers on the Worker, failed to
-   * reconcile, or stay tracked with nothing left, and how many it stopped tracking. Returns the
-   * closed Attempts whose parent task isn't confirmed stopped.
+   * Keeps the checkout and a slot of each open Attempt whose parent task is live, and returns, per
+   * configured Worker, the Attempts that `reconcileWorker` has to visit. Reaches no Worker.
    */
   const atStartup = Effect.fn("CheckoutRecovery.atStartup")(function* () {
     const configuredWorkers = yield* executor.workers;
@@ -219,41 +235,89 @@ export const checkoutRecoveryFor = Effect.fn("CheckoutRecovery.for")(function* (
         },
       );
     }
-    // Runs before Run recovery, so a retry starts only after the previous Attempt's work is
-    // recorded. A failed recovery leaves the checkout on disk.
     yield* Effect.logInfo("Startup checkout reconciliation started", {
       attempts: reconcilable.length,
     });
-    let completed = 0;
-    const visits = yield* Effect.forEach(reconcilable, (attempt) =>
-      (attempt.open ? recoverOpen(attempt) : recoverClosed(attempt)).pipe(
-        Effect.tap(() =>
-          Effect.gen(function* () {
-            completed += 1;
-            if (completed % 50 === 0)
-              yield* Effect.logInfo("Startup checkout reconciliation progressed", {
-                completed,
-                attempts: reconcilable.length,
-              });
-          }),
-        ),
-        Effect.map((visit) => [attempt.worker, visit] as const),
-      ),
+    const live: Array<SalvageCandidate> = [];
+    const remaining: Array<SalvageCandidate> = [];
+    for (const attempt of reconcilable)
+      (attempt.open && (yield* keepLive(attempt)) ? live : remaining).push(attempt);
+    return [...configured].sort().map((worker): WorkerRecovery => ({
+      worker,
+      live: live.filter((attempt) => attempt.worker === worker).length,
+      attempts: remaining.filter((attempt) => attempt.worker === worker),
+    }));
+  });
+
+  /**
+   * Keeps `attempts`, on a Worker that didn't answer its startup check, until it answers. Each slot
+   * protects the Attempt's machine from `StepExecutor.sweep`. Then reconciles them.
+   */
+  const reconcileUnanswered = Effect.fn("CheckoutRecovery.reconcileUnanswered")(function* (
+    { worker, attempts }: WorkerRecovery,
+    observer: WorkerRecoveryObserver,
+  ) {
+    yield* Effect.annotateCurrentSpan({ worker, attempts: attempts.length });
+    yield* Effect.logWarning(
+      "The Worker didn't answer its startup check; its Attempts' checkouts stay, and no Attempt starts on their Items, until it answers",
+      { worker, attempts: attempts.length },
     );
-    for (const worker of [...configured].sort()) {
-      const onWorker = visits.filter(([visited]) => visited === worker);
-      const count = (...tags: ReadonlyArray<StartupVisit["_tag"]>) =>
-        onWorker.filter(([, visit]) => tags.includes(visit._tag)).length;
-      yield* Effect.logInfo("Startup checkout reconciliation finished on a Worker", {
-        worker,
-        visited: onWorker.length,
-        kept: count("Kept", "Unstopped"),
-        failed: count("Failed"),
-        empty: count("Empty"),
-        discarded: count("Discarded"),
-      });
+    for (const attempt of attempts) {
+      yield* keep(attempt);
+      yield* observer.settle(attempt.attemptId);
     }
-    return visits.flatMap(([, visit]) => (visit._tag === "Unstopped" ? [visit.attempt] : []));
+    yield* checks.answered(worker);
+    yield* Effect.logInfo("Reconciling the checkouts of a Worker that answers again", {
+      worker,
+      attempts: attempts.length,
+    });
+    for (const attempt of attempts) {
+      yield* reconcile(attempt.attemptId, "startup").pipe(
+        // `confirmStop` logged why.
+        Effect.catchTag("ParentStopUnconfirmedError", () => observer.unstopped(attempt)),
+      );
+      yield* observer.reconciled(attempt.attemptId);
+    }
+  });
+
+  /**
+   * Waits for the startup check of a Worker, reconciles the Attempts there, then logs how many
+   * Attempts startup visited, how many of them kept leftovers on the Worker, failed to reconcile,
+   * or stay tracked with nothing left, and how many it stopped tracking.
+   */
+  const reconcileWorker = Effect.fn("CheckoutRecovery.reconcileWorker")(function* (
+    recovery: WorkerRecovery,
+    observer: WorkerRecoveryObserver,
+  ) {
+    const { worker, live, attempts } = recovery;
+    yield* Effect.annotateCurrentSpan({ worker, attempts: attempts.length });
+    if (attempts.length > 0 && !(yield* checks.ended(worker)))
+      return yield* reconcileUnanswered(recovery, observer);
+    const visits: Array<StartupVisit> = [];
+    // The Runs on an Attempt's Item wait for its visit, so a retry starts only after the previous
+    // Attempt's work is recorded. A failed recovery leaves the checkout on disk.
+    for (const attempt of attempts) {
+      const visit = yield* attempt.open ? recover(attempt) : recoverClosed(attempt);
+      visits.push(visit);
+      if (visit._tag === "Unstopped") yield* observer.unstopped(visit.attempt);
+      yield* observer.reconciled(attempt.attemptId);
+      if (visits.length % 50 === 0)
+        yield* Effect.logInfo("Startup checkout reconciliation progressed", {
+          worker,
+          completed: visits.length,
+          attempts: attempts.length,
+        });
+    }
+    const count = (...tags: ReadonlyArray<StartupVisit["_tag"]>) =>
+      visits.filter((visit) => tags.includes(visit._tag)).length;
+    yield* Effect.logInfo("Startup checkout reconciliation finished on a Worker", {
+      worker,
+      visited: live + visits.length,
+      kept: live + count("Kept", "Unstopped"),
+      failed: count("Failed"),
+      empty: count("Empty"),
+      discarded: count("Discarded"),
+    });
   });
 
   /**
@@ -443,5 +507,5 @@ export const checkoutRecoveryFor = Effect.fn("CheckoutRecovery.for")(function* (
     );
   });
 
-  return { atStartup, reattachSlot, acquired, hold, reconcile } as const;
+  return { atStartup, reconcileWorker, reattachSlot, acquired, hold, reconcile } as const;
 });

@@ -10,9 +10,9 @@ import {
   Cause,
   Context,
   DateTime,
-  Deferred,
   Effect,
   Fiber,
+  FiberHandle,
   FiberMap,
   Layer,
   Option,
@@ -45,6 +45,7 @@ import { outcomeResultFor } from "./outcome.ts";
 import { loopPauseHoldFor } from "./loop-pause.ts";
 import { type OpenAttempt, reattaching, startsNewAttempt } from "./open-attempt.ts";
 import { currentEnvelopes, reattachedFor } from "./reattach.ts";
+import { startupRecoveryFor } from "./startup-recovery.ts";
 import { retryingStore } from "./store-retry.ts";
 import { runIdFor, Submission } from "./submission.ts";
 import { UnconfirmedStop } from "./unconfirmed-stops.ts";
@@ -91,8 +92,8 @@ export class RunDriver extends Context.Service<
     /**
      * Opens the queued Events whose continuation didn't run and starts a fiber for every open Run
      * without one, except Runs waiting for approval. Also retries the parent task stops that
-     * `releaseKept`, `recoverWorkspaces`, or the end of an Attempt couldn't confirm, then runs
-     * `StepExecutor.sweep`.
+     * `releaseKept`, `recoverWorkspaces`, or the end of an Attempt couldn't confirm, then starts
+     * `StepExecutor.sweep` in the background, unless one still runs, once `recovered` completes.
      */
     readonly reconcile: Effect.Effect<void, RunStoreError>;
     /**
@@ -100,18 +101,16 @@ export class RunDriver extends Context.Service<
      * still apply. Returns the opened Runs.
      */
     readonly admitCiFixes: Effect.Effect<ReadonlyArray<RunId>, RunStoreError>;
-    /**
-     * Completes once `recoverWorkspaces` has run. No Run is driven before, so an operation that
-     * reaches an Attempt on its Worker waits for it.
-     */
+    /** Completes once startup reconciled every Attempt, or kept it until its Worker answers. */
     readonly recovered: Effect.Effect<void>;
+    /** Completes once `recovered` holds for the Item of a Run whose Attempts an operation reaches. */
+    readonly recoveredFor: (runId: RunId) => Effect.Effect<void, RunStoreError>;
     /** Returns pending stops and failed stops that `reconcile` retries. */
     readonly unconfirmedStops: Effect.Effect<ReadonlyArray<UnconfirmedStop>>;
     /**
-     * Reconciles at startup the checkout of every persisted Attempt on a configured Worker, before
-     * any Run admits its next Attempt. Keeps the checkout and occupies a Worker slot (#177) for
-     * an open Attempt whose parent task is live or unreadable, and for a closed Attempt whose
-     * parent task isn't confirmed stopped. See `checkoutRecoveryFor`.
+     * Keeps the checkout and a Worker slot (#177) of every open Attempt whose parent task is live or
+     * unreadable, and starts to reconcile the other Attempts in the background, on each configured
+     * Worker once its startup check ends. See `startupRecoveryFor`.
      */
     readonly recoverWorkspaces: Effect.Effect<void, RunStoreError>;
     /**
@@ -148,7 +147,7 @@ export class RunDriver extends Context.Service<
       const items = yield* ItemProjectionWriter;
       const digests = yield* Digest.Digest;
       const fibers = yield* FiberMap.make<RunId>();
-      const recovered = yield* Deferred.make<void>();
+      const sweeping = yield* FiberHandle.make();
       const checkouts = yield* checkoutRecoveryFor(store, executor);
       const reattached = reattachedFor(store, admission);
       const labelWriter = yield* LoopEffects;
@@ -715,7 +714,7 @@ export class RunDriver extends Context.Service<
 
       // `launch` traces it as the root span of the Run's own trace.
       const drive = Effect.fnUntraced(function* (runId: RunId) {
-        yield* Deferred.await(recovered);
+        yield* startup.listed;
         const submission = yield* store
           .submission(runId)
           .pipe(retryingStore(runId, "read the run's submission"));
@@ -740,6 +739,10 @@ export class RunDriver extends Context.Service<
           | "WaitingForCapacity"
           | "WaitingForUnpause";
         do {
+          yield* startup.admits(
+            submission.itemKey,
+            Effect.map(openAttempt(runId), (open) => open.pipe(reattaching, Option.isSome)),
+          );
           const { attempts } = yield* store
             .snapshot(runId)
             .pipe(retryingStore(runId, "read the run's attempts"));
@@ -915,19 +918,20 @@ export class RunDriver extends Context.Service<
         );
       });
 
-      const recoverWorkspaces = Effect.gen(function* () {
-        // Closed Attempts whose parent task stop wasn't confirmed before the restart.
-        const unstopped = yield* checkouts.atStartup();
-        yield* Effect.forEach(
-          unstopped,
-          ({ attemptId, runId, loop, itemKey, worker }) =>
-            recordUnconfirmed(
-              UnconfirmedStop.make({ attemptId, runId, loop, itemKey, worker, reason: "startup" }),
-            ),
-          { discard: true },
-        );
-        yield* Deferred.succeed(recovered, undefined);
-      }).pipe(Effect.withSpan("RunDriver.recoverWorkspaces"));
+      // Closed Attempts whose parent task stop wasn't confirmed before the restart block their Items.
+      const startup = yield* startupRecoveryFor(
+        checkouts,
+        ({ attemptId, runId, loop, itemKey, worker }) =>
+          recordUnconfirmed(
+            UnconfirmedStop.make({ attemptId, runId, loop, itemKey, worker, reason: "startup" }),
+          ),
+      );
+
+      const recoveredFor = Effect.fn("RunDriver.recoveredFor")(function* (runId: RunId) {
+        yield* Effect.annotateCurrentSpan({ runId });
+        const { itemKey } = yield* store.submission(runId);
+        yield* startup.settledOn(itemKey);
+      });
 
       const admitCiFixes = Effect.gen(function* () {
         const queues = (yield* store.pendingQueues).filter(isCiFix);
@@ -942,7 +946,7 @@ export class RunDriver extends Context.Service<
       }).pipe(Effect.withSpan("RunDriver.admitCiFixes"));
 
       const reconcile = Effect.gen(function* () {
-        yield* Deferred.await(recovered);
+        yield* startup.listed;
         // No Run fiber retries these stops, so reconcile does, before it starts the fibers they
         // keep from starting an Attempt.
         const unstopped = [...(yield* Ref.get(unconfirmed)).values()];
@@ -961,8 +965,10 @@ export class RunDriver extends Context.Service<
           Effect.map(FiberMap.has(fibers, runId), (running) => !running),
         );
         yield* Effect.forEach(withoutFiber, launch, { discard: true });
-        // After the stops above, so a machine whose stop they confirmed is released before it.
-        yield* executor.sweep;
+        // After the stops above, which release machines, and the startup reconciliation, which needs
+        // them. In the background, so that a Worker that hangs doesn't hold up the others' Runs.
+        const sweep = startup.settled.pipe(Effect.andThen(executor.sweep));
+        yield* FiberHandle.run(sweeping, sweep, { onlyIfMissing: true });
         const fields = {
           queuedEventIds: queues.map(({ queued }) => queued.submission.event.id),
           openedRunIds: opened,
@@ -982,8 +988,9 @@ export class RunDriver extends Context.Service<
         continueWithNewest,
         admitCiFixes,
         reconcile,
-        recoverWorkspaces,
-        recovered: Deferred.await(recovered),
+        recoverWorkspaces: startup.start,
+        recovered: startup.settled,
+        recoveredFor,
         holdSlot,
         releaseKept,
         unconfirmedStops: Ref.get(unconfirmed).pipe(Effect.map((stops) => [...stops.values()])),

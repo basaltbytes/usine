@@ -272,6 +272,12 @@ export const polling = Schedule.spaced("10 millis").pipe(
   Schedule.upTo({ duration: progressTimeout }),
 );
 
+/** Reads `state` until `until` accepts it, as startup recovery runs behind a built engine. */
+export const eventually = <A, E, R>(
+  state: Effect.Effect<A, E, R>,
+  until: (state: A) => boolean,
+): Effect.Effect<A, E, R> => Effect.repeat(state, { until, schedule: polling });
+
 export const waitFor = Effect.fn("test.waitFor")(function* (
   engine: RunEngine["Service"],
   runId: RunId,
