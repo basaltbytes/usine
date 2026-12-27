@@ -46,9 +46,9 @@ If your instance uses a gateway, upgrade the gateway first; see [Upgrade the gat
 A restart, a stop, and an upgrade hand the running attempts over to the next start:
 
 1. usine starts no other attempt from the moment you ask.
-2. It finishes the short phases of its attempts, for at most five minutes in total: preparing a checkout, collecting results, saving unfinished work, and applying labels. It doesn't wait for a running agent.
+2. It finishes the short phases of its attempts, for at most five minutes in total: preparing a checkout, collecting results, saving unfinished work, and applying labels. It doesn't wait for a running agent, but it does wait for the results of an agent that finishes during step 3.
 3. It gives the supervisor up to two minutes to finish its turns. A turn that still runs is stopped, and continues by itself in the same conversation after the start. An action that a member approved runs once.
-4. The server stops, and with it the command that each agent runs. The next start resumes each attempt in its checkout and session.
+4. The server stops, and with it the command that each agent runs. The next start resumes each attempt in its checkout and session. A worker that doesn't answer delays the stop by about 20 seconds, and the next start cleans up on it.
 
 An attempt that is still preparing after the five minutes, for example because it waits for a machine, ends with the restart, and its run starts another one, which shows **Started again after a restart**. The ended attempt doesn't count toward the run's [three automatic attempts](/guides/retry-a-run/).
 
