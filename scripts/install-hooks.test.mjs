@@ -98,11 +98,11 @@ test("the installed pre-push hook refuses a push when a gate check fails", (t) =
   assert.equal(git("ls-remote", "--heads", "origin"), "");
 });
 
-test("a push from a linked worktree isolates Git operations in gate tests", (t) => {
+test("a push from a linked worktree isolates Git operations in gate checks", (t) => {
   const { cwd, git, install, options } = pushFixture(
     t,
     `
-if [ "$1" = test:scripts ]; then
+if [ "$1" = knip ]; then
   mkdir "$HOME/other"
   cd "$HOME/other"
   git init -q

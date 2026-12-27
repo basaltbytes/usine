@@ -9,8 +9,6 @@ import { staticChecks } from "./ci/static-checks.mjs";
 
 const gate = fileURLToPath(new URL("./gate.mjs", import.meta.url));
 const checks = ["lint", "format:check", "knip", "check"];
-const affected =
-  "exec turbo run test --concurrency=1 --filter=[origin/main] -- --changed origin/main";
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "usine-gate-"));
@@ -81,49 +79,27 @@ test("--static runs the pnpm and repository checks and reports each duration", (
   }
 });
 
-for (const [directory, state, scripts] of [
-  ["scripts/ci", "committed", true],
-  ["packages/core", "committed", false],
-  ["tooling", "staged", true],
-  ["infra", "unstaged", true],
-  ["apps/docs", "untracked", true],
-  [".github/workflows", "untracked", true],
-]) {
-  test(`${state} change in ${directory} ${scripts ? "runs" : "skips"} script tests after affected tests`, (t) => {
-    const project = fixture(t);
-    const { git } = project;
-    git("init", "-q", "-b", "main");
-    git("config", "user.name", "Test");
-    git("config", "user.email", "test@example.com");
-    git("add", "scripts/ci");
-    if (state !== "untracked") {
-      project.write(directory, "base");
-      git("add", directory);
-    }
-    git("commit", "-qm", "base", "--allow-empty");
-    git("remote", "add", "origin", ".");
-    git("switch", "-qc", "feature");
-    project.write(directory, "changed");
-    if (state === "committed" || state === "staged") git("add", directory);
-    if (state === "committed") git("commit", "-qm", "change");
+test("without --static it fetches origin/main, and it runs no test", (t) => {
+  const project = fixture(t);
+  const { git } = project;
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.com");
+  git("add", "scripts/ci");
+  git("commit", "-qm", "base");
+  git("remote", "add", "origin", ".");
+  git("switch", "-qc", "feature");
+  project.write("packages/core", "changed");
+  git("add", "packages/core");
+  git("commit", "-qm", "change");
 
-    const result = project.run();
-    assert.equal(result.status, 0, result.stderr);
-    const steps = result.stdout
-      .trim()
-      .split("\n")
-      .map((line) => line.split(" ")[0]);
-    assert.deepEqual(steps, [
-      ...checks,
-      "fetch",
-      ...staticChecks,
-      "affected",
-      ...(scripts ? ["test:scripts"] : []),
-    ]);
-    assert.equal(project.read("node_modules/.cache/gate/fetch.log"), "");
-    assert.equal(project.read("node_modules/.cache/gate/affected.log"), `running ${affected}\n`);
-    const calls = [...checks, affected];
-    if (scripts) calls.push("test:scripts");
-    assert.deepEqual(project.read("calls").trim().split("\n"), calls);
-  });
-}
+  const result = project.run();
+  assert.equal(result.status, 0, result.stderr);
+  const steps = result.stdout
+    .trim()
+    .split("\n")
+    .map((line) => line.split(" ")[0]);
+  assert.deepEqual(steps, [...checks, "fetch", ...staticChecks]);
+  assert.equal(project.read("node_modules/.cache/gate/fetch.log"), "");
+  assert.deepEqual(project.read("calls").trim().split("\n"), checks);
+});
