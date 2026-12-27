@@ -5,6 +5,7 @@ mod access;
 mod breadcrumbs;
 mod dialogs;
 pub(crate) mod inspector;
+mod second_press;
 pub(crate) mod sidebar;
 mod sidebar_toggle;
 pub(crate) mod status_bar;
@@ -73,7 +74,12 @@ fn window(state: &AppState, cx: &mut Cx<AppState>) -> El {
         0.0
     };
     mount_toasts(state, cx.window_size().0, bar_height + 20.0, &mut overlays);
-    let tree = root(body, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    overlays.extend(state.dead_point().map(second_press::dead_spot));
+    let tree = root(body, overlays)
+        .hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT)
+        .on_any_press(|state: &mut AppState, _, at, tx| {
+            state.note_press([at.window_x, at.window_y], tx);
+        });
     // A text field takes ⌘⌥← and ⌘⌥→ to move its caret, also one of the drawer or a panel.
     let tree = before_fields(tree, [ids::TAB_NEXT, ids::TAB_PREVIOUS]);
     state.live_clocks.end_frame();
@@ -324,6 +330,7 @@ fn dismiss_shell_dialog(state: &mut AppState) -> bool {
 /// Window-wide key handler: shortcuts, then the keys of what is on screen, then plain keys, which
 /// a list or a canvas can hold back.
 pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    state.second_press.forget();
     dispatch(state, ev, tx, Press::Shortcut)
         || handle_view_key(state, ev, tx)
         || dispatch(state, ev, tx, Press::Plain)
