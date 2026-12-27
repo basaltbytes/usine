@@ -6,6 +6,7 @@ use usine_rune_core::api::types::{
     ConfigurationWriteProgress, RepositoryLabelView,
 };
 use usine_rune_core::commands::{AppCommand, ConfigurationEntityProbe, ConfigurationWriteError};
+use usine_rune_core::flow::LoopText;
 
 use crate::state::{AppState, CreateEntityStep, EditorSlot, Route, TabKey};
 
@@ -181,8 +182,14 @@ impl AppState {
                     if slot == EditorSlot::LoopSource
                         && let Some(Route::Loops { project }) = self.page_in_tab(&TabKey::Loops)
                         && self.loops_ui.drawer_loop.as_ref() == Some(&identifier)
+                        && let Some(edited) = &self.loops_ui.source.entity
                     {
-                        let text = self.loops_ui.source.source_input.text.clone();
+                        let sent = self.loops_ui.source.source_input.text.clone();
+                        let text = LoopText::Stored(edited.text.clone()).after_save(
+                            &identifier,
+                            sent,
+                            &rev,
+                        );
                         let project = project.clone();
                         self.loops_ui.handle_loop_source_saved(
                             &project,

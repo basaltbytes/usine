@@ -17,7 +17,7 @@ use crate::api::types::{
     WorkerPreflightView, WorkersResponse,
 };
 use crate::config::SavedConnection;
-use crate::flow::{EntitySaveFailure, EntitySaveResult};
+use crate::flow::{EntitySaveFailure, EntitySaveResult, LoopText};
 use crate::keychain::KeychainStatus;
 use crate::updater::UpdaterSnapshot;
 use crate::version_gate::VersionGateState;
@@ -236,8 +236,8 @@ pub enum BackendEvent {
         project: String,
         name: String,
         revision: u64,
-        /// The text that was sent. The server can have stored it formatted differently.
-        text: String,
+        /// The loop's YAML at `revision`.
+        text: LoopText,
     },
     LoopTextSaveFailed {
         request_id: u64,

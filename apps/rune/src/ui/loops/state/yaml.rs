@@ -66,18 +66,20 @@ impl YamlEditor {
         }
     }
 
-    /// Ends the running save, which the server stored as revision `number`.
-    fn acknowledge(&mut self, number: u64) {
+    /// Ends the running save, after which the loop is `saved`. Text that wasn't edited since then
+    /// becomes the text of `saved`, which differs from it if the save changed only the formatting.
+    fn acknowledge(&mut self, saved: YamlRevision) {
         let Some(sent) = self.sent.take() else {
             return;
         };
-        if self.edit.text == sent {
-            self.loaded.clone_from(&sent);
+        if self.edit.text != sent {
+            self.base = saved;
+        } else if saved.text.as_str() == sent {
+            self.loaded = sent;
+            self.base = saved;
+        } else {
+            self.load(saved);
         }
-        self.base = YamlRevision {
-            number,
-            text: LoopText::Sent(sent),
-        };
     }
 }
 
@@ -142,52 +144,58 @@ impl LoopsUiState {
         (self.start_save(), self.yaml.base.clone(), text)
     }
 
-    /// Takes in a save of the drawer's YAML, which sent `text`. A draft of the loop's form stays.
+    /// Takes in a save of the drawer's YAML, after which the loop has `text` at `revision`. A draft of
+    /// the loop's form stays.
     pub fn handle_loop_text_saved(
         &mut self,
         request_id: u64,
         project: &str,
         name: &str,
         revision: u64,
-        text: String,
+        text: LoopText,
     ) {
         if self.project.as_deref() != Some(project) {
             return;
         }
+        let saved = YamlRevision {
+            number: revision,
+            text,
+        };
         if self.end_save(request_id) {
             self.clear_problems(name);
             if self.drawer_loop.as_deref() == Some(name) {
-                self.yaml.acknowledge(revision);
+                self.yaml.acknowledge(saved.clone());
             }
         }
-        self.store_saved_yaml(name, revision, text);
+        self.store_saved_yaml(name, saved);
     }
 
-    /// Takes in a save of the editor that has the loop's source instead of the canvas.
+    /// Takes in a save of the editor that has the loop's source instead of the canvas, after which the
+    /// loop has `text` at `revision`.
     pub fn handle_loop_source_saved(
         &mut self,
         project: &str,
         name: &str,
         revision: u64,
-        text: String,
+        text: LoopText,
     ) {
         if self.project.as_deref() != Some(project) {
             return;
         }
+        let saved = YamlRevision {
+            number: revision,
+            text,
+        };
         self.clear_problems(name);
-        self.store_saved_yaml(name, revision, text);
+        self.store_saved_yaml(name, saved);
     }
 
-    /// Keeps the YAML that a save sent, which is stored at `revision`, until a read has that revision.
-    fn store_saved_yaml(&mut self, name: &str, revision: u64, text: String) {
-        self.head_number = self.head_number.max(revision);
+    /// Keeps the loop's YAML after a save until a read has its revision.
+    fn store_saved_yaml(&mut self, name: &str, saved: YamlRevision) {
+        self.head_number = self.head_number.max(saved.number);
         let known = self.latest_yaml(name);
-        if known.is_none_or(|known| known.number < revision) {
+        if known.is_none_or(|known| known.number < saved.number) {
             self.unreadable.remove(name);
-            let saved = YamlRevision {
-                number: revision,
-                text: LoopText::Sent(text),
-            };
             self.newer_yaml.insert(name.to_owned(), saved);
         }
         if self.drawer_loop.as_deref() == Some(name) {

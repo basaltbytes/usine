@@ -12,6 +12,7 @@ use usine_rune_core::flow::{
 };
 
 use super::drawer::click_in_drawer;
+use super::yaml::sent_in;
 use super::{build_loops_runtime, can, click_key, project_entity, stored_entity};
 use crate::commands::ids;
 use crate::state::{AppState, Route};
@@ -529,7 +530,7 @@ fn an_edit_undone_during_its_save_comes_back_with_access() {
                     project: "core".into(),
                     name: ID.into(),
                     revision: stored.number,
-                    text: sent,
+                    text: sent_in(stored.number, &sent),
                 };
                 apply(&mut rt, reply);
                 assert_eq!(yaml_tab(&rt), stored.text, "{case}");
@@ -784,7 +785,7 @@ fn losing_access_after_a_second_save_shows_the_latest_yaml() {
                 project: "core".into(),
                 name: ID.into(),
                 revision: second,
-                text: text.clone(),
+                text: sent_in(second, &text),
             };
             apply(&mut rt, saved);
             text

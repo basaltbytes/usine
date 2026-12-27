@@ -54,14 +54,22 @@ fn read_without_loops(rt: &mut Runtime<AppState>, head_number: u64) {
     apply(rt, event);
 }
 
-/// Returns the reply to the running save.
+/// Returns the YAML of a loop after a save of `text` that made `revision`.
+pub(super) fn sent_in(revision: u64, text: &str) -> LoopText {
+    LoopText::Sent {
+        text: text.into(),
+        saved_in: revision,
+    }
+}
+
+/// Returns the reply to the running save, which changed the loop.
 fn yaml_saved(rt: &Runtime<AppState>, revision: u64, text: &str) -> BackendEvent {
     BackendEvent::LoopTextSaved {
         request_id: running_save(rt),
         project: "core".into(),
         name: ID.into(),
         revision,
-        text: text.into(),
+        text: sent_in(revision, text),
     }
 }
 
@@ -233,17 +241,75 @@ fn an_edit_during_a_save_starts_from_the_saved_revision() {
         let base = if knows_stored_text {
             LoopText::Stored(stored.text)
         } else {
-            LoopText::Sent(edited)
+            sent_in(stored.number, &edited)
         };
         assert_eq!(save, Some((stored.number, base, old.text)), "{order:?}");
     }
 }
 
+/// Catches an edit during a save that changed only the formatting, and whose own save names text that
+/// the saved revision doesn't have.
+#[test]
+fn an_edit_during_a_save_that_changes_nothing_starts_from_the_text_before_it() {
+    for other_edits_loop in [false, true] {
+        let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+        let old = implement(&rt);
+        edit_yaml(&mut rt);
+        assert!(save_yaml(&mut rt, &mut rx).is_some());
+        let edited = edit_yaml(&mut rt);
+        let mut later = next_revision(&rt, "Add tests.");
+        let saved = later.number;
+        later.number += 1;
+        if !other_edits_loop {
+            later.text.clone_from(&old.text);
+            later.value.clone_from(&old.value);
+        }
+        let reply = reformatted(&rt, saved, &old.text);
+        apply(&mut rt, reply);
+        read_as_editor(&mut rt, later);
+        assert_eq!(copied_yaml(&mut rt).as_ref(), Some(&edited));
+        let save = save_yaml(&mut rt, &mut rx);
+        assert_eq!(save, Some((saved, LoopText::Stored(old.text), edited)));
+    }
+}
+
+/// Returns the reply to the running save, which changed only the formatting of a loop with `stored`.
+fn reformatted(rt: &Runtime<AppState>, revision: u64, stored: &str) -> BackendEvent {
+    BackendEvent::LoopTextSaved {
+        request_id: running_save(rt),
+        project: "core".into(),
+        name: ID.into(),
+        revision,
+        text: LoopText::Stored(stored.into()),
+    }
+}
+
+/// Catches an unsaved edit that the app reports after a save that changed only the formatting.
+#[test]
+fn a_save_that_changes_nothing_shows_the_stored_text() {
+    let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+    let old = implement(&rt);
+    edit_yaml(&mut rt);
+    assert!(save_yaml(&mut rt, &mut rx).is_some());
+    let reply = reformatted(&rt, old.number + 1, &old.text);
+    apply(&mut rt, reply);
+    assert_eq!(yaml_tab(&rt), old.text);
+    assert!(!rt.state.loops_ui.has_unsaved_changes());
+}
+
 /// Catches an edit that starts after **Edit as text** saved the loop, and whose save passes the text
-/// that was sent off as the stored one.
+/// that was sent off as the stored one, or names text that the saved revision doesn't have.
 #[test]
 fn an_edit_after_edit_as_text_starts_from_the_saved_revision() {
-    for reads_saved in [false, true] {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Case {
+        Changed,
+        ChangedAndRead,
+        Reformatted,
+        ReformattedThenEdited,
+    }
+    use Case::{Changed, ChangedAndRead, Reformatted, ReformattedThenEdited};
+    for case in [Changed, ChangedAndRead, Reformatted, ReformattedThenEdited] {
         let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
         let old = implement(&rt);
         press(&mut rt, "drawer-actions-btn");
@@ -266,29 +332,39 @@ fn an_edit_after_edit_as_text_starts_from_the_saved_revision() {
         let replacement = replacement.expect("a save of the source");
         let source = replacement.text.expect("the source");
         let stored = next_revision(&rt, "Formatted.");
+        let changes = if matches!(case, Changed | ChangedAndRead) {
+            json!([{ "key": old.key }])
+        } else {
+            json!([])
+        };
+        let revision = json!({ "number": stored.number, "changes": changes });
         let saved = BackendEvent::ConfigurationEntitySaved {
             kind: "loop".into(),
             identifier: ID.into(),
             save: replacement.save,
-            result: Ok(serde_json::from_value(json!({ "number": stored.number })).unwrap()),
+            result: Ok(serde_json::from_value(revision).unwrap()),
         };
         apply(&mut rt, saved);
 
         let edited = edit_yaml(&mut rt);
-        if reads_saved {
+        if case == ChangedAndRead {
             read_as_editor(&mut rt, stored.clone());
         }
-        let mut later = stored.clone();
-        later.number += 1;
+        let mut later = if case == Reformatted {
+            old.clone()
+        } else {
+            stored.clone()
+        };
+        later.number = stored.number + 1;
         read_as_editor(&mut rt, later);
         assert_eq!(copied_yaml(&mut rt).as_ref(), Some(&edited));
         let save = save_yaml(&mut rt, &mut rx);
-        let base = if reads_saved {
-            LoopText::Stored(stored.text)
-        } else {
-            LoopText::Sent(source)
+        let base = match case {
+            Changed => sent_in(stored.number, &source),
+            ChangedAndRead => LoopText::Stored(stored.text),
+            Reformatted | ReformattedThenEdited => LoopText::Stored(old.text),
         };
-        assert_eq!(save, Some((stored.number, base, edited)), "{reads_saved}");
+        assert_eq!(save, Some((stored.number, base, edited)), "{case:?}");
     }
 }
 
@@ -593,7 +669,7 @@ fn a_reply_from_an_earlier_visit_leaves_the_running_save() {
                             project,
                             name,
                             revision: old.number + 1,
-                            text: edited,
+                            text: sent_in(old.number + 1, &edited),
                         }
                     }
                 } else {

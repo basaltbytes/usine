@@ -3,6 +3,7 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::LoopText;
 
 use super::read_only::running_save;
+use super::yaml::sent_in;
 use super::{build_loops_runtime, click_key};
 use crate::state::{AppState, Route};
 use crate::ui::tests::shortcut;
@@ -137,7 +138,7 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
                 project: "core".into(),
                 name: id.into(),
                 revision: 13,
-                text: text.clone(),
+                text: sent_in(13, &text),
             },
             tx,
         )
@@ -209,7 +210,7 @@ fn second_yaml_save_uses_the_acknowledged_revision_before_the_refresh() {
                 project: "core".into(),
                 name: "core/implement".into(),
                 revision: 13,
-                text: saved.clone(),
+                text: sent_in(13, &saved),
             },
             tx,
         );
@@ -218,7 +219,7 @@ fn second_yaml_save_uses_the_acknowledged_revision_before_the_refresh() {
     assert!(
         std::iter::from_fn(|| rx.try_recv().ok()).any(|command| matches!(command,
             AppCommand::SaveLoopText { expected: 13, original_text, text, .. }
-            if original_text == LoopText::Sent(saved.clone()) && text == next
+            if original_text == sent_in(13, &saved) && text == next
         ))
     );
 }

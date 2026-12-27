@@ -402,16 +402,16 @@ impl FetchCtx {
             } => {
                 let _ = self.ensure_member_session().await;
                 let res = self
-                    .write_loop_text(&name, expected, original_text, text.clone(), message)
+                    .write_loop_text(&name, expected, original_text, text, message)
                     .await;
                 match &res {
-                    Ok(revision) => {
+                    Ok((revision, text)) => {
                         self.emit(BackendEvent::LoopTextSaved {
                             request_id,
                             project,
                             name,
-                            revision: revision.number,
-                            text,
+                            revision: *revision,
+                            text: text.clone(),
                         });
                         plan = RefreshPlan::flow();
                     }

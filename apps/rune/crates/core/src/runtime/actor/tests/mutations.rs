@@ -302,7 +302,8 @@ async fn hold_reads() -> (String, mpsc::UnboundedReceiver<String>) {
                     assert_eq!(serde_json::from_str::<serde_json::Value>(&request.body).unwrap(), json!({"head":"a","method":"merge"}));
                     json!({"pullRequest":42,"method":"merge","head":"a","commit":"b","branchDeleted":false})
                 }
-                "/api/configuration/entities/worker/test" | "/api/configuration/entities/loop/main%2Ftriage" => json!({"number":18}),
+                "/api/configuration/entities/worker/test" => json!({"number":18}),
+                "/api/configuration/entities/loop/main%2Ftriage" => json!({"number":18,"changes":[{"key":{"kind":"loop","identifier":"main/triage"}}]}),
                 target if target == saved_revision => json!({"number":18}),
                 "/api/runs/r/run-again" => {
                     assert_eq!(serde_json::from_str::<serde_json::Value>(&request.body).unwrap(), json!({"task":"Review","agent":"reviewer"}));
@@ -501,7 +502,7 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                 assert!(
                     events.iter().any(|event| matches!(event,
                         BackendEvent::LoopTextSaved { request_id: 5, project, name, revision: 18, text }
-                        if project == "main" && name == "main/triage" && text == "agent: reviewer"
+                        if project == "main" && name == "main/triage" && text.as_str() == "agent: reviewer"
                     )),
                     "{events:?}"
                 );
@@ -820,18 +821,23 @@ async fn only_an_approval_of_a_run_that_no_longer_waits_counts_as_confirmed() {
     }
 }
 
-/// What the server has when a member saves an edit of the YAML from revision 12.
+/// What the server has when a member saves an edit of the YAML.
 #[derive(Clone, Copy)]
 struct ServerLoop {
     revision: u64,
     text: &'static str,
     /// Whether revision 12, which stored `agent: old`, can be read.
     has_base: bool,
+    /// Whether the save changes more than the formatting.
+    changes: bool,
 }
 
-/// Saves the YAML of a loop as an edit of `original`, and returns the revisions that the writes
-/// expect and the events.
-async fn save_loop_text(original: LoopText, server: ServerLoop) -> (Vec<u64>, Vec<BackendEvent>) {
+/// Saves the YAML of a loop as an edit of `original` at revision `base`, and returns the revisions
+/// that the writes expect and the events.
+async fn save_loop_text(
+    (base, original): (u64, LoopText),
+    server: ServerLoop,
+) -> (Vec<u64>, Vec<BackendEvent>) {
     let expected = |body: &str| {
         let body: serde_json::Value = serde_json::from_str(body).expect("JSON");
         body["expected"].as_u64().expect("a revision")
@@ -863,7 +869,12 @@ async fn save_loop_text(original: LoopText, server: ServerLoop) -> (Vec<u64>, Ve
         }
         let expected = expected(&req.body);
         if expected == server.revision {
-            return MockResponse::json(200, &json!({ "number": server.revision + 1 }));
+            let change = json!({ "key": { "kind": "loop", "identifier": "main/triage" } });
+            let changes = if server.changes { vec![change] } else { vec![] };
+            return MockResponse::json(
+                200,
+                &json!({ "number": server.revision + 1, "changes": changes }),
+            );
         }
         MockResponse::json(
             409,
@@ -877,7 +888,7 @@ async fn save_loop_text(original: LoopText, server: ServerLoop) -> (Vec<u64>, Ve
     .await;
     let sink = Arc::new(RecordingSink::new());
     mutation_context(&url, sink.clone())
-        .execute_mutation(loop_text_save(original), Default::default())
+        .execute_mutation(loop_text_save(base, original), Default::default())
         .await;
     let requests = requests.lock().expect("requests");
     let writes = requests.iter().filter(|request| request.method == "PUT");
@@ -885,24 +896,33 @@ async fn save_loop_text(original: LoopText, server: ServerLoop) -> (Vec<u64>, Ve
     (writes, sink.snapshot())
 }
 
-fn loop_text_save(original_text: LoopText) -> AppCommand {
+fn loop_text_save(expected: u64, original_text: LoopText) -> AppCommand {
     AppCommand::SaveLoopText {
         request_id: 5,
         project: "main".into(),
         name: "main/triage".into(),
-        expected: 12,
+        expected,
         original_text,
         text: "agent: mine".into(),
         message: None,
     }
 }
 
-/// Returns what the app can know of revision 12: a read of it, or the text of the save that made it,
-/// which the server formatted.
-fn originals() -> [LoopText; 2] {
+/// Returns the text of the save that made revision 12, which the server formatted.
+fn sent_in_12() -> LoopText {
+    LoopText::Sent {
+        text: "agent:   old".into(),
+        saved_in: 12,
+    }
+}
+
+/// Returns the revisions that an edit can start from, with what the app can know of them: a read, the
+/// save that made the revision, or a save before the one that made it and that changed nothing.
+fn originals() -> [(u64, LoopText); 3] {
     [
-        LoopText::Stored("agent: old".into()),
-        LoopText::Sent("agent:   old".into()),
+        (12, LoopText::Stored("agent: old".into())),
+        (12, sent_in_12()),
+        (13, sent_in_12()),
     ]
 }
 
@@ -911,21 +931,23 @@ fn originals() -> [LoopText; 2] {
 #[tokio::test]
 async fn a_loop_text_that_changed_is_refused_after_one_write() {
     for original in originals() {
+        let base = original.0;
         let server = ServerLoop {
-            revision: 13,
+            revision: 14,
             text: "agent: theirs",
             has_base: true,
+            changes: true,
         };
         let (writes, events) = save_loop_text(original.clone(), server).await;
-        assert_eq!(writes, [12], "{original:?}");
+        assert_eq!(writes, [base], "{original:?}");
         assert!(
             events.iter().any(|event| matches!(event,
                 BackendEvent::LoopTextSaveFailed {
                     request_id: 5,
                     project,
                     name,
-                    failure: EntitySaveFailure::Stale { expected: 12, current: 13, .. },
-                } if project == "main" && name == "main/triage"
+                    failure: EntitySaveFailure::Stale { expected, current: 14, .. },
+                } if project == "main" && name == "main/triage" && *expected == base
             )),
             "{original:?}: {events:?}"
         );
@@ -937,20 +959,57 @@ async fn a_loop_text_that_changed_is_refused_after_one_write() {
 #[tokio::test]
 async fn a_loop_text_that_is_the_same_again_is_saved_over_the_newer_revision() {
     for original in originals() {
+        for changes in [true, false] {
+            let server = ServerLoop {
+                revision: 14,
+                text: "agent: old",
+                has_base: true,
+                changes,
+            };
+            let (writes, events) = save_loop_text(original.clone(), server).await;
+            assert_eq!(writes, [original.0, 14], "{original:?}, {changes}");
+            let text = if changes {
+                LoopText::Sent {
+                    text: "agent: mine".into(),
+                    saved_in: 15,
+                }
+            } else {
+                LoopText::Stored("agent: old".into())
+            };
+            assert_eq!(saved_yaml(&events), Some((15, text)), "{original:?}");
+        }
+    }
+}
+
+/// Returns the revision and the YAML that the reply to the save has.
+fn saved_yaml(events: &[BackendEvent]) -> Option<(u64, LoopText)> {
+    events.iter().find_map(|event| match event {
+        BackendEvent::LoopTextSaved {
+            request_id: 5,
+            name,
+            revision,
+            text,
+            ..
+        } if name == "main/triage" => Some((*revision, text.clone())),
+        _ => None,
+    })
+}
+
+/// Catches a save that changes only the formatting, and after which the app looks for the loop in a
+/// revision that has no change of it.
+#[tokio::test]
+async fn a_loop_text_that_changes_nothing_leaves_the_text_of_its_base() {
+    for original in originals() {
         let server = ServerLoop {
-            revision: 14,
+            revision: original.0,
             text: "agent: old",
             has_base: true,
+            changes: false,
         };
         let (writes, events) = save_loop_text(original.clone(), server).await;
-        assert_eq!(writes, [12, 14], "{original:?}");
-        assert!(
-            events.iter().any(|event| matches!(event,
-                BackendEvent::LoopTextSaved { request_id: 5, name, revision: 15, text, .. }
-                    if name == "main/triage" && text == "agent: mine"
-            )),
-            "{original:?}: {events:?}"
-        );
+        assert_eq!(writes, [original.0]);
+        let (base, text) = original;
+        assert_eq!(saved_yaml(&events), Some((base + 1, text)));
     }
 }
 
@@ -962,8 +1021,9 @@ async fn a_loop_text_save_names_the_failed_read_of_its_base() {
         revision: 14,
         text: "agent: old",
         has_base: false,
+        changes: true,
     };
-    let (writes, events) = save_loop_text(LoopText::Sent("agent:   old".into()), server).await;
+    let (writes, events) = save_loop_text((12, sent_in_12()), server).await;
     assert_eq!(writes, [12]);
     assert!(
         events.iter().any(|event| matches!(event,
@@ -1008,7 +1068,7 @@ async fn a_refused_loop_text_names_the_problems_of_its_loop() {
         let sink = Arc::new(RecordingSink::new());
         mutation_context(&url, sink.clone())
             .execute_mutation(
-                loop_text_save(LoopText::Stored("agent: old".into())),
+                loop_text_save(12, LoopText::Stored("agent: old".into())),
                 Default::default(),
             )
             .await;
@@ -1037,7 +1097,7 @@ async fn a_refused_loop_text_names_the_problems_of_its_loop() {
 async fn a_loop_text_save_fails_without_a_server() {
     let sink = Arc::new(RecordingSink::new());
     let (mut offline, _internal) = test_actor(sink.clone());
-    offline.dispatch_mutation(loop_text_save(LoopText::Stored("agent: old".into())));
+    offline.dispatch_mutation(loop_text_save(12, LoopText::Stored("agent: old".into())));
     let events = sink.snapshot();
     assert!(
         events.iter().any(|event| matches!(
