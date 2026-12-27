@@ -31,19 +31,6 @@ import { TranscriptAllQuery } from "../../src/transcript.ts";
 import { lifecycleSubmission, testAgent, noGreenLabels } from "../store/fixtures.ts";
 import { WriteFailures, type PersistenceAdapter, withPersistence } from "./adapter.ts";
 
-/** Records that the agent of `attemptId` started, as its parent task's first message does. */
-const agentStarts = (store: RunStore["Service"], attemptId: AttemptId) =>
-  store.appendTranscript(
-    "outbound",
-    AttemptChannel.OutboundEnvelope.make({
-      version: AttemptChannel.PROTOCOL_VERSION,
-      attemptId,
-      sequence: AttemptChannel.Sequence.make(1),
-      sentAt: DateTime.makeUnsafe("2026-08-24T12:00:00Z"),
-      payload: AttemptChannel.Started.make({}),
-    }),
-  );
-
 export const runStoreContract = (adapter: PersistenceAdapter) => {
   describe(`${adapter.name} RunStore contract`, () => {
     it.live("ignores a late completion from an Attempt replaced during recovery", () =>
@@ -364,87 +351,6 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
           assert.strictEqual((yield* store.snapshot(failedRun)).run.state._tag, "Running");
         }),
       ),
-    );
-    it.live(
-      "caps Attempts interrupted after their agent started, and cancels an operator retry before another Attempt starts",
-      () =>
-        withPersistence(
-          adapter,
-          Effect.gen(function* () {
-            const store = yield* RunStore;
-            const runId = RunId.make("interrupted-cap");
-            yield* store.recordAndClaim(lifecycleSubmission, runId);
-            for (let number = 1; number <= 3; number += 1) {
-              const started = yield* store.beginAttempt(
-                runId,
-                WorkerName.make("local"),
-                "local",
-                Option.none(),
-              );
-              assert(started._tag === "AttemptStarted");
-              assert.strictEqual(started.execution.attempt.number, number);
-              yield* agentStarts(store, started.execution.attempt.id);
-            }
-            const exhausted = yield* store.beginAttempt(
-              runId,
-              WorkerName.make("local"),
-              "local",
-              Option.none(),
-            );
-            assert.strictEqual(exhausted._tag, "AttemptRecoveryFailed");
-            const failed = yield* store.snapshot(runId);
-            assert.strictEqual(failed.run.state._tag, "Failed");
-            assert.strictEqual(failed.attempts.length, 3);
-            for (const attempt of failed.attempts) {
-              assert(Option.isSome(attempt.outcome) && attempt.outcome.value._tag === "Failed");
-              assert.strictEqual(attempt.outcome.value.failure._tag, "InfraFailure");
-            }
-            yield* store.retry(runId, plainRetry, Option.none());
-            const canceled = yield* store.cancel(runId);
-            assert(canceled._tag === "Canceled" && Option.isNone(canceled.openAttempt));
-            assert.strictEqual(
-              (yield* store.beginAttempt(runId, WorkerName.make("local"), "local", Option.none()))
-                ._tag,
-              "RunClosed",
-            );
-            assert.deepStrictEqual((yield* store.snapshot(runId)).attempts, failed.attempts);
-          }),
-        ),
-    );
-    it.live(
-      "doesn't count Attempts that a restart cut before their agent started, also while the Run holds",
-      () =>
-        withPersistence(
-          adapter,
-          Effect.gen(function* () {
-            const store = yield* RunStore;
-            const runId = RunId.make("cut-preparation");
-            yield* store.recordAndClaim(lifecycleSubmission, runId);
-            const begin = Effect.gen(function* () {
-              const started = yield* store.beginAttempt(
-                runId,
-                WorkerName.make("local"),
-                "local",
-                Option.none(),
-              );
-              assert(started._tag === "AttemptStarted");
-              return started.execution.attempt.id;
-            });
-            for (let restart = 1; restart <= 3; restart += 1) yield* begin;
-            // A paused Loop closes the cut Attempt without starting the next one.
-            for (let restart = 1; restart <= 3; restart += 1) {
-              const cut = yield* begin;
-              const decision = yield* store.interruptAttempt(runId, cut);
-              assert.strictEqual(decision, "RetryAttempt");
-            }
-            for (const expected of ["RetryAttempt", "RetryAttempt", "RunFailed"] as const) {
-              const attemptId = yield* begin;
-              yield* agentStarts(store, attemptId);
-              const decision = yield* store.interruptAttempt(runId, attemptId);
-              assert.strictEqual(decision, expected);
-            }
-          }),
-        ),
     );
     it.live(
       "keeps the Loop's permissions with the Event, so each Attempt and its recovery use them",

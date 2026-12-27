@@ -172,7 +172,7 @@ labels:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `on_start` | `{ add?, remove? }` | omitted | Applied when an attempt starts (not while queued or waiting for approval; skipped on reattach). |
+| `on_start` | `{ add?, remove? }` | omitted | Applied when an attempt starts (not while queued or waiting for approval; skipped on reattach, and not repeated when a restart ended the previous attempt before its agent started). |
 | `on_question` | `{ add?, remove? }` | omitted | Applied when an attempt ends with a question. |
 | `on_blocked` | `{ add?, remove? }` | omitted | Applied when an attempt ends with a blocker. |
 | `on_green` | `{ add?, remove?, pull_request? }` | required with `ci` | Applied when CI passes on the pushed head. See [CI-pass labels](#ci-pass-labels). |
@@ -306,7 +306,7 @@ effects:
     with: { remove: [agent-in-progress] }
 ```
 
-Each entry selects one or more moments in `on`. The available moments are `start` for each attempt, `question`, `blocked`, `outcome` for any named outcome, `outcome.<name>` for one outcome, `ci_green`, and the four closing moments. A run closes as `succeeded`, `failed`, `canceled`, or `handed_off`. The last means CI failed and an admitted fix run took over. A run canceled before its first attempt has no effects.
+Each entry selects one or more moments in `on`. The available moments are `start` for each attempt (an attempt that replaces one that a restart ended before its agent started doesn't repeat the changes that applied), `question`, `blocked`, `outcome` for any named outcome, `outcome.<name>` for one outcome, `ci_green`, and the four closing moments. A run closes as `succeeded`, `failed`, `canceled`, or `handed_off`. The last means CI failed and an admitted fix run took over. A run canceled before its first attempt has no effects.
 
 The `failed` moment fires when a run closes as failed, even if you later retry the run or pick an outcome. A later success leaves failure labels in place unless you remove them explicitly. For example, remove `agent-failed` at `start` and `succeeded` to cover both retries and outcome picks.
 

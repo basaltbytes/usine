@@ -56,13 +56,23 @@ export class InfraFailure extends Schema.TaggedError<
     /**
      * Set if an orchestrator restart ended the attempt before its agent started. The engine always
      * retries such a failure and doesn't count the attempt toward the cap. Absent for any other
-     * failure.
+     * failure, and never set together with `reportedIssues`, `agentFinished`, or `branchUnpushed`,
+     * which only an agent that started can cause.
      */
     cutBeforeAgentStarted: Schema.optionalKey(Schema.Literal(true)),
   }).check(
     Schema.makeFilter(
       ({ agentFinished, branchUnpushed }) => agentFinished !== true || branchUnpushed !== true,
       { message: "Expected agentFinished or branchUnpushed, not both" },
+    ),
+    Schema.makeFilter(
+      ({ agentFinished, branchUnpushed, cutBeforeAgentStarted, reportedIssues }) =>
+        cutBeforeAgentStarted !== true ||
+        (agentFinished !== true && branchUnpushed !== true && Option.isNone(reportedIssues)),
+      {
+        message:
+          "Expected cutBeforeAgentStarted without reportedIssues, agentFinished, or branchUnpushed",
+      },
     ),
   ),
 ) {}

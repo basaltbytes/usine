@@ -13,6 +13,8 @@ import {
   beginAttempt as decideBeginAttempt,
   finishAttempt as decideFinishAttempt,
   interruptAttempt as decideInterruptAttempt,
+  openAttempt,
+  startEffectsOwner,
   operatorStop,
   type OperatorStop,
   type StopSuppression,
@@ -31,6 +33,8 @@ export class AttemptStarted extends Schema.TaggedClass<
   Brand.Brand<"@usine/engine/store/store/AttemptStarted">
 >("@usine/engine/internal/AttemptStarted")("AttemptStarted", {
   execution: StepExecution,
+  /** The Attempt whose start effects this one uses; see `startEffectsOwner` of the lifecycle. */
+  startEffectsOwner: AttemptId,
 }) {}
 
 /** A Run that failed because failing the interrupted Attempt used its last automatic retry. */
@@ -51,11 +55,12 @@ export class RunClosed extends Schema.TaggedClass<
  */
 const restartInterruption = Effect.fn("RunStore.restartInterruption")(function* (
   tx: RunQueries,
-  { attempts }: RunSnapshot,
+  current: RunSnapshot,
 ) {
-  const open = attempts.at(-1);
-  const cut =
-    open !== undefined && Option.isNone(open.outcome) && !(yield* tx.agentStarted(open.id));
+  yield* Effect.annotateCurrentSpan({ runId: current.run.id });
+  const open = openAttempt(current);
+  if (Option.isSome(open)) yield* Effect.annotateCurrentSpan({ attemptId: open.value.id });
+  const cut = Option.isSome(open) && !(yield* tx.agentStarted(open.value.id));
   return InfraFailure.make({
     message: "The orchestrator stopped during the attempt",
     cause: new Error("attempt interrupted by orchestrator restart"),
@@ -252,6 +257,7 @@ export const attemptOperations = Effect.gen(function* () {
               resume: decision.resume,
               reattach: true,
             }),
+            startEffectsOwner: startEffectsOwner(current.attempts, attempt.id),
           });
         }
         if (Option.isSome(decision.interrupted)) {
@@ -282,7 +288,10 @@ export const attemptOperations = Effect.gen(function* () {
           reattachedAt: Option.none(),
         });
         yield* tx.addAttempt(attempt);
-        yield* tx.recordMoment(runId, "start");
+        const { attempts } = yield* tx.snapshot(runId);
+        const effectsOwner = startEffectsOwner(attempts, attemptId);
+        // The owner of the start effects recorded their moment when it started.
+        if (effectsOwner === attemptId) yield* tx.recordMoment(runId, "start");
         if (Option.isSome(requested)) yield* tx.setNextStart(runId, Option.none());
         yield* Effect.logInfo("Attempt started", {
           runId,
@@ -291,6 +300,7 @@ export const attemptOperations = Effect.gen(function* () {
           worker,
           workerKind: kind,
           start: decision.start._tag,
+          startEffectsOwner: effectsOwner,
           resumesFrom: Option.map(decision.resume, ({ ref }) => ref),
         });
         return AttemptStarted.make({
@@ -300,6 +310,7 @@ export const attemptOperations = Effect.gen(function* () {
             resume: decision.resume,
             reattach: false,
           }),
+          startEffectsOwner: effectsOwner,
         });
       }),
     );

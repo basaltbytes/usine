@@ -26,6 +26,7 @@ import {
   AgentFailure,
   InfraFailure,
   isBranchUnpushed,
+  isCutBeforeAgentStarted,
 } from "@usine/core/attempt/failure";
 import {
   AttemptAwaitingCi,
@@ -114,10 +115,38 @@ export class RejectedCompletion extends Data.TaggedClass("RejectedCompletion")<{
 /** The executor result of an Attempt, or its successful report without an applicable outcome. */
 export type AttemptResult = Result.Result<StepResult, AttemptFailure | RejectedCompletion>;
 
-const openAttempt = (current: RunProgress): Option.Option<Attempt> =>
+/** Returns the Run's newest Attempt if it hasn't ended. */
+export const openAttempt = (current: Pick<RunProgress, "attempts">): Option.Option<Attempt> =>
   Option.fromNullishOr(current.attempts.at(-1)).pipe(
     Option.filter((attempt) => Option.isNone(attempt.outcome)),
   );
+
+const wasCutBeforeAgentStarted = ({ outcome }: Attempt): boolean =>
+  Option.exists(
+    outcome,
+    (ended) => ended._tag === "Failed" && isCutBeforeAgentStarted(ended.failure),
+  );
+
+/**
+ * Returns the Attempt whose start effects `attemptId` uses. After a restart cuts an Attempt before
+ * its agent starts, the next one does the same work, so it continues the start effects of the first
+ * Attempt cut that way. Any other Attempt has its own.
+ */
+export const startEffectsOwner = (
+  attempts: ReadonlyArray<Attempt>,
+  attemptId: AttemptId,
+): AttemptId => {
+  const until = attempts.slice(0, attempts.findIndex(({ id }) => id === attemptId) + 1);
+  const owner = EffectArray.findLast(until, ({ start }, index) => {
+    const previous = until[index - 1];
+    const continues =
+      Option.exists(start, ({ _tag }) => _tag === "AfterRestart") &&
+      previous !== undefined &&
+      wasCutBeforeAgentStarted(previous);
+    return !continues;
+  });
+  return Option.match(owner, { onNone: () => attemptId, onSome: ({ id }) => id });
+};
 
 /** Returns the open Attempt `attemptId` of the running Run, or why its result changes nothing. */
 const runningAttempt = (
@@ -384,8 +413,9 @@ const failInterrupted = (
 
 /**
  * Returns the changes that close the open Attempt `attemptId` without a new Attempt, after an
- * orchestrator restart left it without a parent task. The failure counts against the retry cap as
- * in `beginAttempt`. A closed Run or another open Attempt returns `Unchanged`.
+ * orchestrator restart left it without a parent task. As in `beginAttempt`, the failure counts
+ * against the retry cap unless it has `cutBeforeAgentStarted`. A closed Run or another open Attempt
+ * returns `Unchanged`.
  */
 export const interruptAttempt = (
   current: RunProgress,

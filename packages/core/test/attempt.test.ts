@@ -110,6 +110,28 @@ describe("auto-retry law", () => {
       expect(() =>
         InfraFailure.make({ message: "", cause: "", agentFinished: true, branchUnpushed: true }),
       ).toThrow();
+      // Each would let a restart override a rule that stops or limits the retry.
+      const cutEncoded = { ...encoded, cutBeforeAgentStarted: true } as const;
+      for (const contradictory of [
+        { ...cutEncoded, agentFinished: true },
+        { ...cutEncoded, branchUnpushed: true },
+        { ...cutEncoded, reportedIssues: [7] },
+      ] as const) {
+        const rejected = yield* Effect.flip(Schema.decodeEffect(InfraFailure)(contradictory));
+        expect(rejected.message).toContain("Expected cutBeforeAgentStarted without");
+      }
+      const notCut = yield* Effect.result(
+        Schema.decodeUnknownEffect(InfraFailure)({ ...encoded, cutBeforeAgentStarted: false }),
+      );
+      expect(Result.isFailure(notCut)).toBe(true);
+      expect(() =>
+        InfraFailure.make({
+          message: "",
+          cause: "",
+          cutBeforeAgentStarted: true,
+          reportedIssues: Option.some([IssueNumber.make(7)]),
+        }),
+      ).toThrow();
     }),
   );
 

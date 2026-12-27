@@ -18,9 +18,22 @@ import { ApprovalSource } from "@usine/core/run/approval";
 import { StepName } from "@usine/core/step";
 import { StepCompletion, StepResult } from "@usine/core/step/result";
 import { type WorkerKind, WorkerName } from "@usine/core/worker";
-import { DateTime, Effect, FileSystem, Layer, Option, Ref, Schedule, TxRef } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Ref,
+  Schedule,
+  Scope,
+  TxRef,
+} from "effect";
+import { SqlClient } from "effect/sql";
 import { layer, localSqliteLayer } from "../src/database/local-sqlite.ts";
-import type { RunEngine } from "../src/engine/engine.ts";
+import { RunEngine } from "../src/engine/engine.ts";
 import { Submission } from "../src/engine/submission.ts";
 import { StepExecutor, type WorkerLease } from "../src/step-executor.ts";
 import { RunStore } from "../src/store/store.ts";
@@ -160,6 +173,47 @@ export const slottedExecutor = Effect.fn("test.slottedExecutor")(function* (
       ),
   });
   return { leased, unstoppable, stops, executor };
+});
+
+/**
+ * Builds an engine in its own scope, which `stop` closes as a shutdown does. A live Attempt is one
+ * that the engine reattaches.
+ */
+export const startEngine = Effect.fn("test.startEngine")(function* (
+  directory: InstanceDirectory,
+  execute: StepExecutor["Service"]["execute"],
+  options: {
+    readonly live?: boolean;
+    readonly interrupt?: Effect.Effect<void>;
+    readonly effects?: Layer.Layer<LoopEffects>;
+  } = {},
+) {
+  const parent = yield* Scope.Scope;
+  const scope = yield* Scope.fork(parent);
+  const { executor } = yield* slottedExecutor([]);
+  const executorServices = yield* Layer.build(executor);
+  const base = Context.get(executorServices, StepExecutor);
+  const services = yield* Scope.provide(
+    Layer.build(
+      engineLayer(
+        directory,
+        Layer.succeed(StepExecutor)({
+          ...base,
+          isLive: () => Effect.succeed(options.live === true),
+          interrupt: () => options.interrupt ?? Effect.void,
+          execute,
+        }),
+        undefined,
+        options.effects,
+      ),
+    ),
+    scope,
+  );
+  return {
+    engine: Context.get(services, RunEngine),
+    sql: Context.get(services, SqlClient.SqlClient),
+    stop: Scope.close(scope, Exit.void),
+  };
 });
 
 export const submission = (options: {
