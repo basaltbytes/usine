@@ -1,6 +1,8 @@
 use super::*;
 use crate::runtime::computer::ids::ComputerIds;
 
+mod recovery;
+
 /// Catches a computer that comes back by itself after a member removed it while the app was closed,
 /// and one that its member can't add again.
 #[test]
@@ -783,50 +785,4 @@ fn a_start_finishes_only_the_last_of_two_renames() {
     let link = |token: &str, id: &str| (token.to_owned(), id.to_owned());
     assert_eq!(started, [link("tok-twin", &old), link("tok-work", PENDING)]);
     assert_eq!(saved_ids(&file), json!({ "desk": PENDING }));
-}
-
-/// Catches an app that takes another ID when it can't read its own, which adds a removed computer
-/// again, and one that doesn't recover once the file is back.
-#[test]
-fn an_unusable_id_starts_no_link_until_the_file_works() {
-    for (name, damaged) in [
-        ("computer-id", "damaged"),
-        ("computer-ids.json", "damaged"),
-        ("computer-ids.json", r#"{"work":"damaged"}"#),
-    ] {
-        let folder = TempDir::new().expect("temp dir");
-        let id = first_id_in(&folder);
-        let file = paths_in(folder.path()).data_dir.join(name);
-        fs::write(&file, damaged).expect("write");
-        let app = App::launch(
-            folder,
-            Launch {
-                connections: json!([connection("work", ORIGIN, true)]),
-                ..Launch::default()
-            },
-        );
-        let no_id = LinkState::NoId { file: file.clone() };
-        let shown = app.wait("the problem", |computer| computer.link == no_id);
-        assert!(shown.settings.enabled, "{name}");
-        assert_eq!(fs::read_to_string(&file).expect("the file"), damaged);
-
-        // Nobody can read a folder as a file, not even root.
-        fs::remove_file(&file).expect("remove");
-        fs::create_dir(&file).expect("a folder");
-        app.send(ComputerCommand::Check { again: true });
-        app.wait("a check", |computer| computer.check.running);
-        app.send(ComputerCommand::SetEnabled(true));
-        app.send(ComputerCommand::DeclineOffer);
-        let still = app.wait("the answer", |computer| computer.settings.answered);
-        assert_eq!(still.link, no_id, "{name}");
-        assert!(!app.folder.path().join("started").exists(), "{name}");
-
-        fs::remove_dir(&file).expect("remove");
-        if name == "computer-id" {
-            fs::write(&file, &id).expect("write");
-        }
-        app.send(ComputerCommand::Check { again: true });
-        let back = app.wait("the link", |computer| computer.link == LinkState::Connected);
-        assert_eq!(back.id, id, "{name}");
-    }
 }

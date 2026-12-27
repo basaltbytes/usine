@@ -243,6 +243,7 @@ static SCENES: &[SceneEntry] = &[
         computers::settings_update_required,
     ),
     ("conversations-runs-on", computers::composer_open),
+    ("conversations-checking-agents", computers::checking_agents),
     ("conversations-computer-offer", computers::offer),
     ("conversations-turn-waiting", computers::waiting),
     ("conversations-usage-limit", computers::usage_limit),

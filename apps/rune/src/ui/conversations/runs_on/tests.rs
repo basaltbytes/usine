@@ -1,7 +1,9 @@
 use rune::{Key, KeyEvent, Runtime};
 use serde_json::{Value, json};
 use usine_rune_core::api::types::{BrainSpec, Effort, Place, PlaceChoice};
-use usine_rune_core::commands::{AppCommand, BackendEvent, ComputerCommand, LinkState, ReadError};
+use usine_rune_core::commands::{
+    AppCommand, BackendEvent, CommandFailure, ComputerCommand, LinkState, ReadError,
+};
 use usine_rune_core::config::OperatorConfig;
 use usine_rune_core::conversations::computers::TurnAction;
 use usine_rune_core::server::LinkEndReason;
@@ -44,6 +46,10 @@ fn sent(rx: &mut Sent) -> Vec<AppCommand> {
 
 fn name(rt: &Runtime<AppState>, key: &str) -> Value {
     accessibility_node(rt, key)["name"].clone()
+}
+
+fn notice(rt: &Runtime<AppState>) -> Value {
+    name(rt, "conv-place-notice")
 }
 
 fn brain(harness: &str, model: &str, effort: &str) -> BrainSpec {
@@ -388,7 +394,9 @@ fn created(rx: &mut Sent) -> Option<Option<PlaceChoice>> {
 
 /// Catches a conversation that starts on the instance, or that the instance refuses, although the
 /// member turned this computer on: while its agents are checked, whatever the instance has from an
-/// earlier connection, and before the computer connects for the first time.
+/// earlier connection, and before the computer connects for the first time. Also catches a composer
+/// that doesn't say why it waits, and one that waits for a check that failed, or for this computer
+/// while it can't take the conversation.
 #[test]
 fn a_new_conversation_waits_for_this_computer_to_be_known() {
     let (mut rt, mut rx) = mount_scene("conversations-new", SIZE, |state| {
@@ -403,7 +411,7 @@ fn a_new_conversation_waits_for_this_computer_to_be_known() {
     assert_eq!(name(&rt, "conv-runs-on"), json!("Runs on: This computer"));
     send(&mut rt, "Too early");
     assert_eq!(created(&mut rx), None, "its agents are checked");
-    assert!(rt.find("conv-place-notice").is_none());
+    assert_eq!(notice(&rt), json!("Checking this computer's agents…"));
 
     // The instance knows another computer of the member, and not this one.
     let studio = || computer("studio", "Studio", true, vec![codex()]);
@@ -422,7 +430,8 @@ fn a_new_conversation_waits_for_this_computer_to_be_known() {
     for link in [LinkState::Starting, LinkState::Disconnected] {
         change(&mut rt, link);
         assert_eq!(name(&rt, "conv-runs-on"), json!("Runs on: This computer"));
-        assert!(rt.find("conv-place-notice").is_some());
+        let words = "You can send once this computer connects to the instance.";
+        assert_eq!(notice(&rt), json!(words));
         send(&mut rt, "Still too early");
         assert_eq!(created(&mut rx), None, "the instance doesn't know it");
         assert_eq!(rt.state.default_place_to_start(), None);
@@ -463,6 +472,45 @@ fn a_new_conversation_waits_for_this_computer_to_be_known() {
         message: String::new(),
     };
     assert_eq!(rt.state.default_place(), Some(PlaceChoice::Instance));
+
+    // While the first check runs, only a conversation that starts here waits. Once it failed, nothing
+    // is left to wait for, and the instance knows the agents.
+    let mut this = rt.state.computers.this.clone();
+    this.check.reports = None;
+    rt.state.computers.listed = vec![computer("laptop", "MacBook Pro", true, vec![claude()])];
+    let ended = LinkState::Ended {
+        reason: LinkEndReason::UpdateInstance,
+        message: String::new(),
+    };
+    let (waits, instance, here) = (None, Some(None), Some(Some("laptop")));
+    let failed = Some(CommandFailure::Ended);
+    for (enabled, link, error, runs_on) in [
+        (true, LinkState::Connected, None, waits),
+        // The app starts no conversation here in these two cases, whatever the check finds.
+        (false, LinkState::Off, None, instance),
+        (true, ended, None, instance),
+        (true, LinkState::Connected, failed, here),
+    ] {
+        let case = format!("enabled: {enabled}, {link:?}, {error:?}");
+        this.settings.enabled = enabled;
+        this.link = link;
+        this.check.running = error.is_none();
+        this.check.error = error;
+        let this = this.clone();
+        rt.update(|state, tx| {
+            state.conversation_ui.creating_pending = None;
+            state.apply_backend_event(BackendEvent::ThisComputerChanged(this), tx);
+        });
+        frame(&mut rt);
+        let notice = rt.find("conv-place-notice").is_some();
+        assert_eq!(notice, runs_on == waits, "{case}");
+        send(&mut rt, "During or after the check");
+        let sent = created(&mut rx);
+        let place = sent
+            .as_ref()
+            .map(|place| place.as_ref().and_then(PlaceChoice::computer));
+        assert_eq!(place, runs_on, "{case}");
+    }
 }
 
 /// Catches a computer with the ID `instance` whose choice sends the message to the instance.

@@ -85,7 +85,7 @@ impl ComputerIds {
         let Ok(saved) = &self.saved else {
             return;
         };
-        let id = Uuid::new_v4().to_string();
+        let id = new_id();
         info!(connection_id = %connection, "This computer gets a new ID on an instance that removed it");
         self.unsaved.renew(connection, id, &saved.renewed);
         self.save();
@@ -113,6 +113,10 @@ impl ComputerIds {
     pub(super) fn read(&mut self) {
         if let Err(file) = &self.saved {
             info!(file = %file.display(), "Reading the ID of this computer again");
+            // The member can have deleted a replacement that the app couldn't use, as Settings says.
+            if file.ends_with(REPLACEMENT_ID) && !self.file().exists() {
+                prepare_replacement(file);
+            }
             self.saved = read_ids(&self.data_dir);
         }
         if let Ok(saved) = &self.saved {
@@ -163,14 +167,89 @@ impl ComputerIds {
     }
 }
 
+const FIRST_ID: &str = "computer-id";
 const LATER_IDS: &str = "computer-ids.json";
+/// The ID that replaces the first one once a member deletes a damaged [`LATER_IDS`]. It is on disk,
+/// since they can also do that while the app is closed.
+const REPLACEMENT_ID: &str = "computer-id.new";
 
 fn read_ids(data_dir: &Path) -> Result<SavedIds, PathBuf> {
-    let renewed = read(&data_dir.join(LATER_IDS), renewed_ids)?;
+    let (first, later) = (data_dir.join(FIRST_ID), data_dir.join(LATER_IDS));
+    let replacement = data_dir.join(REPLACEMENT_ID);
+    let renewed = match read(&later, renewed_ids) {
+        Ok(Some(renewed)) => {
+            if remove_replacement(&replacement)? {
+                info!("The app can read the IDs of this computer again, so it keeps them");
+            }
+            renewed
+        }
+        Ok(None) => {
+            use_replacement(&replacement, &first)?;
+            Ids::default()
+        }
+        Err(file) => {
+            // A file in a folder that the app can't open may never have been there.
+            if file.exists() {
+                prepare_replacement(&replacement);
+            }
+            return Err(file);
+        }
+    };
     Ok(SavedIds {
-        first: first_id(data_dir.join("computer-id"))?,
-        renewed: renewed.unwrap_or_default(),
+        first: first_id(first)?,
+        renewed,
     })
+}
+
+fn prepare_replacement(replacement: &Path) {
+    if replacement.exists() {
+        info!("This computer already has the new ID for when its damaged file is deleted");
+        return;
+    }
+    match atomic_write(replacement, new_id().as_bytes()) {
+        Ok(()) => info!("This computer gets a new ID once its damaged file is deleted"),
+        Err(error) => {
+            warn!(%error, "This computer keeps its first ID if its damaged file is deleted");
+        }
+    }
+}
+
+/// Deletes `replacement`, and returns whether there was one. Fails with the file when it stays, since
+/// it would replace the first ID later.
+fn remove_replacement(replacement: &Path) -> Result<bool, PathBuf> {
+    match std::fs::remove_file(replacement) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => {
+            warn!(file = %replacement.display(), %error, "The new ID of this computer can't be deleted");
+            Err(replacement.to_owned())
+        }
+    }
+}
+
+/// Makes `replacement` the first ID, if there is one. The later IDs are lost with their file, and an
+/// instance can have removed the first one. Fails with the file that the app can't use or change, and
+/// leaves `first` as it is then.
+fn use_replacement(replacement: &Path, first: &Path) -> Result<(), PathBuf> {
+    let pending = read(replacement, parse_id);
+    if matches!(pending, Ok(None)) {
+        return Ok(());
+    }
+    read(first, parse_id)?;
+    if pending.is_err() {
+        // No instance knows the ID in this file yet, so another one can take its place.
+        if let Err(error) = atomic_write(replacement, new_id().as_bytes()) {
+            warn!(file = %replacement.display(), %error, "The new ID of this computer can't be saved");
+            return Err(replacement.to_owned());
+        }
+        info!("This computer gets another new ID, since the app can't use the one that it saved");
+    }
+    if let Err(error) = std::fs::rename(replacement, first) {
+        warn!(file = %first.display(), %error, "The new ID of this computer can't take the place of the first one");
+        return Err(first.to_owned());
+    }
+    info!("This computer gets a new ID, since its damaged file was deleted");
+    Ok(())
 }
 
 /// Makes the unsaved changes in the file, and returns what the file has then. `known` is what it had
@@ -208,6 +287,14 @@ fn renewed_ids(text: &str) -> Result<Ids, Box<dyn Error>> {
     Ok(ids)
 }
 
+fn new_id() -> String {
+    Uuid::new_v4().to_string()
+}
+
+fn parse_id(text: &str) -> Result<String, uuid::Error> {
+    Uuid::parse_str(text.trim()).map(|id| id.to_string())
+}
+
 /// Returns what `file` holds, `None` when there is no file, or the file when the app can't use it.
 fn read<T, E: std::fmt::Display>(
     file: &Path,
@@ -227,11 +314,10 @@ fn read<T, E: std::fmt::Display>(
 /// Returns the ID that this installation created first, and creates it once. An ID that can't be
 /// saved would be another one after each start.
 fn first_id(file: PathBuf) -> Result<String, PathBuf> {
-    let saved = read(&file, |text| Uuid::parse_str(text.trim()))?;
-    if let Some(id) = saved {
-        return Ok(id.to_string());
+    if let Some(id) = read(&file, parse_id)? {
+        return Ok(id);
     }
-    let id = Uuid::new_v4().to_string();
+    let id = new_id();
     match atomic_write(&file, id.as_bytes()) {
         Ok(()) => Ok(id),
         Err(error) => {

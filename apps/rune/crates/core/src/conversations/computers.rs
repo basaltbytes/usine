@@ -30,6 +30,7 @@ pub enum Sentence {
     NoModels,
     UpdateRequired,
     InstanceNotSetUp,
+    CheckingAgents,
     ChoosePlace,
     RanOnComputer,
     RanOnComputerWith,

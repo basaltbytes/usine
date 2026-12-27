@@ -1,5 +1,6 @@
 //! Scenes of conversations that run on the member's computers.
 
+use rune::TextEdit;
 use serde_json::json;
 use usine_rune_core::api::types::{
     BrainSpec, ComputerView, ConversationStatusView, Effort, FactoryOverview, HarnessReport,
@@ -11,6 +12,7 @@ use usine_rune_core::conversations::computers::{Sentence, agent_label};
 
 use super::desktop::{SCENE_NOW_MS, scene_connections};
 use super::detail::scene_conversations;
+use crate::menu_bar::QuitTo;
 use crate::state::{AgentHelp, AppState, ControlHost, PlaceControl};
 use crate::ui::app_settings;
 
@@ -203,6 +205,18 @@ pub(super) fn composer_open(state: &mut AppState) {
     state.computers.menu = Some((ControlHost::Page, PlaceControl::RunsOn));
 }
 
+/// The app started a moment ago, and the member wrote a message meanwhile.
+pub(super) fn checking_agents(state: &mut AppState) {
+    new_conversation(state);
+    let this = &mut state.computers.this;
+    this.link = LinkState::Starting;
+    this.check = AgentCheck {
+        running: true,
+        ..AgentCheck::default()
+    };
+    state.new_conversation_input = TextEdit::new("What needs me?");
+}
+
 /// The instance takes no message of the member, who still sees their conversations.
 pub(crate) fn without_supervisor(state: &mut AppState) {
     state.conversation_status = Some(ConversationStatusView {
@@ -287,5 +301,5 @@ pub(super) fn usage_limit(state: &mut AppState) {
 pub(super) fn quit(state: &mut AppState) {
     new_conversation(state);
     state.computers.this.open_turns = 1;
-    state.ask_to_quit();
+    state.ask_to_quit(QuitTo::End);
 }

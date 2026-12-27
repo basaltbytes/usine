@@ -7,13 +7,21 @@ use usine_rune_core::server::HandoverSkip;
 
 use super::PLACE;
 use crate::state::AppState;
-use crate::ui::shell;
+use crate::ui::{shell, updates};
 
 /// What the app asks of its window. The tests record it.
 pub(super) trait Window {
     fn open(&self);
     fn activate(&self, token: &str);
     fn hide(&self);
+}
+
+/// What a quit is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum QuitTo {
+    End,
+    /// The new version opens.
+    Update,
 }
 
 impl Window for WindowHandle {
@@ -49,7 +57,7 @@ impl AppState {
     pub fn on_close_request(&mut self, _tx: &mut Tx) -> CloseResponse {
         if self.icon_shown() != Some(true) {
             if self.conversation_runs_here() {
-                self.ask_to_quit();
+                self.ask_to_quit(QuitTo::End);
                 return CloseResponse::Defer;
             }
             info!("Closing the window quits the app: the {PLACE} has no icon");
@@ -113,23 +121,51 @@ impl AppState {
     }
 
     pub(crate) fn asks_to_quit(&self) -> bool {
+        self.quit_question().is_some()
+    }
+
+    pub(crate) fn quit_question(&self) -> Option<QuitTo> {
         self.menu_bar.asks_to_quit
     }
 
-    pub(crate) fn ask_to_quit(&mut self) {
+    pub(crate) fn ask_to_quit(&mut self, to: QuitTo) {
         info!(
+            ?to,
             runs = self.desk.running.len(),
             conversations = self.running_conversations(),
             open_turns = self.computers.this.open_turns,
             "Asking before a quit that interrupts what runs here"
         );
         shell::make_room_for_dialog(self);
-        self.menu_bar.asks_to_quit = true;
+        self.menu_bar.asks_to_quit = Some(to);
         self.show_window(None);
     }
 
     pub(crate) fn stay(&mut self) {
-        self.menu_bar.asks_to_quit = false;
+        self.menu_bar.asks_to_quit = None;
+    }
+
+    /// Quits although that interrupts what runs here, as the member answered the question.
+    pub(crate) fn quit_anyway(&mut self, to: QuitTo, tx: &mut Tx) {
+        info!(?to, "Quitting although it interrupts what runs here");
+        match to {
+            QuitTo::End => tx.quit(),
+            QuitTo::Update => {
+                // It shows the progress, and why an update fails.
+                updates::open_updates_modal(self);
+                self.send(AppCommand::RestartToUpdate);
+            }
+        }
+    }
+
+    /// Restarts into the staged update, or asks first when that interrupts something. The updater
+    /// can't be called back once it started: it waits for the app to end, and then gives up.
+    pub(crate) fn restart_to_update(&mut self) {
+        if self.quitting_interrupts() {
+            self.ask_to_quit(QuitTo::Update);
+        } else {
+            self.send(AppCommand::RestartToUpdate);
+        }
     }
 
     /// Gives the app the means to skip the handover of its managed server.
@@ -187,7 +223,7 @@ impl AppState {
     /// Quits, or asks first when that interrupts something.
     pub(crate) fn quit(&mut self, tx: &mut Tx) {
         if self.quitting_interrupts() {
-            self.ask_to_quit();
+            self.ask_to_quit(QuitTo::End);
         } else {
             info!("Quitting");
             tx.quit();
@@ -197,7 +233,7 @@ impl AppState {
     /// Answers a quit that macOS asks for: **Command+Q**, the Dock, or the end of the session.
     pub fn on_quit_request(&mut self, reason: QuitReason, _tx: &mut Tx) -> QuitResponse {
         if reason == QuitReason::User && self.quitting_interrupts() {
-            self.ask_to_quit();
+            self.ask_to_quit(QuitTo::End);
             return QuitResponse::Defer;
         }
         info!(?reason, "Quitting");
