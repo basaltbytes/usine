@@ -96,11 +96,74 @@ async fn check_again_reaches_the_instance_of_every_connection() {
         [of_home.clone(), of_home],
         "the result is the same"
     );
-    assert_eq!(
-        *app.answers.lock().expect("answers"),
-        [at_work.id, AT_HOME.to_owned()],
-        "the app shows only the computer of the open connection"
-    );
+}
+
+/// Catches an older answer that hides the newer refusal, so that the app offers a computer that can't
+/// run the member's conversations, and a wait that ends before the app has read the new report.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_answer_does_not_replace_a_newer_report() {
+    let instance = Instance::start("tok-work").await;
+    let app = App::launch(TempDir::new().expect("temp dir"), on(&instance));
+    app.wait("the first check", |computer| {
+        computer.check.reports.is_some() && computer.link == LinkState::Connected
+    });
+    let shown = || app.lists.lock().expect("lists").last().cloned();
+    eventually("the first list", shown);
+
+    let late = instance.held_checks.add();
+    instance.says("Codex · ChatGPT Plus");
+    app.write("signed-in", "");
+    app.checked(ComputerCommand::Check { again: true });
+    instance.wait_for(CHECKS, 1);
+    instance.says("Not signed in");
+    app.forget("signed-in");
+    app.checked(ComputerCommand::Check { again: true });
+    instance.wait_for(CHECKS, 2);
+    eventually("the newer report", || {
+        shown().filter(|line| line == "Not signed in")
+    });
+
+    let list = instance.held_lists.add();
+    while app.changes.try_recv().is_ok() {}
+    late.add_permits(1);
+    let answered = app.wait("both answers", |_| true);
+    assert!(answered.reporting, "the app still reads the list");
+    list.add_permits(1);
+    app.wait("the list", |computer| !computer.reporting);
+    assert_eq!(shown().as_deref(), Some("Not signed in"));
+    tokio::time::sleep(SETTLE).await;
+    assert_eq!(shown().as_deref(), Some("Not signed in"));
+}
+
+/// Catches an answer about a link that was replaced, which ends the wait for the report of the new
+/// link.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_about_an_earlier_link_leaves_the_request_of_the_new_one_open() {
+    let instance = Instance::start("tok-work").await;
+    let app = App::launch(TempDir::new().expect("temp dir"), on(&instance));
+    let connected =
+        |computer: &ThisComputer| !computer.check.running && computer.link == LinkState::Connected;
+    app.wait("the link", |computer| {
+        connected(computer) && computer.check.reports.is_some()
+    });
+    let of_earlier = instance.held_checks.add();
+    let of_new = instance.held_checks.add();
+    app.checked(ComputerCommand::Check { again: true });
+    instance.wait_for(CHECKS, 1);
+
+    app.send(ComputerCommand::SetEnabled(false));
+    app.wait("no link", |computer| computer.link == LinkState::Off);
+    app.send(ComputerCommand::SetEnabled(true));
+    app.wait("the new link", connected);
+    app.checked(ComputerCommand::Check { again: true });
+    instance.wait_for(CHECKS, 2);
+    while app.changes.try_recv().is_ok() {}
+
+    of_earlier.add_permits(1);
+    let after = app.wait("the earlier answer", |_| true);
+    assert!(after.reporting, "the new link has no answer yet");
+    of_new.add_permits(1);
+    app.wait("the answer", |computer| !computer.reporting);
 }
 
 /// Catches an instance that keeps the report of its link when the app's own check failed at first.
@@ -184,7 +247,6 @@ async fn an_instance_that_did_not_take_a_check_is_asked_after_the_next_check_or_
         app.checked(ComputerCommand::Check { again: true });
         app.wait("the refusal", |computer| !computer.reporting);
         assert_eq!(checks(&instance).len(), 1);
-        assert!(app.answers.lock().expect("answers").is_empty());
 
         instance.refuses_checks.store(false, Ordering::SeqCst);
         trigger(&app, &instance);

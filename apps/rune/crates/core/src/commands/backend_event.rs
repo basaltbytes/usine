@@ -286,8 +286,6 @@ pub enum BackendEvent {
     ConversationStatusLoaded(ConversationStatusView),
     /// [`ReadError::NotFound`] is an instance that doesn't know computers yet.
     ComputersLoaded(Result<Vec<ComputerView>, ReadError>),
-    /// This computer, as the instance knows it after a check that the app asked for.
-    ComputerChecked(ComputerView),
     ThisComputerChanged(ThisComputer),
     UnreadConversationsLoaded(usize),
     ConversationsLoaded(Vec<ConversationListEntry>),

@@ -9,7 +9,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tracing::{debug, info, warn};
 
-use crate::api::types::{ComputerView, HarnessReport};
+use crate::api::types::HarnessReport;
 use crate::commands::{
     AgentCheck, AppCommand, BackendEvent, CommandFailure, ComputerCommand, LinkState, SignInError,
     ThisComputer,
@@ -55,12 +55,12 @@ pub(crate) enum ComputerEvent {
         failure: CommandFailure,
     },
     Checked(Result<Vec<HarnessReport>, CommandFailure>),
-    /// The instance of a link was asked to have the agents checked again. It answered with this
-    /// computer, or `None` when it didn't take the check.
+    /// The instance of a link was asked to have the agents checked again. `checked` is false when it
+    /// didn't take the check.
     Asked {
         connection: String,
         run: u64,
-        answer: Option<Box<ComputerView>>,
+        checked: bool,
     },
     SignInEnded {
         harness: String,
@@ -416,7 +416,7 @@ impl RuntimeActor {
             check: computers.check.clone(),
             reporting: open
                 .and_then(|id| computers.links.get(id))
-                .is_some_and(|link| link.known.is_asked()),
+                .is_some_and(|link| link.known.is_awaited()),
             signing_in: computers.sign_in.as_ref().map(|run| run.harness.clone()),
             sign_in_error: computers.sign_in_error.clone(),
             link,
@@ -594,8 +594,8 @@ impl RuntimeActor {
             ComputerEvent::Asked {
                 connection,
                 run,
-                answer,
-            } => self.on_asked(&connection, run, answer),
+                checked,
+            } => self.on_asked(&connection, run, checked),
             ComputerEvent::SignInEnded { harness, result } => {
                 self.computers.sign_in = None;
                 match result {

@@ -420,9 +420,32 @@ fn an_agent_that_signed_in_here_can_be_chosen_before_the_instance_knows() {
     }
 }
 
+/// Catches a report of one agent that is taken for another one, and one from here that replaces the
+/// models of an agent that the instance can run already.
+#[test]
+fn each_agent_has_the_report_of_the_side_that_can_run_it() {
+    let (mut rt, _rx) = mount_stale(vec![claude(), signed_out(codex())], true);
+    let mut other_models = claude();
+    other_models.models.truncate(1);
+    assert_ne!(other_models.models, claude().models);
+    rt.state.computers.this.check.reports = Some(vec![other_models, codex()]);
+    rt.state.start_new_conversation_view(true);
+    let this = PlaceId::Computer(rt.state.computers.this.id.clone());
+    assert!(rt.state.run_on(&this), "this computer can be chosen");
+    let place = rt.state.place_for(&Composer::New).expect("a place");
+    assert_eq!(rt.state.agents_at(&place), [claude(), codex()]);
+    for harness in ["codex", "claude"] {
+        assert!(
+            rt.state
+                .change_brain(|brain| harness.clone_into(&mut brain.harness))
+        );
+        let place = rt.state.place_for(&Composer::New).expect("a place");
+        assert_eq!(place.brain().expect("a brain").harness, harness);
+    }
+}
+
 /// Catches a sign-in from an earlier check here that hides a newer refusal of the instance, such as
-/// after the member signed out in a terminal, and an answer of the instance that the app doesn't
-/// show until it reads the list again.
+/// after the member signed out in a terminal.
 #[test]
 fn the_instance_decides_once_it_has_its_own_report() {
     let refused = |rt: &mut Runtime<AppState>| {
@@ -434,18 +457,7 @@ fn the_instance_decides_once_it_has_its_own_report() {
         assert_eq!(shown.expect("this computer").detail.line, "Not signed in");
     };
     let signed_out_there = vec![signed_out(claude()), signed_out(codex())];
-    let (mut rt, _rx) = mount_stale(signed_out_there.clone(), false);
-    refused(&mut rt);
-
-    let (mut rt, _rx) = mount_scene("computer-signed-in", SIZE, |_| {});
-    let this = rt.state.computers.this.id.clone();
-    let mut listed = rt.state.computers.listed.iter();
-    let mut answer = listed.find(|c| c.id == this).expect("listed").clone();
-    answer.available = false;
-    answer.line = "Not signed in".to_owned();
-    answer.harnesses = signed_out_there;
-    rt.update(|state, tx| {
-        state.apply_backend_event(BackendEvent::ComputerChecked(answer), tx);
-    });
+    let (mut rt, _rx) = mount_stale(signed_out_there, true);
+    change(&mut rt, |this| this.reporting = false);
     refused(&mut rt);
 }

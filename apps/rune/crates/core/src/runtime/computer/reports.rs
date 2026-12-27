@@ -1,13 +1,14 @@
 //! Passes on what a check of the agents here found to the instances, which run turns by their own
 //! copy of it.
 
-use tracing::{debug, info, warn};
+use tracing::{info, warn};
 
 use super::{ComputerEvent, send_event};
 use crate::api::client::UsineClient;
-use crate::api::types::{ComputerView, HarnessReport};
-use crate::commands::{BackendEvent, CommandFailure, LinkState};
+use crate::api::types::HarnessReport;
+use crate::commands::{CommandFailure, LinkState};
 use crate::runtime::actor::RuntimeActor;
+use crate::runtime::refresh::{RefreshSlot, RefreshSource, SlotOptions};
 
 /// What the instance of a link knows about the agents here.
 pub(super) struct KnownReports {
@@ -17,6 +18,8 @@ pub(super) struct KnownReports {
     due: bool,
     /// The requests that the instance hasn't answered.
     asking: u32,
+    /// Whether the instance has a new report that the app hasn't read yet.
+    unread: bool,
 }
 
 impl KnownReports {
@@ -25,6 +28,7 @@ impl KnownReports {
             last,
             due: false,
             asking: 0,
+            unread: false,
         }
     }
 
@@ -33,9 +37,9 @@ impl KnownReports {
         self.due = true;
     }
 
-    /// Whether the instance is being asked for a newer report than it has.
-    pub(super) fn is_asked(&self) -> bool {
-        self.asking > 0
+    /// Whether the app waits for a newer report of the instance than the one that it shows.
+    pub(super) fn is_awaited(&self) -> bool {
+        self.asking > 0 || self.unread
     }
 
     /// Takes the `reports` of a check. The link itself checked the agents when it started, so a
@@ -110,42 +114,59 @@ impl RuntimeActor {
                 Ok(client) => client.check_computer(&target.id).await,
                 Err(error) => Err(error),
             };
-            let answer = match asked {
-                Ok(computer) => Some(Box::new(computer)),
-                Err(error) => {
-                    warn!(connection_id = %connection, %error, "The instance has an older report of the agents here");
-                    None
-                }
-            };
+            if let Err(error) = &asked {
+                warn!(connection_id = %connection, %error, "The instance has an older report of the agents here");
+            }
             let asked = ComputerEvent::Asked {
                 connection,
                 run,
-                answer,
+                checked: asked.is_ok(),
             };
             send_event(&events, asked);
         });
     }
 
-    /// Takes the `answer` of an instance. One that didn't take the check is asked again after the
-    /// next completed check, or when the link connects again.
-    pub(super) fn on_asked(
-        &mut self,
-        connection: &str,
-        run: u64,
-        answer: Option<Box<ComputerView>>,
-    ) {
+    /// Takes the answer of an instance, which has `checked` the agents or not. One that didn't is
+    /// asked again after the next completed check, or when the link connects again. The answers to
+    /// two requests can arrive in either order, so the app reads the computers again instead of
+    /// showing what an answer says.
+    pub(super) fn on_asked(&mut self, connection: &str, run: u64, checked: bool) {
         let Some(link) = self.link(connection, run) else {
-            debug!(connection_id = %connection, run, "Ignoring an answer about a link that was stopped");
+            info!(connection_id = %connection, run, "Ignoring an answer about a link that was stopped");
             return;
         };
         link.known.asking = link.known.asking.saturating_sub(1);
-        let Some(computer) = answer else {
+        if !checked {
             link.known.pass_on_next();
             return;
-        };
+        }
         info!(connection_id = %connection, "The instance has a new report of the agents here");
-        if self.remote_connection().as_deref() == Some(connection) {
-            self.sink.emit(BackendEvent::ComputerChecked(*computer));
+        if self.remote_connection().as_deref() != Some(connection) {
+            return;
+        }
+        let options = SlotOptions {
+            source: RefreshSource::AfterWrite,
+            ..SlotOptions::default()
+        };
+        self.dispatch_refresh_slot(RefreshSlot::Computers, options);
+        // Without a session, the app reads the computers once it has one.
+        let reading = self.refreshes.running(&RefreshSlot::Computers);
+        if let Some(link) = self.link(connection, run) {
+            link.known.unread = reading;
+        }
+    }
+
+    /// Shows that the app has read the last reports of the instance, unless a later read runs.
+    pub(in crate::runtime) fn on_computers_read(&mut self) {
+        if self.refreshes.running(&RefreshSlot::Computers) {
+            return;
+        }
+        let mut read = false;
+        for link in self.computers.links.values_mut() {
+            read |= std::mem::take(&mut link.known.unread);
+        }
+        if read {
+            self.emit_this_computer();
         }
     }
 }

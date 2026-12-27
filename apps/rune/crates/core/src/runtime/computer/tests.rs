@@ -3,6 +3,7 @@
 mod ids;
 mod reports;
 
+use std::collections::VecDeque;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -74,7 +75,7 @@ esac
 
 struct Sink {
     changes: Mutex<mpsc::Sender<ThisComputer>>,
-    answers: Arc<Mutex<Vec<String>>>,
+    lists: Arc<Mutex<Vec<String>>>,
 }
 
 impl EventSink for Sink {
@@ -84,8 +85,9 @@ impl EventSink for Sink {
             BackendEvent::ThisComputerChanged(computer) => {
                 drop(self.changes.lock().expect("sink").send(computer));
             }
-            BackendEvent::ComputerChecked(computer) => {
-                self.answers.lock().expect("sink").push(computer.id);
+            BackendEvent::ComputersLoaded(Ok(listed)) => {
+                let lines = listed.into_iter().map(|computer| computer.line);
+                self.lists.lock().expect("sink").extend(lines);
             }
             _ => {}
         }
@@ -95,8 +97,8 @@ impl EventSink for Sink {
 struct App {
     handle: RuntimeHandle,
     changes: mpsc::Receiver<ThisComputer>,
-    /// The IDs of the computers whose new report the app showed.
-    answers: Arc<Mutex<Vec<String>>>,
+    /// What each list that the app showed says about the computer of [`Instance`].
+    lists: Arc<Mutex<Vec<String>>>,
     folder: TempDir,
     config: PathBuf,
     store: Arc<MemorySecretStore>,
@@ -178,10 +180,10 @@ impl App {
             Arc::new(store)
         });
         let (sender, changes) = mpsc::channel();
-        let answers = Arc::new(Mutex::new(Vec::new()));
+        let lists = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::new(Sink {
             changes: Mutex::new(sender),
-            answers: answers.clone(),
+            lists: lists.clone(),
         });
         let mut start = ActorStartConfig::new(launch.options, sink, store.clone());
         let env = [
@@ -203,7 +205,7 @@ impl App {
         Self {
             handle: start_runtime_with_config(start),
             changes,
-            answers,
+            lists,
             folder,
             config,
             store,
@@ -358,6 +360,30 @@ struct Instance {
     streams: Arc<Semaphore>,
     /// Whether the instance can't have a computer checked now.
     refuses_checks: Arc<AtomicBool>,
+    /// What the instance says about its computer.
+    line: Arc<Mutex<String>>,
+    held_checks: Holds,
+    held_lists: Holds,
+}
+
+/// What the next answers of one kind wait for, the first one first. Others don't wait.
+#[derive(Clone, Default)]
+struct Holds(Arc<Mutex<VecDeque<Arc<Semaphore>>>>);
+
+impl Holds {
+    /// Holds back the next answer that has no hold yet, until the hold has a permit.
+    fn add(&self) -> Arc<Semaphore> {
+        let hold = Arc::new(Semaphore::new(0));
+        self.0.lock().expect("holds").push_back(hold.clone());
+        hold
+    }
+
+    async fn wait(&self) {
+        let hold = self.0.lock().expect("holds").pop_front();
+        if let Some(hold) = hold {
+            hold.acquire().await.expect("an answer").forget();
+        }
+    }
 }
 
 impl Instance {
@@ -367,22 +393,36 @@ impl Instance {
         let waiting = streams.clone();
         let refuses_checks = Arc::new(AtomicBool::new(false));
         let refuses = refuses_checks.clone();
+        let line = Arc::new(Mutex::new("Not checked".to_owned()));
+        let says = line.clone();
+        let (held_checks, held_lists) = (Holds::default(), Holds::default());
+        let holds = (held_checks.clone(), held_lists.clone());
         let handler = move |request: RecordedReq| {
             let (state, waiting) = (state.clone(), waiting.clone());
             let refuses = refuses.load(Ordering::SeqCst);
+            let line = says.lock().expect("line").clone();
+            let (checks, lists) = holds.clone();
             async move {
+                let computer = |id: &str| {
+                    json!({
+                        "id": id, "name": "Studio", "connected": true, "available": true,
+                        "lastSeen": "2026-12-08T09:12:00Z", "line": line,
+                    })
+                };
+                if request.target == "/api/computers" {
+                    lists.wait().await;
+                    let body = json!({ "computers": [computer("studio")] });
+                    return MockReply::Json { status: 200, body };
+                }
                 let checked = request
                     .target
                     .strip_prefix("/api/computers/")
                     .and_then(|path| path.strip_suffix("/check"));
                 if let Some(id) = checked {
-                    let computer = json!({
-                        "id": id, "name": "Studio", "connected": true, "available": true,
-                        "lastSeen": "2026-12-08T09:12:00Z", "line": "A line",
-                    });
+                    checks.wait().await;
                     return MockReply::Json {
                         status: if refuses { 503 } else { 200 },
-                        body: computer,
+                        body: computer(id),
                     };
                 }
                 let mut reply = handle_remote_request(&state, &request);
@@ -399,7 +439,15 @@ impl Instance {
             requests,
             streams,
             refuses_checks,
+            line,
+            held_checks,
+            held_lists,
         }
+    }
+
+    /// Changes what the instance says about its computer from now on.
+    fn says(&self, line: &str) {
+        line.clone_into(&mut self.line.lock().expect("line"));
     }
 
     /// Lets the app connect once more.
