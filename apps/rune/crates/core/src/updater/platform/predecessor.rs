@@ -7,15 +7,17 @@ use std::time::{Duration, Instant};
 
 use crate::env::{SUCCESSOR_ENV, is_successor};
 use crate::runtime::QUIT_LIMIT;
+use crate::updater::platform::helper::ApplyHelper;
 
 /// How long an update waits at most for the app to quit.
 const EXIT_WAIT: Duration = QUIT_LIMIT.saturating_add(Duration::from_secs(25));
 const PID_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Waits for the app with the process ID `pid` to end.
-pub(super) fn wait_for_app_exit(pid: u32) -> Result<(), String> {
+pub(super) fn wait_for_app_exit(pid: u32, helper: &ApplyHelper) -> Result<(), String> {
+    helper.log(&format!("Waiting for the app, process {pid}, to quit"));
     let deadline = Instant::now() + EXIT_WAIT;
-    while is_process_alive(pid) {
+    while is_process_alive(pid, helper) {
         if Instant::now() >= deadline {
             return Err(format!(
                 "timed out after {}s waiting for parent pid {pid} to exit",
@@ -24,34 +26,24 @@ pub(super) fn wait_for_app_exit(pid: u32) -> Result<(), String> {
         }
         thread::sleep(PID_POLL_INTERVAL);
     }
+    helper.log("The app quit");
     Ok(())
 }
 
-fn is_process_alive(pid: u32) -> bool {
+fn is_process_alive(pid: u32, helper: &ApplyHelper) -> bool {
     #[cfg(unix)]
     {
-        let pid_str = pid.to_string();
-        match Command::new("/bin/kill")
-            .args(["-0", &pid_str])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-        {
-            Ok(status) => status.success(),
-            Err(err) if err.kind() == io::ErrorKind::NotFound => Command::new("kill")
-                .args(["-0", &pid_str])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .is_ok_and(|status| status.success()),
-            Err(_) => false,
+        let pid = pid.to_string();
+        let signal = |program: &str| helper.output(Command::new(program).args(["-0", &pid]));
+        match signal("/bin/kill") {
+            Err(err) if err.kind() == io::ErrorKind::NotFound => signal("kill"),
+            output => output,
         }
+        .is_ok_and(|output| output.status.success())
     }
     #[cfg(not(unix))]
     {
-        let _ = pid;
+        let _ = (pid, helper);
         false
     }
 }

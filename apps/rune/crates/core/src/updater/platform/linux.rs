@@ -14,6 +14,7 @@ use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use crate::config::atomic_write;
+use crate::updater::platform::helper::ApplyHelper;
 use crate::updater::platform::predecessor::wait_for_app_exit;
 use crate::updater::platform::{
     PlatformError, StageRequest, StagedUpdate, clear_staged_receipt, is_cargo_target_exe,
@@ -606,20 +607,39 @@ impl LinuxApplyUpdateArgs {
 
 /// Waits for the old desktop process to release its single-instance lock, activates the staged
 /// Linux version atomically, and relaunches the activated binary when requested.
-pub fn run_apply_linux_update(args: &LinuxApplyUpdateArgs) -> Result<(), String> {
-    wait_for_app_exit(args.parent_pid)?;
+pub(super) fn run_apply_linux_update(
+    args: &LinuxApplyUpdateArgs,
+    helper: &ApplyHelper,
+) -> Result<(), String> {
+    wait_for_app_exit(args.parent_pid, helper)?;
     let active_bin =
         activate_linux_version(&args.data_dir, &args.version, &args.channel, &args.sha256)
             .map_err(|err| err.to_string())?;
+    helper.log(&format!("Installed version {}", args.version));
     if args.relaunch {
-        Command::new(&active_bin)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|err| format!("failed to relaunch {}: {err}", active_bin.display()))?;
+        helper.relaunch(|_| start_linux_app(&active_bin, helper))?;
     }
     Ok(())
+}
+
+/// Starts `binary` and checks that it keeps running.
+fn start_linux_app(binary: &Path, helper: &ApplyHelper) -> Result<(), String> {
+    let mut app = Command::new(binary)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("{} didn't run: {err}", binary.display()))?;
+    match helper.watch(|| app.try_wait().transpose()) {
+        None => Ok(()),
+        // The app ends this way after it brings the window of a running one forward.
+        Some(Ok(status)) if status.success() => {
+            helper.log("The app ended without an error, because another one already runs");
+            Ok(())
+        }
+        Some(Ok(status)) => Err(format!("{} ended with {status}", binary.display())),
+        Some(Err(err)) => Err(format!("can't check {}: {err}", binary.display())),
+    }
 }
 
 /// Activates the staged Linux version via atomic symlink switch.
@@ -900,5 +920,53 @@ mod tests {
         let mut bad_args = args.clone();
         bad_args[7] = "../evil".to_owned();
         assert!(LinuxApplyUpdateArgs::parse(&bad_args).is_err());
+    }
+
+    /// Relaunches a shell script with `body` in place of the app. The script finds the number of
+    /// its run in `$run`. Returns the result and how often the script ran.
+    #[cfg(unix)]
+    fn relaunch_script(body: &str) -> (Result<(), String>, usize) {
+        use std::time::Duration;
+
+        use crate::updater::platform::helper::{Pace, tests::helper};
+
+        let tmp = TempDir::new().expect("temp dir");
+        let app = tmp.path().join(LINUX_BINARY_NAME);
+        let runs = tmp.path().join("runs");
+        let script = format!(
+            "#!/bin/sh\necho >> '{runs}'\nrun=$(wc -l < '{runs}')\n{body}\n",
+            runs = runs.display()
+        );
+        fs::write(&app, script).expect("write the app");
+        fs::set_permissions(&app, fs::Permissions::from_mode(0o755)).expect("chmod the app");
+        let pace = Pace {
+            watch: Duration::from_secs(5),
+            pause: Duration::ZERO,
+        };
+        let helper = helper(&tmp.path().join("apply.log"), pace, Command::output);
+
+        let result = helper.relaunch(|_| start_linux_app(&app, &helper));
+        let runs = fs::read_to_string(runs).expect("read the runs");
+        (result, runs.lines().count())
+    }
+
+    /// Catches an update that takes an app that ended at once for a running one.
+    #[cfg(unix)]
+    #[test]
+    fn an_update_starts_the_app_again_until_it_keeps_running() {
+        let (result, runs) = relaunch_script("[ $run -lt 3 ] && exit 1\nexec sleep 10");
+        assert_eq!((result, runs), (Ok(()), 3));
+
+        let (result, runs) = relaunch_script("exit 1");
+        assert!(result.is_err());
+        assert_eq!(runs, 5);
+    }
+
+    /// Catches an update that brings the window forward again and again when the user already
+    /// opened the app.
+    #[cfg(unix)]
+    #[test]
+    fn an_update_leaves_an_app_alone_that_already_runs() {
+        assert_eq!(relaunch_script("exit 0"), (Ok(()), 1));
     }
 }

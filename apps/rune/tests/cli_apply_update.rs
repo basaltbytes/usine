@@ -1,9 +1,20 @@
 //! Executable-level CLI dispatch tests for detached desktop update helpers.
 
+use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
+use tempfile::TempDir;
 use usine_rune_core::updater::platform::linux::APPLY_LINUX_UPDATE_FLAG;
 use usine_rune_core::updater::platform::predecessor::spawn_successor;
+
+/// A command that runs the app with its folders in `home`.
+fn app_command(home: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_usine-rune"));
+    command
+        .env("HOME", home)
+        .env("XDG_CACHE_HOME", home.join(".cache"));
+    command
+}
 
 #[cfg(unix)]
 #[test]
@@ -11,7 +22,6 @@ fn binary_dispatches_apply_linux_update_and_activates_staged_version() {
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::PathBuf;
-    use tempfile::TempDir;
     use usine_rune_core::updater::platform::linux::load_linux_install_receipt;
 
     let tmp = TempDir::new().expect("temp dir");
@@ -35,7 +45,7 @@ fn binary_dispatches_apply_linux_update_and_activates_staged_version() {
     assert!(child.wait().expect("reap short-lived process").success());
 
     let sha = "a".repeat(64);
-    let output = Command::new(env!("CARGO_BIN_EXE_usine-rune"))
+    let output = app_command(tmp.path())
         .args([
             APPLY_LINUX_UPDATE_FLAG,
             "--pid",
@@ -66,11 +76,20 @@ fn binary_dispatches_apply_linux_update_and_activates_staged_version() {
     assert_eq!(receipt.version, "0.11.0");
     assert_eq!(receipt.channel.as_deref(), Some("stable"));
     assert_eq!(receipt.sha256.as_deref(), Some(sha.as_str()));
+    let cache = if cfg!(target_os = "macos") {
+        "Library/Caches"
+    } else {
+        ".cache"
+    };
+    let log = fs::read_to_string(tmp.path().join(cache).join("usine-rune/updates/apply.log"))
+        .expect("read the log of the helper");
+    assert!(log.contains("Installed version 0.11.0"), "{log}");
 }
 
 #[test]
 fn binary_rejects_incomplete_apply_linux_update_without_starting_gui() {
-    let output = Command::new(env!("CARGO_BIN_EXE_usine-rune"))
+    let home = TempDir::new().expect("temp dir");
+    let output = app_command(home.path())
         .arg(APPLY_LINUX_UPDATE_FLAG)
         .output()
         .expect("run usine-rune with incomplete --apply-linux-update");
@@ -88,7 +107,8 @@ fn binary_rejects_incomplete_apply_linux_update_without_starting_gui() {
 #[test]
 fn an_updated_app_starts_once_the_one_it_replaces_ends() {
     // It ends at once when it starts, over the arguments that are missing.
-    let mut command = Command::new(env!("CARGO_BIN_EXE_usine-rune"));
+    let home = TempDir::new().expect("temp dir");
+    let mut command = app_command(home.path());
     let (mut app, input) =
         spawn_successor(command.arg(APPLY_LINUX_UPDATE_FLAG)).expect("spawn the updated app");
     std::thread::sleep(Duration::from_secs(1));

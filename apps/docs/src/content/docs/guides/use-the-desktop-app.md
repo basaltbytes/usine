@@ -813,6 +813,11 @@ Select your account at the bottom of the sidebar and choose **Updates…** to vi
 
 The app checks the download size and SHA-256 digest against the channel manifest. On macOS, it verifies the Apple Developer ID signature, Team ID, bundle identifier `dev.usine.desktop`, Hardened Runtime, and notarization. On Linux, it checks the Ed25519 signature. On Windows, it extracts the ZIP and checks the Authenticode signature and publisher of `usine-rune.exe`. Select **Restart to update** to launch the verified version. If a run or a conversation is in progress on this computer, the app [asks first](#close-the-window-or-quit): **Restart** goes on with the update, and **Keep running** or **Cancel** returns to the app.
 
+On macOS and Linux, a helper installs the update after the app quits. It then starts the new version and checks that it runs. If the app doesn't start, the helper tries up to five times over about 20 seconds. If the app still doesn't start on macOS, a notification asks you to open it from **Applications**. The helper writes its steps and errors to `updates/apply.log` in the app's cache folder, and keeps the last 200 lines:
+
+- **macOS**: `~/Library/Caches/usine-rune/updates/apply.log`
+- **Linux**: `~/.cache/usine-rune/updates/apply.log`, or under `$XDG_CACHE_HOME` if you set it
+
 ### Get pre-release versions
 
 The desktop app publishes two release channels, each paired 1:1 with the matching `@usine/server` npm dist-tag:
