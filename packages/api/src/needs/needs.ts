@@ -56,7 +56,7 @@ const dismissal = completion.can.fields;
 const agentAtWork = {
   /**
    * The harness, model, and effort of the run's newest attempt, or else of its saved agent. For a
-   * used budget, those of the blocked loop's agent. Null if the agent no longer exists.
+   * used budget, those of the agent of `ask.loop`. Null if the agent no longer exists.
    */
   brain: Schema.NullOr(BrainSpec).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
