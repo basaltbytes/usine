@@ -80,6 +80,7 @@ describe("auto-retry law", () => {
   });
   const capacity = ProviderCapacityFailure.make({ message: "At capacity" });
   const unpushed = InfraFailure.make({ message: "unpushed", cause: "", branchUnpushed: true });
+  const cut = InfraFailure.make({ message: "cut", cause: "", cutBeforeAgentStarted: true });
 
   it.effect("keeps older infrastructure failures retryable when no issues were recorded", () =>
     Effect.gen(function* () {
@@ -200,6 +201,16 @@ describe("auto-retry law", () => {
     expect(retries(infra, [unpushed, infra])).toBe(false);
     expect(retries(infra, [infra, unpushed])).toBe(false);
     expect(retries(unpushed, [infra, infra])).toBe(false);
+  });
+
+  it("always retries after a restart cut the preparation, and doesn't count the cut Attempts", () => {
+    const retries = (failure: InfraFailure, earlier: ReadonlyArray<InfraFailure>) =>
+      shouldAutoRetry({ failure, earlier: earlier.map(failed), maxAutoAttempts: n(3) });
+    expect(retries(cut, [cut, cut, cut])).toBe(true);
+    // Earlier failures that used up the cap don't make a restart fail the Run.
+    expect(retries(cut, [infra, infra])).toBe(true);
+    expect(retries(infra, [cut, cut, infra])).toBe(true);
+    expect(retries(infra, [cut, infra, infra])).toBe(false);
   });
 
   it("always retries a capacity refusal, and doesn't count refusals toward the cap", () => {
