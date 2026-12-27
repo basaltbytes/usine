@@ -617,11 +617,12 @@ export class RunDriver extends Context.Service<
 
         if (started.execution.reattach) yield* admission.enterPhase(runId, "reattaching");
         // After the Attempt began, so that removing the trigger label doesn't revoke the Run,
-        // and before the Agent runs. A reattached Attempt applied them when it began.
+        // and before the Agent runs. A reattached Attempt applied them when it began, and the runner
+        // skips those that an Attempt cut before its agent started already applied.
         const result = yield* (
           started.execution.reattach
             ? Effect.void
-            : loopEffects.start(started.execution.attempt, submission)
+            : loopEffects.start(started.execution.attempt, submission, started.startEffectsOwner)
         ).pipe(Effect.andThen(executeStep(runId, started.execution, observe)), Effect.result);
         // An Attempt can end without a terminal envelope, such as when its Worker fails.
         yield* admission.enterPhase(runId, "finishing");

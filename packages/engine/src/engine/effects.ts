@@ -1,5 +1,5 @@
 import { EffectMoment } from "@usine/core/effect";
-import type { Attempt } from "@usine/core/attempt";
+import type { Attempt, AttemptId } from "@usine/core/attempt";
 import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
 import type { OutcomeName } from "@usine/core/loop";
 import { StepResult } from "@usine/core/step/result";
@@ -46,12 +46,14 @@ export const effectsFor = (
   runner: EffectRunner["Service"],
   store: RunStore["Service"],
 ) => {
+  /** `owner` is the Attempt that keys the effects and that their templates read. */
   const prepare = Effect.fn("RunDriver.prepareEffects")(function* (
     moment: EffectMoment,
     attempt: Attempt,
     submission: Submission,
     outcome: Option.Option<OutcomeName> = Option.none(),
     pullRequest: TemplateRun["pullRequest"] = Option.none(),
+    owner: AttemptId = attempt.id,
   ) {
     const run: TemplateRun = {
       ...submission,
@@ -60,7 +62,7 @@ export const effectsFor = (
       pullRequest,
       handoff: Option.none(),
     };
-    const context = yield* writer.context(run, moment, outcome);
+    const context = yield* writer.context({ ...run, attempt: owner }, moment, outcome);
     const declared = yield* writer.declared(run, context, false);
     const entries = Option.getOrElse(declared, () => []);
     const applied: AppliedEffects = [];
@@ -76,8 +78,17 @@ export const effectsFor = (
   const start = Effect.fn("RunDriver.startEffects")(function* (
     attempt: Attempt,
     submission: Submission,
+    owner: AttemptId,
   ) {
-    const prepared = yield* prepare("start", attempt, submission);
+    yield* Effect.annotateCurrentSpan({ runId: attempt.runId, attemptId: attempt.id, owner });
+    const prepared = yield* prepare(
+      "start",
+      attempt,
+      submission,
+      Option.none(),
+      Option.none(),
+      owner,
+    );
     yield* prepared.apply.pipe(
       Effect.mapError((error) =>
         InfraFailure.make({

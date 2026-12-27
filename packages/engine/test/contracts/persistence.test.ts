@@ -6,6 +6,7 @@ import { boardMovesContract } from "./board-moves.ts";
 import { pullRequestMergesContract } from "./pull-request-merges.ts";
 import { cursorContract } from "./cursor.ts";
 import { cycleBudgetContract } from "./cycle-budget.ts";
+import { interruptedAttemptsContract } from "./interrupted-attempts.ts";
 import { itemProjectionContract } from "./item-projection.ts";
 import { loopControlContract } from "./loop-control.ts";
 import { loopLabelRecordsContract } from "./loop-label-records.ts";
@@ -31,5 +32,6 @@ for (const adapter of [sqliteAdapter]) {
   repositoryLabelProjectionContract(adapter);
   runReaderContract(adapter);
   runStoreContract(adapter);
+  interruptedAttemptsContract(adapter);
   transcriptContract(adapter);
 }
