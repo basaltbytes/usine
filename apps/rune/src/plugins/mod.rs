@@ -35,8 +35,8 @@ use usine_rune_core::plugins::{Refusal, ScriptFiles, is_app_area};
 
 use crate::state::Route;
 
-use engine::{Built, Cause, Compiler, Engine, Job, Running};
-use faults::cut_problem;
+use engine::{Built, Cause, Compiler, Engine, Job, Running, TIME_LIMIT};
+use faults::{Limit, cut_problem};
 use log::{ScriptLine, ScriptLog};
 pub(crate) use register::AddedCommand;
 use snapshots::Snapshots;
@@ -143,15 +143,31 @@ pub(crate) struct HostedScript {
 pub(crate) struct Wanted {
     command: String,
     title: String,
+    limit: CommandLimit,
 }
 
-/// What a script used of the current frame through the commands that scripts run.
+/// The time limit that a command of a script counts toward.
+#[derive(Clone, Copy)]
+enum CommandLimit {
+    /// The user ran it, and it has the limit for itself.
+    Alone,
+    /// The user ran it before the script had started. Such commands then run in one frame, so they
+    /// share a limit of their own.
+    Waited,
+    /// A script ran it, so it shares the limit of the script's calls in the frame.
+    InFrame,
+}
+
+/// What a script used of the current frame, which begins when the scripts are done with the one
+/// before it.
 #[derive(Default)]
 struct Spent {
     /// How many commands it asked for.
     runs: usize,
-    /// How long its own commands ran, except those that the user ran.
+    /// How long its calls ran, except its start and the commands that the user ran.
     time: Duration,
+    /// How long the user's commands ran that had waited for its start.
+    waited: Duration,
 }
 
 pub(crate) enum ScriptState {
@@ -374,6 +390,38 @@ impl PluginHost {
     /// Whether `id` still runs in `engine`. A request of a script can stop it or start it again.
     fn runs_in(&self, id: &str, engine: &Rc<Engine>) -> bool {
         self.engine(id).is_some_and(|now| Rc::ptr_eq(&now, engine))
+    }
+
+    /// Makes a call into the script `id`, whose calls in one frame share the time limit. The engine
+    /// limits each of them, but together they hold the window.
+    fn call_in_frame<T>(
+        &mut self,
+        id: &str,
+        engine: &Engine,
+        call: impl FnOnce(&Engine) -> Result<T, Limit>,
+    ) -> Result<T, Limit> {
+        self.call_counted(id, engine, |spent| &mut spent.time, call)
+    }
+
+    /// Makes a call into the script `id`, and adds its time to `total`, which has the time limit.
+    fn call_counted<T>(
+        &mut self,
+        id: &str,
+        engine: &Engine,
+        total: impl FnOnce(&mut Spent) -> &mut Duration,
+        call: impl FnOnce(&Engine) -> Result<T, Limit>,
+    ) -> Result<T, Limit> {
+        let before = engine.time_used();
+        let result = call(engine);
+        let Some(script) = self.get_mut(id) else {
+            return result;
+        };
+        let total = total(&mut script.spent);
+        *total += engine.time_used().saturating_sub(before);
+        if *total > TIME_LIMIT {
+            return result.and(Err(Limit::Time));
+        }
+        result
     }
 
     fn get_mut(&mut self, id: &str) -> Option<&mut HostedScript> {

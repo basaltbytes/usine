@@ -150,10 +150,21 @@ return (host) => {
   const roomFor = (count, what) => {
     if (count >= MOST) throw new Error(`A script has at most ${MOST} ${what}`);
   };
+  // The app calls these within a frame. One too many is left out, and the script goes on, while an
+  // error would end its start.
+  const isFull = (count, most, what) => {
+    if (count < most) return false;
+    engine.console.warn(`Left out: a script has at most ${most} ${what}`);
+    return true;
+  };
+  const MOST_ENTRIES = 32;
+  const MOST_LISTENERS = 64;
   const listeners = { overview: new Map(), projects: new Map(), route: new Map() };
   let lastListener = 0;
 
   const listen = (view, fn) => {
+    const count = Object.values(listeners).reduce((sum, { size }) => sum + size, 0);
+    if (isFull(count, MOST_LISTENERS, "listeners")) return () => {};
     lastListener += 1;
     const id = lastListener;
     listeners[view].set(id, fn);
@@ -234,7 +245,9 @@ return (host) => {
       check("id", id);
       callable(show, `show of the entry ${id}`);
       if (position !== undefined && position !== null) check("position", position);
-      if (!entries.has(id)) roomFor(entries.size, "entries");
+      if (!entries.has(id) && isFull(entries.size, MOST_ENTRIES, "status bar entries")) {
+        return () => {};
+      }
       const added = { id, position: position ?? null, show: () => entry.show() };
       entries.set(id, added);
       host.changed();

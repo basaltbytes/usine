@@ -8,9 +8,9 @@ use tracing::warn;
 
 use super::api::{Failure, Request, TOO_MANY_REQUESTS, answer, read_call};
 use super::draw;
-use super::engine::{Cause, Engine, TIME_LIMIT};
-use super::faults::{Limit, describe, notice};
-use super::{HostedScript, ScriptState, Wanted};
+use super::engine::{Cause, Engine};
+use super::faults::{describe, notice};
+use super::{CommandLimit, HostedScript, ScriptState, Wanted};
 use crate::commands::{CommandCall, CommandId, ids};
 use crate::state::AppState;
 
@@ -25,14 +25,20 @@ const TOASTS_WITHIN_SECS: f64 = 10.0;
 impl AppState {
     /// Runs a command of a script, and starts the script first when it doesn't run yet.
     pub(super) fn run_script_command(&mut self, id: &str, command: &str, tx: &mut Tx) -> bool {
+        let host = &self.desktop_plugins;
         let wanted = Wanted {
             command: command.to_owned(),
-            title: self.desktop_plugins.command_title(id, command),
+            title: host.command_title(id, command),
+            limit: if host.depth > 0 {
+                CommandLimit::InFrame
+            } else {
+                CommandLimit::Alone
+            },
         };
         self.run_wanted(id, wanted, tx)
     }
 
-    pub(super) fn run_wanted(&mut self, id: &str, wanted: Wanted, tx: &mut Tx) -> bool {
+    pub(super) fn run_wanted(&mut self, id: &str, mut wanted: Wanted, tx: &mut Tx) -> bool {
         self.update_snapshots();
         let compiler = self.compiler();
         let host = &mut self.desktop_plugins;
@@ -50,6 +56,9 @@ impl AppState {
                     self.note_refusal(id, &reason);
                     return false;
                 }
+                if matches!(wanted.limit, CommandLimit::Alone) {
+                    wanted.limit = CommandLimit::Waited;
+                }
                 script.wanted.push(wanted);
                 if let ScriptState::Waiting(version, _) = &script.state {
                     let version = Rc::clone(version);
@@ -61,17 +70,12 @@ impl AppState {
             }
             ScriptState::Off | ScriptState::Refused(_) | ScriptState::Stopped(_) => return false,
         };
-        let before = engine.time_used();
-        let mut ran = engine.run(&wanted.command, &wanted.title, tx);
-        if host.depth > 0
-            && let Some(script) = host.get_mut(id)
-        {
-            // Each of these commands is within the limit, but together they hold the frame.
-            script.spent.time += engine.time_used().saturating_sub(before);
-            if script.spent.time > TIME_LIMIT {
-                ran = ran.and(Err(Limit::Time));
-            }
-        }
+        let mut run = |engine: &Engine| engine.run(&wanted.command, &wanted.title, tx);
+        let ran = match wanted.limit {
+            CommandLimit::Alone => run(&engine),
+            CommandLimit::Waited => host.call_counted(id, &engine, |spent| &mut spent.waited, run),
+            CommandLimit::InFrame => host.call_in_frame(id, &engine, run),
+        };
         match ran {
             Ok(()) => {
                 self.serve_script(id, tx);
@@ -141,7 +145,8 @@ impl AppState {
     /// Registers what `init.js` has added and removed since the last time. When it can't say, what
     /// it had registered before stays.
     fn list_script(&mut self, id: &str, engine: &Engine, tx: &mut Tx) {
-        let listed = match engine.listed() {
+        let host = &mut self.desktop_plugins;
+        let listed = match host.call_in_frame(id, engine, Engine::listed) {
             Ok(listed) => listed,
             Err(limit) => return self.stop_script(id, limit, tx),
         };

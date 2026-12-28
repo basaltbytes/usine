@@ -12,6 +12,7 @@ mod tests;
 
 pub(crate) use self::account::{can_sign_out, lists_tokens};
 pub(crate) use self::entries::entries;
+pub(crate) use self::projects::fold_key as project_fold_key;
 
 use rune::{El, ScrollSpec, Tx, col, row, text};
 use rune_kit::ScrollBar;
@@ -19,7 +20,7 @@ use rune_kit::shell::Sidebar;
 
 use self::row::TreeRow;
 use crate::commands::{CommandCall, OpensPage, ids};
-use crate::state::{AppState, Route};
+use crate::state::{AppState, CONVERSATIONS, RUNNING, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::usine_mark_el;
 
@@ -100,6 +101,15 @@ pub(crate) fn lists_page(state: &AppState, page: &CommandCall) -> bool {
 /// Whether the sidebar has a row for the project `id`.
 pub(crate) fn lists_project(state: &AppState, id: &str) -> bool {
     shows(state, "projects") && state.lists_project(id)
+}
+
+/// Whether the sidebar has a section or a group that folds under `key`.
+pub(crate) fn has_group(state: &AppState, key: &str) -> bool {
+    match key {
+        RUNNING | CONVERSATIONS => shows(state, key),
+        instance::AGENTS | instance::WORKERS => lists_groups(state),
+        _ => projects::folded_by(key).is_some_and(|project| lists_project(state, project)),
+    }
 }
 
 /// Whether the sidebar has the rows of the agents and the workers.

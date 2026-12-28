@@ -139,7 +139,7 @@ pub(super) fn project(state: &AppState, id: &str) -> Option<Groups> {
         Entry::command("Tasks", &icons::TASKS, ids::NAV_TASKS.on(id)).access('t'),
         Entry::command("Loops", &icons::LOOPS, ids::NAV_LOOPS.on(id)).access('l'),
         Entry::command("Settings", &icons::GEAR, ids::NAV_PROJECT_SETTINGS.on(id)).access('s'),
-        fold(state, &format!("project:{id}")),
+        fold(state, &sidebar::project_fold_key(id)),
     ]])
 }
 

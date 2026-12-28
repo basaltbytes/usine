@@ -132,7 +132,7 @@ Scripts import these from `@usine/desktop`:
 
 `init.js` also imports `addCommand(command)`, `addEntry("status_bar", entry)`, and `bindKey(chord, command)` from `@usine/desktop/init`.
 
-`init.js` can have at most 100 commands, 100 entries, and 100 keyboard shortcuts at the same time. A plugin can declare at most 100 commands and 100 entries.
+`init.js` can have at most 100 commands, 32 status bar entries, and 100 keyboard shortcuts at the same time. A plugin can declare at most 100 commands and 32 entries. A script can have at most 64 listeners from `data.onChange` and `app.onRoute` together. If `init.js` adds one more entry, or a script adds one more listener, the app leaves it out, and the script's log says so.
 
 The function of a status bar entry returns `null` to show nothing, or an object with these fields. Only `text` is required:
 
@@ -169,7 +169,7 @@ To see what a script does, open **Desktop plugins…** from the account menu at 
 - If a script fails at its first start, the app applies nothing of it.
 - If the function of a status bar entry fails, the entry shows the script's name in red. Select it to open the details.
 - If a timer fails, its error is in the log, and the script stays on.
-- If a script uses more than 100 ms of processor time in one go, if the commands that it runs from code take that long in one frame, or if it uses more than 32 MiB of memory, the app stops it and starts it again after two seconds. If this happens twice within five minutes, the script stays stopped until you save it or select **Reload**.
+- If a script works for more than 100 ms in one frame, or uses more than 32 MiB of memory, the app stops it and starts it again after two seconds. The calls of one frame count together: up to 64 listeners, up to 32 status bar entries, the timers, and the commands that the script runs from code. Its start, and a command that you run, each have 100 ms of their own. Commands that you run while the script still starts share 100 ms. If this happens twice within five minutes, the script stays stopped until you save it or select **Reload**.
 - If a script blocks the window for more than five seconds, the app turns it off at the next launch. Correct the script, then turn it on in **Desktop plugins**.
 
 If the app doesn't start as expected, start it with `--no-plugins`. It then runs neither `init.js` nor any plugin.

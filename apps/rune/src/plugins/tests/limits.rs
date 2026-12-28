@@ -273,6 +273,221 @@ try { total += 1; } catch (error) { console.warn(error.message); }"#;
     assert_eq!(log(&rt, "user"), expected);
 }
 
+/// The start of a script that works for `ms`, always or only with the data of `desk(rt, 3)`.
+const BUSY: &str = r#"import { addCommand, addEntry } from "@usine/desktop/init";
+import { app, commands, data } from "@usine/desktop";
+const busy = (ms) => { const end = Date.now() + ms; while (Date.now() < end) {} };
+const busyWithThree = (ms) => { if (data.overview()?.recentRuns.length === 3) busy(ms); };
+"#;
+
+/// Has the app load new data, and returns the state of the script `init` after that.
+fn status_with_new_data(init: &str) -> Status {
+    let (mut rt, _sent) = mount(vec![user_script(&format!("{BUSY}{init}"))], &[]);
+    assert_eq!(status(&rt, "user"), Status::On, "{init}");
+    let desk_with = desk(&rt, 3);
+    apply(&mut rt, BackendEvent::DeskLoaded(desk_with));
+    status(&rt, "user")
+}
+
+/// Catches a script that holds the window with many calls, none of which goes over the limit.
+#[test]
+fn the_calls_of_a_script_in_one_frame_share_the_limit() {
+    let listeners = r#"for (let at = 0; at < 20; at += 1)
+  data.onChange("overview", () => busyWithThree(60));"#;
+    let entries = r#"for (let at = 0; at < 20; at += 1) addEntry("status_bar", { id: `e${at}`,
+  show: () => { busyWithThree(60); return { text: "A" }; } });"#;
+    let one_of_each = r#"data.onChange("overview", () => busyWithThree(60));
+addEntry("status_bar", { id: "e", show: () => { busyWithThree(60); return { text: "A" }; } });"#;
+    for init in [listeners, entries, one_of_each] {
+        assert_eq!(status_with_new_data(init), Status::Error, "{init}");
+    }
+}
+
+/// Catches a frame that forgets the time before its first listener, or that gives timers or the
+/// list of what a script registered a limit of their own.
+#[test]
+fn every_kind_of_call_counts_toward_the_limit_of_a_frame() {
+    let nested = r#"addCommand({ id: "work", title: "Work", run: () => {
+  busy(60);
+  commands.run("nav.loops", "core");
+} });
+addCommand({ id: "go", title: "Go", key: "mod+shift+u", run: () => commands.run("user.work") });
+app.onRoute(() => busy(60));"#;
+    let (mut rt, _sent) = mount(vec![user_script(&format!("{BUSY}{nested}"))], &[]);
+    press(&mut rt, 'U');
+    assert_eq!(status(&rt, "user"), Status::Error, "a command, a listener");
+
+    // The entry reads the page that the timer opens, so both run in the frame of the timer.
+    let timer = r#"setTimeout(() => {
+  busy(60);
+  commands.run("nav.loops", "core");
+}, 500);
+addEntry("status_bar", { id: "page", show: () => {
+  if (app.route().page === "loops") busy(60);
+  return { text: "A" };
+} });"#;
+    let (mut rt, _sent) = mount(vec![user_script(&format!("{BUSY}{timer}"))], &[]);
+    assert_eq!(status(&rt, "user"), Status::On, "before the timer");
+    wait(&mut rt, 1.0);
+    assert_eq!(status(&rt, "user"), Status::Error, "a timer, an entry");
+
+    // The app lists what a script registered with the `map` of the script's arrays, three times.
+    let lists = r#"const map = Array.prototype.map;
+Array.prototype.map = function (each) { busyWithThree(20); return map.call(this, each); };
+data.onChange("overview", () => {
+  busy(60);
+  addCommand({ id: "late", title: "Late", run: () => {} });
+});"#;
+    assert_eq!(status_with_new_data(lists), Status::Error, "{lists}");
+}
+
+/// Catches a script that stops for the time of another one.
+#[test]
+fn each_script_has_the_limit_for_itself() {
+    let listens = r#"data.onChange("overview", () => { busy(60); console.log("told"); });"#;
+    let init = format!("{BUSY}{listens}");
+    let builds = format!(
+        r#"import {{ data, definePlugin }} from "@usine/desktop";
+const busy = (ms) => {{ const end = Date.now() + ms; while (Date.now() < end) {{}} }};
+{listens}
+export default definePlugin({{
+  commands: {{ open: () => {{}} }},
+  slots: {{ status_bar: {{ item: () => null }} }},
+}});"#
+    );
+    let scripts = vec![opens("builds", "mod+shift+u", &builds), user_script(&init)];
+    let (mut rt, _sent) = mount(scripts, &[]);
+    let desk_with = desk(&rt, 3);
+    apply(&mut rt, BackendEvent::DeskLoaded(desk_with));
+    for id in ["builds", "user"] {
+        assert_eq!(status(&rt, id), Status::On, "{id}");
+        assert_eq!(log(&rt, id), ["told"], "{id}");
+    }
+}
+
+/// A plugin that starts with its command `open`, which works for 60 ms and opens a page. Its
+/// listener then works for as long. Each writes a line to the log.
+fn works_on_a_command() -> ScriptFiles {
+    let contributes = json!({
+        "commands": [{ "id": "open", "title": "Open", "key": "mod+shift+u" }],
+    });
+    let code = r#"import { app, commands, definePlugin } from "@usine/desktop";
+const busy = (ms) => { const end = Date.now() + ms; while (Date.now() < end) {} };
+app.onRoute(({ page }) => { busy(60); console.log(page); });
+export default definePlugin({
+  commands: { open: () => { busy(60); console.log("open"); commands.run("nav.loops", "core"); } },
+});"#;
+    plugin("builds", "Builds", contributes, code)
+}
+
+/// Catches a key that stops a plugin only because the plugin had to start first.
+#[test]
+fn a_command_of_the_user_has_its_own_limit_also_when_it_starts_the_plugin() {
+    let (mut rt, _sent) = mount(vec![works_on_a_command()], &[]);
+    for start in ["waiting", "running"] {
+        rt.state.route = Route::Workers;
+        frame(&mut rt);
+        rt.state.desktop_plugins.clear_log("builds");
+        let runs = entry_count(&rt) == 1;
+        assert_eq!(runs, start == "running");
+        press(&mut rt, 'U');
+        frame(&mut rt);
+        assert_eq!(status(&rt, "builds"), Status::On, "{start}");
+        assert_eq!(log(&rt, "builds"), ["open", "loops"], "{start}");
+    }
+}
+
+/// Catches commands that wait for a script to start, and then hold the window together or give a
+/// script more than its share of the frame. Also catches two keys in one frame that share a limit
+/// although the script already runs.
+#[test]
+fn only_the_commands_that_wait_for_a_script_share_a_limit() {
+    let press_twice = |rt: &mut Runtime<AppState>| {
+        for _ in 0..2 {
+            rt.key(chord('U'));
+        }
+        frame(rt);
+    };
+    let (mut rt, _sent) = mount(vec![works_on_a_command()], &[]);
+    press_twice(&mut rt);
+    assert_eq!(status(&rt, "builds"), Status::Error, "two that wait");
+
+    let (mut rt, _sent) = mount(vec![works_on_a_command()], &[]);
+    press(&mut rt, 'U');
+    frame(&mut rt);
+    rt.state.desktop_plugins.clear_log("builds");
+    press_twice(&mut rt);
+    assert_eq!(status(&rt, "builds"), Status::On, "two that don't wait");
+    // The page is already open, so the listener has nothing to do.
+    assert_eq!(log(&rt, "builds"), ["open", "open"]);
+
+    let init = r#"import { addCommand } from "@usine/desktop/init";
+import { commands } from "@usine/desktop";
+addCommand({ id: "go", title: "Go", key: "mod+shift+y", run: () => commands.run("builds.open") });"#;
+    let (mut rt, _sent) = mount(vec![works_on_a_command(), user_script(init)], &[]);
+    press(&mut rt, 'Y');
+    frame(&mut rt);
+    assert_eq!(status(&rt, "builds"), Status::Error, "one of a script");
+}
+
+/// Catches time that adds up over frames, which would stop every script in the end.
+#[test]
+fn each_frame_has_the_limit_for_itself() {
+    let init = r#"data.onChange("overview", () => { busy(40); console.log("told"); });"#;
+    let (mut rt, _sent) = mount(vec![user_script(&format!("{BUSY}{init}"))], &[]);
+    for failed in 1..=5 {
+        let desk_with = desk(&rt, failed);
+        apply(&mut rt, BackendEvent::DeskLoaded(desk_with));
+        assert_eq!(status(&rt, "user"), Status::On, "after change {failed}");
+    }
+    assert_eq!(log(&rt, "user"), ["told"; 5]);
+}
+
+/// Catches a script that registers more than a frame can call, one that doesn't start because of
+/// that, and a listener or an entry that still counts after its script removed it.
+#[test]
+fn a_script_has_at_most_64_listeners_and_32_entries() {
+    let init = r#"import { app, data } from "@usine/desktop";
+import { addEntry } from "@usine/desktop/init";
+let calls = 0;
+let loads = 0;
+const removes = [];
+for (let at = 0; at < 40; at += 1) {
+  removes.push(app.onRoute(() => { calls += 1; }));
+  data.onChange("projects", () => {});
+  data.onChange("overview", () => { loads += 1; });
+}
+const entry = (id, text) => addEntry("status_bar", { id, show: () => ({ text }) });
+const first = entry("e0", "Old");
+for (let at = 1; at < 40; at += 1) entry(`e${at}`, "A");
+console.log("goes on");
+entry("e1", "New");
+first();
+entry("late", "Late");
+removes[0]();
+app.onRoute(() => console.log(`${calls} calls, ${loads} loads`));"#;
+    let (mut rt, _sent) = mount(vec![user_script(init)], &[]);
+    let too_many_listeners = "Left out: a script has at most 64 listeners";
+    let too_many_entries = "Left out: a script has at most 32 status bar entries";
+    let mut expected = vec![too_many_listeners; 56];
+    expected.extend([too_many_entries; 8]);
+    expected.push("goes on");
+    assert_eq!(log(&rt, "user"), expected);
+    assert_eq!(status(&rt, "user"), Status::On);
+
+    let ids = rt.state.desktop_plugins.entries_of("user");
+    assert_eq!(ids.len(), 32);
+    assert!(ids.contains(&"user.late".to_owned()), "{ids:?}");
+    let desk_with = desk(&rt, 3);
+    apply(&mut rt, BackendEvent::DeskLoaded(desk_with));
+    rt.state.route = Route::Workers;
+    frame(&mut rt);
+    // 22 listeners for the page had room, of which the script removed one, and 21 for each of the
+    // other two.
+    let lines = log(&rt, "user");
+    assert_eq!(lines.last().expect("a line"), "21 calls, 21 loads");
+}
+
 /// Catches a loop that registers more than the window can hold.
 #[test]
 fn a_script_adds_at_most_a_hundred_of_each() {
@@ -281,14 +496,10 @@ fn a_script_adds_at_most_a_hundred_of_each() {
             "addCommand({ id: `a${at}`, title: 'A', run: () => {} })",
             "commands",
         ),
-        (
-            "addEntry('status_bar', { id: `a${at}`, show: () => null })",
-            "entries",
-        ),
         ("bindKey('mod+u', null)", "keys"),
     ] {
         let init = format!(
-            r#"import {{ addCommand, addEntry, bindKey }} from "@usine/desktop/init";
+            r#"import {{ addCommand, bindKey }} from "@usine/desktop/init";
 let at = 0;
 try {{ for (; at < 1000; at += 1) {adds}; }} catch (error) {{ console.log(at, error.message); }}"#
         );

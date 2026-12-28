@@ -12,8 +12,8 @@ use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::run::parts::harness_label_for;
 use crate::ui::settings::workers::WorkerStatus;
 
-const AGENTS: &str = "agents";
-const WORKERS: &str = "workers";
+pub(super) const AGENTS: &str = "agents";
+pub(super) const WORKERS: &str = "workers";
 
 fn shows_configuration(state: &AppState) -> bool {
     state.shows_view(OperatorView::Configuration)
