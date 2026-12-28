@@ -76,7 +76,8 @@ const resolveNeeds = (file: WorkflowFile, jobs: ReadonlyArray<WorkflowJob>): Job
  * Reads the workflow file at `url` and returns which of `jobs` each of them needs. The jobs API
  * doesn't report `needs`. Leaves out a job that matches no definition or several, and jobs that match
  * the same definition of a single job. If the file can't be read by `deadline` or can't be parsed,
- * logs a warning and returns no needs; a rate limit still fails.
+ * logs a warning and returns no needs; a rate limit still fails. Sends no request once `deadline` has
+ * passed.
  */
 export const readJobNeeds = Effect.fn("GitHubChecks.readJobNeeds")(function* <R>(
   read: Effect.Effect<HttpClientResponse.HttpClientResponse, GitHubError, R>,
@@ -86,11 +87,18 @@ export const readJobNeeds = Effect.fn("GitHubChecks.readJobNeeds")(function* <R>
 ) {
   yield* Effect.annotateCurrentSpan({ url });
   const now = yield* Clock.currentTimeMillis;
+  const remaining = Option.map(deadline, (deadline) => DateTime.toEpochMillis(deadline) - now);
+  if (Option.exists(remaining, (milliseconds) => milliseconds <= 0)) {
+    yield* Effect.logWarning(
+      "Workflow file reads reached their deadline; no canceled or unfinished job explains a failed one",
+      { url },
+    );
+    return new Map() satisfies JobNeeds;
+  }
   const source = read.pipe(Effect.flatMap((response) => response.text));
-  return yield* Option.match(deadline, {
+  return yield* Option.match(remaining, {
     onNone: () => source,
-    onSome: (deadline) =>
-      Effect.timeout(source, Math.max(0, DateTime.toEpochMillis(deadline) - now)),
+    onSome: (milliseconds) => Effect.timeout(source, milliseconds),
   }).pipe(
     Effect.flatMap((source) =>
       Effect.try({

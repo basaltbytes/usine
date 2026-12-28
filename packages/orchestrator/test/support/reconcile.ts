@@ -280,6 +280,8 @@ export const scenario = Effect.fn("test.ciScenario")(function* (
   });
   const pendingStarted = yield* Deferred.make<void>();
   const pendingStalled = yield* Ref.make(false);
+  // Replaces the fixed pending checks, such as with the read of a real adapter.
+  const pendingDetails = yield* Ref.make(Option.none<GitHubChecks["Service"]["pendingDetails"]>());
   const pendingHistoryDeadline = yield* Ref.make(Option.none<DateTime.Utc>());
   const workflowRuns = yield* Ref.make<ReturnType<GitHubChecks["Service"]["workflowRuns"]>>(
     Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [] })),
@@ -335,8 +337,11 @@ export const scenario = Effect.fn("test.ciScenario")(function* (
         Effect.andThen(workflowRuns.pipe(Ref.get, Effect.flatten)),
       ),
     unfinishedChecks: () => readOr(unfinishedReadFailure, Ref.get(unfinishedChecks)),
-    pendingDetails: (_repository, _head, historyDeadline) =>
+    pendingDetails: (repository, head, historyDeadline) =>
       Effect.gen(function* () {
+        const replacement = yield* Ref.get(pendingDetails);
+        if (Option.isSome(replacement))
+          return yield* replacement.value(repository, head, historyDeadline);
         yield* Ref.set(pendingHistoryDeadline, Option.some(historyDeadline));
         yield* Deferred.succeed(pendingStarted, undefined);
         if (yield* Ref.get(pendingStalled)) return yield* Effect.never;
@@ -543,6 +548,7 @@ export const scenario = Effect.fn("test.ciScenario")(function* (
     snapshotIsDraft,
     pendingStarted,
     pendingStalled,
+    pendingDetails,
     pendingHistoryDeadline,
     workflowRuns,
     needsDeadline,
