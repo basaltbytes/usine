@@ -2,6 +2,7 @@
 
 mod console;
 mod display;
+mod guide;
 mod limits;
 mod requests;
 mod versions;

@@ -59,7 +59,13 @@ The app adds `user.` before each of your IDs, so the ID `failed` becomes `user.f
 
 `addCommand`, `addEntry`, and `bindKey` return a function that removes what they added. To free a shortcut, pass `null` as the command, as in `bindKey("mod+u", null)`.
 
-To split your code, put modules in the `lib` folder beside `init.js` and import them, as in `import { failed } from "./lib/runs.js"`. You can also write TypeScript: when there is no `init.js`, the app runs `init.ts`.
+To split your code, put modules in the `lib` folder beside `init.js` and import them, as in `import { failed } from "./lib/runs.js"`.
+
+You can also write TypeScript: when there is no `init.js`, the app runs `init.ts`. The app removes the types and doesn't check them, so only syntax that it can remove works. For an `enum`, the message is ``TypeScript `enum` requires runtime code generation; use `as const` objects instead (only erasable TypeScript syntax is supported)``. A `namespace` with code and a constructor parameter such as `private name: string` fail in the same way.
+
+The app doesn't follow a link in place of a script, for example from a repository where you keep your configuration files. If `init.js` is a link, the script doesn't start, and the message is `init.js is a link. Move the file here.` The app leaves out a `lib` folder that is a link, and a link in a folder that leads out of it. It refuses a link in the plugins folder, but you can [start the app with `--plugin-dir`](#try-a-plugin-from-another-folder) to use the plugin that the link leads to.
+
+The app starts every script again each time the connection changes, for example when you open another instance or sign out. Everything outside a function then runs again, so a toast at the top of `init.js` shows again.
 
 Only the files that your script imports count, directly or through another file. An error in a file that nothing imports, such as a draft or a test, doesn't stop the script. The app restarts the script only when `init.js` or a file that it imports changes. Write the path of an import as text in quotes. If your code puts a path together, or calls `require` under another name, the app finds the file only when another import in your script names it, as in `import "./lib/runs.js"`.
 
@@ -80,8 +86,8 @@ A plugin is a folder that you can copy to another computer. It declares its comm
      "version": "0.1.0",
      "contract": "0.1",
      "contributes": {
-       "commands": [{ "id": "open", "title": "Show failed runs", "key": "mod+shift+u" }],
-       "slots": { "status_bar": [{ "id": "failed", "position": 35 }] }
+       "commands": [{ "id": "open", "title": "Show running builds", "key": "mod+shift+y" }],
+       "slots": { "status_bar": [{ "id": "running", "position": 45 }] }
      }
    }
    ```
@@ -95,11 +101,11 @@ A plugin is a folder that you can copy to another computer. It declares its comm
 
    export default definePlugin({
      commands: { open: () => commands.run("nav.overview") },
-     slots: { status_bar: { failed: () => ({ text: "Builds", command: "builds.open" }) } },
+     slots: { status_bar: { running: () => ({ text: "Builds", command: "builds.open" }) } },
    });
    ```
 
-5. Save the files. The full IDs are `builds.open` and `builds.failed`.
+5. Save the files. The full IDs are `builds.open` and `builds.running`.
 
 As for `init.js`, only the files that the plugin imports count. The plugin also restarts when `plugin.json` changes, but not when you save another file in its folder, such as `package.json`.
 
@@ -107,9 +113,11 @@ The app leaves out a new folder that lacks `plugin.json` or `init.js`, so you ca
 
 A plugin can run its own commands and the commands of the app that open or arrange something, such as `nav.overview` or `sidebar.toggle`. It can't run a command that closes a tab or changes something on the instance, such as `tab.close` or `run.retry`. `init.js` can run every command.
 
-To try a plugin from another folder, start the app with `--plugin-dir <folder>`. In such a plugin, an unknown field of a status bar entry is an error.
-
 For completion and checks of `plugin.json` in your editor, download the [JSON schema](https://github.com/basaltbytes/usine/blob/main/apps/rune/crates/plugin-contract/usine.schema.json) into the folder and add `"$schema": "./usine.schema.json"` to the file.
+
+### Try a plugin from another folder
+
+Start the app with `--plugin-dir <folder>`. The folder can be a link, and it can appear after the start, for example when a build creates it. In such a plugin, an unknown field of a status bar entry is an error.
 
 ## Functions
 
@@ -144,6 +152,21 @@ The function of a status bar entry returns `null` to show nothing, or an object 
 | `label`, `tooltip` | The text for screen readers, and the text that shows on hover |
 | `command`, `target` | The command that a press runs, and what it acts on |
 
+The app calls this function again when data that it read changes, and after a timer or a listener of the script runs. An entry can therefore show a value that the script keeps, as in this clock:
+
+```js title="init.js"
+let now = new Date();
+setInterval(() => {
+  now = new Date();
+}, 1000);
+
+addEntry("status_bar", {
+  id: "clock",
+  position: 60,
+  show: () => ({ text: now.toLocaleTimeString() }),
+});
+```
+
 This function can't call `commands.run`. To run a command from an entry, use `command`.
 
 In a narrow window, the app shortens the entries of scripts to as little as 80 points, and then leaves out the last ones. An entry shows no `meter` there if the meter leaves too little room for the text. Put what matters first in `text`.
@@ -152,19 +175,48 @@ If a command of the app or of an earlier plugin has the key that `plugin.json` d
 
 A command ID in a script has at most 512 bytes, with the target after its colon. A command that `tab.open` or `tab.open-behind` runs can't be one of these two. If `commands.run` or an entry names a command that can't run, or `bindKey` names one that doesn't exist, the script's log says so.
 
-`setTimeout`, `setInterval`, and `console` work as in a browser. A delay of less than 50 ms counts as 50 ms, and a script has at most 100 timers. Scripts can't read files or make requests.
+`usine.d.ts` has every type, and the names of the icons.
+
+## What the language has
+
+Scripts are JavaScript modules in strict mode. The app runs them in an engine of its own, which isn't a browser or Node.js, so scripts can't read files or make requests.
+
+`setTimeout` and `setInterval` work as in a browser, except that a delay of less than 50 ms counts as 50 ms. A script has at most 100 timers.
+
+`console` writes to the script's log and has these methods:
+
+| Method | What it writes |
+| --- | --- |
+| `log`, `info`, `debug`, `warn`, `error` | The values. The ones after a first text replace its `%s`, `%d`, and `%o`. |
+| `dir(value)` | One value |
+| `table(data, columns?)` | A row for each entry of an array or an object |
+| `trace(...values)` | The values, and the places in your code that led there |
+| `assert(condition, ...values)` | The values as an error, if `condition` doesn't hold |
+| `count(label?)` | How often the script counted this label |
+| `time(label?)`, `timeEnd(label?)` | The milliseconds between the two calls |
+| `group(...values)`, `groupEnd()` | The values as a title. What the script writes before `groupEnd()` is indented. |
+
+These parts of JavaScript don't exist:
+
+- Private members of a class, such as `#count`, and `static` blocks
+- `Intl`
+- `eval` and `new Function`
+- `Symbol()` and `Symbol.for`. Only `Symbol.iterator`, `Symbol.asyncIterator`, `Symbol.toPrimitive`, and `Symbol.toStringTag` exist.
+- `Proxy`, `Reflect`, `WeakRef`, and `Object.setPrototypeOf`
+- `new` with a function that isn't a class
+- `await` outside a function
+
+A library that you copy into `lib/` works only if it needs none of these. For example, `ms` works, but `marked`, `immer`, and `lodash.groupby` don't load.
 
 Scripts have no locales. On a `Date`, `toLocaleTimeString()` returns the local time as `HH:MM:SS`, `toLocaleDateString()` returns the local date as `YYYY-MM-DD`, and `toLocaleString()` returns both. They ignore a locale and options. For a number with separators, use `format.number`.
 
-`usine.d.ts` has every type, and the names of the icons.
-
 ## Fix a script that fails
 
-If a version that you save has an error, the version before it keeps running, and a message names the file, the line, and the error. Correct the file and save it again.
+If a version that you save has an error, the version before it keeps running, and a message names the file, the line, and the error. If the script runs for too long at its start, for example in a loop that never ends, the message names no place: `Couldn't reload init.js: it ran for too long`. Correct the file and save it again.
 
 When you save or reload a plugin that hasn't started, the app checks that its code compiles, but doesn't start it. If the code has an error, the same message shows, and the plugin's state is **Error** until you correct the file.
 
-To see what a script does, open **Desktop plugins…** from the account menu at the bottom of the sidebar and select the script. The details show its error, its commands and entries with their full IDs, and its log, which has what the script writes with `console.log`. An entry that repeats shows once, with the number of times and the time of the last one, such as `×89, last at 14:05:09`.
+To see what a script does, open **Desktop plugins…** from the account menu at the bottom of the sidebar and select the script. The details show its error, its commands and entries with their full IDs, and its log, which has what the script writes with [`console`](#what-the-language-has). An entry that repeats shows once, with the number of times and the time of the last one, such as `×89, last at 14:05:09`.
 
 - If a script fails at its first start, the app applies nothing of it.
 - If the function of a status bar entry fails, the entry shows the script's name in red. Select it to open the details.
