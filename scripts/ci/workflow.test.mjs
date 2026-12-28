@@ -952,7 +952,10 @@ test("the rune job checks formatting, Clippy, dependencies, tests, pins and app-
   const job = workflow.jobs.rune;
   assert.ok(job, "rune job exists");
   assert.equal(job["runs-on"], "ubuntu-latest");
-  assert.ok(job["timeout-minutes"] > 0 && job["timeout-minutes"] <= 25);
+  assert.ok(
+    job["timeout-minutes"] >= 40 && job["timeout-minutes"] <= 45,
+    "a build without a cache takes about 25 minutes before the tests start",
+  );
   assert.equal(job.permissions, undefined, "rune inherits read-only workflow permissions");
 
   const actions = job.steps.filter(({ uses }) => uses).map(({ uses }) => uses);
@@ -962,6 +965,11 @@ test("the rune job checks formatting, Clippy, dependencies, tests, pins and app-
   }
   const cacheStep = job.steps.find(({ uses }) => uses?.startsWith("Swatinem/rust-cache@"));
   assert.equal(cacheStep.with.workspaces, "apps/rune -> target");
+  assert.equal(
+    cacheStep.with["save-if"],
+    "${{ github.ref == 'refs/heads/main' }}",
+    "a pull request's copy of the cache would evict the one that main saved",
+  );
 
   const runs = job.steps.map(({ run }) => run ?? "").join("\n");
   assert.match(
