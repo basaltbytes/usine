@@ -203,8 +203,8 @@ export const progressOf = (error: ExecutorError): Option.Option<HarnessProgress>
  * - `pull`: the preflight pulls the image, so the machine gets a tag that moved in the registry.
  * - `defer`: the preflight checks the image that the machine has. A machine without the image
  *   checks with a manifest request that the registry has it, skips the checks that run the image,
- *   and the report names the image in `missingImage`. A configuration save uses it, so the save
- *   doesn't wait for a download.
+ *   and the report names the image in `missingImage`. The report names an image whose tag can move
+ *   in `unpulledImage`. A configuration save uses it, so the save doesn't wait for a download.
  */
 export type PreflightImage = "pull" | "defer";
 
@@ -230,6 +230,12 @@ export interface PreflightReport {
    * containers.
    */
   readonly missingImage: Option.Option<ContainerImage>;
+  /**
+   * The Attempt image that a `defer` preflight checked as the machine has it, although its tag can
+   * have moved in the registry: a later `pull` preflight gets the latest. `None` if the preflight
+   * pulled the image, its reference names one build, or the Worker runs no containers.
+   */
+  readonly unpulledImage: Option.Option<ContainerImage>;
   /**
    * The limits of each Attempt container, the ones `usine.yaml` sets and the ones derived from
    * the machine. `None` if the Worker runs no containers or the preflight checked no machine.
@@ -258,6 +264,7 @@ export const fullPreflight: PreflightReport = {
   degraded: Option.none(),
   deferred: Option.none(),
   missingImage: Option.none(),
+  unpulledImage: Option.none(),
   containerLimits: Option.none(),
   findings: [],
   gatewayUpgrade: Option.none(),

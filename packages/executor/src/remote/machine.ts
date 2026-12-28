@@ -135,12 +135,13 @@ export interface RemoteWorker<M extends RemoteMachine> {
   readonly isolation: (machine: M) => Effect.Effect<AttemptIsolation, ExecutorError>;
   /**
    * Gets `machine` ready for a new Attempt's checkout and container, and checks it, such as its
-   * free disk space. A reattachment skips it. Defaults to doing nothing.
+   * free disk space. Returns how the Attempt runs, such as with an image that it pulled. A
+   * reattachment skips it. Defaults to returning `isolation`.
    */
   readonly beforeCheckout?: (
     machine: M,
     isolation: AttemptIsolation,
-  ) => Effect.Effect<void, ExecutorError>;
+  ) => Effect.Effect<AttemptIsolation, ExecutorError>;
   /**
    * Whether the Worker kind runs Attempt containers. If true, each existing checkout's container
    * marker decides how a reattachment or recovery runs commands in it.

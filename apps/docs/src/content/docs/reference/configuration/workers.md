@@ -85,9 +85,11 @@ The tag of `container.image` decides when usine pulls the image:
 | A tag without a digit, or no tag | `desktop`, `latest` | At preflight and before each new attempt. |
 | A tag with a digit, or a digest | `node-24`, `1.2`, `desktop-claude-2.1.354-…`, `@sha256:…` | At preflight, and before an attempt only if the machine doesn't have the image. |
 
-With a moving tag, the next attempt after a build uses the new image, and running attempts keep theirs. If a pull fails, attempts use the image on the machine, and usine logs a warning. Saving a configuration doesn't pull an image that the machine already has.
+With a moving tag, the next attempt after a build uses the new image, and running attempts keep theirs. If a pull fails, attempts use the image on the machine, and usine logs a warning. Saving a configuration doesn't wait for a pull: usine checks the image that the machine has, and pulls a moving tag in the background after the save.
 
-When a pull changes the image, usine logs the old and the new digest at Info. **Instance > Workers** shows the digest in use: the registry's digest, or the image ID for an image that you built on the machine.
+usine checks the user ID of each new image before an attempt uses it. If the image can't write the attempts' checkouts, the worker takes no attempts until a preflight passes. usine retries preflight after `1`, `2`, and `5` minutes, then every `10` minutes.
+
+When a pull changes the image, usine logs the old and the new digest at Info. **Instance > Workers** shows the digest in use: the registry's digest, or the image ID for an image that you built on the machine or whose digest the container runtime can't tell.
 
 Use a full tag or a digest to keep the same tools in every attempt, or when the latest image has harness versions that your usine release doesn't support.
 

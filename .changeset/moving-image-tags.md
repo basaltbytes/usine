@@ -6,4 +6,4 @@
 "@usine/server": minor
 ---
 
-An SSH worker whose `container.image` has a moving tag, such as `ghcr.io/basaltbytes/usine-worker:desktop`, pulls the image before each new attempt as well as at preflight, so the next attempt after a build uses the new image. A moving tag has no digit; a worker with a versioned tag or a digest pulls as before. When a pull changes the image, the server logs the old and the new digest, and the worker's page shows the digest in use.
+An SSH worker whose `container.image` has a moving tag, such as `ghcr.io/basaltbytes/usine-worker:desktop`, pulls the image before each new attempt as well as at preflight, so the next attempt after a build uses the new image. A moving tag has no digit; a worker with a versioned tag or a digest pulls as before. After a configuration save, a background preflight pulls a moving tag. Before an attempt uses a new image, usine checks its user ID, and an image that can't run attempts holds the worker until a preflight passes. When a pull changes the image, the server logs the old and the new digest, and the worker's page shows the digest in use.

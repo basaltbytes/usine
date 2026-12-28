@@ -181,7 +181,7 @@ export type ContainerImage = typeof ContainerImage.Type;
  * image that no registry gave the machine.
  */
 export const ImageDigest = Schema.String.check(
-  Schema.isPattern(/^sha256:[0-9a-f]+$/u, { message: "Expected a sha256 image digest" }),
+  Schema.isPattern(/^sha256:[0-9a-f]{64}$/u, { message: "Expected a sha256 image digest" }),
 ).pipe(
   // Stryker disable next-line StringLiteral: The brand distinguishes types at compile time. The check validates the digest.
   Schema.brand("ImageDigest"),

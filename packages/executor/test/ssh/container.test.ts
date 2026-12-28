@@ -480,7 +480,7 @@ describe("SSH Worker with Docker", () => {
         const report = yield* executor.preflight(WORKER, [TEST_AGENT.brain], 1);
         assert.isTrue(Option.isNone(report.degraded));
         assert.include(logs.lines.join("\n"), '"sizeKiB":4096');
-        assert.include(linesOf(machine), `exec 'docker' 'pull' '--quiet' '${ATTEMPT_IMAGE}'`);
+        assert.include(linesOf(machine), `exec 'docker' 'pull' '${ATTEMPT_IMAGE}'`);
         const probes = machine.state.calls.filter(({ line }) => line.includes("'claude'"));
         assert.isNotEmpty(probes);
         for (const { container } of probes)

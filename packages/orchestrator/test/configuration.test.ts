@@ -274,6 +274,8 @@ const claudeLoggedOut = WorkerCapabilityError.make({
   }),
 });
 
+const imageDigest = ImageDigest.make(`sha256:${"4b".repeat(32)}`);
+
 const workers = Layer.succeed(WorkerStatus)({
   checking: Effect.succeed(new Set()),
   runPreflight: () => Effect.die("unused"),
@@ -288,9 +290,7 @@ const workers = Layer.succeed(WorkerStatus)({
   machineStarts: Effect.succeed([]),
   provisioning: Effect.succeed([]),
   reconnecting: Effect.succeed([]),
-  imageDigests: Effect.succeed(
-    new Map([[WorkerName.make("eu-1"), ImageDigest.make("sha256:4b4b")]]),
-  ),
+  imageDigests: Effect.succeed(new Map([[WorkerName.make("eu-1"), imageDigest]])),
   preflights: Effect.sync(() => {
     const codex = BrainSpec.make({
       harness: Harness.make("codex"),
@@ -544,7 +544,7 @@ describe("Configuration view", () => {
       });
       assert.deepStrictEqual(onSsh.containerLimits, { cpus: 1.16, memoryMib: 2389, pids: 20325 });
       assert.isNull(onLocal.containerLimits);
-      assert.strictEqual(onSsh.imageDigest, "sha256:4b4b");
+      assert.strictEqual(onSsh.imageDigest, imageDigest);
       assert.isNull(onLocal.imageDigest);
       assert.deepStrictEqual(onSsh.findings, [kernelLogFinding]);
       assert.deepStrictEqual(onLocal.findings, []);

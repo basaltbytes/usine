@@ -105,3 +105,17 @@ export const respondToTemporaryDirectories = (
     };
   return undefined;
 };
+
+/** What `podman info` reports on a supported machine. */
+export const podmanInfo = () => ({
+  version: { Version: "5.4.2" },
+  host: {
+    security: { rootless: true },
+    serviceIsRemote: false,
+    cgroupVersion: "v2",
+    cgroupManager: "systemd",
+    cgroupControllers: ["cpu", "memory", "pids"],
+    kernel: "6.12.43+deb13-amd64",
+    ociRuntime: { name: "crun", version: "crun version 1.21" },
+  },
+});

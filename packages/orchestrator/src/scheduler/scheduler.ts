@@ -60,7 +60,7 @@ import {
 import { credentialHolderOf } from "../credential-holders.ts";
 import { type LeaseCandidate, aheadCount, leaseOrder, passedCount } from "../lease-order.ts";
 import { type ProvisioningPause, type QueuedRun, WorkerStatus } from "../worker-status.ts";
-import { asAttemptFailure } from "./attempt-failure.ts";
+import { asAttemptFailure, holdsWorker } from "./attempt-failure.ts";
 import { type ImageDigests, noImageDigests, publishingImageChange } from "./image-digests.ts";
 import { type PassedCheck, preflightFor } from "./preflight.ts";
 import { decisionsWithNewLists, type PreflightRoster, reloadChecks, rosterOf } from "./roster.ts";
@@ -1035,7 +1035,7 @@ export const stepExecutorLayer = (
                   : Effect.void,
               ),
               Effect.tapError((error) =>
-                error._tag === "WorkerCapabilityError" && error.capability === "disk"
+                holdsWorker(error)
                   ? instances.get.pipe(
                       Effect.flatMap(({ agents }) =>
                         preflight.attemptFailed(execution.attempt.worker, rosterOf(agents), error),

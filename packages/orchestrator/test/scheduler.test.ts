@@ -4,14 +4,12 @@ import { PluginName } from "@usine/core/plugin";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceScope } from "@usine/core/access";
 import { ChangeBus, changeBusLayer, type ScopedChange } from "@usine/core/changes";
-import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import type { Agent } from "@usine/core/agent";
 import { HarnessUnavailableError } from "@usine/core/agent/capability";
 import { Attempt, AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
-import { InstanceDirectory } from "@usine/core/instance";
 import { rawItemRef, ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
@@ -67,11 +65,22 @@ import { sshStepExecutorLayer } from "../src/ssh.ts";
 import { type WorkerPreflight, WorkerStatus } from "../src/worker-status.ts";
 import { fixedConfigLayer } from "./support/current-instance.ts";
 import { testAppLayer } from "./support/github-app.ts";
-import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
+import { writeInstanceFiles } from "./support/instance-folder.ts";
 import { attachedSourcesLayer, schedulerTestLayer } from "./support/sources.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { RunningSources } from "../src/plugins/supervisor.ts";
 import { startupChecked } from "./support/startup-checks.ts";
+import {
+  instanceFiles,
+  type LocalWorkers,
+  localWorkers,
+  pausedWorker,
+  sshWorker,
+  usineYaml,
+  withInstance,
+  withWorkers,
+  writeLocalWorkers,
+} from "./support/worker-instance.ts";
 import { gitHubPlugin } from "@usine/plugin-github";
 import { payloadLabels as gitHubLabels } from "@usine/github/items";
 import { gitHubSourceStreams } from "@usine/plugin-github";
@@ -371,93 +380,6 @@ describe("Worker scheduler startup", () => {
   );
 });
 
-type LocalWorkers = ReadonlyArray<readonly [name: string, slots: number]>;
-
-const localWorkers = (workers: LocalWorkers) =>
-  workers
-    .map(
-      ([name, max]) => `  - name: ${name}
-    kind: local
-    max_concurrent_attempts: ${max}
-`,
-    )
-    .join("");
-
-const writeLocalWorkers = (root: InstanceDirectory, workers: LocalWorkers) =>
-  writeInstanceFiles(root, [["usine.yaml", usineYaml(localWorkers(workers))]]);
-
-const pausedWorker = (name: string, max: number) => `  - name: ${name}
-    kind: local
-    max_concurrent_attempts: ${max}
-    paused: true
-`;
-
-const sshWorker = (name: string, max: number, destination = `usine@${name}`) => `  - name: ${name}
-    kind: ssh
-    max_concurrent_attempts: ${max}
-    destination: ${destination}
-    root: /srv/usine
-`;
-
-const usineYaml = (workers: string) => `version: 1
-repos:
-  - name: basaltbytes/usine
-workers:
-${workers}`;
-
-const instanceFiles = (workers: string) =>
-  [
-    ["usine.yaml", usineYaml(workers)],
-    [
-      "agents/developer.md",
-      `---
-harness: codex
-model: gpt-5.6-sol
-effort: high
----
-Implement the issue.
-`,
-    ],
-    [
-      "loops/start-dev.md",
-      `---
-trigger:
-  on: github.issue
-  if: item.labels.nodes.exists(label, label.name == "ready")
-agent: developer
-step: implement
----
-Implement issue #{{ item.number }}.
-`,
-    ],
-  ] as const;
-
-/** Runs `test` against a reloadable instance in a new folder with `files`. */
-const withInstance = <A, E>(
-  files: ReadonlyArray<readonly [string, string]>,
-  test: (
-    root: InstanceDirectory,
-  ) => Effect.Effect<A, E, CurrentInstance | FileSystem.FileSystem | Path.Path>,
-) =>
-  Effect.gen(function* () {
-    const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
-      prefix: "usine-workers-",
-    });
-    const root = InstanceDirectory.make(directory);
-    yield* writeInstanceFiles(root, files);
-    return yield* test(root).pipe(Effect.provide(reloadableInstanceLayer(root)));
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
-
-/**
- * Runs `test` against a reloadable instance in a new folder whose `usine.yaml` declares `workers`.
- */
-const withWorkers = <A, E>(
-  workers: string,
-  test: (
-    root: InstanceDirectory,
-  ) => Effect.Effect<A, E, CurrentInstance | FileSystem.FileSystem | Path.Path>,
-) => withInstance(instanceFiles(workers), test);
-
 /** Builds the scheduler on the current instance with a `recordingExecutor`, and checks its Workers. */
 const schedulerContext = (
   preflighted: Array<string>,
@@ -485,7 +407,8 @@ const startScheduler = (...args: Parameters<typeof schedulerContext>) =>
  * Returns an executor of `kind` whose preflight records `worker xN: model` for each check, and
  * its image mode in `images` if given, and fails for the Workers in `failing`. A `defer`
  * preflight runs `deferring` first and reports `MISSING_IMAGE` for a Worker in `missingImage`.
- * A `pull` preflight of such a Worker runs `pulling` first. With `prepareFailure`,
+ * A `defer` preflight reports `MOVING_IMAGE` as not pulled for a Worker in `movingImage`. A `pull`
+ * preflight of a Worker in either list runs `pulling` first. With `prepareFailure`,
  * preparation fails with that error.
  */
 const recordingExecutor = (
@@ -496,6 +419,7 @@ const recordingExecutor = (
     readonly prepareFailure?: WorkerCapabilityError;
     readonly images?: Array<PreflightImage | undefined>;
     readonly missingImage?: ReadonlyArray<string>;
+    readonly movingImage?: ReadonlyArray<string>;
     readonly deferring?: Effect.Effect<void>;
     readonly pulling?: Effect.Effect<void>;
   },
@@ -519,7 +443,8 @@ const recordingExecutor = (
         options.images?.push(image);
         const missing = options.missingImage?.includes(worker) === true;
         if (image === "defer") yield* options.deferring ?? Effect.void;
-        if (missing && image === "pull") yield* options.pulling ?? Effect.void;
+        const moving = options.movingImage?.includes(worker) === true;
+        if ((missing || moving) && image === "pull") yield* options.pulling ?? Effect.void;
         if (options.failing?.includes(worker) === true)
           return yield* WorkerCapabilityError.make({
             worker,
@@ -533,11 +458,14 @@ const recordingExecutor = (
               deferred: Option.some("Checked by the preflight that pulls the attempt image."),
               missingImage: Option.some(MISSING_IMAGE),
             }
-          : fullPreflight;
+          : moving && image === "defer"
+            ? { ...fullPreflight, unpulledImage: Option.some(MOVING_IMAGE) }
+            : fullPreflight;
       }),
   });
 
 const MISSING_IMAGE = ContainerImage.make("ghcr.io/basaltbytes/usine-worker:next");
+const MOVING_IMAGE = ContainerImage.make("ghcr.io/basaltbytes/usine-worker:desktop");
 
 const runOf = (second: number) => RunId.make(`run-${second}`);
 
@@ -1377,20 +1305,19 @@ describe("Worker scheduler on reload", () => {
       ),
   );
 
-  it.effect(
-    "fails an Attempt on a Worker out of disk space for a retry and holds the Worker until a preflight passes",
-    () =>
+  it.effect.each(["disk", "container"] as const)(
+    "fails an Attempt on a Worker with a %s failure for a retry and holds the Worker until a preflight passes",
+    (capability) =>
       withWorkers(localWorkers([["local", 1]]), () =>
         Effect.gen(function* () {
           const preflighted: Array<string> = [];
-          const message =
-            'SSH worker "local" has 1.0 GiB free on /, below its threshold of 10 GiB.';
+          const message = 'SSH worker "local" can\'t run an attempt.';
           const context = yield* schedulerContext(preflighted, {
             prepareFailure: WorkerCapabilityError.make({
               worker: local,
-              capability: "disk",
+              capability,
               message,
-              cause: new Error("/=1.0 GiB"),
+              cause: new Error("the machine isn't ready"),
             }),
           });
           const steps = Context.get(context, StepExecutor);
@@ -1408,7 +1335,7 @@ describe("Worker scheduler on reload", () => {
           )?.prerequisites;
           assert(prerequisites !== undefined && Option.isSome(prerequisites));
           assert(prerequisites.value._tag === "Failed");
-          assert.deepStrictEqual(prerequisites.value.capability, Option.some("disk"));
+          assert.deepStrictEqual(prerequisites.value.capability, Option.some(capability));
           assert.strictEqual(
             (yield* status.slots).find(({ worker }) => worker === local)?.capacity,
             0,
@@ -1552,6 +1479,89 @@ describe("Worker scheduler on reload", () => {
           assert.strictEqual(images.at(-1), "pull", "an on-demand preflight pulls the image");
         }).pipe(Effect.scoped),
       ),
+  );
+
+  it.effect(
+    "pulls a moving tag after a reload checked the machine's image, and holds the Worker only if that fails",
+    () =>
+      withWorkers(localWorkers([["local", 1]]), (root) =>
+        Effect.gen(function* () {
+          const instances = yield* CurrentInstance;
+          const images: Array<PreflightImage | undefined> = [];
+          const failing: Array<string> = [];
+          const pulls = yield* Queue.unbounded<void>();
+          const turns = yield* Queue.unbounded<void>();
+          const context = yield* schedulerContext([], {
+            images,
+            failing,
+            movingImage: ["spare"],
+            pulling: Queue.offer(pulls, undefined).pipe(Effect.andThen(Queue.take(turns))),
+          });
+          const scheduler = Context.get(context, StepExecutor);
+          const status = Context.get(context, WorkerStatus);
+          const agent = yield* developer;
+          yield* scheduler.reserve(runOf(1), submission(agent, 1), Option.none());
+          yield* writeLocalWorkers(root, [
+            ["local", 1],
+            ["spare", 1],
+          ]);
+
+          yield* instances.reload;
+
+          yield* Queue.take(pulls);
+          assert.deepStrictEqual(images, ["pull", "defer", "pull"]);
+          const lease = yield* scheduler.reserve(runOf(2), submission(agent, 2), Option.none());
+          assert.strictEqual(lease.worker, spare, "the Worker takes Attempts during the pull");
+          yield* lease.release;
+
+          failing.push("spare");
+          yield* Queue.offer(turns, undefined);
+          const refused = yield* status.unavailable.pipe(
+            Effect.repeat({ until: (unavailable) => unavailable.length > 0 }),
+          );
+          assert.deepStrictEqual(
+            refused.map(({ worker }) => worker),
+            [spare],
+          );
+
+          failing.length = 0;
+          yield* TestClock.adjust("1 minute");
+          yield* Queue.take(pulls);
+          yield* Queue.offer(turns, undefined);
+          const recovered = yield* status.unavailable.pipe(
+            Effect.repeat({ until: (unavailable) => unavailable.length === 0 }),
+          );
+          assert.deepStrictEqual(recovered, []);
+        }).pipe(Effect.scoped),
+      ),
+  );
+
+  it.live("stops the pull of a moving tag when a reload removes the Worker", () =>
+    withWorkers(localWorkers([["local", 1]]), (root) =>
+      Effect.gen(function* () {
+        const instances = yield* CurrentInstance;
+        const pulling = yield* Deferred.make<void>();
+        const interrupted = yield* Deferred.make<void>();
+        yield* schedulerContext([], {
+          movingImage: ["spare"],
+          pulling: Deferred.succeed(pulling, undefined).pipe(
+            Effect.andThen(Effect.never),
+            Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)),
+          ),
+        });
+        yield* writeLocalWorkers(root, [
+          ["local", 1],
+          ["spare", 1],
+        ]);
+        yield* instances.reload;
+        yield* Deferred.await(pulling);
+
+        yield* writeLocalWorkers(root, [["local", 1]]);
+        yield* instances.reload;
+
+        yield* Deferred.await(interrupted).pipe(Effect.timeout("3 seconds"));
+      }).pipe(Effect.scoped),
+    ),
   );
 
   it.effect(
@@ -1803,6 +1813,8 @@ const sshSchedulerContext = (
     readonly failing?: ReadonlyArray<string>;
     readonly images?: Array<PreflightImage | undefined>;
     readonly missingImage?: ReadonlyArray<string>;
+    readonly movingImage?: ReadonlyArray<string>;
+    readonly pulling?: Effect.Effect<void>;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -2078,17 +2090,20 @@ describe("SSH Workers on reload", () => {
     ),
   );
 
-  it.live(
-    "preflights an SSH Worker whose connection changed without pulling, then pulls the missing image",
-    () =>
+  it.live.each(["missingImage", "movingImage"] as const)(
+    "preflights an SSH Worker whose connection changed without pulling, then pulls its %s",
+    (state) =>
       withWorkers(sshWorker("build-1", 1), (root) =>
         Effect.gen(function* () {
           const instances = yield* CurrentInstance;
           const images: Array<PreflightImage | undefined> = [];
+          const pulls = yield* Queue.unbounded<void>();
           const scheduler = yield* startSshScheduler([], {
             images,
-            missingImage: ["build-1"],
+            [state]: ["build-1"],
+            pulling: Queue.offer(pulls, undefined),
           });
+          yield* Queue.take(pulls);
           assert.deepStrictEqual(images, ["pull"], "startup pulls the image");
 
           yield* writeInstanceFiles(root, [
@@ -2100,6 +2115,7 @@ describe("SSH Workers on reload", () => {
           const lease = yield* scheduler.reserve(runOf(1), submission(agent, 1), Option.none());
 
           assert.strictEqual(lease.worker, build1);
+          yield* Queue.take(pulls);
           assert.deepStrictEqual(
             images,
             ["pull", "defer", "pull"],

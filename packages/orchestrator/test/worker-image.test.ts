@@ -7,8 +7,9 @@ import { RunId } from "@usine/core/run";
 import { ImageDigest, WorkerName } from "@usine/core/worker";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { Executor, ExecutorOperationError, fullPreflight } from "@usine/executor";
+import { SshWorkers } from "@usine/executor/ssh";
 import { Context, Effect, Layer, Option, Ref, Schema } from "effect";
-import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
+import { sshStepExecutorLayer } from "../src/ssh.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
 import { submission } from "./local-worker/support.ts";
 import { fixedConfigLayer } from "./support/current-instance.ts";
@@ -18,6 +19,7 @@ import { schedulerTestLayer } from "./support/sources.ts";
 import { startupChecked } from "./support/startup-checks.ts";
 
 const worker = WorkerName.make("eu-1");
+const movedDigest = ImageDigest.make(`sha256:${"bb".repeat(32)}`);
 
 const sink = {
   append: () => Effect.void,
@@ -34,7 +36,7 @@ describe("the image digest of a Worker", () => {
     Effect.gen(function* () {
       const bus = yield* ChangeBus;
       const digests = yield* Ref.make<ReadonlyMap<WorkerName, ImageDigest>>(new Map());
-      const latest = yield* Ref.make(ImageDigest.make("sha256:aa"));
+      const latest = yield* Ref.make(ImageDigest.make(`sha256:${"aa".repeat(32)}`));
       const config = yield* Schema.decodeEffect(UsineConfig)({
         version: 1,
         repos: [{ name: "acme/demo" }],
@@ -56,9 +58,16 @@ describe("the image digest of a Worker", () => {
           ),
       });
       const context = yield* Layer.build(
-        stepExecutorLayer(config, [], { imageDigests: Ref.get(digests) }).pipe(
+        sshStepExecutorLayer(config, []).pipe(
           Layer.provide(schedulerTestLayer),
           Layer.provide(executor),
+          Layer.provide(
+            Layer.succeed(SshWorkers)({
+              addWorker: () => Effect.void,
+              removeWorker: () => Effect.void,
+              imageDigests: Ref.get(digests),
+            }),
+          ),
           Layer.provide(fixedConfigLayer(config)),
           Layer.provide(testAppLayer),
         ),
@@ -84,11 +93,11 @@ describe("the image digest of a Worker", () => {
 
       const first = yield* noticesOf("run-first");
       const unchanged = yield* noticesOf("run-unchanged");
-      yield* Ref.set(latest, ImageDigest.make("sha256:bb"));
+      yield* Ref.set(latest, movedDigest);
       const moved = yield* noticesOf("run-moved");
       assert.deepStrictEqual({ first, unchanged, moved }, { first: 1, unchanged: 0, moved: 1 });
       const current = yield* Context.get(context, WorkerStatus).imageDigests;
-      assert.strictEqual(current.get(worker), "sha256:bb");
+      assert.strictEqual(current.get(worker), movedDigest);
     }).pipe(Effect.scoped, Effect.provide(changeBusLayer)),
   );
 });

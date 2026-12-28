@@ -1,4 +1,5 @@
 // @module-tag timing
+import { fakeImageId } from "../fake-images.ts";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { assert, it } from "@effect/vitest";
 import { RemoteShell } from "@usine/agents/child-host";
@@ -335,6 +336,8 @@ it.live(
       yield* workers.addWorker(replacementAddress);
       machine.state.docker = "absent";
       yield* executor.preflight(WORKER, [TEST_AGENT.brain], 1);
+      const replaced = yield* workers.imageDigests;
+      assert.isFalse(replaced.has(WORKER), "the replacement has no container runtime");
       machine.state.docker = "running";
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -345,7 +348,13 @@ it.live(
       const originalRun = machine.state.calls.find(({ line }) =>
         line.startsWith("exec 'docker' 'run' '--detach' '--name' 'usine-remote-run_execute_1'"),
       );
-      assert.include(originalRun?.line, `'${originalImage}'`);
+      assert.include(originalRun?.line, `'${machine.state.imageId}'`);
+      assert.include(
+        machine.state.calls.map(({ line }) => line),
+        `exec 'docker' 'pull' '${originalImage}'`,
+      );
+      const afterLaunch = yield* workers.imageDigests;
+      assert.isFalse(afterLaunch.has(WORKER), "the image is the retired connection's");
       assert.include(
         originalRun?.line,
         "'--cpus' '2' '--memory' '4096m' '--memory-swap' '4096m' '--pids-limit' '4096'",
@@ -401,6 +410,7 @@ for (const [provider, address, mode] of [
           logs.lines.length = 0;
           logs.warnings.length = 0;
           logs.infos.length = 0;
+          machine.state.pulledImageId = fakeImageId("b0");
         }
         machine.state.imageOnMachine = false;
         machine.state.beforePull = Deferred.succeed(started, undefined).pipe(
@@ -431,6 +441,8 @@ for (const [provider, address, mode] of [
         const grant = yield* Fiber.join(creating);
         assert.strictEqual(Option.isSome(grant.checked), mode === "preflight");
         assert.strictEqual((yield* machines.machines)[0]?.state, "ready");
+        const digests = yield* (yield* SshWorkers).imageDigests;
+        assert.strictEqual(digests.get(WORKER), machine.state.pulledImageId);
         assert.lengthOf(
           logs.lines.filter((line) => line.includes("Pulled the attempt image")),
           1,
