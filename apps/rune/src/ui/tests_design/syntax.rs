@@ -1,7 +1,9 @@
 use super::{SIZES, mount_scene};
 use crate::state::{AppState, WalkthroughDiffMode};
+use crate::ui::components::code_lines::syntax_theme;
 use rune::color::srgb_encode;
 use rune::{Color, Pixels, Runtime};
+use rune_kit::syntax::Syntax;
 use serde_json::json;
 use usine_rune_core::commands::ConfigurationWriteError;
 use usine_rune_core::walkthrough::CodeView;
@@ -126,7 +128,17 @@ fn transcript_edit_shows_rust_syntax_colors() {
 #[test]
 fn history_shows_json_syntax_colors() {
     let (mut rt, _rx) = mount_scene("history", SIZES[0], |_| {});
-    assert_highlighted(&mut rt, "history-diff-", r#"+   "effort": "high","#);
+    let syntax = syntax_theme(&rt.state.theme);
+    // The hunk starts after the opening brace, without which keys look like strings.
+    for (code, key, value) in [
+        (r#"    "name": "coding-agent","#, "name", "coding-agent"),
+        (r#"-   "effort": "medium","#, "effort", "medium"),
+        (r#"+   "effort": "high","#, "effort", "high"),
+    ] {
+        let pixels = line_pixels(&mut rt, "history-diff-", code);
+        assert_token_color(&pixels, code, key, syntax.color(Syntax::Property));
+        assert_token_color(&pixels, code, value, syntax.color(Syntax::String));
+    }
 }
 
 #[test]
