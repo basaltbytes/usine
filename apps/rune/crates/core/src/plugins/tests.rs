@@ -714,6 +714,33 @@ async fn a_folder_made_again_at_once_stays_watched() {
     until(&mut events, has("3")).await;
 }
 
+/// Catches saves in the folder of the settings that no longer apply after another folder took its
+/// place, as when the user restores a backup. The watcher doesn't report this on Windows.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replaced_folder_of_the_settings_stays_watched() {
+    let work = tempfile::tempdir().expect("a folder");
+    let root = work.path();
+    for (folder, init) in [("settings", "1"), ("staged", "2")] {
+        write(root, &format!("{folder}/init.js"), init);
+        write(root, &format!("{folder}/lib/read.js"), init);
+    }
+    let (sent, mut events) = mpsc::unbounded_channel();
+    let folders = ScriptFolders::new(root.join("settings"), Vec::new());
+    let (_reader, reads) = start_counted(folders, sent, |_| {});
+    until(&mut events, has("1")).await;
+
+    fs::rename(root.join("settings"), root.join("backup")).expect("the folder goes");
+    fs::rename(root.join("staged"), root.join("settings")).expect("another folder comes");
+    until(&mut events, has("2")).await;
+    settled(&reads).await;
+
+    write(root, "settings/init.js", "3");
+    until(&mut events, has("3")).await;
+    write(root, "settings/lib/read.js", "3");
+    until(&mut events, has_file("lib/read.js", "3")).await;
+}
+
 /// Catches a read for each change beside or above a folder of the command line, before the folder
 /// is there and after, also when a link leads to it.
 #[tokio::test(flavor = "multi_thread")]

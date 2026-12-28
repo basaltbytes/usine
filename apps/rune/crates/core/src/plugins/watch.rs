@@ -291,13 +291,23 @@ impl Watches {
         self.sources = wanted.sources;
     }
 
-    /// Forgets the watch of a folder that is gone, so that a new one with its name gets another.
+    /// Forgets the watch of a folder that is gone, so that a new one with its name gets another. The
+    /// system doesn't report the watched folders in a folder that was renamed, so theirs go too.
     fn lost(&mut self, path: PathBuf) {
-        if self.watched.remove(&path).is_some()
-            && let Some(watcher) = &mut self.watcher
-        {
-            unwatch(watcher.as_mut(), &path);
+        // Every path starts with the empty one, which says that no folder is gone.
+        if path.as_os_str().is_empty() {
+            return;
         }
+        let Some(watcher) = &mut self.watcher else {
+            return;
+        };
+        self.watched.retain(|folder, _| {
+            let stays = !folder.starts_with(&path);
+            if !stays {
+                unwatch(watcher.as_mut(), folder);
+            }
+            stays
+        });
     }
 }
 
@@ -384,9 +394,10 @@ impl Roots {
 
     /// Whether a change at `path` can be one of a script. The app writes `config.json` in the
     /// folder `config`, and often. In the folder of a plugin, an install fills `node_modules`.
-    /// Beside a folder that doesn't exist yet, anything can change.
+    /// Beside a folder that doesn't exist yet, anything can change. Another folder can also take the
+    /// place of `config` itself.
     fn concern(&self, path: &Path) -> bool {
-        if self.extra.iter().any(|folder| folder.starts_with(path)) {
+        if path == self.config || self.extra.iter().any(|folder| folder.starts_with(path)) {
             return true;
         }
         if path.parent() == Some(&self.config) {
