@@ -38,6 +38,7 @@ use crate::state::Route;
 use engine::{Built, Cause, Compiler, Engine, Job, Running};
 use faults::cut_problem;
 use log::{ScriptLine, ScriptLog};
+pub(crate) use register::AddedCommand;
 use snapshots::Snapshots;
 use version::Accepted;
 use watchdog::Watchdog;

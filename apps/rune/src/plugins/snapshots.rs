@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use usine_rune_core::api::types::{BoardItemLink, NeedView, RunSummaryView, StallReasonView};
 
@@ -63,33 +64,43 @@ pub(super) struct Snapshot {
     pub revision: u64,
 }
 
-pub(super) struct Snapshots([RefCell<Snapshot>; View::ALL.len()]);
+pub(super) struct Snapshots {
+    views: [RefCell<Snapshot>; View::ALL.len()],
+    /// Tells the time that the ages in entries count to.
+    pub clock: Rc<dyn Fn() -> DateTime<Utc>>,
+}
 
 impl Default for Snapshots {
     fn default() -> Self {
-        Self(std::array::from_fn(|_| {
-            RefCell::new(Snapshot {
-                value: Rc::new(Value::Null),
-                revision: 0,
-            })
-        }))
+        let nothing = || Snapshot {
+            value: Rc::new(Value::Null),
+            revision: 0,
+        };
+        Self {
+            views: std::array::from_fn(|_| RefCell::new(nothing())),
+            clock: Rc::new(Utc::now),
+        }
     }
 }
 
 impl Snapshots {
+    pub fn now(&self) -> DateTime<Utc> {
+        (self.clock)()
+    }
+
     pub fn get(&self, view: View) -> Snapshot {
-        self.0[view as usize].borrow().clone()
+        self.views[view as usize].borrow().clone()
     }
 
     pub fn revision(&self, view: View) -> u64 {
-        self.0[view as usize].borrow().revision
+        self.views[view as usize].borrow().revision
     }
 
     /// Reads the app's data again. A view that is the same keeps its revision.
     pub fn update(&self, state: &AppState) {
         for view in View::ALL {
             let value = view.read(state);
-            let mut held = self.0[view as usize].borrow_mut();
+            let mut held = self.views[view as usize].borrow_mut();
             if *held.value != value {
                 held.value = Rc::new(value);
                 held.revision += 1;

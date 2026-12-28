@@ -178,6 +178,58 @@ impl fmt::Display for SkippedBinding {
     }
 }
 
+#[derive(Clone)]
+pub(super) struct DefaultChord {
+    chord: Chord,
+    target: Option<String>,
+    shown: ShownKey,
+}
+
+/// When hints show a default chord that an earlier command has too.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ShownKey {
+    Always,
+    /// While no earlier command takes it. See [`Command::chord_if_free`].
+    IfFree,
+}
+
+impl Command {
+    /// Adds a default chord. Hints show the first one. On a command that needs a target, use
+    /// [`Self::chord_on`]: this chord is skipped, and stays free for other commands.
+    pub fn chord(self, chord: Chord) -> Self {
+        self.with_chord(chord, None, ShownKey::Always)
+    }
+
+    /// Adds a default chord for a command whose author can't know which commands of the app have
+    /// it. While a command that was registered earlier takes the chord, hints don't show it here.
+    pub fn chord_if_free(self, chord: Chord) -> Self {
+        self.with_chord(chord, None, ShownKey::IfFree)
+    }
+
+    /// Adds a default chord that runs the command on `target`.
+    pub fn chord_on(self, chord: Chord, target: impl Into<String>) -> Self {
+        self.with_chord(chord, Some(target.into()), ShownKey::Always)
+    }
+
+    fn with_chord(mut self, chord: Chord, target: Option<String>, shown: ShownKey) -> Self {
+        self.chords.push(DefaultChord {
+            chord,
+            target,
+            shown,
+        });
+        self
+    }
+}
+
+/// A chord in effect for a command, for the controls that show it.
+pub(super) struct Hint {
+    pub call: CommandCall,
+    pub chord: Chord,
+    /// The commands that take the chord before this one while they can run. Empty unless the
+    /// command has the chord only [if it's free](Command::chord_if_free).
+    pub after: Vec<CommandCall>,
+}
+
 struct Binding {
     /// As its author wrote it, or the label of a chord from code.
     entry: String,
@@ -210,7 +262,7 @@ pub(super) struct Keymap {
     bindings: Vec<(Chord, Vec<CommandCall>)>,
     /// The chords in effect of each command, with the one to show first. The default ones are in
     /// the order that the command declares them.
-    hints: Vec<(CommandCall, Chord)>,
+    hints: Vec<Hint>,
     /// The default chords that have no effect, though nothing overrides them.
     skipped_defaults: Vec<SkippedBinding>,
     /// Changes with the bindings.
@@ -317,14 +369,25 @@ impl Keymap {
         self.bindings.extend(code);
         let set = self.bindings.iter();
         self.hints = set
-            .flat_map(|(chord, calls)| calls.iter().map(|call| (call.clone(), *chord)))
+            .flat_map(|(chord, calls)| {
+                calls.iter().map(|call| Hint {
+                    call: call.clone(),
+                    chord: *chord,
+                    after: Vec::new(),
+                })
+            })
             .collect();
 
         self.skipped_defaults.clear();
         let mut defaults: Vec<(Chord, Vec<CommandCall>)> = Vec::new();
         let on = commands.by_registration();
         for command in on.filter(|command| command.refusal(flags).is_none()) {
-            for (chord, target) in &command.chords {
+            for DefaultChord {
+                chord,
+                target,
+                shown,
+            } in &command.chords
+            {
                 if taken.iter().any(|other| same_keys(chord, other)) {
                     continue;
                 }
@@ -339,10 +402,15 @@ impl Keymap {
                     });
                     continue;
                 }
-                self.hints.push((call.clone(), *chord));
                 let shared = defaults
                     .iter_mut()
                     .find(|(other, _)| same_keys(chord, other));
+                let earlier = shared.as_ref().filter(|_| *shown == ShownKey::IfFree);
+                self.hints.push(Hint {
+                    call: call.clone(),
+                    chord: *chord,
+                    after: earlier.map(|(_, calls)| calls.clone()).unwrap_or_default(),
+                });
                 match shared {
                     Some((_, calls)) => calls.push(call),
                     None => defaults.push((*chord, vec![call])),
@@ -354,8 +422,20 @@ impl Keymap {
 
     /// Each chord in effect with its call. Of several that do the same, the first is the one to
     /// show.
-    pub(super) fn hints(&self) -> impl Iterator<Item = (&CommandCall, Chord)> {
-        self.hints.iter().map(|(call, chord)| (call, *chord))
+    pub(super) fn hints(&self) -> &[Hint] {
+        &self.hints
+    }
+
+    /// Whether a hint shows only while an earlier command leaves its chord free.
+    pub(super) fn has_conditional_hints(&self) -> bool {
+        self.hints.iter().any(|hint| !hint.after.is_empty())
+    }
+
+    /// The commands that `chord` runs, in the order to try them.
+    pub(super) fn on(&self, chord: &Chord) -> &[CommandCall] {
+        let mut bindings = self.bindings.iter();
+        let bound = bindings.find(|(other, _)| same_keys(chord, other));
+        bound.map_or(&[], |(_, calls)| calls)
     }
 
     pub(super) fn resolve(&self, ev: &KeyEvent, tx: &Tx) -> Option<(Chord, &[CommandCall])> {

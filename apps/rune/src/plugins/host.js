@@ -123,6 +123,24 @@ return (host) => {
     return engineTimeout(delay);
   };
 
+  // The engine writes dates in UTC without its `locale` feature, whose data adds 6 MB to the app.
+  const digits = (value, count) => String(value).padStart(count, "0");
+  const dayOf = (date) =>
+    [digits(date.getFullYear(), 4), digits(date.getMonth() + 1, 2), digits(date.getDate(), 2)].join(
+      "-",
+    );
+  const clockOf = (date) =>
+    [date.getHours(), date.getMinutes(), date.getSeconds()]
+      .map((part) => digits(part, 2))
+      .join(":");
+  const local = (write) =>
+    function () {
+      return Number.isNaN(this.getTime()) ? "Invalid Date" : write(this);
+    };
+  Date.prototype.toLocaleDateString = local(dayOf);
+  Date.prototype.toLocaleTimeString = local(clockOf);
+  Date.prototype.toLocaleString = local((date) => `${dayOf(date)} ${clockOf(date)}`);
+
   // What the script registered, by ID.
   const commands = new Map();
   const entries = new Map();

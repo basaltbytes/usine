@@ -31,7 +31,7 @@ pub(super) fn commands(others: &[Command]) -> Vec<Command> {
         .open_to_plugins()
         .chord(primary('t'))
         .available(opens_tabs)
-        .when(|s, _| s.palette_open || !shell::dialog_blocks_palette(s)),
+        .when(|s, keys| s.palette_open || !keys.held_by(shell::dialog_blocks_palette(s))),
         on_tab(ids::TAB_CLOSE, "Close tab", |s, tab, _| close(s, vec![tab]))
             .available(|s| shows_toolbar(s) && s.workspace.len() > 1)
             .chord(primary('w'))

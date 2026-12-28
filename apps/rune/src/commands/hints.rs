@@ -4,10 +4,20 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use rune::Chord;
 
+use super::keymap::Hint;
 use super::{CommandCall, CommandId, Commands, Run, page};
 use crate::state::AppState;
 
 impl AppState {
+    /// The title of the command that `chord` runs on this page, or its ID when it has no title.
+    /// `None` when the chord runs nothing here.
+    pub(crate) fn command_on(&self, chord: &Chord) -> Option<String> {
+        let commands = &self.commands;
+        let mut calls = commands.keymap.on(chord).iter();
+        let call = calls.find(|call| commands.takes_key(call, self, &commands.on_page()))?;
+        Some(commands.title(call, self))
+    }
+
     /// The chord to show for a command, or `None` when no key runs it. A chord bound without a
     /// target shows on the item that the key acts on now.
     pub fn chord(&self, call: impl Into<CommandCall>) -> Option<Chord> {
@@ -43,8 +53,9 @@ impl AppState {
         commands.keymap.revision.hash(&mut hasher);
         // The call of a control can name a run of the project on screen.
         self.route.active_project().hash(&mut hasher);
-        for (call, _) in commands.keymap.hints() {
-            commands.effect(call, self, |_| None).hash(&mut hasher);
+        for hint in commands.keymap.hints() {
+            let effect = commands.effect(&hint.call, self, |_| None);
+            (effect, commands.is_free(hint, self)).hash(&mut hasher);
         }
         let revision = hasher.finish();
         commands.keys_revision.set(Some(revision));
@@ -66,8 +77,30 @@ impl Commands {
                     && effect.is_some()
                     && self.effect(bound, state, &first) == effect
         };
-        let hints = self.keymap.hints();
-        hints.filter_map(move |(bound, chord)| does_the_same(bound).then_some(chord))
+        let hints = self.keymap.hints().iter();
+        hints
+            .filter(move |hint| does_the_same(&hint.call) && self.is_free(hint, state))
+            .map(|hint| hint.chord)
+    }
+
+    /// Whether the chord of `hint` runs its command on this page, and not one that goes before it.
+    fn is_free(&self, hint: &Hint, state: &AppState) -> bool {
+        let mut before = hint.after.iter();
+        !before.any(|call| self.takes_key(call, state, &self.on_page()))
+    }
+
+    fn title(&self, call: &CommandCall, state: &AppState) -> String {
+        let of_page = page::title(&self.page.borrow(), call);
+        let registered = || {
+            let command = self.get(&call.id)?;
+            let mut rows = Vec::new();
+            command.list(state, &mut rows);
+            let row = rows.into_iter().find(|row| row.call.as_ref() == Some(call));
+            Some(row.map_or_else(|| (command.title)(state).into_owned(), |row| row.title))
+        };
+        let title = of_page.or_else(registered);
+        let title = title.filter(|title| !title.is_empty());
+        title.unwrap_or_else(|| call.to_string())
     }
 
     /// The call with everything that decides what it does now. Two calls with the same effect do

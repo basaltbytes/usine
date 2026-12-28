@@ -5,18 +5,36 @@ mod entries;
 
 pub(crate) use entries::{can_open, connection_status, entries};
 
-use rune::{Cursor, El, Icon, Tx, col, el, icon, row, text};
+use rune::{Cursor, El, Icon, TextStyle, Tx, col, el, icon, row, text};
 
 use crate::commands::OpensPage;
-use crate::slots::{Mark, StatusItem, Tone};
+use crate::slots::{InNarrowBar, Mark, StatusItem, Tone};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{slot_bars, with_shortcut_help};
+use crate::ui::components::{slot_bars, slot_bars_width, with_shortcut_help};
 
 pub(crate) const HEIGHT: f32 = 24.0;
 
+/// Left and right of the bar.
+const BAR_PADDING: f32 = 6.0;
+/// Between two items.
+const ITEM_GAP: f32 = 2.0;
+/// Left and right in an item.
+const ITEM_PADDING: f32 = 7.0;
+/// Between the parts of an item.
+const PART_GAP: f32 = 6.0;
+const DOT: f32 = 8.0;
+const GLYPH: f32 = 13.0;
+/// The width that an item keeps when it [gives way](InNarrowBar::GivesWay).
+const LEAST_WIDTH: f32 = 80.0;
+/// The room for the text of an item that gives way: a few letters and the ellipsis. A mark that
+/// leaves less of [`LEAST_WIDTH`] goes first.
+const LEAST_WORDS: f32 = 30.0;
+/// How far the items fade at an edge past which more of them scroll.
+const SCROLL_FADE: f32 = 16.0;
+
 /// Places the status bar under `split`, which keeps the rest of the window's height.
-pub(super) fn under(state: &AppState, split: El) -> El {
+pub(super) fn under(state: &AppState, split: El, width: f32) -> El {
     col()
         .key("shell-frame")
         .w_full()
@@ -28,28 +46,145 @@ pub(super) fn under(state: &AppState, split: El) -> El {
                 .min_h(0.0)
                 .child(split),
         )
-        .child(view(state, &state.theme))
+        .child(view(state, width, &state.theme))
 }
 
-fn view(state: &AppState, theme: &UsineTheme) -> El {
+fn view(state: &AppState, width: f32, theme: &UsineTheme) -> El {
     let items = state.slots.status_bar.contents(state);
-    row()
+    let items = items.map(|(id, item)| Placed::new(id, item, theme));
+    let room = width - 2.0 * BAR_PADDING;
+    let items = fit(items.collect(), room, theme);
+    let scrolls = sum(&items, |placed| placed.least) > room;
+    let (stay, others): (Vec<_>, Vec<_>) = items
+        .into_iter()
+        .partition(|placed| scrolls && placed.item.in_narrow_bar == InNarrowBar::Stays);
+    let draw = |items: Vec<Placed>| -> Vec<El> {
+        let items = items.into_iter();
+        items.map(|placed| item(state, placed, theme)).collect()
+    };
+    let bar = row()
         .key("status-bar")
         .role("group")
         .label("Status bar")
         .w_full()
         .h(HEIGHT)
         .shrink_by(0.0)
-        .px(6.0)
-        .gap(2.0)
+        .px(BAR_PADDING)
+        .gap(ITEM_GAP)
         .center_y()
         .fill(theme.colors.sunken)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-        .border_layout()
-        .children(items.map(|(id, content)| item(state, id, content, theme)))
+        .border_layout();
+    if !scrolls {
+        return bar.children(draw(others));
+    }
+    let others = row().gap(ITEM_GAP).center_y().children(draw(others));
+    let others = el()
+        .key("bar-items")
+        .shrink()
+        .min_w(0.0)
+        .scroll_x()
+        .scroll_edge_fade(SCROLL_FADE)
+        .child(others);
+    bar.child(others).children(draw(stay))
 }
 
-fn item(state: &AppState, id: &str, item: StatusItem, theme: &UsineTheme) -> El {
+/// An item with the widths that it can have.
+struct Placed<'a> {
+    id: &'a str,
+    item: StatusItem,
+    /// The width of the item when it shows whole.
+    whole: f32,
+    /// The width that it can shrink to, without its mark when it is [`Self::crowded`].
+    least: f32,
+    /// Whether the mark leaves too little room for the text once the item shrinks.
+    crowded: bool,
+}
+
+impl<'a> Placed<'a> {
+    fn new(id: &'a str, item: StatusItem, theme: &UsineTheme) -> Self {
+        let measure = |words: &str, font| rune::text::measure(words, &[], font, None).0;
+        let mark = item.mark.and_then(|mark| match mark {
+            Mark::Dot(_) => Some(DOT),
+            Mark::Icon(_) => Some(GLYPH),
+            Mark::Meter { used, capacity } => slot_bars_width(used, capacity),
+        });
+        let words = measure(&item.text, words_font(&item, theme));
+        let detail = item.detail.as_deref();
+        let detail = detail.map(|detail| measure(detail, theme.kit.ty.small));
+        let chooser = item.opens_chooser.then_some(GLYPH);
+        let others = [mark, detail, chooser].into_iter().flatten().count();
+        let around = 2.0 * ITEM_PADDING + PART_GAP * others as f32;
+        let fixed = around + mark.unwrap_or(0.0) + chooser.unwrap_or(0.0);
+        let whole = fixed + words + detail.unwrap_or(0.0);
+
+        let gives_way = item.in_narrow_bar == InNarrowBar::GivesWay;
+        let crowded = gives_way && mark.is_some() && fixed + words.min(LEAST_WORDS) > LEAST_WIDTH;
+        let least = if crowded {
+            whole - mark.unwrap_or(0.0) - PART_GAP
+        } else {
+            whole
+        };
+        Self {
+            id,
+            item,
+            whole,
+            least: if gives_way {
+                least.min(LEAST_WIDTH)
+            } else {
+                least
+            },
+            crowded,
+        }
+    }
+
+    fn without_mark(self, theme: &UsineTheme) -> Self {
+        let item = StatusItem {
+            mark: None,
+            ..self.item
+        };
+        Self::new(self.id, item, theme)
+    }
+}
+
+/// Leaves out what has to give way for `items` to fit in `room`: the last items of scripts, and
+/// then the marks that would push the text out of an item that shrinks.
+fn fit<'a>(mut items: Vec<Placed<'a>>, room: f32, theme: &UsineTheme) -> Vec<Placed<'a>> {
+    let gives_way = |placed: &Placed| placed.item.in_narrow_bar == InNarrowBar::GivesWay;
+    while sum(&items, |placed| placed.least) > room
+        && let Some(last) = items.iter().rposition(gives_way)
+    {
+        items.remove(last);
+    }
+    while sum(&items, |placed| placed.whole) > room
+        && let Some(last) = items.iter().rposition(|placed| placed.crowded)
+    {
+        let placed = items.remove(last);
+        items.insert(last, placed.without_mark(theme));
+    }
+    items
+}
+
+/// The width that the bar needs for `items`, each `width` wide.
+fn sum(items: &[Placed], width: impl Fn(&Placed) -> f32) -> f32 {
+    let gaps = ITEM_GAP * items.len().saturating_sub(1) as f32;
+    gaps + items.iter().map(width).sum::<f32>()
+}
+
+/// The font of the item's own text.
+fn words_font(item: &StatusItem, theme: &UsineTheme) -> TextStyle {
+    match item.detail {
+        // Set apart from the muted detail after it.
+        Some(_) => theme.kit.ty.small_medium,
+        None => theme.tabular_xs(),
+    }
+}
+
+fn item(state: &AppState, placed: Placed, theme: &UsineTheme) -> El {
+    let Placed {
+        id, item, least, ..
+    } = placed;
+    let font = words_font(&item, theme);
     let StatusItem {
         text: words,
         detail,
@@ -59,7 +194,9 @@ fn item(state: &AppState, id: &str, item: StatusItem, theme: &UsineTheme) -> El 
         tooltip,
         opens_chooser,
         press,
+        in_narrow_bar,
     } = item;
+    let gives_way = in_narrow_bar == InNarrowBar::GivesWay;
     let label = label.unwrap_or_else(|| match &detail {
         Some(detail) => format!("{words}, {detail}"),
         None => words.clone(),
@@ -68,12 +205,12 @@ fn item(state: &AppState, id: &str, item: StatusItem, theme: &UsineTheme) -> El 
         .key(format!("status-{id}"))
         .label(label)
         .h(20.0)
-        .px(7.0)
-        .gap(6.0)
+        .px(ITEM_PADDING)
+        .gap(PART_GAP)
         .center_y()
         .radius(theme.kit.radius.xs);
-    line = if detail.is_some() {
-        line.shrink().min_w(0.0)
+    line = if gives_way {
+        line.shrink().min_w(least)
     } else {
         line.shrink_by(0.0)
     };
@@ -101,37 +238,38 @@ fn item(state: &AppState, id: &str, item: StatusItem, theme: &UsineTheme) -> El 
         None => line.role("group"),
     };
 
-    let words = text(words).group_color(theme.colors.text).shrink_by(0.0);
-    let words = match (&detail, tone) {
-        // Set apart from the muted detail after it.
-        (Some(_), Tone::Neutral) => words
-            .font(theme.kit.ty.small_medium)
-            .color(theme.colors.text_secondary),
-        (Some(_), tone) => words
-            .font(theme.kit.ty.small_medium)
-            .color(theme.ink(theme.colors.tone(tone))),
-        (None, tone) => words
-            .font(theme.tabular_xs())
-            .color(theme.ink(theme.colors.tone(tone))),
+    let color = match (&detail, tone) {
+        (Some(_), Tone::Neutral) => theme.colors.text_secondary,
+        (_, tone) => theme.ink(theme.colors.tone(tone)),
     };
+    // The detail gives up its end before the text does.
+    let cut = |text: El, share: f32| {
+        if gives_way {
+            text.truncate().shrink_by(share).min_w(0.0)
+        } else {
+            text.shrink_by(0.0)
+        }
+    };
+    let words = text(words)
+        .font(font)
+        .color(color)
+        .group_color(theme.colors.text);
+    let detail = detail.map(|detail| {
+        text(detail)
+            .font(theme.kit.ty.small)
+            .color(theme.ink(theme.colors.text_muted))
+            .group_color(theme.colors.text)
+    });
     line.children(mark.and_then(|mark| draw_mark(mark, theme)))
-        .child(words)
-        .children(detail.map(|detail| {
-            text(detail)
-                .font(theme.kit.ty.small)
-                .color(theme.ink(theme.colors.text_muted))
-                .group_color(theme.colors.text)
-                .truncate()
-                .shrink()
-                .min_w(0.0)
-        }))
+        .child(cut(words, 1.0))
+        .children(detail.map(|detail| cut(detail, 1_000.0)))
         .children(opens_chooser.then(|| glyph(&icons::CHEVRON_UP_DOWN, theme)))
 }
 
 fn draw_mark(mark: Mark, theme: &UsineTheme) -> Option<El> {
     match mark {
         Mark::Dot(tone) => Some(
-            el().size(8.0, 8.0)
+            el().size(DOT, DOT)
                 .radius(999.0)
                 .shrink_by(0.0)
                 .fill(theme.colors.tone(tone))
@@ -143,7 +281,7 @@ fn draw_mark(mark: Mark, theme: &UsineTheme) -> Option<El> {
 }
 
 fn glyph(glyph: &'static Icon, theme: &UsineTheme) -> El {
-    icon(glyph, 13.0)
+    icon(glyph, GLYPH)
         .color(theme.colors.text_muted)
         .group_color(theme.colors.text)
         .shrink_by(0.0)

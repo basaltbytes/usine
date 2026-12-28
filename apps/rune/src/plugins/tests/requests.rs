@@ -327,7 +327,7 @@ addCommand({ id: "a", title: "Long ".repeat(100000), key: "mod+shift+u",
         assert!((190..=200).contains(&length), "{start}: {length}");
     }
     let commands = rt.state.desktop_plugins.commands_of("user");
-    assert_eq!(commands[0].1.chars().count(), 100);
+    assert_eq!(commands[0].title.chars().count(), 100);
 }
 
 /// Catches an error in **Desktop plugins** that takes seconds to lay out, whatever it is about,

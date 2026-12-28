@@ -13,18 +13,25 @@ pub fn machine_provider_label(tag: &str) -> &str {
 
 /// Formats an ISO-8601 timestamp as a compact human-readable relative label.
 pub fn relative_time(iso: &str) -> String {
+    relative_time_at(iso, Utc::now())
+}
+
+/// Like [`relative_time`], for the time `now`.
+pub(crate) fn relative_time_at(iso: &str, now: DateTime<Utc>) -> String {
     let Ok(parsed) = DateTime::parse_from_rfc3339(iso) else {
         return iso.to_owned();
     };
-    let delta = Utc::now().signed_duration_since(parsed.with_timezone(&Utc));
-    let secs = delta.num_seconds();
-    if secs < 0 {
-        return "just now".to_owned();
-    }
-    if secs < 45 {
-        return "just now".to_owned();
-    }
+    let delta = now.signed_duration_since(parsed.with_timezone(&Utc));
+    ago_label(delta.num_seconds(), &parsed.format("%Y-%m-%d").to_string())
+}
+
+/// Formats an age in seconds as `just now`, `12m ago`, `3h ago`, or `4d ago`. From 30 days on, it is
+/// `date`, unless that is empty.
+pub(crate) fn ago_label(secs: i64, date: &str) -> String {
     let mins = secs / 60;
+    if mins < 1 {
+        return "just now".to_owned();
+    }
     if mins < 60 {
         return format!("{mins}m ago");
     }
@@ -33,10 +40,10 @@ pub fn relative_time(iso: &str) -> String {
         return format!("{hours}h ago");
     }
     let days = hours / 24;
-    if days < 30 {
+    if days < 30 || date.is_empty() {
         return format!("{days}d ago");
     }
-    parsed.format("%Y-%m-%d").to_string()
+    date.to_owned()
 }
 
 /// Formats the age of an ISO-8601 timestamp as `now`, `12m`, `3h`, or `4d`.

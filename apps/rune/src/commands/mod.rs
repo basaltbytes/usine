@@ -13,6 +13,7 @@ mod hints;
 mod id;
 pub mod ids;
 mod keymap;
+mod keys;
 mod links;
 pub(crate) mod page;
 mod pages;
@@ -27,6 +28,7 @@ pub(crate) use first_party::no_surface_over_page;
 pub use id::{CommandCall, CommandId, InvalidCommandId};
 pub use keymap::SkippedBinding;
 pub(crate) use keymap::{StoppedBindings, is_plain, json_type};
+pub use keys::KeyContext;
 pub(crate) use pages::{
     binding_target, history_target, page_call, repository_target, rule_target, run_page_target,
     run_target, task_route, task_target,
@@ -42,7 +44,8 @@ use usine_rune_core::config::{Experimental, Flag};
 
 use crate::registry::{Owner, Registered, Registry};
 use crate::state::AppState;
-use keymap::Keymap;
+use keymap::{DefaultChord, Keymap};
+use keys::{PageFocus, Surface};
 use page::{PageCommand, Supplied};
 
 /// Returns whether it did something. When it didn't, its key goes on to what has focus.
@@ -55,7 +58,7 @@ type FullTarget = Rc<dyn Fn(&AppState, &str) -> String>;
 type Address = Rc<dyn Fn(&AppState, &str) -> Option<String>>;
 /// Whether a command runs for a target, or without one.
 type Accepts = Rc<dyn Fn(Option<&str>) -> bool>;
-type KeyContext = Rc<dyn Fn(&AppState, &Tx) -> bool>;
+type KeyFilter = Rc<dyn Fn(&AppState, &KeyContext<'_>) -> bool>;
 
 /// What a command's handler can return: whether it did something, or nothing when it always does.
 pub trait Outcome {
@@ -173,13 +176,12 @@ pub struct Command {
     subtitle: Cow<'static, str>,
     section: Section,
     listed: bool,
-    /// Each default chord, and the target it names.
-    chords: Vec<(Chord, Option<String>)>,
+    chords: Vec<DefaultChord>,
     repeats: bool,
     target_form: Option<TargetForm>,
     full_target: Option<FullTarget>,
     available: Shared<Availability>,
-    when: KeyContext,
+    when: KeyFilter,
     /// Whether a plugin can run it.
     open_to_plugins: bool,
     /// Whether a call can name a tab to open the page in.
@@ -207,7 +209,7 @@ impl Command {
             target_form: None,
             full_target: None,
             available: Rc::new(|_| Availability::Available),
-            when: Rc::new(|state, _| !state.palette_open),
+            when: Rc::new(|state, keys| !keys.held_by(state.palette_open)),
             open_to_plugins: false,
             opens_page: false,
             address: None,
@@ -316,19 +318,6 @@ impl Command {
         self
     }
 
-    /// Adds a default chord. Hints show the first one. On a command that needs a target, use
-    /// [`Self::chord_on`]: this chord is skipped, and stays free for other commands.
-    pub fn chord(mut self, chord: Chord) -> Self {
-        self.chords.push((chord, None));
-        self
-    }
-
-    /// Adds a default chord that runs the command on `target`.
-    pub fn chord_on(mut self, chord: Chord, target: impl Into<String>) -> Self {
-        self.chords.push((chord, Some(target.into())));
-        self
-    }
-
     /// Runs the command again and again while its key is held. By default, a press runs it once.
     pub fn repeats(mut self) -> Self {
         self.repeats = true;
@@ -384,7 +373,7 @@ impl Command {
     }
 
     /// Replaces when the command's chords work. By default they work while the palette is closed.
-    pub fn when(mut self, when: impl Fn(&AppState, &Tx) -> bool + 'static) -> Self {
+    pub fn when(mut self, when: impl Fn(&AppState, &KeyContext<'_>) -> bool + 'static) -> Self {
         self.when = Rc::new(when);
         self
     }
@@ -418,6 +407,7 @@ pub struct Commands {
     /// See [`AppState::keys_revision`]. `None` until the view being built asks for it.
     keys_revision: Cell<Option<u64>>,
     scope: page::Scope,
+    page_focus: PageFocus,
     /// The chord whose latest press a command took, and that command. Its repeats belong to that
     /// press.
     ran: Option<(Chord, CommandCall)>,
@@ -433,6 +423,7 @@ impl Default for Commands {
             page: RefCell::default(),
             keys_revision: Cell::default(),
             scope: page::Scope::default(),
+            page_focus: PageFocus::default(),
             ran: None,
         };
         for command in first_party::commands() {
@@ -528,12 +519,22 @@ impl Commands {
 
     /// The handler of `call`, or `None` when it can't run now.
     fn handler(&self, call: &CommandCall, state: &AppState) -> Option<Handler> {
+        self.handler_on(Surface::Front, call, state)
+    }
+
+    /// The handler of `call` for a press on `surface`. A dialog in front holds back the page.
+    fn handler_on(
+        &self,
+        surface: Surface,
+        call: &CommandCall,
+        state: &AppState,
+    ) -> Option<Handler> {
+        let dialog = surface == Surface::Front && crate::ui::shell::dialog_open(state);
         let command = self.get(&call.id)?;
         if command.refusal(&self.experimental).is_some() {
             return None;
         }
         let page = self.page.borrow();
-        let dialog = crate::ui::shell::dialog_open(state);
         let call = &self.with_target(call, state, |id| page::first(&page, id, dialog).cloned())?;
         let accepts = command.accepts(names_page_item(&self.registered, call), state);
         if !accepts(call.target.as_deref()) {

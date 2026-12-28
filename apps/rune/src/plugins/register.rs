@@ -15,6 +15,15 @@ use crate::state::AppState;
 /// The longest title of a command that the app shows whole.
 const MAX_TITLE: usize = 100;
 
+/// A command of a script, for the details in **Desktop plugins**.
+pub(crate) struct AddedCommand {
+    /// The full ID.
+    pub id: String,
+    pub title: String,
+    /// The keys that the script asks for, whether or not it has them.
+    pub keys: Vec<Chord>,
+}
+
 /// What one script adds, under its own IDs.
 struct Additions {
     script: ScriptId,
@@ -77,14 +86,21 @@ impl HostedScript {
 }
 
 impl PluginHost {
-    /// The commands of a script, also while it is off: the full ID, and the title.
-    pub(crate) fn commands_of(&self, id: &str) -> Vec<(String, String)> {
+    /// The commands of a script, also while it is off.
+    pub(crate) fn commands_of(&self, id: &str) -> Vec<AddedCommand> {
         let Some(added) = self.get(id).and_then(HostedScript::declared) else {
             return Vec::new();
         };
         let commands = added.commands.into_iter();
         commands
-            .map(|(command, title, _)| (added.script.full(&command), title))
+            .map(|(command, title, chord)| {
+                let id = added.script.full(&command);
+                let own = |key: &&ListedKey| key.command.as_ref() == Some(&id);
+                let bound = added.keys.iter().filter(own);
+                let bound = bound.filter_map(|key| key.chord.parse().ok());
+                let keys = chord.into_iter().chain(bound).collect();
+                AddedCommand { id, title, keys }
+            })
             .collect()
     }
 
@@ -197,7 +213,7 @@ impl AppState {
             .subtitle(name.clone())
             .when(no_surface_over_page);
             if let Some(chord) = chord {
-                entry = entry.chord(chord);
+                entry = entry.chord_if_free(chord);
             }
             added.push(entry);
         }

@@ -17,7 +17,7 @@ use usine_rune_core::plugins::{ScriptId, is_script_id, one_line};
 use super::faults::HOST_FILE;
 use super::snapshots::{Snapshots, View};
 use crate::commands::CommandCall;
-use crate::state::{duration_label_web, group_digits, relative_time};
+use crate::state::{duration_label_web, group_digits, relative_time_at};
 
 /// How many requests of a script wait for the host at the most. A handler can ask for more in a
 /// loop, and no limit of the engine covers the work of the app.
@@ -328,7 +328,7 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
     let read = Rc::clone(shared);
     let relative = ctx.new_local_fn("relativeTime", move |ctx, args| {
         let time = text(ctx, args.get(0));
-        let age = relative_time(&time);
+        let age = relative_time_at(&time, read.snapshots.now());
         let value = ctx.new_str(&age);
         if let Some(reading) = read.reading.borrow_mut().as_mut() {
             reading.ages.push((time, age));

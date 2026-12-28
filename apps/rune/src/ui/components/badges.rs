@@ -119,18 +119,31 @@ pub fn tone_dot(color: Color) -> El {
         )
 }
 
+const BAR_WIDTH: f32 = 5.0;
+const BAR_GAP: f32 = 2.0;
+
+/// The number of bars of [`slot_bars`].
+fn bar_count(used: u64, capacity: u64) -> Option<u64> {
+    const MAX_BARS: u64 = 24;
+    Some(capacity.max(used)).filter(|bars| *bars <= MAX_BARS)
+}
+
+/// The width that [`slot_bars`] takes.
+pub fn slot_bars_width(used: u64, capacity: u64) -> Option<f32> {
+    let bars = bar_count(used, capacity)? as f32;
+    Some((bars * (BAR_WIDTH + BAR_GAP) - BAR_GAP).max(0.0))
+}
+
 /// One bar per worker slot, the used ones filled. `None` when there are too many to tell apart.
 pub fn slot_bars(used: u64, capacity: u64, theme: &UsineTheme) -> Option<El> {
-    const MAX_BARS: u64 = 24;
-    let bars = capacity.max(used);
-    (bars <= MAX_BARS).then(|| {
+    bar_count(used, capacity).map(|bars| {
         row()
-            .gap(2.0)
+            .gap(BAR_GAP)
             .center_y()
             .shrink_by(0.0)
             .a11y_hidden()
             .children((0..bars).map(|slot| {
-                el().size(5.0, 11.0)
+                el().size(BAR_WIDTH, 11.0)
                     .shrink_by(0.0)
                     .radius(RADIUS_XXS)
                     .fill(if slot < used {

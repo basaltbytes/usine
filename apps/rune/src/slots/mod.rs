@@ -10,6 +10,7 @@ mod layout;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use content::InNarrowBar;
 pub use content::{InspectorSection, Mark, SettingRow, StatusItem, Tone};
 use layout::AnySlot;
 pub use layout::SkippedEntry;

@@ -7,8 +7,8 @@ use usine_rune_core::plugins::{contract, one_line};
 use super::api::read_call;
 use super::snapshots::{Snapshots, View};
 use crate::commands::{CommandCall, ids};
-use crate::slots::{Mark, StatusItem, Tone};
-use crate::state::{AppState, relative_time};
+use crate::slots::{InNarrowBar, Mark, StatusItem, Tone};
+use crate::state::{AppState, relative_time_at};
 use crate::theme::icons;
 
 /// The longest text of an item. The bar has room for a few words of each entry.
@@ -41,7 +41,7 @@ impl Drawn {
             || self
                 .ages
                 .iter()
-                .any(|(time, age)| relative_time(time) != *age)
+                .any(|(time, age)| relative_time_at(time, snapshots.now()) != *age)
     }
 }
 
@@ -57,14 +57,15 @@ impl AppState {
                 if drawn.refused.is_none() {
                     item.press = drawn.press.clone().and_then(Result::ok);
                 }
-                Some(item)
+                Some(item.in_narrow_bar(InNarrowBar::GivesWay))
             }
             Err(problem) => Some(
                 StatusItem::new(script.name())
                     .mark(Mark::Dot(Tone::Bad))
                     .tone(Tone::Bad)
                     .tooltip(problem.clone())
-                    .on_press(ids::DESKTOP_PLUGINS_OPEN.on(id)),
+                    .on_press(ids::DESKTOP_PLUGINS_OPEN.on(id))
+                    .in_narrow_bar(InNarrowBar::GivesWay),
             ),
         }
     }

@@ -345,9 +345,8 @@ impl AppState {
             .filter_map(HostedScript::running)
             .flat_map(|r| &r.drawn);
         let ages = drawn.flat_map(|(_, drawn)| &drawn.ages);
-        let next = ages
-            .filter_map(|(time, _)| next_age(time, Utc::now()))
-            .min();
+        let now = self.desktop_plugins.snapshots.now();
+        let next = ages.filter_map(|(time, _)| next_age(time, now)).min();
         match next.filter(|_| self.deterministic_now_ms.is_none()) {
             Some(secs) => tx.wake_after_key(AGE_WAKE, Duration::from_secs(secs)),
             None => tx.cancel_wake(AGE_WAKE),
@@ -377,15 +376,15 @@ fn read_item(data: &Data, unknown: UnknownFields) -> Result<Decoded, String> {
     }
 }
 
-/// The seconds until [`relative_time`](crate::state::relative_time) says something else.
+/// The seconds until [`relative_time_at`](crate::state::relative_time_at) says something else.
 fn next_age(time: &str, now: DateTime<Utc>) -> Option<u64> {
     let time = DateTime::parse_from_rfc3339(time).ok()?;
     let age = now
         .signed_duration_since(time.with_timezone(&Utc))
         .num_seconds();
     let left = match age {
-        ..45 => 45 - age,
-        45..3600 => 60 - age % 60,
+        ..60 => 60 - age,
+        60..3600 => 60 - age % 60,
         _ => 3600 - age % 3600,
     };
     u64::try_from(left).ok()

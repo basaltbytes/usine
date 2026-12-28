@@ -127,6 +127,15 @@ pub(super) fn first<'a>(
     ready.next()?.call.as_ref()
 }
 
+/// What the control of `call` says. Without a target, that of the first item.
+pub(super) fn title(commands: &[PageCommand], call: &CommandCall) -> Option<String> {
+    let named = |c: &&PageCommand| match &call.target {
+        Some(_) => c.call.as_ref() == Some(call),
+        None => c.is_for(&call.id),
+    };
+    Some(commands.iter().find(named)?.title.clone())
+}
+
 /// [`first`] among the commands that the page being built has supplied so far.
 pub(super) fn first_supplied(id: &CommandId) -> Option<CommandCall> {
     first(&provided::<Collector>()?.borrow(), id, false).cloned()

@@ -149,6 +149,41 @@ pub(crate) fn status_bar_error(state: &mut AppState) {
     seed(state, vec![user_script(THROWS)], &[]);
 }
 
+/// An instance whose name leaves no room for all the entries of the app, and a script that fails.
+pub(crate) fn status_bar_long_instance(state: &mut AppState) {
+    status_bar_error(state);
+    let host = "usine-production-01.us-east-1.platform.developer-experience.internal.engineering.example.com";
+    state.server.remote_origin = Some(host.to_owned());
+}
+
+/// Fourteen entries, of which a narrow window has no room for the last ones. The first one also has
+/// no room for its meter.
+pub(crate) fn status_bar_many(state: &mut AppState) {
+    let entries = "import { addEntry } from \"@usine/desktop/init\";
+for (let n = 1; n <= 14; n += 1) {
+  const meter = n === 1 ? { used: 12, capacity: 24 } : undefined;
+  addEntry(\"status_bar\", { id: `n${n}`, position: 51, show: () => ({ text: `Entry number ${n}`, meter }) });
+}";
+    seed(state, vec![user_script(entries)], &[]);
+}
+
+/// The key of **Show running builds** toggles the sidebar, and the log has a long line.
+pub(crate) fn dialog_detail_used_key(state: &mut AppState) {
+    let builds = json!({
+        "commands": [
+            { "id": "open", "title": "Show running builds", "key": "mod+shift+b" },
+            { "id": "slots", "title": "Show free workers", "key": "mod+shift+y" },
+        ],
+        "slots": { "status_bar": [{ "id": "running", "position": 45 }] },
+    });
+    let answer = "%7B%22state%22%3A%22running%22%7D".repeat(6);
+    let log = format!("console.log(\"https://builds.example.com/?answer={answer}\");");
+    let code = format!("{BUILDS}{log}");
+    seed(state, vec![plugin("builds", "Builds", builds, &code)], &[]);
+    state.desktop_plugins.dialog_open = true;
+    state.desktop_plugins.detail = Some("builds".to_owned());
+}
+
 pub(crate) fn dialog(state: &mut AppState) {
     let builds = json!({
         "commands": [
