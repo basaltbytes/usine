@@ -33,9 +33,14 @@ env:
 # runs route jobs to single-use ephemeral runners provisioned from workflow_job
 # webhooks; re-runs, hosted dispatches, external pull requests, Dependabot, and
 # unconfigured forks fall back cleanly to ubuntu-latest.
+# When CI_BLACKSMITH is enabled, the static and test jobs run on Blacksmith
+# runners instead, in every attempt, and the watchdog doesn't run. A dispatch
+# with `hosted` still uses ubuntu-latest. CI_BLACKSMITH_DESKTOP moves the rune
+# and rune-windows jobs, which GitHub's runners run at no charge in a public
+# repository. infra/ci-runner/webhook/README.md has the commands.
 jobs:
   watchdog:
-    if: vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+    if: vars.CI_BLACKSMITH != 'true' && vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 24
     permissions:
@@ -88,7 +93,7 @@ jobs:
           timeout -k 5 20 gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
 
   static:
-    runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-static', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
+    runs-on: ${{ (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true) && 'blacksmith-8vcpu-ubuntu-2404' || ((vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-static', github.run_id, github.run_attempt) || 'ubuntu-latest') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -99,7 +104,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           check-latest: true
-          cache: ${{ runner.environment == 'self-hosted' && '' || 'pnpm' }}
+          cache: ${{ (runner.environment == 'self-hosted' && vars.CI_BLACKSMITH != 'true') && '' || 'pnpm' }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: turbo
         with:
@@ -130,10 +135,10 @@ jobs:
       - run: pnpm knip
       - run: pnpm build
         env:
-          TURBO_CONCURRENCY: ${{ runner.environment == 'self-hosted' && '8' || '1' }}
+          TURBO_CONCURRENCY: ${{ (runner.environment == 'self-hosted' || (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true)) && '8' || '1' }}
       - run: pnpm check
         env:
-          TURBO_CONCURRENCY: ${{ runner.environment == 'self-hosted' && '8' || '1' }}
+          TURBO_CONCURRENCY: ${{ (runner.environment == 'self-hosted' || (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true)) && '8' || '1' }}
       - run: node scripts/ci/turbo-cache.mjs verify
       # Compares the packed @usine/api's openapi.json and messages/en.json with the latest on npm.
       - run: node scripts/ci/api-compatibility.mjs
@@ -150,7 +155,7 @@ jobs:
 
   test:
     name: test (${{ matrix.leg }})
-    runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.leg) || 'ubuntu-latest' }}
+    runs-on: ${{ (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true) && 'blacksmith-8vcpu-ubuntu-2404' || ((vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.leg) || 'ubuntu-latest') }}
     timeout-minutes: 15
     container: ${{ matrix.container }}
     strategy:
@@ -193,7 +198,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           check-latest: true
-          cache: ${{ runner.environment == 'self-hosted' && '' || 'pnpm' }}
+          cache: ${{ (runner.environment == 'self-hosted' && vars.CI_BLACKSMITH != 'true') && '' || 'pnpm' }}
       - &turbo-restore
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -282,8 +287,8 @@ jobs:
           # The executor leg runs on the runner itself, whose Docker runs the supervisor sandbox's
           # tests on a real container runtime.
           USINE_SANDBOX_TEST_RUNTIME: ${{ matrix.leg == 'executor' && 'docker' || '' }}
-          TURBO_CONCURRENCY: ${{ runner.environment == 'self-hosted' && matrix.gcp_concurrency || '1' }}
-          VITEST_MAX_WORKERS: ${{ runner.environment == 'self-hosted' && matrix.gcp_vitest_workers || '' }}
+          TURBO_CONCURRENCY: ${{ (runner.environment == 'self-hosted' || (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true)) && matrix.gcp_concurrency || '1' }}
+          VITEST_MAX_WORKERS: ${{ (runner.environment == 'self-hosted' || (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true)) && matrix.gcp_vitest_workers || '' }}
         run: |
           if [ "${{ matrix.leg }}" = server ]; then
             chown -R pwuser:pwuser "$GITHUB_WORKSPACE"
@@ -559,7 +564,7 @@ jobs:
   rune-windows:
     needs: windows-changes
     if: needs.windows-changes.outputs.changed == 'true'
-    runs-on: windows-2025
+    runs-on: ${{ vars.CI_BLACKSMITH_DESKTOP == 'true' && 'blacksmith-16vcpu-windows-2025' || 'windows-2025' }}
     timeout-minutes: 60
     env:
       CARGO_INCREMENTAL: "0"
@@ -605,7 +610,7 @@ jobs:
   # time for one. Pull requests restore the cache that main saved and save none of their own:
   # their copies filled the repository's 10 GB and GitHub then evicted main's.
   rune:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_BLACKSMITH_DESKTOP == 'true' && 'blacksmith-8vcpu-ubuntu-2404' || 'ubuntu-latest' }}
     timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: "0"

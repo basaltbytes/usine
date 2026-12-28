@@ -82,6 +82,20 @@ Manual cancellations stay cancelled. If another job failed, CI skips the automat
   gh variable set CI_EPHEMERAL_RUNNERS --repo "<org>/<repo>" --body false
   ```
 
+### Blacksmith runners
+
+With the [Blacksmith](https://docs.blacksmith.sh/blacksmith-runners/overview) GitHub app installed on the repository, two repository variables move CI jobs to its runners. They take effect at the next workflow run, for the branches whose `ci.yml` has them.
+
+- `CI_BLACKSMITH=true` runs `static` and the `test` legs on `blacksmith-8vcpu-ubuntu-2404`, in every attempt. The ephemeral runners and the watchdog aren't used while it is set, whatever `CI_EPHEMERAL_RUNNERS` says.
+- `CI_BLACKSMITH_DESKTOP=true` runs `rune` on `blacksmith-8vcpu-ubuntu-2404` and `rune-windows` on `blacksmith-16vcpu-windows-2025`. In a public repository GitHub's runners run these two jobs at no charge, so the variable trades money for time. Blacksmith's Windows runners are a public beta.
+
+```bash
+gh variable set CI_BLACKSMITH --repo "<org>/<repo>" --body true
+gh variable set CI_BLACKSMITH_DESKTOP --repo "<org>/<repo>" --body true
+```
+
+To go back, set a variable to `false` or delete it. A `CI` dispatch with `hosted: true` still routes `static` and `test` to `ubuntu-latest`. On Blacksmith, the cache actions use Blacksmith's cache, which is separate from the repository's 10 GB on GitHub.
+
 ### Secret rotation
 
 - **GitHub token (`ci-runner-github-token`):** Add a new secret version with `gcloud secrets versions add`, then trigger a Cloud Run revision rollout (`gcloud run services update ci-runner-webhook ...`) so instances pick up `:latest`.
