@@ -366,6 +366,166 @@ describe("the default data folder", () => {
     }).pipe(Effect.scoped, platform),
   );
 
+  // Catches a link that looks for earlier folders only under its own HOME. The offloaded folder has
+  // another name than the one that usine gives it.
+  it.live.each([
+    { home: "with its usual path", offload: false },
+    { home: "with a link to its folders", offload: true },
+  ])("leaves it to a link of another home folder that has a folder in it, $home", ({ offload }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { folders, home, link, shared } = yield* member;
+      if (offload) {
+        yield* fs.makeDirectory(`${home}/offload`);
+        yield* fs.makeDirectory(`${home}/.usine`);
+        yield* fs.symlink(`${home}/offload`, folders);
+      }
+      yield* write(shared, ["id", `${tree}/README.md`, `conversations/${hash}/held.txt`]);
+      const data = Option.some(`${shared}/conversations/${hash}`);
+      const other = yield* member;
+      const before = yield* Effect.gen(function* () {
+        const running = yield* other.link({ data });
+        yield* Effect.scoped(link({ id: Option.some(laptop) }));
+        const third = yield* Effect.flip(other.link({ data }));
+        assert.include(third.message, "Another running usine computer already uses");
+        return running;
+      }).pipe(Effect.scoped);
+      const after = yield* Effect.scoped(other.link({ data }));
+      assert.deepStrictEqual(after, before);
+      const left = yield* filesIn(shared);
+      assert.include(left, `conversations/${hash}/held.txt`);
+      const { id } = yield* link();
+      assert.strictEqual(id, terminal, "the ID in the earlier folder is this computer's");
+    }).pipe(bounded, Effect.scoped, platform),
+  );
+
+  // Catches a removal between the start of a link and its lock. Each path hides from the link in
+  // another way that a default start can remove the folder.
+  it.live.each([
+    { path: "a path under another home folder", offload: false, own: false },
+    { path: "the target of a link to its own folders", offload: true, own: true },
+    { path: "the target of a link to the folders of another home", offload: true, own: false },
+  ])("isn't removed while a link starts in it by $path", ({ offload, own }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { folders, home, link, shared } = yield* member;
+      if (offload) {
+        yield* fs.makeDirectory(`${home}/offload`);
+        yield* fs.makeDirectory(`${home}/.usine`);
+        yield* fs.symlink(`${home}/offload`, folders);
+      }
+      // Only the lock file of an earlier start tells what the last path is.
+      if (offload && !own)
+        yield* Effect.scoped(link({ origin: ServerOrigin.make("https://other.example.com") }));
+      const held = `conversations/${hash}/held.txt`;
+      yield* write(shared, [held]);
+      const root = `${offload ? shared.replace(folders, `${home}/offload`) : shared}/conversations/${hash}`;
+      const starting = yield* Deferred.make<void>();
+      const go = yield* Deferred.make<void>();
+      const paused = FileSystem.FileSystem.of({
+        ...fs,
+        makeDirectory: (path, options) =>
+          (path === root
+            ? Deferred.succeed(starting, undefined).pipe(Effect.andThen(Deferred.await(go)))
+            : Effect.void
+          ).pipe(Effect.andThen(fs.makeDirectory(path, options))),
+      });
+      const linkOfNamed = own ? link : (yield* member).link;
+      const named = yield* linkOfNamed({ data: Option.some(root) }).pipe(
+        Effect.provideService(FileSystem.FileSystem, paused),
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(starting).pipe(Effect.raceFirst(Fiber.join(named)));
+      const upgrade = yield* link({ id: Option.some(laptop) }).pipe(Effect.forkScoped);
+      yield* Fiber.join(upgrade).pipe(Effect.timeoutOption("300 millis"));
+      yield* Deferred.succeed(go, undefined);
+      yield* Fiber.join(named);
+      yield* Fiber.join(upgrade);
+      const left = yield* filesIn(shared);
+      assert.include(left, held);
+    }).pipe(bounded, Effect.scoped, platform),
+  );
+
+  // Catches a removal that relies on the named link alone to retire the folder.
+  it.live("leaves it when a folder in it has the lock of a link", () =>
+    Effect.gen(function* () {
+      const { link, shared } = yield* member;
+      yield* write(shared, [`${tree}/README.md`, `conversations/${hash}/workspace/link.lock`]);
+      yield* link();
+      const left = yield* filesIn(shared);
+      assert.deepStrictEqual(left, [`${tree}/README.md`]);
+    }).pipe(Effect.scoped, platform),
+  );
+
+  // Catches a computer that comes back as a new one because its ID was away during the update.
+  it.live.each([
+    { what: "the folder", at: "", away: "missing" },
+    { what: "the ID file", at: "/id", away: "missing" },
+    { what: "the folder", at: "", away: "an empty mount point" },
+  ])("waits for the target of a symbolic link at $what that is $away", ({ at, away }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { folders, home, link, shared } = yield* member;
+      const offload = `${home}/offload`;
+      yield* write(`${home}/disk`, ["id"]);
+      yield* fs.makeDirectory(at === "" ? folders : shared, { recursive: true });
+      yield* fs.symlink(`${offload}${at}`, `${shared}${at}`);
+      if (away === "missing") {
+        const error = yield* Effect.flip(link());
+        assert.include(error.message, "or set an ID with --id");
+      } else yield* fs.makeDirectory(offload);
+      const { id: given } = yield* Effect.scoped(link({ id: Option.some(laptop) }));
+      assert.strictEqual(given, laptop);
+      yield* fs.remove(offload, { recursive: true, force: true });
+      yield* fs.rename(`${home}/disk`, offload);
+      const { id } = yield* link();
+      assert.strictEqual(id, terminal);
+      const target = yield* fs.readLink(`${shared}${at}`);
+      assert.strictEqual(target, `${offload}${at}`);
+    }).pipe(Effect.scoped, platform),
+  );
+
+  // Catches a removal before the start is known to work, and an old ID that stops one with --id.
+  it.live.each([
+    { problem: "isn't valid", files: [] },
+    { problem: "can't be read", files: ["id/notes.txt"] },
+  ])("stays while the ID in it $problem, which stops only a start without --id", ({ files }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { link, shared } = yield* member;
+      yield* write(shared, [...files, `${tree}/README.md`]);
+      if (files.length === 0) yield* fs.writeFileString(`${shared}/id`, "bad id!\n");
+      const before = yield* filesIn(shared);
+      yield* Effect.flip(link());
+      const { id: given } = yield* Effect.scoped(link({ id: Option.some(laptop) }));
+      assert.strictEqual(given, laptop);
+      const left = yield* filesIn(shared);
+      assert.deepStrictEqual(left, before);
+      yield* fs.remove(`${shared}/id`, { recursive: true });
+      yield* write(shared, ["id"]);
+      const { id } = yield* link();
+      assert.strictEqual(id, terminal);
+      const there = yield* fs.exists(shared);
+      assert.isFalse(there, "the start that could keep the ID removes the folder");
+    }).pipe(Effect.scoped, platform),
+  );
+
+  it.live("stays when the start can't get its own data folder", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { link, shared } = yield* member;
+      const { root } = yield* Effect.scoped(link({ id: Option.some(terminal) }));
+      yield* fs.remove(`${root}/link.lock`);
+      yield* fs.makeDirectory(`${root}/link.lock`);
+      yield* fs.remove(`${shared}.retired`);
+      const files = ["id", `${tree}/README.md`];
+      yield* write(shared, files);
+      yield* Effect.flip(link());
+      const left = yield* filesIn(shared);
+      assert.deepStrictEqual(left, files);
+    }).pipe(Effect.scoped, platform),
+  );
+
   // Catches a removal that goes on in a folder that a link got from --data meanwhile.
   it.live("removes the one of earlier versions before a link can get it from --data", () =>
     Effect.gen(function* () {
