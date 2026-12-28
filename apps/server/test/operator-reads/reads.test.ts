@@ -6,7 +6,8 @@ const size = { initialItems: 301, openRuns: 1, history: true };
 // The shared instance starts an HTTP server.
 const options = { tags: ["timing"] };
 
-layer(operatorReads(size), { excludeTestServices: true })((it) => {
+// Writing the history takes about 2 seconds on an idle machine and over 10 on a loaded one.
+layer(operatorReads(size), { excludeTestServices: true, timeout: "60 seconds" })((it) => {
   it.effect("keeps 300 done tasks and 837 runs below 1 MB", () => checkOverview(size), options);
 
   it.effect(
