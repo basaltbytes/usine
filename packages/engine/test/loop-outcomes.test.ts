@@ -642,30 +642,35 @@ const failedAttempt = Effect.fn("test.failedAttempt")(function* (
   return { failed, attempt };
 });
 
-/** Returns a `LoopEffects` that declares one comment for `moment`, which `apply` posts. */
+/**
+ * Returns a `LoopEffects` that declares one comment for `moment`, which `apply` posts. Each
+ * declaration reads `idempotent`.
+ */
 const commentsOn = (
   moment: "outcome" | "question" | "blocked",
-  idempotent: boolean,
+  idempotent: Effect.Effect<boolean>,
   apply: LoopEffects["Service"]["apply"],
 ) =>
   Layer.succeed(LoopEffects)({
     ...LoopEffects.empty,
     outcomes: () => Effect.succeedSome(outcomes),
     declared: (_run, context, deferred) =>
-      Effect.succeedSome(
-        context.moment === moment && !deferred
-          ? [
-              {
-                bound: BoundEffect.make({
-                  effect: EffectName.make("fixture.comment"),
-                  target: Option.none(),
-                  args: { text: "Reviewed" },
-                }),
-                idempotent,
-                refusal: Option.none(),
-              },
-            ]
-          : [],
+      Effect.map(idempotent, (current) =>
+        Option.some(
+          context.moment === moment && !deferred
+            ? [
+                {
+                  bound: BoundEffect.make({
+                    effect: EffectName.make("fixture.comment"),
+                    target: Option.none(),
+                    args: { text: "Reviewed" },
+                  }),
+                  idempotent: current,
+                  refusal: Option.none(),
+                },
+              ]
+            : [],
+        ),
       ),
     apply,
   });
@@ -695,7 +700,7 @@ const restartedDuringComment = Effect.fn("test.restartedDuringComment")(function
       Effect.flatMap((first) => (first ? Effect.never : Effect.void)),
     );
   const first = yield* startEngine(directory, () => Effect.fromResult(ended), {
-    effects: commentsOn(moment, false, apply),
+    effects: commentsOn(moment, Effect.succeed(false), apply),
   });
   const claimed = yield* first.engine.submit(submission({ number: 21 }));
   assert(claimed._tag === "Claimed");
@@ -707,7 +712,7 @@ const restartedDuringComment = Effect.fn("test.restartedDuringComment")(function
     ).pipe(Effect.provide(localSqliteLayer(directory)));
 
   const { engine } = yield* startEngine(directory, () => Effect.fromResult(ended), {
-    effects: commentsOn(moment, options.idempotentAfterRestart === true, apply),
+    effects: commentsOn(moment, Effect.succeed(options.idempotentAfterRestart === true), apply),
     live,
     outcome: () => Effect.succeed(live ? Option.none() : Option.some(ended)),
   });
@@ -917,38 +922,51 @@ describe("The operator's outcome pick", () => {
       ),
   );
 
-  it.live("refuses a second pick while the first pick's delivery has no saved result", () =>
-    withInstance((directory) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const comments = yield* Ref.make(0);
-          const { engine, sql } = yield* startEngine(
-            directory,
-            () => Effect.succeed(StepCompletion.fromResult(stepResult("Posted the review."))),
-            {
-              effects: commentsOn("outcome", false, () =>
-                Ref.update(comments, (count) => count + 1),
-              ),
-            },
-          );
-          const claimed = yield* engine.submit(submission({ number: 24 }));
-          assert(claimed._tag === "Claimed");
-          const { attempt } = yield* failedAttempt(engine, claimed.runId);
-          const refusedPick = engine
-            .pickOutcome(claimed.runId, attempt.id, OutcomeName.make("passed"), operator)
-            .pipe(Effect.flip);
+  it.live.each([
+    { next: "refuses to repeat", idempotent: false, posts: 1 },
+    { next: "repeats", idempotent: true, posts: 2 },
+  ])(
+    "$next a delivery without a saved result that was declared with idempotent: $idempotent",
+    ({ idempotent, posts }) =>
+      withInstance((directory) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const comments = yield* Ref.make(0);
+            const declared = yield* Ref.make(idempotent);
+            const { engine, sql } = yield* startEngine(
+              directory,
+              () => Effect.succeed(StepCompletion.fromResult(stepResult("Posted the review."))),
+              {
+                effects: commentsOn("outcome", Ref.get(declared), () =>
+                  Ref.update(comments, (count) => count + 1),
+                ),
+              },
+            );
+            const claimed = yield* engine.submit(submission({ number: 24 }));
+            assert(claimed._tag === "Claimed");
+            const { attempt } = yield* failedAttempt(engine, claimed.runId);
+            const pick = engine
+              .pickOutcome(claimed.runId, attempt.id, OutcomeName.make("passed"), operator)
+              .pipe(Effect.result);
 
-          yield* sql`CREATE TRIGGER unavailable BEFORE UPDATE ON usine_effect_applications
-            WHEN NEW.state = 'applied' BEGIN SELECT RAISE(ABORT, 'busy'); END`;
-          yield* refusedPick;
-          yield* sql`DROP TRIGGER unavailable`;
-          const refused = yield* refusedPick;
-          assert.strictEqual(refused._tag, "OutcomeLabelsRefusedError");
-          assert.include(refused.message, "may have applied");
-          const posted = yield* Ref.get(comments);
-          assert.strictEqual(posted, 1);
-        }),
+            yield* sql`CREATE TRIGGER unavailable BEFORE UPDATE ON usine_effect_applications
+              WHEN NEW.state = 'applied' BEGIN SELECT RAISE(ABORT, 'busy'); END`;
+            const unsaved = yield* pick;
+            assert(Result.isFailure(unsaved));
+            yield* sql`DROP TRIGGER unavailable`;
+            // Only the declaration of the first delivery tells whether repeating it is safe.
+            yield* Ref.set(declared, true);
+            const next = yield* pick;
+            if (idempotent) assert(Result.isSuccess(next));
+            else {
+              assert(Result.isFailure(next));
+              assert.strictEqual(next.failure._tag, "OutcomeLabelsRefusedError");
+              assert.include(next.failure.message, "may have applied");
+            }
+            const posted = yield* Ref.get(comments);
+            assert.strictEqual(posted, posts);
+          }),
+        ),
       ),
-    ),
   );
 });
