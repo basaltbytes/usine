@@ -1,6 +1,7 @@
 // @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
 import { DateTime, Effect, Fiber, Option } from "effect";
+import { TestClock } from "effect/testing";
 import {
   chmodSync,
   existsSync,
@@ -364,6 +365,43 @@ describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       assert.include(output, "did not exit within 1s. Sent a second SIGTERM");
       assert.isFalse(alive(record.pid));
     }),
+  );
+
+  // Without the command's own limit, a stalled command uses up the limit of the whole test, and the
+  // failure doesn't name the command.
+  it.effect(
+    "ends a stalled CLI command at its own limit, and names only that command's timeout",
+    () =>
+      Effect.gen(function* () {
+        const directory = instanceFolder();
+        const record = yield* TestClock.withLive(startFixture(directory));
+        writeFileSync(join(directory, "fixture-handover"), "never");
+
+        const refused = yield* runCli(directory, ["stop", "--timeout", "bogus"]).pipe(Effect.flip);
+        assert.match(refused.message, /^--timeout must be a whole number/u);
+
+        const stalled = yield* Effect.forkChild(
+          runCli(directory, ["stop", "--wait"]).pipe(Effect.flip),
+        );
+        yield* TestClock.withLive(handingOver(directory));
+        assert.strictEqual(
+          readFileSync(instanceFiles(directory).waitForAttempts, "utf8").trim(),
+          String(record.pid),
+        );
+
+        yield* TestClock.adjust("59 seconds");
+        // A command that was ended too early needs real time to exit.
+        yield* TestClock.withLive(Effect.sleep("1 second"));
+        assert.strictEqual(stalled.pollUnsafe(), undefined, "the command still runs");
+
+        yield* TestClock.adjust("1 second");
+        const failure = yield* Fiber.join(stalled).pipe(
+          Effect.timeout("40 seconds"),
+          TestClock.withLive,
+        );
+        assert.include(failure.message, "usine stop didn't end within 60 seconds");
+        assert.isTrue(alive(record.pid), "the instance still waits for its handover");
+      }),
   );
 
   it.live("sends SIGKILL to a process that outlives the second signal, and says so", () =>
