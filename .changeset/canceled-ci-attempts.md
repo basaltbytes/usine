@@ -1,0 +1,7 @@
+---
+"@usine/github": minor
+"@usine/orchestrator": patch
+"@usine/server": patch
+---
+
+A CI attempt whose jobs GitHub canceled, such as one that a watchdog canceled or whose job reached its time limit, is no longer recorded as a CI failure. The run starts no fix, spends no cycle, and waits for a rerun until the CI timeout. When the rerun passes, usine applies the completion labels. `WorkflowJob` in `@usine/github/checks` has `canceled`, `createdAt`, and `completedAt`, and its `failed` excludes canceled jobs.
