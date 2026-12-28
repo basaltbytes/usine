@@ -13,10 +13,15 @@ pub fn machine_provider_label(tag: &str) -> &str {
 
 /// Formats an ISO-8601 timestamp as a compact human-readable relative label.
 pub fn relative_time(iso: &str) -> String {
+    relative_time_at(iso, Utc::now())
+}
+
+/// Like [`relative_time`], for the time `now`.
+pub(crate) fn relative_time_at(iso: &str, now: DateTime<Utc>) -> String {
     let Ok(parsed) = DateTime::parse_from_rfc3339(iso) else {
         return iso.to_owned();
     };
-    let delta = Utc::now().signed_duration_since(parsed.with_timezone(&Utc));
+    let delta = now.signed_duration_since(parsed.with_timezone(&Utc));
     ago_label(delta.num_seconds(), &parsed.format("%Y-%m-%d").to_string())
 }
 

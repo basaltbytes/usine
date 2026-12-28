@@ -156,11 +156,13 @@ pub(crate) fn status_bar_long_instance(state: &mut AppState) {
     state.server.remote_origin = Some(host.to_owned());
 }
 
-/// Fourteen entries, of which a narrow window has no room for the last ones.
+/// Fourteen entries, of which a narrow window has no room for the last ones. The first one also has
+/// no room for its meter.
 pub(crate) fn status_bar_many(state: &mut AppState) {
     let entries = "import { addEntry } from \"@usine/desktop/init\";
 for (let n = 1; n <= 14; n += 1) {
-  addEntry(\"status_bar\", { id: `n${n}`, position: 51, show: () => ({ text: `Entry number ${n}` }) });
+  const meter = n === 1 ? { used: 12, capacity: 24 } : undefined;
+  addEntry(\"status_bar\", { id: `n${n}`, position: 51, show: () => ({ text: `Entry number ${n}`, meter }) });
 }";
     seed(state, vec![user_script(entries)], &[]);
 }

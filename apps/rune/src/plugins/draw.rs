@@ -8,7 +8,7 @@ use super::api::read_call;
 use super::snapshots::{Snapshots, View};
 use crate::commands::{CommandCall, ids};
 use crate::slots::{InNarrowBar, Mark, StatusItem, Tone};
-use crate::state::{AppState, relative_time};
+use crate::state::{AppState, relative_time_at};
 use crate::theme::icons;
 
 /// The longest text of an item. The bar has room for a few words of each entry.
@@ -41,7 +41,7 @@ impl Drawn {
             || self
                 .ages
                 .iter()
-                .any(|(time, age)| relative_time(time) != *age)
+                .any(|(time, age)| relative_time_at(time, snapshots.now()) != *age)
     }
 }
 

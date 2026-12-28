@@ -16,7 +16,7 @@ use super::{AfterStop, HostedScript, ScriptState, Spent};
 use crate::state::AppState;
 use crate::ui::shell;
 
-pub(super) const AGE_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_5347);
+const AGE_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_5347);
 
 impl AppState {
     /// Starts the scripts that are ready, runs what is due in them, and has them draw the entries
@@ -345,9 +345,8 @@ impl AppState {
             .filter_map(HostedScript::running)
             .flat_map(|r| &r.drawn);
         let ages = drawn.flat_map(|(_, drawn)| &drawn.ages);
-        let next = ages
-            .filter_map(|(time, _)| next_age(time, Utc::now()))
-            .min();
+        let now = self.desktop_plugins.snapshots.now();
+        let next = ages.filter_map(|(time, _)| next_age(time, now)).min();
         match next.filter(|_| self.deterministic_now_ms.is_none()) {
             Some(secs) => tx.wake_after_key(AGE_WAKE, Duration::from_secs(secs)),
             None => tx.cancel_wake(AGE_WAKE),
@@ -377,7 +376,7 @@ fn read_item(data: &Data, unknown: UnknownFields) -> Result<Decoded, String> {
     }
 }
 
-/// The seconds until [`relative_time`](crate::state::relative_time) says something else.
+/// The seconds until [`relative_time_at`](crate::state::relative_time_at) says something else.
 fn next_age(time: &str, now: DateTime<Utc>) -> Option<u64> {
     let time = DateTime::parse_from_rfc3339(time).ok()?;
     let age = now

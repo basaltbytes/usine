@@ -232,11 +232,14 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                 );
             let chord = item.call.clone().and_then(|call| state.chord(call));
             if let Some(chord) = chord {
-                row_el = row_el.shortcut_hint(chord.label()).child(if is_sel {
+                let caps = if is_sel {
                     keycaps_on(chord, theme.colors.surface, theme)
                 } else {
                     keycaps(chord, theme)
-                });
+                };
+                row_el = row_el
+                    .shortcut_hint(chord.label())
+                    .child(caps.key("keycaps"));
             }
             if !disabled {
                 if let Some(call) = &item.call {

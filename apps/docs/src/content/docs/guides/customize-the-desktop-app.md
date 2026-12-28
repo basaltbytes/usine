@@ -146,7 +146,7 @@ The function of a status bar entry returns `null` to show nothing, or an object 
 
 This function can't call `commands.run`. To run a command from an entry, use `command`.
 
-In a narrow window, the app shortens the entries of scripts to as little as 80 points, and then leaves out the last ones. Put what matters first in `text`.
+In a narrow window, the app shortens the entries of scripts to as little as 80 points, and then leaves out the last ones. An entry shows no `meter` there if the meter leaves too little room for the text. Put what matters first in `text`.
 
 If a command of the app or of an earlier plugin has the key that `plugin.json` declares, the key runs that command whenever it can run. The details in **Desktop plugins** show the key struck through, and its tooltip names the command that has it. To give your command the key, or another one, [set it in `config.json`](/guides/use-the-desktop-app/#change-keyboard-shortcuts).
 

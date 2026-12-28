@@ -1,11 +1,14 @@
 //! How the app shows what scripts add: their keys, entries, logs, and times.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{KeyedWakeKind, Tx};
+use chrono::{DateTime, Utc};
+use rune::{KeyPlatform, Tx};
 
 use super::*;
-use crate::plugins::frame::AGE_WAKE;
+use crate::plugins::snapshots::Snapshots;
 
 /// The code of a plugin whose command and entry are `open` and `item` of `id`.
 fn says_that_it_ran(id: &str) -> String {
@@ -13,7 +16,9 @@ fn says_that_it_ran(id: &str) -> String {
         r#"import {{ definePlugin }} from "@usine/desktop";
 export default definePlugin({{
   commands: {{ open: () => console.log("ran") }},
-  slots: {{ status_bar: {{ item: () => ({{ text: "Item", command: "{id}.open" }}) }} }},
+  slots: {{ status_bar: {{ item: () => ({{
+    text: "Item", tooltip: "Show {id}", command: "{id}.open",
+  }}) }} }},
 }});"#
     )
 }
@@ -67,22 +72,71 @@ fn in_details(rt: &mut Runtime<AppState>, id: &str, command: &str) -> Shown {
     shown
 }
 
-/// The key in the tooltip of the status bar entry of the plugin `id`.
-fn in_tooltip(rt: &Runtime<AppState>, id: &str) -> Option<String> {
-    let item = accessibility_node(rt, &format!("status-{id}.item"));
-    item["shortcut"].as_str().map(str::to_owned)
+fn element(rt: &Runtime<AppState>, key: &str) -> rune::ElementInfo {
+    let mut elements = rt.elements().into_iter().filter(|e| !e.exiting);
+    let element = elements.find(|e| e.key.as_deref() == Some(key));
+    element.unwrap_or_else(|| panic!("missing {key}"))
 }
 
-fn label(keys: &str) -> Option<String> {
-    Some(keys.parse::<rune::Chord>().expect("chord").label())
+/// The key that assistive technology reads for the element `key`.
+fn read_out(rt: &Runtime<AppState>, key: &str) -> Option<String> {
+    let node = accessibility_node(rt, key);
+    node["shortcut"].as_str().map(str::to_owned)
+}
+
+/// Checks that the tooltip of the status bar entry of the plugin `id` shows `keys`, or none.
+#[track_caller]
+fn assert_in_tooltip(rt: &Runtime<AppState>, id: &str, keys: Option<&str>) {
+    let item = format!("status-{id}.item");
+    let chord = keys.map(|keys| keys.parse::<rune::Chord>().expect("chord"));
+    let mut words = vec![format!("Show {id}")];
+    let caps = chord.map(|chord| chord.keycaps_on(KeyPlatform::current()));
+    words.extend(caps.into_iter().flatten());
+    assert_eq!(element(rt, &item).help, Some(words.join(" ")), "{id}");
+    assert_eq!(read_out(rt, &item), chord.map(|c| c.label()), "{id}");
+}
+
+/// Checks that the row of the plugin `id` in the palette shows `keys`, or none.
+#[track_caller]
+fn assert_in_palette(rt: &mut Runtime<AppState>, id: &str, keys: Option<&str>) {
+    press(rt, 'k');
+    assert!(rt.state.palette_open);
+    rt.state.palette_query = TextEdit::new(format!("Open {id}"));
+    rt.state.palette_query.focused = true;
+    frame(rt);
+    let row = format!("palette-item-{id}.open");
+    let inside = format!("/{row}/");
+    let mut elements = rt.elements().into_iter().filter(|e| !e.exiting);
+    let caps = elements.any(|e| {
+        e.path.contains(&inside) && e.key.as_deref() == Some("keycaps") && e.visible[2] > 0.0
+    });
+    assert_eq!(caps, keys.is_some(), "{id}");
+    let label = keys.map(|keys| keys.parse::<rune::Chord>().expect("chord").label());
+    assert_eq!(read_out(rt, &row), label, "{id}");
+    press_key(rt, Key::Escape);
+    assert!(!rt.state.palette_open);
 }
 
 /// Checks that the key of `id`.open shows as one that runs it, or as one that `other` has.
+#[track_caller]
 fn assert_shows(rt: &mut Runtime<AppState>, id: &str, keys: &str, other: Option<&str>) {
     let shown = in_details(rt, id, &format!("{id}.open"));
     assert_eq!(shown, other.map_or(Shown::Key, used_by), "{id}");
-    let expected = label(keys).filter(|_| other.is_none());
-    assert_eq!(in_tooltip(rt, id), expected, "{id}");
+    let keys = other.is_none().then_some(keys);
+    assert_in_tooltip(rt, id, keys);
+    assert_in_palette(rt, id, keys);
+}
+
+/// Draws frames as a window does, until none is due. Returns how long the window can sleep.
+fn rest(rt: &mut Runtime<AppState>) -> Option<Duration> {
+    for _ in 0..600 {
+        let moves = rt.frame(FRAME);
+        let sleep = rt.next_wake();
+        if !moves && sleep.is_none_or(|sleep| sleep.as_secs_f64() > FRAME) {
+            return sleep;
+        }
+    }
+    panic!("the window never rests");
 }
 
 /// Catches a shortcut that the details, the palette, and the tooltip of an entry show for a
@@ -112,7 +166,8 @@ fn a_shown_key_runs_its_command() {
     ] {
         configure(&mut rt, json!({ keys: call }), json!({}));
         assert_eq!(in_details(&mut rt, "builds", "builds.open"), shown);
-        assert_eq!(in_tooltip(&rt, "builds"), None);
+        assert_in_tooltip(&rt, "builds", None);
+        assert_in_palette(&mut rt, "builds", None);
     }
 }
 
@@ -177,18 +232,61 @@ fn a_key_follows_the_focus_on_the_page() {
     rt.update(|_, tx| tx.focus("task-tab-files", true));
     frame(&mut rt);
     assert_eq!(focused(&rt).as_deref(), Some("task-tab-files"));
-    assert_shows(&mut rt, "builds", keys, None);
-    assert_eq!(focused(&rt).as_deref(), Some("task-tab-files"));
     rt.key(send.clone());
     frame(&mut rt);
     assert_eq!(log(&rt, "builds"), ["ran"]);
+    assert_shows(&mut rt, "builds", keys, None);
 
     rt.update(|_, tx| tx.blur());
     frame(&mut rt);
     assert_shows(&mut rt, "builds", keys, Some("Send comments"));
+    // The palette leaves the focus on another control.
+    rt.update(|_, tx| tx.blur());
+    frame(&mut rt);
     rt.key(send);
     frame(&mut rt);
     assert_eq!(log(&rt, "builds"), ["ran"]);
+}
+
+/// Moves the focus and nothing else, and lets the window come to rest.
+fn move_focus(rt: &mut Runtime<AppState>, to: impl FnOnce(&mut Tx)) {
+    rt.update_if(|_, tx| {
+        to(tx);
+        false
+    });
+    // The focus moves at the end of this frame.
+    rt.frame(FRAME);
+    rest(rt);
+}
+
+/// Catches a hint that stays as it was when the focus moves, because nothing draws the window
+/// again.
+#[test]
+fn a_hint_changes_as_soon_as_the_focus_moves() {
+    let keys = "mod+enter";
+    let builds = vec![ran_by("builds", keys)];
+    let (mut rt, _sent) = mount_in("task-files-comments-pending", builds, &[]);
+    rest(&mut rt);
+    assert_in_tooltip(&rt, "builds", None);
+
+    move_focus(&mut rt, |tx| tx.focus("task-tab-files", true));
+    assert_in_tooltip(&rt, "builds", Some(keys));
+    move_focus(&mut rt, Tx::blur);
+    assert_in_tooltip(&rt, "builds", None);
+
+    // The focus moves as a dialog closes. Without motion, no other frame follows.
+    rt.update(|state, tx| {
+        state.run_command(ids::DESKTOP_PLUGINS_OPEN, tx);
+    });
+    rest(&mut rt);
+    rt.update(|state, tx| {
+        crate::ui::desktop_plugins::close(state);
+        tx.focus("task-tab-files", true);
+        tx.instant();
+    });
+    rest(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some("task-tab-files"));
+    assert_in_tooltip(&rt, "builds", Some(keys));
 }
 
 /// Catches an age of zero minutes in a script, and one that stays after the first minute because
@@ -197,23 +295,27 @@ fn a_key_follows_the_focus_on_the_page() {
 fn the_age_of_an_entry_changes_after_a_minute() {
     let init = r#"import { addEntry } from "@usine/desktop/init";
 import { format } from "@usine/desktop";
-const start = new Date(Date.now() - 57_500).toISOString();
-addEntry("status_bar", { id: "age", show: () => ({ text: format.relativeTime(start) }) });"#;
-    let (mut rt, _sent) = mount(Vec::new(), &[]);
-    rt.state.deterministic_now_ms = None;
-    save(&mut rt, user_script(init));
+addEntry("status_bar", { id: "age", show: () => ({ text: format.relativeTime("2026-12-26T21:05:00Z") }) });"#;
+    let start: DateTime<Utc> = "2026-12-26T21:05:00Z".parse().expect("a time");
+    let now = Rc::new(Cell::new(start + Duration::from_millis(57_500)));
+    let clock = Rc::clone(&now);
+    // No clock of the app runs on this page.
+    let (mut rt, _sent) = mount_scene("members", (1360.0, 860.0), |state| {
+        state.deterministic_now_ms = None;
+        let mut snapshots = Snapshots::default();
+        snapshots.clock = Rc::new(move || clock.get());
+        state.desktop_plugins.snapshots = Rc::new(snapshots);
+        state.take_plugin_files(all(vec![user_script(init)], &[]));
+    });
     assert_eq!(entry(&rt, "user.age").as_deref(), Some("just now"));
-
-    let mut tx = Tx::at(1.0);
-    rt.state.poll_scripts(1.0, &mut tx);
-    let mut wakes = tx.requested().keyed_wakes().filter(|w| w.key == AGE_WAKE);
-    let KeyedWakeKind::After(sleep) = wakes.next().expect("a wake").kind else {
-        panic!("the wake is canceled");
-    };
-    assert!(sleep <= Duration::from_secs(3), "{sleep:?}");
-    std::thread::sleep(sleep);
-    rt.frame(sleep.as_secs_f64());
-    assert_eq!(entry(&rt, "user.age").as_deref(), Some("1m ago"));
+    for (least, most, shown) in [(2, 3, "1m ago"), (59, 60, "2m ago")] {
+        let sleep = rest(&mut rt).expect("a wake for the age");
+        let expected = Duration::from_secs(least)..=Duration::from_secs(most);
+        assert!(expected.contains(&sleep), "{shown}: {sleep:?}");
+        now.set(now.get() + sleep);
+        rt.frame(sleep.as_secs_f64());
+        assert_eq!(entry(&rt, "user.age").as_deref(), Some(shown));
+    }
 }
 
 /// Catches an age of zero minutes on a page of the app.
@@ -328,6 +430,41 @@ fn the_error_count_stays_beside_items_that_scroll() {
     assert!(seen(&rt, &last), "{last} is out of reach");
     assert!(seen(&rt, "status-plugins"));
     assert_eq!(item(&rt, "status-plugins").rect, count);
+}
+
+/// Catches a meter that covers the next entry because it doesn't shrink, one that takes the room of
+/// the text, and one that is left out though the bar has room for it.
+#[test]
+fn a_meter_shows_only_while_its_entry_shows_whole() {
+    let host = "usine.production.us-east-1.developer-tools.engineering.internal.example.org";
+    let meter = r#"addEntry("status_bar", { id: "load", position: 5,
+  show: () => ({ text: "workers of the pool", meter: { used: 12, capacity: 24 } }) });"#;
+    let has_meter = |rt: &Runtime<AppState>| {
+        let entry = element(rt, "status-user.load");
+        let [left, _, width, _] = entry.rect;
+        let inside = format!("{}/", entry.path);
+        let elements = rt.elements().into_iter();
+        let parts: Vec<_> = elements.filter(|e| e.path.starts_with(&inside)).collect();
+        for part in &parts {
+            let [x, _, part_width, _] = part.rect;
+            let fits = x >= left && x + part_width <= left + width;
+            assert!(fits, "{:?} in {:?}", part.rect, entry.rect);
+        }
+        let text = parts.iter().find(|e| e.text.is_some()).expect("text");
+        assert!(text.rect[2] >= 30.0, "{:?}", text.rect);
+        parts.len() > 1
+    };
+    let wide = bar_with(meter, 1360.0, host);
+    assert!(has_meter(&wide));
+    let (last, [x, _, width, _]) = bar_items(&wide).pop().expect("items");
+    assert_eq!(last, "plugins");
+    let fits = x + width + BAR_PADDING;
+    assert!(has_meter(&bar_with(meter, fits + 0.25, host)));
+    // From the first width without the meter to one at which the text is cut.
+    for less in [0.25, 100.0, 200.0, 230.0] {
+        let rt = bar_with(meter, fits - less, host);
+        assert!(!has_meter(&rt), "{less}");
+    }
 }
 
 /// Catches entries of a script that push those of the app out of a narrow window or shrink them,

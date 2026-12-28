@@ -27,6 +27,9 @@ const DOT: f32 = 8.0;
 const GLYPH: f32 = 13.0;
 /// The width that an item keeps when it [gives way](InNarrowBar::GivesWay).
 const LEAST_WIDTH: f32 = 80.0;
+/// The room for the text of an item that gives way: a few letters and the ellipsis. A mark that
+/// leaves less of [`LEAST_WIDTH`] goes first.
+const LEAST_WORDS: f32 = 30.0;
 /// How far the items fade at an edge past which more of them scroll.
 const SCROLL_FADE: f32 = 16.0;
 
@@ -48,31 +51,16 @@ pub(super) fn under(state: &AppState, split: El, width: f32) -> El {
 
 fn view(state: &AppState, width: f32, theme: &UsineTheme) -> El {
     let items = state.slots.status_bar.contents(state);
-    let items = items.map(|(id, item)| {
-        let width = natural_width(&item, theme);
-        let least = match item.in_narrow_bar {
-            InNarrowBar::GivesWay => width.min(LEAST_WIDTH),
-            InNarrowBar::Scrolls | InNarrowBar::Stays => width,
-        };
-        (id, item, least)
-    });
-    let mut items: Vec<_> = items.collect();
+    let items = items.map(|(id, item)| Placed::new(id, item, theme));
     let room = width - 2.0 * BAR_PADDING;
-    let gives_way = |(_, item, _): &(_, StatusItem, _)| item.in_narrow_bar == InNarrowBar::GivesWay;
-    while least_width(&items) > room
-        && let Some(last) = items.iter().rposition(gives_way)
-    {
-        items.remove(last);
-    }
-    let scrolls = least_width(&items) > room;
+    let items = fit(items.collect(), room, theme);
+    let scrolls = sum(&items, |placed| placed.least) > room;
     let (stay, others): (Vec<_>, Vec<_>) = items
         .into_iter()
-        .partition(|(_, item, _)| scrolls && item.in_narrow_bar == InNarrowBar::Stays);
-    let draw = |items: Vec<(&str, StatusItem, f32)>| -> Vec<El> {
+        .partition(|placed| scrolls && placed.item.in_narrow_bar == InNarrowBar::Stays);
+    let draw = |items: Vec<Placed>| -> Vec<El> {
         let items = items.into_iter();
-        items
-            .map(|(id, content, least)| item(state, id, content, least, theme))
-            .collect()
+        items.map(|placed| item(state, placed, theme)).collect()
     };
     let bar = row()
         .key("status-bar")
@@ -101,30 +89,86 @@ fn view(state: &AppState, width: f32, theme: &UsineTheme) -> El {
     bar.child(others).children(draw(stay))
 }
 
-/// The width that the bar needs for `items`, each with its least width.
-fn least_width(items: &[(&str, StatusItem, f32)]) -> f32 {
-    let gaps = ITEM_GAP * items.len().saturating_sub(1) as f32;
-    gaps + items.iter().map(|(.., least)| least).sum::<f32>()
+/// An item with the widths that it can have.
+struct Placed<'a> {
+    id: &'a str,
+    item: StatusItem,
+    /// The width of the item when it shows whole.
+    whole: f32,
+    /// The width that it can shrink to, without its mark when it is [`Self::crowded`].
+    least: f32,
+    /// Whether the mark leaves too little room for the text once the item shrinks.
+    crowded: bool,
 }
 
-/// The width of an item that shows whole.
-fn natural_width(item: &StatusItem, theme: &UsineTheme) -> f32 {
-    let measure = |words: &str, font| rune::text::measure(words, &[], font, None).0;
-    let mark = item.mark.and_then(|mark| match mark {
-        Mark::Dot(_) => Some(DOT),
-        Mark::Icon(_) => Some(GLYPH),
-        Mark::Meter { used, capacity } => slot_bars_width(used, capacity),
-    });
-    let detail = item.detail.as_deref();
-    let parts = [
-        mark,
-        Some(measure(&item.text, words_font(item, theme))),
-        detail.map(|detail| measure(detail, theme.kit.ty.small)),
-        item.opens_chooser.then_some(GLYPH),
-    ];
-    let parts = parts.into_iter().flatten();
-    let (width, count) = parts.fold((0.0, 0), |(width, count), part| (width + part, count + 1));
-    2.0 * ITEM_PADDING + width + PART_GAP * (count - 1) as f32
+impl<'a> Placed<'a> {
+    fn new(id: &'a str, item: StatusItem, theme: &UsineTheme) -> Self {
+        let measure = |words: &str, font| rune::text::measure(words, &[], font, None).0;
+        let mark = item.mark.and_then(|mark| match mark {
+            Mark::Dot(_) => Some(DOT),
+            Mark::Icon(_) => Some(GLYPH),
+            Mark::Meter { used, capacity } => slot_bars_width(used, capacity),
+        });
+        let words = measure(&item.text, words_font(&item, theme));
+        let detail = item.detail.as_deref();
+        let detail = detail.map(|detail| measure(detail, theme.kit.ty.small));
+        let chooser = item.opens_chooser.then_some(GLYPH);
+        let others = [mark, detail, chooser].into_iter().flatten().count();
+        let around = 2.0 * ITEM_PADDING + PART_GAP * others as f32;
+        let fixed = around + mark.unwrap_or(0.0) + chooser.unwrap_or(0.0);
+        let whole = fixed + words + detail.unwrap_or(0.0);
+
+        let gives_way = item.in_narrow_bar == InNarrowBar::GivesWay;
+        let crowded = gives_way && mark.is_some() && fixed + words.min(LEAST_WORDS) > LEAST_WIDTH;
+        let least = if crowded {
+            whole - mark.unwrap_or(0.0) - PART_GAP
+        } else {
+            whole
+        };
+        Self {
+            id,
+            item,
+            whole,
+            least: if gives_way {
+                least.min(LEAST_WIDTH)
+            } else {
+                least
+            },
+            crowded,
+        }
+    }
+
+    fn without_mark(self, theme: &UsineTheme) -> Self {
+        let item = StatusItem {
+            mark: None,
+            ..self.item
+        };
+        Self::new(self.id, item, theme)
+    }
+}
+
+/// Leaves out what has to give way for `items` to fit in `room`: the last items of scripts, and
+/// then the marks that would push the text out of an item that shrinks.
+fn fit<'a>(mut items: Vec<Placed<'a>>, room: f32, theme: &UsineTheme) -> Vec<Placed<'a>> {
+    let gives_way = |placed: &Placed| placed.item.in_narrow_bar == InNarrowBar::GivesWay;
+    while sum(&items, |placed| placed.least) > room
+        && let Some(last) = items.iter().rposition(gives_way)
+    {
+        items.remove(last);
+    }
+    while sum(&items, |placed| placed.whole) > room
+        && let Some(last) = items.iter().rposition(|placed| placed.crowded)
+    {
+        let placed = items.remove(last);
+        items.insert(last, placed.without_mark(theme));
+    }
+    items
+}
+
+/// The width that the bar needs for `items`, each `width` wide.
+fn sum(items: &[Placed], width: impl Fn(&Placed) -> f32) -> f32 {
+    let gaps = ITEM_GAP * items.len().saturating_sub(1) as f32;
+    gaps + items.iter().map(width).sum::<f32>()
 }
 
 /// The font of the item's own text.
@@ -136,7 +180,10 @@ fn words_font(item: &StatusItem, theme: &UsineTheme) -> TextStyle {
     }
 }
 
-fn item(state: &AppState, id: &str, item: StatusItem, least_width: f32, theme: &UsineTheme) -> El {
+fn item(state: &AppState, placed: Placed, theme: &UsineTheme) -> El {
+    let Placed {
+        id, item, least, ..
+    } = placed;
     let font = words_font(&item, theme);
     let StatusItem {
         text: words,
@@ -163,7 +210,7 @@ fn item(state: &AppState, id: &str, item: StatusItem, least_width: f32, theme: &
         .center_y()
         .radius(theme.kit.radius.xs);
     line = if gives_way {
-        line.shrink().min_w(least_width)
+        line.shrink().min_w(least)
     } else {
         line.shrink_by(0.0)
     };

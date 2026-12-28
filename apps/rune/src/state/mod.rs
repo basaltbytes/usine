@@ -88,7 +88,7 @@ pub use formatting::{
     format_duration_ms, format_int, format_tokens, full_time_label, machine_provider_label,
     relative_time,
 };
-pub(crate) use formatting::{ago_label, group_digits};
+pub(crate) use formatting::{ago_label, group_digits, relative_time_at};
 pub use hover_card::{CardKind, HoverCards};
 pub use merge::{MergeCheck, MergeConfirmation, NO_HEAD, NO_METHOD, merge_refusal};
 pub use operations::{OperationCall, OperationStatus};
