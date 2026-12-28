@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { Effect, Option } from "effect";
+import { DateTime, Effect, Option } from "effect";
 import { GitHubChecks, type WorkflowJob } from "../../src/checks.ts";
 import { head, json, repository, withClient } from "./support.ts";
 
@@ -182,6 +182,70 @@ it.effect("reports the jobs of the latest attempt of a failed run and of a runni
           ],
         });
       }),
+    ),
+  ),
+);
+
+it.effect("tells canceled jobs from failed ones and keeps when each was created and ended", () =>
+  Effect.gen(function* () {
+    const { failed } = yield* (yield* GitHubChecks).workflowRuns(repository, head);
+    const time = Option.map(DateTime.formatIso);
+    assert.deepStrictEqual(
+      failed[0]?.jobs.map((job) => ({
+        name: job.name,
+        failed: job.failed,
+        canceled: job.canceled,
+        createdAt: time(job.createdAt),
+        completedAt: time(job.completedAt),
+      })),
+      [
+        {
+          name: "test (engine)",
+          failed: false,
+          canceled: true,
+          createdAt: Option.some("2026-12-25T05:17:04.000Z"),
+          completedAt: Option.some("2026-12-25T05:27:09.000Z"),
+        },
+        {
+          name: "ci",
+          failed: true,
+          canceled: false,
+          createdAt: Option.some("2026-12-25T05:27:09.000Z"),
+          completedAt: Option.some("2026-12-25T05:27:17.000Z"),
+        },
+      ],
+    );
+  }).pipe(
+    Effect.provide(
+      withClient((url) =>
+        url.includes("/jobs")
+          ? json({
+              total_count: 2,
+              jobs: [
+                {
+                  ...runJob("cancelled", "test (engine)", 21),
+                  created_at: "2026-12-25T05:17:04Z",
+                  completed_at: "2026-12-25T05:27:09Z",
+                },
+                {
+                  ...runJob("failure", "ci", 22),
+                  created_at: "2026-12-25T05:27:09Z",
+                  completed_at: "2026-12-25T05:27:17Z",
+                },
+              ],
+            })
+          : json({
+              total_count: 1,
+              workflow_runs: [
+                workflowRun(51730635719, {
+                  name: "CI",
+                  workflow: 1,
+                  number: 9,
+                  conclusion: "cancelled",
+                }),
+              ],
+            }),
+      ),
     ),
   ),
 );

@@ -152,10 +152,29 @@ export class WorkflowJob extends Schema.Class<
   conclusion: Schema.Option(Schema.NonEmptyString).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
+  /** When GitHub created the job. It creates a job with `needs` once the jobs it needs end. */
+  createdAt: Schema.Option(Schema.DateTimeUtc).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
+  /** When the job ended, or `None` until it completes. */
+  completedAt: Schema.Option(Schema.DateTimeUtc).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
 }) {
-  /** Whether the job concluded as failed, such as `failure`, `timed_out`, or `cancelled`. */
+  /** Whether the job itself failed, such as `failure` or `timed_out`, and wasn't canceled. */
   get failed(): boolean {
-    return Option.exists(this.conclusion, (conclusion) => FAILED_CONCLUSIONS.has(conclusion));
+    return (
+      !this.canceled &&
+      Option.exists(this.conclusion, (conclusion) => FAILED_CONCLUSIONS.has(conclusion))
+    );
+  }
+
+  /**
+   * Whether GitHub canceled the job, for example because a person or a workflow canceled its run,
+   * it reached its time limit, or a newer run in its concurrency group replaced its run.
+   */
+  get canceled(): boolean {
+    return Option.contains(this.conclusion, "cancelled");
   }
 }
 
@@ -314,6 +333,7 @@ const CompletedJobs = Schema.Struct({
       name: Schema.NonEmptyString,
       status: Schema.String,
       conclusion: Schema.NullOr(Schema.String),
+      created_at: nullableTime,
       started_at: Schema.NullOr(Schema.DateTimeUtcFromString),
       completed_at: Schema.NullOr(Schema.DateTimeUtcFromString),
     }),
@@ -357,12 +377,14 @@ const HeadWorkflowRuns = Schema.Struct({
 });
 type HeadWorkflowRun = (typeof HeadWorkflowRuns.Type)["workflow_runs"][number];
 
-const workflowJob = ({ id, name, status, conclusion }: CompletedJob) =>
+const workflowJob = ({ id, name, status, conclusion, created_at, completed_at }: CompletedJob) =>
   WorkflowJob.make({
     id,
     name,
     status: status === "" ? "unknown" : status,
     conclusion: conclusion === null || conclusion === "" ? Option.none() : Option.some(conclusion),
+    createdAt: Option.fromNullishOr(created_at),
+    completedAt: Option.fromNullishOr(completed_at),
   });
 
 /** Reads aggregate CI and failure diagnostics without starting an agent. */
