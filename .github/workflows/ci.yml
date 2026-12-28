@@ -171,7 +171,9 @@ jobs:
               options: --init
             filters: --filter=@usine/web
             gcp_concurrency: "1"
-            gcp_vitest_workers: "6"
+            # With 6 workers on a Blacksmith runner, one browser test file in about four runs
+            # couldn't connect to the Vitest server within its 60 seconds.
+            gcp_vitest_workers: "4"
           - leg: server
             container: *playwright-container
             filters: --filter=@usine/server
