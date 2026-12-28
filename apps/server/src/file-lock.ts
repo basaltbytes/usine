@@ -34,8 +34,9 @@ const takeLock = (file: string) => {
  * Holds the lock on `file` for the scope, and creates the file if needed. The lock is an exclusive
  * SQLite transaction, which the OS releases when the process ends. Never waits for another holder.
  */
-export const holdFileLock = Effect.fn("FileLock.hold")((file: string) =>
-  Effect.acquireRelease(
+export const holdFileLock = Effect.fn("FileLock.hold")(function* (file: string) {
+  yield* Effect.annotateCurrentSpan({ file });
+  yield* Effect.acquireRelease(
     Effect.try({
       try: () => takeLock(file),
       catch: (cause) =>
@@ -47,5 +48,5 @@ export const holdFileLock = Effect.fn("FileLock.hold")((file: string) =>
             }),
     }),
     (database) => Effect.sync(() => database.close()),
-  ),
-);
+  );
+});

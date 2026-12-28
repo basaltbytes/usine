@@ -4,7 +4,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { LINK_PATH, LINK_PROTOCOL, sourcePath } from "@usine/api/computer/link";
 import { PermissionGrant } from "@usine/core/access";
 import { RunId } from "@usine/core/run";
-import { DateTime, Effect, Option, Redacted, Schedule, Schema, Stream } from "effect";
+import { directoryName } from "@usine/executor/supervisor";
+import { DateTime, Effect, FileSystem, Option, Redacted, Schedule, Schema, Stream } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { Socket } from "effect/socket";
 import { TokenName } from "../../src/auth/model.ts";
@@ -410,6 +411,13 @@ describe("the link of a member's computer", () => {
           });
           yield* untilState(client, conversation.id, "Succeeded");
         }
+        const fs = yield* FileSystem.FileSystem;
+        const files = yield* fs.readDirectory(`${laptop.home}/.usine/computer`, {
+          recursive: true,
+        });
+        const source = `/sources/${directoryName(repository)}/${revision}/README.md`;
+        const downloaded = files.filter((file) => file.endsWith(source));
+        assert.lengthOf(downloaded, 2, "each link downloaded the source into its own folder");
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );
@@ -422,7 +430,7 @@ describe("the link of a member's computer", () => {
         const running = yield* start;
         yield* connected(client);
         const second = yield* laptop.start(origin, token);
-        const [code, output] = yield* second.ended;
+        const [code, output] = yield* second.ended.pipe(Effect.timeout("10 seconds"));
         assert.strictEqual(code, 1);
         assert.match(
           output,
@@ -430,7 +438,11 @@ describe("the link of a member's computer", () => {
         );
         yield* running.kill;
         const third = yield* laptop.start(origin, token, ["--report"]);
-        const [report] = yield* third.lines.pipe(Stream.take(1), Stream.runCollect);
+        const [report] = yield* third.lines.pipe(
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.timeout("10 seconds"),
+        );
         assert.include(report, '"Connected"');
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
