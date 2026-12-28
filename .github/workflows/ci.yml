@@ -601,9 +601,12 @@ jobs:
           ./apps/rune/scripts/package-windows.ps1 -Version $version -Channel next -Arch x64 -Executable apps/rune/target/debug/usine-rune.exe -OutDir out
           ./apps/rune/scripts/test-windows-installer.ps1 -Setup "out/usine-$version-windows-x64-setup.exe" -Version $version -Channel next -UpdateVersion $updateVersion
 
+  # A build without a cache takes over 20 minutes before the tests start, so the limit leaves
+  # time for one. Pull requests restore the cache that main saved and save none of their own:
+  # their copies filled the repository's 10 GB and GitHub then evicted main's.
   rune:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: always
@@ -629,6 +632,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: "apps/rune -> target"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fetch --locked --manifest-path apps/rune/Cargo.toml
       - name: Run Clippy
         run: cargo clippy --locked --manifest-path apps/rune/Cargo.toml --workspace --all-targets -- -D warnings

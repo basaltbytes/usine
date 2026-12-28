@@ -19,6 +19,9 @@ use usine_rune_core::conversations::computers::{
 use super::{AppState, Composer, ConversationPanelView, Route};
 
 mod name;
+mod reports;
+
+use reports::with_own_agents;
 
 /// The agents that this computer can run conversations with, in the order the app shows them.
 pub(crate) const AGENTS: [&str; 2] = ["claude", "codex"];
@@ -280,11 +283,16 @@ impl AppState {
             let registered = computers.registered();
             let linked = registered.filter(|_| this.link == LinkState::Connected);
             all.push(match (linked, registered, &this.check.reports) {
-                // The instance runs a turn by the report that it has.
-                (Some(listed), ..) => ComputerView {
-                    connected: true,
-                    ..listed.clone()
-                },
+                (Some(listed), _, reports) => {
+                    let listed = ComputerView {
+                        connected: true,
+                        ..listed.clone()
+                    };
+                    match reports {
+                        Some(reports) if this.reporting => with_own_agents(listed, reports),
+                        _ => listed,
+                    }
+                }
                 (None, registered, reports) => ComputerView {
                     id: this.id.clone(),
                     name: computers.name().to_owned(),

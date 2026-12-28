@@ -325,6 +325,9 @@ impl RuntimeActor {
     pub(super) fn on_refresh_slot_done(&mut self, slot: RefreshSlot) {
         self.refreshes.complete(&slot);
         self.start_ready_slots();
+        if slot == RefreshSlot::Computers {
+            self.on_computers_read();
+        }
     }
 
     fn start_ready_slots(&mut self) {

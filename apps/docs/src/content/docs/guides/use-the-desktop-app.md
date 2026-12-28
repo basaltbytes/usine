@@ -774,6 +774,8 @@ When you're connected to a remote instance, the supervisor can run on your compu
    - **Update required**: the row shows the version that you have and the lowest version that works. Run the command and select **Check again**.
    - **No models available**: the agent is signed in, but offers no model. Check your plan, and select **Check again**.
    - **Can't be checked**: usine can't use the agent's folder on this computer. Make sure that you can write to it, and select **Check again**.
+
+   **Check again** also finds an agent that you installed in a new folder of your login shell's `PATH`, or that moved to another one. It updates every connection whose switch is on, so **Runs on** soon shows the same in the app and in the web UI. In the app, you can choose this computer in **Runs on** as soon as the row says **Signed in**, while the instance still gets the result. If an instance doesn't answer, select **Check again** once more.
 3. Turn on **Run my conversations on this computer**. Below the switch, the app says **Connecting…**, **Connected**, or **Not connected** while it tries again.
 
 Your computer runs your conversations while the app is open, for each connection whose switch is on, also while another connection is open. It goes on when you [close the window](#close-the-window-or-quit) and the app stays behind its icon. When you quit, conversations on this computer wait until you open the app again. If a conversation is running, the app asks before it quits: **Quit** stops it, and **Keep running** returns to the app.

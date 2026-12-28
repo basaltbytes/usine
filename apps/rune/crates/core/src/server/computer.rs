@@ -60,13 +60,17 @@ pub(crate) enum ComputerReport {
     },
 }
 
-/// The token of a link, which only the writer of the command's standard input reads.
+/// The token of a link, for the command's standard input and for requests to the link's instance.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct LinkToken(Zeroizing<String>);
 
 impl LinkToken {
     pub(crate) fn new(token: String) -> Self {
         Self(Zeroizing::new(token))
+    }
+
+    pub(crate) fn expose(&self) -> &str {
+        &self.0
     }
 }
 

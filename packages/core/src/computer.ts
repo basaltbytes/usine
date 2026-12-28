@@ -166,7 +166,7 @@ export class RanOn extends Schema.Class<RanOn, Brand.Brand<"@usine/core/computer
     computer: Schema.OptionFromNullOr(ComputerName),
     /** The member whose turn it is. */
     member: OperatorLogin,
-    /** The sign-in that the harness reported, or `None` on the instance. */
+    /** The harness's sign-in, or `None` on the instance and until the computer opens the seat. */
     signIn: Schema.OptionFromNullOr(SignInLabel),
   }).check(
     Schema.makeFilter(

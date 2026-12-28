@@ -213,5 +213,10 @@ export const processSeats = Effect.fn("SupervisorProcess.make")(function* (
     });
   });
 
-  return { brainUnavailable: (brain: BrainSpec) => Cache.get(checks, brain), open };
+  return {
+    brainUnavailable: (brain: BrainSpec) => Cache.get(checks, brain),
+    /** Has the next `brainUnavailable` of each brain run the preflight again. */
+    forgetChecks: Cache.invalidateAll(checks),
+    open,
+  };
 });
