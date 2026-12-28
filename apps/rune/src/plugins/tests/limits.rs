@@ -273,6 +273,88 @@ try { total += 1; } catch (error) { console.warn(error.message); }"#;
     assert_eq!(log(&rt, "user"), expected);
 }
 
+/// The start of a script that works for `ms`, always or only with the data of `desk(rt, 3)`.
+const BUSY: &str = r#"import { addEntry } from "@usine/desktop/init";
+import { data } from "@usine/desktop";
+const busy = (ms) => { const end = Date.now() + ms; while (Date.now() < end) {} };
+const busyWithThree = (ms) => { if (data.overview()?.recentRuns.length === 3) busy(ms); };
+"#;
+
+/// Has the app load new data, and returns the state of the script `init` after that.
+fn status_with_new_data(init: &str) -> Status {
+    let (mut rt, _sent) = mount(vec![user_script(&format!("{BUSY}{init}"))], &[]);
+    assert_eq!(status(&rt, "user"), Status::On, "{init}");
+    let desk_with = desk(&rt, 3);
+    apply(&mut rt, BackendEvent::DeskLoaded(desk_with));
+    status(&rt, "user")
+}
+
+/// Catches a script that holds the window with many calls, none of which goes over the limit.
+#[test]
+fn the_calls_of_a_script_in_one_frame_share_the_limit() {
+    let listeners = r#"for (let at = 0; at < 20; at += 1)
+  data.onChange("overview", () => busyWithThree(60));"#;
+    let entries = r#"for (let at = 0; at < 20; at += 1) addEntry("status_bar", { id: `e${at}`,
+  show: () => { busyWithThree(60); return { text: "A" }; } });"#;
+    let one_of_each = r#"data.onChange("overview", () => busyWithThree(60));
+addEntry("status_bar", { id: "e", show: () => { busyWithThree(60); return { text: "A" }; } });"#;
+    for init in [listeners, entries, one_of_each] {
+        assert_eq!(status_with_new_data(init), Status::Error, "{init}");
+    }
+}
+
+/// Catches time that adds up over frames, which would stop every script in the end.
+#[test]
+fn each_frame_has_the_limit_for_itself() {
+    let init = r#"data.onChange("overview", () => { busy(40); console.log("told"); });"#;
+    let (mut rt, _sent) = mount(vec![user_script(&format!("{BUSY}{init}"))], &[]);
+    for failed in 1..=5 {
+        let desk_with = desk(&rt, failed);
+        apply(&mut rt, BackendEvent::DeskLoaded(desk_with));
+        assert_eq!(status(&rt, "user"), Status::On, "after change {failed}");
+    }
+    assert_eq!(log(&rt, "user"), ["told"; 5]);
+}
+
+/// Catches a script that registers more than a frame can call, one that doesn't start because of
+/// that, and a listener or an entry that still counts after its script removed it.
+#[test]
+fn a_script_has_at_most_64_listeners_and_32_entries() {
+    let init = r#"import { app, data } from "@usine/desktop";
+import { addEntry } from "@usine/desktop/init";
+let calls = 0;
+const removes = [];
+for (let at = 0; at < 40; at += 1) {
+  removes.push(app.onRoute(() => { calls += 1; }));
+  data.onChange("projects", () => {});
+}
+const entry = (id, text) => addEntry("status_bar", { id, show: () => ({ text }) });
+const first = entry("e0", "Old");
+for (let at = 1; at < 40; at += 1) entry(`e${at}`, "A");
+console.log("goes on");
+entry("e1", "New");
+first();
+entry("late", "Late");
+removes[0]();
+app.onRoute(() => console.log(`${calls} calls`));"#;
+    let (mut rt, _sent) = mount(vec![user_script(init)], &[]);
+    let too_many_listeners = "Left out: a script has at most 64 listeners";
+    let too_many_entries = "Left out: a script has at most 32 status bar entries";
+    let mut expected = vec![too_many_listeners; 16];
+    expected.extend([too_many_entries; 8]);
+    expected.push("goes on");
+    assert_eq!(log(&rt, "user"), expected);
+    assert_eq!(status(&rt, "user"), Status::On);
+
+    let ids = rt.state.desktop_plugins.entries_of("user");
+    assert_eq!(ids.len(), 32);
+    assert!(ids.contains(&"user.late".to_owned()), "{ids:?}");
+    rt.state.route = Route::Workers;
+    frame(&mut rt);
+    // 32 of the 40 had room, and the script removed one.
+    assert_eq!(log(&rt, "user").last().expect("a line"), "31 calls");
+}
+
 /// Catches a loop that registers more than the window can hold.
 #[test]
 fn a_script_adds_at_most_a_hundred_of_each() {
@@ -281,14 +363,10 @@ fn a_script_adds_at_most_a_hundred_of_each() {
             "addCommand({ id: `a${at}`, title: 'A', run: () => {} })",
             "commands",
         ),
-        (
-            "addEntry('status_bar', { id: `a${at}`, show: () => null })",
-            "entries",
-        ),
         ("bindKey('mod+u', null)", "keys"),
     ] {
         let init = format!(
-            r#"import {{ addCommand, addEntry, bindKey }} from "@usine/desktop/init";
+            r#"import {{ addCommand, bindKey }} from "@usine/desktop/init";
 let at = 0;
 try {{ for (; at < 1000; at += 1) {adds}; }} catch (error) {{ console.log(at, error.message); }}"#
         );

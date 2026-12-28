@@ -266,7 +266,7 @@ declare module "@usine/desktop" {
     overview(): Overview | null;
     /** The projects that the user can see. */
     projects(): Project[];
-    /** Calls `fn` after the data of `view` changes. */
+    /** Calls `fn` after the data of `view` changes. A script has at most 64 listeners, with those of `app.onRoute`. */
     onChange(view: DataView, fn: () => void): Remove;
   };
   /** Shows a notice that starts with the plugin's name. At most three show in ten seconds. */
@@ -274,7 +274,7 @@ declare module "@usine/desktop" {
   export const app: {
     /** The page that is open. */
     route(): Route;
-    /** Calls `fn` after another page opens. */
+    /** Calls `fn` after another page opens. A script has at most 64 listeners, with those of `data.onChange`. */
     onRoute(fn: (route: Route) => void): Remove;
     /** The instance that the app is connected to. */
     connection(): Connection;
@@ -295,7 +295,7 @@ declare module "@usine/desktop/init" {
 
   /** Adds a command to the palette. The app puts `user.` before its ID. A script has at most 100 commands. */
   export function addCommand(command: InitCommand): Remove;
-  /** Adds an entry to a place of the window. The app puts `user.` before its ID. */
+  /** Adds an entry to a place of the window. The app puts `user.` before its ID. A script has at most 32 status bar entries. */
   export function addEntry(slot: SlotName, entry: InitEntry): Remove;
   /** Runs a command on a key chord, such as `mod+u`. `null` frees the chord. */
   export function bindKey(chord: string, command: string | null): Remove;

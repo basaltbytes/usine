@@ -8,7 +8,7 @@ use rune::{Tx, WakeKey};
 use rune_psychoscript::{Data, LogLevel};
 
 use super::draw::{Decoded, Drawn, decode};
-use super::engine::Cause;
+use super::engine::{Cause, Engine};
 use super::faults::describe;
 use super::snapshots::View;
 use super::version::UnknownFields;
@@ -52,9 +52,6 @@ impl AppState {
             self.report_ids_once(tx);
             return false;
         }
-        for script in &mut host.scripts {
-            script.spent = Spent::default();
-        }
         let ids = host.scripts.iter().map(|script| script.id().to_owned());
         let ids: Vec<String> = ids.collect();
         let mut changed = false;
@@ -78,6 +75,9 @@ impl AppState {
         for id in &ids {
             changed |= self.draw_script(id, tx);
         }
+        for script in &mut self.desktop_plugins.scripts {
+            script.spent = Spent::default();
+        }
         self.update_snapshots();
         if before != View::ALL.map(|view| snapshots.revision(view)) {
             // A script changed what others had read before it in this frame.
@@ -94,7 +94,8 @@ impl AppState {
         let Some(engine) = self.desktop_plugins.engine(id) else {
             return false;
         };
-        let polled = engine.poll(now, tx);
+        let host = &mut self.desktop_plugins;
+        let polled = host.call_in_frame(id, &engine, |engine| engine.poll(now, tx));
         // Before a limit, other callbacks can have run to their end.
         let mut changed = self.serve_script(id, tx);
         match polled {
@@ -193,7 +194,9 @@ impl AppState {
             let engine = Rc::clone(&running.engine);
             for listener in engine.shared().listeners(view) {
                 self.update_snapshots();
-                if let Err(limit) = engine.notify(view, listener, tx) {
+                let notify = |engine: &Engine| engine.notify(view, listener, tx);
+                let told = self.desktop_plugins.call_in_frame(id, &engine, notify);
+                if let Err(limit) = told {
                     self.stop_script(id, limit, tx);
                     return true;
                 }
@@ -248,6 +251,25 @@ impl AppState {
         let dark = self.theme.kit.dark;
         let host = &mut self.desktop_plugins;
         let snapshots = Rc::clone(&host.snapshots);
+        let Some(running) = host.get(id).and_then(HostedScript::running) else {
+            return false;
+        };
+        let engine = Rc::clone(&running.engine);
+        let version = engine.version();
+        let place = running.drawn.iter().position(|(drawn, _)| drawn == entry);
+        let old = place.map(|at| &running.drawn[at].1);
+        if old.is_some_and(|drawn| !drawn.is_stale(version, dark, &snapshots)) {
+            return false;
+        }
+        let refused = old.and_then(|drawn| drawn.refused.clone());
+        let shown = host.call_in_frame(id, &engine, |engine| engine.show(entry));
+        let (shown, reading) = match shown {
+            Ok(shown) => shown,
+            Err(limit) => {
+                self.stop_script(id, limit, tx);
+                return true;
+            }
+        };
         let Some(script) = host.get_mut(id) else {
             return false;
         };
@@ -255,19 +277,6 @@ impl AppState {
         let log = Rc::clone(&script.log);
         let ScriptState::Running(running) = &mut script.state else {
             return false;
-        };
-        let version = running.engine.version();
-        let place = running.drawn.iter().position(|(drawn, _)| drawn == entry);
-        let old = place.map(|at| &running.drawn[at].1);
-        if old.is_some_and(|drawn| !drawn.is_stale(version, dark, &snapshots)) {
-            return false;
-        }
-        let (shown, reading) = match running.engine.show(entry) {
-            Ok(shown) => shown,
-            Err(limit) => {
-                self.stop_script(id, limit, tx);
-                return true;
-            }
         };
         let thrown = shown.map_err(|error| describe(&error, running.version.code()));
         let item = thrown.and_then(|data| {
@@ -293,7 +302,7 @@ impl AppState {
         let drawn = Drawn {
             item,
             press,
-            refused: old.and_then(|drawn| drawn.refused.clone()),
+            refused,
             version,
             dark,
             views: views

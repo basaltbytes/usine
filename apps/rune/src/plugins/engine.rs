@@ -22,7 +22,7 @@ use super::trial::try_script;
 use super::version::{Accepted, UnknownFields};
 use super::watchdog::{Entered, Watchdog};
 
-/// The processor time that a script can use in one go.
+/// The time that a script can use in one go, and that its calls in one frame share.
 pub(super) const TIME_LIMIT: Duration = Duration::from_millis(100);
 const MEMORY_LIMIT: usize = 32 << 20;
 
@@ -350,16 +350,14 @@ impl Engine {
     }
 
     /// Runs the timers and promises that are due. Returns whether there were any.
+    ///
+    /// RUNE-PIN: the engine limits each callback, and not the whole poll. The caller limits that,
+    /// with [`PluginHost::call_in_frame`](super::PluginHost::call_in_frame).
     pub fn poll(&self, now: f64, tx: &mut Tx) -> Result<bool, Limit> {
-        let before = self.time_used();
         let entered = enter(self.watchdog.as_deref(), self.version.id().as_str());
         let ran = self.script.poll(now, tx);
         drop(entered);
         self.check()?;
-        // RUNE-PIN: the engine limits each callback, and not the whole poll.
-        if self.time_used().saturating_sub(before) > TIME_LIMIT {
-            return Err(Limit::Time);
-        }
         Ok(ran)
     }
 

@@ -62,8 +62,10 @@ const APP_AREAS: &[&str] = &[
     "worker",
 ];
 
-/// The most commands of a plugin, and the most entries in one slot.
+/// The most commands of a plugin.
 const MAX_ITEMS: usize = 100;
+/// The most status bar entries of a plugin. The app asks each one what it shows within a frame.
+const MAX_ENTRIES: usize = 32;
 /// The longest name or version that the app shows whole.
 const MAX_NAME: usize = 60;
 
@@ -108,6 +110,11 @@ pub(super) fn check(text: &str, folder: &str) -> Result<Checked, String> {
         });
     }
     let contributes = manifest.contributes;
+    if contributes.slots.status_bar.len() > MAX_ENTRIES {
+        return Err(format!(
+            "contributes.slots.status_bar has more than {MAX_ENTRIES} items"
+        ));
+    }
     let commands = contributes.commands.iter().map(|command| &command.id);
     let entries = contributes.slots.status_bar.iter().map(|entry| &entry.id);
     check_full_ids(&id, "contributes.commands", commands)?;
@@ -294,6 +301,20 @@ mod tests {
         assert_eq!(
             commands(101).expect_err("too many"),
             "contributes.commands has more than 100 items"
+        );
+
+        let entries = |count: usize| {
+            let entries: Vec<_> = (0..count)
+                .map(|at| format!(r#"{{ "id": "e{at}" }}"#))
+                .collect();
+            let one = r#"{ "id": "failed", "position": 35 }"#;
+            assert!(BUILDS.contains(one));
+            check(&BUILDS.replace(one, &entries.join(",")), "builds")
+        };
+        assert!(entries(32).is_ok());
+        assert_eq!(
+            entries(33).expect_err("too many"),
+            "contributes.slots.status_bar has more than 32 items"
         );
 
         let named = BUILDS.replace("Builds", &"Builds ".repeat(1_000));
