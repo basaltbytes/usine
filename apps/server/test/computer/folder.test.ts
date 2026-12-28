@@ -4,10 +4,24 @@ import { assert, describe, it } from "@effect/vitest";
 import { ComputerId } from "@usine/core/computer";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { directoryName, makeSourceDownloads } from "@usine/executor/supervisor";
-import { ByteSize, Deferred, Effect, Fiber, FileSystem, Option, Stream } from "effect";
+import {
+  ByteSize,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Logger,
+  Option,
+  PlatformError,
+  Scope,
+  Stream,
+} from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { TestClock } from "effect/testing";
 import { type DataFolderOptions, holdDataFolder } from "../../src/computer/folder.ts";
 import { ServerOrigin } from "../../src/deployment.ts";
+import { holdFileLock } from "../../src/file-lock.ts";
 
 const repository = RepositoryName.make("acme/demo");
 const first = CommitSha.make("1".repeat(40));
@@ -18,6 +32,30 @@ const terminal = ComputerId.make("terminal");
 const platform = Effect.provide([NodeServices.layer, NodeCrypto.layer]);
 /** Below the 5 seconds of a test, so that a wait that never ends fails with its own error. */
 const bounded = Effect.timeout("4 seconds");
+
+/** The names that usine gives a conversation or a repository, and the source of a revision. */
+const hash = directoryName("acme/demo");
+const tree = `sources/${hash}/${first}`;
+
+/** Writes `files` below `root`, with their folders. */
+const write = Effect.fn(function* (root: string, files: ReadonlyArray<string>) {
+  const fs = yield* FileSystem.FileSystem;
+  for (const file of files) {
+    yield* fs.makeDirectory(`${root}/${file}`.replace(/\/[^/]*$/u, ""), { recursive: true });
+    yield* fs.writeFileString(`${root}/${file}`, file === "id" ? "terminal\n" : file);
+  }
+});
+
+/** The files below `root`, without the lock of a link. */
+const filesIn = Effect.fn(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const files: Array<string> = [];
+  for (const entry of yield* fs.readDirectory(root, { recursive: true })) {
+    const { type } = yield* fs.stat(`${root}/${entry}`);
+    if (type === "File" && !entry.includes("link.lock")) files.push(entry);
+  }
+  return files.sort();
+});
 
 /** A member's home folder, and links that start there with the default data folder. */
 const member = Effect.gen(function* () {
@@ -120,9 +158,11 @@ describe("the default data folder", () => {
       const grace = yield* link({ id: Option.some(laptop) });
       assert.strictEqual(ada.root, ofLaptop);
       assert.strictEqual(grace.root, `${ofLaptop}-2`);
+      const third = yield* link({ id: Option.some(laptop) });
+      assert.strictEqual(third.root, `${ofLaptop}-3`);
       for (const root of [ofLaptop, ofTerminal])
         assert.match(root.replace(folders, ""), /^\/[0-9a-f]{64}$/u);
-    }).pipe(Effect.scoped, platform),
+    }).pipe(bounded, Effect.scoped, platform),
   );
 
   // Catches a lock that fails for another reason and passes for one that a running link holds.
@@ -159,8 +199,13 @@ describe("the default data folder", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const { link, shared } = yield* member;
-      yield* fs.makeDirectory(`${shared}/sources/tree`, { recursive: true });
-      yield* fs.writeFileString(`${shared}/id`, "terminal\n");
+      yield* write(shared, [
+        "id",
+        `${tree}/README.md`,
+        `${tree}.downloading-aB3dE9/source.tar.gz`,
+        `conversations/${hash}/workspace/notes.md`,
+        "harnesses/codex/sessions/one.jsonl",
+      ]);
       yield* link({ id: Option.some(laptop) });
       const there = yield* fs.exists(shared);
       assert.isFalse(there);
@@ -173,36 +218,118 @@ describe("the default data folder", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const { link, shared } = yield* member;
-      yield* fs.makeDirectory(shared, { recursive: true });
+      yield* write(shared, ["id"]);
       yield* fs.writeFileString(`${shared}.id`, "laptop\n");
-      yield* fs.writeFileString(`${shared}/id`, "terminal\n");
       const { id } = yield* link();
       assert.strictEqual(id, laptop);
-      const there = yield* fs.exists(shared);
-      assert.isFalse(there);
     }).pipe(Effect.scoped, platform),
   );
 
+  // Catches a removal that goes by a prefix or a parent folder, or runs again at a later start.
   it.live("replaces the one of earlier versions, but not a member's own files there", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const { link, shared } = yield* member;
-      yield* fs.makeDirectory(`${shared}/sources/tree`, { recursive: true });
-      yield* fs.writeFileString(`${shared}/keep.txt`, "");
-      yield* link();
-      const left = yield* fs.readDirectory(shared);
-      assert.deepStrictEqual(left, ["keep.txt"]);
+      const own = [
+        "binaries-archive/notes.txt",
+        "binaries-backup.zip",
+        "binaries-backup/claude",
+        "conversations/mine/notes.txt",
+        "harnesses/mine/notes.txt",
+        "keep.txt",
+        `sources/${hash}/${first}-mine/notes.txt`,
+        "sources/mine/notes.txt",
+      ];
+      yield* write(shared, ["id", `${tree}/README.md`, `conversations/${hash}/a.md`, ...own]);
+      yield* Effect.scoped(link());
+      const left = yield* filesIn(shared);
+      assert.deepStrictEqual(left, own);
+      yield* write(shared, [`${tree}/later.txt`]);
+      yield* Effect.scoped(link());
+      const later = yield* fs.exists(`${shared}/${tree}/later.txt`);
+      assert.isTrue(later);
     }).pipe(Effect.scoped, platform),
   );
 
-  // Catches a named link that comes back as a new computer, or without its files.
-  it.live("leaves the one of earlier versions to a link that got it from --data, also later", () =>
+  // Catches a removal of the whole folder that goes by an earlier look at what is in it.
+  it.live("keeps a file that a member adds to the earlier one during the removal", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const { link, shared } = yield* member;
-      yield* fs.makeDirectory(`${shared}/sources/tree`, { recursive: true });
-      yield* fs.writeFileString(`${shared}/id`, "terminal\n");
-      const named = link({ data: Option.some(shared) });
+      yield* write(shared, [`${tree}/README.md`]);
+      const meanwhile = FileSystem.FileSystem.of({
+        ...fs,
+        remove: (path, options) =>
+          (path.endsWith(tree) ? write(shared, ["late.txt"]) : Effect.void).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.andThen(fs.remove(path, options)),
+          ),
+      });
+      yield* link().pipe(Effect.provideService(FileSystem.FileSystem, meanwhile));
+      const left = yield* filesIn(shared);
+      assert.deepStrictEqual(left, ["late.txt"]);
+    }).pipe(Effect.scoped, platform),
+  );
+
+  // Catches a removal through the link, which another link can use by the path of its target, and an
+  // ID that can't move to another file system.
+  it.live("keeps the ID and the files of an earlier one that is a symbolic link", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { folders, home, link, shared } = yield* member;
+      const offload = `${home}/offload`;
+      const files = ["id", `${tree}/README.md`];
+      yield* write(offload, files);
+      yield* fs.makeDirectory(folders, { recursive: true });
+      yield* fs.symlink(offload, shared);
+      const otherFileSystem = FileSystem.FileSystem.of({
+        ...fs,
+        rename: (from, to) =>
+          from.startsWith(`${shared}/`)
+            ? Effect.fail(
+                PlatformError.systemError({
+                  _tag: "Unknown",
+                  module: "FileSystem",
+                  method: "rename",
+                  description: "EXDEV: cross-device link not permitted",
+                }),
+              )
+            : fs.rename(from, to),
+      });
+      const { id } = yield* link().pipe(
+        Effect.provideService(FileSystem.FileSystem, otherFileSystem),
+      );
+      assert.strictEqual(id, terminal);
+      const left = yield* filesIn(shared);
+      assert.deepStrictEqual(left, files);
+    }).pipe(Effect.scoped, platform),
+  );
+
+  // Catches two links with one ID, of which the instance ends the first.
+  it.live("doesn't take the ID of a link that got the target of the earlier one from --data", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { folders, home, link, shared } = yield* member;
+      yield* write(`${home}/offload`, ["id"]);
+      yield* fs.makeDirectory(folders, { recursive: true });
+      yield* fs.symlink(`${home}/offload`, shared);
+      const named = yield* link({ data: Option.some(`${home}/offload`) });
+      assert.strictEqual(named.id, terminal);
+      const { id } = yield* link();
+      assert.notStrictEqual(id, terminal);
+    }).pipe(Effect.scoped, platform),
+  );
+
+  // Catches a named link that comes back as a new computer, or without its files. With --id, the
+  // folder has no ID that could mark it.
+  it.live.each([
+    { ids: "the ID in it", files: ["id", `${tree}/README.md`], given: Option.none<ComputerId>() },
+    { ids: "--id", files: [`${tree}/README.md`], given: Option.some(terminal) },
+  ])("leaves the earlier one to a link that got it from --data with $ids", ({ files, given }) =>
+    Effect.gen(function* () {
+      const { link, shared } = yield* member;
+      yield* write(shared, files);
+      const named = link({ data: Option.some(shared), id: given });
       yield* Effect.gen(function* () {
         const { id } = yield* named;
         assert.strictEqual(id, terminal);
@@ -212,8 +339,30 @@ describe("the default data folder", () => {
       assert.notStrictEqual(own, terminal, "the ID is the named link's");
       const { id } = yield* named;
       assert.strictEqual(id, terminal);
-      const there = yield* fs.exists(`${shared}/sources/tree`);
-      assert.isTrue(there);
+      const left = yield* filesIn(shared);
+      assert.deepStrictEqual(left, files);
+    }).pipe(Effect.scoped, platform),
+  );
+
+  // Catches a check for a named link that looks only at the lock of the earlier folder itself.
+  it.live("leaves the earlier one while and after a link has a folder in it from --data", () =>
+    Effect.gen(function* () {
+      const { link, shared } = yield* member;
+      yield* write(shared, ["id", `conversations/${hash}/held.txt`]);
+      const data = Option.some(`${shared}/conversations/${hash}`);
+      const before = yield* Effect.gen(function* () {
+        const running = yield* link({ data });
+        yield* Effect.scoped(link({ id: Option.some(laptop) }));
+        const second = yield* Effect.flip(link({ data }));
+        assert.include(second.message, "Another running usine computer already uses");
+        return running;
+      }).pipe(Effect.scoped);
+      const { id } = yield* Effect.scoped(link());
+      assert.strictEqual(id, terminal, "the ID in the earlier folder is this computer's");
+      const after = yield* link({ data });
+      assert.deepStrictEqual(after, before);
+      const left = yield* filesIn(shared);
+      assert.include(left, `conversations/${hash}/held.txt`);
     }).pipe(Effect.scoped, platform),
   );
 
@@ -222,7 +371,7 @@ describe("the default data folder", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const { home, link, shared } = yield* member;
-      yield* fs.makeDirectory(`${shared}/sources/tree`, { recursive: true });
+      yield* write(shared, ["id", `${tree}/README.md`]);
       const removing = yield* Deferred.make<void>();
       const go = yield* Deferred.make<void>();
       const paused = FileSystem.FileSystem.of({
@@ -242,17 +391,101 @@ describe("the default data folder", () => {
       yield* fs.symlink(`${home}/.usine`, `${home}/alias`);
       const alias = shared.replace("/.usine/", "/alias/");
       const named = yield* link({ data: Option.some(alias) }).pipe(
-        Effect.tap(({ root }) => fs.writeFileString(`${root}/sources`, "held")),
+        Effect.tap(({ root }) => write(root, [`${tree}/held.txt`])),
         Effect.forkScoped,
       );
       yield* Fiber.join(named).pipe(Effect.timeoutOption("300 millis"));
       yield* Deferred.succeed(go, undefined);
       yield* Fiber.join(upgrade);
       yield* Fiber.join(named);
-      const held = yield* fs.readFileString(`${shared}/sources`);
-      assert.strictEqual(held, "held");
+      const held = yield* fs.exists(`${shared}/${tree}/held.txt`);
+      assert.isTrue(held);
       const third = yield* Effect.flip(link({ data: Option.some(shared) }));
       assert.include(third.message, "Another running usine computer already uses");
+    }).pipe(bounded, Effect.scoped, platform),
+  );
+});
+
+describe("a link that starts while another one selects its data folder", () => {
+  /** Holds the start lock of a member until `release`, and signals when a link waits for it. */
+  const starting = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { folders, ...rest } = yield* member;
+    yield* fs.makeDirectory(folders, { recursive: true });
+    const lock = `${folders}/start.lock`;
+    const holder = yield* Effect.acquireRelease(Scope.make(), Scope.close);
+    yield* holdFileLock(lock).pipe(Scope.provide(holder));
+    const waiting = yield* Deferred.make<void>();
+    const logger = Logger.make<unknown, void>(({ message }) => {
+      if (String(message).includes("Waiting for another link"))
+        Deferred.doneUnsafe(waiting, Effect.void);
+    });
+    return {
+      ...rest,
+      lock,
+      release: Scope.close(holder, Exit.void),
+      /** Starts `link` in the background and returns it once it waits. */
+      untilWaiting: Effect.fn(function* <A, E, R>(link: Effect.Effect<A, E, R>) {
+        const fiber = yield* link.pipe(Effect.provide(Logger.layer([logger])), Effect.forkScoped);
+        yield* Deferred.await(waiting).pipe(Effect.raceFirst(Fiber.join(fiber)));
+        return fiber;
+      }),
+    };
+  });
+
+  /** Moves the clock until `fiber` ends, for two minutes at most, and returns the seconds. */
+  const secondsUntilEnd = Effect.fn(function* <A, E>(fiber: Fiber.Fiber<A, E>) {
+    let seconds = 0;
+    for (; seconds < 120 && fiber.pollUnsafe() === undefined; seconds += 1) {
+      yield* TestClock.adjust("1 second");
+      yield* TestClock.withLive(Effect.sleep("1 millis"));
+    }
+    return seconds;
+  });
+
+  it.effect("gives up after a minute", () =>
+    Effect.gen(function* () {
+      const { link, untilWaiting } = yield* starting;
+      const fiber = yield* untilWaiting(Effect.flip(link()));
+      const seconds = yield* secondsUntilEnd(fiber);
+      assert.approximately(seconds, 60, 5);
+      const error = yield* Fiber.join(fiber);
+      assert.include(error.message, "another usine computer is still starting");
+    }).pipe(Effect.scoped, platform),
+  );
+
+  // Catches a minute of waiting, and then the wrong reason, for a lock that can't be opened.
+  it.effect("ends at once when the lock can't be opened anymore", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { link, lock, release, untilWaiting } = yield* starting;
+      const fiber = yield* untilWaiting(Effect.flip(link()));
+      // The next try after this is on the clock, so none comes between the release and the folder.
+      yield* TestClock.adjust("1 second");
+      yield* release;
+      yield* fs.remove(lock);
+      yield* fs.makeDirectory(lock);
+      const seconds = yield* secondsUntilEnd(fiber);
+      assert.isBelow(seconds, 5);
+      const error = yield* Fiber.join(fiber);
+      assert.notInclude(error.message, "still starting");
+    }).pipe(Effect.scoped, platform),
+  );
+
+  it.live("waits for a new folder in the earlier one, but not for one elsewhere", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { home, link, release, shared, untilWaiting } = yield* starting;
+      yield* link({ data: Option.some(`${home}/elsewhere/new`) });
+      yield* fs.makeDirectory(shared);
+      yield* fs.symlink(shared, `${home}/alias`);
+      const data = `${home}/alias/new`;
+      const fiber = yield* untilWaiting(link({ data: Option.some(data) }));
+      const early = yield* fs.exists(`${data}/link.lock`);
+      assert.isFalse(early);
+      yield* release;
+      const { root } = yield* Fiber.join(fiber);
+      assert.strictEqual(root, data);
     }).pipe(bounded, Effect.scoped, platform),
   );
 });

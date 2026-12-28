@@ -5,17 +5,11 @@ import { Effect, FileSystem, Option, Path, Schedule, Schema, Scope } from "effec
 import { SecureRandom } from "effect/crypto";
 import type { ServerOrigin } from "../deployment.ts";
 import { holdFileLock } from "../file-lock.ts";
+import { HASH, idFileBeside, LINK_LOCK, retireEarlierFolder } from "./earlier-folder.ts";
 import { ComputerStartError } from "./errors.ts";
-
-/** The file in a data folder that a running link holds. Earlier versions didn't make it. */
-const LOCK = "link.lock";
 
 /** The file beside the default data folders that a link holds while it selects its folder. */
 const START_LOCK = "start.lock";
-
-/** Whether earlier versions made `entry` of a data folder. */
-const isEarlierEntry = (entry: string) =>
-  ["id", "sources", "conversations", "harnesses"].includes(entry) || entry.startsWith("binaries-");
 
 const ComputerIdFromText = Schema.Trim.pipe(Schema.decodeTo(ComputerId));
 
@@ -40,7 +34,7 @@ const holdFolder = Effect.fn("Computer.holdFolder")(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   yield* fs.makeDirectory(root, { recursive: true, mode: 0o700 });
-  yield* holdFileLock(path.join(root, LOCK));
+  yield* holdFileLock(path.join(root, LINK_LOCK));
 });
 
 /** Holds the start lock in `folders` for the scope, and waits a minute for another link's start. */
@@ -63,9 +57,15 @@ const holdStart = Effect.fn("Computer.holdStart")(function* (folders: string) {
       ),
     ),
     Effect.catchTag("FileLockedError", () =>
-      ComputerStartError.make({
-        message: "another usine computer is still starting. Try again when it has started.",
-      }),
+      Effect.logInfo("Gave up waiting for another link that selects its data folder", {
+        folders,
+      }).pipe(
+        Effect.andThen(
+          ComputerStartError.make({
+            message: "another usine computer is still starting. Try again when it has started.",
+          }),
+        ),
+      ),
     ),
   );
 });
@@ -79,88 +79,35 @@ const whileStarting = <A, E, R>(folders: string, select: Effect.Effect<A, E, R>)
     holdStart(folders).pipe(Effect.andThen(Scope.provide(select, scope)), Effect.scoped),
   );
 
-/** Whether the folder `root`, which need not exist, is in `folders` once links are resolved. */
-const isIn = Effect.fn("Computer.isIn")(function* (folders: string, root: string) {
+/**
+ * Returns the default data folders of earlier versions in `folders` that `root` is, or is in. `root`
+ * need not exist. Its path can go through such a folder and leave it again by a symbolic link, so
+ * this resolves each folder on the path.
+ */
+const earlierFoldersOf = Effect.fn("Computer.earlierFoldersOf")(function* (
+  folders: string,
+  root: string,
+) {
   yield* Effect.annotateCurrentSpan({ folders, data: root });
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const parent = path.dirname(root);
-  const resolved = yield* fs.realPath(root).pipe(
-    Effect.catchReason("PlatformError", "NotFound", () =>
-      fs.makeDirectory(parent, { recursive: true, mode: 0o700 }).pipe(
-        Effect.andThen(fs.realPath(parent)),
-        Effect.map((directory) => path.join(directory, path.basename(root))),
-      ),
-    ),
-  );
-  if (!(yield* fs.exists(folders))) return false;
-  return resolved.startsWith(`${yield* fs.realPath(folders)}${path.sep}`);
-});
-
-/**
- * Whether `shared`, the folder that all links to one address had in earlier versions, has only been
- * used by those. A link that got it from `--data` left its lock file there, also when it ended.
- */
-const isEarlierFolder = Effect.fn("Computer.isEarlierFolder")(function* (shared: string) {
-  yield* Effect.annotateCurrentSpan({ data: shared });
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  if (!(yield* fs.exists(shared))) return false;
-  if (!(yield* fs.exists(path.join(shared, LOCK)))) return true;
-  yield* Effect.logInfo("Left a data folder that a link used with --data", { data: shared });
-  return false;
-});
-
-/** Moves the ID out of `shared`, so that this computer stays the same one on the instance. */
-const keepSharedId = Effect.fn("Computer.keepSharedId")(function* (shared: string, file: string) {
-  yield* Effect.annotateCurrentSpan({ data: shared, file });
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const earlier = path.join(shared, "id");
-  if (!(yield* fs.exists(earlier))) return;
-  if (yield* fs.exists(file)) {
-    yield* Effect.logInfo("Ignored the ID in the earlier data folder: this computer has one", {
-      file,
-      ignored: earlier,
-    });
-    return;
-  }
-  yield* fs.rename(earlier, file);
-  yield* Effect.logInfo("Kept the ID of this computer from its earlier data folder", {
-    file,
-    data: shared,
-  });
-});
-
-/** Removes what earlier versions made in `shared`, and the folder if that empties it. */
-const removeShared = Effect.fn("Computer.removeSharedFolder")(
-  function* (shared: string) {
-    yield* Effect.annotateCurrentSpan({ data: shared });
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const entries = yield* fs.readDirectory(shared);
-    const others = entries.filter((entry) => !isEarlierEntry(entry));
-    for (const entry of entries.filter(isEarlierEntry))
-      yield* fs.remove(path.join(shared, entry), { recursive: true, force: true });
-    if (others.length > 0) {
-      yield* Effect.logInfo("Kept files that usine didn't make in the earlier data folder", {
-        data: shared,
-        files: others.length,
-      });
-      return;
+  yield* fs.makeDirectory(path.dirname(root), { recursive: true, mode: 0o700 });
+  const earlier = new Set<string>();
+  if (!(yield* fs.exists(folders))) return earlier;
+  const within = yield* fs.realPath(folders);
+  for (let folder = root; ; folder = path.dirname(folder)) {
+    const resolved = yield* fs.realPath(folder).pipe(
+      Effect.asSome,
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
+    );
+    if (Option.isSome(resolved)) {
+      const place = path.join(resolved.value, path.relative(folder, root));
+      const [name = ""] = path.relative(within, place).split(path.sep);
+      if (HASH.test(name)) earlier.add(path.join(folders, name));
     }
-    yield* fs.remove(shared, { recursive: true, force: true });
-    yield* Effect.logInfo("Removed the data folder of an earlier version", { data: shared });
-  },
-  (removal, shared) =>
-    Effect.catch(removal, (error) =>
-      Effect.logWarning("Could not remove the data folder of an earlier version", {
-        data: shared,
-        errorTag: error._tag,
-        reason: error.message,
-      }),
-    ),
-);
+    if (folder === path.dirname(folder)) return earlier;
+  }
+});
 
 /** Holds the first of `root`, `root-2`, `root-3`, and so on that no running link has. */
 const holdFreeFolder = Effect.fn("Computer.holdFreeFolder")(function* (root: string) {
@@ -218,9 +165,16 @@ export const holdDataFolder = Effect.fn("Computer.holdDataFolder")(function* ({
   if (Option.isSome(data)) {
     const root = path.resolve(data.value);
     yield* Effect.annotateCurrentSpan({ data: root });
-    const hold = holdFolder(root).pipe(Effect.andThen(idIn(path.join(root, "id"))));
-    const id = yield* isIn(folders, root).pipe(
-      Effect.flatMap((inside) => (inside ? whileStarting(folders, hold) : hold)),
+    const id = yield* earlierFoldersOf(folders, root).pipe(
+      Effect.flatMap((earlier) => {
+        const select = holdFolder(root).pipe(
+          Effect.andThen(
+            Effect.forEach(earlier, (shared) => retireEarlierFolder(shared, { remove: false })),
+          ),
+          Effect.andThen(idIn(path.join(root, "id"))),
+        );
+        return earlier.size > 0 ? whileStarting(folders, select) : select;
+      }),
       Effect.tapErrorTag("FileLockedError", () =>
         Effect.logWarning("Another running link has the data folder", { data: root }),
       ),
@@ -236,13 +190,10 @@ export const holdDataFolder = Effect.fn("Computer.holdDataFolder")(function* ({
   }
 
   const shared = path.join(folders, directoryName(origin));
-  const idFile = `${shared}.id`;
   const select = Effect.gen(function* () {
-    const earlier = yield* isEarlierFolder(shared);
-    if (earlier) yield* keepSharedId(shared, idFile);
-    const id = yield* idIn(idFile);
+    yield* retireEarlierFolder(shared, { remove: true });
+    const id = yield* idIn(idFileBeside(shared));
     const root = yield* holdFreeFolder(path.join(folders, directoryName(jsonKey([origin, id]))));
-    if (earlier) yield* removeShared(shared);
     return { root, id };
   });
   const selected = yield* fs.makeDirectory(folders, { recursive: true, mode: 0o700 }).pipe(
