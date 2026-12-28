@@ -5,7 +5,13 @@ import type { AttemptId } from "@usine/core/attempt";
 import type { AttemptRecovery } from "@usine/core/attempt/salvage";
 import type { LoopPermissions } from "@usine/core/loop";
 import type { RepositoryName } from "@usine/core/repository";
-import type { GatewayCredentialKind, MachineId, WorkerKind, WorkerName } from "@usine/core/worker";
+import type {
+  ContainerImage,
+  GatewayCredentialKind,
+  MachineId,
+  WorkerKind,
+  WorkerName,
+} from "@usine/core/worker";
 import type { Effect, Option, Redacted, Scope } from "effect";
 import type {
   CredentialUnavailableError,
@@ -131,6 +137,11 @@ export interface RemoteWorker<M extends RemoteMachine> {
   ) => Effect.Effect<PreflightReport, ExecutorError>;
   /** Returns the probe of a brain's binary and login through `shell`, on `machine` or in a container on it. */
   readonly harnessProbe: (machine: M, shell: RemoteHost) => HarnessProbe;
+  /**
+   * Returns the image that the Worker's configuration names for the Attempt containers on
+   * `machine`. Absent if the Worker kind runs no containers.
+   */
+  readonly attemptImage?: (machine: M) => ContainerImage;
   /** Returns how new Attempts on `machine` run, as the Worker's last preflight found. */
   readonly isolation: (machine: M) => Effect.Effect<AttemptIsolation, ExecutorError>;
   /**

@@ -2,8 +2,16 @@ import { type Brand, Effect, Option, Schema } from "effect";
 import { Harness, ModelId } from "./brain.ts";
 import { ModelProviderId } from "./provider/provider.ts";
 
-/** A harness prerequisite that the operator must provision; a missing one is never retried. */
-export const HarnessCapability = Schema.Literals(["binary", "version", "login"]);
+/**
+ * What a harness lacks to run a brain on a Worker; a missing prerequisite is never retried.
+ *
+ * - `binary`: a command that the harness needs is missing or doesn't run.
+ * - `version`: usine doesn't support the installed release of the harness.
+ * - `login`: the harness has no usable credential.
+ * - `admission`: the harness can't run the brain where the Worker runs it, whatever is installed
+ *   there, such as a model of a provider that the harness doesn't have.
+ */
+export const HarnessCapability = Schema.Literals(["binary", "version", "login", "admission"]);
 export type HarnessCapability = typeof HarnessCapability.Type;
 
 /** An error for a Worker that is missing `capability` for `harness`. */

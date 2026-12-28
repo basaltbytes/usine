@@ -18,7 +18,7 @@ export const preflight = Effect.fn("HarnessPreflight.verify")(function* (
       Effect.succeed(
         HarnessUnavailableError.make({
           harness: error.harness,
-          capability: "binary",
+          capability: "admission",
           message: error.message,
         }),
       ),

@@ -151,15 +151,18 @@ export class WorkerCapabilityError extends Schema.TaggedError<
    * - `gateway`: the Gateway doesn't respond or isn't reachable from the machine.
    * - `container`: the machine's Docker doesn't respond to the SSH user, the SSH user can use
    *   Docker's socket without the `docker` CLI, the Attempt image can't be pulled, its user ID
-   *   differs from the SSH user's, or the filesystem of the Attempts' `/tmp` runs no programs.
+   *   differs from the SSH user's, it can't run the harness of an Attempt that prepares, or the
+   *   filesystem of the Attempts' `/tmp` runs no programs.
    * - `provider`: a provisioned Worker's provider refuses its token, or its image, SSH key,
    *   network, server type, or location doesn't exist there.
    */
   capability: WorkerCapability,
   /**
-   * The Attempt image, if the check of its user refused it: the machine can't run it, or its user
-   * can't write the checkouts. Another machine of the Worker refuses it too. `None` for any other
-   * failure, such as an image that can't be pulled.
+   * The Attempt image, if a check of what it contains refused it: the machine can't run it, its
+   * user can't write the checkouts, or the harness of an Attempt that prepares is missing or
+   * unsupported in it. Another machine of the Worker refuses it too. `None` for any other failure,
+   * such as an image that can't be pulled, and for a harness that a preflight found missing, which
+   * is `toolchain`.
    */
   refusedImage: Schema.Option(ContainerImage).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),

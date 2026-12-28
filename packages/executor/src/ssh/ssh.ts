@@ -348,6 +348,7 @@ const makeSshExecutor = (options: SshExecutorOptions) =>
       }),
       preflight: sshPreflightFor(workerFor, verifyMachine, provisioned.verifyProvisioned),
       harnessProbe,
+      attemptImage: containers.imageFor,
       isolation: (machine) => containers.isolation(machine),
       beforeCheckout: Effect.fn("SshExecutor.beforeCheckout")(function* (
         machine: SshMachine,

@@ -12,7 +12,7 @@ const HOLDING: ReadonlySet<WorkerCapability> = new Set(["disk", "container"]);
 
 /**
  * Returns whether `error`, from the preparation of an Attempt, keeps its Worker out of scheduling
- * until a preflight passes: the machine lacks disk space, or can't run containers from its image.
+ * until a preflight passes: the machine lacks disk space, or can't run Attempts from its image.
  */
 export const holdsWorker = (error: ReattachmentError): error is WorkerCapabilityError =>
   error._tag === "WorkerCapabilityError" && HOLDING.has(error.capability);

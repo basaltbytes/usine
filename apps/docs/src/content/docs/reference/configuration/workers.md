@@ -87,9 +87,9 @@ The tag of `container.image` decides when usine pulls the image:
 
 With a moving tag, the next attempt after a build uses the new image, and running attempts keep theirs. If a pull fails, attempts use the image on the machine, and usine logs a warning. Saving a configuration doesn't pull a moving tag: usine checks the image that the machine has, and the next attempt pulls the tag before its checkout. If the machine doesn't have the image, a preflight pulls it after the save, before the worker takes attempts. An attempt's pull has no time limit of its own.
 
-usine checks the user ID of each new image before an attempt uses it. If the image can't write the attempts' checkouts, the worker takes no attempts until a preflight passes. usine retries preflight after `1`, `2`, and `5` minutes, then every `10` minutes. The attempt that got the image fails as an infrastructure failure, and usine retries it.
+usine checks the user ID of each new image before an attempt uses it. It also checks the attempt's harness in the attempt's container. If the image can't write the attempts' checkouts, or the harness is missing or has an unsupported version, the worker takes no attempts until a preflight passes. usine retries preflight after `1`, `2`, and `5` minutes, then every `10` minutes. The attempt that got the image fails as an infrastructure failure, and usine retries it.
 
-On a provisioned worker, usine also deletes the machine that refused the image. Preflight of a provisioned worker creates no machine, so it can pass while the image is still wrong. The machine of the next attempt then checks the image again.
+On a provisioned worker, usine also deletes a new machine whose image has the wrong user ID. Preflight of a provisioned worker creates no machine, so it can pass while the image is still wrong. The machine of the next attempt then checks the image again.
 
 When a pull changes the image, usine logs the old and the new digest at Info. **Instance > Workers** shows the digest in use: the registry's digest, or the image ID for an image that you built on the machine or whose digest the container runtime can't tell.
 

@@ -1,3 +1,4 @@
+import { claudeVersionOutput } from "../claude-code.ts";
 import { oneShotHandle } from "../handles.ts";
 
 /** The attempt images on the fake machine, and those in its registry. */
@@ -24,6 +25,8 @@ export interface FakeImageState {
   pulledDigest: string | undefined;
   /** The user ID inside an image other than `imageUserId`, by image ID. */
   readonly imageUserIds: Map<string, string>;
+  /** What `claude --version` prints on the machine and in its images; `undefined` if it's missing. */
+  claudeVersion: string | undefined;
   /** The ID of the image that each Attempt or preflight container started from, in order. */
   readonly startedImages: Array<string>;
 }
@@ -44,6 +47,7 @@ export const fakeImageState = (): FakeImageState => ({
   repoDigests: new Map(),
   pulledDigest: undefined,
   imageUserIds: new Map(),
+  claudeVersion: claudeVersionOutput,
   startedImages: [],
 });
 

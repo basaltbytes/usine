@@ -1,6 +1,8 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
+import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
+import { HarnessUnavailableError } from "@usine/core/agent/capability";
 import { AttemptId } from "@usine/core/attempt";
 import { InfraFailure } from "@usine/core/attempt/failure";
 import type { InstanceDirectory } from "@usine/core/instance";
@@ -12,6 +14,7 @@ import {
   Executor,
   ExecutorOperationError,
   fullPreflight,
+  HarnessProgress,
   MachineGrant,
   MachineHold,
   WorkerCapabilityError,
@@ -172,14 +175,48 @@ describe("the image digest of a Worker", () => {
 });
 
 const other = WorkerName.make("eu-0");
+const attemptImage = ContainerImage.make("ghcr.io/example/attempt:desktop");
+
+/** The refusal of `attemptImage` whose Codex an Attempt can't use, as the SSH executor reports it. */
+const harnessRefusal = WorkerCapabilityError.make({
+  worker,
+  capability: "container",
+  refusedImage: Option.some(attemptImage),
+  message: "The image can't run codex.",
+  progress: Option.some(
+    HarnessProgress.make({
+      passed: [],
+      decisions: [],
+      failed: Option.some(
+        BrainSpec.make({
+          harness: Harness.make("codex"),
+          model: ModelId.make("gpt-5.6-sol"),
+          effort: Effort.make("high"),
+        }),
+      ),
+      models: [],
+    }),
+  ),
+  cause: HarnessUnavailableError.make({
+    harness: Harness.make("codex"),
+    capability: "version",
+    message: "The worker has codex-cli 0.178.0.",
+  }),
+});
 const SAVE_FINDING = "The save checked this machine.";
 
 /**
  * Builds the scheduler with Workers whose checks and preparations the test ends. Each preparation
- * fails with a `capability` error.
+ * fails with `refusal`, or with a `capability` error.
  */
-const heldChecks = Effect.fnUntraced(function* (capability: "disk" | "container") {
-  const message = `The machine fails its ${capability} check.`;
+const heldChecks = Effect.fnUntraced(function* (
+  capability: "disk" | "container",
+  refusal: Option.Option<WorkerCapabilityError> = Option.none(),
+) {
+  const message = Option.match(refusal, {
+    onNone: () => `The machine fails its ${capability} check.`,
+    onSome: (error) => error.message,
+  });
   const preparing = yield* Queue.unbounded<void>();
   const failPreparation = yield* Queue.unbounded<void>();
   const saveChecking = yield* Deferred.make<void>();
@@ -210,12 +247,14 @@ const heldChecks = Effect.fnUntraced(function* (capability: "disk" | "container"
         Queue.offer(preparing, undefined).pipe(
           Effect.andThen(Queue.take(failPreparation)),
           Effect.andThen(
-            WorkerCapabilityError.make({
-              worker: request.worker,
-              capability,
-              message,
-              cause: new Error("stop"),
-            }),
+            Option.getOrElse(refusal, () =>
+              WorkerCapabilityError.make({
+                worker: request.worker,
+                capability,
+                message,
+                cause: new Error("stop"),
+              }),
+            ),
           ),
         ),
     }),
@@ -272,6 +311,32 @@ describe("a Worker whose check fails while an Attempt prepares, as on a new imag
       Effect.andThen(CurrentInstance),
       Effect.flatMap((instances) => instances.reload),
     );
+
+  it.effect("retries an Attempt whose image lacks its harness, after a later preflight", () =>
+    withWorkers(sshWorker(worker, 2), () =>
+      Effect.gen(function* () {
+        const checks = yield* heldChecks("container", Option.some(harnessRefusal));
+        const running = yield* checks.attempt("run-refused");
+        yield* checks.failPreparation;
+        const failure = yield* Fiber.join(running).pipe(bounded);
+        assert(Schema.is(InfraFailure)(failure), failure._tag);
+        const preflights = yield* checks.status.preflights;
+        const codex = preflights[0]?.harnesses.find(({ harness }) => harness === "codex");
+        assert.strictEqual(codex?.check._tag, "Failed");
+
+        const next = yield* checks.nextLease;
+        yield* TestClock.adjust("1 minute");
+        yield* checks.pull;
+        const waiting = yield* checks.state;
+        assert.deepStrictEqual(waiting, { ...checks.held, prerequisites: ["Passed"] });
+        assert.isUndefined(next.pollUnsafe(), "the next Run waits for the preflight");
+
+        yield* checks.passPull;
+        const lease = yield* Fiber.join(next).pipe(bounded);
+        assert.strictEqual(lease.worker, worker);
+      }).pipe(Effect.scoped),
+    ),
+  );
 
   it.effect.each([
     { capability: "disk", change: "more slots", destination: "usine@eu-1", recheck: "now" },
@@ -445,18 +510,26 @@ const provisionedWorker = `  - name: ${worker}
 `;
 
 describe("a provisioned Worker whose new machine refuses the image", () => {
-  const image = ContainerImage.make("ghcr.io/example/attempt:desktop");
   const message = "The image runs as another user.";
   const refusal = WorkerCapabilityError.make({
     worker,
     capability: "container",
-    refusedImage: Option.some(image),
+    refusedImage: Option.some(attemptImage),
     message,
     cause: new Error("user IDs 1000 and 2001"),
   });
 
-  /** Builds the scheduler with a Worker whose machine creations and later preflights the test ends. */
-  const heldCreations = Effect.gen(function* () {
+  /**
+   * Builds the scheduler with a Worker whose machine creations and later preflights the test ends.
+   * Each preparation on a created machine fails with `preparation`.
+   */
+  const heldCreations = Effect.fnUntraced(function* (
+    preparation: ExecutorOperationError | WorkerCapabilityError = ExecutorOperationError.make({
+      operation: "prepare",
+      message: "The test stops at preparation",
+      cause: new Error("stop"),
+    }),
+  ) {
     const creations = yield* Queue.unbounded<Deferred.Deferred<void, WorkerCapabilityError>>();
     const preflights = yield* Queue.unbounded<Deferred.Deferred<void>>();
     let started = false;
@@ -471,12 +544,7 @@ describe("a provisioned Worker whose new machine refuses the image", () => {
             yield* Deferred.await(passed);
             return fullPreflight;
           }),
-        prepare: () =>
-          ExecutorOperationError.make({
-            operation: "prepare",
-            message: "The test stops at preparation",
-            cause: new Error("stop"),
-          }),
+        prepare: () => Effect.fail(preparation),
       }),
       {
         provisions: () => Effect.succeed(true),
@@ -531,41 +599,63 @@ describe("a provisioned Worker whose new machine refuses the image", () => {
     };
   });
 
-  it.effect("fails the Attempt for a retry, and gives no lease before a later preflight", () =>
-    withWorkers(provisionedWorker, () =>
-      Effect.gen(function* () {
-        const machines = yield* heldCreations;
-        const { running, creation } = yield* machines.attempt("run-refused");
-        yield* Deferred.fail(creation, refusal);
-        const failure = yield* Fiber.join(running).pipe(bounded);
-        assert(Schema.is(InfraFailure)(failure), failure._tag);
-        assert.strictEqual(failure.message, message);
+  it.effect.each([
+    {
+      moment: "at its creation",
+      error: refusal,
+      end: (creation: Deferred.Deferred<void, WorkerCapabilityError>) =>
+        Deferred.fail(creation, refusal),
+      prerequisites: ["Failed"],
+    },
+    {
+      moment: "once the Attempt checks its harness",
+      error: harnessRefusal,
+      end: (creation: Deferred.Deferred<void, WorkerCapabilityError>) =>
+        Deferred.succeed(creation, undefined),
+      // The page of the Worker shows the failure on the harness.
+      prerequisites: ["Passed"],
+    },
+  ] as const)(
+    "fails the Attempt $moment for a retry, and gives no lease before a later preflight",
+    (at) =>
+      withWorkers(provisionedWorker, () =>
+        Effect.gen(function* () {
+          const machines = yield* heldCreations(at.error);
+          const { running, creation } = yield* machines.attempt("run-refused");
+          yield* at.end(creation);
+          const failure = yield* Fiber.join(running).pipe(bounded);
+          assert(Schema.is(InfraFailure)(failure), failure._tag);
+          assert.strictEqual(failure.message, at.error.message);
 
-        const next = yield* machines.reserve("run-next");
-        // Longer than the first pause after a failed creation.
-        yield* TestClock.adjust("45 seconds");
-        const waiting = yield* machines.state;
-        assert.deepStrictEqual(waiting, machines.held);
-        assert.isUndefined(next.pollUnsafe(), "the next Run waits for a preflight");
-        const creations = yield* Queue.size(machines.creations);
-        assert.strictEqual(creations, 0);
-        const pauses = yield* machines.status.provisioning;
-        assert.deepStrictEqual(pauses, []);
+          const next = yield* machines.reserve("run-next");
+          // Longer than the first pause after a failed creation.
+          yield* TestClock.adjust("45 seconds");
+          const waiting = yield* machines.state;
+          assert.deepStrictEqual(waiting, {
+            capacity: 0,
+            unavailable: [{ worker, message: at.error.message }],
+            prerequisites: [...at.prerequisites],
+          });
+          assert.isUndefined(next.pollUnsafe(), "the next Run waits for a preflight");
+          const creations = yield* Queue.size(machines.creations);
+          assert.strictEqual(creations, 0);
+          const pauses = yield* machines.status.provisioning;
+          assert.deepStrictEqual(pauses, []);
 
-        yield* TestClock.adjust("15 seconds");
-        const preflight = yield* machines.preflight;
-        assert.isUndefined(next.pollUnsafe(), "the preflight still runs");
-        yield* Deferred.succeed(preflight, undefined);
-        const lease = yield* Fiber.join(next).pipe(bounded);
-        assert.strictEqual(lease.worker, worker);
-      }).pipe(Effect.scoped),
-    ),
+          yield* TestClock.adjust("15 seconds");
+          const preflight = yield* machines.preflight;
+          assert.isUndefined(next.pollUnsafe(), "the preflight still runs");
+          yield* Deferred.succeed(preflight, undefined);
+          const lease = yield* Fiber.join(next).pipe(bounded);
+          assert.strictEqual(lease.worker, worker);
+        }).pipe(Effect.scoped),
+      ),
   );
 
   it.effect("stays failed when a machine that it created before the refusal passes its check", () =>
     withWorkers(provisionedWorker, () =>
       Effect.gen(function* () {
-        const machines = yield* heldCreations;
+        const machines = yield* heldCreations();
         const earlier = yield* machines.attempt("run-earlier");
         const refused = yield* machines.attempt("run-refused");
         yield* Deferred.fail(refused.creation, refusal);

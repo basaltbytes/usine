@@ -688,6 +688,8 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
   return {
     operations: containers,
     verify,
+    /** Returns the image that `usine.yaml` names for the machine's containers, or the default. */
+    imageFor,
     isolation: isolationOf,
     refreshImage,
     /** Returns the digest of the image that new containers of the connection `address` start from. */

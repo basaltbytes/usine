@@ -454,6 +454,39 @@ it.live.each([
   }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, address)));
 });
 
+// The machine passes the check of the image's user, so only the Attempt's own check finds the gap.
+it.live("refuses the image of a new machine that lacks the Attempt's harness", () => {
+  const machine = fakeMachine();
+  machine.state.docker = "running";
+  const image = ContainerImage.make("ghcr.io/example/attempt:desktop");
+  const address = {
+    ...imagePullAddress,
+    machine: hetznerAddress.machine,
+    container: { ...imagePullAddress.container, image: Option.some(image) },
+  };
+  return Effect.gen(function* () {
+    const machines = yield* WorkerMachines;
+    const executor = yield* Executor;
+    const first = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, [
+      TEST_AGENT.brain,
+    ]);
+    yield* machines.release(first.hold);
+    machine.state.pulledImageId = fakeImageId("b0");
+    machine.state.claudeVersion = undefined;
+    const second = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, [
+      TEST_AGENT.brain,
+    ]);
+    assert.isTrue(Option.isNone(second.checked), "the first machine's preflight is recent");
+
+    const error = yield* executor.prepare(request).pipe(Effect.scoped, Effect.flip);
+
+    assert(error._tag === "WorkerCapabilityError", error._tag);
+    assert.strictEqual(error.capability, "container");
+    assert.deepStrictEqual(error.refusedImage, Option.some(image));
+    yield* machines.release(second.hold);
+  }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), address)));
+});
+
 // The provider sets the guidance and the mode sets the check, so each provider runs one mode.
 for (const [provider, address, mode] of [
   ["hetzner", hetznerAddress, "preflight"],

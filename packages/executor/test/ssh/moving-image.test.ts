@@ -1,6 +1,8 @@
 // @module-tag timing
 import { fakeImageId } from "./fake-images.ts";
 import { assert, describe, it } from "@effect/vitest";
+import { Agent } from "@usine/core/agent";
+import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { jsonKey } from "@usine/core/json-key";
 import { AttemptId } from "@usine/core/attempt";
 import { ContainerImage } from "@usine/core/worker";
@@ -299,6 +301,100 @@ describe("the user check of an SSH Worker's attempt image", () => {
       yield* refused(preflight);
       yield* refused(attempt());
       assert.deepStrictEqual(machine.state.startedImages, []);
+    }).pipe(Effect.scoped, Effect.provide(executorOn(machine, DESKTOP)));
+  });
+});
+
+describe("the harness check in an Attempt's container", () => {
+  const agentOn = (harness: string, model: string) =>
+    Agent.make({
+      ...TEST_AGENT,
+      brain: BrainSpec.make({
+        harness: Harness.make(harness),
+        model: ModelId.make(model),
+        effort: Effort.make("high"),
+      }),
+    });
+  const codexAgent = agentOn("codex", "gpt-5.6-sol");
+  const prepareWith = (agent: Agent) =>
+    Effect.flatMap(Executor, (executor) =>
+      executor.prepare(CheckoutRequest.make({ ...request, agent })),
+    ).pipe(Effect.scoped);
+
+  it.effect.each([
+    {
+      gap: "an unsupported Codex",
+      agent: codexAgent,
+      reason: "codex-cli 0.178.0",
+      change: ({ state }: Machine) => {
+        state.codexVersion = "codex-cli 0.178.0";
+      },
+    },
+    {
+      gap: "no Claude Code",
+      agent: TEST_AGENT,
+      reason: "claude --version failed",
+      change: ({ state }: Machine) => {
+        state.claudeVersion = undefined;
+      },
+    },
+  ])("refuses a new image that has $gap", ({ agent, reason, change }) => {
+    const machine = machineWith(DESKTOP);
+    return Effect.gen(function* () {
+      yield* preflight;
+      machine.state.startedImages.length = 0;
+      moveTag(machine);
+      machine.state.beforePull = Effect.sync(() => change(machine));
+
+      const error = yield* prepareWith(agent).pipe(Effect.flip);
+
+      assert(error._tag === "WorkerCapabilityError", error._tag);
+      assert.strictEqual(error.capability, "container");
+      assert.deepStrictEqual(error.refusedImage, Option.some(ContainerImage.make(DESKTOP)));
+      assert.include(error.message, DESKTOP);
+      assert.include(error.message, reason);
+      assert.deepStrictEqual(machine.state.startedImages, [NEXT]);
+      assert.strictEqual(machine.state.containers.size, 0, "the refused container is removed");
+    }).pipe(Effect.scoped, Effect.provide(executorOn(machine, DESKTOP)));
+  });
+
+  // Another image wouldn't fix these, so they must not hold the Worker as a refused image does.
+  it.effect.each([
+    {
+      failure: "a signed-out harness",
+      agent: TEST_AGENT,
+      expected: "harness-login",
+      change: ({ state }: Machine) => {
+        state.claudeLoggedIn = false;
+      },
+    },
+    {
+      failure: "a harness that never runs in a container",
+      agent: agentOn("pi", "anthropic/claude-sonnet-5"),
+      expected: "toolchain",
+      change: () => {},
+    },
+    {
+      failure: "a lost connection",
+      agent: codexAgent,
+      expected: "ExecutorOperationError",
+      change: ({ state }: Machine) => {
+        state.codexVersion = undefined;
+      },
+    },
+  ])("doesn't refuse the image for $failure", ({ agent, expected, change }) => {
+    const machine = machineWith(DESKTOP);
+    return Effect.gen(function* () {
+      yield* preflight;
+      moveTag(machine);
+      change(machine);
+
+      const error = yield* prepareWith(agent).pipe(Effect.flip);
+
+      if (error._tag === "WorkerCapabilityError") {
+        assert.strictEqual(error.capability, expected);
+        assert.deepStrictEqual(error.refusedImage, Option.none());
+      } else assert.strictEqual(error._tag, expected);
     }).pipe(Effect.scoped, Effect.provide(executorOn(machine, DESKTOP)));
   });
 });

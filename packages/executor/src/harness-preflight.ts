@@ -3,10 +3,14 @@ import { catalog, type CredentialRoute, type Placement } from "@usine/agents/har
 import { Harnesses, hostPlacement, type ModelHost, ProbeTarget } from "@usine/agents/harness/node";
 import { preflight } from "@usine/agents/preflight";
 import type { BrainSpec } from "@usine/core/agent/brain";
-import type { HarnessModels, HarnessReadiness } from "@usine/core/agent/capability";
+import {
+  type HarnessModels,
+  type HarnessReadiness,
+  HarnessUnavailableError,
+} from "@usine/core/agent/capability";
 import type { ModelProviderId } from "@usine/core/agent/provider";
-import type { MachineId, WorkerName } from "@usine/core/worker";
-import { Array as Arr, Effect, Option, Ref } from "effect";
+import type { ContainerImage, MachineId, WorkerName } from "@usine/core/worker";
+import { Array as Arr, Effect, Option, Ref, Schema } from "effect";
 import {
   type ExecutorError,
   ExecutorOperationError,
@@ -221,6 +225,54 @@ export const verifyHarnessReadiness = Effect.fn("Executor.verifyHarnessReadiness
   }
   return latestModels(lists);
 }, logPreflightFailure);
+
+const isHarnessUnavailable = Schema.is(HarnessUnavailableError);
+
+/** Returns whether `error` reports a harness that is missing, doesn't run, or isn't supported. */
+const lacksHarness = (error: ExecutorError): error is WorkerCapabilityError =>
+  error._tag === "WorkerCapabilityError" &&
+  isHarnessUnavailable(error.cause) &&
+  (error.cause.capability === "binary" || error.cause.capability === "version");
+
+/**
+ * Returns `check`, the readiness check of `brain` in a container from `image`, which refuses the
+ * image if the harness is missing, doesn't run, or isn't supported there: the image has the
+ * harness, so every container from it fails the same way. Other failures, such as a login, stay.
+ */
+export const refusingImage = <A, R>(
+  check: Effect.Effect<A, ExecutorError, R>,
+  image: ContainerImage,
+  brain: BrainSpec,
+): Effect.Effect<A, ExecutorError, R> =>
+  Effect.catchIf(check, lacksHarness, (error) =>
+    Effect.logWarning("The attempt image can't run the attempt's harness; the worker refuses it", {
+      worker: error.worker,
+      image,
+      harness: brain.harness,
+      message: error.message,
+    }).pipe(
+      Effect.andThen(
+        Effect.fail(
+          WorkerCapabilityError.make({
+            worker: error.worker,
+            capability: "container",
+            refusedImage: Option.some(image),
+            message: `The attempt image ${image} can't run ${brain.harness}: ${error.message}`,
+            // The check covers no other brain, so the harnesses before this one keep their record.
+            progress: Option.some(
+              HarnessProgress.make({
+                passed: [],
+                decisions: [],
+                failed: Option.some(brain),
+                models: [],
+              }),
+            ),
+            cause: error.cause,
+          }),
+        ),
+      ),
+    ),
+  );
 
 /** How `agentsHarnessProbe` checks a brain. */
 export interface AgentsProbeOptions {

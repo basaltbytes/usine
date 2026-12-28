@@ -87,7 +87,6 @@ import {
   type SshExecutorOptions,
   type SshWorkerAddress,
 } from "../../src/ssh/ssh.ts";
-import { claudeVersionOutput } from "../claude-code.ts";
 import {
   type ListedModels,
   modelListHandle,
@@ -907,7 +906,8 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
     }
     if (line.includes("const collect = () =>")) return oneShotHandle(state.outputCollection, 0);
     if (line === "exec 'git' '--version'") return oneShotHandle("git version 2.47.3\n", 0);
-    if (line === "exec 'claude' '--version'") return oneShotHandle(claudeVersionOutput, 0);
+    if (line === "exec 'claude' '--version'")
+      return oneShotHandle(state.claudeVersion ?? "", state.claudeVersion === undefined ? 127 : 0);
     if (line === "exec 'mktemp' '-d'") return oneShotHandle(`${TEMPORARY_HOME}\n`, 0);
     if (line === "exec 'node' '--version'") return oneShotHandle("v24.11.0\n", 0);
     if (line.includes('opencode "$@"') && line.endsWith("'--version'"))
