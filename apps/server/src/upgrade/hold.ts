@@ -34,9 +34,9 @@ const reading = <A>(record: Effect.Effect<A, UpgradeError>) =>
  * for every other start. Only the helper's `good` record of this version completes it. When the
  * check fails, the helper stops this server and restores the version and the database from before
  * the upgrade, whose own start matches no upgrade in progress. When the helper ends without a `good`
- * record, even before this server started, the server reports it and stays held until the operator
- * restarts it: an orderly stop after the report lets the next start run. A crash doesn't, so a
- * service manager that starts the server again doesn't end the wait.
+ * record, even before this server started, the server reports it and stays held until a later read
+ * finds `good` or the operator restarts it: an orderly stop after the report lets the next start run.
+ * A crash doesn't, so a service manager that starts the server again doesn't end the wait.
  */
 export const upgradeHold = Effect.fn("Server.upgradeHold")(function* (
   running: string,
@@ -87,7 +87,7 @@ export const upgradeHold = Effect.fn("Server.upgradeHold")(function* (
     const before = yield* Ref.getAndSet(reported, status);
     if (status !== before && status !== "installing")
       yield* Effect.logError(
-        "The upgrade ended without accepting this server; it starts no attempt until usine restarts",
+        `The upgrade's status is ${status}; this server starts no attempt while it waits for the upgrade helper to accept it`,
         { version: running, status },
       );
     return false;

@@ -19,6 +19,7 @@ const serviceFailure = (error: ServiceError) =>
   UpgradeError.make({
     message: `${error.command} failed: ${error.reason}`,
   });
+const isInstalling = ({ status }: UpgradeRecord) => status === "installing";
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(function* (
@@ -99,19 +100,19 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
   );
   const outcome = Effect.gen(function* () {
     const result = yield* readOutcome;
-    if (Option.isSome(result) && result.value.status === "installing") {
-      if (!(yield* helperRuns)) {
-        return Option.some(
-          UpgradeRecord.make({
-            ...result.value,
+    if (!Option.exists(result, isInstalling) || (yield* helperRuns)) return result;
+    // The helper can record its result and exit after the first read.
+    const final = yield* readOutcome;
+    return Option.map(final, (upgradeRecord) =>
+      isInstalling(upgradeRecord)
+        ? UpgradeRecord.make({
+            ...upgradeRecord,
             status: "failed",
             reason:
               "The upgrade helper stopped before recording an outcome. Check its service output, then restart usine: until then, a new version that it didn't accept starts no attempt.",
-          }),
-        );
-      }
-    }
-    return result;
+          })
+        : upgradeRecord,
+    );
   });
   const unaccepted = Effect.gen(function* () {
     if (!(yield* fs.exists(unacceptedPath))) return Option.none<string>();
