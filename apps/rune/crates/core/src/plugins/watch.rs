@@ -446,21 +446,23 @@ mod tests {
     /// in a hidden one.
     #[test]
     fn only_a_file_that_the_app_reads_is_a_change() {
-        let config = Path::new("/home/me/.config/usine-rune");
-        let extra = vec![PathBuf::from("/work/.cache/node_modules/builds")];
-        let roots = Roots::now(&ScriptFolders::new(config.to_path_buf(), extra));
+        let folder = tempfile::tempdir().expect("a folder");
+        // The system reports changes under the path without links.
+        let folder = folder.path().canonicalize().expect("the folder exists");
+        let extra = vec![folder.join("work/.cache/node_modules/builds")];
+        let roots = Roots::now(&ScriptFolders::new(folder.join("config"), extra));
         for (path, expected) in [
-            ("init.js", true),
-            ("config.json", false),
-            ("lib/runs.js", true),
-            ("plugins/builds/init.js", true),
-            ("plugins/builds/node_modules/a/index.js", false),
-            ("plugins/builds/.git/index", false),
-            ("/work/.cache/node_modules/builds", true),
-            ("/work/.cache/node_modules/builds/init.js", true),
-            ("/work/.cache/node_modules/builds/node_modules/a.js", false),
+            ("config/init.js", true),
+            ("config/config.json", false),
+            ("config/lib/runs.js", true),
+            ("config/plugins/builds/init.js", true),
+            ("config/plugins/builds/node_modules/a/index.js", false),
+            ("config/plugins/builds/.git/index", false),
+            ("work/.cache/node_modules/builds", true),
+            ("work/.cache/node_modules/builds/init.js", true),
+            ("work/.cache/node_modules/builds/node_modules/a.js", false),
         ] {
-            let changed = roots.concern(&config.join(path));
+            let changed = roots.concern(&folder.join(path));
             assert_eq!(changed, expected, "{path}");
         }
     }
