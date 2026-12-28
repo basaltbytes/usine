@@ -42,6 +42,8 @@ Write all prose in the [Google developer documentation style](https://developers
 
 A pull request that changes behavior visible to users (CLI, configuration, web UI, operator API, or workers) updates the matching guide or reference page under `apps/docs/src/content/docs/` in the same pull request. Describe the resulting behavior in the present tense.
 
+Package `README.md` files are public npm landing pages for external readers: keep each one concise (overview, install, minimal usage example, exported subpaths, links to `docs.usine.dev`, contributing, and license), and update a package's README only when its public API, exports, or usage changes. Put internal implementation details, edge cases, and test-fixture notes in `docs/architecture/`, code comments, or commit and PR descriptions instead.
+
 A changeset is `.changeset/<kebab-case-slug>.md`: frontmatter `"<package name>": patch` or `minor`, then one paragraph. Release web changes as `@usine/server`; never name `@usine/web` or another private package.
 
 ### Coding
@@ -59,7 +61,7 @@ Rules:
 - Import definitions from their owning package. Use named imports, except for tagged-union namespaces (`RunState.Failed`).
 - Give a core branded schema, its brand, and its exported type the same name (`RepositoryName`).
 - Comment only what the name and signature don't say, such as a unit, an error case, or a side effect. Put design rationale in the commit or the PR body.
-- Build the web UI from the shadcn registry on Tailwind tokens. Before you change `apps/web`, read "How to add UI" in `apps/web/README.md` and load the `react-app-structure` skill for file placement. The components in `apps/web/src/components/ui/` are our code. Some come from shadcn, but they are meant to be tweaked, changed, and improved (that's the shadcn philosophy) and are never updated from the registry, so the usual code quality, constraints, and conventions apply to them.
+- Build the web UI from the shadcn registry on Tailwind tokens. Before you change `apps/web`, read `apps/web/AGENTS.md` and load the `react-app-structure` skill for file placement. The components in `apps/web/src/components/ui/` are our code. Some come from shadcn, but they are meant to be tweaked, changed, and improved (that's the shadcn philosophy) and are never updated from the registry, so the usual code quality, constraints, and conventions apply to them.
 - Use snake_case keys in exported and imported YAML (`usine.yaml`, loop and agent frontmatter) and camelCase in domain fields. Rename keys once, at the parse boundary, with `Schema.encodeKeys`; see `Settings` in `packages/config/src/factory.ts`.
 
 ### Checks
