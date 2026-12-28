@@ -420,6 +420,14 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     },
   );
 
+  it("recovers once a process of the killed helper releases the lock", slowCli, () => {
+    const result = run("killed-rollback-held-lock");
+    expect(result.failed, result.output).toBe(true);
+    expect(result.stopPost.output).toContain("action=start reason=helper-stopped");
+    expect(result.previousStarts).toEqual(["settings"]);
+    expect(result.running).toBe("@usine/server@1.0.0");
+  });
+
   it(
     "stops a rejected version that still runs before it restores the database under it",
     slowCli,
@@ -481,7 +489,8 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
   it("records the manual steps before systemd ends a recovery that gets no answer", slowCli, () => {
     const result = run("killed-rollback-unconfirmed-stop");
     assert(result.record.status === "failed");
-    // TimeoutStopSec is 300 seconds. A minute each for the stop and the signal leaves time to restore.
+    // TimeoutStopSec is 300 seconds. Up to 30 seconds for the lock, and a minute each for the stop and
+    // the signal, leave time to restore.
     expect(secondsWaited(result.stopPost.commands)).toBeLessThanOrEqual(130);
   });
 
@@ -550,7 +559,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     expect(result.configuration).toEqual([{ kind: "settings", value: "before" }]);
   });
 
-  it("does nothing while another run of the helper holds the lock", slowCli, () => {
+  it("does nothing while another process keeps the lock for longer than the wait", slowCli, () => {
     const result = run("locked");
     expect(result.failed, result.output).toBe(false);
     expect(result.record.status).toBe("installing");
