@@ -85,6 +85,7 @@ export const run = (
     | "killed-rollback-unconfirmed-stop"
     | "killed-rollback-missing-copy"
     | "killed-rollback-refused-start"
+    | "killed-rollback-held-lock"
     | "query-fails-once"
     | "pid-fails-once"
     | "pid-fails"
@@ -270,7 +271,9 @@ case "$scenario:$5" in
   killed-after-install:*|killed-rollback-*:@usine/server@1.0.0)
     touch "$folder/killed"
     kill -KILL "$(cat "$folder/helper.pid")"
-    if [ "$scenario" = killed-rollback-missing-copy ]; then rm -f "$folder"/backup.*/runtime.sqlite; fi;;
+    if [ "$scenario" = killed-rollback-missing-copy ]; then rm -f "$folder"/backup.*/runtime.sqlite; fi
+    # This process inherited the lock from the killed helper, and holds it until it exits.
+    if [ "$scenario" = killed-rollback-held-lock ]; then sleep 1; fi;;
 esac
 if [ "$scenario" = previous-rollback ] && [ "$5" = @usine/server@1.0.0 ]; then exit 1; fi`,
     );
@@ -509,10 +512,12 @@ ${helper}`;
     );
     // Found before a stub of it precedes it on the PATH: with `command -p -v`, a stub finds itself in
     // Bash 3.2 of macOS.
-    const realTimeout = spawnSync("bash", ["-c", "type -P timeout"], {
-      encoding: "utf8",
-      timeout: 5_000,
-    }).stdout.trim();
+    const realPath = (name: string) =>
+      spawnSync("bash", ["-c", `type -P ${name}`], {
+        encoding: "utf8",
+        timeout: 5_000,
+      }).stdout.trim();
+    const realTimeout = realPath("timeout");
     const environment: NodeJS.ProcessEnv = {
       ...process.env,
       // @effect-diagnostics-next-line processEnv:off -- Native command fixtures and test registration inspect the host environment synchronously
@@ -561,6 +566,18 @@ ${helper}`;
   exec "$real_timeout" 0.2s "$@"
 fi
 exec "$real_timeout" "$@"`,
+      );
+    }
+    if (scenario === "locked") {
+      // Shortens a bounded wait for the lock. An unbounded one runs into the time limit of the helper.
+      environment.real_flock = realPath("flock");
+      command(
+        "flock",
+        `if [ "$1" = -w ]; then
+  shift 2
+  set -- -w 0.2 "$@"
+fi
+exec "$real_flock" "$@"`,
       );
     }
     if (scenario === "invalid-backup-hook") {

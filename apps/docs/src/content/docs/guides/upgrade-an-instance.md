@@ -76,6 +76,8 @@ If the helper can't save its result, for example on a full disk, **Instance > Se
 
 The systemd unit recovers from a killed helper with `ExecStopPost`. If your `usine-upgrade.service` doesn't have that line, [add it](#start-the-server-again-after-a-killed-helper). On macOS, and on systemd without that line, a server that the helper stopped stays stopped until you start it.
 
+The recovery waits up to 30 seconds for the remaining processes of the killed helper. If one still runs after that, the recovery does nothing, and the output of the helper's service has a line that ends with `action=none reason=lock-held`. In that case, wait until the helper's processes are gone, then run the recovery again as the service's user: `bash /home/usine/factory/.usine/upgrade/recover.sh`, with your instance folder. Don't start `usine-upgrade.service` for this: it begins a new upgrade and drops an unfinished restore.
+
 ## Start the server again after a killed helper
 
 The unit in [Host usine on a Linux server](/guides/host-usine-on-linux/) starts `usine.service` again when the upgrade helper is killed. To add this to a `usine-upgrade.service` that you installed earlier, run `sudo systemctl edit usine-upgrade.service` while no upgrade is active, and replace `/home/usine/factory` with your instance folder:

@@ -400,10 +400,15 @@ handover_seconds=390
 rejected_seconds=60
 # The exit status of an upgrade that decided to leave the server stopped.
 stopped_status=90
+# How long `recover` waits for the lock. A process of the killed helper can hold it for a moment, and
+# nothing starts the server after `recover`. TimeoutStopSec of the unit includes this time.
+lock_seconds=30
 
 # The lock is outside node_modules and survives replacement of the package.
 exec 9> "$folder/helper.lock"
-if flock -n 9; then :; else
+lock_wait=(-n)
+if [ "${mode-upgrade}" = recover ]; then lock_wait=(-w "$lock_seconds"); fi
+if flock "${lock_wait[@]}" 9; then :; else
   lock_status=$?
   if [ "$lock_status" -eq 1 ]; then
     printf 'upgrade %s unit=%s previous=%s target=%s action=none reason=lock-held\n' "${mode-upgrade}" "$unit" "$previous" "$target"
