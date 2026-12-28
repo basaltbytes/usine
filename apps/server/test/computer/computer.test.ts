@@ -4,7 +4,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { LINK_PATH, LINK_PROTOCOL, sourcePath } from "@usine/api/computer/link";
 import { PermissionGrant } from "@usine/core/access";
 import { RunId } from "@usine/core/run";
-import { DateTime, Effect, Option, Redacted, Schedule, Schema } from "effect";
+import { directoryName } from "@usine/executor/supervisor";
+import { DateTime, Effect, FileSystem, Option, Redacted, Schedule, Schema, Stream } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { Socket } from "effect/socket";
 import { TokenName } from "../../src/auth/model.ts";
@@ -389,6 +390,64 @@ describe("a supervisor turn on a member's computer", () => {
 });
 
 describe("the link of a member's computer", () => {
+  // Catches the desktop app's connections of two members, which have one ID, on one data folder.
+  it.live(
+    "runs beside the link of another member with the same ID, each in its own default folder",
+    () =>
+      Effect.gen(function* () {
+        const instance = yield* serve;
+        const laptop = yield* computer;
+        const members = yield* Effect.forEach([alice, bob], instance.signIn);
+        for (const { client, token } of members) {
+          yield* laptop.start(instance.origin, token, [], []);
+          yield* connected(client);
+        }
+        for (const { client } of members) {
+          const { conversation } = yield* client.conversation.startConversation({
+            payload: {
+              scope: alpha,
+              message: { ...text("READ acme/demo/README.md"), place: onLaptop },
+            },
+          });
+          yield* untilState(client, conversation.id, "Succeeded");
+        }
+        const fs = yield* FileSystem.FileSystem;
+        const files = yield* fs.readDirectory(`${laptop.home}/.usine/computer`, {
+          recursive: true,
+        });
+        const source = `/sources/${directoryName(repository)}/${revision}/README.md`;
+        const downloaded = files.filter((file) => file.endsWith(source));
+        assert.lengthOf(downloaded, 2, "each link downloaded the source into its own folder");
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  it.live(
+    "is refused on a --data folder that another running link uses, until that one ends",
+    () =>
+      Effect.gen(function* () {
+        const { client, laptop, origin, start, token } = yield* setup;
+        const running = yield* start;
+        yield* connected(client);
+        const second = yield* laptop.start(origin, token);
+        const [code, output] = yield* second.ended.pipe(Effect.timeout("10 seconds"));
+        assert.strictEqual(code, 1);
+        assert.match(
+          output,
+          /Another running usine computer already uses the data folder \S+\/data\. Stop it, or choose another folder with --data\./u,
+        );
+        yield* running.kill;
+        const third = yield* laptop.start(origin, token, ["--report"]);
+        const [report] = yield* third.lines.pipe(
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.timeout("10 seconds"),
+        );
+        assert.include(report, '"Connected"');
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
   it.live(
     "ends the process when the instance refuses the token or the member removes the computer",
     () =>

@@ -54,7 +54,7 @@ import {
 import { FetchHttpClient, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
-import { dataFolder, webSocketConstructorLayer } from "../../src/computer/cli.ts";
+import { webSocketConstructorLayer } from "../../src/computer/cli.ts";
 import { instanceAt } from "../../src/computer/instance.ts";
 import { keepLinked } from "../../src/computer/link.ts";
 import { linkTurns, type TurnPlace } from "../../src/computer/turns.ts";
@@ -857,11 +857,4 @@ describe("the requests of a computer to its instance", () => {
       assert.isTrue(Option.isNone(oversized));
     }).pipe(Effect.scoped, platform),
   );
-});
-
-it("keeps the files of each instance in its own folder", () => {
-  const origins = ["http://localhost:7443", "https://localhost:7443", "https://localhost_7443"];
-  const folders = origins.map((origin) => dataFolder("/home/ada", ServerOrigin.make(origin)));
-  assert.strictEqual(new Set(folders).size, origins.length);
-  for (const folder of folders) assert.match(folder, /^\/home\/ada\/\.usine\/computer\/[^/]+$/u);
 });

@@ -1,7 +1,7 @@
 import { jsonKey } from "@usine/core/json-key";
 // This Node boundary needs synchronous filesystem operations that FileSystem does not expose.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 // Synchronous Node path callbacks retain the host platform’s path semantics.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -84,10 +84,20 @@ describe("instance lock", () => {
       }),
   );
 
-  it.live("reports a folder it cannot lock apart from one another process holds", () =>
+  it.live.each([
+    {
+      what: "folder it cannot create",
+      block: (directory: string) => writeFileSync(join(directory, ".usine"), "not a folder"),
+    },
+    {
+      what: "lock file it cannot open",
+      block: (directory: string) =>
+        mkdirSync(instanceFiles(InstanceDirectory.make(directory)).lock, { recursive: true }),
+    },
+  ])("reports a $what apart from a lock that another process holds", ({ block }) =>
     Effect.gen(function* () {
       const directory = instanceFolder();
-      writeFileSync(join(directory, ".usine"), "not a folder");
+      block(directory);
       const refused = yield* holdInstance(directory, record).pipe(
         Effect.scoped,
         Effect.flip,

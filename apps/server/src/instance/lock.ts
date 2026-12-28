@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { type Brand, Effect, FileSystem, Option, Schema } from "effect";
+import { holdFileLock, isSqliteBusy } from "../file-lock.ts";
 import {
   type InstanceFiles,
   type InstanceRecord,
@@ -30,22 +31,8 @@ export class InstanceLockError extends Schema.TaggedError<
   reason: Schema.String,
 }) {}
 
-/** The node:sqlite error when another connection has the lock (`SQLITE_BUSY`). */
-const SqliteBusy = Schema.Struct({ errcode: Schema.Literal(5) });
-
 const reasonOf = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
-
-const takeLock = (file: string) => {
-  const database = new DatabaseSync(file, { timeout: 0 });
-  try {
-    database.exec("BEGIN EXCLUSIVE");
-  } catch (cause) {
-    database.close();
-    throw cause;
-  }
-  return database;
-};
 
 /** Returns whether a process holds the instance lock, without creating the lock file. */
 export const lockHeld = Effect.fn("Instance.lockHeld")(function* (files: InstanceFiles) {
@@ -61,7 +48,7 @@ export const lockHeld = Effect.fn("Instance.lockHeld")(function* (files: Instanc
         database.prepare("SELECT count(*) FROM sqlite_master").get();
         return false;
       } catch (cause) {
-        if (Schema.is(SqliteBusy)(cause)) return true;
+        if (isSqliteBusy(cause)) return true;
         throw cause;
       } finally {
         database.close();
@@ -142,16 +129,13 @@ export const holdInstance = Effect.fn("Server.holdInstance")(function* (
   yield* fileSystem
     .makeDirectory(files.folder, { recursive: true })
     .pipe(Effect.mapError(lockError));
-  yield* Effect.acquireRelease(
-    Effect.try({
-      try: () => takeLock(files.lock),
-      catch: (cause) =>
-        Schema.is(SqliteBusy)(cause)
-          ? InstanceInUseError.make({ directory, holder: Option.none() })
-          : lockError(cause),
+  yield* holdFileLock(files.lock).pipe(
+    Effect.catchTags({
+      FileLockedError: refuse,
+      FileLockError: ({ message }) =>
+        Effect.fail(InstanceLockError.make({ directory, reason: message })),
     }),
-    (database) => Effect.sync(() => database.close()),
-  ).pipe(Effect.catchTag("InstanceInUseError", refuse));
+  );
   yield* Effect.acquireRelease(
     Effect.all([
       fileSystem.writeFileString(files.pid, `${record.pid}\n`),
