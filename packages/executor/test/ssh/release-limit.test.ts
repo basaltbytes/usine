@@ -3,6 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { AttemptId } from "@usine/core/attempt";
 import { type StubParent, StubStorage } from "@usine/durable/testing";
 import { Clock, Deferred, Duration, Effect, Fiber, Layer } from "effect";
+import { ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 import { CheckoutRequest, CodeHost, Executor } from "../../src/executor.ts";
 import { reattaching } from "../checkout/support.ts";
@@ -100,6 +101,40 @@ describe("the stop of a server whose worker stopped answering", () => {
         yield* executor.prepare(reattaching(request));
         yield* executor.prepare(reattaching(second));
       }).pipe(Effect.scoped, Effect.provide(runtime(machine, mintingProvider(), parent, storage)));
+    });
+  });
+
+  it.effect("gives a later command only the time that an earlier one left", () => {
+    const { machine, parent, started } = working(1);
+    let slow = false;
+    let received = 0;
+    const spawner = ChildProcessSpawner.make((command) =>
+      Effect.tap(machine.spawner.spawn(command), () => {
+        if (!slow) return Effect.void;
+        received += 1;
+        return received === 1 ? Effect.sleep("12 seconds") : Effect.never;
+      }),
+    );
+    const slowing = {
+      ...machine,
+      layer: Layer.merge(
+        machine.layer,
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      ),
+    };
+    return Effect.gen(function* () {
+      const running = yield* Effect.gen(function* () {
+        const executor = yield* Executor;
+        yield* (yield* executor.prepare(request)).launch(sink);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(runtime(slowing, mintingProvider(), parent)),
+        forkServer,
+      );
+      yield* started;
+      slow = true;
+      yield* stopsAtTheLimit(machine, running);
+      assert.strictEqual(received, 2, "the limit ends the second command");
     });
   });
 
