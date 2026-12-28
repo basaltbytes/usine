@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { RunningRows } from "~/components/runs/running-rows";
 import { RunningSection } from "~/components/runs/running-section";
@@ -44,6 +44,7 @@ beforeEach(async () => {
   );
 });
 afterEach(() => {
+  vi.useRealTimers();
   flushSync(() => root.unmount());
   client.clear();
   host.remove();
@@ -71,14 +72,17 @@ it("names each row by its issue, says its state apart, and marks the open run", 
 });
 
 it("opens one card after a delay, which follows the pointer and closes on Escape and on a scroll", async () => {
+  // A hover can take longer than the delay on a busy machine, so the test moves the clock.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   await userEvent.hover(row(/^#2017/u));
   expect(card()).toBeNull();
+  vi.advanceTimersByTime(350);
   await expect.poll(() => text(card())).toContain("ready-for-agent added by usine-supervisor");
   const first = card();
   await userEvent.hover(row(/^#2005/u));
   await expect.poll(() => text(card())).toContain("Out of memory");
-  // The open card shows the next row. A card that closed and waited for the delay of a first card
-  // would be another element.
+  // The open card shows the next row, without a delay. A card that closed and opened again would be
+  // another element.
   expect(card()).toBe(first);
   expect(document.querySelectorAll("[data-slot=hover-card-content]")).toHaveLength(1);
   await userEvent.keyboard("{Escape}");
@@ -86,6 +90,7 @@ it("opens one card after a delay, which follows the pointer and closes on Escape
   await expect.poll(() => document.querySelector("[data-slot=hover-card-content]")).toBeNull();
 
   await userEvent.hover(row(/^#2017/u));
+  vi.advanceTimersByTime(350);
   await expect.poll(card).not.toBeNull();
   host.scrollTop = 40;
   await expect.poll(card).toBeNull();
