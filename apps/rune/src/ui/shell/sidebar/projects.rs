@@ -11,6 +11,19 @@ use crate::state::{AppState, Route, RowItem};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{HasRowMenu, repository_mark_with_pixels, with_shortcut_help};
 
+/// Goes before the ID of a project in its fold key.
+const FOLD: &str = "project:";
+
+/// The key under which the rows of the project `id` fold.
+pub(crate) fn fold_key(id: &str) -> String {
+    format!("{FOLD}{id}")
+}
+
+/// The project whose rows fold under `key`.
+pub(super) fn folded_by(key: &str) -> Option<&str> {
+    key.strip_prefix(FOLD)
+}
+
 fn can_create(state: &AppState) -> bool {
     !state.in_setup() && state.shows_view(OperatorView::Configuration) && state.is_admin()
 }
@@ -51,7 +64,7 @@ fn project_rows(
     theme: &UsineTheme,
 ) -> Vec<El> {
     let pid = project.project_id().into_owned();
-    let fold_key = format!("project:{pid}");
+    let fold_key = fold_key(&pid);
     let open = state.sidebar_open(&fold_key);
     let current = state.route.active_project() == Some(pid.as_str());
     // A run listed in the Running section is highlighted there.
@@ -144,7 +157,6 @@ fn pages(state: &AppState, pid: &str) -> impl Iterator<Item = PageRow> {
 pub(super) fn lists_page(state: &AppState, page: &CommandCall) -> bool {
     state.ordered_projects().into_iter().any(|project| {
         let pid = project.project_id();
-        state.sidebar_open(&format!("project:{pid}"))
-            && pages(state, &pid).any(|row| row.page == *page)
+        state.sidebar_open(&fold_key(&pid)) && pages(state, &pid).any(|row| row.page == *page)
     })
 }

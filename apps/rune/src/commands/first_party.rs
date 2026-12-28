@@ -271,15 +271,22 @@ fn row_commands() -> Vec<Command> {
                 })
                 .collect()
         }),
-        Command::on_target(ids::SIDEBAR_FOLD, |s, key, _| {
-            s.set_sidebar_open(key, false);
-        })
-        .open_to_plugins(),
-        Command::on_target(ids::SIDEBAR_UNFOLD, |s, key, _| {
-            s.set_sidebar_open(key, true);
-        })
-        .open_to_plugins(),
+        opens_group(ids::SIDEBAR_FOLD, false),
+        opens_group(ids::SIDEBAR_UNFOLD, true),
     ]
+}
+
+/// Folds or unfolds a group of the sidebar. `config.json` keeps the target, so it has to name one
+/// that the sidebar has.
+fn opens_group(id: CommandId, open: bool) -> Command {
+    Command::on_target(id, move |s, key, _| {
+        let has = shell::sidebar::has_group(s, key);
+        if has {
+            s.set_sidebar_open(key, open);
+        }
+        has
+    })
+    .open_to_plugins()
 }
 
 /// Archives the conversation it names, or returns it to the lists. Without a target, it acts on
