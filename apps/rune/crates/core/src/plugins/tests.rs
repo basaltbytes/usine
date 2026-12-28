@@ -417,3 +417,62 @@ async fn a_save_in_a_folder_of_the_command_line_applies() {
     let files = next_files(&mut events).await;
     assert_eq!(code(&files.scripts[0]).files()["init.js"], "2");
 }
+
+/// Reads the changes until one brings a script that `is_it` accepts. A slow computer can read a
+/// folder while it changes.
+async fn until(
+    events: &mut mpsc::UnboundedReceiver<BackendEvent>,
+    is_it: impl Fn(&ScriptFiles) -> bool,
+) {
+    while !next_files(events).await.scripts.iter().any(&is_it) {}
+}
+
+/// Catches a folder for `--plugin-dir` that only applies after a restart of the app when the user,
+/// or a build, makes it after the launch.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_of_the_command_line_can_come_after_the_launch() {
+    let config = tempfile::tempdir().expect("a folder");
+    let work = tempfile::tempdir().expect("a folder");
+    let (sent, mut events) = mpsc::unbounded_channel();
+    let extra = vec![work.path().join("dist/builds")];
+    let folders = ScriptFolders::new(config.path().to_path_buf(), extra);
+    let _reader = PluginReader::start(folders, Arc::new(Sink(sent)));
+    let is_missing =
+        |script: &ScriptFiles| script.version() == Err(&Refusal::Missing("plugin.json".to_owned()));
+    let has = |init: &str| {
+        let init = init.to_owned();
+        move |script: &ScriptFiles| {
+            let version = script.version().ok();
+            version.is_some_and(|version| version.code().files()["init.js"] == init)
+        }
+    };
+    until(&mut events, is_missing).await;
+
+    // A build can also remove the folder and make it again.
+    for round in ["first", "second"] {
+        write(work.path(), "dist/builds/plugin.json", MANIFEST);
+        write(work.path(), "dist/builds/init.js", round);
+        until(&mut events, has(round)).await;
+
+        let saved = format!("{round}, saved");
+        write(work.path(), "dist/builds/init.js", &saved);
+        until(&mut events, has(&saved)).await;
+
+        fs::remove_dir_all(work.path().join("dist")).expect("the folder goes");
+        until(&mut events, is_missing).await;
+    }
+}
+
+/// Catches `--plugin-dir` with the path of a file, such as `init.js`, that only shows an error of
+/// the operating system.
+#[test]
+fn a_file_in_place_of_a_folder_of_the_command_line_is_named() {
+    let config = tempfile::tempdir().expect("a folder");
+    write(config.path(), "work/init.js", "");
+    let file = config.path().join("work/init.js");
+    let folders = ScriptFolders::new(config.path().to_path_buf(), vec![file.clone()]);
+    assert_eq!(
+        problem(&folders.read()["init.js"]),
+        format!("{} is a file. --plugin-dir takes a folder.", file.display())
+    );
+}

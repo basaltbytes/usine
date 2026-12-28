@@ -1,6 +1,6 @@
 //! Reads the scripts when the app starts, when their files change, and when the user asks.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -162,7 +162,7 @@ fn send(
 /// The folders that the system reports changes of.
 struct Watches {
     watcher: Option<RecommendedWatcher>,
-    watched: BTreeSet<PathBuf>,
+    watched: BTreeMap<PathBuf, RecursiveMode>,
 }
 
 impl Watches {
@@ -207,55 +207,109 @@ impl Watches {
             .inspect_err(|error| warn!(%error, "Changes of scripts don't apply by themselves"));
         Self {
             watcher: watcher.ok(),
-            watched: BTreeSet::new(),
+            watched: BTreeMap::new(),
         }
     }
 
-    /// Watches the folders that exist now.
+    /// Watches the folders that exist now, and waits for those that `--plugin-dir` names and that
+    /// don't exist yet.
     fn follow(&mut self, folders: &ScriptFolders) {
+        // A folder can appear before the watch of the one above it starts.
+        while self.watch(wanted(folders)) {}
+    }
+
+    /// Watches the folders in `wanted` and no other ones. Returns whether there is a new watch.
+    fn watch(&mut self, wanted: BTreeMap<PathBuf, RecursiveMode>) -> bool {
         let Some(watcher) = &mut self.watcher else {
-            return;
+            return false;
         };
-        let deep = [folders.lib(), folders.plugins()];
-        let deep = deep.iter().chain(&folders.extra);
-        let all = deep.map(|folder| (folder, RecursiveMode::Recursive));
-        let config = (&folders.config, RecursiveMode::NonRecursive);
-        for (folder, mode) in std::iter::once(config).chain(all) {
-            let folder = resolved(folder);
-            if !folder.is_dir() || self.watched.contains(&folder) {
+        self.watched.retain(|folder, mode| {
+            let stays = wanted.get(folder) == Some(mode);
+            if !stays {
+                unwatch(watcher, folder);
+            }
+            stays
+        });
+        let mut is_new = false;
+        for (folder, mode) in wanted {
+            if self.watched.contains_key(&folder) {
                 continue;
             }
             match watcher.watch(&folder, mode) {
                 Ok(()) => {
-                    self.watched.insert(folder);
+                    self.watched.insert(folder, mode);
+                    is_new = true;
                 }
                 Err(error) => {
                     warn!(folder = %folder.display(), %error, "The folder can't be watched");
                 }
             }
         }
+        is_new
     }
 
     /// Forgets the watch of a folder that is gone, so that a new one with its name gets another.
     fn lost(&mut self, path: PathBuf) {
-        if self.watched.remove(&path)
+        if self.watched.remove(&path).is_some()
             && let Some(watcher) = &mut self.watcher
-            && let Err(error) = watcher.unwatch(&path)
         {
-            debug!(folder = %path.display(), %error, "The watch was gone already");
+            unwatch(watcher, &path);
         }
     }
 }
 
-/// The system reports changes under the path without links.
+fn unwatch(watcher: &mut RecommendedWatcher, folder: &Path) {
+    if let Err(error) = watcher.unwatch(folder) {
+        debug!(folder = %folder.display(), %error, "The watch was gone already");
+    }
+}
+
+/// The folders to watch now. In place of a missing folder that `--plugin-dir` names, this has the
+/// closest folder above it.
+fn wanted(folders: &ScriptFolders) -> BTreeMap<PathBuf, RecursiveMode> {
+    let deep = [folders.lib(), folders.plugins()];
+    let deep = deep.iter().chain(&folders.extra);
+    let all = deep.map(|folder| (folder, RecursiveMode::Recursive));
+    let config = (&folders.config, RecursiveMode::NonRecursive);
+    let existing = std::iter::once(config).chain(all);
+    let mut wanted: BTreeMap<_, _> = existing
+        .filter(|(folder, _)| folder.is_dir())
+        .map(|(folder, mode)| (resolved(folder), mode))
+        .collect();
+    for missing in folders.extra.iter().filter(|folder| !folder.is_dir()) {
+        let Some(above) = missing.ancestors().skip(1).find(|above| above.is_dir()) else {
+            continue;
+        };
+        let above = resolved(above);
+        let is_watched = wanted.iter().any(|(folder, mode)| {
+            above == *folder || *mode == RecursiveMode::Recursive && above.starts_with(folder)
+        });
+        if !is_watched {
+            wanted.insert(above, RecursiveMode::NonRecursive);
+        }
+    }
+    wanted
+}
+
+/// The system reports changes under the path without links. Of a path that doesn't exist, only the
+/// part that does can have them.
 fn resolved(folder: &Path) -> PathBuf {
-    let known = folder.canonicalize();
-    known.unwrap_or_else(|_| folder.to_path_buf())
+    let mut above = folder.ancestors();
+    let existing = above.find_map(|above| Some((above.canonicalize().ok()?, above)));
+    let Some((mut path, above)) = existing else {
+        return folder.to_path_buf();
+    };
+    path.extend(folder.strip_prefix(above).into_iter().flatten());
+    path
 }
 
 /// Whether a change at `path` can be one of a script. The app writes `config.json` in the folder
-/// `config`, and often. In the folder of a plugin, an install fills `node_modules`.
+/// `config`, and often. In the folder of a plugin, an install fills `node_modules`. Beside a folder
+/// that doesn't exist yet, anything can change.
 fn concerns(config: &Path, extra: &[PathBuf], path: &Path) -> bool {
+    if extra.iter().any(|folder| folder.starts_with(path)) {
+        return true;
+    }
     if path.parent() == Some(config) {
         let name = path.file_name().and_then(|name| name.to_str());
         return name
@@ -269,7 +323,11 @@ fn concerns(config: &Path, extra: &[PathBuf], path: &Path) -> bool {
     let mut inside = roots
         .filter_map(|root| path.strip_prefix(root).ok())
         .peekable();
-    inside.peek().is_none() || inside.any(is_read)
+    if inside.peek().is_some() {
+        return inside.any(is_read);
+    }
+    let is_beside = |folder: &PathBuf| path.parent().is_some_and(|above| folder.starts_with(above));
+    !extra.iter().any(is_beside)
 }
 
 #[cfg(test)]
@@ -310,8 +368,8 @@ mod tests {
         writes.abort();
     }
 
-    /// Catches a read for each file of an install, and a folder that isn't watched because it is
-    /// in a hidden one.
+    /// Catches a read for each file of an install or beside a folder that the app waits for, and a
+    /// folder that isn't watched because it is in a hidden one.
     #[test]
     fn only_a_file_that_the_app_reads_is_a_change() {
         let config = Path::new("/home/me/.config/usine-rune");
@@ -326,6 +384,9 @@ mod tests {
             ("/work/.cache/node_modules/builds", true),
             ("/work/.cache/node_modules/builds/init.js", true),
             ("/work/.cache/node_modules/builds/node_modules/a.js", false),
+            ("/work/.cache/node_modules", true),
+            ("/work/.cache/node_modules/other", false),
+            ("/work/other", false),
         ] {
             let changed = concerns(config, &extra, &config.join(path));
             assert_eq!(changed, expected, "{path}");

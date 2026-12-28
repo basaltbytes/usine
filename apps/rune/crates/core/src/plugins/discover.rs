@@ -104,6 +104,9 @@ fn read_plugin(folder: &Path, source: PluginSource) -> Option<RawScript> {
     let mut reader = FolderReader::default();
     let read = if is_link(folder) && !named {
         Err("The folder is a link. Start usine with --plugin-dir to use it.".to_owned())
+    } else if folder.is_file() {
+        let path = folder.display();
+        Err(format!("{path} is a file. --plugin-dir takes a folder."))
     } else {
         reader.read_folder(folder, "")
     };
@@ -156,7 +159,10 @@ impl FolderReader {
         }
         let mut entries: Vec<_> = fs::read_dir(folder)
             .and_then(Iterator::collect::<io::Result<Vec<_>>>)
-            .map_err(|error| format!("{prefix}: {error}"))?;
+            .map_err(|error| match prefix {
+                "" => cant_read("The folder", &error),
+                prefix => cant_read(prefix, &error),
+            })?;
         // The manifest first, so that the app has it when another file can't be read.
         entries.sort_by_key(|entry| {
             let name = entry.file_name();
