@@ -10,7 +10,7 @@ use super::api::{Failure, Request, TOO_MANY_REQUESTS, answer, read_call};
 use super::draw;
 use super::engine::{Cause, Engine};
 use super::faults::{describe, notice};
-use super::{HostedScript, ScriptState, Wanted};
+use super::{CommandLimit, HostedScript, ScriptState, Wanted};
 use crate::commands::{CommandCall, CommandId, ids};
 use crate::state::AppState;
 
@@ -25,14 +25,20 @@ const TOASTS_WITHIN_SECS: f64 = 10.0;
 impl AppState {
     /// Runs a command of a script, and starts the script first when it doesn't run yet.
     pub(super) fn run_script_command(&mut self, id: &str, command: &str, tx: &mut Tx) -> bool {
+        let host = &self.desktop_plugins;
         let wanted = Wanted {
             command: command.to_owned(),
-            title: self.desktop_plugins.command_title(id, command),
+            title: host.command_title(id, command),
+            limit: if host.depth > 0 {
+                CommandLimit::InFrame
+            } else {
+                CommandLimit::Alone
+            },
         };
         self.run_wanted(id, wanted, tx)
     }
 
-    pub(super) fn run_wanted(&mut self, id: &str, wanted: Wanted, tx: &mut Tx) -> bool {
+    pub(super) fn run_wanted(&mut self, id: &str, mut wanted: Wanted, tx: &mut Tx) -> bool {
         self.update_snapshots();
         let compiler = self.compiler();
         let host = &mut self.desktop_plugins;
@@ -50,6 +56,9 @@ impl AppState {
                     self.note_refusal(id, &reason);
                     return false;
                 }
+                if matches!(wanted.limit, CommandLimit::Alone) {
+                    wanted.limit = CommandLimit::Waited;
+                }
                 script.wanted.push(wanted);
                 if let ScriptState::Waiting(version, _) = &script.state {
                     let version = Rc::clone(version);
@@ -62,10 +71,10 @@ impl AppState {
             ScriptState::Off | ScriptState::Refused(_) | ScriptState::Stopped(_) => return false,
         };
         let mut run = |engine: &Engine| engine.run(&wanted.command, &wanted.title, tx);
-        let ran = if host.depth > 0 {
-            host.call_in_frame(id, &engine, run)
-        } else {
-            run(&engine)
+        let ran = match wanted.limit {
+            CommandLimit::Alone => run(&engine),
+            CommandLimit::Waited => host.call_counted(id, &engine, |spent| &mut spent.waited, run),
+            CommandLimit::InFrame => host.call_in_frame(id, &engine, run),
         };
         match ran {
             Ok(()) => {

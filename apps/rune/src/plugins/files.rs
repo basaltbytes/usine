@@ -248,7 +248,7 @@ impl AppState {
         let wanted = std::mem::take(&mut script.wanted);
         self.register_scripts();
         self.serve_script(id, tx);
-        // They all run in this frame, so they share one time limit.
+        // Their errors show after the toasts of all of them.
         self.desktop_plugins.depth += 1;
         for command in wanted {
             self.run_wanted(id, command, tx);

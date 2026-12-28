@@ -163,7 +163,7 @@ To see what a script does, open **Desktop plugins…** from the account menu at 
 - If a script fails at its first start, the app applies nothing of it.
 - If the function of a status bar entry fails, the entry shows the script's name in red. Select it to open the details.
 - If a timer fails, its error is in the log, and the script stays on.
-- If a script works for more than 100 ms in one frame, or uses more than 32 MiB of memory, the app stops it and starts it again after two seconds. The calls of one frame count together: up to 64 listeners, up to 32 status bar entries, the timers, and the commands that the script runs from code. Its start, and a command that you run, each have 100 ms of their own. If this happens twice within five minutes, the script stays stopped until you save it or select **Reload**.
+- If a script works for more than 100 ms in one frame, or uses more than 32 MiB of memory, the app stops it and starts it again after two seconds. The calls of one frame count together: up to 64 listeners, up to 32 status bar entries, the timers, and the commands that the script runs from code. Its start, and a command that you run, each have 100 ms of their own. Commands that you run while the script still starts share 100 ms. If this happens twice within five minutes, the script stays stopped until you save it or select **Reload**.
 - If a script blocks the window for more than five seconds, the app turns it off at the next launch. Correct the script, then turn it on in **Desktop plugins**.
 
 If the app doesn't start as expected, start it with `--no-plugins`. It then runs neither `init.js` nor any plugin.

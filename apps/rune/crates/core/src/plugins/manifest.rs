@@ -303,20 +303,6 @@ mod tests {
             "contributes.commands has more than 100 items"
         );
 
-        let entries = |count: usize| {
-            let entries: Vec<_> = (0..count)
-                .map(|at| format!(r#"{{ "id": "e{at}" }}"#))
-                .collect();
-            let one = r#"{ "id": "failed", "position": 35 }"#;
-            assert!(BUILDS.contains(one));
-            check(&BUILDS.replace(one, &entries.join(",")), "builds")
-        };
-        assert!(entries(32).is_ok());
-        assert_eq!(
-            entries(33).expect_err("too many"),
-            "contributes.slots.status_bar has more than 32 items"
-        );
-
         let named = BUILDS.replace("Builds", &"Builds ".repeat(1_000));
         let checked = check(&named, "builds").expect("the name is text");
         let Checked::Ours { about, .. } = checked else {

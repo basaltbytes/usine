@@ -404,12 +404,11 @@ console.log(names(init, "").sort().join(" "));"#;
     assert_eq!(log(&rt, "user"), declared.collect::<Vec<_>>());
 }
 
-/// Catches a script that writes any text into `config.json` through the groups of the sidebar.
-#[test]
-fn a_script_folds_only_the_groups_that_the_sidebar_has() {
-    let code = |target: &str| {
-        format!(
-            r#"import {{ commands, definePlugin }} from "@usine/desktop";
+/// Has a plugin fold and unfold `target` in a sidebar with the entries `layout`, or with all of
+/// them. Returns whether each command ran, and what the app saves.
+fn folds(target: &str, layout: Option<&[&str]>) -> (Vec<String>, Vec<(String, bool)>) {
+    let code = format!(
+        r#"import {{ commands, definePlugin }} from "@usine/desktop";
 const answer = async (id) => console.log((await commands.run(id, "{target}")).ran);
 export default definePlugin({{
   commands: {{ open: async () => {{
@@ -418,8 +417,29 @@ export default definePlugin({{
   }} }},
   slots: {{ status_bar: {{ item: () => null }} }},
 }});"#
-        )
-    };
+    );
+    let builds = opens("builds", "mod+shift+u", &code);
+    let (mut rt, mut sent) = mount_in("sidebar", vec![builds], &[]);
+    if let Some(entries) = layout {
+        configure(&mut rt, json!({}), json!({ "sidebar": entries }));
+    }
+    press(&mut rt, 'U');
+    for _ in 0..3 {
+        frame(&mut rt);
+    }
+    let mut lines = log(&rt, "builds");
+    lines.retain(|line| line == "true" || line == "false");
+    let sent = std::iter::from_fn(|| sent.try_recv().ok());
+    let saved = sent.filter_map(|command| match command {
+        AppCommand::SetSidebarFolded { key, folded } => Some((key, folded)),
+        _ => None,
+    });
+    (lines, saved.collect())
+}
+
+/// Catches a script that writes any text into `config.json` through the groups of the sidebar.
+#[test]
+fn a_script_folds_only_the_groups_that_the_sidebar_has() {
     for (target, has) in [
         ("running", true),
         ("conversations", true),
@@ -433,23 +453,31 @@ export default definePlugin({{
         ("project:", false),
         ("core", false),
     ] {
-        let builds = opens("builds", "mod+shift+u", &code(target));
-        let (mut rt, mut sent) = mount_in("sidebar", vec![builds], &[]);
-        press(&mut rt, 'U');
-        for _ in 0..3 {
-            frame(&mut rt);
-        }
-        let mut lines = log(&rt, "builds");
-        lines.retain(|line| line == "true" || line == "false");
-        assert_eq!(lines, [has.to_string(), has.to_string()], "{target}");
-        let sent = std::iter::from_fn(|| sent.try_recv().ok());
-        let saved = sent.filter_map(|command| match command {
-            AppCommand::SetSidebarFolded { key, folded } => Some((key, folded)),
-            _ => None,
-        });
+        let (ran, saved) = folds(target, None);
+        assert_eq!(ran, [has.to_string(), has.to_string()], "{target}");
         let expected = [(target.to_owned(), true), (target.to_owned(), false)];
         let expected = if has { &expected[..] } else { &[] };
-        assert_eq!(saved.collect::<Vec<_>>(), expected, "{target}");
+        assert_eq!(saved, expected, "{target}");
+    }
+}
+
+/// Catches a script that folds a group which the user's layout leaves out of the sidebar.
+#[test]
+fn a_script_folds_no_group_that_the_layout_leaves_out() {
+    let sections = ["running", "conversations", "projects", "instance"];
+    for (left_out, targets) in [
+        ("running", &["running"][..]),
+        ("conversations", &["conversations"]),
+        ("projects", &["project:core"]),
+        ("instance", &["agents", "workers"]),
+    ] {
+        let mut layout = sections.to_vec();
+        layout.retain(|section| *section != left_out);
+        for target in targets {
+            let (ran, saved) = folds(target, Some(&layout));
+            assert_eq!(ran, ["false", "false"], "{target}");
+            assert_eq!(saved, [], "{target}");
+        }
     }
 }
 

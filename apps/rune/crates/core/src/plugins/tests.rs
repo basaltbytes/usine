@@ -172,6 +172,32 @@ fn a_wrong_manifest_on_disk_stops_the_plugin() {
     assert!(read(root)["builds"].version().is_ok());
 }
 
+/// Catches a plugin that starts although the app would ask too many entries of it in each frame.
+#[test]
+fn a_plugin_on_disk_declares_at_most_32_entries() {
+    let config = tempfile::tempdir().expect("a folder");
+    let root = config.path();
+    write(root, "plugins/builds/init.js", "");
+    let declare = |count: usize| {
+        let entries: Vec<_> = (0..count)
+            .map(|at| format!(r#"{{ "id": "e{at}" }}"#))
+            .collect();
+        let contributes = format!(
+            r#""contract": "0.1", "contributes": {{ "slots": {{ "status_bar": [{}] }} }}"#,
+            entries.join(",")
+        );
+        let manifest = MANIFEST.replace(r#""contract": "0.1""#, &contributes);
+        write(root, "plugins/builds/plugin.json", &manifest);
+    };
+    declare(32);
+    assert!(read(root)["builds"].version().is_ok());
+    declare(33);
+    assert_eq!(
+        problem(&read(root)["builds"]),
+        "contributes.slots.status_bar has more than 32 items"
+    );
+}
+
 /// Catches a link in place of `init.js`, `lib`, or a plugin's folder, which brings in files from
 /// anywhere on the computer.
 #[cfg(unix)]

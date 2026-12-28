@@ -142,6 +142,19 @@ pub(crate) struct HostedScript {
 pub(crate) struct Wanted {
     command: String,
     title: String,
+    limit: CommandLimit,
+}
+
+/// The time limit that a command of a script counts toward.
+#[derive(Clone, Copy)]
+enum CommandLimit {
+    /// The user ran it, and it has the limit for itself.
+    Alone,
+    /// The user ran it before the script had started. Such commands then run in one frame, so they
+    /// share a limit of their own.
+    Waited,
+    /// A script ran it, so it shares the limit of the script's calls in the frame.
+    InFrame,
 }
 
 /// What a script used of the current frame, which begins when the scripts are done with the one
@@ -152,6 +165,8 @@ struct Spent {
     runs: usize,
     /// How long its calls ran, except its start and the commands that the user ran.
     time: Duration,
+    /// How long the user's commands ran that had waited for its start.
+    waited: Duration,
 }
 
 pub(crate) enum ScriptState {
@@ -384,13 +399,25 @@ impl PluginHost {
         engine: &Engine,
         call: impl FnOnce(&Engine) -> Result<T, Limit>,
     ) -> Result<T, Limit> {
+        self.call_counted(id, engine, |spent| &mut spent.time, call)
+    }
+
+    /// Makes a call into the script `id`, and adds its time to `total`, which has the time limit.
+    fn call_counted<T>(
+        &mut self,
+        id: &str,
+        engine: &Engine,
+        total: impl FnOnce(&mut Spent) -> &mut Duration,
+        call: impl FnOnce(&Engine) -> Result<T, Limit>,
+    ) -> Result<T, Limit> {
         let before = engine.time_used();
         let result = call(engine);
         let Some(script) = self.get_mut(id) else {
             return result;
         };
-        script.spent.time += engine.time_used().saturating_sub(before);
-        if script.spent.time > TIME_LIMIT {
+        let total = total(&mut script.spent);
+        *total += engine.time_used().saturating_sub(before);
+        if *total > TIME_LIMIT {
             return result.and(Err(Limit::Time));
         }
         result
