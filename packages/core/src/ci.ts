@@ -215,7 +215,7 @@ export class CiIncomplete extends Schema.TaggedClass<
   workflowRunIds: Schema.Array(WorkflowRunId),
   message: Schema.NonEmptyString,
   /** Whether GitHub canceled each of the workflow runs or one of its jobs. */
-  canceled: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
+  canceled: Schema.Boolean,
 }) {}
 
 /** Failed CI accepted by a fix run. */

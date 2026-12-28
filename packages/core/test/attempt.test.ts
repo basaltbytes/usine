@@ -135,6 +135,22 @@ describe("auto-retry law", () => {
     }),
   );
 
+  // Without the stored reason, statistics count a canceled CI run as the agent's failure.
+  it.effect("a stored failure keeps that GitHub canceled CI", () =>
+    Effect.gen(function* () {
+      const encoded = {
+        _tag: "InfraFailure",
+        message: "CI was canceled",
+        cause: "canceled",
+        ciCanceled: true,
+      } as const;
+      const failure = yield* Schema.decodeEffect(InfraFailure)(encoded);
+      expect(failure.ciCanceled).toBe(true);
+      const reencoded = yield* Schema.encodeEffect(InfraFailure)(failure);
+      expect(reencoded).toStrictEqual(encoded);
+    }),
+  );
+
   it("preserves the public schema identifier of an infrastructure failure", () => {
     expect(InfraFailure.identifier).toBe("AttemptFailure/InfraFailure");
   });
