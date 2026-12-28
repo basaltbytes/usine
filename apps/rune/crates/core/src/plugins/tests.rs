@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use notify::Watcher;
+use notify::{EventKind, RecursiveMode, Watcher};
 use tokio::sync::mpsc;
 
 use super::*;
@@ -436,14 +436,20 @@ fn is_missing(script: &ScriptFiles) -> bool {
 
 /// Whether the script can start and its `init.js` is `init`.
 fn has(init: &str) -> impl Fn(&ScriptFiles) -> bool {
+    has_file("init.js", init)
+}
+
+/// Whether the script can start and its file at `path` is `text`.
+fn has_file(path: &str, text: &str) -> impl Fn(&ScriptFiles) -> bool {
     move |script| {
         let version = script.version().ok();
-        version.is_some_and(|version| version.code().files()["init.js"] == init)
+        let file = version.and_then(|version| version.code().files().get(path));
+        file.is_some_and(|file| file == text)
     }
 }
 
 /// Catches a folder for `--plugin-dir` that only applies after a restart of the app when the user,
-/// or a build, makes it after the launch.
+/// or a build, makes it after the launch, and a save in its subfolder that doesn't apply.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_folder_of_the_command_line_can_come_after_the_launch() {
     let config = tempfile::tempdir().expect("a folder");
@@ -457,35 +463,41 @@ async fn a_folder_of_the_command_line_can_come_after_the_launch() {
     // A build can also remove the folder and make it again.
     for round in ["first", "second"] {
         write(work.path(), "dist/builds/plugin.json", MANIFEST);
+        write(work.path(), "dist/builds/lib/read.js", "");
         write(work.path(), "dist/builds/init.js", round);
         until(&mut events, has(round)).await;
 
         let saved = format!("{round}, saved");
         write(work.path(), "dist/builds/init.js", &saved);
         until(&mut events, has(&saved)).await;
+        write(work.path(), "dist/builds/lib/read.js", &saved);
+        until(&mut events, has_file("lib/read.js", &saved)).await;
 
         fs::remove_dir_all(work.path().join("dist")).expect("the folder goes");
         until(&mut events, is_missing).await;
     }
 }
 
-/// The watcher of the system, which calls `before` with each folder that it is about to watch.
-struct SlowWatcher {
+/// Starts the watch of a folder with the watcher of the system, or does something else.
+type StartWatch =
+    dyn Fn(&mut dyn Watcher, &Path, RecursiveMode) -> notify::Result<()> + Send + Sync;
+
+/// The watcher of the system, but `start` starts each watch.
+struct TestWatcher {
     system: Box<dyn Watcher + Send>,
-    before: Arc<dyn Fn(&Path) + Send + Sync>,
+    start: Arc<StartWatch>,
 }
 
-impl Watcher for SlowWatcher {
+impl Watcher for TestWatcher {
     fn new<F: notify::EventHandler>(on_event: F, config: notify::Config) -> notify::Result<Self> {
         Ok(Self {
             system: Box::new(notify::RecommendedWatcher::new(on_event, config)?),
-            before: Arc::new(|_| {}),
+            start: Arc::new(|system, folder, mode| system.watch(folder, mode)),
         })
     }
 
-    fn watch(&mut self, folder: &Path, mode: notify::RecursiveMode) -> notify::Result<()> {
-        (self.before)(folder);
-        self.system.watch(folder, mode)
+    fn watch(&mut self, folder: &Path, mode: RecursiveMode) -> notify::Result<()> {
+        (self.start)(self.system.as_mut(), folder, mode)
     }
 
     fn unwatch(&mut self, folder: &Path) -> notify::Result<()> {
@@ -497,6 +509,37 @@ impl Watcher for SlowWatcher {
     }
 }
 
+/// A reader of the plugin at `extra` whose watches `start` starts. It calls `reported` with each
+/// event of the system once the reader has it.
+fn start_watching(
+    config: &Path,
+    extra: PathBuf,
+    start: impl Fn(&mut dyn Watcher, &Path, RecursiveMode) -> notify::Result<()> + Send + Sync + 'static,
+    reported: impl Fn(EventKind) + Send + Sync + 'static,
+) -> (PluginReader, mpsc::UnboundedReceiver<BackendEvent>) {
+    let (sent, events) = mpsc::unbounded_channel();
+    let start: Arc<StartWatch> = Arc::new(start);
+    let reported = Arc::new(reported);
+    let reader = PluginReader::start_with(
+        ScriptFolders::new(config.to_path_buf(), vec![extra]),
+        Arc::new(Sink(sent)),
+        Arc::new(ScriptFolders::read),
+        Box::new(move |mut on_event| {
+            let reported = Arc::clone(&reported);
+            let system = watch::system_watcher(Box::new(move |event| {
+                let kind = event.as_ref().ok().map(|event| event.kind);
+                on_event(event);
+                if let Some(kind) = kind {
+                    reported(kind);
+                }
+            }))?;
+            let start = Arc::clone(&start);
+            Ok(Box::new(TestWatcher { system, start }))
+        }),
+    );
+    (reader, events)
+}
+
 /// A reader of the plugin at `extra`, which calls `before` with each folder that it is about to
 /// watch.
 fn start_slow(
@@ -504,20 +547,11 @@ fn start_slow(
     extra: PathBuf,
     before: impl Fn(&Path) + Send + Sync + 'static,
 ) -> (PluginReader, mpsc::UnboundedReceiver<BackendEvent>) {
-    let (sent, events) = mpsc::unbounded_channel();
-    let before: Arc<dyn Fn(&Path) + Send + Sync> = Arc::new(before);
-    let reader = PluginReader::start_with(
-        ScriptFolders::new(config.to_path_buf(), vec![extra]),
-        Arc::new(Sink(sent)),
-        Arc::new(ScriptFolders::read),
-        Box::new(move |on_event| {
-            Ok(Box::new(SlowWatcher {
-                system: watch::system_watcher(on_event)?,
-                before: Arc::clone(&before),
-            }))
-        }),
-    );
-    (reader, events)
+    let start = move |system: &mut dyn Watcher, folder: &Path, mode| {
+        before(folder);
+        system.watch(folder, mode)
+    };
+    start_watching(config, extra, start, |_| {})
 }
 
 /// Catches a folder that stays unwatched when a build makes it after the app looked for it and
@@ -569,6 +603,81 @@ async fn a_folder_that_goes_while_its_watch_starts_can_come_back() {
     let (_reader, mut events) = start_slow(config.path(), root.join("dist/builds"), change);
     until(&mut events, has("2")).await;
 
+    write(&root, "dist/builds/init.js", "3");
+    until(&mut events, has("3")).await;
+}
+
+/// Catches a folder that the app tries to watch forever when the system refuses it, so that no
+/// script is ever read, and one whose removal then goes unnoticed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_that_cant_be_watched_is_read_and_can_go() {
+    let config = tempfile::tempdir().expect("a folder");
+    let work = tempfile::tempdir().expect("a folder");
+    write(work.path(), "dist/builds/plugin.json", MANIFEST);
+    write(work.path(), "dist/builds/init.js", "1");
+    let refusals = AtomicUsize::new(0);
+    let refuse = move |system: &mut dyn Watcher, folder: &Path, mode| {
+        if folder.ends_with("builds") {
+            let before = refusals.fetch_add(1, Ordering::SeqCst);
+            assert!(before < 20, "the reader never stops trying");
+            return Err(notify::Error::generic("refused"));
+        }
+        system.watch(folder, mode)
+    };
+    let extra = work.path().join("dist/builds");
+    let (_reader, mut events) = start_watching(config.path(), extra.clone(), refuse, |_| {});
+    until(&mut events, has("1")).await;
+
+    fs::remove_dir_all(extra).expect("the folder goes");
+    until(&mut events, is_missing).await;
+}
+
+/// Catches a folder that stays unwatched when a build makes it again while its watch starts, and
+/// the watch of the folder above it has already stopped. The new watch reports nothing, as on
+/// Windows.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_made_again_while_its_watch_starts_is_watched() {
+    let config = tempfile::tempdir().expect("a folder");
+    let work = tempfile::tempdir().expect("a folder");
+    let root = work.path().to_path_buf();
+    fs::create_dir(root.join("dist")).expect("the folder");
+    let build = {
+        let root = root.clone();
+        move |init: &str| {
+            write(&root, "dist/builds/plugin.json", MANIFEST);
+            write(&root, "dist/builds/init.js", init);
+        }
+    };
+    let (removed, removals) = std::sync::mpsc::channel();
+    let removals = Mutex::new(removals);
+    let first = AtomicBool::new(true);
+    let start = {
+        let build = build.clone();
+        move |system: &mut dyn Watcher, folder: &Path, mode| {
+            if folder.ends_with("builds") && first.swap(false, Ordering::SeqCst) {
+                fs::remove_dir_all(folder).expect("the folder goes");
+                build("2");
+                // The reader could stop the old watch before that one reports the removal. No
+                // report comes when the old watch has stopped already, and the test then fails.
+                let removals = removals.lock().expect("one watch starts at a time");
+                let _reported = removals.recv_timeout(Duration::from_secs(2)).is_ok();
+                return Ok(());
+            }
+            system.watch(folder, mode)
+        }
+    };
+    let reported = move |kind: EventKind| {
+        if kind.is_remove() {
+            // The test can be over.
+            let _sent = removed.send(()).is_ok();
+        }
+    };
+    let extra = root.join("dist/builds");
+    let (_reader, mut events) = start_watching(config.path(), extra, start, reported);
+    until(&mut events, is_missing).await;
+
+    build("1");
+    until(&mut events, has("2")).await;
     write(&root, "dist/builds/init.js", "3");
     until(&mut events, has("3")).await;
 }
@@ -641,6 +750,48 @@ async fn changes_beside_a_folder_of_the_command_line_are_not_read() {
     let permissions = fs::metadata(&above).expect("the folder").permissions();
     fs::set_permissions(&above, permissions).expect("the folder");
     assert_eq!(settled(&reads).await, before);
+}
+
+/// Catches a read for each change in the folder of the settings that no script needs, and a folder
+/// of the command line in there that is never found.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_of_the_command_line_can_come_beside_the_settings() {
+    let config = tempfile::tempdir().expect("a folder");
+    let root = config.path();
+    fs::create_dir(root.join("work")).expect("the folder");
+    let (sent, mut events) = mpsc::unbounded_channel();
+    let folders = ScriptFolders::new(root.to_path_buf(), vec![root.join("work/builds")]);
+    let (_reader, reads) = start_counted(folders, sent, |_| {});
+    until(&mut events, is_missing).await;
+
+    let before = settled(&reads).await;
+    write(root, "work/other.js", "1");
+    assert_eq!(settled(&reads).await, before);
+
+    write(root, "work/builds/plugin.json", MANIFEST);
+    write(root, "work/builds/init.js", "1");
+    until(&mut events, has("1")).await;
+}
+
+/// Catches a save that doesn't apply when the folder is a link that the user made after the launch.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_made_after_the_launch_is_followed() {
+    let config = tempfile::tempdir().expect("a folder");
+    let work = tempfile::tempdir().expect("a folder");
+    let target = config.path().join("work/builds");
+    write(&target, "plugin.json", MANIFEST);
+    write(&target, "init.js", "1");
+    let link = work.path().join("builds");
+    let (sent, mut events) = mpsc::unbounded_channel();
+    let folders = ScriptFolders::new(config.path().to_path_buf(), vec![link.clone()]);
+    let _reader = PluginReader::start(folders, Arc::new(Sink(sent)));
+    until(&mut events, is_missing).await;
+
+    std::os::unix::fs::symlink(&target, &link).expect("a link");
+    until(&mut events, has("1")).await;
+    write(&target, "init.js", "2");
+    until(&mut events, has("2")).await;
 }
 
 /// Catches a folder that the app may not read and whose error names no folder.

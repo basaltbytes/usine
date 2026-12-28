@@ -7,11 +7,11 @@ use std::time::Duration;
 
 use notify::event::{EventKind, ModifyKind};
 use notify::{RecursiveMode, Watcher};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, timeout_at};
 use tracing::{debug, info, warn};
 
-use super::discover::{LIB, ScriptFolders, is_left_out};
+use super::discover::{LIB, PLUGINS, ScriptFolders, is_left_out};
 use super::script::USER_ENTRIES;
 use super::{PluginFiles, ScriptFiles};
 use crate::commands::{BackendEvent, EventSink};
@@ -180,6 +180,8 @@ fn send(
 /// The folders that the system reports changes of.
 struct Watches {
     watcher: Option<Box<dyn Watcher + Send>>,
+    /// Tells the watcher which changes to report.
+    roots: watch::Sender<Roots>,
     watched: BTreeMap<PathBuf, RecursiveMode>,
     /// The watch that reports the changes of each folder that `--plugin-dir` names.
     sources: Sources,
@@ -194,13 +196,7 @@ impl Watches {
         changed: mpsc::UnboundedSender<PathBuf>,
         open: &OpenWatcher,
     ) -> Self {
-        // The system reports changes under the path without links.
-        let config = canonicalize_existing(&folders.config);
-        let extra: Vec<_> = folders
-            .extra
-            .iter()
-            .map(|folder| canonicalize_existing(folder))
-            .collect();
+        let (roots, current) = watch::channel(Roots::now(folders));
         let on_event = move |event: notify::Result<notify::Event>| {
             let event = match event {
                 Ok(event) => event,
@@ -216,11 +212,8 @@ impl Watches {
                 event.kind,
                 EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))
             );
-            for path in event
-                .paths
-                .into_iter()
-                .filter(|path| concerns(&config, &extra, path))
-            {
+            let roots = current.borrow();
+            for path in event.paths.into_iter().filter(|path| roots.concern(path)) {
                 // An empty path says that something changed, and no folder is gone.
                 if changed
                     .send(if gone { path } else { PathBuf::new() })
@@ -234,6 +227,7 @@ impl Watches {
             .inspect_err(|error| warn!(%error, "Changes of scripts don't apply by themselves"));
         Self {
             watcher: watcher.ok(),
+            roots,
             watched: BTreeMap::new(),
             sources: Sources::new(),
         }
@@ -249,6 +243,8 @@ impl Watches {
         // A folder can come or go before the watch that would report it starts, so each new watch
         // needs another look. The old watches stay until the new ones are complete.
         let wanted = loop {
+            // Before the watches, because a link can lead to another folder than before.
+            self.roots.send_replace(Roots::now(folders));
             let wanted = Wanted::now(folders, &refused);
             let missing = wanted.watches.iter();
             let missing: Vec<_> = missing
@@ -366,31 +362,46 @@ impl Wanted {
     }
 }
 
-/// Whether a change at `path` can be one of a script. The app writes `config.json` in the folder
-/// `config`, and often. In the folder of a plugin, an install fills `node_modules`. Beside a folder
-/// that doesn't exist yet, anything can change.
-fn concerns(config: &Path, extra: &[PathBuf], path: &Path) -> bool {
-    if extra.iter().any(|folder| folder.starts_with(path)) {
-        return true;
+/// Where a change can be one of a script. The system reports changes under the paths without links,
+/// so these have none.
+struct Roots {
+    config: PathBuf,
+    /// The folders that `--plugin-dir` names.
+    extra: Vec<PathBuf>,
+    /// The folders that the app reads with their subfolders, except those in `extra`.
+    own: [PathBuf; 2],
+}
+
+impl Roots {
+    fn now(folders: &ScriptFolders) -> Self {
+        let extra = folders.extra.iter();
+        Self {
+            config: canonicalize_existing(&folders.config),
+            extra: extra.map(|folder| canonicalize_existing(folder)).collect(),
+            own: [folders.lib(), folders.plugins()].map(|folder| canonicalize_existing(&folder)),
+        }
     }
-    if path.parent() == Some(config) {
-        let name = path.file_name().and_then(|name| name.to_str());
-        return name
-            .is_some_and(|name| USER_ENTRIES.contains(&name) || name == LIB || name == "plugins");
+
+    /// Whether a change at `path` can be one of a script. The app writes `config.json` in the
+    /// folder `config`, and often. In the folder of a plugin, an install fills `node_modules`.
+    /// Beside a folder that doesn't exist yet, anything can change.
+    fn concern(&self, path: &Path) -> bool {
+        if self.extra.iter().any(|folder| folder.starts_with(path)) {
+            return true;
+        }
+        if path.parent() == Some(&self.config) {
+            let name = path.file_name().and_then(|name| name.to_str());
+            return name.is_some_and(|name| {
+                USER_ENTRIES.contains(&name) || name == LIB || name == PLUGINS
+            });
+        }
+        let is_read = |inside: &Path| {
+            let mut names = inside.iter();
+            !names.any(|name| is_left_out(&name.to_string_lossy()))
+        };
+        let mut roots = self.extra.iter().chain(&self.own);
+        roots.any(|root| path.strip_prefix(root).is_ok_and(is_read))
     }
-    let is_read = |inside: &Path| {
-        let mut names = inside.iter();
-        !names.any(|name| is_left_out(&name.to_string_lossy()))
-    };
-    let roots = extra.iter().map(PathBuf::as_path).chain([config]);
-    let mut inside = roots
-        .filter_map(|root| path.strip_prefix(root).ok())
-        .peekable();
-    if inside.peek().is_some() {
-        return inside.any(is_read);
-    }
-    let is_beside = |folder: &PathBuf| path.parent().is_some_and(|above| folder.starts_with(above));
-    !extra.iter().any(is_beside)
 }
 
 #[cfg(test)]
@@ -436,7 +447,8 @@ mod tests {
     #[test]
     fn only_a_file_that_the_app_reads_is_a_change() {
         let config = Path::new("/home/me/.config/usine-rune");
-        let extra = [PathBuf::from("/work/.cache/node_modules/builds")];
+        let extra = vec![PathBuf::from("/work/.cache/node_modules/builds")];
+        let roots = Roots::now(&ScriptFolders::new(config.to_path_buf(), extra));
         for (path, expected) in [
             ("init.js", true),
             ("config.json", false),
@@ -448,7 +460,7 @@ mod tests {
             ("/work/.cache/node_modules/builds/init.js", true),
             ("/work/.cache/node_modules/builds/node_modules/a.js", false),
         ] {
-            let changed = concerns(config, &extra, &config.join(path));
+            let changed = roots.concern(&config.join(path));
             assert_eq!(changed, expected, "{path}");
         }
     }

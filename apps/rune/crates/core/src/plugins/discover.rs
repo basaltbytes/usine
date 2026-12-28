@@ -18,7 +18,7 @@ const MAX_FILE_BYTES: u64 = 2 << 20;
 const MAX_SCRIPT_BYTES: u64 = 4 << 20;
 
 pub(super) const LIB: &str = "lib";
-const PLUGINS: &str = "plugins";
+pub(super) const PLUGINS: &str = "plugins";
 
 /// Where the app looks for scripts.
 #[derive(Clone, Debug)]
