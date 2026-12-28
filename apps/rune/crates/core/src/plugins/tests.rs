@@ -478,6 +478,33 @@ async fn a_folder_of_the_command_line_can_come_after_the_launch() {
     }
 }
 
+/// Catches a finished build that doesn't apply when it replaces the folder above the plugin by a
+/// rename. macOS reports nothing in the plugin's folder then.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_build_that_is_moved_into_place_applies() {
+    let config = tempfile::tempdir().expect("a folder");
+    let work = tempfile::tempdir().expect("a folder");
+    let root = work.path();
+    for (folder, init) in [("dist", "1"), ("staged", "2")] {
+        write(root, &format!("{folder}/builds/plugin.json"), MANIFEST);
+        write(root, &format!("{folder}/builds/init.js"), init);
+    }
+    let (sent, mut events) = mpsc::unbounded_channel();
+    let folders = ScriptFolders::new(config.path().to_path_buf(), vec![root.join("dist/builds")]);
+    let (_reader, reads) = start_counted(folders, sent, |_| {});
+    until(&mut events, has("1")).await;
+    settled(&reads).await;
+
+    fs::remove_dir_all(root.join("dist")).expect("the folder goes");
+    // With the new folder there at once, macOS reports the removal.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    fs::rename(root.join("staged"), root.join("dist")).expect("the build comes");
+    until(&mut events, has("2")).await;
+    write(root, "dist/builds/init.js", "3");
+    until(&mut events, has("3")).await;
+}
+
 /// Starts the watch of a folder with the watcher of the system, or does something else.
 type StartWatch =
     dyn Fn(&mut dyn Watcher, &Path, RecursiveMode) -> notify::Result<()> + Send + Sync;

@@ -371,7 +371,7 @@ jobs:
           if [ -n "$paths" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
-          paths=$(git diff --name-only --no-renames "$BASE...$HEAD" -- apps/rune/Cargo.lock apps/rune/Cargo.toml apps/rune/crates/core/src/updater apps/rune/tests/macos_relaunch.rs)
+          paths=$(git diff --name-only --no-renames "$BASE...$HEAD" -- apps/rune/Cargo.lock apps/rune/Cargo.toml apps/rune/crates/core/src/plugins apps/rune/crates/core/src/updater apps/rune/tests/macos_relaunch.rs)
           if [ -n "$paths" ]; then
             echo "rune=true" >> "$GITHUB_OUTPUT"
           fi
@@ -381,9 +381,10 @@ jobs:
     if: needs.macos-changes.outputs.changed == 'true'
     uses: ./.github/workflows/macos.yml
 
-  # Builds the desktop app on macOS before a release does, and restarts an app with its update
-  # helper. macOS minutes are scarce, so only a change of its dependencies, features, or updater
-  # starts it.
+  # Builds the desktop app on macOS before a release does, restarts an app with its update helper,
+  # and runs the tests of the scripts' folders, because each system has its own file watcher. macOS
+  # minutes are scarce, so only a change of the app's dependencies, features, updater, or script
+  # folders starts it.
   rune-macos:
     needs: macos-changes
     if: needs.macos-changes.outputs.rune == 'true'
@@ -405,6 +406,7 @@ jobs:
       - run: cargo build --locked --manifest-path apps/rune/Cargo.toml -p usine-rune
       # `--profile dev` reuses the dependencies that the build above compiled.
       - run: cargo test --profile dev --locked --manifest-path apps/rune/Cargo.toml -p usine-rune --test macos_relaunch -- --nocapture
+      - run: cargo test --profile dev --locked --manifest-path apps/rune/Cargo.toml -p usine-rune-core --lib plugins
 
   flake:
     if: github.event_name == 'pull_request'

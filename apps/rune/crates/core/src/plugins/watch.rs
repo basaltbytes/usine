@@ -21,6 +21,8 @@ use crate::config::canonicalize_existing;
 const QUIET: Duration = Duration::from_millis(100);
 /// How long the app waits for that. A build in a plugin's folder can go on writing.
 const LONGEST_WAIT: Duration = Duration::from_millis(600);
+/// How often the app looks for a replaced folder that the system doesn't report.
+const LOOK: Duration = Duration::from_secs(1);
 
 /// Returns every script in the folders, by ID.
 pub(super) type Read = dyn Fn(&ScriptFolders) -> BTreeMap<String, ScriptFiles> + Send + Sync;
@@ -95,6 +97,7 @@ async fn run(
     let mut cause = Cause::Start;
     loop {
         // Before the read, so that a change during it isn't missed.
+        let named = Named::now(&folders.extra).await;
         watches.follow(&folders);
         let (to_read, read) = (folders.clone(), Arc::clone(&read));
         match tokio::task::spawn_blocking(move || read(&to_read)).await {
@@ -108,7 +111,7 @@ async fn run(
                 Some(id) => Cause::Reload(id),
                 None => return,
             },
-            Some(path) = changes.recv() => {
+            path = first_change(&mut changes, &named, &folders.extra) => {
                 watches.lost(path);
                 for path in until_quiet(&mut changes).await {
                     watches.lost(path);
@@ -116,6 +119,59 @@ async fn run(
                 Cause::Change
             }
         };
+    }
+}
+
+/// Waits for the next change. The path is empty when no watch is lost.
+async fn first_change(
+    changes: &mut mpsc::UnboundedReceiver<PathBuf>,
+    named: &Named,
+    extra: &[PathBuf],
+) -> PathBuf {
+    tokio::select! {
+        Some(path) = changes.recv() => path,
+        () = named.replaced(extra) => {
+            info!("A folder of --plugin-dir was removed or replaced without a report");
+            PathBuf::new()
+        }
+    }
+}
+
+/// The device and the inode of each folder that `--plugin-dir` names, or `None` for a missing one.
+/// Empty except on macOS, where the system reports no change in a watched folder once the folder
+/// above it is gone.
+#[derive(PartialEq)]
+struct Named(Vec<Option<(u64, u64)>>);
+
+impl Named {
+    #[cfg(target_os = "macos")]
+    async fn now(extra: &[PathBuf]) -> Self {
+        use std::os::unix::fs::MetadataExt as _;
+
+        let mut named = Vec::new();
+        for folder in extra {
+            let found = tokio::fs::metadata(folder).await.ok();
+            named.push(found.map(|found| (found.dev(), found.ino())));
+        }
+        Self(named)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    async fn now(_extra: &[PathBuf]) -> Self {
+        Self(Vec::new())
+    }
+
+    /// Waits until a path in `extra` leads to another folder than before, or to none.
+    async fn replaced(&self, extra: &[PathBuf]) {
+        if self.0.is_empty() {
+            return std::future::pending().await;
+        }
+        loop {
+            tokio::time::sleep(LOOK).await;
+            if Self::now(extra).await != *self {
+                return;
+            }
+        }
     }
 }
 
