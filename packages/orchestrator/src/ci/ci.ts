@@ -377,6 +377,12 @@ export class CiMonitor extends Context.Service<
                 fields,
               );
               return true;
+            case "Canceled":
+              yield* Effect.logInfo(
+                "GitHub canceled workflow runs on the head and no job failed; CI is still pending until a rerun or the deadline",
+                fields,
+              );
+              return true;
             case "Incomplete": {
               const { incomplete, running } = unfinished;
               // A check outside the runs that concluded can still fail, and that failure must reach

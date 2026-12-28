@@ -90,8 +90,25 @@ export const head = CommitSha.make("a".repeat(40));
 // The CI run on #1193 whose gate job failed because the jobs it needs stayed queued.
 export const gateRunId = 43098104121;
 export const gateJob = ActionsJobRef.make({ runId: gateRunId, jobId: 9001 });
-export const job = (id: number, name: string, status: string, conclusion?: string) =>
-  WorkflowJob.make({ id, name, status, conclusion: Option.fromUndefinedOr(conclusion) });
+export const job = (
+  id: number,
+  name: string,
+  status: string,
+  conclusion?: string,
+  times?: { readonly createdAt: string; readonly completedAt: string },
+) =>
+  WorkflowJob.make({
+    id,
+    name,
+    status,
+    conclusion: Option.fromUndefinedOr(conclusion),
+    createdAt: Option.map(Option.fromUndefinedOr(times), ({ createdAt }) =>
+      DateTime.makeUnsafe(createdAt),
+    ),
+    completedAt: Option.map(Option.fromUndefinedOr(times), ({ completedAt }) =>
+      DateTime.makeUnsafe(completedAt),
+    ),
+  });
 // The jobs of CI run 43098104121 on 2026-11-11: the gate job failed because the jobs it needs
 // stayed queued after GitHub Actions stalled.
 export const gateJobs = [
@@ -99,6 +116,28 @@ export const gateJobs = [
   job(9002, "static", "queued"),
   job(9003, "test (rest)", "queued"),
   job(9004, "test (web)", "completed", "success"),
+];
+// The jobs of attempt 1 of CI run 51730635719 on 2026-12-25: the watchdog canceled the run because
+// two jobs had no runner, and the gate job, created when they ended, failed.
+const runStart = "2026-12-25T05:17:04Z";
+export const canceledJobs = [
+  job(9002, "test (engine)", "completed", "cancelled", {
+    createdAt: runStart,
+    completedAt: "2026-12-25T05:27:09Z",
+  }),
+  job(9003, "test (server)", "completed", "cancelled", {
+    createdAt: runStart,
+    completedAt: "2026-12-25T05:27:09Z",
+  }),
+  job(9004, "watchdog", "completed", "cancelled", {
+    createdAt: runStart,
+    completedAt: "2026-12-25T05:27:11Z",
+  }),
+  job(9005, "latency", "completed", "skipped", { createdAt: runStart, completedAt: runStart }),
+  job(gateJob.jobId, "ci", "completed", "failure", {
+    createdAt: "2026-12-25T05:27:09Z",
+    completedAt: "2026-12-25T05:27:17Z",
+  }),
 ];
 
 export const failedCheck = (name: string, actionsJob?: ActionsJobRef) =>

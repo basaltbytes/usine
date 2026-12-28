@@ -84,6 +84,7 @@ import {
   gateRunId,
   gateJob,
   gateJobs,
+  canceledJobs,
   job,
   failedCheck,
   agent,
@@ -1460,6 +1461,184 @@ it.live(
         }).pipe(Effect.provide(setup.runtime));
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+// Sets what GitHub reports for a CI run whose latest attempt has `jobs`, with a red rollup. The
+// failed check runs include the canceled jobs, as on GitHub.
+const observeRun = (
+  setup: CiScenario,
+  state: "running" | "failure" | "cancelled",
+  jobs: ReadonlyArray<WorkflowJob>,
+) => {
+  const fields = {
+    id: gateRunId,
+    workflow: "CI",
+    url: `https://github.com/${repository}/actions/runs/${gateRunId}`,
+    jobs,
+  };
+  return Effect.all([
+    Ref.set(
+      setup.workflowRuns,
+      Effect.succeed(
+        state === "running"
+          ? HeadWorkflowRunState.make({
+              failed: [],
+              running: [RunningWorkflowRun.make({ ...fields, status: "in_progress" })],
+            })
+          : HeadWorkflowRunState.make({
+              failed: [FailedWorkflowRun.make({ ...fields, conclusion: state })],
+              running: [],
+            }),
+      ),
+    ),
+    Ref.set(
+      setup.failedChecks,
+      jobs
+        .filter(({ failed, canceled }) => failed || canceled)
+        .map(({ id, name }) =>
+          failedCheck(name, ActionsJobRef.make({ runId: gateRunId, jobId: id })),
+        ),
+    ),
+    Ref.set(
+      setup.observed,
+      CheckSnapshot.make({ pullRequestState: "open", head, state: "failure" }),
+    ),
+  ]);
+};
+
+it.live(
+  "CI that passes in a rerun of a canceled attempt applies the labels and spends no cycle",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fixtureInstance = yield* instance;
+        // The wait's own run spends the only cycle, so a fix would open a cycle-budget need.
+        const limited = LoadedInstance.make({
+          ...fixtureInstance,
+          loops: [LoopFile.make({ ...loop, maxCycles: CycleLimit.make(1) })],
+        });
+        const setup = yield* scenario(3600, limited, undefined, "prose", {
+          [loop.name]: developmentGreen,
+        });
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const monitor = yield* CiMonitor;
+          const runId = yield* openWait(setup.timeoutSeconds, true);
+          const reconcilesTo = Effect.fn("test.reconcilesTo")(function* (state: string) {
+            yield* monitor.reconcile(limited, Option.none());
+            const { run } = yield* engine.inspect(runId);
+            assert.strictEqual(run.state._tag, state);
+          });
+
+          // The jobs are canceled before the gate job exists and before the run concludes.
+          yield* observeRun(
+            setup,
+            "running",
+            canceledJobs.filter(({ name }) => name !== "ci"),
+          );
+          yield* reconcilesTo("AwaitingCi");
+          yield* observeRun(setup, "running", canceledJobs);
+          yield* reconcilesTo("AwaitingCi");
+          // Attempt 1 concluded, and GitHub hasn't created attempt 2.
+          yield* observeRun(setup, "cancelled", canceledJobs);
+          yield* reconcilesTo("AwaitingCi");
+          assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
+
+          yield* Ref.set(
+            setup.workflowRuns,
+            Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [] })),
+          );
+          yield* Ref.set(
+            setup.observed,
+            CheckSnapshot.make({ pullRequestState: "open", head, state: "success" }),
+          );
+          yield* reconcilesTo("Succeeded");
+          yield* reconcilesTo("Succeeded");
+
+          assert.deepStrictEqual(
+            (yield* Ref.get(setup.mutations)).map(({ item, mutation }) => ({
+              item,
+              add: mutation.add,
+              remove: mutation.remove,
+            })),
+            [{ item: 815, add: ["implemented"], remove: ["agent-in-progress"] }],
+          );
+          assert.strictEqual((yield* Ref.get(setup.tasks)).length, 1);
+          assert.strictEqual((yield* (yield* CycleBudgets).asks).length, 0);
+        }).pipe(Effect.provide(setup.runtime));
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a canceled run without a rerun by the deadline is incomplete CI", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const setup = yield* scenario(1);
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const runId = yield* openWait(setup.timeoutSeconds);
+        yield* observeRun(setup, "cancelled", canceledJobs);
+        yield* passCiDeadline(setup);
+
+        yield* (yield* CiMonitor).reconcile(fixtureInstance, Option.none());
+
+        const incomplete = yield* engine.inspect(runId);
+        assert.strictEqual(incomplete.run.state._tag, "Failed");
+        const { failure } = failedAttempt(incomplete);
+        assert.strictEqual(failure._tag, "InfraFailure");
+        assert.include(failure.message, `GitHub Actions didn't run CI on head ${head} in full`);
+        assert.include(
+          failure.message,
+          `CI (run ${gateRunId}, cancelled; job ci failed while test (engine), test (server), watchdog didn't finish)`,
+        );
+        assert.strictEqual(
+          runView(incomplete, new Set(), declaredWorkers([])).can.applyCiLabels.allowed,
+          true,
+        );
+        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
+        assert.strictEqual((yield* Ref.get(setup.tasks)).length, 1);
+      }).pipe(Effect.provide(setup.runtime));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const testFailure = job(9006, "test (web)", "completed", "failure", {
+  createdAt: "2026-12-25T05:17:04Z",
+  completedAt: "2026-12-25T05:20:00Z",
+});
+
+it.live.each([
+  {
+    case: "a failed job beside canceled jobs and their gate",
+    jobs: [testFailure, ...canceledJobs],
+  },
+  {
+    case: "a failed matrix job that canceled its siblings, without a gate",
+    jobs: [testFailure, ...canceledJobs.filter(({ name }) => name !== "ci")],
+  },
+])("after a canceled attempt, $case starts the fix loop", ({ jobs }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const setup = yield* scenario(3600);
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const monitor = yield* CiMonitor;
+        const runId = yield* openWait(setup.timeoutSeconds);
+        yield* observeRun(setup, "cancelled", canceledJobs);
+        yield* monitor.reconcile(fixtureInstance, Option.none());
+        assert.strictEqual((yield* engine.inspect(runId)).run.state._tag, "AwaitingCi");
+
+        yield* observeRun(setup, "failure", jobs);
+        yield* monitor.reconcile(fixtureInstance, Option.none());
+
+        assert.strictEqual((yield* engine.inspect(runId)).run.state._tag, "HandedOff");
+        yield* waitForFixTask(setup);
+        assert.include((yield* Ref.get(setup.tasks))[1] ?? "", "test (web)");
+      }).pipe(Effect.provide(setup.runtime));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.live.each([
