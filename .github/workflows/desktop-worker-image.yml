@@ -4,8 +4,9 @@ name: Desktop worker image
 # build the desktop app, on top of the attempt image that
 # infra/worker-image/tag.txt names. A pull request only builds and checks it. On
 # main the image is pushed to the attempt image's package under a desktop- tag
-# that names the base, the Rune revision, and the Dockerfile's digest. linux/amd64
-# only: no provisioned worker runs on arm64.
+# that names the base, the Rune revision, and the Dockerfile's digest, and under
+# the tag `desktop`, which moves to the latest image of main. linux/amd64 only: no
+# provisioned worker runs on arm64.
 
 on:
   push:
@@ -100,3 +101,11 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker push "$IMAGE:$TAG"
           echo "Published \`$IMAGE:$TAG\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Move the desktop tag
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          TAG: ${{ steps.pins.outputs.tag }}
+        run: |
+          docker tag "$IMAGE:$TAG" "$IMAGE:desktop"
+          docker push "$IMAGE:desktop"
+          echo "Moved \`$IMAGE:desktop\` to it" >> "$GITHUB_STEP_SUMMARY"
