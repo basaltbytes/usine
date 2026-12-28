@@ -1,6 +1,6 @@
 //! What scripts read, and what they ask of the app.
 
-use usine_rune_core::api::types::NeedView;
+use usine_rune_core::api::types::{FactoryOverview, NeedView};
 
 use super::versions::{compile, mount_held};
 use super::*;
@@ -404,9 +404,9 @@ console.log(names(init, "").sort().join(" "));"#;
     assert_eq!(log(&rt, "user"), declared.collect::<Vec<_>>());
 }
 
-/// Has a plugin fold and unfold `target` in a sidebar with the entries `layout`, or with all of
-/// them. Returns whether each command ran, and what the app saves.
-fn folds(target: &str, layout: Option<&[&str]>) -> (Vec<String>, Vec<(String, bool)>) {
+/// Has a plugin fold and unfold `target` in the sidebar after `change`. Checks that both commands run
+/// and the app saves each when the sidebar `has` the group, and neither otherwise.
+fn assert_folds(target: &str, has: bool, change: impl FnOnce(&mut Runtime<AppState>)) {
     let code = format!(
         r#"import {{ commands, definePlugin }} from "@usine/desktop";
 const answer = async (id) => console.log((await commands.run(id, "{target}")).ran);
@@ -420,9 +420,7 @@ export default definePlugin({{
     );
     let builds = opens("builds", "mod+shift+u", &code);
     let (mut rt, mut sent) = mount_in("sidebar", vec![builds], &[]);
-    if let Some(entries) = layout {
-        configure(&mut rt, json!({}), json!({ "sidebar": entries }));
-    }
+    change(&mut rt);
     press(&mut rt, 'U');
     for _ in 0..3 {
         frame(&mut rt);
@@ -434,7 +432,11 @@ export default definePlugin({{
         AppCommand::SetSidebarFolded { key, folded } => Some((key, folded)),
         _ => None,
     });
-    (lines, saved.collect())
+    let saved: Vec<(String, bool)> = saved.collect();
+    assert_eq!(lines, [has.to_string(), has.to_string()], "{target}");
+    let expected = [(target.to_owned(), true), (target.to_owned(), false)];
+    let expected = if has { &expected[..] } else { &[] };
+    assert_eq!(saved, expected, "{target}");
 }
 
 /// Catches a script that writes any text into `config.json` through the groups of the sidebar.
@@ -453,11 +455,44 @@ fn a_script_folds_only_the_groups_that_the_sidebar_has() {
         ("project:", false),
         ("core", false),
     ] {
-        let (ran, saved) = folds(target, None);
-        assert_eq!(ran, [has.to_string(), has.to_string()], "{target}");
-        let expected = [(target.to_owned(), true), (target.to_owned(), false)];
-        let expected = if has { &expected[..] } else { &[] };
-        assert_eq!(saved, expected, "{target}");
+        assert_folds(target, has, |_| {});
+    }
+}
+
+/// Catches a script that folds a group without a row in a section that the sidebar still shows: the
+/// agents and the workers for a member who isn't an admin, and a project that is gone.
+#[test]
+fn a_script_folds_no_group_that_its_section_does_not_list() {
+    let lose_groups = |rt: &mut Runtime<AppState>| {
+        let session = json!({
+            "member": null,
+            "permissions": [{
+                "permission": "read",
+                "scope": { "_tag": "Project", "project": "core" },
+            }],
+        });
+        let session = serde_json::from_value(session).expect("a session");
+        apply(rt, BackendEvent::SessionLoaded(session));
+        let mut overview = rt.state.overview.clone().expect("overview");
+        let FactoryOverview::Ready { projects, .. } = &mut overview else {
+            panic!("the scene is set up");
+        };
+        projects.retain(|project| project.project_id() != "billing");
+        apply(rt, BackendEvent::OverviewLoaded(overview));
+
+        assert!(
+            rt.find("nav-instance-settings").is_some(),
+            "the section Instance"
+        );
+        assert!(rt.state.project_by_id("billing").is_some(), "still cached");
+    };
+    for (target, has) in [
+        ("agents", false),
+        ("workers", false),
+        ("project:billing", false),
+        ("project:core", true),
+    ] {
+        assert_folds(target, has, lose_groups);
     }
 }
 
@@ -474,9 +509,9 @@ fn a_script_folds_no_group_that_the_layout_leaves_out() {
         let mut layout = sections.to_vec();
         layout.retain(|section| *section != left_out);
         for target in targets {
-            let (ran, saved) = folds(target, Some(&layout));
-            assert_eq!(ran, ["false", "false"], "{target}");
-            assert_eq!(saved, [], "{target}");
+            assert_folds(target, false, |rt| {
+                configure(rt, json!({}), json!({ "sidebar": layout }));
+            });
         }
     }
 }

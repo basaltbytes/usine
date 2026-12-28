@@ -76,11 +76,15 @@ fn wait(rt: &mut Runtime<AppState>, secs: f64) {
     frame(rt);
 }
 
-/// Presses the command key with `key`, and with Shift when `key` is in upper case.
-fn press(rt: &mut Runtime<AppState>, key: char) {
+/// The command key with `key`, and with Shift when `key` is in upper case.
+fn chord(key: char) -> KeyEvent {
     let mut event = shortcut(key.to_ascii_lowercase());
     event.mods.shift = key.is_ascii_uppercase();
-    rt.key(event);
+    event
+}
+
+fn press(rt: &mut Runtime<AppState>, key: char) {
+    rt.key(chord(key));
     frame(rt);
 }
 

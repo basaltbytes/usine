@@ -366,7 +366,7 @@ export default definePlugin({{
 }
 
 /// A plugin that starts with its command `open`, which works for 60 ms and opens a page. Its
-/// listener then works for as long.
+/// listener then works for as long. Each writes a line to the log.
 fn works_on_a_command() -> ScriptFiles {
     let contributes = json!({
         "commands": [{ "id": "open", "title": "Open", "key": "mod+shift+u" }],
@@ -375,7 +375,7 @@ fn works_on_a_command() -> ScriptFiles {
 const busy = (ms) => { const end = Date.now() + ms; while (Date.now() < end) {} };
 app.onRoute(({ page }) => { busy(60); console.log(page); });
 export default definePlugin({
-  commands: { open: () => { busy(60); commands.run("nav.loops", "core"); } },
+  commands: { open: () => { busy(60); console.log("open"); commands.run("nav.loops", "core"); } },
 });"#;
     plugin("builds", "Builds", contributes, code)
 }
@@ -393,22 +393,33 @@ fn a_command_of_the_user_has_its_own_limit_also_when_it_starts_the_plugin() {
         press(&mut rt, 'U');
         frame(&mut rt);
         assert_eq!(status(&rt, "builds"), Status::On, "{start}");
-        assert_eq!(log(&rt, "builds"), ["loops"], "{start}");
+        assert_eq!(log(&rt, "builds"), ["open", "loops"], "{start}");
     }
 }
 
 /// Catches commands that wait for a script to start, and then hold the window together or give a
-/// script more than its share of the frame.
+/// script more than its share of the frame. Also catches two keys in one frame that share a limit
+/// although the script already runs.
 #[test]
-fn the_commands_that_wait_for_a_script_have_a_limit() {
-    let (mut rt, _sent) = mount(vec![works_on_a_command()], &[]);
-    rt.update(|state, tx| {
+fn only_the_commands_that_wait_for_a_script_share_a_limit() {
+    let press_twice = |rt: &mut Runtime<AppState>| {
         for _ in 0..2 {
-            assert!(state.run_command("builds.open", tx));
+            rt.key(chord('U'));
         }
-    });
+        frame(rt);
+    };
+    let (mut rt, _sent) = mount(vec![works_on_a_command()], &[]);
+    press_twice(&mut rt);
+    assert_eq!(status(&rt, "builds"), Status::Error, "two that wait");
+
+    let (mut rt, _sent) = mount(vec![works_on_a_command()], &[]);
+    press(&mut rt, 'U');
     frame(&mut rt);
-    assert_eq!(status(&rt, "builds"), Status::Error, "two of the user");
+    rt.state.desktop_plugins.clear_log("builds");
+    press_twice(&mut rt);
+    assert_eq!(status(&rt, "builds"), Status::On, "two that don't wait");
+    // The page is already open, so the listener has nothing to do.
+    assert_eq!(log(&rt, "builds"), ["open", "open"]);
 
     let init = r#"import { addCommand } from "@usine/desktop/init";
 import { commands } from "@usine/desktop";
