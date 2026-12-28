@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use super::super::engine::{Compiler, Trial, Work};
+use super::super::imports::Reach;
 use super::*;
 
 /// What was handed to the compiler and waits.
@@ -31,10 +32,10 @@ pub(super) fn mount_held(scripts: Vec<ScriptFiles>) -> (Mounted, Held) {
 }
 
 /// A compiler that hands its work to `spawn`, and tries no script in another process.
-fn beside(spawn: impl Fn(Work) -> io::Result<()> + 'static) -> Compiler {
+pub(super) fn beside(spawn: impl Fn(Work) -> io::Result<()> + 'static) -> Compiler {
     Compiler::Beside {
         spawn: Rc::new(spawn),
-        trial: |_| Ok(()),
+        trial: |code| Ok(Reach::of(code, |_, _| {})),
     }
 }
 
@@ -151,6 +152,25 @@ fn a_save_that_fails_in_the_pause_leaves_the_rest_of_it() {
     press(&mut rt, 'U');
     let fixed = code("nav.board", "Fixed");
     save(&mut rt, opens("builds", "mod+shift+u", &fixed));
+    assert_eq!(entry(&rt, "builds.item").as_deref(), Some("Fixed"));
+}
+
+/// Catches a pause that ends while a newer version still compiles, and that then starts the old one
+/// in its place.
+#[test]
+fn a_save_that_still_compiles_when_the_pause_ends_replaces_the_version_that_stopped() {
+    let ((mut rt, _sent), held) = mount_held(vec![opens("builds", "mod+shift+u", LOOPS)]);
+    compile(&held);
+    frame(&mut rt);
+    assert_eq!(entry(&rt, "builds.item").as_deref(), Some("First"));
+    press(&mut rt, 'U');
+    assert_eq!(status(&rt, "builds"), Status::Error);
+
+    let fixed = code("nav.board", "Fixed");
+    save(&mut rt, opens("builds", "mod+shift+u", &fixed));
+    wait(&mut rt, 2.4);
+    compile(&held);
+    frame(&mut rt);
     assert_eq!(entry(&rt, "builds.item").as_deref(), Some("Fixed"));
 }
 
@@ -478,6 +498,194 @@ addCommand({ id: "back", title: "Back", key: "mod+shift+y", run: () => giveBack(
         words.contains("There is no key \"mod+nothing+u\""),
         "{words}"
     );
+}
+
+/// Catches a typo in the ID of a command that `bindKey` gets and that nothing tells the user, one
+/// that fills the log, and a line about a command that comes later or that its plugin brings back.
+#[test]
+fn a_key_for_a_command_that_does_not_exist_is_named_once() {
+    let init = r#"import { addCommand, bindKey } from "@usine/desktop/init";
+addCommand({ id: "failed", title: "Failed", run: () => {} });
+bindKey("mod+u", "user.faild");
+bindKey("mod+y", "user.late");
+bindKey("mod+j", "builds.open");
+bindKey("mod+o", "builds.opne");
+bindKey("mod+p", "deploys.open");
+bindKey("mod+i", "nav.loops:core");
+setTimeout(() => addCommand({ id: "late", title: "Late", run: () => {} }), 100);"#;
+    let builds = opens("builds", "mod+shift+b", &code("nav.board", "Builds"));
+    // Its `plugin.json` doesn't say which commands it has.
+    let manifest = json!({ "id": "deploys" });
+    let deploys = plugin_from(PluginSource::Installed, "deploys", &manifest, "");
+    let (mut rt, _sent) = mount(vec![user_script(init), builds, deploys], &["builds"]);
+    let named = [
+        "mod+u is bound to user.faild, which isn't a command.",
+        "mod+y is bound to user.late, which isn't a command.",
+        "mod+o is bound to builds.opne, which isn't a command.",
+    ];
+    assert_eq!(log(&rt, "user"), named);
+    wait(&mut rt, 0.5);
+    assert!(rt.state.chord("user.late").is_some());
+    assert_eq!(log(&rt, "user"), named);
+
+    save(&mut rt, user_script(&init.replace("faild", "fail")));
+    let last = log(&rt, "user").split_off(3);
+    assert!(last[0].contains("user.fail,"), "{last:?}");
+}
+
+/// Catches a typo that nobody hears about because the app refuses the plugin, although its
+/// `plugin.json` says which commands it has.
+#[test]
+fn a_key_for_a_refused_plugin_is_checked_against_its_manifest() {
+    let init = r#"import { bindKey } from "@usine/desktop/init";
+bindKey("mod+j", "builds.open");
+bindKey("mod+o", "builds.opne");"#;
+    let manifest = |key: &str| {
+        json!({
+            "id": "builds",
+            "name": "Builds",
+            "version": "0.1.0",
+            "contract": "0.1",
+            "contributes": declares("builds", key),
+        })
+        .to_string()
+    };
+    let (complete, wrong_key) = (manifest("mod+shift+b"), manifest("mod+nokey"));
+    let works = code("nav.board", "Builds");
+    for (files, words) in [
+        (
+            vec![("plugin.json", complete.as_str())],
+            "init.js is missing",
+        ),
+        (
+            vec![("plugin.json", wrong_key.as_str()), ("init.js", &works)],
+            "contributes.commands[0].key isn't a key chord",
+        ),
+    ] {
+        let place = Place::Plugin {
+            folder: "builds".to_owned(),
+            source: PluginSource::Installed,
+        };
+        let (rt, _sent) = mount(vec![user_script(init), script(place, &files)], &[]);
+        assert_eq!(problem(&rt, "builds").as_deref(), Some(words));
+        let named = ["mod+o is bound to builds.opne, which isn't a command."];
+        assert_eq!(log(&rt, "user"), named, "{words}");
+    }
+}
+
+/// Catches a typo that nobody hears about because a folder that can't be a plugin, or a plugin that
+/// can't have such a command, has the first word of its ID.
+#[test]
+fn a_folder_without_a_readable_manifest_hides_only_keys_for_commands_it_could_have() {
+    let init = r#"import { bindKey } from "@usine/desktop/init";
+bindKey("mod+u", "nav.overveiw");
+bindKey("mod+j", "builds.open");
+bindKey("mod+o", "builds");
+bindKey("mod+y", "builds.Open");"#;
+    let refused = |id: &str| {
+        let manifest = json!({ "id": id });
+        plugin_from(PluginSource::Installed, id, &manifest, "")
+    };
+    let scripts = vec![user_script(init), refused("nav"), refused("builds")];
+    let (rt, _sent) = mount(scripts, &[]);
+    let named = [
+        "mod+u is bound to nav.overveiw, which isn't a command.",
+        "mod+o is bound to builds, which isn't a command.",
+        "mod+y is bound to builds.Open, which isn't a command.",
+    ];
+    assert_eq!(log(&rt, "user"), named);
+}
+
+/// Catches a way to import a file that runs without it, and an import that the engine erases, or a
+/// function of the script with the name `require`, that brings in the error of its file.
+#[test]
+fn every_import_brings_in_its_file_and_a_type_brings_in_none() {
+    let plugin = |init: &str| {
+        let manifest = json!({
+            "id": "builds",
+            "name": "Builds",
+            "version": "0.1.0",
+            "contract": "0.1",
+            "contributes": { "slots": { "status_bar": [{ "id": "item" }] } },
+        });
+        let init = format!(
+            r#"import {{ definePlugin }} from "@usine/desktop";
+{init}
+export default definePlugin({{ slots: {{ status_bar: {{ item: () => ({{ text }}) }} }} }});"#
+        );
+        let place = Place::Plugin {
+            folder: "builds".to_owned(),
+            source: PluginSource::Installed,
+        };
+        let files = [
+            ("plugin.json", manifest.to_string()),
+            ("init.tsx", init),
+            ("lib/text.ts", "export const text = 'here';".to_owned()),
+            (
+                "lib/default.jsx",
+                "export { text as default } from '../lib/text.js';".to_owned(),
+            ),
+            ("lib/index.js", "export * from './text';".to_owned()),
+            (
+                "lib/common.js",
+                "exports.text = require('@self/lib/text').text;".to_owned(),
+            ),
+            (
+                "lib/runs.js",
+                "// Nothing takes a name from this.".to_owned(),
+            ),
+            ("data.json", r#"{ "text": "here" }"#.to_owned()),
+            (
+                "broken.ts",
+                "export type Text = string; const = 1;".to_owned(),
+            ),
+        ];
+        let files = files.each_ref().map(|(path, text)| (*path, text.as_str()));
+        script(place, &files)
+    };
+    for init in [
+        "import { text } from './lib/text';",
+        "import { text } from './lib/text.js';",
+        "import text from './lib/default.jsx';",
+        "import { text } from './lib';",
+        "import * as lib from './lib/common'; const { text } = lib;",
+        "import './lib/runs.js'; const text = 'here';",
+        "import { text } from './data.json';",
+        "const { text } = require('./data');",
+        "const { text } = require(('./lib/text'));",
+        "const { text } = require('./lib/text' as const);",
+        "const { text } = require(`./lib/text`);",
+        "declare const require: (path: string) => any; const { text } = require('./lib/text');",
+        "import './lib/text'; const path = './lib/text'; const { text } = require(path);",
+        "import './lib/text'; const load = require; const { text } = load('./lib/text');",
+        "const own = (require: any) => require('./broken'); const text = own(() => 'here');",
+        "import type { Text } from './broken'; const text: Text = 'here';",
+        "import { type Text } from './broken'; const text: Text = 'here';",
+        "export type { Text } from './broken'; const text = 'here';",
+        "declare module 'tools' { import { Text } from '@self/broken'; } const text = 'here';",
+        "declare module 'tools' { export * from './broken'; } const text = 'here';",
+        "declare global { class Own extends require('./broken').Own {} } const text = 'here';",
+        "declare namespace own { const a = require('./broken'); } const text = 'here';",
+        "declare enum Own { A = require('./broken').a } const text = 'here';",
+        "declare const own = require('./broken'); const text = 'here';",
+        "declare class Own extends require('./broken').Own {} const text = 'here';",
+        "function own(a = require('./broken')): any; function own() {} const text = 'here';",
+        "interface Own { [require('./broken').a]: string } const text = 'here';",
+        "type Own = { [require('./broken').a]: string }; const text = 'here';",
+        "abstract class Own { abstract [require('./broken').a]: string } const text = 'here';",
+        "abstract class Own { abstract [require('./broken').a](): void } const text = 'here';",
+        "abstract class Own { abstract accessor [require('./broken').a]: any } const text = 'here';",
+        "class Own { declare [require('./broken').a]: string } const text = 'here';",
+    ] {
+        let (rt, _sent) = mount(vec![plugin(init)], &[]);
+        let shown = entry(&rt, "builds.item");
+        assert_eq!(
+            shown.as_deref(),
+            Some("here"),
+            "{init}: {:?}",
+            log(&rt, "builds")
+        );
+    }
 }
 
 /// Catches a typo in a field that whoever writes the plugin only finds by luck, and one that takes

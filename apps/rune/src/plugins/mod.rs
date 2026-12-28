@@ -11,6 +11,8 @@ mod engine;
 mod faults;
 mod files;
 mod frame;
+mod imports;
+mod log;
 mod register;
 mod requests;
 mod snapshots;
@@ -21,7 +23,7 @@ mod version;
 mod watchdog;
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -35,13 +37,10 @@ use crate::state::Route;
 
 use engine::{Built, Cause, Compiler, Engine, Job, Running};
 use faults::cut_problem;
+use log::{ScriptLine, ScriptLog};
 use snapshots::Snapshots;
 use version::Accepted;
 use watchdog::Watchdog;
-
-/// How many lines of a script's log stay, and how long each can be.
-const MAX_LOG_LINES: usize = 200;
-const MAX_LOG_CHARS: usize = 2_000;
 
 /// What [`AppState`](crate::state::AppState) holds about scripts.
 pub struct PluginHost {
@@ -120,7 +119,8 @@ pub(crate) struct HostedScript {
     /// The version that `files` are, or why the app can't run them.
     on_disk: Result<Rc<Accepted>, Refusal>,
     state: ScriptState,
-    /// The version that starts next. A script that runs goes on until then.
+    /// The version that gets compiled, and starts next unless it is only checked. A script that
+    /// runs goes on until then.
     next: Option<Job>,
     /// The version that ran last. It starts again after a pause, for another connection, and when
     /// a newer one fails.
@@ -169,8 +169,18 @@ pub(crate) struct Stop {
     /// The version that `error` is about. The files on disk can be a newer one.
     version: Rc<Accepted>,
     error: String,
-    /// The clock at which the version starts again by itself.
-    again: Option<f64>,
+    then: AfterStop,
+}
+
+/// What follows the stop of a version.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum AfterStop {
+    /// Nothing needed the version that failed, so the next one also waits until something does.
+    WaitsForNeed,
+    /// Only the user starts the script again.
+    Stays,
+    /// The version starts again by itself at this clock.
+    StartsAt(f64),
 }
 
 /// The state of a script in **Desktop plugins**.
@@ -195,34 +205,6 @@ impl Status {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct ScriptLog {
-    lines: VecDeque<ScriptLine>,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct ScriptLine {
-    pub level: LogLevel,
-    pub text: String,
-}
-
-impl ScriptLog {
-    fn push(&mut self, level: LogLevel, text: &str) {
-        if self.lines.len() == MAX_LOG_LINES {
-            self.lines.pop_front();
-        }
-        let text = text.chars().take(MAX_LOG_CHARS).collect();
-        self.lines.push_back(ScriptLine { level, text });
-    }
-
-    /// Adds a line that can come back in every frame.
-    fn push_once(&mut self, level: LogLevel, text: &str) {
-        if !self.lines.iter().any(|line| line.text == text) {
-            self.push(level, text);
-        }
-    }
-}
-
 impl HostedScript {
     fn new(files: ScriptFiles) -> Self {
         Self {
@@ -243,6 +225,12 @@ impl HostedScript {
     fn set_files(&mut self, files: ScriptFiles) {
         self.on_disk = Accepted::new(&files);
         self.files = files;
+    }
+
+    /// Whether `files` are the ones that the app knows, but for files that the script doesn't use.
+    fn is_same_in(&self, files: &ScriptFiles) -> bool {
+        let on_disk = self.on_disk.as_ref();
+        self.files == *files || on_disk.is_ok_and(|version| version.is_same_in(files))
     }
 
     pub(crate) fn id(&self) -> &str {
@@ -307,7 +295,7 @@ impl HostedScript {
     }
 
     pub(crate) fn log(&self) -> Vec<ScriptLine> {
-        self.log.borrow().lines.iter().cloned().collect()
+        self.log.borrow().lines()
     }
 
     fn note(&self, level: LogLevel, text: &str) {
@@ -318,7 +306,7 @@ impl HostedScript {
     fn goes_on(&self) -> bool {
         match &self.state {
             ScriptState::Running(_) => true,
-            ScriptState::Stopped(stop) => stop.again.is_some(),
+            ScriptState::Stopped(stop) => matches!(stop.then, AfterStop::StartsAt(_)),
             _ => false,
         }
     }
@@ -401,7 +389,7 @@ impl PluginHost {
 
     pub(crate) fn clear_log(&mut self, id: &str) {
         if let Some(script) = self.get(id) {
-            script.log.borrow_mut().lines.clear();
+            script.log.borrow_mut().clear();
         }
     }
 

@@ -9,7 +9,7 @@ use tracing::warn;
 use super::api::{Failure, Request, TOO_MANY_REQUESTS, answer, read_call};
 use super::draw;
 use super::engine::{Cause, Engine, TIME_LIMIT};
-use super::faults::{Limit, describe, log_line, notice};
+use super::faults::{Limit, describe, notice};
 use super::{HostedScript, ScriptState, Wanted};
 use crate::commands::{CommandCall, CommandId, ids};
 use crate::state::AppState;
@@ -278,9 +278,8 @@ impl AppState {
             title,
             message,
         } = failure;
-        let line = log_line(LogLevel::Error, &message);
-        if let (Some(script), Some(line)) = (self.desktop_plugins.get(id), line) {
-            script.note(LogLevel::Error, &line);
+        if let Some(script) = self.desktop_plugins.get(id) {
+            script.note(LogLevel::Error, &message);
         }
         let error =
             rune_psychoscript::ScriptError::new(rune_psychoscript::ErrorKind::Runtime, message);

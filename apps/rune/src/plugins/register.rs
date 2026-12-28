@@ -1,6 +1,7 @@
 //! What the running scripts add to the app's commands, keys, and slots.
 
 use rune::Chord;
+use rune_psychoscript::LogLevel;
 use tracing::warn;
 use usine_rune_core::plugins::{ScriptId, one_line};
 
@@ -63,6 +64,16 @@ impl HostedScript {
         }
         Some(added)
     }
+
+    /// The script's own IDs of its commands, also when the app can't run it. `None` when nothing
+    /// says which ones it has.
+    fn known_commands(&self) -> Option<Vec<String>> {
+        if let Some(added) = self.declared() {
+            return Some(added.commands.into_iter().map(|(id, ..)| id).collect());
+        }
+        let declared = self.files.contributes()?.commands.iter();
+        Some(declared.map(|command| command.id.clone()).collect())
+    }
 }
 
 impl PluginHost {
@@ -97,6 +108,23 @@ impl PluginHost {
             .collect()
     }
 
+    /// Whether `command` belongs to a script that has nothing registered now, because it is off or
+    /// it failed. When nothing says which commands it has, each one that it could declare counts.
+    fn brings_back(&self, command: &CommandId) -> bool {
+        let id = command.area();
+        let Some(script) = self.get(id) else {
+            return false;
+        };
+        if self.registered.iter().any(|registered| registered == id) {
+            return false;
+        }
+        let command = command.to_string();
+        match script.known_commands() {
+            Some(known) => known.iter().any(|own| format!("{id}.{own}") == command),
+            None => script.files.can_declare(&command),
+        }
+    }
+
     /// The title of the command that the script calls `command`.
     pub(super) fn command_title(&self, id: &str, command: &str) -> String {
         let added = self.get(id).and_then(HostedScript::declared);
@@ -119,6 +147,28 @@ impl AppState {
             let id = added.script.as_str().to_owned();
             self.desktop_plugins.registered.push(id);
             self.register_additions(added);
+        }
+        self.name_unbound_keys();
+    }
+
+    /// Adds a line to the log of each script that has a key for a command that doesn't exist, once
+    /// for as long as it doesn't.
+    fn name_unbound_keys(&mut self) {
+        let mut unbound = self.commands.unknown_in_scripts();
+        unbound.retain(|(_, _, command)| !self.desktop_plugins.brings_back(command));
+        for script in &mut self.desktop_plugins.scripts {
+            let own = unbound.iter().filter(|(of, ..)| of == script.files.id());
+            let unbound: Vec<_> = own
+                .map(|(_, chord, id)| format!("{chord} is bound to {id}, which isn't a command."))
+                .collect();
+            let ScriptState::Running(running) = &mut script.state else {
+                continue;
+            };
+            let named = std::mem::replace(&mut running.unbound, unbound.clone());
+            for problem in unbound.iter().filter(|problem| !named.contains(problem)) {
+                warn!(plugin = %script.files.id(), %problem, "Key of a script has no effect");
+                script.log.borrow_mut().push(LogLevel::Warn, problem);
+            }
         }
     }
 

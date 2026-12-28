@@ -47,6 +47,9 @@ const BUILDS: &str = r#"
 import { commands, data, definePlugin } from "@usine/desktop";
 
 console.log("Watching the builds of acme/core");
+for (let tries = 0; tries < 3; tries += 1) {
+  console.warn("The build server didn't answer, so the entry shows the runs of the instance");
+}
 
 export default definePlugin({
   commands: {

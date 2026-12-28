@@ -20,6 +20,7 @@ pub use discover::ScriptFolders;
 pub use manifest::{is_app_area, is_script_id};
 pub use script::{
     Place, PluginSource, RawScript, Refusal, ScriptCode, ScriptFiles, ScriptId, ScriptVersion,
+    Unread,
 };
 pub use starter::Reveal;
 pub(crate) use starter::prepare;

@@ -12,10 +12,11 @@ use rune_psychoscript::{
 };
 use usine_rune_core::plugins::ScriptCode;
 
-use super::ScriptLog;
 use super::api::{self, Calls, Reading, Shared};
 use super::draw::Drawn;
-use super::faults::{Limit, log_line};
+use super::faults::Limit;
+use super::imports::Reach;
+use super::log::ScriptLog;
 use super::snapshots::{Snapshots, View};
 use super::trial::try_script;
 use super::version::{Accepted, UnknownFields};
@@ -25,7 +26,7 @@ use super::watchdog::{Entered, Watchdog};
 pub(super) const TIME_LIMIT: Duration = Duration::from_millis(100);
 const MEMORY_LIMIT: usize = 32 << 20;
 
-/// A version of a script on its way to start.
+/// A version of a script that gets compiled, most often to start.
 pub(super) struct Job {
     pub id: u64,
     pub version: Rc<Accepted>,
@@ -34,13 +35,16 @@ pub(super) struct Job {
     pub ready: Option<Ready>,
 }
 
-/// Why a version starts.
+/// Why a version gets compiled, and starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Cause {
     /// The app needs it: it is `init.js`, or one of its entries shows or its commands runs.
     Needed,
     /// The user saved it or asked for a reload, so a toast says why it doesn't start.
     Saved,
+    /// The user saved it or asked for a reload, but nothing needs it yet. It doesn't start, and a
+    /// toast says why it doesn't compile.
+    Checked,
     /// It ran before, and a limit, a newer version that failed, or another connection ended it.
     Again,
 }
@@ -59,8 +63,8 @@ pub(super) enum Compiler {
 
 pub(super) type Work = Box<dyn FnOnce() + Send>;
 
-/// Says why code would end the process that compiles it.
-pub(super) type Trial = fn(&ScriptCode) -> Result<(), String>;
+/// Returns what a script reaches, or says why its code would end the process that compiles it.
+pub(super) type Trial = fn(&ScriptCode) -> Result<Reach, String>;
 
 impl Default for Compiler {
     fn default() -> Self {
@@ -77,10 +81,19 @@ pub(super) struct Ready {
     compiled: Compiled,
 }
 
-/// What the compiler made of the job `job`.
+/// What became of the job `job`.
 pub(super) struct Built {
     pub job: u64,
-    pub result: Result<Ready, ScriptError>,
+    pub outcome: Outcome,
+}
+
+pub(super) enum Outcome {
+    /// The code didn't get as far as the compiler, so nothing knows what it reaches.
+    Untried(ScriptError),
+    Tried {
+        reach: Reach,
+        compiled: Result<Ready, ScriptError>,
+    },
 }
 
 impl Job {
@@ -94,41 +107,56 @@ impl Job {
         let job = self.id;
         let finish = {
             let (results, waker) = (results.clone(), waker.cloned());
-            move |result| {
+            move |outcome| {
                 // Without a window, nobody waits for the result.
-                results.send(Built { job, result }).ok();
+                results.send(Built { job, outcome }).ok();
                 if let Some(waker) = waker {
                     waker();
                 }
             }
         };
         match compiler {
-            Compiler::InFrame => finish(compile(self.version.code())),
+            Compiler::InFrame => {
+                let code = self.version.code();
+                finish(compile(code, Reach::of(code, |_, _| {})));
+            }
             Compiler::Beside { spawn, trial } => {
-                let (script, compiled) = (Arc::clone(self.version.script()), finish.clone());
+                let (script, tried) = (Arc::clone(self.version.script()), finish.clone());
                 let trial = *trial;
                 let work = move || {
-                    let refused = |problem| ScriptError::new(ErrorKind::Syntax, problem);
-                    let tried = trial(script.code()).map_err(refused);
-                    compiled(tried.and_then(|()| compile(script.code())));
+                    tried(match trial(script.code()) {
+                        Ok(reach) => compile(script.code(), reach),
+                        Err(problem) => {
+                            Outcome::Untried(ScriptError::new(ErrorKind::Syntax, problem))
+                        }
+                    });
                 };
                 if let Err(error) = spawn(Box::new(work)) {
                     let problem = format!("The script can't be compiled now: {error}");
-                    finish(Err(ScriptError::new(ErrorKind::Missing, problem)));
+                    finish(Outcome::Untried(ScriptError::new(
+                        ErrorKind::Missing,
+                        problem,
+                    )));
                 }
             }
         }
     }
 }
 
-fn compile(code: &ScriptCode) -> Result<Ready, ScriptError> {
+/// Compiles the files of `code` that it reaches, so that an error in another one stops nothing.
+fn compile(code: &ScriptCode, reach: Reach) -> Outcome {
     let mut sources = Sources::new();
-    for (path, text) in code.files() {
-        sources.insert(path, text.as_str());
+    for path in reach.paths() {
+        if let Some(text) = code.files().get(path) {
+            sources.insert(path, text.as_str());
+        }
     }
     let sources = sources.entry(code.entry());
-    let compiled = sources.compile_parallel()?;
-    Ok(Ready { sources, compiled })
+    let compiled = sources.compile_parallel();
+    Outcome::Tried {
+        reach,
+        compiled: compiled.map(|compiled| Ready { sources, compiled }),
+    }
 }
 
 /// What every engine of the app shares.
@@ -145,6 +173,8 @@ pub(crate) struct Running {
     pub(super) engine: Rc<Engine>,
     /// What `init.js` had registered when it last changed that. A plugin has its manifest.
     pub(super) listed: Listed,
+    /// The keys of `listed` that its log already names, because their command doesn't exist.
+    pub(super) unbound: Vec<String>,
     /// Why `listed` isn't what `init.js` has registered since.
     pub(super) unlisted: Option<String>,
     /// What its entries showed last, by the script's own IDs.
@@ -209,9 +239,16 @@ impl Engine {
             .strict_props(version.unknown_fields() == UnknownFields::Refuse)
             .on_log({
                 let (log, speaks) = (Rc::clone(log), Rc::clone(&speaks));
+                let shared = Rc::clone(&shared);
                 move |level, text| {
-                    if let Some(text) = log_line(level, text).filter(|_| speaks.get()) {
-                        log.borrow_mut().push(level, &text);
+                    if !speaks.get() {
+                        return;
+                    }
+                    let mut log = log.borrow_mut();
+                    if shared.prints.get() {
+                        log.print(level, text);
+                    } else {
+                        log.push(level, text);
                     }
                 }
             })

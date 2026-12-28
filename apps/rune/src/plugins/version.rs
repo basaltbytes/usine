@@ -1,5 +1,6 @@
 //! A version of a script that this app can run.
 
+use std::cell::OnceCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -9,12 +10,16 @@ use usine_rune_core::plugins::{
     PluginSource, Refusal, ScriptCode, ScriptFiles, ScriptId, ScriptVersion,
 };
 
+use super::imports::Reach;
+
 /// Code with the manifest and the place that it came with. The host starts, stops, and starts
 /// again a whole version, so that code never runs under the manifest of another one.
 #[derive(Clone, Debug)]
 pub(crate) struct Accepted {
     script: Arc<ScriptVersion>,
     commands: Vec<DeclaredCommand>,
+    /// Known once the code was compiled.
+    reach: OnceCell<Reach>,
 }
 
 /// A command in `plugin.json`, with its default key.
@@ -44,6 +49,7 @@ impl Accepted {
         Ok(Rc::new(Self {
             commands: commands.collect::<Result<_, _>>()?,
             script: Arc::clone(script),
+            reach: OnceCell::new(),
         }))
     }
 
@@ -66,6 +72,20 @@ impl Accepted {
 
     pub fn code(&self) -> &ScriptCode {
         self.script.code()
+    }
+
+    /// Notes what the code reaches. Each compile finds the same.
+    pub fn set_reach(&self, reach: Reach) {
+        self.reach.get_or_init(|| reach);
+    }
+
+    /// Whether `files` differ from this version only in files that it doesn't use. Before it was
+    /// compiled, any difference counts.
+    pub fn is_same_in(&self, files: &ScriptFiles) -> bool {
+        let (Some(reach), Ok(other)) = (self.reach.get(), files.version()) else {
+            return false;
+        };
+        self.script.is_same_at(other, reach.paths())
     }
 
     /// What `plugin.json` declares, or `None` for `init.js`, which registers in code.

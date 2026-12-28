@@ -12,7 +12,7 @@ use super::engine::Cause;
 use super::faults::describe;
 use super::snapshots::View;
 use super::version::UnknownFields;
-use super::{HostedScript, ScriptState, Spent};
+use super::{AfterStop, HostedScript, ScriptState, Spent};
 use crate::state::AppState;
 use crate::ui::shell;
 
@@ -133,7 +133,7 @@ impl AppState {
                 continue;
             };
             // A newer version that is about to start takes its place.
-            let Some(at) = stop.again.filter(|_| script.next.is_none()) else {
+            let (AfterStop::StartsAt(at), None) = (stop.then, &script.next) else {
                 continue;
             };
             if at <= now {

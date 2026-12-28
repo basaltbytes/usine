@@ -70,6 +70,8 @@ rm -rf "$SMOKE_DIR"
 - A script never gets a reference to `AppState`. It reads the copies in `snapshots.rs`, and what it asks for waits in a queue until it has returned.
 - The host starts, stops, and starts again a whole `Accepted` version: the code with its manifest. Tests build their scripts with `RawScript::check`, as the reader does.
 - `trial.rs` compiles each script in another process of the app first, because the parser ends its process on code that nests too deeply. A script reaches the parser only through `Compiler`, which does this for every script outside a scene.
+- `imports.rs` finds the files that a script reaches. Only those get compiled, and only a change of those or of `plugin.json` starts the script again. The trial returns them, because the search needs the parser.
+- A save or a reload of a plugin that nothing needs yet only compiles it (`Cause::Checked`).
 - An idle frame enters no script. `Engine::calls_made` tells a test how many calls there were.
 - Read each command ID that a script gives with `read_call` in `api.rs`, which limits its length. `CommandCall::from` doesn't.
 - A command that only opens or arranges something needs `Command::open_to_plugins`. Without it, plugins can't run the command.

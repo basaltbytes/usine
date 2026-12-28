@@ -99,6 +99,8 @@ pub(super) struct Shared {
     pub asked_too_much: Cell<bool>,
     /// Whether `init.js` added or removed something since the host last looked.
     pub changed: Cell<bool>,
+    /// Whether the script writes to its console now. The engine reports errors the same way.
+    pub prints: Cell<bool>,
     /// The listeners for each view, in the order in which the script added them.
     listeners: [RefCell<Vec<u32>>; View::ALL.len()],
     reading: RefCell<Option<Reading>>,
@@ -124,6 +126,7 @@ impl Shared {
             failures: RefCell::default(),
             asked_too_much: Cell::default(),
             changed: Cell::default(),
+            prints: Cell::default(),
             listeners: Default::default(),
             reading: RefCell::default(),
             copies: RefCell::default(),
@@ -265,7 +268,7 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
     })?;
 
     let ctx = host.ctx();
-    let object = ctx.new_object(13);
+    let object = ctx.new_object(14);
     ctx.obj_set_str(object, "run", run);
     ctx.obj_set_str(object, "isUsers", Val::bool(is_users));
 
@@ -293,6 +296,11 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
     let marked = Rc::clone(shared);
     let changed = ctx.new_local_fn("changed", move |_, _| {
         marked.changed.set(true);
+        Ok(Val::UNDEFINED)
+    });
+    let printing = Rc::clone(shared);
+    let prints = ctx.new_local_fn("prints", move |_, args| {
+        printing.prints.set(args.get(0).as_bool() == Some(true));
         Ok(Val::UNDEFINED)
     });
     let added = Rc::clone(shared);
@@ -348,6 +356,7 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         ("failed", failed),
         ("draws", draws),
         ("changed", changed),
+        ("prints", prints),
         ("listens", listens),
         ("ignores", ignores),
         ("view", view),

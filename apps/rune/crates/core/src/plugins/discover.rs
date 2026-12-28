@@ -8,7 +8,9 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use super::script::{MANIFEST, PLUGIN_ENTRIES, Place, PluginSource, RawScript, USER_ENTRIES};
+use super::script::{
+    MANIFEST, PLUGIN_ENTRIES, Place, PluginSource, RawScript, USER_ENTRIES, Unread,
+};
 use super::{ScriptFiles, USER};
 
 const MAX_FILES: usize = 256;
@@ -155,7 +157,11 @@ impl FolderReader {
         let mut entries: Vec<_> = fs::read_dir(folder)
             .and_then(Iterator::collect::<io::Result<Vec<_>>>)
             .map_err(|error| format!("{prefix}: {error}"))?;
-        entries.sort_by_key(fs::DirEntry::file_name);
+        // The manifest first, so that the app has it when another file can't be read.
+        entries.sort_by_key(|entry| {
+            let name = entry.file_name();
+            (!prefix.is_empty() || name != MANIFEST, name)
+        });
         for entry in entries {
             let name = entry.file_name().to_string_lossy().into_owned();
             if is_left_out(&name) {
@@ -203,10 +209,17 @@ impl FolderReader {
         Ok(())
     }
 
-    fn finish(self, place: Place, read: Result<(), String>) -> RawScript {
+    fn finish(mut self, place: Place, read: Result<(), String>) -> RawScript {
+        let files = match read {
+            Ok(()) => Ok(self.files),
+            Err(problem) => Err(Unread {
+                problem,
+                manifest: self.files.remove(MANIFEST),
+            }),
+        };
         RawScript {
             place,
-            files: read.map(|()| self.files),
+            files,
             notes: self.notes,
         }
     }

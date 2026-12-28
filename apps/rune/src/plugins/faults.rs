@@ -6,6 +6,9 @@ use usine_rune_core::plugins::{ScriptCode, one_line};
 /// The name of the host's own code in the engine's traces.
 pub(super) const HOST_FILE: &str = "usine:host";
 
+/// The name of the engine's own code there.
+const ENGINE_FILE: &str = "=rune-psychoscript";
+
 const TRACE: &str = "\n    at ";
 
 /// The longest text of a toast about a script, and of an error in **Desktop plugins**. The window
@@ -91,10 +94,9 @@ pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
 
 /// The file and the line of `total (init.js:12:3)`.
 fn frame(frame: &str) -> Option<(&str, u32)> {
-    let place = frame
-        .trim()
-        .rsplit_once('(')
-        .map_or(frame.trim(), |(_, place)| place);
+    let frame = frame.trim();
+    let frame = frame.strip_prefix("async ").unwrap_or(frame);
+    let place = frame.rsplit_once('(').map_or(frame, |(_, place)| place);
     let (place, _column) = place.trim_end_matches(')').rsplit_once(':')?;
     let (file, line) = place.rsplit_once(':')?;
     Some((file, line.parse().ok()?))
@@ -120,34 +122,51 @@ fn split_place(message: &str) -> (&str, Option<u32>) {
 
 /// The message without the name of its class, in the words that other engines use.
 fn plain(message: &str) -> String {
+    let message = name_unknown(message);
     let message = match message.split_once(": ") {
         Some((class, rest)) if is_class(class) => rest,
-        _ => message,
+        _ => &message,
     };
-    if let Some(name) = message
-        .strip_prefix("Unknown identifier '")
-        .and_then(|rest| rest.split_once('\'').map(|(name, _)| name))
-    {
-        return format!("{name} is not defined");
-    }
     let message = message
         .split_once(". Code must be")
         .map_or(message, |(message, _)| message);
     message.strip_suffix('.').unwrap_or(message).to_owned()
 }
 
+/// Writes the engine's `ReferenceError: Unknown identifier 'total'.` as `ReferenceError: total is
+/// not defined`. Any other text stays, also one that quotes such an error.
+fn name_unknown(text: &str) -> String {
+    const REJECTED: &str = "Unhandled promise rejection: ";
+    let (rejected, error) = match text.strip_prefix(REJECTED) {
+        Some(error) => (REJECTED, error),
+        None => ("", text),
+    };
+    let unknown = error.strip_prefix("ReferenceError: Unknown identifier '");
+    match unknown.and_then(|unknown| unknown.split_once("'.")) {
+        Some((name, rest)) => format!("{rejected}ReferenceError: {name} is not defined{rest}"),
+        None => text.to_owned(),
+    }
+}
+
 fn is_class(name: &str) -> bool {
     name.ends_with("Error") && name.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
-/// A line of the log without the frames of the host, or `None` when the user has no use for it.
+/// What the engine or the app says, as an entry of the log in the words of the toasts, or `None`
+/// when the user has no use for it.
 pub(super) fn log_line(level: LogLevel, text: &str) -> Option<String> {
-    if level == LogLevel::Info && text.starts_with("reloaded in ") {
-        return None;
-    }
-    let lines = text.split('\n');
-    let lines = lines.filter(|line| !(line.starts_with("    at ") && line.contains(HOST_FILE)));
-    Some(lines.collect::<Vec<_>>().join("\n"))
+    let is_reload = level == LogLevel::Info && text.starts_with("reloaded in ");
+    (!is_reload).then(|| name_unknown(&without_own_frames(text)))
+}
+
+/// Leaves out the frames of the engine and the host.
+pub(super) fn without_own_frames(text: &str) -> String {
+    let is_ours = |line: &str| {
+        let place = line.strip_prefix("    at ").and_then(frame);
+        place.is_some_and(|(file, _)| [HOST_FILE, ENGINE_FILE].contains(&file))
+    };
+    let lines = text.split('\n').filter(|line| !is_ours(line));
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 #[cfg(test)]

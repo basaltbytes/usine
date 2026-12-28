@@ -19,6 +19,13 @@ tooling = ["rune/tooling"]
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 iana-time-zone = "0.1"
+# The parser of `rune-psychoscript`, and its reader of scopes. Keep the version that it has.
+oxc_allocator = "0.159"
+oxc_ast = "0.159"
+oxc_ast_visit = "0.159"
+oxc_parser = { version = "0.159", default-features = false }
+oxc_semantic = "0.159"
+oxc_span = "0.159"
 rune = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da", features = [
   "native-file-dialog",
 ] }

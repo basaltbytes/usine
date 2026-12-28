@@ -3,6 +3,7 @@
 mod limits;
 mod requests;
 mod versions;
+mod watch;
 
 use rune::{Key, KeyEvent, Runtime, TextEdit};
 use serde_json::{Value, json};
@@ -214,9 +215,13 @@ fn newer(code: &str) -> ScriptFiles {
     plugin_from(PluginSource::Installed, "builds", &manifest, code)
 }
 
+/// The log of a script, with an entry that it counts as often as that came.
 fn log(rt: &Runtime<AppState>, id: &str) -> Vec<String> {
     let script = rt.state.desktop_plugins.get(id).expect("script");
-    script.log().into_iter().map(|line| line.text).collect()
+    let lines = script.log().into_iter();
+    lines
+        .flat_map(|line| std::iter::repeat_n(line.text, line.count))
+        .collect()
 }
 
 /// The code of a plugin whose command opens `page`, and whose entry says `text`.
@@ -743,7 +748,8 @@ fn escape_leaves_the_details_first_from_any_control() {
     assert_eq!(rt.state.desktop_plugins.detail, None);
 }
 
-/// Catches details that show the key of the manifest after the user moved it.
+/// Catches details that show the key of the manifest after the user moved it, and a log that hides
+/// how often an entry came.
 #[test]
 fn the_details_show_full_ids_the_key_that_works_and_the_log() {
     let (rt, _sent) = mount_scene("desktop-plugins-detail", (1360.0, 860.0), |_| {});
@@ -757,6 +763,8 @@ fn the_details_show_full_ids_the_key_that_works_and_the_log() {
         assert!(texts.iter().any(|text| text == shown), "{shown}: {texts:?}");
     }
     assert!(!texts.iter().any(|text| text == "B"));
+    let repeats = texts.iter().any(|text| text.starts_with("×3, last at "));
+    assert!(repeats, "{texts:?}");
 }
 
 /// Catches modules of `lib/` and TypeScript that discovery finds but the engine can't run.

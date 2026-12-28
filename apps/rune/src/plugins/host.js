@@ -38,14 +38,27 @@ return (host) => {
   const LONGEST = 2_147_483_647;
   const delayFor = (milliseconds) =>
     Math.min(milliseconds > SHORTEST ? Number(milliseconds) : SHORTEST, LONGEST);
-  const engine = { setTimeout, clearTimeout, setInterval, clearInterval, task };
+  const engine = { setTimeout, clearTimeout, setInterval, clearInterval, task, console };
   const engineTimeout = AbortSignal.timeout;
   const counted = new Map();
   const forget = (id) => {
     timers.delete(counted.get(id));
     counted.delete(id);
   };
+  // The app puts errors of the engine in other words, but not what the script writes.
+  const printer =
+    (print) =>
+    (...args) => {
+      host.prints(true);
+      try {
+        print(...args);
+      } finally {
+        host.prints(false);
+      }
+    };
+  const printers = Object.entries(engine.console).map(([name, print]) => [name, printer(print)]);
   const globals = {
+    console: Object.fromEntries(printers),
     setTimeout(fn, milliseconds, ...args) {
       callable(fn, "setTimeout");
       const delay = delayFor(milliseconds);
@@ -255,7 +268,7 @@ return (host) => {
         add(id, () => handlers[id]());
       }
       for (const id of Object.keys(handlers)) {
-        if (!ids.includes(id)) console.warn(`The ${kind} ${id} isn't in plugin.json`);
+        if (!ids.includes(id)) engine.console.warn(`The ${kind} ${id} isn't in plugin.json`);
       }
     };
     pair("command", declared.commands, plugin.commands, (id, run) => commands.set(id, { run }));
@@ -318,9 +331,10 @@ return (host) => {
       if (!fn) return;
       try {
         const result = view === "route" ? fn(host.view(view)) : fn();
-        if (result && typeof result.then === "function") result.then(undefined, console.error);
+        if (result && typeof result.then === "function")
+          result.then(undefined, engine.console.error);
       } catch (error) {
-        console.error(error);
+        engine.console.error(error);
       }
     },
   };

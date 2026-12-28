@@ -1,15 +1,19 @@
 //! What a script can use before the app stops it.
 
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
+use chrono::{DateTime, Local, TimeZone, Utc};
 use usine_rune_core::commands::EventSink;
 use usine_rune_core::config::{DesktopPaths, LaunchOptions};
 use usine_rune_core::keychain::MemorySecretStore;
 use usine_rune_core::runtime::start_isolated_runtime;
 
+use super::super::LogLevel;
+use super::super::log::Clock;
 use super::super::watchdog::Watchdog;
+use super::watch::{Events, eventually};
 use super::*;
 
 /// A command on mod+shift+u that keeps the processor busy for `milliseconds`.
@@ -145,6 +149,130 @@ task.delay(30 * 24 * 3600, () => console.log("task"));"#;
     assert_eq!(log(&rt, "user"), Vec::<String>::new());
 }
 
+/// Catches a timer that fills the log with one error, or with one refusal, and an entry that has
+/// frames of the engine or other words than the toasts.
+#[test]
+fn a_timer_that_fails_again_and_again_has_one_clean_entry() {
+    let refused = "Toast left out: at most three show in ten seconds";
+    for (body, expected) in [
+        (
+            "total += 1;",
+            "ReferenceError: total is not defined\n    at ",
+        ),
+        (
+            "(async () => { total += 1; })();",
+            "Unhandled promise rejection: ReferenceError: total is not defined",
+        ),
+        ("toast('Again');", refused),
+    ] {
+        let init = format!(
+            "import {{ toast }} from \"@usine/desktop\";\nsetInterval(() => {{ {body} }}, 100);"
+        );
+        let (mut rt, _sent) = mount(vec![user_script(&init)], &[]);
+        wait(&mut rt, 2.0);
+        let script = rt.state.desktop_plugins.get("user").expect("script");
+        let lines = script.log();
+        let [line] = lines.as_slice() else {
+            panic!("{lines:?}");
+        };
+        let mut places = line.text.lines().skip(1);
+        assert!(line.text.starts_with(expected), "{}", line.text);
+        assert!(
+            places.all(|place| place.contains("init.js:2:")),
+            "{}",
+            line.text
+        );
+        let repeats = line.repeats().expect("a count");
+        let (count, last) = repeats.split_once(", last at ").expect("a time");
+        let count: usize = count.trim_start_matches('×').parse().expect("a count");
+        assert!(count > 10, "{repeats}");
+        assert!(
+            chrono::NaiveTime::parse_from_str(last, "%H:%M:%S").is_ok(),
+            "{repeats}"
+        );
+        assert_eq!(script.status(), Status::On);
+    }
+}
+
+/// Catches a count with the time of the first entry, and entries that become one although their
+/// level or the end of a long text differs.
+#[test]
+fn only_equal_entries_in_a_row_share_a_count_and_the_last_time() {
+    let init = r#"import { addCommand } from "@usine/desktop/init";
+const long = "x".repeat(2000);
+addCommand({ id: "slow", title: "Slow", key: "mod+shift+u", run: () => console.warn("slow") });
+addCommand({ id: "others", title: "Others", key: "mod+shift+y", run: () => {
+  console.error("slow");
+  console.log("slow");
+  console.log(`${long}1`);
+  console.log(`${long}2`);
+} });
+addCommand({ id: "again", title: "Again", key: "mod+shift+i", run: () => {
+  console.log(`${long}2`);
+} });"#;
+    let (mut rt, _sent) = mount(vec![user_script(init)], &[]);
+    let presses: [(char, Clock); 5] = [
+        ('U', || at_second(1)),
+        ('U', || at_second(2)),
+        ('U', || at_second(9)),
+        ('Y', || at_second(12)),
+        ('I', || at_second(13)),
+    ];
+    for (key, clock) in presses {
+        let script = rt.state.desktop_plugins.get("user").expect("script");
+        script.log.borrow_mut().clock = clock;
+        press(&mut rt, key);
+    }
+    let script = rt.state.desktop_plugins.get("user").expect("script");
+    let long = "x".repeat(2_000);
+    let lines = script.log().into_iter();
+    let shown: Vec<_> = lines
+        .map(|line| (line.level, line.repeats(), line.text))
+        .collect();
+    let times = |repeats: &str| Some(repeats.to_owned());
+    let expected = [
+        (LogLevel::Warn, times("×3, last at 14:05:09"), "slow"),
+        (LogLevel::Error, None, "slow"),
+        (LogLevel::Info, None, "slow"),
+        (LogLevel::Info, None, &long),
+        (LogLevel::Info, times("×2, last at 14:05:13"), &long),
+    ];
+    assert_eq!(
+        shown,
+        expected.map(|(level, repeats, text)| (level, repeats, text.to_owned()))
+    );
+}
+
+/// Five past two in the afternoon, and `second` seconds, on the clock of the user.
+fn at_second(second: u32) -> DateTime<Utc> {
+    let time = Local.with_ymd_and_hms(2026, 1, 5, 14, 5, second);
+    time.single().expect("a time").to_utc()
+}
+
+/// Catches a log that grows for as long as a script writes, and one that drops its new entries.
+#[test]
+fn the_newest_entries_push_out_the_oldest() {
+    let init = "for (let at = 0; at <= 200; at += 1) console.log(at);";
+    let (rt, _sent) = mount(vec![user_script(init)], &[]);
+    let expected: Vec<String> = (1..=200).map(|at| at.to_string()).collect();
+    assert_eq!(log(&rt, "user"), expected);
+}
+
+/// Catches a log that puts what the script writes in other words, such as an error that it quotes.
+#[test]
+fn what_a_script_writes_keeps_its_words() {
+    let init = r#"console.log("Unknown identifier 'custom'.");
+console.error("ReferenceError: Unknown identifier 'custom'.");
+try { total += 1; } catch (error) { console.warn(error.message); }"#;
+    let (rt, _sent) = mount(vec![user_script(init)], &[]);
+    let expected = [
+        "Unknown identifier 'custom'.",
+        "ReferenceError: Unknown identifier 'custom'.",
+        "Unknown identifier 'total'.",
+    ];
+    assert_eq!(log(&rt, "user"), expected);
+}
+
 /// Catches a loop that registers more than the window can hold.
 #[test]
 fn a_script_adds_at_most_a_hundred_of_each() {
@@ -207,27 +335,6 @@ attempt(() => command("c0", "mod+shift+y", "replaced"));"#;
     assert_eq!(run(&had_none), [full, full, "replaced ran"]);
 }
 
-#[derive(Default)]
-struct Events(Mutex<Vec<BackendEvent>>);
-
-impl EventSink for Events {
-    fn emit(&self, event: BackendEvent) {
-        self.0.lock().expect("lock").push(event);
-    }
-}
-
-/// Waits until `find` returns something.
-fn eventually<T>(mut find: impl FnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        if let Some(found) = find() {
-            return found;
-        }
-        assert!(Instant::now() < deadline, "it didn't happen in time");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
 /// Catches a script that blocks the window again after every launch: from its call, through the
 /// note of the watchdog, to the start of the app that reads it.
 #[test]
@@ -255,9 +362,8 @@ fn a_script_that_blocks_the_window_is_off_after_a_relaunch() {
     let store = Arc::new(MemorySecretStore::persistent());
     let runtime = start_isolated_runtime(LaunchOptions::default(), sink, store, paths);
     let told = eventually(|| {
-        let events = events.0.lock().expect("lock");
-        events.iter().find_map(|event| match event {
-            BackendEvent::PluginFilesLoaded(files) => Some(files.clone()),
+        events.take().into_iter().find_map(|event| match event {
+            BackendEvent::PluginFilesLoaded(files) => Some(files),
             _ => None,
         })
     });

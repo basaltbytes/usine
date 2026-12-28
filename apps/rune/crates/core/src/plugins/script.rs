@@ -1,6 +1,6 @@
 //! A script as the app found it, and a version of it that the app can run.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -8,6 +8,7 @@ use usine_rune_plugin_contract::{Contributes, VERSION};
 
 use super::manifest::{self, Checked};
 use super::{USER, USER_NAME, is_app_area, is_script_id};
+use crate::config::is_id_like;
 
 pub(super) const USER_ENTRIES: [&str; 2] = ["init.js", "init.ts"];
 pub(super) const PLUGIN_ENTRIES: [&str; 4] = ["init.js", "init.ts", "init.jsx", "init.tsx"];
@@ -83,9 +84,17 @@ impl Place {
 pub struct RawScript {
     pub place: Place,
     /// The text of each file under its path in the folder, or why the app didn't read them.
-    pub files: Result<BTreeMap<String, String>, String>,
+    pub files: Result<BTreeMap<String, String>, Unread>,
     /// What the app left out while it read the folder.
     pub notes: Vec<String>,
+}
+
+/// A folder that the app didn't read to its end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unread {
+    pub problem: String,
+    /// The text of `plugin.json`, when the app could read that file.
+    pub manifest: Option<String>,
 }
 
 /// One script on disk.
@@ -126,9 +135,17 @@ pub(super) struct About {
 /// Files that the app can't run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Refused {
-    /// `None` when `plugin.json` doesn't say.
-    about: Option<About>,
+    /// `None` when `plugin.json` can't be read, and for `init.js`.
+    manifest: Option<Box<ReadManifest>>,
     reason: Refusal,
+}
+
+/// What `plugin.json` says of a plugin that the app can't run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ReadManifest {
+    about: About,
+    /// `None` for another version of the contract, which can have another form.
+    contributes: Option<Contributes>,
 }
 
 /// Why the app can't run a script.
@@ -180,7 +197,8 @@ impl RawScript {
             mut notes,
         } = self;
         let version = match (&place, files) {
-            (_, Err(problem)) => Err(Refused::unnamed(Refusal::Files(problem))),
+            (Place::User, Err(unread)) => Err(Refused::unnamed(Refusal::Files(unread.problem))),
+            (Place::Plugin { folder, .. }, Err(unread)) => Err(refuse_unread(folder, unread)),
             (Place::User, Ok(files)) => match ScriptCode::new(&USER_ENTRIES, files) {
                 Ok(code) => Ok(ScriptVersion {
                     id: ScriptId::user(),
@@ -198,6 +216,28 @@ impl RawScript {
             version: version.map(Arc::new),
             notes,
         }
+    }
+}
+
+/// Refuses a plugin for the file that the app couldn't read, and keeps what its manifest says.
+fn refuse_unread(folder: &str, unread: Unread) -> Refused {
+    let Unread { problem, manifest } = unread;
+    let checked = manifest.and_then(|text| manifest::check(&text, folder).ok());
+    let manifest = checked.map(|checked| match checked {
+        Checked::Ours {
+            about, contributes, ..
+        } => ReadManifest {
+            about,
+            contributes: Some(contributes),
+        },
+        Checked::OtherContract { about, .. } => ReadManifest {
+            about,
+            contributes: None,
+        },
+    });
+    Refused {
+        manifest: manifest.map(Box::new),
+        reason: Refusal::Files(problem),
     }
 }
 
@@ -224,7 +264,10 @@ fn check_plugin(
         }
         Checked::OtherContract { about, contract } => {
             return Err(Refused {
-                about: Some(about),
+                manifest: Some(Box::new(ReadManifest {
+                    about,
+                    contributes: None,
+                })),
                 reason: Refusal::Contract(contract),
             });
         }
@@ -240,7 +283,10 @@ fn check_plugin(
             code,
         }),
         Err(reason) => Err(Refused {
-            about: Some(about),
+            manifest: Some(Box::new(ReadManifest {
+                about,
+                contributes: Some(contributes),
+            })),
             reason,
         }),
     }
@@ -249,7 +295,7 @@ fn check_plugin(
 impl Refused {
     fn unnamed(reason: Refusal) -> Self {
         Self {
-            about: None,
+            manifest: None,
             reason,
         }
     }
@@ -296,8 +342,30 @@ impl ScriptFiles {
     fn about(&self) -> Option<&About> {
         match &self.version {
             Ok(version) => version.about(),
-            Err(refused) => refused.about.as_ref(),
+            Err(refused) => refused.manifest.as_ref().map(|read| &read.about),
         }
+    }
+
+    /// What `plugin.json` declares, also when the app can't run the plugin. `None` for `init.js`,
+    /// and when the app can't read the declarations.
+    pub fn contributes(&self) -> Option<&Contributes> {
+        match &self.version {
+            Ok(version) => version.contributes(),
+            Err(refused) => refused.manifest.as_ref()?.contributes.as_ref(),
+        }
+    }
+
+    /// Whether a plugin in this folder can have a command with the full ID `command`, whatever its
+    /// `plugin.json` declares. `false` for `init.js`, and for a folder with a name that no plugin
+    /// may have.
+    pub fn can_declare(&self, command: &str) -> bool {
+        let Ok(id) = ScriptId::of_plugin(self.id()) else {
+            return false;
+        };
+        let own = command
+            .strip_prefix(id.as_str())
+            .and_then(|rest| rest.strip_prefix('.'));
+        own.is_some_and(is_script_id) && is_id_like(command)
     }
 
     /// What the app calls the script.
@@ -332,6 +400,17 @@ impl ScriptVersion {
 
     pub fn code(&self) -> &ScriptCode {
         &self.code
+    }
+
+    /// Whether `other` starts with the same file, and has the same `plugin.json` and the same
+    /// files at `paths`. A path without a file counts too.
+    pub fn is_same_at(&self, other: &Self, paths: &BTreeSet<String>) -> bool {
+        let same = |path: &str| self.code.files.get(path) == other.code.files.get(path);
+        self.id == other.id
+            && self.declares == other.declares
+            && self.code.entry == other.code.entry
+            && same(MANIFEST)
+            && paths.iter().all(|path| same(path))
     }
 
     /// What `plugin.json` declares, or `None` for `init.js`.
