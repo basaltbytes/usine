@@ -100,7 +100,7 @@ it.effect("a handover waits for the short phases of its attempts, not for a runn
         finishes: "finishing",
         runs: "running",
       });
-      const handover = yield* Effect.forkScoped(admission.handover("5 minutes"), {
+      const handover = yield* Effect.forkScoped(admission.handover("5 minutes", Effect.void), {
         startImmediately: true,
       });
       for (const name of ["prepares", "reattaches", "finishes"]) {
@@ -113,26 +113,31 @@ it.effect("a handover waits for the short phases of its attempts, not for a runn
   ).pipe(Effect.provide(AttemptAdmission.layer)),
 );
 
-it.effect("a handover ends at its limit while an attempt still prepares", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const admission = yield* AttemptAdmission;
-      yield* attemptsIn(admission, { prepares: "preparing" });
-      const handover = yield* Effect.forkScoped(admission.handover("5 minutes"), {
-        startImmediately: true,
-      });
-      yield* TestClock.adjust("299 seconds");
-      assert.strictEqual(handover.pollUnsafe(), undefined);
-      yield* TestClock.adjust("1 second");
-      yield* Fiber.join(handover);
-    }),
-  ).pipe(Effect.provide(AttemptAdmission.layer)),
+it.effect(
+  "a handover ends at its limit, the host's work included, while an attempt still prepares",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const admission = yield* AttemptAdmission;
+        yield* attemptsIn(admission, { prepares: "preparing" });
+        const handover = yield* Effect.forkScoped(
+          admission.handover("5 minutes", Effect.sleep("2 minutes")),
+          {
+            startImmediately: true,
+          },
+        );
+        yield* TestClock.adjust("299 seconds");
+        assert.strictEqual(handover.pollUnsafe(), undefined);
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(handover);
+      }),
+    ).pipe(Effect.provide(AttemptAdmission.layer)),
 );
 
 it.effect.each([
   {
     closing: "a handover",
-    close: (admission: AttemptAdmission["Service"]) => admission.handover("5 minutes"),
+    close: (admission: AttemptAdmission["Service"]) => admission.handover("5 minutes", Effect.void),
   },
   {
     closing: "an upgrade request",

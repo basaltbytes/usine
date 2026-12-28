@@ -11,7 +11,7 @@ import type {
 import type { RepositoryName } from "@usine/core/repository";
 import { harvestFacts, harvestPostedComments } from "@usine/core/step/harvest";
 import type { WriterAccount, GatewayCredentialKind, MachineId } from "@usine/core/worker";
-import { Deferred, Effect, Exit, Option, Ref, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Ref, Scope } from "effect";
 import { Digest } from "effect/crypto";
 import { childEnvironment } from "../child-environment.ts";
 import {
@@ -27,6 +27,7 @@ import {
 } from "../executor.ts";
 import { keyedLockFor } from "../keyed-lock.ts";
 import { prepareOutputs, readOutputs } from "../outputs.ts";
+import { ReleaseLimit, releaseLimitFor } from "../release-limit.ts";
 import { scrubbedCompletion, scrubbedSink } from "./scrub.ts";
 import type { AcquiredAttempt } from "../prepared-attempt.ts";
 import { CheckoutGone, type ReattachmentRetry, unlimitedRetry } from "../reattachment.ts";
@@ -475,7 +476,8 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
   /**
    * Releases a prepared checkout: stops the children, then closes the checkout scope, which
    * salvages and removes the checkout and completes `disposition`, then completes `salvaged`. If
-   * the stop fails, the checkout stays, `salvaged` is `None`, and `disposition` is `Kept`.
+   * the stop fails, the checkout stays, `salvaged` is `None`, and `disposition` is `Kept`. A
+   * checkout that stays for a reattachment starts the Attempt's `ReleaseLimit`.
    */
   const releaseWorkspace = Effect.fn(span("releaseWorkspace"))(
     function* (
@@ -489,6 +491,10 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
       exit: Exit.Exit<unknown, unknown>,
     ) {
       yield* Effect.annotateCurrentSpan(fieldsOf(request, place));
+      if (yield* resource.provisioned.staysForReattach(exit)) {
+        const limit = yield* ReleaseLimit;
+        yield* limit.start;
+      }
       yield* place.stop("cleanup");
       yield* Scope.close(resource.scope, exit);
       const salvage = yield* Effect.exit(resource.provisioned.salvaged);
@@ -514,6 +520,28 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
         Effect.andThen(Deferred.succeed(handles.salvaged, Option.none())),
       ),
   );
+
+  /**
+   * Provides `acquire`, and what it registers in its scope, with a `ReleaseLimit` of its own. A
+   * reattachment that fails or is interrupted leaves its checkout in place, so it starts the limit,
+   * before the interruption waits for a command that can't be interrupted.
+   */
+  const withReleaseLimit = <A, E, R>(acquire: Effect.Effect<A, E, R>, request: CheckoutRequest) =>
+    Effect.gen(function* () {
+      const { attemptId, worker } = request;
+      const limit = yield* releaseLimitFor({ attemptId, worker });
+      const acquired = request.reattach
+        ? Effect.acquireUseRelease(
+            Effect.forkChild(acquire, { startImmediately: true }),
+            Fiber.join,
+            (acquiring, exit) =>
+              Exit.isSuccess(exit)
+                ? Effect.void
+                : Effect.andThen(limit.start, Fiber.interrupt(acquiring)),
+          )
+        : acquire;
+      return yield* Effect.provideService(acquired, ReleaseLimit, limit);
+    });
 
   /**
    * Prepares `request`'s checkout, or reattaches it to its checkout, at the place that `admit`
@@ -694,7 +722,8 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
         recordSalvage: provisioned.recordSalvage,
       } satisfies AcquiredAttempt;
     },
-    (effect, request, _admit, retry) => session.prepare(effect, request, retry),
+    (effect, request, _admit, retry) =>
+      session.prepare(withReleaseLimit(effect, request), request, retry),
   );
 
   /** Runs `prepareRetrying`, which tries a reattachment again without a limit by default. */

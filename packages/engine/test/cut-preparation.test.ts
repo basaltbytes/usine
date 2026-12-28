@@ -260,6 +260,33 @@ it.live(
     ),
 );
 
+it.live("applies a start effect that a restart cut again, without spending another Attempt", () =>
+  withInstance((directory) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { blocks, reached } = yield* blocking;
+        const first = yield* startEngine(directory, () => Effect.never, {
+          effects: startEffects(["fixture.post"], () => blocks),
+        });
+        const accepted = yield* first.engine.submit(submission({ number: 46 }));
+        assert(accepted._tag === "Claimed");
+        yield* reached;
+        yield* first.stop;
+
+        let posts = 0;
+        const execution = yield* blocking;
+        const { engine } = yield* startEngine(directory, () => execution.blocks, {
+          effects: startEffects(["fixture.post"], () => Effect.sync(() => void (posts += 1))),
+        });
+        yield* execution.reached;
+        assert.strictEqual(posts, 1);
+        const { attempts } = yield* engine.inspect(accepted.runId);
+        assert.deepStrictEqual(startTags(attempts), ["Event", "AfterRestart"]);
+      }),
+    ),
+  ),
+);
+
 it.live(
   "resumes the interrupted start effect of a replacement Attempt with the key and context that it began with",
   () =>

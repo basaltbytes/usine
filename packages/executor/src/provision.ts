@@ -206,6 +206,8 @@ export interface ProvisionedWorktree {
    * repeat a harvest whose result was not stored.
    */
   readonly keepForReattach: Effect.Effect<void>;
+  /** Returns whether the release after `exit` leaves the checkout in place for a reattachment. */
+  readonly staysForReattach: (exit: Exit.Exit<unknown, unknown>) => Effect.Effect<boolean>;
   /**
    * Skips salvage and checkout removal when the scope closes, because the parent task may still
    * run in the checkout. The executor reconciles it once a stop is confirmed (#523).
@@ -332,6 +334,16 @@ const registerRelease = Effect.fn("Executor.registerRelease")(function* <E exten
     );
     return true;
   });
+  /** Returns why the release after `exit` leaves the checkout in place, or `None`. */
+  const keptForAfter = Effect.fnUntraced(function* (exit: Exit.Exit<unknown, unknown>) {
+    const launchedWith = yield* Ref.get(recorder);
+    const requested = yield* Ref.get(kept);
+    return Option.orElse(requested, () =>
+      Option.isSome(reattachment) && Exit.isFailure(exit) && Option.isNone(launchedWith)
+        ? Option.some<KeptFor>("reattach")
+        : Option.none(),
+    );
+  });
   // `kept` is checked even after a successful launch: a failed result write keeps the checkout.
   yield* Effect.addFinalizer(
     Effect.fn("Executor.releaseWorktree")(function* (exit) {
@@ -341,13 +353,7 @@ const registerRelease = Effect.fn("Executor.registerRelease")(function* <E exten
         repository: request.repository,
         host: options.host,
       });
-      const launchedWith = yield* Ref.get(recorder);
-      const requested = yield* Ref.get(kept);
-      const keptFor = Option.orElse(requested, () =>
-        Option.isSome(reattachment) && Exit.isFailure(exit) && Option.isNone(launchedWith)
-          ? Option.some<KeptFor>("reattach")
-          : Option.none(),
-      );
+      const keptFor = yield* keptForAfter(exit);
       if (Option.isSome(keptFor)) {
         yield* Deferred.succeed(salvaged, Option.none());
         yield* keeps(keptFor.value);
@@ -457,6 +463,8 @@ const registerRelease = Effect.fn("Executor.registerRelease")(function* <E exten
     salvaged: Deferred.await(salvaged),
     recordSalvage: (sink: SalvageSink) => Ref.set(recorder, Option.some(sink)),
     keepForReattach: Ref.set(kept, Option.some<KeptFor>("reattach")),
+    staysForReattach: (exit: Exit.Exit<unknown, unknown>) =>
+      Effect.map(keptForAfter(exit), Option.contains<KeptFor>("reattach")),
     keepUntilStopped: Ref.set(kept, Option.some<KeptFor>("unconfirmed-stop")),
   };
 });
@@ -733,6 +741,7 @@ export const provisionWorktree = Effect.fn("Executor.provisionWorktree")(functio
     salvaged: release.salvaged,
     recordSalvage: release.recordSalvage,
     keepForReattach: release.keepForReattach,
+    staysForReattach: release.staysForReattach,
     keepUntilStopped: release.keepUntilStopped,
     gitHooks,
   } satisfies ProvisionedWorktree;
@@ -783,6 +792,7 @@ export const reattachWorktree = Effect.fn("Executor.reattachWorktree")(function*
     salvaged: release.salvaged,
     recordSalvage: release.recordSalvage,
     keepForReattach: release.keepForReattach,
+    staysForReattach: release.staysForReattach,
     keepUntilStopped: release.keepUntilStopped,
     gitHooks,
   } satisfies ProvisionedWorktree;

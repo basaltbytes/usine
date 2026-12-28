@@ -40,7 +40,7 @@ const fixture = Effect.gen(function* () {
           Effect.andThen(Deferred.await(finished)),
           Effect.andThen(called("drained")),
         ),
-        handover: called("handover"),
+        handover: (meanwhile) => called("handover").pipe(Effect.andThen(meanwhile)),
       },
       {
         finish: (limit) =>

@@ -51,7 +51,9 @@ const waitsUntil = Effect.fn("test.waitsUntil")(function* (
   engine: RunEngine["Service"],
   release: Effect.Effect<unknown>,
 ) {
-  const handover = yield* Effect.forkScoped(engine.handover, { startImmediately: true });
+  const handover = yield* Effect.forkScoped(engine.handover(Effect.void), {
+    startImmediately: true,
+  });
   yield* Effect.sleep("50 millis");
   assert.strictEqual(handover.pollUnsafe(), undefined, "the handover waits for the phase");
   yield* release;
@@ -121,6 +123,45 @@ describe("a handover with one attempt", () => {
           yield* waitsUntil(engine, Deferred.succeed(harvested, undefined));
           const { run } = yield* engine.inspect(accepted.runId);
           assert.strictEqual(run.state._tag, "Succeeded", "the outcome is stored by then");
+        }),
+      ),
+    ),
+  );
+
+  it.live("waits while a report is harvested whose agent finished during the host's work", () =>
+    withInstance((directory) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const finished = yield* Deferred.make<void>();
+          const harvested = yield* Deferred.make<void>();
+          const hostWork = yield* Deferred.make<void>();
+          const { engine } = yield* startEngine(directory, (execution, io) =>
+            send(execution, io, 1, started).pipe(
+              Effect.andThen(Deferred.await(finished)),
+              Effect.andThen(send(execution, io, 2, final)),
+              Effect.andThen(Deferred.await(harvested)),
+              Effect.as(completion),
+            ),
+          );
+          const accepted = yield* engine.submit(submission({ number: 45 }));
+          assert(accepted._tag === "Claimed");
+          yield* reaches(engine, accepted.runId, "running");
+          const handover = yield* Effect.forkScoped(engine.handover(Deferred.await(hostWork)), {
+            startImmediately: true,
+          });
+          yield* Deferred.succeed(finished, undefined);
+          yield* reaches(engine, accepted.runId, "finishing");
+          yield* Deferred.succeed(hostWork, undefined);
+          yield* Effect.sleep("50 millis");
+          assert.strictEqual(
+            handover.pollUnsafe(),
+            undefined,
+            "the handover waits for the harvest",
+          );
+          yield* Deferred.succeed(harvested, undefined);
+          yield* Fiber.join(handover);
+          const { run } = yield* engine.inspect(accepted.runId);
+          assert.strictEqual(run.state._tag, "Succeeded");
         }),
       ),
     ),
