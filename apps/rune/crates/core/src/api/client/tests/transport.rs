@@ -2,7 +2,9 @@ use std::io::Write;
 
 use super::*;
 
-async fn serve(
+/// Keeps every connection open, and reports each request with the number of its connection.
+/// `reply` returns extra header lines, each with its CRLF, and the body.
+pub(crate) async fn serve(
     reply: impl Fn(&RecordedRequest) -> (&'static str, Vec<u8>) + Send + Sync + 'static,
 ) -> (
     String,

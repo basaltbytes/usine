@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use tokio::sync::mpsc;
 
 use super::*;
+use crate::api::client::tests::transport::serve;
 use crate::config::PersistedConfig;
 use crate::runtime::RuntimeHandle;
 
@@ -219,69 +220,51 @@ async fn reply(socket: &mut TcpStream, status: u16, body: Value) {
     socket.write_all(response.as_bytes()).await.unwrap();
 }
 
-/// Keeps every connection open, and reports each request's path and whether an earlier request
-/// used the same connection.
-async fn spawn_keep_alive_server() -> (String, mpsc::UnboundedReceiver<(String, bool)>) {
-    let (origin, listener) = loopback().await;
-    let (tx, requests) = mpsc::unbounded_channel();
-    tokio::spawn(async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            let tx = tx.clone();
-            tokio::spawn(async move {
-                let mut reused = false;
-                while let Some(req) = read_request(&mut socket).await {
-                    let body = match req.target.as_str() {
-                        "/api/versions" => json!({"release":"0.14.0","api":"0.14.0"}),
-                        _ => json!({"github":true}),
-                    };
-                    if tx.send((req.target, reused)).is_err() {
-                        return;
-                    }
-                    reply(&mut socket, 200, body).await;
-                    reused = true;
-                }
-            });
-        }
-    });
-    (origin, requests)
-}
-
-/// Catches a client that `RetryServer` builds again: it never sends `/api/versions` on a
-/// connection that already carried a request.
+/// Catches a client that `RetryServer` builds again: its request never arrives on a connection
+/// that the launch opened before sign-in.
 ///
-/// One retry can't tell. The client also opens a connection when a request starts before the
+/// One launch can't tell. The client also opens a connection when a request starts before the
 /// previous one returns to the pool, and uses the one that is ready first.
 #[tokio::test]
 async fn retry_reuses_the_connection_opened_before_sign_in() {
-    const RETRIES: usize = 10;
-
-    let (origin, mut requests) = spawn_keep_alive_server().await;
-    let mut config = PersistedConfig::default();
-    config.upsert_remote_connection(origin, None);
-    let app = launch(config, LaunchOptions::default(), None);
-    let reused = tokio::time::timeout(Duration::from_secs(30), async {
-        let mut start = 0;
-        for _ in 0..=RETRIES {
-            let (path, reused) = requests.recv().await.unwrap();
-            assert_eq!(path, "/api/versions");
-            if reused {
-                return true;
+    for _ in 0..10 {
+        let (origin, mut requests) = serve(|request| {
+            let body = match request.target.as_str() {
+                "/api/versions" => json!({"release":"0.14.0","api":"0.14.0"}),
+                _ => json!({"github":true}),
+            };
+            ("", body.to_string().into_bytes())
+        })
+        .await;
+        let mut config = PersistedConfig::default();
+        config.upsert_remote_connection(origin, None);
+        let app = launch(config, LaunchOptions::default(), None);
+        let reused = tokio::time::timeout(Duration::from_secs(30), async {
+            let mut opened = HashSet::new();
+            for path in ["/api/versions", "/api/auth/info"] {
+                let (connection, request) = requests.recv().await.unwrap();
+                assert_eq!(request.target, path);
+                opened.insert(connection);
             }
-            assert_eq!(requests.recv().await.unwrap().0, "/api/auth/info");
             app.sink
-                .wait_for(start, |event| {
+                .wait_for(0, |event| {
                     matches!(event, BackendEvent::SignedOut { .. }).then_some(())
                 })
                 .await;
-            start = app.sink.len();
+
             assert!(app.handle.send(AppCommand::RetryServer));
+            let (connection, request) = requests.recv().await.unwrap();
+            assert_eq!(request.target, "/api/versions");
+            opened.contains(&connection)
+        })
+        .await
+        .unwrap();
+        app.handle.shutdown_and_wait();
+        if reused {
+            return;
         }
-        false
-    })
-    .await
-    .unwrap();
-    app.handle.shutdown_and_wait();
-    assert!(reused, "no retry reused a connection");
+    }
+    panic!("no retry reused a connection");
 }
 
 #[tokio::test]

@@ -1187,7 +1187,7 @@ fn remote_client_validates_origin_scheme_and_rejects_cleartext_non_loopback() {
 }
 
 mod remote;
-mod transport;
+pub(crate) mod transport;
 
 #[tokio::test]
 async fn conversation_unread_count_uses_the_member_endpoint() {
