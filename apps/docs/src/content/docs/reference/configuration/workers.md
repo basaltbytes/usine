@@ -57,7 +57,7 @@ Fields belong to `container` on an SSH worker.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `image` | image reference | release worker image | Container image with Git, `gh`, Node.js, and child harnesses (content-addressed tag per release). |
+| `image` | image reference | release worker image | Container image with Git, `gh`, Node.js, and child harnesses (content-addressed tag per release). See [Moving tags](#moving-tags). |
 | `cpus` | number > 0 | host CPUs ÷ slots | CPU quota per attempt (minimum `0.01`). |
 | `memory_mib` | integer ≥ 256 | (host MiB − 1024) ÷ slots | Memory limit per attempt. |
 | `pids` | integer ≥ 64 | (host process cap − 1024) ÷ slots | Process limit per attempt. |
@@ -75,6 +75,21 @@ container:
 **Instance > Workers** displays applied and derived limits. `/etc/usine/container-runtime` selects Podman or Docker (defaulting to Podman if both exist); without a container runtime, fixed SSH workers run in degraded shared-user mode.
 
 Each container mounts only its attempt checkout, credentials, persistent session directory (such as `<root>/workers/<name>/claude/<attempt>` for Claude Code resume across restarts), and shared `usine-pnpm-store` and `usine-turbo-cache` volumes (and omits host login files when a gateway or provisioner supplies credentials). Custom images must match the SSH user's UID with home `/home/usine` and pre-create `~/.cache/turbo`, `~/.local/share/pnpm/store`, `~/.config`, and `~/.local/state`.
+
+### Moving tags
+
+The tag of `container.image` decides when usine pulls the image:
+
+| Reference | Examples | Pulled |
+| --- | --- | --- |
+| A tag without a digit, or no tag | `desktop`, `latest` | At preflight and before each new attempt. |
+| A tag with a digit, or a digest | `node-24`, `1.2`, `desktop-claude-2.1.354-…`, `@sha256:…` | At preflight, and before an attempt only if the machine doesn't have the image. |
+
+With a moving tag, the next attempt after a build uses the new image, and running attempts keep theirs. If a pull fails, attempts use the image on the machine, and usine logs a warning. Saving a configuration doesn't pull an image that the machine already has.
+
+When a pull changes the image, usine logs the old and the new digest at Info. **Instance > Workers** shows the digest in use: the registry's digest, or the image ID for an image that you built on the machine.
+
+Use a full tag or a digest to keep the same tools in every attempt, or when the latest image has harness versions that your usine release doesn't support.
 
 ### Free disk space and older images
 

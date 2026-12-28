@@ -49,6 +49,17 @@ After pulling a new attempt image, usine prunes older images from that repositor
 
 For later edits, use the web UI or `EDITOR=vi usine config edit worker worker-one`. See [Attempt containers](/reference/configuration/workers/#attempt-container) for image and cache details, or [Configure a gateway](/guides/configure-a-gateway/) to keep credentials off the worker.
 
+## Use the desktop image
+
+Attempts that build the usine desktop app need Rust and the app's Linux libraries, which the default attempt image doesn't have. Set the desktop image on the worker:
+
+```yaml
+container:
+  image: ghcr.io/basaltbytes/usine-worker:desktop
+```
+
+The `desktop` tag moves to the latest image built from `main`. usine pulls it at preflight and before each new attempt, and the worker's page shows the digest in use. Pin a full `desktop-…` tag if your usine release is older than `main`, or to keep the same tools in every attempt. See [Moving tags](/reference/configuration/workers/#moving-tags).
+
 ## Home worker on a Mac
 
 To run an SSH worker on a Mac, use an always-on Linux VM in OrbStack or Lima (arm64 on Apple Silicon, which the default attempt image supports). Allocate at least 3 GiB per concurrent attempt plus memory for the VM, and use NAT networking rather than bridged networking.
