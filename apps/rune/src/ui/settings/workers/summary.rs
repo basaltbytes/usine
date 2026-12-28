@@ -1,6 +1,6 @@
 //! Read-only worker facts: core settings, provisioner, container, and gateway.
 
-use rune::{Color, col, text};
+use rune::{Color, El, col, text};
 use serde_json::Value;
 use usine_rune_core::api::types::{ContainerLimitsView, ContainerView, WorkerConfigurationView};
 
@@ -62,6 +62,17 @@ fn format_container_limits_summary(
     });
 
     (shown, derived_note)
+}
+
+/// The digest of the image that new attempt containers start from, if the worker reports one.
+pub(super) fn image_digest(worker: &WorkerConfigurationView, theme: &UsineTheme) -> Option<El> {
+    let digest = worker.image_digest.as_deref()?;
+    Some(
+        text(digest.to_owned())
+            .font(theme.mono_sm())
+            .color(theme.colors.text)
+            .wrap_anywhere(),
+    )
 }
 
 /// The stored connection settings, for people who can't edit them.
@@ -306,6 +317,12 @@ pub(super) fn worker_facts_section(
             ),
             theme,
         ));
+        if let Some(digest) = image_digest(worker, theme) {
+            facts =
+                facts
+                    .child(field_divider(theme))
+                    .child(fact_row("Image digest", digest, theme));
+        }
         let mut limits_col = col().gap(2.0).items_end();
         if let Some(s) = shown_limits {
             limits_col = limits_col.child(

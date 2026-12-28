@@ -14,6 +14,7 @@ use super::serialize::{
     ensure_worker_object, get_path, get_path_str, parse_csv_unique, set_nested_value,
     set_worker_kind,
 };
+use super::summary::image_digest;
 use crate::state::AppState;
 use crate::theme::UsineTheme;
 use crate::ui::components::{SegmentedControl, Switch};
@@ -303,6 +304,11 @@ pub(super) fn worker_form_sections(
                         false,
                         theme,
                     ))
+                    .children(
+                        live_worker
+                            .and_then(|worker| image_digest(worker, theme))
+                            .map(|digest| field_block("Image digest", None, None, digest, theme)),
+                    )
                     .child(nested_text_field(
                         state,
                         worker_name,
