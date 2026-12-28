@@ -156,6 +156,14 @@ export class WorkerCapabilityError extends Schema.TaggedError<
    *   network, server type, or location doesn't exist there.
    */
   capability: WorkerCapability,
+  /**
+   * The Attempt image, if the check of its user refused it: the machine can't run it, or its user
+   * can't write the checkouts. Another machine of the Worker refuses it too. `None` for any other
+   * failure, such as an image that can't be pulled.
+   */
+  refusedImage: Schema.Option(ContainerImage).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
   progress,
   message: Schema.NonEmptyString,
   /** The observed value, for example unrecognized `git --version` output or the harness readiness report. */
@@ -631,7 +639,8 @@ export class WorkerMachines extends Context.Service<
      * Reuses an eligible idle machine or creates one on `worker` for the persisted `attemptId`, labeled with the instance,
      * Worker, Run, and Attempt, and waits until it answers over SSH. The first machine after the configured
      * check interval also gets the preflight checks of `brains`, whose failure is a `WorkerCapabilityError`.
-     * A provider that refuses the creation request itself, which a retry repeats, also fails with one.
+     * A provider that refuses the creation request itself, which a retry repeats, also fails with one,
+     * and so does a machine that refuses the Attempt image, with `refusedImage`.
      * Call only before preparing the Attempt. A retry first deletes machines from its earlier failed creation.
      * Reused machines always get preflight. On failure or interruption, deletes the machine.
      */

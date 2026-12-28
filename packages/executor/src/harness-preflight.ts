@@ -36,6 +36,7 @@ const withProgress = (
     ? WorkerCapabilityError.make({
         worker: error.worker,
         capability: error.capability,
+        refusedImage: error.refusedImage,
         message: error.message,
         progress,
         cause: error.cause,

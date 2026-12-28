@@ -87,7 +87,9 @@ The tag of `container.image` decides when usine pulls the image:
 
 With a moving tag, the next attempt after a build uses the new image, and running attempts keep theirs. If a pull fails, attempts use the image on the machine, and usine logs a warning. Saving a configuration doesn't pull a moving tag: usine checks the image that the machine has, and the next attempt pulls the tag before its checkout. If the machine doesn't have the image, a preflight pulls it after the save, before the worker takes attempts. An attempt's pull has no time limit of its own.
 
-usine checks the user ID of each new image before an attempt uses it. If the image can't write the attempts' checkouts, the worker takes no attempts until a preflight passes. usine retries preflight after `1`, `2`, and `5` minutes, then every `10` minutes.
+usine checks the user ID of each new image before an attempt uses it. If the image can't write the attempts' checkouts, the worker takes no attempts until a preflight passes. usine retries preflight after `1`, `2`, and `5` minutes, then every `10` minutes. The attempt that got the image fails as an infrastructure failure, and usine retries it.
+
+On a provisioned worker, usine also deletes the machine that refused the image. Preflight of a provisioned worker creates no machine, so it can pass while the image is still wrong. The machine of the next attempt then checks the image again.
 
 When a pull changes the image, usine logs the old and the new digest at Info. **Instance > Workers** shows the digest in use: the registry's digest, or the image ID for an image that you built on the machine or whose digest the container runtime can't tell.
 
@@ -145,7 +147,7 @@ Fields belong to `provisioner` on an SSH worker.
 | `reuse.attempts` | integer, 1–100000 | omitted | Maximum attempts per machine (Hetzner and Boat only; required with `reuse.max_age`). |
 | `reuse.max_age` | duration up to `24d` | omitted | Maximum machine age (`s`, `m`, `h`, or `d`; Hetzner and Boat only). |
 
-Preflight validates provider credentials and settings without creating a machine; creation failures back off exponentially while other workers continue (failed machine checks mark the worker's preflight failed on **Instance > Workers** and **Overview** until a machine succeeds). Machine reuse requires containers, cleans checkouts and credentials between attempts, and retires machines on age limits, cleanup failures, or shutdown. Orphan machines are swept every three minutes.
+Preflight validates provider credentials and settings without creating a machine; creation failures back off exponentially while other workers continue, except when a new machine [refuses the attempt image](#moving-tags) (failed machine checks mark the worker's preflight failed on **Instance > Workers** and **Overview** until a machine succeeds). Machine reuse requires containers, cleans checkouts and credentials between attempts, and retires machines on age limits, cleanup failures, or shutdown. Orphan machines are swept every three minutes.
 
 ## Hetzner provisioner
 

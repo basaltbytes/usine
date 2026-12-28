@@ -60,7 +60,7 @@ import {
 import { credentialHolderOf } from "../credential-holders.ts";
 import { type LeaseCandidate, aheadCount, leaseOrder, passedCount } from "../lease-order.ts";
 import { type ProvisioningPause, type QueuedRun, WorkerStatus } from "../worker-status.ts";
-import { asAttemptFailure, holdsWorker } from "./attempt-failure.ts";
+import { asAttemptFailure, holdsWorker, refusesImage } from "./attempt-failure.ts";
 import { type ImageDigests, noImageDigests, publishingImageChange } from "./image-digests.ts";
 import { type PassedCheck, preflightFor } from "./preflight.ts";
 import { decisionsWithNewLists, type PreflightRoster, reloadChecks, rosterOf } from "./roster.ts";
@@ -879,7 +879,8 @@ export const stepExecutorLayer = (
 
       /**
        * Creates a machine for the persisted Attempt, or adopts its machine on reattachment.
-       * Creation failures retry within this Attempt without consuming an engine retry.
+       * Creation failures retry within this Attempt without consuming an engine retry, except a
+       * refused Attempt image, which fails the Attempt and holds the Worker until a preflight passes.
        */
       const machineForAttempt = Effect.fn("WorkerScheduler.machineForAttempt")(function* (
         execution: Execution,
@@ -917,6 +918,7 @@ export const stepExecutorLayer = (
             );
             return;
           }
+          const failuresBefore = yield* preflight.failureCount(worker);
           const created = yield* Effect.uninterruptibleMask((restore) =>
             restore(
               machines.create(worker, execution.run, attemptId, roster.brains, roster.decisions),
@@ -933,6 +935,13 @@ export const stepExecutorLayer = (
               );
               continue;
             }
+            if (refusesImage(created.failure)) {
+              yield* preflight.attemptFailed(worker, roster, created.failure);
+              // The provider created the machine, so no earlier failure delays the next one.
+              yield* provisioning.clear(worker);
+              yield* Effect.logInfo("The new machine refused the image; the Attempt fails", fields);
+              return yield* created.failure;
+            }
             if (created.failure._tag === "WorkerCapabilityError")
               yield* preflight.machineFailed(worker, roster, created.failure);
             yield* provisioning.pause(worker, created.failure);
@@ -940,7 +949,7 @@ export const stepExecutorLayer = (
             continue;
           }
           yield* provisioning.clear(worker);
-          yield* preflight.machineCreated(worker, created.success.checked);
+          yield* preflight.machineCreated(worker, created.success.checked, failuresBefore);
           yield* Effect.logInfo("Machine ready for the persisted Attempt", {
             ...fields,
             machine: created.success.id,

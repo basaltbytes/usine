@@ -296,24 +296,35 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
 
   /**
    * Records a machine that the Worker created: its check if it got one, or else the record from
-   * before the machine creation failures that the current record shows.
+   * before the machine creation failures that the current record shows. The creation started at
+   * `failuresBefore`, and a superseded check isn't recorded.
    */
   const machineCreated = Effect.fn("WorkerScheduler.recordMachineCreation")(function* (
     worker: WorkerName,
     checked: Option.Option<MachineCheck>,
+    failuresBefore: number,
   ) {
     yield* Effect.annotateCurrentSpan({ worker });
     if (Option.isSome(checked)) {
       const { brains, decisions, containerLimits, findings, gatewayUpgrade, models } =
         checked.value;
       const checkedAt = yield* DateTime.now;
-      const replaced = yield* record(
+      const recorded = yield* unlessSuperseded(
         worker,
-        { brains, decisions },
-        checkedAt,
-        Result.succeed({ ...fullPreflight, containerLimits, findings, gatewayUpgrade, models }),
+        failuresBefore,
+        record(
+          worker,
+          { brains, decisions },
+          checkedAt,
+          Result.succeed({ ...fullPreflight, containerLimits, findings, gatewayUpgrade, models }),
+        ),
       );
-      yield* logReplaced(worker, replaced);
+      if (Option.isNone(recorded))
+        return yield* Effect.logInfo(
+          "Ignored the check of a new machine; scheduling stays disabled",
+          { worker, reason: SUPERSEDED_REASON },
+        );
+      yield* logReplaced(worker, recorded.value);
       return yield* changed(worker);
     }
     const restored = yield* TxRef.modify(records, (state) => {
@@ -929,6 +940,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     refresh,
     check,
     probeReload,
+    failureCount,
     machineFailed,
     attemptFailed,
     machineCreated,

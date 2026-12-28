@@ -2,20 +2,24 @@
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { AttemptId } from "@usine/core/attempt";
+import { InfraFailure } from "@usine/core/attempt/failure";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { RunId } from "@usine/core/run";
-import { ImageDigest, WorkerName } from "@usine/core/worker";
+import { ContainerImage, ImageDigest, MachineId, WorkerName } from "@usine/core/worker";
 import { StepExecutor } from "@usine/engine/step-executor";
 import {
   Executor,
   ExecutorOperationError,
   fullPreflight,
+  MachineGrant,
+  MachineHold,
   WorkerCapabilityError,
   WorkerMachines,
 } from "@usine/executor";
 import { SshWorkers } from "@usine/executor/ssh";
 import {
+  ConfigProvider,
   Context,
   Deferred,
   Effect,
@@ -31,7 +35,7 @@ import { TestClock } from "effect/testing";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { sshStepExecutorLayer } from "../src/ssh.ts";
 import { type WorkerPreflight, WorkerStatus } from "../src/worker-status.ts";
-import { submission } from "./local-worker/support.ts";
+import { submission, testMachineCheck } from "./local-worker/support.ts";
 import { fixedConfigLayer } from "./support/current-instance.ts";
 import { testExecution } from "./support/execution.ts";
 import { testAppLayer } from "./support/github-app.ts";
@@ -54,7 +58,11 @@ const sink = {
 };
 
 /** Builds the SSH composition of the current instance with `executor`, after its startup checks. */
-const sshContext = Effect.fnUntraced(function* (executor: Layer.Layer<Executor>) {
+const sshContext = Effect.fnUntraced(function* (
+  executor: Layer.Layer<Executor>,
+  // The SSH executor provides it for Workers with a fixed machine too.
+  machines: Partial<WorkerMachines["Service"]> = { provisions: () => Effect.succeed(false) },
+) {
   const { config } = yield* (yield* CurrentInstance).get;
   return yield* Layer.build(
     sshStepExecutorLayer(config, []).pipe(
@@ -67,13 +75,7 @@ const sshContext = Effect.fnUntraced(function* (executor: Layer.Layer<Executor>)
           imageDigests: Effect.succeed(new Map()),
         }),
       ),
-      // The SSH executor provides it for Workers with a fixed machine too.
-      Layer.provide(
-        Layer.mock(WorkerMachines)({
-          provisions: () => Effect.succeed(false),
-          machines: Effect.succeed([]),
-        }),
-      ),
+      Layer.provide(Layer.mock(WorkerMachines)({ machines: Effect.succeed([]), ...machines })),
       Layer.provide(testAppLayer),
     ),
   ).pipe(Effect.flatMap(startupChecked));
@@ -426,5 +428,154 @@ describe("a Worker whose check fails while an Attempt prepares, as on a new imag
           );
         }).pipe(Effect.scoped),
       ),
+  );
+});
+
+const provisionedWorker = `  - name: ${worker}
+    kind: ssh
+    max_concurrent_attempts: 2
+    root: /srv/usine
+    provisioner:
+      provider: hetzner
+      token_env: TOKEN
+      server_type: cx33
+      location: nbg1
+      image: image
+      ssh_key: key
+`;
+
+describe("a provisioned Worker whose new machine refuses the image", () => {
+  const image = ContainerImage.make("ghcr.io/example/attempt:desktop");
+  const message = "The image runs as another user.";
+  const refusal = WorkerCapabilityError.make({
+    worker,
+    capability: "container",
+    refusedImage: Option.some(image),
+    message,
+    cause: new Error("user IDs 1000 and 2001"),
+  });
+
+  /** Builds the scheduler with a Worker whose machine creations and later preflights the test ends. */
+  const heldCreations = Effect.gen(function* () {
+    const creations = yield* Queue.unbounded<Deferred.Deferred<void, WorkerCapabilityError>>();
+    const preflights = yield* Queue.unbounded<Deferred.Deferred<void>>();
+    let started = false;
+    const context = yield* sshContext(
+      Layer.mock(Executor)({
+        kind: "ssh",
+        preflight: () =>
+          Effect.gen(function* () {
+            if (!started) return fullPreflight;
+            const passed = yield* Deferred.make<void>();
+            yield* Queue.offer(preflights, passed);
+            yield* Deferred.await(passed);
+            return fullPreflight;
+          }),
+        prepare: () =>
+          ExecutorOperationError.make({
+            operation: "prepare",
+            message: "The test stops at preparation",
+            cause: new Error("stop"),
+          }),
+      }),
+      {
+        provisions: () => Effect.succeed(true),
+        release: () => Effect.void,
+        create: (_worker, run) =>
+          Effect.gen(function* () {
+            const created = yield* Deferred.make<void, WorkerCapabilityError>();
+            yield* Queue.offer(creations, created);
+            yield* Deferred.await(created);
+            return MachineGrant.make({
+              hold: MachineHold.make(run.id),
+              id: MachineId.make("101"),
+              worker,
+              provider: "hetzner",
+              checked: Option.some(testMachineCheck),
+            });
+          }),
+      },
+    ).pipe(
+      Effect.provideService(
+        ConfigProvider.ConfigProvider,
+        ConfigProvider.fromUnknown({ TOKEN: "hcloud-token-for-tests" }),
+      ),
+    );
+    started = true;
+    const steps = Context.get(context, StepExecutor);
+    const status = Context.get(context, WorkerStatus);
+    const reserve = (run: string) =>
+      steps.reserve(RunId.make(run), submission(1), Option.none()).pipe(Effect.forkChild);
+    /** Starts an Attempt, and returns it with its machine creation, which waits for the test. */
+    const attempt = Effect.fnUntraced(function* (run: string) {
+      const lease = yield* reserve(run).pipe(Effect.flatMap(Fiber.join), bounded);
+      const execution = testExecution({
+        runId: RunId.make(run),
+        attemptId: AttemptId.make(`${run}/execute/1`),
+        worker,
+        reattach: false,
+      });
+      const running = yield* steps
+        .execute(execution, sink)
+        .pipe(Effect.flip, Effect.ensuring(lease.release), Effect.forkChild);
+      return { running, creation: yield* Queue.take(creations).pipe(bounded) };
+    });
+    return {
+      attempt,
+      creations,
+      held: { capacity: 0, unavailable: [{ worker, message }], prerequisites: ["Failed" as const] },
+      preflight: Queue.take(preflights).pipe(bounded),
+      reserve,
+      state: stateOf(status),
+      status,
+    };
+  });
+
+  it.effect("fails the Attempt for a retry, and gives no lease before a later preflight", () =>
+    withWorkers(provisionedWorker, () =>
+      Effect.gen(function* () {
+        const machines = yield* heldCreations;
+        const { running, creation } = yield* machines.attempt("run-refused");
+        yield* Deferred.fail(creation, refusal);
+        const failure = yield* Fiber.join(running).pipe(bounded);
+        assert(Schema.is(InfraFailure)(failure), failure._tag);
+        assert.strictEqual(failure.message, message);
+
+        const next = yield* machines.reserve("run-next");
+        // Longer than the first pause after a failed creation.
+        yield* TestClock.adjust("45 seconds");
+        const waiting = yield* machines.state;
+        assert.deepStrictEqual(waiting, machines.held);
+        assert.isUndefined(next.pollUnsafe(), "the next Run waits for a preflight");
+        const creations = yield* Queue.size(machines.creations);
+        assert.strictEqual(creations, 0);
+        const pauses = yield* machines.status.provisioning;
+        assert.deepStrictEqual(pauses, []);
+
+        yield* TestClock.adjust("15 seconds");
+        const preflight = yield* machines.preflight;
+        assert.isUndefined(next.pollUnsafe(), "the preflight still runs");
+        yield* Deferred.succeed(preflight, undefined);
+        const lease = yield* Fiber.join(next).pipe(bounded);
+        assert.strictEqual(lease.worker, worker);
+      }).pipe(Effect.scoped),
+    ),
+  );
+
+  it.effect("stays failed when a machine that it created before the refusal passes its check", () =>
+    withWorkers(provisionedWorker, () =>
+      Effect.gen(function* () {
+        const machines = yield* heldCreations;
+        const earlier = yield* machines.attempt("run-earlier");
+        const refused = yield* machines.attempt("run-refused");
+        yield* Deferred.fail(refused.creation, refusal);
+        yield* Fiber.join(refused.running).pipe(bounded);
+
+        yield* Deferred.succeed(earlier.creation, undefined);
+        yield* Fiber.join(earlier.running).pipe(bounded);
+        const state = yield* machines.state;
+        assert.deepStrictEqual(state, machines.held);
+      }).pipe(Effect.scoped),
+    ),
   );
 });

@@ -1,6 +1,12 @@
 import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
-import type { ReattachmentError, WorkerCapability, WorkerCapabilityError } from "@usine/executor";
-import { Match } from "effect";
+import type { ContainerImage } from "@usine/core/worker";
+import type {
+  MachineUnavailableError,
+  ReattachmentError,
+  WorkerCapability,
+  WorkerCapabilityError,
+} from "@usine/executor";
+import { Match, Option } from "effect";
 
 const HOLDING: ReadonlySet<WorkerCapability> = new Set(["disk", "container"]);
 
@@ -10,6 +16,12 @@ const HOLDING: ReadonlySet<WorkerCapability> = new Set(["disk", "container"]);
  */
 export const holdsWorker = (error: ReattachmentError): error is WorkerCapabilityError =>
   error._tag === "WorkerCapabilityError" && HOLDING.has(error.capability);
+
+/** Returns whether `error`, from the creation of a machine, is its refusal of the Attempt image. */
+export const refusesImage = (
+  error: MachineUnavailableError | WorkerCapabilityError,
+): error is WorkerCapabilityError & { readonly refusedImage: Option.Some<ContainerImage> } =>
+  error._tag === "WorkerCapabilityError" && Option.isSome(error.refusedImage);
 
 // Only errors that a retry can avoid become the `InfraFailure` that the engine retries. A Worker
 // that `holdsWorker` applies to waits for a preflight that passes, so the retry can run there or

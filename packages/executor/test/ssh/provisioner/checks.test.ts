@@ -420,6 +420,40 @@ it.live.each([
   }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), address)));
 });
 
+// A retry on another machine gets the same image, so the caller must tell it from a machine's failure.
+it.live.each([
+  { check: "its preflight", checkedBefore: false },
+  { check: "the check of its image alone", checkedBefore: true },
+])("names the image that a new machine refuses in $check, and deletes the machine", (mode) => {
+  const machine = fakeMachine();
+  machine.state.docker = "running";
+  const providers = fakeProviders();
+  const image = ContainerImage.make("ghcr.io/example/attempt:desktop");
+  const refused = fakeImageId("b0");
+  const address = {
+    ...imagePullAddress,
+    container: { ...imagePullAddress.container, image: Option.some(image) },
+  };
+  return Effect.gen(function* () {
+    const machines = yield* WorkerMachines;
+    if (mode.checkedBefore) {
+      const first = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, []);
+      yield* machines.release(first.hold);
+    }
+    machine.state.pulledImageId = refused;
+    machine.state.imageUserIds.set(refused, "2001");
+
+    const error = yield* machines
+      .create(WORKER, MACHINE_RUN, request.attemptId, [])
+      .pipe(Effect.flip);
+
+    assert(error._tag === "WorkerCapabilityError", error._tag);
+    assert.strictEqual(error.capability, "container");
+    assert.deepStrictEqual(error.refusedImage, Option.some(image));
+    assert.strictEqual(providers.hetzner.servers.size, 0);
+  }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, address)));
+});
+
 // The provider sets the guidance and the mode sets the check, so each provider runs one mode.
 for (const [provider, address, mode] of [
   ["hetzner", hetznerAddress, "preflight"],

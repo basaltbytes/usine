@@ -158,6 +158,14 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
     const worker = machine.address.name;
     const host = machine.shell.destination;
     const fields = { worker, host, image, imageId: local.id, runtime };
+    const refused = (message: string, cause: unknown) =>
+      WorkerCapabilityError.make({
+        worker,
+        capability: "container",
+        refusedImage: Option.some(image),
+        message,
+        cause,
+      });
     yield* Effect.annotateCurrentSpan(fields);
     const passed = passedImages.get(machine.address) ?? new Set();
     passedImages.set(machine.address, passed);
@@ -184,8 +192,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
       exitCode: ids.exitCode,
     });
     if (ids.exitCode !== 0)
-      return yield* containerGap(
-        worker,
+      return yield* refused(
         `SSH worker "${worker}" can't run the attempt image ${image}`,
         new Error(ids.stderr.trim() || `exit code ${ids.exitCode}`),
       );
@@ -193,12 +200,11 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
       ids.stdout.trim().split(/\s+/u),
     ).pipe(
       Effect.mapError((cause) =>
-        containerGap(worker, "The image user probe returned invalid UID/GID values", cause),
+        refused("The image user probe returned invalid UID/GID values", cause),
       ),
     );
     if (hostId !== imageId || hostGid !== imageGid)
-      return yield* containerGap(
-        worker,
+      return yield* refused(
         `The attempt image ${image} runs as user ID ${imageId} and group ID ${imageGid}, and the SSH user of worker "${worker}" has ID ${hostId} and group ID ${hostGid}, so its containers can't write the checkouts. Build the image with --build-arg USINE_UID=${hostId}.`,
         new Error(`user IDs ${hostId} and ${imageId}`),
       );
