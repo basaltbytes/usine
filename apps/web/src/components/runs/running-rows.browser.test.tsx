@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { RunningRows } from "~/components/runs/running-rows";
 import { RunningSection } from "~/components/runs/running-section";
@@ -22,6 +22,27 @@ const card = () => document.querySelector("[data-slot=hover-card-content][data-o
 const row = (name: RegExp) => page.getByRole("link", { name });
 const text = (element: Element | null) =>
   (element?.textContent ?? "").replaceAll(/\s+/gu, " ").trim();
+/**
+ * Moves the pointer to a row, and stops the clock as the pointer arrives, because a hover can take
+ * longer than the card's delay. If the clock is fake before a hover, Vitest advances it meanwhile.
+ */
+const hoverStill = async (name: RegExp) => {
+  vi.useRealTimers();
+  await expect.element(row(name)).toBeInTheDocument();
+  row(name)
+    .element()
+    .addEventListener(
+      "pointerenter",
+      () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }),
+      { once: true },
+    );
+  await userEvent.hover(row(name));
+};
+/** Polls without moving the fake clock, which each retry otherwise advances by the interval. */
+const pollStill = <T,>(read: () => T) => expect.poll(read, { interval: 0 });
+/** Waits until a state update that already happened is on the page. */
+const rendered = () =>
+  new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
 beforeEach(async () => {
   await page.viewport(900, 700);
@@ -32,6 +53,8 @@ beforeEach(async () => {
   host = document.createElement("div");
   host.style.cssText = "width:262px;height:160px;overflow-y:auto;padding:0 8px;font-size:13px";
   document.body.append(host);
+  // Beside the rows. A row that renders under a pointer left by an earlier run starts its delay.
+  await userEvent.hover(document.body);
   root = createRoot(host);
   flushSync(() =>
     root.render(
@@ -44,6 +67,7 @@ beforeEach(async () => {
   );
 });
 afterEach(() => {
+  vi.useRealTimers();
   flushSync(() => root.unmount());
   client.clear();
   host.remove();
@@ -71,24 +95,28 @@ it("names each row by its issue, says its state apart, and marks the open run", 
 });
 
 it("opens one card after a delay, which follows the pointer and closes on Escape and on a scroll", async () => {
-  await userEvent.hover(row(/^#2017/u));
+  await hoverStill(/^#2017/u);
+  vi.advanceTimersByTime(349);
+  await rendered();
   expect(card()).toBeNull();
-  await expect.poll(() => text(card())).toContain("ready-for-agent added by usine-supervisor");
+  vi.advanceTimersByTime(1);
+  await pollStill(() => text(card())).toContain("ready-for-agent added by usine-supervisor");
   const first = card();
-  await userEvent.hover(row(/^#2005/u));
-  await expect.poll(() => text(card())).toContain("Out of memory");
-  // The open card shows the next row. A card that closed and waited for the delay of a first card
-  // would be another element.
+  await hoverStill(/^#2005/u);
+  await pollStill(() => text(card())).toContain("Out of memory");
+  // The open card shows the next row, without a delay. A card that closed and opened again would be
+  // another element.
   expect(card()).toBe(first);
   expect(document.querySelectorAll("[data-slot=hover-card-content]")).toHaveLength(1);
   await userEvent.keyboard("{Escape}");
   // Until the closing card is gone.
-  await expect.poll(() => document.querySelector("[data-slot=hover-card-content]")).toBeNull();
+  await pollStill(() => document.querySelector("[data-slot=hover-card-content]")).toBeNull();
 
-  await userEvent.hover(row(/^#2017/u));
-  await expect.poll(card).not.toBeNull();
+  await hoverStill(/^#2017/u);
+  vi.advanceTimersByTime(350);
+  await pollStill(card).not.toBeNull();
   host.scrollTop = 40;
-  await expect.poll(card).toBeNull();
+  await pollStill(card).toBeNull();
 });
 
 it("stays folded after a reload, and opens again", async () => {
