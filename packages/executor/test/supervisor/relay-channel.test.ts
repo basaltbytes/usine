@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import {
   connect,
   createServer as createNetServer,
+  type Server,
   type Socket,
   type NetConnectOpts,
 } from "node:net";
@@ -675,13 +676,72 @@ describe("the relay main and bridge, run on this host", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("connects the bridge once the relay listens on a socket that refused it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-main-" });
+      const path = `${directory}/relay.sock`;
+      const refused = `${directory}/refused`;
+      const listen = (server: Server, socket: string) =>
+        Effect.callback<void, Error>((resume) => {
+          server.once("error", (error) => resume(Effect.fail(error)));
+          server.listen(socket, () => resume(Effect.void));
+        });
+      // A socket file that no process listens on refuses connections, as the relay main's does
+      // between `bind` and `listen`. Closing a server removes only the path that it listened on.
+      const stale = createNetServer();
+      yield* listen(stale, `${directory}/stale.sock`);
+      yield* fs.rename(`${directory}/stale.sock`, path);
+      yield* Effect.callback<void>((resume) => {
+        stale.close(() => resume(Effect.void));
+      });
+      // Writes the file named by the last argument when a connection of the bridge is refused.
+      const observeRefusal = `
+        require("node:diagnostics_channel").subscribe("net.client.socket", ({ socket }) =>
+          socket.once("error", () =>
+            require("node:fs").writeFileSync(process.argv.at(-1), ""),
+          ),
+        );
+      `;
+      const [flag = "", script = "", ...argv] = bridgeMain(path);
+      const bridge = yield* startBridge(
+        ChildProcess.make("node", [flag, observeRefusal + script, ...argv, refused], {
+          stderr: "pipe",
+        }),
+        "host-test",
+        `${directory}/model.sock`,
+      );
+      yield* fs
+        .exists(refused)
+        .pipe(
+          Effect.repeat({ until: (exists) => exists, schedule: Schedule.spaced("10 millis") }),
+          Effect.timeout("10 seconds"),
+        );
+      const connected = yield* Deferred.make<void>();
+      const relay = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          createNetServer((socket) => {
+            socket.on("error", () => undefined);
+            Deferred.doneUnsafe(connected, Effect.void);
+          }),
+        ),
+        (server) => Effect.sync(() => server.close()),
+      );
+      yield* fs.remove(path);
+      yield* listen(relay, path);
+      yield* Deferred.await(connected).pipe(Effect.timeout("10 seconds"));
+      const exit = yield* bridge.exit;
+      assert.deepStrictEqual(exit, Option.none());
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
   it.live("reports a bridge that can't reach the relay main", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-main-" });
       yield* fs.writeFileString(`${directory}/relay.sock`, "not a socket");
       const bridge = yield* startBridge(
-        ChildProcess.make("node", bridgeMain(`${directory}/relay.sock`), { stderr: "pipe" }),
+        ChildProcess.make("node", bridgeMain(`${directory}/relay.sock`, 100), { stderr: "pipe" }),
         "host-test",
         `${directory}/model.sock`,
       );

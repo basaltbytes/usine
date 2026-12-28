@@ -48,6 +48,9 @@ const RELAY_START_TIMEOUT = "30 seconds";
 
 const RELAY_START_TIMEOUT_MILLIS = 30_000;
 
+/** How long the bridge has to connect to the relay main's socket, in milliseconds. */
+const BRIDGE_CONNECT_TIMEOUT_MILLIS = 10_000;
+
 /** The frame types of the relay channel. */
 export const FrameType = { open: 1, data: 2, end: 3, reset: 4 } as const;
 export type FrameType = (typeof FrameType)[keyof typeof FrameType];
@@ -157,34 +160,37 @@ bridgeServer.listen(bridgePath);
 `;
 
 /**
- * The bridge, which the orchestrator runs with `<runtime> exec --interactive`. Waits up to 10
- * seconds for the relay main's socket, connects to it, and pipes its stdin to the socket and the
- * socket to its stdout. Exits when its stdin ends or the socket closes, with 2 when it can't
- * connect and with 3 when the socket doesn't appear.
+ * The bridge, which the orchestrator runs with `<runtime> exec --interactive`. Waits for the relay
+ * main's socket, connects to it, and pipes its stdin to the socket and the socket to its stdout.
+ * The relay main's `bind` creates the socket file before its `listen` accepts connections, so the
+ * bridge tries again when its connection is refused, until the connect timeout in milliseconds.
+ * Exits when its stdin ends or the socket closes, with 2 when it can't connect and with 3 when the
+ * socket doesn't appear.
  */
 const BRIDGE_SCRIPT = String.raw`
 const net = require("node:net");
 const fs = require("node:fs");
-const path = process.argv[1];
-const deadline = Date.now() + 10000;
+const [path, connectTimeout] = process.argv.slice(1);
+const deadline = Date.now() + Number(connectTimeout);
 const fail = (code, message) => {
   process.stderr.write(message + "\n");
   process.exit(code);
 };
 const start = () => {
   if (!fs.existsSync(path)) {
-    if (Date.now() > deadline) fail(3, "the relay's socket " + path + " didn't appear within 10 seconds");
+    if (Date.now() > deadline) fail(3, "the relay's socket " + path + " didn't appear within " + connectTimeout + " ms");
     return setTimeout(start, 20);
   }
   const socket = net.connect(path);
   socket.on("connect", () => {
     process.stdin.pipe(socket);
     socket.pipe(process.stdout);
+    socket.on("close", () => process.exit(0));
   });
-  socket.on("close", () => process.exit(0));
-  socket.on("error", (error) =>
-    fail(2, "connecting to " + path + " failed with " + (error.code ?? error.message)),
-  );
+  socket.on("error", (error) => {
+    if (error.code === "ECONNREFUSED" && Date.now() <= deadline) return setTimeout(start, 20);
+    fail(2, "connecting to " + path + " failed with " + (error.code ?? error.message));
+  });
 };
 process.stdin.on("end", () => process.exit(0));
 start();
@@ -247,12 +253,14 @@ export const relayMain = relayMainArguments(
   RELAY_START_TIMEOUT_MILLIS,
 );
 
-/** The arguments of `node` that run the bridge to the relay main's socket at `bridgeSocket`. */
-export const bridgeMain = (bridgeSocket: string): ReadonlyArray<string> => [
-  "-e",
-  BRIDGE_SCRIPT,
-  bridgeSocket,
-];
+/**
+ * The arguments of `node` that run the bridge, which connects to the relay main's socket at
+ * `bridgeSocket` within `connectTimeoutMillis`.
+ */
+export const bridgeMain = (
+  bridgeSocket: string,
+  connectTimeoutMillis: number = BRIDGE_CONNECT_TIMEOUT_MILLIS,
+): ReadonlyArray<string> => ["-e", BRIDGE_SCRIPT, bridgeSocket, String(connectTimeoutMillis)];
 
 /** The arguments of `<runtime> exec` that run the bridge in `container`. */
 const bridgeArguments = (runtime: ContainerRuntime, container: string): ReadonlyArray<string> => [
