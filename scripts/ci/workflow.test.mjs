@@ -521,6 +521,23 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
     workflow.jobs.test["runs-on"],
     /format\('ci-\{0\}-\{1\}-\{2\}', github\.run_id, github\.run_attempt, matrix\.leg\) \|\| 'ubuntu-latest'/u,
   );
+  const onBlacksmith = "(vars.CI_BLACKSMITH == 'true' && inputs.hosted != true)";
+  for (const name of ["static", "test", "rune"]) {
+    assert.ok(
+      workflow.jobs[name]["runs-on"].startsWith(
+        `\${{ ${onBlacksmith} && 'blacksmith-8vcpu-ubuntu-2404' || `,
+      ),
+      `${name} runs on Blacksmith when CI_BLACKSMITH is set, except in a hosted dispatch`,
+    );
+  }
+  assert.ok(
+    workflow.jobs.watchdog.if.startsWith("vars.CI_BLACKSMITH != 'true' && "),
+    "the watchdog waits for ephemeral runners only",
+  );
+  assert.equal(
+    workflow.jobs["rune-windows"]["runs-on"],
+    "${{ vars.CI_BLACKSMITH_WINDOWS == 'true' && 'blacksmith-16vcpu-windows-2025' || 'windows-2025' }}",
+  );
   assert.equal(workflow.jobs.static.needs, undefined, "static queues immediately without prepare");
   assert.equal(
     workflow.jobs.test.needs,
@@ -951,7 +968,7 @@ test("nightly timing tests run at 03:00 UTC on main and allow manual dispatch", 
 test("the rune job checks formatting, Clippy, dependencies, tests, pins and app-audit with SHA-pinned actions", () => {
   const job = workflow.jobs.rune;
   assert.ok(job, "rune job exists");
-  assert.equal(job["runs-on"], "ubuntu-latest");
+  assert.match(job["runs-on"], / \|\| 'ubuntu-latest' \}\}$/u);
   assert.ok(
     job["timeout-minutes"] >= 40 && job["timeout-minutes"] <= 45,
     "a build without a cache takes about 25 minutes before the tests start",
