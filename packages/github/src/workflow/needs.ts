@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Clock, DateTime, Effect, Option, Schema } from "effect";
 import type { HttpClientResponse } from "effect/http";
 import { parse } from "yaml";
 import type { GitHubError } from "../error.ts";
@@ -75,17 +75,23 @@ const resolveNeeds = (file: WorkflowFile, jobs: ReadonlyArray<WorkflowJob>): Job
 /**
  * Reads the workflow file at `url` and returns which of `jobs` each of them needs. The jobs API
  * doesn't report `needs`. Leaves out a job that matches no definition or several, and jobs that match
- * the same definition of a single job. If the file can't be read or parsed, logs a warning and
- * returns no needs; a rate limit still fails.
+ * the same definition of a single job. If the file can't be read by `deadline` or can't be parsed,
+ * logs a warning and returns no needs; a rate limit still fails.
  */
 export const readJobNeeds = Effect.fn("GitHubChecks.readJobNeeds")(function* <R>(
   read: Effect.Effect<HttpClientResponse.HttpClientResponse, GitHubError, R>,
   url: string,
   jobs: ReadonlyArray<WorkflowJob>,
+  deadline: Option.Option<DateTime.Utc>,
 ) {
   yield* Effect.annotateCurrentSpan({ url });
-  return yield* read.pipe(
-    Effect.flatMap((response) => response.text),
+  const now = yield* Clock.currentTimeMillis;
+  const source = read.pipe(Effect.flatMap((response) => response.text));
+  return yield* Option.match(deadline, {
+    onNone: () => source,
+    onSome: (deadline) =>
+      Effect.timeout(source, Math.max(0, DateTime.toEpochMillis(deadline) - now)),
+  }).pipe(
     Effect.flatMap((source) =>
       Effect.try({
         try: () => decodeWorkflowFile(parse(source, { logLevel: "error" })),

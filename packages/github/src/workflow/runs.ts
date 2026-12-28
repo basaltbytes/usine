@@ -24,7 +24,7 @@ export class WorkflowJob extends Schema.Class<
   /**
    * The IDs of the run's jobs that the workflow file at the head lists in this job's `needs`. Read
    * only for a run with a failed job beside a canceled or unfinished one; otherwise empty, as it is
-   * when the file can't be read.
+   * when the file can't be read or isn't read in time.
    */
   needs: Schema.Array(WorkflowJobId).pipe(
     Schema.withConstructorDefault(Effect.succeed<ReadonlyArray<WorkflowJobId>>([])),

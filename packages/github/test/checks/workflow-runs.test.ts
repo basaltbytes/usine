@@ -1,7 +1,9 @@
 import { assert, it } from "@effect/vitest";
-import { Effect, Option } from "effect";
+import { DateTime, Effect, Layer, Option } from "effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import { TestClock } from "effect/testing";
 import { GitHubChecks, type WorkflowJob } from "../../src/checks.ts";
-import { head, json, repository, withClient } from "./support.ts";
+import { head, identityLayer, json, repository, withClient } from "./support.ts";
 
 const workflowRun = (
   id: number,
@@ -322,6 +324,51 @@ it.effect("a rate limit on the workflow file fails the read", () =>
   ),
 );
 
+// A CI wait at its deadline needs the runs and their jobs more than the needs.
+it.effect("a workflow file that isn't read by the deadline leaves out only its own needs", () => {
+  const run = (id: number) => ({
+    ...workflowRun(id, { name: "CI", workflow: id, number: 1, conclusion: "cancelled" }),
+    path: `.github/workflows/${id}.yml`,
+  });
+  const client = HttpClient.make((request) =>
+    request.url.includes("/contents/.github/workflows/2.yml")
+      ? TestClock.adjust("1 minute").pipe(Effect.andThen(Effect.never))
+      : Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            request.url.includes("/contents/")
+              ? new Response(workflowFile)
+              : request.url.includes("/jobs")
+                ? json({ total_count: canceledRunJobs.length, jobs: canceledRunJobs })
+                : json({ total_count: 2, workflow_runs: [run(1), run(2)] }),
+          ),
+        ),
+  );
+  return Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const deadline = DateTime.add(now, { seconds: 7 });
+    const { failed } = yield* (yield* GitHubChecks).workflowRuns(repository, head, deadline);
+    assert.deepStrictEqual(
+      failed.map(({ id, jobs }) => ({
+        id: Number(id),
+        jobs: jobs.length,
+        gateNeeds: jobs.flatMap(({ name, needs }) => (name === "ci" ? needs.map(Number) : [])),
+      })),
+      [
+        { id: 1, jobs: canceledRunJobs.length, gateNeeds: [21, 23, 24] },
+        { id: 2, jobs: canceledRunJobs.length, gateNeeds: [] },
+      ],
+    );
+  }).pipe(
+    Effect.provide(
+      GitHubChecks.layer.pipe(
+        Layer.provide(identityLayer),
+        Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+      ),
+    ),
+  );
+});
+
 it.effect.each([
   {
     case: "a matrix job that expands to the name of another job",
@@ -330,6 +377,14 @@ it.effect.each([
   legs: { name: "\${{ matrix.job }}", needs: windows, strategy: { matrix: { job: [test] } } }`,
     jobs: [runJob("skipped", "test", 2), runJob("failure", "test", 3)],
     needs: { 2: [], 3: [] },
+  },
+  {
+    case: "a single job whose name another job's expression can also give",
+    definitions: `
+  test: { needs: windows }
+  legs: { name: "\${{ matrix.job }}", strategy: { matrix: { job: [test] } } }`,
+    jobs: [runJob("failure", "test", 2)],
+    needs: { 2: [] },
   },
   {
     case: "two jobs that match the definition of a single job",

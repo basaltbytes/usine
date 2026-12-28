@@ -393,10 +393,13 @@ export class GitHubChecks extends Context.Service<
      * attempt and the jobs that each of them needs. `failed` holds runs that concluded `failure` or
      * `cancelled`. `running` holds runs that have not concluded yet, which can outlast their last
      * created job while the check rollup already reads green, or stay queued when Actions stalls.
+     * Reads the jobs of every run before the workflow files that name the needed jobs. Reads of
+     * those files stop at `needsDeadline`; a job without its workflow file reports no needs.
      */
     readonly workflowRuns: (
       repository: RepositoryName,
       head: CommitSha,
+      needsDeadline?: DateTime.Utc,
     ) => Effect.Effect<HeadWorkflowRunState, GitHubError>;
   }
 >()("@usine/github/checks/GitHubChecks") {
@@ -546,13 +549,14 @@ export class GitHubChecks extends Context.Service<
           CompletedJobs,
           ({ jobs }) => jobs,
         );
-      const workflowJobs = Effect.fn("GitHubChecks.workflowJobs")(function* (
+      const withNeeds = Effect.fn("GitHubChecks.withNeeds")(function* (
         prefix: string,
         head: CommitSha,
         { id, path }: HeadWorkflowRun,
+        jobs: ReadonlyArray<WorkflowJob>,
+        deadline: Option.Option<DateTime.Utc>,
       ) {
         yield* Effect.annotateCurrentSpan({ run: id });
-        const jobs = (yield* runJobs(prefix, id)).map(workflowJob);
         const explainable =
           jobs.some(({ failed }) => failed) &&
           jobs.some(({ status, canceled }) => canceled || status !== "completed");
@@ -564,7 +568,12 @@ export class GitHubChecks extends Context.Service<
           .map(encodeURIComponent)
           .join("/");
         const url = `${prefix}/contents/${file}?ref=${head}`;
-        const needs = yield* readJobNeeds(get(url, "application/vnd.github.raw+json"), url, jobs);
+        const needs = yield* readJobNeeds(
+          get(url, "application/vnd.github.raw+json"),
+          url,
+          jobs,
+          deadline,
+        );
         return jobs.map((job) => WorkflowJob.make({ ...job, needs: needs.get(job.id) ?? [] }));
       });
       const previousSuccessfulJobs = Effect.fn("GitHubChecks.previousSuccessfulJobs")(function* (
@@ -675,6 +684,7 @@ export class GitHubChecks extends Context.Service<
         workflowRuns: Effect.fn("GitHubChecks.workflowRuns")(function* (
           repository: RepositoryName,
           head: CommitSha,
+          needsDeadline?: DateTime.Utc,
         ) {
           yield* Effect.annotateCurrentSpan({ repository, head });
           const { owner, name } = splitRepositoryName(repository);
@@ -692,9 +702,19 @@ export class GitHubChecks extends Context.Service<
           }
           const workflow = (run: HeadWorkflowRun) =>
             run.name === null || run.name === "" ? `workflow ${run.workflow_id}` : run.name;
+          const observed: Array<readonly [HeadWorkflowRun, ReadonlyArray<WorkflowJob>]> = [];
+          for (const run of latest.values())
+            if (
+              run.status !== "completed" ||
+              run.conclusion === "failure" ||
+              run.conclusion === "cancelled"
+            )
+              observed.push([run, (yield* runJobs(prefix, run.id)).map(workflowJob)]);
           const failed: Array<FailedWorkflowRun> = [];
           const running: Array<RunningWorkflowRun> = [];
-          for (const run of latest.values()) {
+          const deadline = Option.fromUndefinedOr(needsDeadline);
+          for (const [run, observedJobs] of observed) {
+            const jobs = yield* withNeeds(prefix, head, run, observedJobs, deadline);
             if (run.status !== "completed") {
               running.push(
                 RunningWorkflowRun.make({
@@ -702,7 +722,7 @@ export class GitHubChecks extends Context.Service<
                   workflow: workflow(run),
                   status: run.status === null || run.status === "" ? "unknown" : run.status,
                   url: run.html_url,
-                  jobs: yield* workflowJobs(prefix, head, run),
+                  jobs,
                 }),
               );
               continue;
@@ -714,7 +734,7 @@ export class GitHubChecks extends Context.Service<
                 workflow: workflow(run),
                 conclusion: run.conclusion,
                 url: run.html_url,
-                jobs: yield* workflowJobs(prefix, head, run),
+                jobs,
               }),
             );
           }

@@ -35,7 +35,7 @@ import * as RunState from "@usine/core/run/state";
 import { ApprovalSource } from "@usine/core/run/approval";
 import { PullRequest, StepResult } from "@usine/core/step/result";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
-import { RunReader, type RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
+import { RunReader, summarizeRun } from "@usine/engine/run-reader";
 import { LoopControl } from "@usine/engine/loop-control";
 import { EnginePersistenceError, RunEngine, Submission } from "@usine/engine/engine";
 import { ExpressionEngine, Source } from "@usine/expression/expression-engine";
@@ -101,6 +101,9 @@ import {
   openWaitOf,
   openWait,
   type CiScenario,
+  failedAttempt,
+  projectInstance,
+  rerunPasses,
 } from "./support/reconcile.ts";
 
 const issuePayload = Schema.decodeEffect(IssuePayload)({
@@ -759,13 +762,6 @@ const queuedRun = RunningWorkflowRun.make({
   status: "queued",
   url: `https://github.com/${repository}/actions/runs/43097310882`,
 });
-
-const failedAttempt = (snapshot: RunSnapshot) => {
-  const attempt = snapshot.attempts.at(-1) ?? assert.fail("missing attempt");
-  const outcome = Option.getOrNull(attempt.outcome);
-  assert(outcome?._tag === "Failed");
-  return { attemptId: attempt.id, failure: outcome.failure };
-};
 
 it.effect("a workflow run still queued at the deadline names the run and how to rerun it", () =>
   Effect.scoped(
@@ -1716,6 +1712,8 @@ it.effect.each([
         const monitor = yield* CiMonitor;
         const runId = yield* openWait(setup.timeoutSeconds);
         yield* observeStaleGreen(setup, "open", runs);
+        yield* monitor.reconcile(fixtureInstance, Option.none());
+        assert.strictEqual((yield* engine.inspect(runId)).run.state._tag, "AwaitingCi");
         yield* passCiDeadline(setup);
         yield* monitor.reconcile(fixtureInstance, Option.none());
 
@@ -1739,16 +1737,6 @@ it.effect.each([
     }),
   ).pipe(Effect.provide(NodeServices.layer)),
 );
-
-// An instance whose only project includes the repository `name`, as a rerun watch requires.
-const projectInstance = Effect.fn("test.projectInstance")(function* (name: RepositoryName) {
-  const config = yield* Schema.decodeEffect(UsineConfig)({
-    version: 2,
-    repos: [{ name }],
-    projects: [{ id: "demo", name: "Demo", repositories: [name] }],
-  });
-  return LoadedInstance.make({ ...(yield* instance), config, loops: [] });
-});
 
 // A run still going, whose queued job the Windows job doesn't need.
 const windowsRun = (...others: ReadonlyArray<WorkflowJob>) =>
@@ -1817,25 +1805,16 @@ it.effect.each(
           const incomplete = yield* engine.inspect(runId);
           assert(incomplete.run.state._tag === "Failed");
           assert.deepStrictEqual(incomplete.run.state.incompleteWorkflowRunIds, ids);
-          const { attemptId, failure } = failedAttempt(incomplete);
+          const { failure } = failedAttempt(incomplete);
           assert(failure._tag === "InfraFailure");
           assert.strictEqual(failure.ciCanceled, ciCanceled);
           assert.include(failure.message, detail);
-          assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
-
-          yield* monitor.rerunWorkflow(
-            WorkflowRerun.make({ repository, workflowRunId: gateRunId, failedOnly: false }),
+          // A pending job tells the operator a stalled run apart from a slow one.
+          assert.strictEqual(
+            failure.message.includes("test (web) has been running for 31 min"),
+            state === "pending" || runs.running.length > 0,
           );
-          yield* observeStaleGreen(
-            setup,
-            "open",
-            HeadWorkflowRunState.make({ failed: [], running: [] }),
-          );
-          yield* monitor.reconcile(fixtureInstance, Option.none());
-          const resolved = yield* engine.inspect(runId);
-          assert.isTrue(Option.contains(resolved.resolvedFailureAttemptId, attemptId));
-          assert.strictEqual((yield* Ref.get(setup.mutations)).length, 1);
-          assert.strictEqual((yield* Ref.get(setup.tasks)).length, 1);
+          yield* rerunPasses(setup, fixtureInstance, runId);
         }).pipe(Effect.provide(setup.runtime));
       }),
     ).pipe(Effect.provide(NodeServices.layer)),

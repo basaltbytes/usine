@@ -109,7 +109,8 @@ const afterGreen = (head: CommitSha) =>
   `After CI on head ${head} passes, apply the completion labels from Needs attention.`;
 
 const PENDING_DIAGNOSTICS_LIMIT = "10 seconds";
-const PENDING_HISTORY_LIMIT = { seconds: 7 };
+// Optional reads stop before `PENDING_DIAGNOSTICS_LIMIT`, so a slow one doesn't cost the required ones.
+const OPTIONAL_READS_LIMIT = { seconds: 7 };
 
 /** A fetched pull request snapshot, its projection, and the cycle generation read before it. */
 interface ObservedItem {
@@ -316,9 +317,9 @@ export class CiMonitor extends Context.Service<
         const timedOut =
           DateTime.toEpochMillis(now) >=
           DateTime.toEpochMillis(endedAt.value) + handoff.timeoutSeconds * 1000;
-        // History reads stop early, so the job list survives a slow history read.
+        const optionalReadsDeadline = DateTime.add(now, OPTIONAL_READS_LIMIT);
         const pendingDiagnostics = checks
-          .pendingDetails(wait.repository, head, DateTime.add(now, PENDING_HISTORY_LIMIT))
+          .pendingDetails(wait.repository, head, optionalReadsDeadline)
           .pipe(
             Effect.timeout(PENDING_DIAGNOSTICS_LIMIT),
             Effect.map(pendingCheckDetails),
@@ -479,11 +480,13 @@ export class CiMonitor extends Context.Service<
             CiIncomplete.make({ message, workflowRunIds, canceled: false }),
           );
         });
-        const readWorkflowRuns = workflowRunsOrRollup(checks, wait.repository, head, { runId });
+        const readWorkflowRuns = (needsDeadline?: DateTime.Utc) =>
+          workflowRunsOrRollup(checks, wait.repository, head, { runId }, needsDeadline);
         if (observed.state === "pending") {
           if (timedOut) {
             // A stalled Actions run can stay queued with no jobs, so no pending check names it.
-            const runs = yield* readWorkflowRuns.pipe(
+            // A gate job whose needs aren't read in time counts as failed, which still names its run.
+            const runs = yield* readWorkflowRuns(optionalReadsDeadline).pipe(
               Effect.timeoutOrElse({
                 duration: PENDING_DIAGNOSTICS_LIMIT,
                 orElse: () =>
@@ -523,7 +526,7 @@ export class CiMonitor extends Context.Service<
         }
         // Read the runs before the failed checks: a rerun that concludes between the two reads then
         // delays a fix by one poll, instead of leaving its earlier attempt's failure unexempt.
-        const runs = observed.state === "conflict" ? noWorkflowRuns : yield* readWorkflowRuns;
+        const runs = observed.state === "conflict" ? noWorkflowRuns : yield* readWorkflowRuns();
         // Only a merged pull request with a green rollup gets here.
         if (observed.pullRequestState === "merged" && runs.failed.length > 0)
           return yield* settleClosed(

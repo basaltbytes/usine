@@ -17,17 +17,19 @@ import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
-import { CiPolicy, type WorkflowRerun, WorkflowRunFacts, WorkflowRunId } from "@usine/core/ci";
+import { CiPolicy, WorkflowRerun, WorkflowRunFacts, WorkflowRunId } from "@usine/core/ci";
 import { CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
 import { DedupKey } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopGreenLabels, LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
+import type { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
 import { PullRequest, StepCompletion, StepResult } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
 import { RunEngine } from "@usine/engine/engine";
+import type { RunSnapshot } from "@usine/engine/run-reader";
 import { layer as engineLayer } from "@usine/engine/local-sqlite";
 import { type StepExecution, StepExecutor } from "@usine/engine/step-executor";
 import { ExpressionEngine, Source } from "@usine/expression/expression-engine";
@@ -279,9 +281,10 @@ export const scenario = Effect.fn("test.ciScenario")(function* (
   const pendingStarted = yield* Deferred.make<void>();
   const pendingStalled = yield* Ref.make(false);
   const pendingHistoryDeadline = yield* Ref.make(Option.none<DateTime.Utc>());
-  const workflowRuns = yield* Ref.make<
-    Effect.Effect<HeadWorkflowRunState, GitHubApiError | GitHubRateLimitError>
-  >(Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [] })));
+  const workflowRuns = yield* Ref.make<ReturnType<GitHubChecks["Service"]["workflowRuns"]>>(
+    Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [] })),
+  );
+  const needsDeadline = yield* Ref.make(Option.none<DateTime.Utc>());
   const unfinishedChecks = yield* Ref.make<ReadonlyArray<UnfinishedCheck>>([]);
   const failedChecks = yield* Ref.make<ReadonlyArray<FailedCheck>>([failedCheck("ci", gateJob)]);
   const baseHead = yield* Ref.make(Option.some(base));
@@ -327,7 +330,10 @@ export const scenario = Effect.fn("test.ciScenario")(function* (
         submit: Ref.update(submittedReruns, (requests) => [...requests, request]),
       })),
     all: () => Effect.die("the reconcile lists no passed checks"),
-    workflowRuns: () => workflowRuns.pipe(Ref.get, Effect.flatten),
+    workflowRuns: (_repository, _head, deadline) =>
+      Ref.set(needsDeadline, Option.fromUndefinedOr(deadline)).pipe(
+        Effect.andThen(workflowRuns.pipe(Ref.get, Effect.flatten)),
+      ),
     unfinishedChecks: () => readOr(unfinishedReadFailure, Ref.get(unfinishedChecks)),
     pendingDetails: (_repository, _head, historyDeadline) =>
       Effect.gen(function* () {
@@ -539,6 +545,7 @@ export const scenario = Effect.fn("test.ciScenario")(function* (
     pendingStalled,
     pendingHistoryDeadline,
     workflowRuns,
+    needsDeadline,
     unfinishedChecks,
     failedChecks,
     baseHead,
@@ -637,3 +644,49 @@ export const openWait = Effect.fn("test.openCiWait")(function* (
 });
 
 export type CiScenario = Effect.Success<ReturnType<typeof scenario>>;
+
+export const failedAttempt = (snapshot: RunSnapshot) => {
+  const attempt = snapshot.attempts.at(-1) ?? assert.fail("missing attempt");
+  const outcome = Option.getOrNull(attempt.outcome);
+  assert(outcome?._tag === "Failed");
+  return { attemptId: attempt.id, failure: outcome.failure };
+};
+
+// An instance whose only project includes the repository `name`, as a rerun watch requires.
+export const projectInstance = Effect.fn("test.projectInstance")(function* (name: RepositoryName) {
+  const config = yield* Schema.decodeEffect(UsineConfig)({
+    version: 2,
+    repos: [{ name }],
+    projects: [{ id: "demo", name: "Demo", repositories: [name] }],
+  });
+  return LoadedInstance.make({ ...(yield* instance), config, loops: [] });
+});
+
+// Reruns the CI run of a failed wait through usine, and reads green CI on the same head.
+export const rerunPasses = Effect.fn("test.rerunPasses")(function* (
+  setup: CiScenario,
+  configured: LoadedInstance,
+  runId: RunId,
+) {
+  const engine = yield* RunEngine;
+  const monitor = yield* CiMonitor;
+  const failed = yield* engine.inspect(runId);
+  const { attemptId } = failedAttempt(failed);
+  assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
+  yield* monitor.rerunWorkflow(
+    WorkflowRerun.make({ repository, workflowRunId: gateRunId, failedOnly: false }),
+  );
+  yield* Ref.set(
+    setup.workflowRuns,
+    Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [] })),
+  );
+  yield* Ref.set(
+    setup.observed,
+    CheckSnapshot.make({ pullRequestState: "open", head, state: "success" }),
+  );
+  yield* monitor.reconcile(configured, Option.none());
+  const resolved = yield* engine.inspect(runId);
+  assert.isTrue(Option.contains(resolved.resolvedFailureAttemptId, attemptId));
+  assert.strictEqual((yield* Ref.get(setup.mutations)).length, 1);
+  assert.strictEqual((yield* Ref.get(setup.tasks)).length, 1);
+});
