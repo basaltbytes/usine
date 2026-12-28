@@ -303,34 +303,6 @@ describe("the user check of an SSH Worker's attempt image", () => {
   });
 });
 
-describe("the preflight report of an SSH Worker's attempt image", () => {
-  it.effect.each([
-    { reference: DESKTOP, cached: true, mode: "defer", unpulled: DESKTOP, missing: undefined },
-    { reference: DESKTOP, cached: true, mode: "pull", unpulled: undefined, missing: undefined },
-    { reference: PINNED, cached: true, mode: "defer", unpulled: undefined, missing: undefined },
-    { reference: PINNED, cached: true, mode: "pull", unpulled: undefined, missing: undefined },
-    { reference: DESKTOP, cached: false, mode: "defer", unpulled: undefined, missing: DESKTOP },
-    { reference: DESKTOP, cached: false, mode: "pull", unpulled: undefined, missing: undefined },
-  ] as const)(
-    "names $reference, cached: $cached, at a $mode preflight as unpulled: $unpulled, missing: $missing",
-    ({ reference, cached, mode, unpulled, missing }) => {
-      const machine = machineWith(reference);
-      machine.state.imageOnMachine = cached;
-      return Effect.gen(function* () {
-        const report = yield* (yield* Executor).preflight(WORKER, [], 1, mode);
-        assert.deepStrictEqual(
-          Option.toArray(report.unpulledImage).map(String),
-          unpulled === undefined ? [] : [unpulled],
-        );
-        assert.deepStrictEqual(
-          Option.toArray(report.missingImage).map(String),
-          missing === undefined ? [] : [missing],
-        );
-      }).pipe(Effect.scoped, Effect.provide(executorOn(machine, reference)));
-    },
-  );
-});
-
 describe("the image digest of an SSH Worker", () => {
   const repository = imageRepository(DESKTOP);
 
@@ -463,7 +435,11 @@ describe("concurrent Attempts on an SSH Worker", () => {
       assert.lengthOf(pullsOf(machine), 2);
       assert.strictEqual(machine.state.startedImages.at(-1), NEXT);
       yield* reports(NEXT_DIGEST);
-    }).pipe(Effect.scoped, Effect.provide(executorOn(machine, DESKTOP)));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(executorOn(machine, DESKTOP)),
+      Effect.timeout("20 seconds"),
+    );
   });
 
   // A configuration save waits for its preflight, and must not wait for a download.
@@ -478,19 +454,20 @@ describe("concurrent Attempts on an SSH Worker", () => {
       machine.state.beforePull = Deferred.succeed(pulling, undefined).pipe(
         Effect.andThen(Deferred.await(proceed)),
       );
-      const background = yield* preflight.pipe(Effect.forkChild);
+      const earlier = yield* preflight.pipe(Effect.forkChild);
       yield* Deferred.await(pulling);
 
-      const saved = yield* executor
-        .preflight(WORKER, [], 1, "defer")
-        .pipe(Effect.timeout("20 seconds"));
-      assert.isTrue(Option.isSome(saved.unpulledImage));
+      yield* executor.preflight(WORKER, [], 1, "defer");
       yield* reports(FIRST_DIGEST);
 
       yield* Deferred.succeed(proceed, undefined);
-      yield* Fiber.join(background);
+      yield* Fiber.join(earlier);
       yield* reports(NEXT_DIGEST);
-    }).pipe(Effect.scoped, Effect.provide(executorOn(machine, DESKTOP)));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(executorOn(machine, DESKTOP)),
+      Effect.timeout("20 seconds"),
+    );
   });
 
   it.live("download a missing image once", () => {

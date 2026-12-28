@@ -4,7 +4,6 @@ import type { Worker } from "@usine/config/factory";
 import { BrainSpec } from "@usine/core/agent/brain";
 import type { WorkerName } from "@usine/core/worker";
 import { Array as Arr, Option } from "effect";
-import type { WorkerPreflight } from "../worker-status.ts";
 
 /** The brains of a configuration's Agents, as a Worker's preflight gets them. */
 export interface PreflightRoster {
@@ -32,18 +31,6 @@ export const rosterOf = (
     ),
   ),
 });
-
-/** Returns `preflight` without the harnesses that no brain of `roster` uses. */
-export const withRoster = (
-  preflight: WorkerPreflight,
-  roster: PreflightRoster,
-): WorkerPreflight => {
-  const harnesses = new Set(roster.brains.map(({ harness }) => harness));
-  return {
-    ...preflight,
-    harnesses: preflight.harnesses.filter(({ harness }) => harnesses.has(harness)),
-  };
-};
 
 /** Returns the harness and provider whose model list `brain` needs, or `None` if it needs none. */
 const listKey = (brain: BrainSpec): Option.Option<string> =>

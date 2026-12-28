@@ -21,6 +21,7 @@ import {
   Duration,
   Effect,
   Exit,
+  Fiber,
   FiberMap,
   Option,
   Ref,
@@ -34,7 +35,7 @@ import {
   WorkerPreflightRejectedError,
   type WorkerPreflight,
 } from "../worker-status.ts";
-import { type PreflightRoster, type ReloadCheck, withRoster } from "./roster.ts";
+import type { PreflightRoster, ReloadCheck } from "./roster.ts";
 import { SUPERSEDED_REASON, supersededPreflightsFor } from "./superseded-preflights.ts";
 
 const withoutWorker = <A>(
@@ -63,13 +64,22 @@ export interface PassedCheck {
   readonly failuresBefore: number;
 }
 
+/** Returns `preflight` without the harnesses that no brain of `roster` uses. */
+const withRoster = (preflight: WorkerPreflight, roster: PreflightRoster): WorkerPreflight => {
+  const harnesses = new Set(roster.brains.map(({ harness }) => harness));
+  return {
+    ...preflight,
+    harnesses: preflight.harnesses.filter(({ harness }) => harnesses.has(harness)),
+  };
+};
+
 interface PreflightConfiguration {
   readonly workers: ReadonlyArray<Worker>;
   readonly roster: PreflightRoster;
 }
 
 /**
- * What a Worker needs after a preflight that checked it again: nothing, more retries, or a `pull`
+ * What a Worker needs after a preflight that retried it: nothing, more retries, or a `pull`
  * preflight of the Attempt `image` that a `defer` preflight found missing. A `Superseded` preflight
  * changed nothing, and `attemptFailed` started the retries.
  */
@@ -106,15 +116,6 @@ const CRASHED_MESSAGE =
  */
 type BeforeFirstPass = "checking" | "unanswered" | "failing";
 
-/**
- * A check of `worker` that runs now. A `background` check pulls an image whose tag can have moved,
- * and the Worker's Attempts don't wait for it.
- */
-interface RunningCheck {
-  readonly worker: WorkerName;
-  readonly background: boolean;
-}
-
 /** Whether a check with `outcome` lets the Worker run Attempts, which need its Attempt image. */
 const isPass = (outcome: Result.Result<PreflightReport, ExecutorError>): boolean =>
   Result.isSuccess(outcome) && Option.isNone(outcome.success.missingImage);
@@ -130,32 +131,45 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     workers: [],
     roster: { brains: [], decisions: [] },
   });
-  const records = yield* Ref.make<PreflightRecords>({
+  const records = yield* TxRef.make<PreflightRecords>({
     current: new Map(),
     beforeMachineFailures: new Map(),
   });
   const blocked = yield* TxRef.make<ReadonlyMap<WorkerName, string>>(new Map());
-  const superseded = yield* supersededPreflightsFor(blocked);
-  const { failureCount, isSuperseded } = superseded;
+  const { failureCount, supersede, unlessSuperseded } = yield* supersededPreflightsFor(blocked);
   const requested = yield* TxRef.make<ReadonlySet<WorkerName>>(new Set());
-  const running = yield* TxRef.make<ReadonlyArray<RunningCheck>>([]);
+  const checking = yield* TxRef.make<ReadonlySet<WorkerName>>(new Set());
   // The Workers of the startup that haven't passed a check yet.
   const unpassed = yield* TxRef.make<ReadonlyMap<WorkerName, BeforeFirstPass>>(new Map());
   const startupChecked = yield* Deferred.make<void>();
-  const inFlight = Effect.all([TxRef.get(requested), TxRef.get(running)]).pipe(
-    Effect.map(
-      ([requested, running]) => new Set([...requested, ...running.map(({ worker }) => worker)]),
-    ),
+  const inFlight = Effect.all([TxRef.get(requested), TxRef.get(checking)]).pipe(
+    Effect.map(([requested, checking]) => new Set([...requested, ...checking])),
   );
   const retries = yield* FiberMap.make<WorkerName>();
   const exclusive = yield* Semaphore.make(1);
 
+  /**
+   * Disables scheduling on `worker` for `reason`, or resumes it if `reason` is `None`. Returns
+   * whether the Worker was blocked.
+   */
+  const setBlocked = (worker: WorkerName, reason: Option.Option<string>) =>
+    TxRef.modify(blocked, (current) => [
+      current.has(worker),
+      Option.match(reason, {
+        onNone: () => withoutWorker(current, worker),
+        onSome: (message) => new Map(current).set(worker, message),
+      }),
+    ]);
+
+  /**
+   * Records a check of `worker` in one transaction, which can be part of the caller's. Returns
+   * whether the check replaced that of a failed machine creation, for `logReplaced`.
+   */
   const record = Effect.fn("WorkerScheduler.recordPreflight")(function* (
     worker: WorkerName,
     roster: PreflightRoster,
     checkedAt: DateTime.Utc,
     outcome: Result.Result<PreflightReport, ExecutorError>,
-    failuresBefore: number,
   ) {
     yield* Effect.annotateCurrentSpan({ worker });
     if (isPass(outcome)) yield* TxRef.update(unpassed, (current) => withoutWorker(current, worker));
@@ -163,8 +177,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
       yield* TxRef.update(unpassed, (current) =>
         current.has(worker) ? new Map(current).set(worker, "failing") : current,
       );
-    if (yield* isSuperseded(worker, failuresBefore)) return;
-    const dropped = yield* Ref.modify(records, ({ current, beforeMachineFailures }) => [
+    return yield* TxRef.modify(records, ({ current, beforeMachineFailures }) => [
       beforeMachineFailures.has(worker),
       {
         current: new Map(current).set(
@@ -180,12 +193,16 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
         beforeMachineFailures: withoutWorker(beforeMachineFailures, worker),
       },
     ]);
-    if (dropped)
-      yield* Effect.logInfo(
-        "A newer worker check replaced the failed machine creation's check; the next machine doesn't restore the earlier record",
-        { worker },
-      );
-  });
+  }, Effect.tx);
+
+  /** Logs that a recorded check replaced that of a failed machine creation, if `replaced`. */
+  const logReplaced = (worker: WorkerName, replaced: boolean) =>
+    replaced
+      ? Effect.logInfo(
+          "A newer worker check replaced the failed machine creation's check; the next machine doesn't restore the earlier record",
+          { worker },
+        )
+      : Effect.void;
 
   /** Records a check that ends now with `exit`, unless it was interrupted or is superseded. */
   const recordExit = Effect.fn("WorkerScheduler.recordPreflightExit")(function* (
@@ -201,7 +218,15 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
       : Option.map(Exit.findErrorOption(exit), Result.fail);
     if (Option.isNone(outcome)) return;
     const checkedAt = yield* DateTime.now;
-    yield* record(worker, roster, checkedAt, outcome.value, failuresBefore);
+    const recorded = yield* unlessSuperseded(
+      worker,
+      failuresBefore,
+      record(worker, roster, checkedAt, outcome.value),
+    );
+    yield* logReplaced(
+      worker,
+      Option.getOrElse(recorded, () => false),
+    );
   });
 
   /**
@@ -215,7 +240,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
   ) {
     yield* Effect.annotateCurrentSpan({ worker });
     const checkedAt = yield* DateTime.now;
-    yield* Ref.update(records, ({ current, beforeMachineFailures }) => {
+    yield* TxRef.update(records, ({ current, beforeMachineFailures }) => {
       const previous = current.get(worker) ?? unchecked(worker);
       return {
         current: new Map(current).set(
@@ -246,16 +271,22 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     error: WorkerCapabilityError,
   ) {
     yield* Effect.annotateCurrentSpan({ worker, capability: error.capability });
-    const failures = yield* superseded.attemptFailed(worker, error.message);
+    const checkedAt = yield* DateTime.now;
+    const replaced = yield* Effect.tx(
+      supersede(worker).pipe(
+        Effect.andThen(setBlocked(worker, Option.some(error.message))),
+        Effect.andThen(record(worker, roster, checkedAt, Result.fail(error))),
+      ),
+    );
     const stopped = yield* FiberMap.has(retries, worker);
     yield* FiberMap.run(retries, worker, retry(worker, "later"));
+    yield* logReplaced(worker, replaced);
     if (stopped)
-      yield* Effect.logInfo("Stopped the worker's earlier preflight or its retries", {
+      yield* Effect.logInfo("Stopped the worker's earlier preflight retries and started new ones", {
         worker,
         capability: error.capability,
         reason: "A worker check failed while an attempt prepared",
       });
-    yield* recordExit(worker, roster, Exit.fail(error), failures);
     yield* Effect.logWarning(
       "A worker check failed while an attempt prepared; scheduling disabled until preflight passes",
       { worker, capability: error.capability, message: error.message },
@@ -275,16 +306,17 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     if (Option.isSome(checked)) {
       const { brains, decisions, containerLimits, findings, gatewayUpgrade, models } =
         checked.value;
-      const failures = yield* failureCount(worker);
-      yield* recordExit(
+      const checkedAt = yield* DateTime.now;
+      const replaced = yield* record(
         worker,
         { brains, decisions },
-        Exit.succeed({ ...fullPreflight, containerLimits, findings, gatewayUpgrade, models }),
-        failures,
+        checkedAt,
+        Result.succeed({ ...fullPreflight, containerLimits, findings, gatewayUpgrade, models }),
       );
+      yield* logReplaced(worker, replaced);
       return yield* changed(worker);
     }
-    const restored = yield* Ref.modify(records, (state) => {
+    const restored = yield* TxRef.modify(records, (state) => {
       const before = state.beforeMachineFailures.get(worker);
       if (before === undefined) return [false, state] as const;
       return [
@@ -307,27 +339,20 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
 
   /**
    * Preflights `worker` for `roster`, and runs `onExit` with the result before the Worker leaves
-   * `running`. With `image` `defer`, as a configuration save runs it, an SSH Worker pulls no
-   * Attempt image. `limit` bounds the check. The Worker's Attempts don't wait for a `background`
-   * check.
+   * `checking`. With `image` `defer`, as a configuration save runs it, an SSH Worker pulls no
+   * Attempt image. `limit` bounds the check.
    */
   const preflightWorker = (
     worker: Worker,
     roster: PreflightRoster,
     image: PreflightImage,
-    failuresBefore: number,
     onExit: (exit: Exit.Exit<PreflightReport, ExecutorError>) => Effect.Effect<void>,
     limit: typeof withinCheckLimit = (check) => check,
-    background = false,
   ) =>
     Effect.acquireUseRelease(
-      Effect.suspend(() => {
-        const started: RunningCheck = { worker: worker.name, background };
-        return TxRef.update(running, (current) => [...current, started]).pipe(
-          Effect.andThen(changed(worker.name)),
-          Effect.as(started),
-        );
-      }),
+      TxRef.update(checking, (current) => new Set([...current, worker.name])).pipe(
+        Effect.andThen(changed(worker.name)),
+      ),
       () =>
         initialize(worker).pipe(
           Effect.andThen(
@@ -346,47 +371,30 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
               : error,
           ),
           Effect.onExit(onExit),
-          Effect.flatMap((report) =>
-            Effect.map(DateTime.now, (checkedAt): PassedCheck => ({
-              worker: worker.name,
-              roster,
-              checkedAt,
-              report,
-              failuresBefore,
-            })),
-          ),
         ),
-      (started) =>
-        TxRef.update(running, (current) => current.filter((check) => check !== started)).pipe(
-          Effect.andThen(changed(worker.name)),
-        ),
+      () =>
+        TxRef.update(
+          checking,
+          (current) => new Set([...current].filter((name) => name !== worker.name)),
+        ).pipe(Effect.andThen(changed(worker.name))),
     );
 
-  /**
-   * Preflights `worker` for `roster` within `limit`, and records and returns the result. The
-   * Worker's Attempts don't wait for a `background` check.
-   */
+  /** Preflights `worker` for `roster` within `limit`, and records and returns the result. */
   const check = Effect.fn("WorkerScheduler.checkPreflight")(function* (
     worker: Worker,
     roster: PreflightRoster,
     image: PreflightImage,
     limit?: typeof withinCheckLimit,
-    background = false,
   ) {
-    yield* Effect.annotateCurrentSpan({ worker: worker.name, image, background });
+    yield* Effect.annotateCurrentSpan({ worker: worker.name, image });
     const failuresBefore = yield* failureCount(worker.name);
     const result = yield* preflightWorker(
       worker,
       roster,
       image,
-      failuresBefore,
       (exit) => recordExit(worker.name, roster, exit, failuresBefore),
       limit,
-      background,
-    ).pipe(
-      Effect.map(({ report }) => report),
-      Effect.result,
-    );
+    ).pipe(Effect.result);
     return { result, failuresBefore };
   });
 
@@ -401,7 +409,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
   ) {
     yield* Effect.annotateCurrentSpan({ worker: worker.name, image });
     const failuresBefore = yield* failureCount(worker.name);
-    return yield* preflightWorker(worker, roster, image, failuresBefore, () => Effect.void).pipe(
+    const report = yield* preflightWorker(worker, roster, image, () => Effect.void).pipe(
       // The save shows the message without the Worker.
       Effect.mapError((error) =>
         error._tag === "ExecutorOperationError" && isUnansweredCheck(error)
@@ -409,6 +417,8 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
           : error,
       ),
     );
+    const checkedAt = yield* DateTime.now;
+    return { worker: worker.name, roster, checkedAt, report, failuresBefore } satisfies PassedCheck;
   });
 
   /**
@@ -440,64 +450,52 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
   });
 
   /**
-   * Records `result`, a preflight that checked the Worker `name` again. A passed preflight
-   * resumes scheduling on a blocked Worker, unless it found its Attempt image missing. A failed
-   * one blocks the Worker. A superseded one changes nothing.
+   * Records `result`, a preflight that retried the blocked Worker `name`. A passed preflight
+   * resumes scheduling on the Worker, unless it found its Attempt image missing. A superseded one
+   * changes nothing.
    */
   const settle = Effect.fn("WorkerScheduler.settlePreflight")(function* (
     name: WorkerName,
     { result, failuresBefore }: Effect.Success<ReturnType<typeof check>>,
   ) {
     yield* Effect.annotateCurrentSpan({ worker: name });
-    if (yield* isSuperseded(name, failuresBefore)) {
+    const reason = Result.match(result, {
+      onFailure: ({ message }) => Option.some(message),
+      onSuccess: ({ missingImage }) => Option.map(missingImage, pullingMessage),
+    });
+    const settled = yield* unlessSuperseded(name, failuresBefore, setBlocked(name, reason));
+    if (Option.isNone(settled)) {
       yield* Effect.logInfo("Ignored the result of a worker preflight; scheduling stays disabled", {
         worker: name,
         reason: SUPERSEDED_REASON,
       });
       return { _tag: "Superseded" } satisfies Recovery;
     }
-    const wasBlocked = (yield* TxRef.get(blocked)).has(name);
+    yield* changed(name);
     if (Result.isFailure(result)) {
-      yield* TxRef.update(blocked, (current) => new Map(current).set(name, result.failure.message));
-      yield* Effect.logWarning(
-        wasBlocked
-          ? "Worker preflight still fails; scheduling stays disabled"
-          : "Worker preflight failed; scheduling disabled",
-        { worker: name, errorTag: result.failure._tag, message: result.failure.message },
-      );
-      yield* changed(name);
+      yield* Effect.logWarning("Worker preflight still fails; scheduling stays disabled", {
+        worker: name,
+        errorTag: result.failure._tag,
+        message: result.failure.message,
+      });
       return { _tag: "Failing" } satisfies Recovery;
     }
     const missing = result.success.missingImage;
-    if (Option.isSome(missing)) {
-      yield* TxRef.update(blocked, (current) =>
-        new Map(current).set(name, pullingMessage(missing.value)),
-      );
-      yield* changed(name);
+    if (Option.isSome(missing))
       return { _tag: "ImageMissing", image: missing.value } satisfies Recovery;
-    }
-    yield* TxRef.update(blocked, (current) => withoutWorker(current, name));
-    yield* changed(name);
-    yield* Effect.logInfo(
-      wasBlocked
-        ? "Worker preflight passed; scheduling resumed"
-        : "Worker preflight passed; the worker kept taking attempts",
-      { worker: name },
-    );
+    yield* Effect.logInfo("Worker preflight passed; scheduling resumed", { worker: name });
     return { _tag: "Recovered" } satisfies Recovery;
   });
 
   /**
-   * Runs a `pull` preflight of the Worker `name` with the current roster, unless a configuration
-   * save removed it. The preflight runs outside `exclusive`, and its result is settled inside it.
-   * The Worker's Attempts don't wait for a `background` one.
+   * Runs a `pull` preflight of the blocked Worker `name` with the current roster, unless a
+   * configuration save unblocked or removed it. The preflight runs outside `exclusive`, and its
+   * result is settled inside it.
    */
-  const recheck = Effect.fn("WorkerScheduler.repeatPreflight")(function* (
-    name: WorkerName,
-    background = false,
-  ) {
-    yield* Effect.annotateCurrentSpan({ worker: name, background });
+  const recover = Effect.fn("WorkerScheduler.retryPreflight")(function* (name: WorkerName) {
+    yield* Effect.annotateCurrentSpan({ worker: name });
     const recovered: Recovery = { _tag: "Recovered" };
+    if (!(yield* TxRef.get(blocked)).has(name)) return recovered;
     const { workers, roster } = yield* Ref.get(configuration);
     const worker = workers.find((worker) => worker.name === name);
     if (worker === undefined) {
@@ -506,15 +504,9 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
       });
       return recovered;
     }
-    const checked = yield* check(worker, roster, "pull", undefined, background);
+    const checked = yield* check(worker, roster, "pull");
     return yield* exclusive.withPermit(settle(name, checked));
   });
-
-  /** Runs `recheck` for the blocked Worker `name`, unless a configuration save unblocked it. */
-  const recover = (name: WorkerName) =>
-    Effect.flatMap(TxRef.get(blocked), (current) =>
-      current.has(name) ? recheck(name) : Effect.succeed<Recovery>({ _tag: "Recovered" }),
-    );
 
   /**
    * Supervises `checks`, the checks of `worker` that run in the background. A defect ends them: it is
@@ -539,14 +531,12 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
 
   /**
    * Retries the `pull` preflight of the blocked Worker `name` until it passes: at once if `first`
-   * is `now`, or in the background of a Worker that isn't blocked if `first` is `unblocked`, then
-   * after 1, 2, and 5 minutes, and then every 10 minutes. A configuration save that checks the
-   * Worker again or removes it interrupts the retries.
+   * is `now`, then after 1, 2, and 5 minutes, and then every 10 minutes. A configuration save
+   * that checks the Worker again or removes it interrupts the retries.
    */
-  const retry = (name: WorkerName, first: "now" | "later" | "unblocked") =>
+  const retry = (name: WorkerName, first: "now" | "later") =>
     Effect.gen(function* () {
       if (first === "now" && (yield* recover(name))._tag === "Recovered") return;
-      if (first === "unblocked" && (yield* recheck(name, true))._tag === "Recovered") return;
       for (let failures = 0; ; failures += 1) {
         const minutes = [1, 2, 5][failures] ?? 10;
         yield* Effect.logInfo("Worker preflight will be retried; its runs wait", {
@@ -573,23 +563,6 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
       { worker, image },
     );
     yield* FiberMap.run(retries, worker, retry(worker, "now"));
-  });
-
-  /**
-   * Starts a `pull` preflight of `worker`, which passed a `defer` preflight with the `image` of the
-   * machine although its tag can have moved. The Worker stays available, and its Attempts start,
-   * until the preflight fails; it's then blocked and retried. `attemptFailed` stops the preflight.
-   */
-  const pullMoved = Effect.fn("WorkerScheduler.pullMovedAttemptImage")(function* (
-    worker: WorkerName,
-    image: ContainerImage,
-  ) {
-    yield* Effect.annotateCurrentSpan({ worker, image });
-    yield* Effect.logInfo(
-      "The save checked the attempt image that the worker has; a preflight now pulls its tag, which can have moved",
-      { worker, image },
-    );
-    yield* FiberMap.run(retries, worker, retry(worker, "unblocked"));
   });
 
   /**
@@ -709,13 +682,16 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
               });
               yield* FiberMap.run(retries, name, retry(name, "later"));
             } else {
-              yield* TxRef.update(blocked, (current) => withoutWorker(current, name));
+              yield* TxRef.update(
+                blocked,
+                (current) => new Map([...current].filter(([worker]) => worker !== name)),
+              );
               yield* FiberMap.remove(retries, name);
               yield* Effect.logInfo("On-demand worker preflight passed; scheduling resumed", {
                 worker: name,
               });
             }
-            const [stored, dropped] = yield* Ref.modify(records, (state) => {
+            const [stored, dropped] = yield* TxRef.modify(records, (state) => {
               const previous = state.current.get(name) ?? unchecked(name);
               const pruned = withRoster(previous, roster);
               const kept = new Set(pruned.harnesses.map(({ harness }) => harness));
@@ -752,17 +728,59 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
   });
 
   /**
-   * Applies the preflights of a configuration save: records each of `probed`, and resumes
-   * scheduling on its Worker, unless the preflight found the Worker's Attempt image missing.
-   * That Worker waits for a preflight that pulls the image. A Worker whose image has a moving tag
-   * is preflighted again, and takes Attempts meanwhile. A Worker whose preflight is superseded
-   * stays blocked and is preflighted again at once, and so is each other blocked Worker when
-   * `roster` drops a harness.
+   * Applies a passed preflight of a configuration save: records it and resumes scheduling on its
+   * Worker, unless it found the Worker's Attempt image missing. That Worker waits for a preflight
+   * that pulls the image. A Worker whose preflight is superseded stays blocked. Returns whether a
+   * new preflight of the Worker starts at once, as in the last two cases.
+   */
+  const acceptProbe = Effect.fn("WorkerScheduler.acceptProbedPreflight")(function* ({
+    worker,
+    roster,
+    checkedAt,
+    report,
+    failuresBefore,
+  }: PassedCheck) {
+    yield* Effect.annotateCurrentSpan({ worker });
+    // Read first: a failure of an Attempt after the transaction starts retries that must go on.
+    const earlier = yield* FiberMap.get(retries, worker);
+    const accepted = yield* unlessSuperseded(
+      worker,
+      failuresBefore,
+      Effect.all({
+        replaced: record(worker, roster, checkedAt, Result.succeed(report)),
+        wasBlocked: setBlocked(worker, Option.map(report.missingImage, pullingMessage)),
+      }),
+    );
+    if (Option.isNone(accepted)) {
+      yield* Effect.logInfo(
+        "Ignored the save's preflight of a worker; the worker stays blocked and is preflighted again now",
+        { worker, reason: SUPERSEDED_REASON },
+      );
+      yield* FiberMap.run(retries, worker, retry(worker, "now"));
+      return true;
+    }
+    const { replaced, wasBlocked } = accepted.value;
+    yield* logReplaced(worker, replaced);
+    if (Option.isSome(report.missingImage)) {
+      yield* pullLater(worker, report.missingImage.value);
+      return true;
+    }
+    if (wasBlocked) {
+      if (Option.isSome(earlier)) yield* Fiber.interrupt(earlier.value);
+      yield* Effect.logInfo("Worker preflight passed on reload; scheduling resumed", { worker });
+    }
+    return false;
+  });
+
+  /**
+   * Applies a configuration save with `passed`, its preflights, and stops the retries of the
+   * Workers that it removes. When `roster` drops a harness, each Worker that stays blocked is
+   * preflighted again at once.
    */
   const accept = Effect.fn("WorkerScheduler.acceptPreflight")(function* (
     declared: ReadonlyArray<Worker>,
     roster: PreflightRoster,
-    probed: ReadonlyArray<PassedCheck>,
+    passed: ReadonlyArray<PassedCheck>,
   ) {
     const kept = new Set(roster.brains.map(({ harness }) => harness));
     const droppedHarnesses = new Set(
@@ -770,104 +788,43 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
         kept.has(harness) ? [] : [harness],
       ),
     );
-    const names = new Set(declared.map(({ name }) => name));
-    const left = (yield* Ref.get(configuration)).workers.flatMap(({ name }) =>
-      names.has(name) ? [] : [name],
-    );
     yield* Ref.set(configuration, { workers: declared, roster });
+    const names = new Set(declared.map(({ name }) => name));
     yield* TxRef.update(
       unpassed,
       (current) => new Map([...current].filter(([worker]) => names.has(worker))),
     );
-    const outdated = yield* Effect.filter(probed, ({ worker, failuresBefore }) =>
-      isSuperseded(worker, failuresBefore),
-    );
-    const stale = new Set(outdated.map(({ worker }) => worker));
-    const passed = probed.filter(({ worker }) => !stale.has(worker));
-    yield* Effect.forEach(
-      passed,
-      ({ worker, roster, checkedAt, report, failuresBefore }) =>
-        record(worker, roster, checkedAt, Result.succeed(report), failuresBefore),
-      { discard: true },
-    );
-    const checked = new Set(passed.map(({ worker }) => worker));
-    const missing = new Map(
-      passed.flatMap(({ worker, report }) =>
-        Option.isSome(report.missingImage) ? [[worker, report.missingImage.value] as const] : [],
-      ),
-    );
-    const previous = yield* TxRef.get(blocked);
-    const next = new Map([
-      ...[...previous].filter(([worker]) => names.has(worker) && !checked.has(worker)),
-      ...[...missing].map(([worker, image]) => [worker, pullingMessage(image)] as const),
+    const removed = yield* TxRef.modify(blocked, (current) => [
+      [...current.keys()].filter((worker) => !names.has(worker)),
+      new Map([...current].filter(([worker]) => names.has(worker))),
     ]);
-    yield* TxRef.set(blocked, next);
-    // An earlier save's pull of a moving tag can still check a Worker that isn't blocked.
     yield* Effect.forEach(
-      [...left, ...checked].filter((worker) => !previous.has(worker)),
-      Effect.fnUntraced(function* (worker) {
-        if (!(yield* FiberMap.has(retries, worker))) return;
-        yield* FiberMap.remove(retries, worker);
-        yield* Effect.logInfo("Stopped the background preflight of the worker's moving image tag", {
-          worker,
-          reason: names.has(worker)
-            ? "The save checked the worker again"
-            : "The worker left the configuration",
-        });
-      }),
-      { discard: true },
-    );
-    yield* Effect.forEach(missing, ([worker, image]) => pullLater(worker, image), {
-      discard: true,
-    });
-    yield* Effect.forEach(
-      stale,
-      (worker) =>
-        Effect.logInfo(
-          "Ignored the save's preflight of a worker; the worker stays blocked and is preflighted again now",
-          { worker, reason: SUPERSEDED_REASON },
-        ).pipe(Effect.andThen(FiberMap.run(retries, worker, retry(worker, "now")))),
-      { discard: true },
-    );
-    if (droppedHarnesses.size > 0)
-      yield* Effect.forEach(
-        [...next.keys()].filter((worker) => !missing.has(worker) && !stale.has(worker)),
-        (worker) =>
-          Effect.logInfo(
-            "The save removed the last agent of a harness; the blocked worker is preflighted again now",
-            { worker, harnesses: [...droppedHarnesses] },
-          ).pipe(Effect.andThen(FiberMap.run(retries, worker, retry(worker, "now")))),
-        { discard: true },
-      );
-    yield* Effect.forEach(
-      [...previous.keys()].filter((worker) => !next.has(worker)),
+      removed,
       (worker) =>
         FiberMap.remove(retries, worker).pipe(
           Effect.andThen(
-            Effect.logInfo(
-              names.has(worker)
-                ? "Worker preflight passed on reload; scheduling resumed"
-                : "Failed worker removed; preflight retries stopped",
-              { worker },
-            ),
+            Effect.logInfo("Failed worker removed; preflight retries stopped", { worker }),
           ),
         ),
       { discard: true },
     );
+    const rechecked = yield* Effect.filter(passed, acceptProbe);
+    if (droppedHarnesses.size === 0) return;
+    const starting = new Set(rechecked.map(({ worker }) => worker));
     yield* Effect.forEach(
-      passed,
-      ({ worker, report }) =>
-        Option.isSome(report.unpulledImage)
-          ? pullMoved(worker, report.unpulledImage.value)
-          : Effect.void,
+      [...(yield* TxRef.get(blocked)).keys()].filter((worker) => !starting.has(worker)),
+      (worker) =>
+        Effect.logInfo(
+          "The save removed the last agent of a harness; the blocked worker is preflighted again now",
+          { worker, harnesses: [...droppedHarnesses] },
+        ).pipe(Effect.andThen(FiberMap.run(retries, worker, retry(worker, "now")))),
       { discard: true },
     );
   });
 
   /**
    * Preflights the Workers whose connection a configuration save changed, without pulling their
-   * Attempt images. Retries the ones that fail, and then pulls the images that the machines lack
-   * and those whose tags can have moved.
+   * Attempt images. Retries the ones that fail, and pulls the images that the machines lack.
    */
   const refresh = Effect.fn("WorkerScheduler.refreshPreflight")(function* (
     workers: ReadonlyArray<Worker>,
@@ -891,31 +848,19 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
             worker: worker.name,
           });
           const checked = yield* check(worker, roster, "defer");
-          const { result } = checked;
           const recovery = yield* settle(worker.name, checked);
           if (recovery._tag === "Failing")
             yield* FiberMap.run(retries, worker.name, retry(worker.name, "later"));
           else if (recovery._tag === "ImageMissing") yield* pullLater(worker.name, recovery.image);
-          else if (
-            recovery._tag === "Recovered" &&
-            Result.isSuccess(result) &&
-            Option.isSome(result.success.unpulledImage)
-          )
-            yield* pullMoved(worker.name, result.success.unpulledImage.value);
         }),
       { concurrency: "unbounded", discard: true },
     );
   });
 
-  /** Completes once `worker` isn't blocked and no check runs that its Attempts wait for. */
   const wait = (worker: WorkerName) =>
     Effect.tx(
       Effect.gen(function* () {
-        if (
-          (yield* TxRef.get(blocked)).has(worker) ||
-          (yield* TxRef.get(requested)).has(worker) ||
-          (yield* TxRef.get(running)).some((check) => check.worker === worker && !check.background)
-        )
+        if ((yield* TxRef.get(blocked)).has(worker) || (yield* inFlight).has(worker))
           return yield* Effect.txRetry;
       }),
     );
@@ -974,7 +919,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
       checking: inFlight,
       unavailable,
       startupFailures: Deferred.await(startupChecked).pipe(Effect.andThen(unavailable)),
-      preflights: Effect.all([Ref.get(records), Ref.get(configuration)]).pipe(
+      preflights: Effect.all([TxRef.get(records), Ref.get(configuration)]).pipe(
         Effect.map(([{ current }, { roster }]) =>
           [...current.values()].map((preflight) => withRoster(preflight, roster)),
         ),

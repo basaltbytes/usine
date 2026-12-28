@@ -291,7 +291,7 @@ export const sshMachinePreflightFor = (
       findings: findings.length,
     };
     return yield* Match.valueTags(containerCheck, {
-      Container: ({ settings, limits, image: attemptImage, unpulledImage }) =>
+      Container: ({ settings, limits, image: attemptImage }) =>
         Effect.as(
           Effect.logInfo(
             attemptImage === "missing"
@@ -306,7 +306,6 @@ export const sshMachinePreflightFor = (
                 ? Option.some("Checked by the preflight that pulls the attempt image.")
                 : Option.none(),
             missingImage: attemptImage === "missing" ? Option.some(settings.image) : Option.none(),
-            unpulledImage,
             containerLimits: Option.some(limits.limits),
             findings,
             gatewayUpgrade,
@@ -318,7 +317,6 @@ export const sshMachinePreflightFor = (
           degraded: Option.some(degraded),
           deferred: Option.none(),
           missingImage: Option.none(),
-          unpulledImage: Option.none(),
           containerLimits: Option.none(),
           findings,
           gatewayUpgrade,

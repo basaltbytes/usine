@@ -1,5 +1,5 @@
 import type { WorkerName } from "@usine/core/worker";
-import { Effect, TxRef } from "effect";
+import { Effect, Option, TxRef } from "effect";
 
 /** Why the result of a superseded preflight is ignored, for the logs. */
 export const SUPERSEDED_REASON =
@@ -19,25 +19,29 @@ export const supersededPreflightsFor = Effect.fnUntraced(function* (
   const failureCount = (worker: WorkerName) =>
     Effect.map(TxRef.get(failures), (current) => current.get(worker) ?? 0);
 
-  /** Counts a failed check of `worker`, blocks the Worker with `message`, and returns the count. */
-  const attemptFailed = (worker: WorkerName, message: string) =>
+  /** Supersedes the preflights of `worker` that run now. The caller's transaction blocks it. */
+  const supersede = (worker: WorkerName) =>
+    TxRef.update(failures, (current) =>
+      new Map(current).set(worker, (current.get(worker) ?? 0) + 1),
+    );
+
+  /**
+   * Runs `apply`, which applies the result of a preflight of `worker` that started at
+   * `failuresBefore`, or returns `None` if the preflight is superseded. The comparison and `apply`
+   * are one transaction, so no failure of an Attempt comes between them.
+   */
+  const unlessSuperseded = <A>(
+    worker: WorkerName,
+    failuresBefore: number,
+    apply: Effect.Effect<A>,
+  ): Effect.Effect<Option.Option<A>> =>
     Effect.tx(
       Effect.gen(function* () {
-        const count = (yield* failureCount(worker)) + 1;
-        yield* TxRef.update(failures, (current) => new Map(current).set(worker, count));
-        yield* TxRef.update(blocked, (current) => new Map(current).set(worker, message));
-        return count;
+        const failed = (yield* failureCount(worker)) !== failuresBefore;
+        if (failed && (yield* TxRef.get(blocked)).has(worker)) return Option.none<A>();
+        return yield* Effect.asSome(apply);
       }),
     );
 
-  /** Returns whether a preflight of `worker` that started at `failuresBefore` is superseded. */
-  const isSuperseded = (worker: WorkerName, failuresBefore: number) =>
-    Effect.tx(
-      Effect.gen(function* () {
-        const count = yield* failureCount(worker);
-        return count !== failuresBefore && (yield* TxRef.get(blocked)).has(worker);
-      }),
-    );
-
-  return { failureCount, attemptFailed, isSuperseded };
+  return { failureCount, supersede, unlessSuperseded };
 });

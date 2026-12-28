@@ -80,14 +80,12 @@ type ContainerCheck =
   /**
    * Each Attempt runs in its own container from `settings`. `image` is `missing` if a `defer`
    * preflight found no Attempt image on the machine, so it checked nothing that runs the image.
-   * `unpulledImage` is the image that a `defer` preflight checked although its tag can have moved.
    */
   | {
       readonly _tag: "Container";
       readonly settings: ContainerSettings;
       readonly limits: ResolvedLimits;
       readonly image: "verified" | "missing";
-      readonly unpulledImage: Option.Option<ContainerImage>;
     }
   /** Attempts run as the SSH user, for the `degraded` reason. */
   | { readonly _tag: "SharedUser"; readonly degraded: string };
@@ -541,10 +539,6 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
       }),
       limits,
       image: Option.isSome(checked) ? "verified" : "missing",
-      unpulledImage:
-        preflightImage === "defer" && Option.isSome(checked) && isMovingImage(image)
-          ? Option.some(image)
-          : Option.none(),
     } satisfies ContainerCheck;
   });
 

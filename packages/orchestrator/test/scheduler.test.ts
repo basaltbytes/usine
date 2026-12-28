@@ -1,6 +1,5 @@
 // @module-tag timing
 import { itemProjectionReaderLayer } from "./support/polling.ts";
-import { jsonKey } from "@usine/core/json-key";
 import { PluginName } from "@usine/core/plugin";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceScope } from "@usine/core/access";
@@ -408,8 +407,7 @@ const startScheduler = (...args: Parameters<typeof schedulerContext>) =>
  * Returns an executor of `kind` whose preflight records `worker xN: model` for each check, and
  * its image mode in `images` if given, and fails for the Workers in `failing`. A `defer`
  * preflight runs `deferring` first and reports `MISSING_IMAGE` for a Worker in `missingImage`.
- * A `defer` preflight reports `MOVING_IMAGE` as not pulled for a Worker in `movingImage`. A `pull`
- * preflight of a Worker in either list runs `pulling` first. With `prepareFailure`,
+ * A `pull` preflight of such a Worker runs `pulling` first. With `prepareFailure`,
  * preparation fails with that error.
  */
 const recordingExecutor = (
@@ -420,7 +418,6 @@ const recordingExecutor = (
     readonly prepareFailure?: WorkerCapabilityError;
     readonly images?: Array<PreflightImage | undefined>;
     readonly missingImage?: ReadonlyArray<string>;
-    readonly movingImage?: ReadonlyArray<string>;
     readonly deferring?: Effect.Effect<void>;
     readonly pulling?: Effect.Effect<void>;
   },
@@ -444,8 +441,7 @@ const recordingExecutor = (
         options.images?.push(image);
         const missing = options.missingImage?.includes(worker) === true;
         if (image === "defer") yield* options.deferring ?? Effect.void;
-        const moving = options.movingImage?.includes(worker) === true;
-        if ((missing || moving) && image === "pull") yield* options.pulling ?? Effect.void;
+        if (missing && image === "pull") yield* options.pulling ?? Effect.void;
         if (options.failing?.includes(worker) === true)
           return yield* WorkerCapabilityError.make({
             worker,
@@ -459,14 +455,11 @@ const recordingExecutor = (
               deferred: Option.some("Checked by the preflight that pulls the attempt image."),
               missingImage: Option.some(MISSING_IMAGE),
             }
-          : moving && image === "defer"
-            ? { ...fullPreflight, unpulledImage: Option.some(MOVING_IMAGE) }
-            : fullPreflight;
+          : fullPreflight;
       }),
   });
 
 const MISSING_IMAGE = ContainerImage.make("ghcr.io/basaltbytes/usine-worker:next");
-const MOVING_IMAGE = ContainerImage.make("ghcr.io/basaltbytes/usine-worker:desktop");
 
 const runOf = (second: number) => RunId.make(`run-${second}`);
 
@@ -1483,126 +1476,6 @@ describe("Worker scheduler on reload", () => {
   );
 
   it.effect(
-    "pulls a moving tag after a reload checked the machine's image, and holds the Worker only if that fails",
-    () =>
-      withWorkers(localWorkers([["local", 1]]), (root) =>
-        Effect.gen(function* () {
-          const instances = yield* CurrentInstance;
-          const images: Array<PreflightImage | undefined> = [];
-          const failing: Array<string> = [];
-          const pulls = yield* Queue.unbounded<void>();
-          const turns = yield* Queue.unbounded<void>();
-          const context = yield* schedulerContext([], {
-            images,
-            failing,
-            movingImage: ["spare"],
-            pulling: Queue.offer(pulls, undefined).pipe(Effect.andThen(Queue.take(turns))),
-          });
-          const scheduler = Context.get(context, StepExecutor);
-          const status = Context.get(context, WorkerStatus);
-          const agent = yield* developer;
-          yield* scheduler.reserve(runOf(1), submission(agent, 1), Option.none());
-          yield* writeLocalWorkers(root, [
-            ["local", 1],
-            ["spare", 1],
-          ]);
-
-          yield* instances.reload;
-
-          yield* Queue.take(pulls);
-          assert.deepStrictEqual(images, ["pull", "defer", "pull"]);
-          const lease = yield* scheduler.reserve(runOf(2), submission(agent, 2), Option.none());
-          assert.strictEqual(lease.worker, spare, "the Worker takes Attempts during the pull");
-          yield* lease.release;
-
-          failing.push("spare");
-          yield* Queue.offer(turns, undefined);
-          const refused = yield* status.unavailable.pipe(
-            Effect.repeat({ until: (unavailable) => unavailable.length > 0 }),
-          );
-          assert.deepStrictEqual(
-            refused.map(({ worker }) => worker),
-            [spare],
-          );
-
-          failing.length = 0;
-          yield* TestClock.adjust("1 minute");
-          yield* Queue.take(pulls);
-          yield* Queue.offer(turns, undefined);
-          const recovered = yield* status.unavailable.pipe(
-            Effect.repeat({ until: (unavailable) => unavailable.length === 0 }),
-          );
-          assert.deepStrictEqual(recovered, []);
-        }).pipe(Effect.scoped),
-      ),
-  );
-
-  it.live.each([
-    { change: "removes the Worker", workers: [["local", 1]], reason: "left the configuration" },
-    {
-      change: "checks the Worker again",
-      workers: [
-        ["local", 1],
-        ["spare", 2],
-      ],
-      reason: "checked the worker again",
-    },
-  ] satisfies ReadonlyArray<{ change: string; workers: LocalWorkers; reason: string }>)(
-    "stops the pull of a moving tag, and ignores its late failure, when a reload $change",
-    ({ workers, reason }) => {
-      const logs: Array<string> = [];
-      return withWorkers(localWorkers([["local", 1]]), (root) =>
-        Effect.gen(function* () {
-          const instances = yield* CurrentInstance;
-          const failing: Array<string> = [];
-          const movingImage = ["spare"];
-          const pulling = yield* Deferred.make<void>();
-          const release = yield* Deferred.make<void>();
-          const interrupted = yield* Deferred.make<void>();
-          const context = yield* schedulerContext([], {
-            failing,
-            movingImage,
-            pulling: Deferred.succeed(pulling, undefined).pipe(
-              Effect.andThen(Deferred.await(release)),
-              Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)),
-            ),
-          });
-          yield* writeLocalWorkers(root, [
-            ["local", 1],
-            ["spare", 1],
-          ]);
-          yield* instances.reload;
-          yield* Deferred.await(pulling);
-
-          // The Worker's image no longer moves, so the second save starts no pull of its own.
-          movingImage.length = 0;
-          yield* writeLocalWorkers(root, workers);
-          yield* instances.reload;
-          failing.push("spare");
-          yield* Deferred.succeed(release, undefined);
-
-          yield* Deferred.await(interrupted);
-          const status = Context.get(context, WorkerStatus);
-          const slots = yield* status.slots;
-          assert.deepStrictEqual(
-            slots.map(({ worker, capacity }): LocalWorkers[number] => [worker, capacity]),
-            workers,
-          );
-          const stops = logs.filter((line) => line.includes("Stopped the background preflight"));
-          assert.lengthOf(stops, 1);
-          assert.include(stops[0], reason);
-        }).pipe(Effect.scoped, Effect.timeout("20 seconds")),
-      ).pipe(
-        Effect.provide(
-          Logger.layer([
-            Logger.make<unknown, void>(({ message }) => void logs.push(jsonKey(message))),
-          ]),
-        ),
-      );
-    },
-  );
-
-  it.effect(
     "a later reload doesn't wait for the pull preflight of a missing image or for its retry",
     () =>
       withWorkers(localWorkers([["local", 1]]), (root) =>
@@ -1851,8 +1724,6 @@ const sshSchedulerContext = (
     readonly failing?: ReadonlyArray<string>;
     readonly images?: Array<PreflightImage | undefined>;
     readonly missingImage?: ReadonlyArray<string>;
-    readonly movingImage?: ReadonlyArray<string>;
-    readonly pulling?: Effect.Effect<void>;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -2128,20 +1999,17 @@ describe("SSH Workers on reload", () => {
     ),
   );
 
-  it.live.each(["missingImage", "movingImage"] as const)(
-    "preflights an SSH Worker whose connection changed without pulling, then pulls its %s",
-    (state) =>
+  it.live(
+    "preflights an SSH Worker whose connection changed without pulling, then pulls the missing image",
+    () =>
       withWorkers(sshWorker("build-1", 1), (root) =>
         Effect.gen(function* () {
           const instances = yield* CurrentInstance;
           const images: Array<PreflightImage | undefined> = [];
-          const pulls = yield* Queue.unbounded<void>();
           const scheduler = yield* startSshScheduler([], {
             images,
-            [state]: ["build-1"],
-            pulling: Queue.offer(pulls, undefined),
+            missingImage: ["build-1"],
           });
-          yield* Queue.take(pulls);
           assert.deepStrictEqual(images, ["pull"], "startup pulls the image");
 
           yield* writeInstanceFiles(root, [
@@ -2153,7 +2021,6 @@ describe("SSH Workers on reload", () => {
           const lease = yield* scheduler.reserve(runOf(1), submission(agent, 1), Option.none());
 
           assert.strictEqual(lease.worker, build1);
-          yield* Queue.take(pulls);
           assert.deepStrictEqual(
             images,
             ["pull", "defer", "pull"],

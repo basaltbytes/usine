@@ -2,9 +2,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { AttemptId } from "@usine/core/attempt";
+import type { InstanceDirectory } from "@usine/core/instance";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { RunId } from "@usine/core/run";
-import { ContainerImage, ImageDigest, WorkerName } from "@usine/core/worker";
+import { ImageDigest, WorkerName } from "@usine/core/worker";
 import { StepExecutor } from "@usine/engine/step-executor";
 import {
   Executor,
@@ -14,11 +15,22 @@ import {
   WorkerMachines,
 } from "@usine/executor";
 import { SshWorkers } from "@usine/executor/ssh";
-import { Context, Deferred, Effect, Fiber, Layer, Option, Queue, Ref, Schema } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Queue,
+  Ref,
+  Scheduler,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { sshStepExecutorLayer } from "../src/ssh.ts";
-import { WorkerStatus } from "../src/worker-status.ts";
+import { type WorkerPreflight, WorkerStatus } from "../src/worker-status.ts";
 import { submission } from "./local-worker/support.ts";
 import { fixedConfigLayer } from "./support/current-instance.ts";
 import { testExecution } from "./support/execution.ts";
@@ -29,7 +41,6 @@ import { writeInstanceFiles } from "./support/instance-folder.ts";
 import { sshWorker, usineYaml, withWorkers } from "./support/worker-instance.ts";
 
 const worker = WorkerName.make("eu-1");
-const MOVING_IMAGE = ContainerImage.make("ghcr.io/basaltbytes/usine-worker:desktop");
 const movedDigest = ImageDigest.make(`sha256:${"bb".repeat(32)}`);
 
 const sink = {
@@ -156,162 +167,154 @@ describe("the image digest of a Worker", () => {
       assert.strictEqual(current.get(worker), movedDigest);
     }).pipe(Effect.scoped, Effect.provide(changeBusLayer)),
   );
+});
 
-  it.live("holds an Attempt for the preflight of a save, and not for the pull after it", () =>
-    withWorkers(sshWorker("eu-0", 1), (root) =>
-      Effect.gen(function* () {
-        const instances = yield* CurrentInstance;
-        const pulling = yield* Deferred.make<void>();
-        const prepared = yield* Queue.unbounded<AttemptId>();
-        let saving: Effect.Effect<void> = Effect.void;
-        const executor = Layer.mock(Executor)({
-          kind: "ssh",
-          preflight: (name, _brains, _slots, image) =>
-            name !== worker
-              ? Effect.succeed(fullPreflight)
-              : image === "defer"
-                ? Effect.suspend(() => saving).pipe(
-                    Effect.as({ ...fullPreflight, unpulledImage: Option.some(MOVING_IMAGE) }),
-                  )
-                : Deferred.succeed(pulling, undefined).pipe(Effect.andThen(Effect.never)),
-          prepare: ({ attemptId }) =>
-            Queue.offer(prepared, attemptId).pipe(
-              Effect.andThen(
-                ExecutorOperationError.make({
-                  operation: "prepare",
-                  message: "The test stops at preparation",
-                  cause: new Error("stop"),
-                }),
-              ),
-            ),
-        });
-        const context = yield* sshContext(executor);
-        const steps = Context.get(context, StepExecutor);
-        const save = (slots: number) =>
-          writeInstanceFiles(root, [
-            ["usine.yaml", usineYaml(`${sshWorker("eu-0", 1)}${sshWorker(worker, slots)}`)],
-          ]).pipe(Effect.andThen(instances.reload));
-        const attempt = Effect.fnUntraced(function* (run: string) {
-          const runId = RunId.make(run);
-          const attemptId = AttemptId.make(`${run}/execute/1`);
-          const lease = yield* steps.reserve(runId, submission(1), Option.some(worker));
-          yield* steps
-            .execute(testExecution({ runId, attemptId, worker, reattach: false }), sink)
-            .pipe(Effect.flip);
-          yield* lease.release;
-        });
+const other = WorkerName.make("eu-0");
+const SAVE_FINDING = "The save checked this machine.";
 
-        yield* save(1);
-        yield* Deferred.await(pulling);
-        yield* attempt("run-during-pull");
-        const duringPull = yield* Queue.size(prepared);
-        assert.strictEqual(duringPull, 1);
-        const checking = yield* Context.get(context, WorkerStatus).checking;
-        assert.isTrue(checking.has(worker), "the pull still runs");
-
-        const checked = yield* Deferred.make<void>();
-        const release = yield* Deferred.make<void>();
-        saving = Deferred.succeed(checked, undefined).pipe(Effect.andThen(Deferred.await(release)));
-        const second = yield* save(2).pipe(Effect.forkChild);
-        yield* Deferred.await(checked);
-        const waiting = yield* attempt("run-during-save").pipe(Effect.forkChild);
-        yield* Effect.sleep("50 millis");
-        const duringSave = yield* Queue.size(prepared);
-        assert.strictEqual(duringSave, 1, "the Attempt waits for the save");
-        yield* Deferred.succeed(release, undefined);
-        yield* Fiber.join(second);
-        yield* Fiber.join(waiting);
-        const afterSave = yield* Queue.size(prepared);
-        assert.strictEqual(afterSave, 2);
-      }).pipe(Effect.scoped, Effect.timeout("20 seconds")),
-    ),
-  );
-
-  it.effect.each(["disk", "container"] as const)(
-    "holds the Worker after a %s failure of an Attempt until a preflight that starts later passes",
-    (capability) =>
-      withWorkers(sshWorker("eu-0", 1), (root) =>
-        Effect.gen(function* () {
-          const instances = yield* CurrentInstance;
-          const pulls = yield* Queue.unbounded<void>();
-          const passes = yield* Queue.unbounded<void>();
-          const message = `The machine fails its ${capability} check.`;
-          const context = yield* sshContext(
-            Layer.mock(Executor)({
-              kind: "ssh",
-              preflight: (name, _brains, _slots, image) =>
-                name !== worker
-                  ? Effect.succeed(fullPreflight)
-                  : image === "defer"
-                    ? Effect.succeed({
-                        ...fullPreflight,
-                        unpulledImage: Option.some(MOVING_IMAGE),
-                      })
-                    : // Passes even if it's stopped, as a check that is about to end does.
-                      Queue.offer(pulls, undefined).pipe(
-                        Effect.andThen(Queue.take(passes)),
-                        Effect.as(fullPreflight),
-                        Effect.uninterruptible,
-                      ),
-              prepare: () =>
-                WorkerCapabilityError.make({
-                  worker,
-                  capability,
-                  message,
-                  cause: new Error("stop"),
-                }),
+/**
+ * Builds the scheduler with Workers whose checks and preparations the test ends. Each preparation
+ * fails with a `capability` error.
+ */
+const heldChecks = Effect.fnUntraced(function* (capability: "disk" | "container") {
+  const message = `The machine fails its ${capability} check.`;
+  const preparing = yield* Queue.unbounded<void>();
+  const failPreparation = yield* Queue.unbounded<void>();
+  const saveChecking = yield* Deferred.make<void>();
+  const passSaveCheck = yield* Deferred.make<void>();
+  /** The Worker and slots of each `pull` preflight after startup. That of `other` never ends. */
+  const pulls = yield* Queue.unbounded<readonly [WorkerName, number]>();
+  const passPull = yield* Queue.unbounded<void>();
+  const stoppedPull = yield* Deferred.make<void>();
+  let started = false;
+  const context = yield* sshContext(
+    Layer.mock(Executor)({
+      kind: "ssh",
+      preflight: (name, _brains, slots, image) => {
+        if (image === "defer")
+          return Deferred.succeed(saveChecking, undefined).pipe(
+            Effect.andThen(Deferred.await(passSaveCheck)),
+            Effect.as({ ...fullPreflight, findings: [SAVE_FINDING] }),
+          );
+        return started
+          ? Queue.offer(pulls, [name, slots]).pipe(
+              Effect.andThen(name === worker ? Queue.take(passPull) : Effect.never),
+              Effect.as(fullPreflight),
+              Effect.onInterrupt(() => Deferred.succeed(stoppedPull, undefined)),
+            )
+          : Effect.succeed(fullPreflight);
+      },
+      prepare: (request) =>
+        Queue.offer(preparing, undefined).pipe(
+          Effect.andThen(Queue.take(failPreparation)),
+          Effect.andThen(
+            WorkerCapabilityError.make({
+              worker: request.worker,
+              capability,
+              message,
+              cause: new Error("stop"),
             }),
-          );
-          // Ends a held preflight before the scheduler closes, which waits for it.
-          yield* Effect.addFinalizer(() => Queue.shutdown(passes));
-          const steps = Context.get(context, StepExecutor);
-          const status = Context.get(context, WorkerStatus);
-          const workerState = stateOf(status);
-          const held = {
-            capacity: 0,
-            unavailable: [{ worker, message }],
-            prerequisites: ["Failed" as const],
-          };
+          ),
+        ),
+    }),
+  );
+  started = true;
+  const steps = Context.get(context, StepExecutor);
+  const status = Context.get(context, WorkerStatus);
+  /** Starts an Attempt on `on`, and returns once it prepares. `failPreparation` ends the oldest. */
+  const attempt = Effect.fnUntraced(function* (run: string, on = worker) {
+    const runId = RunId.make(run);
+    const attemptId = AttemptId.make(`${run}/execute/1`);
+    const lease = yield* steps.reserve(runId, submission(1), Option.some(on));
+    const running = yield* steps
+      .execute(testExecution({ runId, attemptId, worker: on, reattach: false }), sink)
+      .pipe(Effect.flip, Effect.ensuring(lease.release), Effect.forkChild);
+    yield* Queue.take(preparing).pipe(bounded);
+    return running;
+  });
+  const recorded = (name: WorkerName, matches: (preflight: WorkerPreflight) => boolean) =>
+    status.preflights.pipe(
+      Effect.repeat({
+        until: (preflights) =>
+          preflights.some((preflight) => preflight.worker === name && matches(preflight)),
+      }),
+    );
+  return {
+    attempt,
+    failPreparation: Queue.offer(failPreparation, undefined),
+    held: { capacity: 0, unavailable: [{ worker, message }], prerequisites: ["Failed" as const] },
+    nextLease: steps
+      .reserve(RunId.make("run-next"), submission(9), Option.some(worker))
+      .pipe(Effect.forkChild),
+    passPull: Queue.offer(passPull, undefined),
+    passSaveCheck: Deferred.succeed(passSaveCheck, undefined),
+    pull: Queue.take(pulls).pipe(bounded),
+    pulls,
+    /** Completes once the last check of `worker` passed. */
+    recordedPass: recorded(worker, ({ prerequisites }) =>
+      Option.exists(prerequisites, ({ _tag }) => _tag === "Passed"),
+    ).pipe(bounded),
+    /** Completes once the check of the save is the last one of `name`. */
+    recordedSave: (name: WorkerName) =>
+      recorded(name, ({ findings }) => findings.includes(SAVE_FINDING)).pipe(bounded),
+    saveChecking: Deferred.await(saveChecking).pipe(bounded),
+    state: stateOf(status),
+    status,
+    stoppedPull: Deferred.await(stoppedPull).pipe(bounded),
+  };
+});
 
-          yield* writeInstanceFiles(root, [
-            ["usine.yaml", usineYaml(`${sshWorker("eu-0", 1)}${sshWorker(worker, 1)}`)],
-          ]);
-          yield* instances.reload;
-          yield* bounded(Queue.take(pulls));
-          const runId = RunId.make("run-during-pull");
-          const attemptId = AttemptId.make(`${runId}/execute/1`);
-          const lease = yield* steps.reserve(runId, submission(1), Option.some(worker));
-          const attempt = yield* steps
-            .execute(testExecution({ runId, attemptId, worker, reattach: false }), sink)
-            .pipe(Effect.flip, Effect.ensuring(lease.release), Effect.forkChild);
-          yield* bounded(
-            status.unavailable.pipe(
-              Effect.repeat({ until: (unavailable) => unavailable.length > 0 }),
-            ),
-          );
+describe("a Worker whose check fails while an Attempt prepares, as on a new image", () => {
+  const save = (root: InstanceDirectory, workers: string) =>
+    writeInstanceFiles(root, [["usine.yaml", usineYaml(workers)]]).pipe(
+      Effect.andThen(CurrentInstance),
+      Effect.flatMap((instances) => instances.reload),
+    );
 
-          yield* Queue.offer(passes, undefined);
+  it.effect.each([
+    { capability: "disk", change: "more slots", destination: "usine@eu-1", recheck: "now" },
+    { capability: "container", change: "more slots", destination: "usine@eu-1", recheck: "now" },
+    {
+      capability: "container",
+      change: "another connection",
+      destination: "usine@eu-2",
+      recheck: "after a minute",
+    },
+  ] as const)(
+    "waits for a new preflight after a $capability failure during the check of a save with $change",
+    ({ capability, destination, recheck }) =>
+      withWorkers(`${sshWorker(other, 1)}${sshWorker(worker, 1)}`, (root) =>
+        Effect.gen(function* () {
+          const checks = yield* heldChecks(capability);
+          const attempt = yield* checks.attempt("run-during-save");
+          const saving = yield* save(
+            root,
+            `${sshWorker(other, 1)}${sshWorker(worker, 2, destination)}`,
+          ).pipe(Effect.forkChild);
+          yield* checks.saveChecking;
+          yield* checks.failPreparation;
           yield* Fiber.join(attempt).pipe(bounded);
-          yield* bounded(
-            status.checking.pipe(Effect.repeat({ until: (checking) => !checking.has(worker) })),
-          );
-          const afterStalePass = yield* workerState;
-          assert.deepStrictEqual(afterStalePass, held);
+          const next = yield* checks.nextLease;
 
-          yield* TestClock.adjust("1 minute");
-          yield* bounded(Queue.take(pulls));
-          const duringRetry = yield* workerState;
-          assert.deepStrictEqual(duringRetry, held);
+          yield* checks.passSaveCheck;
+          yield* Fiber.join(saving).pipe(bounded);
+          if (recheck === "after a minute") {
+            const early = yield* Queue.size(checks.pulls);
+            assert.strictEqual(early, 0);
+            yield* TestClock.adjust("1 minute");
+          }
+          const pull = yield* checks.pull;
+          assert.deepStrictEqual(pull, [worker, 2]);
+          const duringPull = yield* checks.state;
+          assert.deepStrictEqual(duringPull, checks.held);
+          assert.isUndefined(next.pollUnsafe(), "the next Run waits for the new preflight");
 
-          yield* Queue.offer(passes, undefined);
-          yield* bounded(
-            status.unavailable.pipe(
-              Effect.repeat({ until: (unavailable) => unavailable.length === 0 }),
-            ),
-          );
-          const recovered = yield* workerState;
+          yield* checks.passPull;
+          const lease = yield* Fiber.join(next).pipe(bounded);
+          assert.strictEqual(lease.worker, worker);
+          const recovered = yield* checks.state;
           assert.deepStrictEqual(recovered, {
-            capacity: 1,
+            capacity: 2,
             unavailable: [],
             prerequisites: ["Passed"],
           });
@@ -319,106 +322,108 @@ describe("the image digest of a Worker", () => {
       ),
   );
 
+  // The save runs one operation at a time, so the failure can land between any two of them.
   it.effect.each([
-    { capability: "disk", save: "more slots", saved: sshWorker(worker, 2) },
-    { capability: "container", save: "more slots", saved: sshWorker(worker, 2) },
-    {
-      capability: "container",
-      save: "another connection",
-      saved: sshWorker(worker, 2, "usine@eu-2"),
-    },
-  ] as const)(
-    "holds the Worker when an Attempt fails a $capability check during the preflight of a save with $save",
-    ({ capability, saved }) =>
-      withWorkers(sshWorker(worker, 1), (root) =>
+    { moment: "the save records another Worker", destination: "usine@eu-1", recorded: other },
+    { moment: "the save records the Worker", destination: "usine@eu-1", recorded: worker },
+    { moment: "the check of a new connection ends", destination: "usine@eu-2", recorded: worker },
+  ])("waits for a new preflight after a failure once $moment", ({ destination, recorded }) =>
+    Effect.forEach(
+      [0, 1, 2, 3, ...Array.from({ length: 15 }, (_, index) => 8 * (index + 1))],
+      (turns) =>
+        withWorkers(`${sshWorker(other, 1)}${sshWorker(worker, 2)}`, (root) =>
+          Effect.gen(function* () {
+            const checks = yield* heldChecks("container");
+            const first = yield* checks.attempt("run-first");
+            const second = yield* checks.attempt("run-second");
+            yield* checks.failPreparation;
+            yield* Fiber.join(first).pipe(bounded);
+            const saving = yield* save(
+              root,
+              `${sshWorker(other, 2)}${sshWorker(worker, 3, destination)}`,
+            ).pipe(Effect.provideService(Scheduler.MaxOpsBeforeYield, 1), Effect.forkChild);
+            yield* checks.saveChecking;
+
+            yield* checks.passSaveCheck;
+            yield* checks.recordedSave(recorded);
+            yield* Effect.replicateEffect(Effect.yieldNow, turns, { discard: true });
+            yield* checks.failPreparation;
+            yield* Fiber.join(second).pipe(bounded);
+            assert.isUndefined(saving.pollUnsafe(), "the save still applies its results");
+            yield* Fiber.join(saving).pipe(bounded);
+            const next = yield* checks.nextLease;
+            yield* TestClock.adjust("1 minute");
+            const pull = yield* checks.pull;
+            assert.deepStrictEqual(pull, [worker, 3]);
+            const duringPull = yield* checks.state;
+            assert.deepStrictEqual(duringPull, checks.held);
+            assert.isUndefined(next.pollUnsafe(), "the next Run waits for the new preflight");
+
+            yield* checks.passPull;
+            const lease = yield* Fiber.join(next).pipe(bounded);
+            assert.strictEqual(lease.worker, worker);
+          }).pipe(Effect.scoped),
+        ),
+      { discard: true },
+    ),
+  );
+
+  it.effect("takes Attempts again after a save whose check started after the failure", () =>
+    withWorkers(`${sshWorker(other, 1)}${sshWorker(worker, 1)}`, (root) =>
+      Effect.gen(function* () {
+        const checks = yield* heldChecks("container");
+        const attempt = yield* checks.attempt("run-before-save");
+        yield* checks.failPreparation;
+        yield* Fiber.join(attempt).pipe(bounded);
+
+        yield* TestClock.adjust("1 minute");
+        yield* checks.pull;
+
+        yield* checks.passSaveCheck;
+        yield* save(root, `${sshWorker(other, 1)}${sshWorker(worker, 2)}`);
+        const saved = yield* checks.state;
+        assert.deepStrictEqual(saved, { capacity: 2, unavailable: [], prerequisites: ["Passed"] });
+        // Its late failure would block the Worker again.
+        yield* checks.stoppedPull;
+      }).pipe(Effect.scoped),
+    ),
+  );
+
+  it.effect(
+    "keeps the result of a save's check if the Worker recovered before the save applies",
+    () =>
+      withWorkers(`${sshWorker(other, 1)}${sshWorker(worker, 1)}`, (root) =>
         Effect.gen(function* () {
-          const instances = yield* CurrentInstance;
-          const preparing = yield* Deferred.make<void>();
-          const failPreparation = yield* Deferred.make<void>();
-          const saveChecking = yield* Deferred.make<void>();
-          const passSaveCheck = yield* Deferred.make<void>();
-          const freshChecking = yield* Deferred.make<void>();
-          const passFreshCheck = yield* Deferred.make<void>();
-          const message = `The machine fails its ${capability} check.`;
-          let started = false;
-          const context = yield* sshContext(
-            Layer.mock(Executor)({
-              kind: "ssh",
-              preflight: (_name, _brains, _slots, image) =>
-                image === "defer"
-                  ? Deferred.succeed(saveChecking, undefined).pipe(
-                      Effect.andThen(Deferred.await(passSaveCheck)),
-                      Effect.as({ ...fullPreflight, unpulledImage: Option.some(MOVING_IMAGE) }),
-                    )
-                  : Effect.suspend(() =>
-                      started
-                        ? Deferred.succeed(freshChecking, undefined).pipe(
-                            Effect.andThen(Deferred.await(passFreshCheck)),
-                          )
-                        : Effect.void,
-                    ).pipe(Effect.as(fullPreflight)),
-              prepare: () =>
-                Deferred.succeed(preparing, undefined).pipe(
-                  Effect.andThen(Deferred.await(failPreparation)),
-                  Effect.andThen(
-                    WorkerCapabilityError.make({
-                      worker,
-                      capability,
-                      message,
-                      cause: new Error("stop"),
-                    }),
-                  ),
-                ),
-            }),
+          const checks = yield* heldChecks("container");
+          const attempts = [
+            yield* checks.attempt("run-during-save"),
+            yield* checks.attempt("run-on-other", other),
+          ];
+          const saving = yield* save(root, `${sshWorker(other, 1)}${sshWorker(worker, 2)}`).pipe(
+            Effect.forkChild,
           );
-          started = true;
-          const steps = Context.get(context, StepExecutor);
-          const workerState = stateOf(Context.get(context, WorkerStatus));
-          const held = {
-            capacity: 0,
-            unavailable: [{ worker, message }],
-            prerequisites: ["Failed" as const],
-          };
-
-          const runId = RunId.make("run-during-save");
-          const attemptId = AttemptId.make(`${runId}/execute/1`);
-          const lease = yield* steps.reserve(runId, submission(1), Option.some(worker));
-          const attempt = yield* steps
-            .execute(testExecution({ runId, attemptId, worker, reattach: false }), sink)
-            .pipe(Effect.flip, Effect.ensuring(lease.release), Effect.forkChild);
-          yield* Deferred.await(preparing).pipe(bounded);
-
-          yield* writeInstanceFiles(root, [["usine.yaml", usineYaml(saved)]]);
-          const save = yield* instances.reload.pipe(Effect.forkChild);
-          yield* Deferred.await(saveChecking).pipe(bounded);
-          yield* Deferred.succeed(failPreparation, undefined);
-          yield* Fiber.join(attempt).pipe(bounded);
-          const afterFailure = yield* workerState;
-          assert.deepStrictEqual(afterFailure, held);
-          const next = yield* steps
-            .reserve(RunId.make("run-after-save"), submission(2), Option.some(worker))
-            .pipe(Effect.forkChild);
-
-          yield* Deferred.succeed(passSaveCheck, undefined);
-          yield* Fiber.join(save).pipe(bounded);
-          const afterSave = yield* workerState;
-          assert.deepStrictEqual(afterSave, held);
-
+          yield* checks.saveChecking;
+          yield* checks.failPreparation;
+          yield* checks.failPreparation;
+          yield* bounded(Effect.forEach(attempts, Fiber.join));
           yield* TestClock.adjust("1 minute");
-          yield* Deferred.await(freshChecking).pipe(bounded);
-          const duringFreshCheck = yield* workerState;
-          assert.deepStrictEqual(duringFreshCheck, held);
-          assert.isUndefined(next.pollUnsafe(), "the next Run waits for the fresh preflight");
+          yield* checks.pull;
+          yield* checks.pull;
+          yield* checks.passPull;
+          yield* checks.recordedPass;
 
-          yield* Deferred.succeed(passFreshCheck, undefined);
-          const granted = yield* Fiber.join(next).pipe(bounded);
-          assert.strictEqual(granted.worker, worker);
-          const recovered = yield* workerState;
-          assert.deepStrictEqual(recovered, {
-            capacity: 2,
-            unavailable: [],
-            prerequisites: ["Passed"],
-          });
+          yield* checks.passSaveCheck;
+          yield* Fiber.join(saving).pipe(bounded);
+          const unavailable = yield* checks.status.unavailable;
+          assert.deepStrictEqual(
+            unavailable.map((failure) => failure.worker),
+            [other],
+          );
+          const preflights = yield* checks.status.preflights;
+          assert.deepStrictEqual(
+            preflights.find((preflight) => preflight.worker === worker)?.findings,
+            [SAVE_FINDING],
+          );
         }).pipe(Effect.scoped),
       ),
   );
