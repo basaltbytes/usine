@@ -177,6 +177,15 @@ export const ContainerImage = Schema.String.check(
 export type ContainerImage = typeof ContainerImage.Type;
 
 /**
+ * The digest of a container image: that of its manifest in the registry, or the image ID for an
+ * image that no registry gave the machine.
+ */
+export const ImageDigest = Schema.String.check(
+  Schema.isPattern(/^sha256:[0-9a-f]+$/u, { message: "Expected a sha256 image digest" }),
+).pipe(Schema.brand("ImageDigest"));
+export type ImageDigest = typeof ImageDigest.Type;
+
+/**
  * The ID that the container runtime gives a container when it creates it: 64 lowercase hex
  * digits. A start of a stopped container keeps it.
  */

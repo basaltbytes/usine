@@ -348,13 +348,21 @@ const makeSshExecutor = (options: SshExecutorOptions) =>
       preflight: sshPreflightFor(workerFor, verifyMachine, provisioned.verifyProvisioned),
       harnessProbe,
       isolation: containers.isolation,
-      verifyBeforeCheckout: (machine, isolation) =>
-        verifyFreeDisk(
-          commands,
-          machine,
-          isolation._tag === "Container" ? Option.some(isolation.settings.runtime) : Option.none(),
-          "prepare",
+      beforeCheckout: (machine, isolation) =>
+        (isolation._tag === "Container"
+          ? containers.refreshImage(machine, isolation.settings)
+          : Effect.void
         ).pipe(
+          Effect.andThen(
+            verifyFreeDisk(
+              commands,
+              machine,
+              isolation._tag === "Container"
+                ? Option.some(isolation.settings.runtime)
+                : Option.none(),
+              "prepare",
+            ),
+          ),
           Effect.andThen(
             isolation._tag === "Container"
               ? verifyTemporaryStorage(commands, machine, "prepare")
@@ -388,6 +396,7 @@ const makeSshExecutor = (options: SshExecutorOptions) =>
             addWorker(address).pipe(Effect.andThen(provisioned.refresh(address))),
           removeWorker: (worker) =>
             provisioned.retire(worker).pipe(Effect.andThen(workers.removeWorker(worker))),
+          imageDigests: containers.imageDigests,
         }),
       ),
       Context.add(WorkerMachines, provisioned.port),

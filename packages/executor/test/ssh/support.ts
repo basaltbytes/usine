@@ -263,6 +263,8 @@ interface FakeMachineState extends TemporaryDirectoryState {
   imageInRegistry: boolean;
   imageId: string;
   pulledImageId: string;
+  /** The `repository@digest` of each image, by image ID. */
+  readonly repoDigests: Map<string, string>;
   beforePull: Effect.Effect<void>;
   /** The user IDs on the machine and inside the Attempt image. */
   hostUserId: string;
@@ -421,6 +423,7 @@ export const fakeMachine = () => {
     resourcesDisconnect: false,
     imageId: "sha256:0123",
     pulledImageId: "sha256:0123",
+    repoDigests: new Map(),
     beforePull: Effect.void,
     imageUserId: "1000",
     hostUserId: "1000",
@@ -607,7 +610,7 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
           state.imageInspectFailure.stderr,
         );
       return oneShotHandle(
-        state.imageOnMachine ? `${state.imageId}\n` : "",
+        state.imageOnMachine ? [state.imageId, state.repoDigests.get(state.imageId)].join(" ") : "",
         state.imageOnMachine ? 0 : state.podmanInfo === undefined ? 1 : 125,
         state.imageOnMachine || state.podmanInfo === undefined ? "" : "Error: image not known\n",
       );

@@ -1,5 +1,5 @@
-import type { ContainerImage, WorkerName } from "@usine/core/worker";
-import { Duration, Effect, Option } from "effect";
+import { type ContainerImage, ImageDigest, type WorkerName } from "@usine/core/worker";
+import { Array as Arr, Duration, Effect, Option, Schema } from "effect";
 import { WorkerCapabilityError } from "../executor.ts";
 import type { RemoteCommands } from "../remote/commands.ts";
 import type { ContainerRuntime } from "../remote/runtime.ts";
@@ -13,7 +13,44 @@ const imageGap = (worker: WorkerName, message: string, detail: string) =>
     cause: new Error(detail),
   });
 
-/** Returns the ID of `image` on the machine, or `None` if the machine doesn't have it. */
+/** The attempt image on a machine. */
+export interface LocalImage {
+  /** The image ID, as the runtime prints it. */
+  readonly id: string;
+  readonly digest: ImageDigest;
+}
+
+/**
+ * Returns whether a registry can move `image` to another build: `image` has no digest, and it has
+ * no tag or a tag without a digit, such as `latest` or `desktop`. A tag with a digit names one
+ * build, as a version or a content digest does.
+ */
+export const isMovingImage = (image: ContainerImage): boolean => {
+  if (image.includes("@")) return false;
+  const [, tag] = image.slice(image.lastIndexOf("/") + 1).split(":");
+  return tag === undefined || !/\d/u.test(tag);
+};
+
+/** Prints the image ID, and then each `repository@digest` that a registry gave the image. */
+const LOCAL_IMAGE_FORMAT = "{{.Id}}{{range .RepoDigests}} {{.}}{{end}}";
+
+const decodeImageDigest = Schema.decodeUnknownOption(ImageDigest);
+
+/** Parses the output of `LOCAL_IMAGE_FORMAT` for `image`. Returns `None` if it has no image ID. */
+const localImageFromOutput = (output: string, image: ContainerImage): Option.Option<LocalImage> => {
+  const [id = "", ...references] = output.trim().split(/\s+/u);
+  const repository = familiarRepository(imageRepository(image));
+  const published = references.flatMap((reference) =>
+    familiarRepository(imageRepository(reference)) === repository
+      ? [reference.slice(reference.indexOf("@") + 1)]
+      : [],
+  );
+  return Arr.findFirst([...published, `sha256:${withoutAlgorithm(id)}`], (digest) =>
+    decodeImageDigest(digest),
+  ).pipe(Option.map((digest) => ({ id, digest })));
+};
+
+/** Returns `image` on the machine, or `None` if the machine doesn't have it. */
 const inspectAttemptImage = Effect.fn("SshExecutor.inspectAttemptImage")(function* (
   commands: RemoteCommands,
   machine: SshMachine,
@@ -25,7 +62,13 @@ const inspectAttemptImage = Effect.fn("SshExecutor.inspectAttemptImage")(functio
   const fields = { worker, host: machine.shell.destination, image, runtime };
   yield* Effect.annotateCurrentSpan(fields);
   const [duration, result] = yield* commands
-    .inspect(operation, machine.shell, runtime, ["image", "inspect", "--format", "{{.Id}}", image])
+    .inspect(operation, machine.shell, runtime, [
+      "image",
+      "inspect",
+      "--format",
+      LOCAL_IMAGE_FORMAT,
+      image,
+    ])
     .pipe(Effect.timed);
   const absent =
     runtime === "podman"
@@ -37,26 +80,26 @@ const inspectAttemptImage = Effect.fn("SshExecutor.inspectAttemptImage")(functio
       `Can't inspect the attempt image ${image}`,
       result.stderr.trim(),
     );
-  const id = result.stdout.trim();
-  if (result.exitCode === 0 && id.length === 0)
+  const present = result.exitCode === 0;
+  const local = present ? localImageFromOutput(result.stdout, image) : Option.none<LocalImage>();
+  if (present && Option.isNone(local))
     return yield* imageGap(
       worker,
       `Can't inspect the attempt image ${image}`,
       "Image inspect returned no ID",
     );
-  const present = result.exitCode === 0;
   yield* Effect.logInfo("Inspected the attempt image", {
     ...fields,
     status: present ? "present" : "absent",
     durationMillis: Duration.toMillis(duration),
   });
-  return present ? Option.some(id) : Option.none<string>();
+  return local;
 });
 
 /**
- * Checks the attempt image without pulling it, for a `defer` preflight. Returns `true` if the
- * machine has `image`. Otherwise checks with a manifest request that the registry has it, so
- * that a `pull` preflight can download it, and returns `false`.
+ * Checks the attempt image without pulling it, for a `defer` preflight. Returns `image` if the
+ * machine has it. Otherwise checks with a manifest request that the registry has it, so that a
+ * `pull` preflight can download it, and returns `None`.
  */
 export const findAttemptImage = Effect.fn("SshExecutor.findAttemptImage")(function* (
   commands: RemoteCommands,
@@ -73,7 +116,7 @@ export const findAttemptImage = Effect.fn("SshExecutor.findAttemptImage")(functi
       "Checking the attempt image that the worker has, without pulling it",
       fields,
     );
-    return true;
+    return local;
   }
   const [duration, manifest] = yield* commands
     .inspect("preflight", machine.shell, runtime, ["manifest", "inspect", image])
@@ -98,24 +141,29 @@ export const findAttemptImage = Effect.fn("SshExecutor.findAttemptImage")(functi
     "The worker doesn't have the attempt image, and the registry has it; a pull preflight downloads it",
     manifestFields,
   );
-  return false;
+  return local;
 });
 
-/** Checks the local image before any container starts and pulls it during preflight or when absent. */
+/**
+ * Pulls the attempt image if the machine doesn't have it, or whatever the machine has with `pull`
+ * `always`, and returns the image that containers then start from. If the pull fails, the image
+ * that the machine has stays in use.
+ */
 export const prepareAttemptImage = Effect.fn("SshExecutor.prepareAttemptImage")(function* (
   commands: RemoteCommands,
   machine: SshMachine,
   image: ContainerImage,
   runtime: ContainerRuntime,
   operation: "preflight" | "prepare",
+  pull: "always" | "if-absent",
 ) {
   const worker = machine.address.name;
   const fields = { worker, host: machine.shell.destination, image, runtime };
-  yield* Effect.annotateCurrentSpan(fields);
+  yield* Effect.annotateCurrentSpan({ ...fields, pull });
   const gap = (message: string, detail: string) => imageGap(worker, message, detail);
   const inspect = () => inspectAttemptImage(commands, machine, image, runtime, operation);
   const before = yield* inspect();
-  if (operation === "prepare" && Option.isSome(before)) return;
+  if (pull === "if-absent" && Option.isSome(before)) return before.value;
   if (Option.isNone(before)) {
     if (
       machine.address.machine._tag === "Provisioned" &&
@@ -133,7 +181,7 @@ export const prepareAttemptImage = Effect.fn("SshExecutor.prepareAttemptImage")(
         fields,
       );
   }
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; ; attempt++) {
     yield* Effect.logInfo("Pulling the attempt image", { ...fields, attempt });
     const [duration, pulled] = yield* commands
       .inspect(operation, machine.shell, runtime, ["pull", "--quiet", image])
@@ -170,7 +218,7 @@ export const prepareAttemptImage = Effect.fn("SshExecutor.prepareAttemptImage")(
         "SSH Worker could not pull the Attempt image; its Attempts use the image already on the machine",
         { ...fields, message: pulled.stderr.trim() },
       );
-      return;
+      return local.value;
     }
     const after = yield* inspect();
     if (Option.isNone(after))
@@ -178,12 +226,26 @@ export const prepareAttemptImage = Effect.fn("SshExecutor.prepareAttemptImage")(
         `Can't inspect the pulled attempt image ${image}`,
         "Image is absent after pull",
       );
-    yield* Effect.logInfo("Pulled the attempt image", {
-      ...pullFields,
-      downloaded: Option.isNone(before) || before.value !== after.value,
-    });
-    yield* removeOldWorkerImages(commands, machine, image, after.value, before, runtime, operation);
-    return;
+    const downloaded = Option.isNone(before) || before.value.id !== after.value.id;
+    yield* Effect.logInfo("Pulled the attempt image", { ...pullFields, downloaded });
+    if (downloaded && Option.isSome(before))
+      yield* Effect.logInfo("The pull changed the worker's attempt image", {
+        ...fields,
+        previousDigest: before.value.digest,
+        digest: after.value.digest,
+      });
+    // Each attempt can pull, and an unchanged image left nothing to remove.
+    if (downloaded || operation === "preflight")
+      yield* removeOldWorkerImages(
+        commands,
+        machine,
+        image,
+        after.value.id,
+        Option.map(before, ({ id }) => id),
+        runtime,
+        operation,
+      );
+    return after.value;
   }
 });
 

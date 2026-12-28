@@ -1818,6 +1818,7 @@ const sshSchedulerContext = (
         Effect.sync(() => {
           events.push(`remove ${worker}`);
         }),
+      imageDigests: Effect.succeed(new Map()),
     });
     return yield* Layer.build(
       sshStepExecutorLayer(

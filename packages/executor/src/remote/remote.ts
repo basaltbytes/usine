@@ -714,8 +714,8 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
         () => worker.released?.(request.attemptId, machine) ?? Effect.void,
       );
       const isolation = yield* worker.isolation(machine);
-      if (!request.reattach && worker.verifyBeforeCheckout !== undefined)
-        yield* worker.verifyBeforeCheckout(machine, isolation);
+      if (!request.reattach && worker.beforeCheckout !== undefined)
+        yield* worker.beforeCheckout(machine, isolation);
       const probe = (shell: RemoteHost) =>
         verifyHarnessReadiness(
           request.worker,
