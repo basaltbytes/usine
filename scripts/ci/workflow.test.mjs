@@ -429,6 +429,19 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
   }
 });
 
+test("a change of the desktop app's script folders runs their tests on macOS", () => {
+  const script = workflow.jobs["macos-changes"].steps.find(({ id }) => id === "paths").run;
+  const [, paths] = script.match(/ -- ([^)]+)\)\nif [^\n]+\n\s+echo "rune=true"/u) ?? [];
+  const folder = "apps/rune/crates/core/src/plugins";
+  assert.ok(paths?.split(" ").includes(folder), `${folder} starts the job rune-macos`);
+
+  const runs = workflow.jobs["rune-macos"].steps.map(({ run }) => run ?? "");
+  const build = runs.findIndex((run) => run.startsWith("cargo build "));
+  const tests = runs.findIndex((run) => run.endsWith(" -p usine-rune-core --lib plugins"));
+  assert.ok(build >= 0 && tests > build, "the tests reuse what the build compiled");
+  assert.match(runs[tests], /^cargo test --profile dev --locked /u);
+});
+
 test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and decoupled from workflow secrets", () => {
   assert.deepEqual(workflow.permissions, { contents: "read" });
   assert.equal(workflow.on.workflow_dispatch.inputs.hosted.type, "boolean");

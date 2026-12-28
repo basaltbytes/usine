@@ -45,20 +45,8 @@ return (host) => {
     timers.delete(counted.get(id));
     counted.delete(id);
   };
-  // The app puts errors of the engine in other words, but not what the script writes.
-  const printer =
-    (print) =>
-    (...args) => {
-      host.prints(true);
-      try {
-        print(...args);
-      } finally {
-        host.prints(false);
-      }
-    };
-  const printers = Object.entries(engine.console).map(([name, print]) => [name, printer(print)]);
   const globals = {
-    console: Object.fromEntries(printers),
+    console: host.makeConsole(host, engine.console),
     setTimeout(fn, milliseconds, ...args) {
       callable(fn, "setTimeout");
       const delay = delayFor(milliseconds);
