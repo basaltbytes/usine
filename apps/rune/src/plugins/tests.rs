@@ -1,5 +1,6 @@
 //! Tests of the script host in a window.
 
+mod console;
 mod display;
 mod limits;
 mod requests;

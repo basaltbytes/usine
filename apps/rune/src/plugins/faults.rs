@@ -159,10 +159,11 @@ pub(super) fn log_line(level: LogLevel, text: &str) -> Option<String> {
     (!is_reload).then(|| name_unknown(&without_own_frames(text)))
 }
 
-/// Leaves out the frames of the engine and the host.
+/// Leaves out the frames of the engine and the host, also in a group of the console, which indents
+/// them.
 pub(super) fn without_own_frames(text: &str) -> String {
     let is_ours = |line: &str| {
-        let place = line.strip_prefix("    at ").and_then(frame);
+        let place = line.trim_start().strip_prefix("at ").and_then(frame);
         place.is_some_and(|(file, _)| [HOST_FILE, ENGINE_FILE].contains(&file))
     };
     let lines = text.split('\n').filter(|line| !is_ours(line));

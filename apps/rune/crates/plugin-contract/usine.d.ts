@@ -14,8 +14,8 @@ declare function clearInterval(id: number | undefined): void;
 /** Tasks on the app's frame clock. Times are in seconds. */
 declare const task: { spawn(fn: () => void): { cancel(): void }; defer(fn: () => void): { cancel(): void }; delay(seconds: number, fn: () => void): { cancel(): void }; wait(seconds: number): Promise<number>; cancel(task: { cancel(): void }): void };
 
-/** Writes to the log in **Desktop plugins**. */
-declare const console: { log(...values: any[]): void; info(...values: any[]): void; warn(...values: any[]): void; error(...values: any[]): void; debug(...values: any[]): void };
+/** Writes to the log in **Desktop plugins**. The values after a first text replace its `%s`, `%d`, and `%o`. */
+declare const console: { log(...values: any[]): void; info(...values: any[]): void; warn(...values: any[]): void; error(...values: any[]): void; debug(...values: any[]): void; dir(value?: any): void; table(data?: any, columns?: string[]): void; trace(...values: any[]): void; assert(condition?: any, ...values: any[]): void; count(label?: string): void; time(label?: string): void; timeEnd(label?: string): void; group(...values: any[]): void; groupEnd(): void };
 
 declare module "@usine/desktop" {
   /** Removes what the call added. */
