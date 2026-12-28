@@ -6,9 +6,16 @@ import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { RunId } from "@usine/core/run";
 import { ContainerImage, ImageDigest, WorkerName } from "@usine/core/worker";
 import { StepExecutor } from "@usine/engine/step-executor";
-import { Executor, ExecutorOperationError, fullPreflight, WorkerMachines } from "@usine/executor";
+import {
+  Executor,
+  ExecutorOperationError,
+  fullPreflight,
+  WorkerCapabilityError,
+  WorkerMachines,
+} from "@usine/executor";
 import { SshWorkers } from "@usine/executor/ssh";
 import { Context, Deferred, Effect, Fiber, Layer, Option, Queue, Ref, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { sshStepExecutorLayer } from "../src/ssh.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
@@ -34,6 +41,32 @@ const sink = {
   windows: Effect.die("no windows"),
   checkoutAcquired: Effect.void,
 };
+
+/** Builds the SSH composition of the current instance with `executor`, after its startup checks. */
+const sshContext = Effect.fnUntraced(function* (executor: Layer.Layer<Executor>) {
+  const { config } = yield* (yield* CurrentInstance).get;
+  return yield* Layer.build(
+    sshStepExecutorLayer(config, []).pipe(
+      Layer.provide(schedulerTestLayer),
+      Layer.provide(executor),
+      Layer.provide(
+        Layer.succeed(SshWorkers)({
+          addWorker: () => Effect.void,
+          removeWorker: () => Effect.void,
+          imageDigests: Effect.succeed(new Map()),
+        }),
+      ),
+      // The SSH executor provides it for Workers with a fixed machine too.
+      Layer.provide(
+        Layer.mock(WorkerMachines)({
+          provisions: () => Effect.succeed(false),
+          machines: Effect.succeed([]),
+        }),
+      ),
+      Layer.provide(testAppLayer),
+    ),
+  ).pipe(Effect.flatMap(startupChecked));
+});
 
 describe("the image digest of a Worker", () => {
   it.effect("publishes the Worker when the preparation of an Attempt changes its image", () =>
@@ -133,28 +166,7 @@ describe("the image digest of a Worker", () => {
               ),
             ),
         });
-        const { config } = yield* instances.get;
-        const context = yield* Layer.build(
-          sshStepExecutorLayer(config, []).pipe(
-            Layer.provide(schedulerTestLayer),
-            Layer.provide(executor),
-            Layer.provide(
-              Layer.succeed(SshWorkers)({
-                addWorker: () => Effect.void,
-                removeWorker: () => Effect.void,
-                imageDigests: Effect.succeed(new Map()),
-              }),
-            ),
-            // The SSH executor provides it for Workers with a fixed machine too.
-            Layer.provide(
-              Layer.mock(WorkerMachines)({
-                provisions: () => Effect.succeed(false),
-                machines: Effect.succeed([]),
-              }),
-            ),
-            Layer.provide(testAppLayer),
-          ),
-        ).pipe(Effect.flatMap(startupChecked));
+        const context = yield* sshContext(executor);
         const steps = Context.get(context, StepExecutor);
         const save = (slots: number) =>
           writeInstanceFiles(root, [
@@ -194,5 +206,111 @@ describe("the image digest of a Worker", () => {
         assert.strictEqual(afterSave, 2);
       }).pipe(Effect.scoped, Effect.timeout("20 seconds")),
     ),
+  );
+
+  it.effect.each(["disk", "container"] as const)(
+    "holds the Worker after a %s failure of an Attempt until a preflight that starts later passes",
+    (capability) =>
+      withWorkers(sshWorker("eu-0", 1), (root) =>
+        Effect.gen(function* () {
+          const instances = yield* CurrentInstance;
+          const pulls = yield* Queue.unbounded<void>();
+          const passes = yield* Queue.unbounded<void>();
+          const message = `The machine fails its ${capability} check.`;
+          const context = yield* sshContext(
+            Layer.mock(Executor)({
+              kind: "ssh",
+              preflight: (name, _brains, _slots, image) =>
+                name !== worker
+                  ? Effect.succeed(fullPreflight)
+                  : image === "defer"
+                    ? Effect.succeed({
+                        ...fullPreflight,
+                        unpulledImage: Option.some(MOVING_IMAGE),
+                      })
+                    : // Passes even if it's stopped, as a check that is about to end does.
+                      Queue.offer(pulls, undefined).pipe(
+                        Effect.andThen(Queue.take(passes)),
+                        Effect.as(fullPreflight),
+                        Effect.uninterruptible,
+                      ),
+              prepare: () =>
+                WorkerCapabilityError.make({
+                  worker,
+                  capability,
+                  message,
+                  cause: new Error("stop"),
+                }),
+            }),
+          );
+          // Ends a held preflight before the scheduler closes, which waits for it.
+          yield* Effect.addFinalizer(() => Queue.shutdown(passes));
+          const steps = Context.get(context, StepExecutor);
+          const status = Context.get(context, WorkerStatus);
+          const bounded = <A, E, R>(wait: Effect.Effect<A, E, R>) =>
+            wait.pipe(Effect.timeout("20 seconds"), TestClock.withLive);
+          const workerState = Effect.gen(function* () {
+            const slots = yield* status.slots;
+            const preflights = yield* status.preflights;
+            return {
+              capacity: slots.find((slot) => slot.worker === worker)?.capacity ?? 0,
+              unavailable: yield* status.unavailable,
+              prerequisites: preflights.flatMap((preflight) =>
+                preflight.worker === worker
+                  ? Option.toArray(preflight.prerequisites).map(({ _tag }) => _tag)
+                  : [],
+              ),
+            };
+          });
+          const held = {
+            capacity: 0,
+            unavailable: [{ worker, message }],
+            prerequisites: ["Failed" as const],
+          };
+
+          yield* writeInstanceFiles(root, [
+            ["usine.yaml", usineYaml(`${sshWorker("eu-0", 1)}${sshWorker(worker, 1)}`)],
+          ]);
+          yield* instances.reload;
+          yield* bounded(Queue.take(pulls));
+          const runId = RunId.make("run-during-pull");
+          const attemptId = AttemptId.make(`${runId}/execute/1`);
+          const lease = yield* steps.reserve(runId, submission(1), Option.some(worker));
+          const attempt = yield* steps
+            .execute(testExecution({ runId, attemptId, worker, reattach: false }), sink)
+            .pipe(Effect.flip, Effect.ensuring(lease.release), Effect.forkChild);
+          yield* bounded(
+            status.unavailable.pipe(
+              Effect.repeat({ until: (unavailable) => unavailable.length > 0 }),
+            ),
+          );
+
+          yield* Queue.offer(passes, undefined);
+          yield* Fiber.join(attempt).pipe(bounded);
+          yield* bounded(
+            status.checking.pipe(Effect.repeat({ until: (checking) => !checking.has(worker) })),
+          );
+          const afterStalePass = yield* workerState;
+          assert.deepStrictEqual(afterStalePass, held);
+
+          yield* TestClock.adjust("1 minute");
+          yield* bounded(Queue.take(pulls));
+          const duringRetry = yield* workerState;
+          assert.deepStrictEqual(duringRetry, held);
+
+          yield* Queue.offer(passes, undefined);
+          yield* bounded(
+            status.unavailable.pipe(
+              Effect.repeat({ until: (unavailable) => unavailable.length === 0 }),
+            ),
+          );
+          const recovered = yield* workerState;
+          assert.deepStrictEqual(recovered, {
+            capacity: 1,
+            unavailable: [],
+            prerequisites: ["Passed"],
+          });
+        }).pipe(Effect.scoped),
+      ),
   );
 });

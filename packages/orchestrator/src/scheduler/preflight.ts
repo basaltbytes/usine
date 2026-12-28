@@ -236,7 +236,8 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
   /**
    * Records a check that failed while an Attempt prepared on the Worker, such as too little free
    * disk space, and disables scheduling on the Worker until a preflight passes, as a failed
-   * preflight does.
+   * preflight does. A preflight in `retries` that started before the failure is stopped, because
+   * its result can predate it: only a later one resumes scheduling.
    */
   const attemptFailed = Effect.fn("WorkerScheduler.recordAttemptCheckFailure")(function* (
     worker: WorkerName,
@@ -244,9 +245,17 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     error: WorkerCapabilityError,
   ) {
     yield* Effect.annotateCurrentSpan({ worker, capability: error.capability });
+    const superseded = yield* FiberMap.has(retries, worker);
+    // Interrupts the earlier preflight before the Worker is blocked, which it could otherwise undo.
+    yield* FiberMap.run(retries, worker, retry(worker, "later"));
+    if (superseded)
+      yield* Effect.logInfo("Stopped the worker's earlier preflight or its retries", {
+        worker,
+        capability: error.capability,
+        reason: "A worker check failed while an attempt prepared",
+      });
     yield* recordExit(worker, roster, Exit.fail(error));
     yield* TxRef.update(blocked, (current) => new Map(current).set(worker, error.message));
-    yield* FiberMap.run(retries, worker, retry(worker, "later"), { onlyIfMissing: true });
     yield* Effect.logWarning(
       "A worker check failed while an attempt prepared; scheduling disabled until preflight passes",
       { worker, capability: error.capability, message: error.message },
@@ -560,7 +569,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
   /**
    * Starts a `pull` preflight of `worker`, which passed a `defer` preflight with the `image` of the
    * machine although its tag can have moved. The Worker stays available, and its Attempts start,
-   * until the preflight fails; it's then blocked and retried.
+   * until the preflight fails; it's then blocked and retried. `attemptFailed` stops the preflight.
    */
   const pullMoved = Effect.fn("WorkerScheduler.pullMovedAttemptImage")(function* (
     worker: WorkerName,
