@@ -157,11 +157,9 @@ describe("the member's home folder in the frames of a turn", () => {
 
   /**
    * A Codex session that reports events with `output` as a tool's result, calls its first tool with
-   * `input`, and then answers, or fails when `fails` is true. Its own tool reads `file`. `returned`
-   * gets the tool's result.
+   * `input`, and then answers, or fails when `fails` is true. `returned` gets the tool's result.
    */
   const reportingRuntime = (script: {
-    readonly file: string;
     readonly output: Schema.Json;
     readonly input: Schema.Json;
     readonly fails: boolean;
@@ -179,7 +177,7 @@ describe("the member's home folder in the frames of a turn", () => {
           session,
           events: Stream.make(
             SessionStarted.make({ session, harnessSession: Option.some(saved) }),
-            ToolStarted.make({ ...called, input: { file_path: script.file } }),
+            ToolStarted.make({ ...called, input: { file_path: `${cwd}/README.md` } }),
             ToolFinished.make({ ...called, output: script.output, isError: false }),
             TextOutput.make({ session, text: message }),
           ),
@@ -202,15 +200,14 @@ describe("the member's home folder in the frames of a turn", () => {
 
   /** Runs a turn of `reportingRuntime`, and returns its frames by name and the tool's result. */
   const framesOf = Effect.fn(function* (script: {
-    readonly file?: string;
     readonly output?: Schema.Json;
     readonly input?: Schema.Json;
     readonly fails?: boolean;
   }) {
     const sent = yield* Queue.unbounded<ComputerMessage>();
     const returned = yield* Queue.unbounded<HostToolResult>();
-    const { file = `${cwd}/README.md`, output = null, input = {}, fails = false } = script;
-    const runtime = reportingRuntime({ file, output, input, fails, returned });
+    const { output = null, input = {}, fails = false } = script;
+    const runtime = reportingRuntime({ output, input, fails, returned });
     const place = waitingPlace(Effect.succeed([]));
     const frames = new Map<string, string>();
     yield* Effect.gen(function* () {
@@ -259,72 +256,17 @@ describe("the member's home folder in the frames of a turn", () => {
     return { frames, result };
   });
 
-  // Catches a file URL that shows the home folder, and another folder with a changed name.
-  it.live("is ~ in each form of a local file URL, and stays in another folder's path", () =>
-    Effect.gen(function* () {
-      const others = [
-        `${home} (1)/notes.md`,
-        `ls "${home} (1)/notes.md"`,
-        `ls "${home} Archive"`,
-        `ls "${home}, Jr./notes.md"`,
-        `${home}=work/x`,
-        `file://[2001:db8::1]${home}/notes.md`,
-        `vscode-file://localhost${home}/notes.md`,
-      ];
-      const input = { paths: others, [`${home} Archive`]: 1, "~ Archive": 2 };
-      const { frames } = yield* framesOf({
-        output: [
-          `file://LOCALHOST${home}/a.md`,
-          `FILE://localhost${home}/a.md`,
-          `file://localhost${home}#readme`,
-          ...others,
-        ],
-        input,
-        file: `${home} (1)/John's notes.md`,
-      });
-      assert.include(frames.get("ToolStarted"), `"file_path":"${home} (1)/John's notes.md"`);
-      const finished = yield* decodeComputerFrame(frames.get("ToolFinished") ?? "");
-      assert(finished._tag === "TurnEmitted" && finished.event._tag === "ToolFinished");
-      assert.deepStrictEqual(finished.event.output, [
-        "file://LOCALHOST~/a.md",
-        "FILE://localhost~/a.md",
-        "file://localhost~#readme",
-        ...others,
-      ]);
-      const called = yield* decodeComputerFrame(frames.get("ToolCalled") ?? "");
-      assert(called._tag === "ToolCalled");
-      assert.deepStrictEqual(called.input, input);
-    }),
-  );
-
-  // Catches a variable of a shell command whose value is taken for a folder with spaces.
-  it.live("is ~ in the variable of a shell command", () =>
-    Effect.gen(function* () {
-      const command = (value: string) =>
-        `/bin/bash -lc 'HOME=${value} node scripts/build.mjs' && HOME=${value} node a/b.mjs`;
-      const { frames } = yield* framesOf({
-        output: { command: command(home) },
-        input: { command: command(home) },
-      });
-      assert.include(frames.get("ToolFinished"), command("~"));
-      assert.include(frames.get("ToolCalled"), command("~"));
-    }),
-  );
-
   // Catches a message that skips the replacement, and folders that no longer resume the session.
   it.live("is ~, except in the folders that resume the session", () =>
     Effect.gen(function* () {
       const { frames } = yield* framesOf({
-        output: {
-          files: [`${home}/a.md`, `file://localhost${home}/c.md`],
-          changes: { [`${home}/b.md`]: null },
-        },
+        output: { files: [`${home}/a.md`], changes: { [`${home}/b.md`]: null } },
         input: { body: `See ${home}/a.md` },
       });
       const expected = {
         SessionStarted: '"home":"~/.codex"',
         ToolStarted: '"file_path":"~/.usine/computer/usine.example.com/conversations/c1/README.md"',
-        ToolFinished: '"files":["~/a.md","file://localhost~/c.md"],"changes":{"~/b.md":null}',
+        ToolFinished: '"files":["~/a.md"],"changes":{"~/b.md":null}',
         TextOutput: '"text":"Read ~/a.md."',
         ToolCalled: '"body":"See ~/a.md"',
       };

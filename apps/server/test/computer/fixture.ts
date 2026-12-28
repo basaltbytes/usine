@@ -318,8 +318,8 @@ export const CODEX = fileURLToPath(new URL("../fixtures/codex.mjs", import.meta.
 
 /**
  * A member's computer: a home folder with a scripted Codex, on which `usine computer` can run, and
- * whose `HOME` is a link to it. Its `PATH` has another Codex and Claude Code, which only note that
- * they ran.
+ * whose `HOME` is a link to it. The path of the link is the start of the folder's own path. Its
+ * `PATH` has another Codex and Claude Code, which only note that they ran.
  */
 export const computer = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -327,7 +327,7 @@ export const computer = Effect.gen(function* () {
   const made = yield* fs.makeTempDirectoryScoped({ prefix: "usine-computer-" });
   // On macOS, the temporary folder is behind a link, which gives the home folder a third path.
   const root = yield* fs.realPath(made);
-  const home = `${root}/home`;
+  const home = `${root}/link-real`;
   const linkedHome = `${root}/link`;
   yield* fs.makeDirectory(home);
   yield* fs.symlink(home, linkedHome);
