@@ -237,6 +237,8 @@ The bar at the bottom of the window shows the state of the instance. Select an e
 - The cost and tokens so far of the running runs open **Overview**. They count every attempt of each run that has a running attempt. The entry shows once one of these runs has reported tokens.
 - The number of plugin errors opens **Desktop plugins**. It shows while a script has an error.
 
+In a narrow window, the entries of your [scripts](/guides/customize-the-desktop-app/) get shorter. If they still don't fit, the bar leaves out the last ones. The details of each script in **Desktop plugins** list all its entries.
+
 A cost that starts with `~`, as in `~$3.42`, includes an estimate. A cost that starts with `at least` leaves out the runs that have no price. If no run has a price, the entry shows only the tokens.
 
 While the instance is connected, the app's icon in the macOS Dock or on the Windows taskbar shows the number of entries that need you. To turn this badge off, see [Change app settings](#change-app-settings).
@@ -432,7 +434,7 @@ A menu opens with its first entry highlighted. Move through it with the arrow ke
 [Customize the desktop app](/guides/customize-the-desktop-app/) with your own `init.js` and with plugin folders. To see them, select your account at the bottom of the sidebar and choose **Desktop plugins…**. The dialog lists `init.js` first, then the plugins by name, each with its version and state.
 
 - To turn a script off or on, use its switch. This applies at once.
-- To see the error, the commands, the status bar entries, and the log of a script, select it. **Copy ID** copies the ID of a command or an entry for `config.json`.
+- To see the error, the commands, the status bar entries, and the log of a script, select it. **Copy ID** copies the ID of a command or an entry for `config.json`. A shortcut that is struck through runs another command on this page. To see which one, move the pointer over it.
 - To read and start a script again, select **Reload** in its details. To do this for all scripts, run **Reload plugins** in the command palette.
 
 With the keyboard, press **Up arrow** and **Down arrow** to move between the scripts, **Enter** to open the details, **Space** to move the switch, and **Escape** to go back.

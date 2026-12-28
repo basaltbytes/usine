@@ -146,9 +146,15 @@ The function of a status bar entry returns `null` to show nothing, or an object 
 
 This function can't call `commands.run`. To run a command from an entry, use `command`.
 
+In a narrow window, the app shortens the entries of scripts to as little as 80 points, and then leaves out the last ones. Put what matters first in `text`.
+
+If a command of the app or of an earlier plugin has the key that `plugin.json` declares, the key runs that command. The details in **Desktop plugins** show the key struck through, and its tooltip names the command that has it. To give your command the key, or another one, [set it in `config.json`](/guides/use-the-desktop-app/#change-keyboard-shortcuts).
+
 A command ID in a script has at most 512 bytes, with the target after its colon. A command that `tab.open` or `tab.open-behind` runs can't be one of these two. If `commands.run` or an entry names a command that can't run, or `bindKey` names one that doesn't exist, the script's log says so.
 
 `setTimeout`, `setInterval`, and `console` work as in a browser. A delay of less than 50 ms counts as 50 ms, and a script has at most 100 timers. Scripts can't read files or make requests.
+
+Scripts have no locales. On a `Date`, `toLocaleTimeString()` returns the local time as `HH:MM:SS`, `toLocaleDateString()` returns the local date as `YYYY-MM-DD`, and `toLocaleString()` returns both. They ignore a locale and options. For a number with separators, use `format.number`.
 
 `usine.d.ts` has every type, and the names of the icons.
 
