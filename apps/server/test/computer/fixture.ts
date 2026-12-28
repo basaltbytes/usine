@@ -333,11 +333,15 @@ export const computer = Effect.gen(function* () {
   }
   const searched = Config.String("PATH").pipe(Effect.map((path) => `${programs}:${path}`));
 
-  /** Starts `usine computer`, with model API keys in its environment. */
+  /**
+   * Starts `usine computer`, with model API keys in its environment. `data` has the flags that select
+   * its data folder; none selects the default one.
+   */
   const start = Effect.fn(function* (
     origin: string,
     token: Redacted.Redacted<string>,
     flags: ReadonlyArray<string> = [],
+    data: ReadonlyArray<string> = ["--data", `${home}/data`],
   ) {
     const parent = yield* Effect.scope;
     const scope = yield* Scope.fork(parent);
@@ -359,8 +363,7 @@ export const computer = Effect.gen(function* () {
             "Ada's laptop",
             "--codex",
             codex,
-            "--data",
-            `${home}/data`,
+            ...data,
             ...flags,
           ],
           {

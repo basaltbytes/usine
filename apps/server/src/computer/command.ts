@@ -13,7 +13,7 @@ export class ComputerCommand extends Schema.TaggedClass<
   origin: ServerOrigin,
   id: Schema.Option(ComputerId),
   name: Schema.Option(ComputerName),
-  /** The folder for the computer's files; `None` is one per instance in the home folder. */
+  /** The folder for the computer's files; `None` is one of its own in the home folder. */
   data: Schema.Option(Schema.NonEmptyString),
   /** The binaries that replace those on the login shell's `PATH`. */
   binaries: Schema.ReadonlyMap(Harness, Schema.NonEmptyString),

@@ -125,8 +125,8 @@ Options:
   --name <name>                Name of this computer on the instance (default: its host name)
   --claude <path>              Run this Claude Code binary instead of the one on PATH
   --codex <path>               Run this Codex binary instead of the one on PATH
-  --data <folder>              Keep the computer's files here (default: ~/.usine/computer/<instance-host>)
-  --id <id>                    ID of this computer (default: created once in the data folder)
+  --data <folder>              Keep the computer's files here (default: one of its own in ~/.usine/computer)
+  --id <id>                    ID of this computer (default: created once and kept beside the data)
   --report                     Write each change of the connection to standard output as a line of JSON
   -o, --output <path>          Write the run evidence to this file (default: run-<encoded-runId>.json)
   -h, --help                   Print this help

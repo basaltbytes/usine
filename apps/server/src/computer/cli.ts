@@ -3,11 +3,10 @@ import { agentView } from "@usine/api/computer/agents";
 import { LINK_MAX_DOWNLOADS, LINK_MAX_FRAME_BYTES } from "@usine/api/computer/link";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { Harness } from "@usine/core/agent/brain";
-import { ComputerId, ComputerName } from "@usine/core/computer";
+import { ComputerName } from "@usine/core/computer";
 import { hostLoginLockLayer } from "@usine/executor/host-login-lock";
 import {
   computerEnvironment,
-  directoryName,
   type DownloadLimits,
   makeComputerSeats,
   makeSourceDownloads,
@@ -16,7 +15,6 @@ import {
   ByteSize,
   Config,
   Effect,
-  FileSystem,
   Layer,
   Option,
   Path,
@@ -26,14 +24,13 @@ import {
   Stdio,
   Stream,
 } from "effect";
-import { SecureRandom } from "effect/crypto";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Socket } from "effect/socket";
 import { hostname } from "node:os";
 import { packageVersion } from "../cli.ts";
-import type { ServerOrigin } from "../deployment.ts";
 import type { ComputerCheckCommand, ComputerCommand, ComputerSignInCommand } from "./command.ts";
 import { ComputerStartError } from "./errors.ts";
+import { holdDataFolder } from "./folder.ts";
 import { instanceAt } from "./instance.ts";
 import { keepLinked } from "./link.ts";
 import { writeAgents, type WriteReport, writeReport } from "./report.ts";
@@ -77,22 +74,6 @@ const inputClosed = Effect.gen(function* () {
   yield* Effect.logInfo("Standard input closed. Stopping usine computer");
 });
 
-const ComputerIdFromText = Schema.Trim.pipe(Schema.decodeTo(ComputerId));
-
-/** Returns the ID in the data folder, or writes a new one there. */
-const storedId = Effect.fn("Computer.id")(function* (file: string) {
-  const fs = yield* FileSystem.FileSystem;
-  if (yield* fs.exists(file)) {
-    const text = yield* fs.readFileString(file);
-    return yield* Schema.decodeEffect(ComputerIdFromText)(text);
-  }
-  const random = yield* SecureRandom.SecureRandom;
-  const uuid = yield* random.uuidV4();
-  yield* fs.writeFileString(file, `${uuid}\n`);
-  yield* Effect.logInfo("Created the ID of this computer", { computer: uuid });
-  return ComputerId.make(uuid);
-});
-
 const hostName = Effect.sync(() =>
   Schema.decodeOption(ComputerName)(
     hostname()
@@ -100,10 +81,6 @@ const hostName = Effect.sync(() =>
       .slice(0, 100),
   ).pipe(Option.getOrElse(() => ComputerName.make("Computer"))),
 );
-
-/** The folder for the files of the instance at `origin`, whose scheme, host, and port name it. */
-export const dataFolder = (home: string, origin: ServerOrigin) =>
-  `${home}/.usine/computer/${directoryName(origin)}`;
 
 /** What one source of an instance can take on this computer. */
 const SOURCE_LIMITS: DownloadLimits = {
@@ -132,27 +109,16 @@ export const webSocketConstructorLayer = Layer.succeed(Socket.WebSocketConstruct
 export const computerCommand = Effect.fnUntraced(
   function* (command: ComputerCommand) {
     const { origin } = command;
-    const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const token = yield* readToken;
     const version = yield* packageVersion();
     const home = yield* Config.String("HOME").pipe(Effect.orDie);
-    // Each instance has its own folder, since conversations and computers are the instance's.
-    const root = Option.match(command.data, {
-      onNone: () => dataFolder(home, origin),
-      onSome: (directory) => path.resolve(directory),
+    const { root, id } = yield* holdDataFolder({
+      home,
+      origin,
+      id: command.id,
+      data: command.data,
     });
-    const id = yield* fs.makeDirectory(root, { recursive: true, mode: 0o700 }).pipe(
-      Effect.andThen(
-        Option.match(command.id, {
-          onNone: () => storedId(path.join(root, "id")),
-          onSome: Effect.succeed,
-        }),
-      ),
-      Effect.mapError(({ message }) =>
-        ComputerStartError.make({ message: `Can't use the data folder ${root}: ${message}` }),
-      ),
-    );
     const name = yield* Option.match(command.name, {
       onNone: () => hostName,
       onSome: Effect.succeed,

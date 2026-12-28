@@ -119,7 +119,13 @@ usine doesn't read, copy, or send your sign-in. The harness reads it, and refres
 
 ## Files on your computer
 
-`usine computer` keeps its files in a folder under `~/.usine/computer`, with its own folder for each instance address, including the scheme and port. The first log line has the path in `data`. The folder has the computer's ID, one folder per conversation, the home folder of usine's Codex with its sessions, and one copy of each repository's source, which a newer revision replaces. To remove them, stop the command and delete the folder. The next start then adds a new computer.
+`usine computer` keeps its files in a folder under `~/.usine/computer`, with its own folder for each instance address, including the scheme and port, and each computer ID. The first log line has the path in `data`. The folder has one folder per conversation, the home folder of usine's Codex with its sessions, and one copy of each repository's source, which a newer revision replaces. To remove them, stop the command and delete the folder.
+
+Two links that run at the same time, such as those of two accounts or of the desktop app and a terminal, never share a folder. If two accounts have the same computer ID on one instance, the link that starts second uses a folder with `-2` at the end of its name. If you set a folder with `--data` that another running link uses, the command ends and says so.
+
+Without `--id`, the computer's ID is in a file that ends in `.id`, beside the folders. If you delete that file, the next start adds a new computer. With `--data`, the ID is in the file `id` in that folder instead.
+
+Earlier versions had one folder for each instance address. The first start of a link with its own folder removes that folder and keeps the ID that was in it. A conversation that ran on this computer before then goes on in a new session, which gets its earlier messages. Stop any `usine computer` of an earlier version before you start a newer one.
 
 ## Stop using a computer
 
