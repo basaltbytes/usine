@@ -294,6 +294,38 @@ esac`,
     }),
 );
 
+it.live("returns the result that the helper records just before it exits", () =>
+  Effect.gen(function* () {
+    const folder = mkdtempSync(join(tmpdir(), "usine-upgrade-late-result-"));
+    try {
+      symlinkSync("/bin/bash", join(folder, "bash"));
+      // The helper records its result after the read of the record and before the read of its state.
+      writeFileSync(
+        join(folder, "systemctl"),
+        `#!/bin/bash
+case "$2" in
+  --property=MainPID) echo 4242;;
+  --property=ActiveState)
+    echo '{"previous":"1.0.0","target":"1.1.0","status":"good"}' > '${folder}/.usine/upgrade/result.json'
+    echo ActiveState=inactive;;
+esac
+`,
+        { mode: 0o700 },
+      );
+      yield* Effect.gen(function* () {
+        const platform = yield* platformAt(folder);
+        assert(Option.isSome(platform));
+        yield* platform.value.launch(ReleaseVersion.make("1.1.0"));
+        const outcome = yield* platform.value.outcome;
+        assert(Option.isSome(outcome));
+        expect(outcome.value.status).toBe("good");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }),
+);
+
 it.live(
   "keeps holding a rejected version that recover.sh stops and starts again",
   () =>
