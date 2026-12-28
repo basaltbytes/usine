@@ -3,7 +3,7 @@
 use usine_rune_core::commands::ServerPhase;
 
 use crate::commands::ids;
-use crate::slots::{Entry, Mark, StatusItem, Tone};
+use crate::slots::{Entry, InNarrowBar, Mark, StatusItem, Tone};
 use crate::state::{AppState, Route, format_cost, format_tokens};
 use crate::theme::icons;
 use crate::ui::shell::instance_name;
@@ -127,6 +127,7 @@ fn plugin_errors(state: &AppState) -> Option<StatusItem> {
         StatusItem::new(text)
             .mark(Mark::Dot(Tone::Bad))
             .tone(Tone::Bad)
+            .in_narrow_bar(InNarrowBar::Stays)
             .on_press(ids::DESKTOP_PLUGINS_OPEN),
     )
 }

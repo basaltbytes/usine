@@ -4,7 +4,8 @@ use rune::{El, KeyEvent, PointerButton, Tx, provided};
 use tracing::{debug, info};
 use usine_rune_core::config::{Experimental, TABS};
 
-use super::{CommandCall, CommandId, Entry, ids};
+use super::keys::Focus;
+use super::{CommandCall, CommandId, Entry, KeyContext, ids};
 use crate::state::AppState;
 use crate::ui::components::row_menu::close_without_row;
 use crate::ui::shell::PAGE;
@@ -13,6 +14,8 @@ impl AppState {
     /// Runs a command, for example `state.run_command(ids::PALETTE_OPEN, tx)`. Returns whether it
     /// was available and did something.
     pub fn run_command(&mut self, call: impl Into<CommandCall>, tx: &mut Tx) -> bool {
+        // The command can open a dialog, which takes the focus before the next poll.
+        self.note_focus(tx);
         let call = call.into();
         let call = if self.opens_behind(&call, tx) {
             ids::TAB_OPEN_BEHIND.on(call.to_string())
@@ -135,11 +138,9 @@ fn run_key(
     if plain != (press == Press::Plain) || plain && tx.text_focused() {
         return false;
     }
-    let applies = |call: &&CommandCall| {
-        let command = state.commands.get(&call.id);
-        command.is_some_and(|command| (command.when)(state, tx))
-            && state.commands.can_run(call, state)
-    };
+    let focus = Focus::of(tx);
+    let keys = KeyContext::front(&focus);
+    let applies = |call: &&CommandCall| state.commands.takes_key(call, state, &keys);
     let keeps = |call: &&CommandCall| {
         let command = state.commands.get(&call.id);
         command.is_some_and(|command| (command.keeps_key)(state))

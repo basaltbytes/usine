@@ -370,6 +370,10 @@ static SCENES: &[SceneEntry] = &[
     ("status-bar-script-hover", plugins::status_bar_hover),
     ("status-bar-script-error", plugins::status_bar_error),
     ("status-bar-script-many", plugins::status_bar_many),
+    (
+        "status-bar-long-instance",
+        plugins::status_bar_long_instance,
+    ),
     ("desktop-plugins", plugins::dialog),
     ("desktop-plugins-detail", plugins::dialog_detail),
     ("desktop-plugins-detail-error", plugins::dialog_detail_error),

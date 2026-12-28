@@ -28,6 +28,19 @@ pub enum Mark {
     },
 }
 
+/// What a status bar item does in a window that is too narrow for all of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum InNarrowBar {
+    /// Keeps its width. When the items that do need more than the whole bar, it scrolls with them.
+    #[default]
+    Scrolls,
+    /// Keeps its width and its place in sight.
+    Stays,
+    /// Gives up its end, and then its place. Every item of a script does, so that those of the app
+    /// show whole.
+    GivesWay,
+}
+
 /// One item of the status bar. The bar draws it, so every item has the same look.
 #[derive(Clone, Debug)]
 pub struct StatusItem {
@@ -39,8 +52,7 @@ pub struct StatusItem {
     pub(crate) tooltip: Option<String>,
     pub(crate) opens_chooser: bool,
     pub(crate) press: Option<CommandCall>,
-    /// See [`Self::gives_way`].
-    pub(crate) gives_way: bool,
+    pub(crate) in_narrow_bar: InNarrowBar,
 }
 
 impl StatusItem {
@@ -54,7 +66,7 @@ impl StatusItem {
             tooltip: None,
             opens_chooser: false,
             press: None,
-            gives_way: false,
+            in_narrow_bar: InNarrowBar::default(),
         }
     }
 
@@ -98,10 +110,8 @@ impl StatusItem {
         self
     }
 
-    /// Lets the item give up its end in a narrow window, and then its place. Every item of a script
-    /// does, so that those of the app show whole.
-    pub(crate) fn gives_way(mut self) -> Self {
-        self.gives_way = true;
+    pub(crate) fn in_narrow_bar(mut self, does: InNarrowBar) -> Self {
+        self.in_narrow_bar = does;
         self
     }
 }

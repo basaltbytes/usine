@@ -16,7 +16,7 @@ use super::{AfterStop, HostedScript, ScriptState, Spent};
 use crate::state::AppState;
 use crate::ui::shell;
 
-const AGE_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_5347);
+pub(super) const AGE_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_5347);
 
 impl AppState {
     /// Starts the scripts that are ready, runs what is due in them, and has them draw the entries

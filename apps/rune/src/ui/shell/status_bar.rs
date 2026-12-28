@@ -8,7 +8,7 @@ pub(crate) use entries::{can_open, connection_status, entries};
 use rune::{Cursor, El, Icon, TextStyle, Tx, col, el, icon, row, text};
 
 use crate::commands::OpensPage;
-use crate::slots::{Mark, StatusItem, Tone};
+use crate::slots::{InNarrowBar, Mark, StatusItem, Tone};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{slot_bars, slot_bars_width, with_shortcut_help};
@@ -25,8 +25,10 @@ const ITEM_PADDING: f32 = 7.0;
 const PART_GAP: f32 = 6.0;
 const DOT: f32 = 8.0;
 const GLYPH: f32 = 13.0;
-/// The width that an item keeps when it [gives way](StatusItem::gives_way).
+/// The width that an item keeps when it [gives way](InNarrowBar::GivesWay).
 const LEAST_WIDTH: f32 = 80.0;
+/// How far the items fade at an edge past which more of them scroll.
+const SCROLL_FADE: f32 = 16.0;
 
 /// Places the status bar under `split`, which keeps the rest of the window's height.
 pub(super) fn under(state: &AppState, split: El, width: f32) -> El {
@@ -48,21 +50,31 @@ fn view(state: &AppState, width: f32, theme: &UsineTheme) -> El {
     let items = state.slots.status_bar.contents(state);
     let items = items.map(|(id, item)| {
         let width = natural_width(&item, theme);
-        let least = if item.gives_way {
-            width.min(LEAST_WIDTH)
-        } else {
-            width
+        let least = match item.in_narrow_bar {
+            InNarrowBar::GivesWay => width.min(LEAST_WIDTH),
+            InNarrowBar::Scrolls | InNarrowBar::Stays => width,
         };
         (id, item, least)
     });
     let mut items: Vec<_> = items.collect();
     let room = width - 2.0 * BAR_PADDING;
+    let gives_way = |(_, item, _): &(_, StatusItem, _)| item.in_narrow_bar == InNarrowBar::GivesWay;
     while least_width(&items) > room
-        && let Some(last) = items.iter().rposition(|(_, item, _)| item.gives_way)
+        && let Some(last) = items.iter().rposition(gives_way)
     {
         items.remove(last);
     }
-    row()
+    let scrolls = least_width(&items) > room;
+    let (stay, others): (Vec<_>, Vec<_>) = items
+        .into_iter()
+        .partition(|(_, item, _)| scrolls && item.in_narrow_bar == InNarrowBar::Stays);
+    let draw = |items: Vec<(&str, StatusItem, f32)>| -> Vec<El> {
+        let items = items.into_iter();
+        items
+            .map(|(id, content, least)| item(state, id, content, least, theme))
+            .collect()
+    };
+    let bar = row()
         .key("status-bar")
         .role("group")
         .label("Status bar")
@@ -74,12 +86,19 @@ fn view(state: &AppState, width: f32, theme: &UsineTheme) -> El {
         .center_y()
         .fill(theme.colors.sunken)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-        .border_layout()
-        .children(
-            items
-                .into_iter()
-                .map(|(id, content, least)| item(state, id, content, least, theme)),
-        )
+        .border_layout();
+    if !scrolls {
+        return bar.children(draw(others));
+    }
+    let others = row().gap(ITEM_GAP).center_y().children(draw(others));
+    let others = el()
+        .key("bar-items")
+        .shrink()
+        .min_w(0.0)
+        .scroll_x()
+        .scroll_edge_fade(SCROLL_FADE)
+        .child(others);
+    bar.child(others).children(draw(stay))
 }
 
 /// The width that the bar needs for `items`, each with its least width.
@@ -90,7 +109,7 @@ fn least_width(items: &[(&str, StatusItem, f32)]) -> f32 {
 
 /// The width of an item that shows whole.
 fn natural_width(item: &StatusItem, theme: &UsineTheme) -> f32 {
-    let measure = |words: &str, font| rune::text::measure(words, &[], font, None).0.ceil();
+    let measure = |words: &str, font| rune::text::measure(words, &[], font, None).0;
     let mark = item.mark.and_then(|mark| match mark {
         Mark::Dot(_) => Some(DOT),
         Mark::Icon(_) => Some(GLYPH),
@@ -128,8 +147,9 @@ fn item(state: &AppState, id: &str, item: StatusItem, least_width: f32, theme: &
         tooltip,
         opens_chooser,
         press,
-        gives_way,
+        in_narrow_bar,
     } = item;
+    let gives_way = in_narrow_bar == InNarrowBar::GivesWay;
     let label = label.unwrap_or_else(|| match &detail {
         Some(detail) => format!("{words}, {detail}"),
         None => words.clone(),

@@ -47,7 +47,7 @@ pub fn struck_keycaps(chord: Chord, used_by: &str, theme: &UsineTheme) -> El {
         .label(chord.label())
         .help(format!("Used by {used_by}"))
         .shrink_by(0.0)
-        .child(keycaps(chord, theme))
+        .child(keycaps(chord, theme).key("keycaps"))
         .child(line)
 }
 

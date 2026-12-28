@@ -182,33 +182,40 @@ impl fmt::Display for SkippedBinding {
 pub(super) struct DefaultChord {
     chord: Chord,
     target: Option<String>,
-    /// See [`Command::chord_if_free`].
-    if_free: bool,
+    shown: ShownKey,
+}
+
+/// When hints show a default chord that an earlier command has too.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ShownKey {
+    Always,
+    /// While no earlier command takes it. See [`Command::chord_if_free`].
+    IfFree,
 }
 
 impl Command {
     /// Adds a default chord. Hints show the first one. On a command that needs a target, use
     /// [`Self::chord_on`]: this chord is skipped, and stays free for other commands.
     pub fn chord(self, chord: Chord) -> Self {
-        self.with_chord(chord, None, false)
+        self.with_chord(chord, None, ShownKey::Always)
     }
 
     /// Adds a default chord for a command whose author can't know which commands of the app have
     /// it. While a command that was registered earlier takes the chord, hints don't show it here.
     pub fn chord_if_free(self, chord: Chord) -> Self {
-        self.with_chord(chord, None, true)
+        self.with_chord(chord, None, ShownKey::IfFree)
     }
 
     /// Adds a default chord that runs the command on `target`.
     pub fn chord_on(self, chord: Chord, target: impl Into<String>) -> Self {
-        self.with_chord(chord, Some(target.into()), false)
+        self.with_chord(chord, Some(target.into()), ShownKey::Always)
     }
 
-    fn with_chord(mut self, chord: Chord, target: Option<String>, if_free: bool) -> Self {
+    fn with_chord(mut self, chord: Chord, target: Option<String>, shown: ShownKey) -> Self {
         self.chords.push(DefaultChord {
             chord,
             target,
-            if_free,
+            shown,
         });
         self
     }
@@ -378,7 +385,7 @@ impl Keymap {
             for DefaultChord {
                 chord,
                 target,
-                if_free,
+                shown,
             } in &command.chords
             {
                 if taken.iter().any(|other| same_keys(chord, other)) {
@@ -398,7 +405,7 @@ impl Keymap {
                 let shared = defaults
                     .iter_mut()
                     .find(|(other, _)| same_keys(chord, other));
-                let earlier = shared.as_ref().filter(|_| *if_free);
+                let earlier = shared.as_ref().filter(|_| *shown == ShownKey::IfFree);
                 self.hints.push(Hint {
                     call: call.clone(),
                     chord: *chord,
@@ -417,6 +424,11 @@ impl Keymap {
     /// show.
     pub(super) fn hints(&self) -> &[Hint] {
         &self.hints
+    }
+
+    /// Whether a hint shows only while an earlier command leaves its chord free.
+    pub(super) fn has_conditional_hints(&self) -> bool {
+        self.hints.iter().any(|hint| !hint.after.is_empty())
     }
 
     /// The commands that `chord` runs, in the order to try them.

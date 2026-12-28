@@ -26,7 +26,7 @@ The board loads more cards when a lane has 400 pixels or less left to scroll. Us
 
 ## Desktop plugins
 
-[Customize the desktop app](../docs/src/content/docs/guides/customize-the-desktop-app.md) with `init.js` and plugin folders. Inspect the dialog with `--scene desktop-plugins`, `desktop-plugins-detail`, `desktop-plugins-detail-error`, `desktop-plugins-detail-used-key`, or `desktop-plugins-empty`, and the entries of scripts with `status-bar-script`, `status-bar-script-hover`, `status-bar-script-error`, or `status-bar-script-many`.
+[Customize the desktop app](../docs/src/content/docs/guides/customize-the-desktop-app.md) with `init.js` and plugin folders. Inspect the dialog with `--scene desktop-plugins`, `desktop-plugins-detail`, `desktop-plugins-detail-error`, `desktop-plugins-detail-used-key`, or `desktop-plugins-empty`, and the entries of scripts with `status-bar-script`, `status-bar-script-hover`, `status-bar-script-error`, or `status-bar-script-many`. Inspect the entries of the app that scroll with `status-bar-long-instance`.
 
 ## Task and run navigation
 

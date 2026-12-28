@@ -7,7 +7,7 @@ use usine_rune_core::plugins::{contract, one_line};
 use super::api::read_call;
 use super::snapshots::{Snapshots, View};
 use crate::commands::{CommandCall, ids};
-use crate::slots::{Mark, StatusItem, Tone};
+use crate::slots::{InNarrowBar, Mark, StatusItem, Tone};
 use crate::state::{AppState, relative_time};
 use crate::theme::icons;
 
@@ -57,7 +57,7 @@ impl AppState {
                 if drawn.refused.is_none() {
                     item.press = drawn.press.clone().and_then(Result::ok);
                 }
-                Some(item.gives_way())
+                Some(item.in_narrow_bar(InNarrowBar::GivesWay))
             }
             Err(problem) => Some(
                 StatusItem::new(script.name())
@@ -65,7 +65,7 @@ impl AppState {
                     .tone(Tone::Bad)
                     .tooltip(problem.clone())
                     .on_press(ids::DESKTOP_PLUGINS_OPEN.on(id))
-                    .gives_way(),
+                    .in_narrow_bar(InNarrowBar::GivesWay),
             ),
         }
     }

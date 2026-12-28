@@ -6,7 +6,8 @@ use usine_rune_core::config::Flag;
 use usine_rune_core::version_gate::UpdateChannel;
 
 use super::{
-    Command, CommandId, CommandScope, PageTarget, Section, Target, diff, ids, links, pages, tabs,
+    Command, CommandId, CommandScope, KeyContext, PageTarget, Section, Target, diff, ids, links,
+    pages, tabs,
 };
 use crate::menu_bar::PLACE;
 use crate::state::{AppState, ConversationFilter, ScopeFilter};
@@ -186,7 +187,7 @@ fn actions() -> Vec<Command> {
             .unlisted()
             .chord(primary('k'))
             .available(shows_toolbar)
-            .when(|s, _| s.palette_open || !shell::dialog_blocks_palette(s)),
+            .when(|s, keys| s.palette_open || !keys.held_by(shell::dialog_blocks_palette(s))),
     ]
 }
 
@@ -201,8 +202,8 @@ pub(super) fn starts_conversations(state: &AppState) -> bool {
 
 /// Whether a key can open another page. It would close a dialog or form without asking. A press
 /// on a control beside the form is deliberate, so commands stay available to it.
-pub(crate) fn no_surface_over_page(state: &AppState, _tx: &Tx) -> bool {
-    !(state.palette_open && shows_toolbar(state)) && !shell::dialog_open(state)
+pub(crate) fn no_surface_over_page(state: &AppState, keys: &KeyContext<'_>) -> bool {
+    !keys.held_by(state.palette_open && shows_toolbar(state) || shell::dialog_open(state))
 }
 
 /// Commands on one row of a list, or on the lists themselves.
@@ -306,7 +307,9 @@ fn loop_commands() -> Vec<Command> {
         Command::new(id, title, run)
             .section(Section::Page)
             .available(loops::shows_flow)
-            .when(|s, tx| !s.palette_open && !tx.text_focused() && !loops::covers_flow(s))
+            .when(|s, keys| {
+                !keys.held_by(s.palette_open) && !keys.text_focused() && !loops::covers_flow(s)
+            })
     };
     vec![
         Command::new(ids::FLOW_SAVE, "Save the Flow", |s, _| {
@@ -315,7 +318,7 @@ fn loop_commands() -> Vec<Command> {
         .section(Section::Page)
         .chord(primary('s'))
         .available(loops::can_save)
-        .when(|s, _| !s.palette_open && !loops::shows_source(s)),
+        .when(|s, keys| !keys.held_by(s.palette_open) && !loops::shows_source(s)),
         flow(ids::FLOW_ZOOM_IN, "Zoom in", |s| s.loops_ui.zoom_in())
             .repeats()
             .chord(key('+'))

@@ -149,6 +149,13 @@ pub(crate) fn status_bar_error(state: &mut AppState) {
     seed(state, vec![user_script(THROWS)], &[]);
 }
 
+/// An instance whose name leaves no room for all the entries of the app, and a script that fails.
+pub(crate) fn status_bar_long_instance(state: &mut AppState) {
+    status_bar_error(state);
+    let host = "usine-production-01.us-east-1.platform.developer-experience.internal.engineering.example.com";
+    state.server.remote_origin = Some(host.to_owned());
+}
+
 /// Fourteen entries, of which a narrow window has no room for the last ones.
 pub(crate) fn status_bar_many(state: &mut AppState) {
     let entries = "import { addEntry } from \"@usine/desktop/init\";

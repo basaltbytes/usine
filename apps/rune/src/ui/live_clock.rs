@@ -592,6 +592,8 @@ pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         state.frame_remembered = true;
     }
 
+    state.note_focus(tx);
+    let focus_moved = state.hints_follow_focus();
     let press_ended = state.poll_second_press(now, tx);
     let refresh_changed = state.poll_refresh(now, tx);
     // Scripts can show a toast, so the timers of the toasts come after them.
@@ -600,8 +602,12 @@ pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let image_decoded = state.poll_decodes();
     let card_changed = state.hover_cards.poll(now, tx);
     let feedback_changed = state.poll_copied(now, tx) || card_changed;
-    let changed =
-        press_ended || refresh_changed || scripts_changed || image_decoded || feedback_changed;
+    let changed = focus_moved
+        || press_ended
+        || refresh_changed
+        || scripts_changed
+        || image_decoded
+        || feedback_changed;
 
     if state.deterministic_now_ms.is_some() {
         tx.cancel_wake(LIVE_CLOCK_WAKE);

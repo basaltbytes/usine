@@ -4,7 +4,9 @@ use rune::{Chord, ChordKey, ChordMod, Tx};
 use usine_rune_core::config::Destination;
 use uuid::Uuid;
 
-use super::{Command, CommandCall, CommandId, Section, first_party::no_surface_over_page, ids};
+use super::{
+    Command, CommandCall, CommandId, KeyContext, Section, first_party::no_surface_over_page, ids,
+};
 use crate::state::AppState;
 use crate::state::review::comments::PullComments;
 use crate::state::review::{COMMENT_BOX, destination_target};
@@ -42,8 +44,9 @@ pub(super) fn commands() -> Vec<Command> {
                 s.diff_on_screen().is_some()
                     && (s.can_add_comment() || s.review_plan().can_send_all())
             })
-            .when(|s, tx| {
-                diff_has_keys(s, tx) || no_surface_over_page(s, tx) && tx.focus_within(COMMENT_BOX)
+            .when(|s, keys| {
+                diff_has_keys(s, keys)
+                    || no_surface_over_page(s, keys) && keys.focus_within(COMMENT_BOX)
             }),
         on_comment(ids::DIFF_SEND_COMMENT, |s, id, tx| {
             s.send_comment(id) && focus_diff(s, tx)
@@ -110,12 +113,12 @@ fn can_comment(state: &AppState) -> bool {
 
 /// Whether a plain key means the diff on screen: nothing covers the page, and the focus is nowhere,
 /// or in the diff but not in the box, where the key is text.
-fn diff_has_keys(state: &AppState, tx: &Tx) -> bool {
+fn diff_has_keys(state: &AppState, keys: &KeyContext<'_>) -> bool {
     let Some(key) = state.pull_on_screen() else {
         return false;
     };
-    let in_diff = tx.focus_within(&viewport(key.pull)) && !tx.focus_within(COMMENT_BOX);
-    no_surface_over_page(state, tx) && (tx.focused().is_none() || in_diff)
+    let in_diff = keys.focus_within(&viewport(key.pull)) && !keys.focus_within(COMMENT_BOX);
+    no_surface_over_page(state, keys) && (!keys.has_focus() || in_diff)
 }
 
 /// The key of the scrolling part of a pull request's diff.

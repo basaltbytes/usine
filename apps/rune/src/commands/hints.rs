@@ -10,11 +10,11 @@ use crate::state::AppState;
 
 impl AppState {
     /// The title of the command that `chord` runs on this page, or its ID when it has no title.
+    /// `None` when the chord runs nothing here.
     pub(crate) fn command_on(&self, chord: &Chord) -> Option<String> {
         let commands = &self.commands;
-        let calls = commands.keymap.on(chord);
-        let runs = calls.iter().find(|call| commands.takes_key(call, self));
-        let call = runs.or(calls.first())?;
+        let mut calls = commands.keymap.on(chord).iter();
+        let call = calls.find(|call| commands.takes_key(call, self, &commands.on_page()))?;
         Some(commands.title(call, self))
     }
 
@@ -85,13 +85,8 @@ impl Commands {
 
     /// Whether the chord of `hint` runs its command on this page, and not one that goes before it.
     fn is_free(&self, hint: &Hint, state: &AppState) -> bool {
-        !hint.after.iter().any(|call| self.takes_key(call, state))
-    }
-
-    /// Whether a press on the key of `call` runs it on this page once no dialog covers that. Hints
-    /// show in a dialog too, and they are about the page behind it.
-    fn takes_key(&self, call: &CommandCall, state: &AppState) -> bool {
-        self.handler_under(call, state, false).is_some()
+        let mut before = hint.after.iter();
+        !before.any(|call| self.takes_key(call, state, &self.on_page()))
     }
 
     fn title(&self, call: &CommandCall, state: &AppState) -> String {

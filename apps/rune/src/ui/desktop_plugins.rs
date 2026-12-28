@@ -312,7 +312,7 @@ fn details(state: &AppState, script: &HostedScript, theme: &UsineTheme) -> El {
 /// The key that runs `command`. Without one, a key that it asks for and another command has.
 fn key_of(state: &AppState, command: &AddedCommand, theme: &UsineTheme) -> Option<El> {
     if let Some(chord) = state.chord(CommandCall::from(command.id.as_str())) {
-        return Some(keycaps(chord, theme));
+        return Some(keycaps(chord, theme).key("keycaps"));
     }
     command.keys.iter().find_map(|chord| {
         let used_by = state.command_on(chord)?;
