@@ -22,7 +22,6 @@ import {
   type CiHandoff,
   CiHandedOff,
   CiIncomplete,
-  WorkflowRunId,
   type WorkflowRerun,
   type WorkflowRerunRefusedError,
   CiPassed,
@@ -56,6 +55,7 @@ import { RunReader, type RunSnapshot } from "@usine/engine/run-reader";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import {
   type CheckFailureEvidence,
+  type FailedWorkflowRun,
   GitHubChecks,
   type UnfinishedCheck,
 } from "@usine/github/checks";
@@ -94,12 +94,14 @@ import { itemApprovalNotes, payloadLabels } from "../item-labels.ts";
 import { EffectRegistry } from "@usine/config/effect";
 import { StreamCatalog } from "@usine/config/stream";
 import {
+  failedRunDetails,
   failuresAfterRunRead,
   pendingCheckDetails,
   type UnfinishedRun,
   unfinishedCi,
   unfinishedRunFailure,
   unfinishedRuns,
+  wasCanceled,
   workflowRunDetails,
 } from "./workflow-runs.ts";
 
@@ -107,7 +109,8 @@ const afterGreen = (head: CommitSha) =>
   `After CI on head ${head} passes, apply the completion labels from Needs attention.`;
 
 const PENDING_DIAGNOSTICS_LIMIT = "10 seconds";
-const PENDING_HISTORY_LIMIT = { seconds: 7 };
+// Optional reads stop before `PENDING_DIAGNOSTICS_LIMIT`, so a slow one doesn't cost the required ones.
+const OPTIONAL_READS_LIMIT = { seconds: 7 };
 
 /** A fetched pull request snapshot, its projection, and the cycle generation read before it. */
 interface ObservedItem {
@@ -183,8 +186,8 @@ export class CiMonitor extends Context.Service<
     /**
      * Applies the label changes that a Run recorded when its CI wait started, after the wait ended
      * because CI on its head didn't finish, then resolves the failure of `attemptId`. CI on the
-     * recorded head must read green with every workflow run on it concluded in full, and the pull
-     * request must not be closed without a merge. If GitHub refuses the workflow-run read, the
+     * recorded head must read green with every workflow run on it passed, and the pull request must
+     * not be closed without a merge. If GitHub refuses the workflow-run read, the
      * check rollup decides alone. Fails with `CiNotPassedError` otherwise, or with
      * `RunOperationRejectedError` if the Run kept no CI wait or `attemptId` isn't its unresolved
      * latest failure.
@@ -314,9 +317,9 @@ export class CiMonitor extends Context.Service<
         const timedOut =
           DateTime.toEpochMillis(now) >=
           DateTime.toEpochMillis(endedAt.value) + handoff.timeoutSeconds * 1000;
-        // History reads stop early, so the job list survives a slow history read.
+        const optionalReadsDeadline = DateTime.add(now, OPTIONAL_READS_LIMIT);
         const pendingDiagnostics = checks
-          .pendingDetails(wait.repository, head, DateTime.add(now, PENDING_HISTORY_LIMIT))
+          .pendingDetails(wait.repository, head, optionalReadsDeadline)
           .pipe(
             Effect.timeout(PENDING_DIAGNOSTICS_LIMIT),
             Effect.map(pendingCheckDetails),
@@ -364,7 +367,13 @@ export class CiMonitor extends Context.Service<
             unfinished._tag === "Concluded"
               ? []
               : unfinished._tag === "Incomplete"
-                ? [...unfinished.incomplete, ...unfinished.running].map(({ id }) => id)
+                ? Array.from(
+                    new Set(
+                      [...unfinished.incomplete, ...unfinished.running, ...unfinished.failed].map(
+                        ({ id }) => id,
+                      ),
+                    ),
+                  )
                 : unfinished.runs.map(({ id }) => id);
           const fields = { runId, head, state: observed.state, runs: ids };
           yield* Effect.annotateCurrentSpan({ outcome: unfinished._tag, runs: ids });
@@ -377,8 +386,14 @@ export class CiMonitor extends Context.Service<
                 fields,
               );
               return true;
+            case "Canceled":
+              yield* Effect.logInfo(
+                "GitHub canceled workflow runs on the head; CI is still pending until a rerun or the deadline",
+                fields,
+              );
+              return true;
             case "Incomplete": {
-              const { incomplete, running } = unfinished;
+              const { incomplete, running, failed } = unfinished;
               // A check outside the runs that concluded can still fail, and that failure must reach
               // the fix loop.
               if (!timedOut && pendingChecks.length > 0) {
@@ -397,7 +412,9 @@ export class CiMonitor extends Context.Service<
                 { ...fields, details },
               );
               const message = [
-                `GitHub Actions didn't run CI on head ${head} in full, so it isn't a failure that a fix can address.`,
+                failed.length === 0
+                  ? `GitHub Actions didn't run CI on head ${head} in full, so it isn't a failure that a fix can address.`
+                  : `GitHub Actions didn't run CI on head ${head} in full. These workflow runs on it failed: ${failedRunDetails(failed)}.`,
                 ...(incomplete.length > 0
                   ? [
                       `These workflow runs concluded without running in full: ${workflowRunDetails(incomplete)}.`,
@@ -416,7 +433,8 @@ export class CiMonitor extends Context.Service<
                 head,
                 CiIncomplete.make({
                   message,
-                  workflowRunIds: ids.map((id) => WorkflowRunId.make(id)),
+                  workflowRunIds: ids,
+                  canceled: failed.length === 0 && [...incomplete, ...running].every(wasCanceled),
                 }),
               );
               return true;
@@ -439,11 +457,36 @@ export class CiMonitor extends Context.Service<
             }
           }
         });
-        const readWorkflowRuns = workflowRunsOrRollup(checks, wait.repository, head, { runId });
+        // Settles a wait at its deadline when workflow runs failed in full but the rollup isn't red.
+        const settleFailedRuns = Effect.fn("CiMonitor.settleFailedRuns")(function* (
+          failed: ReadonlyArray<FailedWorkflowRun>,
+        ) {
+          const workflowRunIds = failed.map(({ id }) => id);
+          yield* Effect.annotateCurrentSpan({ runId, head, runs: workflowRunIds });
+          const pending = observed.state === "pending";
+          const rollup = pending ? "pending" : "green";
+          yield* Effect.logWarning(
+            "A workflow run failed but the check rollup isn't red at the deadline; operator attention is required",
+            { runId, head, rollup, runs: workflowRunIds },
+          );
+          const message = [
+            `GitHub reports the checks on head ${head} as ${rollup}, but these workflow runs on it failed: ${failedRunDetails(failed)}.`,
+            ...(pending ? [yield* pendingDiagnostics] : []),
+            `usine applied no completion labels and started no fix. Rerun these workflow runs, or push a commit to start new ones. ${afterGreen(head)} Check ${checksUrl(wait.repository, pullRequest)}`,
+          ].join(" ");
+          yield* engine.settleCi(
+            runId,
+            head,
+            CiIncomplete.make({ message, workflowRunIds, canceled: false }),
+          );
+        });
+        const readWorkflowRuns = (needsDeadline?: DateTime.Utc) =>
+          workflowRunsOrRollup(checks, wait.repository, head, { runId }, needsDeadline);
         if (observed.state === "pending") {
           if (timedOut) {
             // A stalled Actions run can stay queued with no jobs, so no pending check names it.
-            const runs = yield* readWorkflowRuns.pipe(
+            // A gate job whose needs aren't read in time counts as failed, which still names its run.
+            const runs = yield* readWorkflowRuns(optionalReadsDeadline).pipe(
               Effect.timeoutOrElse({
                 duration: PENDING_DIAGNOSTICS_LIMIT,
                 orElse: () =>
@@ -455,6 +498,7 @@ export class CiMonitor extends Context.Service<
             );
             // The pending rollup already adds the pending job diagnostics.
             if (yield* settleUnfinished(unfinishedCi(runs, timedOut), [])) return;
+            if (runs.failed.length > 0) return yield* settleFailedRuns(runs.failed);
             const details = yield* pendingDiagnostics;
             yield* Effect.logWarning("CI wait timed out; operator attention is required", {
               runId,
@@ -482,7 +526,15 @@ export class CiMonitor extends Context.Service<
         }
         // Read the runs before the failed checks: a rerun that concludes between the two reads then
         // delays a fix by one poll, instead of leaving its earlier attempt's failure unexempt.
-        const runs = observed.state === "conflict" ? noWorkflowRuns : yield* readWorkflowRuns;
+        const runs = observed.state === "conflict" ? noWorkflowRuns : yield* readWorkflowRuns();
+        // Only a merged pull request with a green rollup gets here.
+        if (observed.pullRequestState === "merged" && runs.failed.length > 0)
+          return yield* settleClosed(
+            runId,
+            handoff,
+            true,
+            "after a workflow run failed or was canceled",
+          );
         const unfinished = unfinishedCi(runs, timedOut);
         // Read the pending checks before the failed checks too: a check that completes between the
         // two reads then shows up as failed or keeps the wait pending.
@@ -538,6 +590,15 @@ export class CiMonitor extends Context.Service<
             unfinishedRunFailures: unfinishedFailures.map(({ name }) => name),
           });
         else if (yield* settleUnfinished(unfinished, pendingChecks)) return;
+        if (observed.state === "success" && runs.failed.length > 0) {
+          // The rollup and the runs contradict each other, so neither green nor a fix is safe yet.
+          if (timedOut) return yield* settleFailedRuns(runs.failed);
+          yield* Effect.logInfo(
+            "The check rollup reads green but a workflow run failed; CI decides on the next poll",
+            { runId, head, runs: runs.failed.map(({ id }) => id) },
+          );
+          return;
+        }
         if (observed.state === "success") {
           yield* effects
             .green(wait, greenEffects(wait.repository, handoff), "ci", handoff.pullRequest)

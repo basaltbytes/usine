@@ -157,6 +157,7 @@ it.live("a rerun watch survives restart without reopening the failure and ends o
             CiIncomplete.make({
               message: "CI incomplete",
               workflowRunIds: [workflowRunId],
+              canceled: false,
             }),
           );
           const before = yield* engine.inspect(runId);

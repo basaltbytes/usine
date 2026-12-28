@@ -1,3 +1,4 @@
+import { WorkflowRunId } from "@usine/core/ci";
 import { DateTime, Schema } from "effect";
 import { unzipSync } from "fflate/browser";
 
@@ -14,7 +15,7 @@ const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0));
 
 export const ActionsJob = Schema.Struct({
   name: Schema.NonEmptyString,
-  run_id: PositiveInt,
+  run_id: WorkflowRunId,
   run_attempt: PositiveInt,
   steps: Schema.Array(
     Schema.Struct({

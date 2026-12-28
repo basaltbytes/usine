@@ -8,7 +8,7 @@ import { type GitHubChecks, HeadWorkflowRunState } from "@usine/github/checks";
 import { GitHubApiError } from "@usine/github/github-app";
 import { gitHubPluginName, issueStreamName, pullRequestStreamName } from "@usine/github/items";
 import { gitHubItemKey } from "@usine/github/item";
-import { type Brand, Effect, Match, Option, Schema } from "effect";
+import { type Brand, type DateTime, Effect, Match, Option, Schema } from "effect";
 
 const pullRequestUrl = (repository: RepositoryName, pullRequest: number) =>
   `https://github.com/${repository}/pull/${pullRequest}`;
@@ -94,8 +94,9 @@ export const workflowRunsOrRollup = (
   repository: RepositoryName,
   head: CommitSha,
   fields: { readonly runId: RunId },
+  needsDeadline?: DateTime.Utc,
 ) =>
-  checks.workflowRuns(repository, head).pipe(
+  checks.workflowRuns(repository, head, needsDeadline).pipe(
     Effect.catchIf(
       (error) => error._tag !== "GitHubRateLimitError",
       (error) =>

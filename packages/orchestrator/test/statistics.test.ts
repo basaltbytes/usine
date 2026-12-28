@@ -753,9 +753,13 @@ describe("Run statistics", () => {
       [{ succeeded: 0, failed: 0, canceled: 0 }],
     );
   });
-  it("leaves green CI without a loop's labels out of the agent's failures, not attention", () => {
-    const unlabeled = summary({
-      id: "unlabeled",
+  it.each([
+    [0, MissingLabelsFailure.make({ message: "Apply loop start-dev's labels." })],
+    [0, InfraFailure.make({ message: "CI was canceled.", cause: {}, ciCanceled: true })],
+    [1, InfraFailure.make({ message: "CI ran only in part.", cause: {} })],
+  ] as const)("counts %i agent failures and one need after: %s", (failures, failure) => {
+    const failed = summary({
+      id: "failed",
       item: 829,
       loop: startDev,
       agent: developer,
@@ -767,26 +771,22 @@ describe("Run statistics", () => {
           worker: "w1",
           startedAt: "25T08:01",
           endedAt: "25T09:00",
-          outcome: AttemptFailed.make({
-            failure: MissingLabelsFailure.make({ message: "Apply loop start-dev's labels." }),
-          }),
+          outcome: AttemptFailed.make({ failure }),
         },
       ],
     });
     const view = runStatisticsView({
       window: "7d",
       now,
-      runs: [unlabeled],
+      runs: [failed],
       usage: new Map(),
       workers,
       pools: catalog.pools,
     });
-    const counts = ({ outcomes }: { readonly outcomes: typeof view.runs }) => ({ ...outcomes });
-    const none = { succeeded: 0, failed: 0, canceled: 0 };
-    assert.deepStrictEqual({ ...view.runs }, none);
-    assert.deepStrictEqual(view.agents.map(counts), [none]);
-    assert.deepStrictEqual(view.loops.map(counts), [none]);
-    assert.deepStrictEqual(view.brains.map(counts), [none]);
+    const groups = [...view.agents, ...view.loops, ...view.brains];
+    const rows = [view.runs, ...groups.map(({ outcomes }) => outcomes)];
+    const counts = rows.map(({ succeeded, failed, canceled }) => [succeeded, failed, canceled]);
+    assert.deepStrictEqual(counts, Array(4).fill([0, failures, 0]));
     assert.strictEqual(view.needsAttention.failures, 1);
   });
 

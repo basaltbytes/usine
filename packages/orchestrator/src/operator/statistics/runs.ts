@@ -77,15 +77,17 @@ export const durationSummary = (durations: ReadonlyArray<number>): DurationSumma
 type Outcome = "succeeded" | "failed" | "canceled";
 
 /**
- * Returns whether `attempt` failed only because its CI wait lacked a Loop's labels, which the
- * operator caused by changing the Loop or upgrading usine. CI passed, so it isn't the Agent's
- * failure.
+ * Returns whether `attempt` failed for a reason outside the Agent's work: its CI wait lacked a Loop's
+ * labels, which the operator caused by changing the Loop or upgrading usine, or GitHub canceled CI.
  */
-const missingLabels = (attempt: AttemptSummary | undefined): boolean =>
+const failedOutsideAgent = (attempt: AttemptSummary | undefined): boolean =>
   attempt !== undefined &&
   Option.exists(
     attempt.outcome,
-    (outcome) => outcome._tag === "Failed" && outcome.failure._tag === "MissingLabelsFailure",
+    (outcome) =>
+      outcome._tag === "Failed" &&
+      (outcome.failure._tag === "MissingLabelsFailure" ||
+        (outcome.failure._tag === "InfraFailure" && outcome.failure.ciCanceled === true)),
   );
 
 const runOutcome = (summary: RunSummary): Outcome | null => {
@@ -93,7 +95,7 @@ const runOutcome = (summary: RunSummary): Outcome | null => {
     case "Succeeded":
       return "succeeded";
     case "Failed":
-      return missingLabels(summary.attempts.at(-1)) ? null : "failed";
+      return failedOutsideAgent(summary.attempts.at(-1)) ? null : "failed";
     case "Canceled":
       return "canceled";
     default:
@@ -105,7 +107,7 @@ const attemptOutcome = (attempt: AttemptSummary): Outcome | null =>
   Option.match(attempt.outcome, {
     onNone: () => null,
     onSome: ({ _tag }) =>
-      _tag === "AwaitingCi" || _tag === "HandedOff" || missingLabels(attempt)
+      _tag === "AwaitingCi" || _tag === "HandedOff" || failedOutsideAgent(attempt)
         ? null
         : _tag === "Succeeded"
           ? "succeeded"

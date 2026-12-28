@@ -52,7 +52,7 @@ export const withoutActions = appIdentityLayer.pipe(Layer.provide(appLayer(false
 
 export const head = CommitSha.make("a".repeat(40));
 export const withClient = (
-  respond: (url: string, method: string) => Response,
+  respond: (url: string, method: string, accept: string | undefined) => Response,
   identity: Layer.Layer<GitHubIdentity> = identityLayer,
 ) =>
   GitHubChecks.layer.pipe(
@@ -61,7 +61,12 @@ export const withClient = (
       Layer.succeed(
         HttpClient.HttpClient,
         HttpClient.make((request) =>
-          Effect.succeed(HttpClientResponse.fromWeb(request, respond(request.url, request.method))),
+          Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              respond(request.url, request.method, request.headers["accept"]),
+            ),
+          ),
         ),
       ),
     ),

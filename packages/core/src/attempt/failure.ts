@@ -60,6 +60,12 @@ export class InfraFailure extends Schema.TaggedError<
      * which only an agent that started can cause.
      */
     cutBeforeAgentStarted: Schema.optionalKey(Schema.Literal(true)),
+    /**
+     * Set if CI didn't finish because GitHub canceled it, which isn't the agent's failure. Absent
+     * for any other failure, and never set together with `agentFinished`, `branchUnpushed`, or
+     * `cutBeforeAgentStarted`, because a CI wait starts only after usine verified the pushed commit.
+     */
+    ciCanceled: Schema.optionalKey(Schema.Literal(true)),
   }).check(
     Schema.makeFilter(
       ({ agentFinished, branchUnpushed }) => agentFinished !== true || branchUnpushed !== true,
@@ -72,6 +78,15 @@ export class InfraFailure extends Schema.TaggedError<
       {
         message:
           "Expected cutBeforeAgentStarted without reportedIssues, agentFinished, or branchUnpushed",
+      },
+    ),
+    Schema.makeFilter(
+      ({ agentFinished, branchUnpushed, ciCanceled, cutBeforeAgentStarted }) =>
+        ciCanceled !== true ||
+        (agentFinished !== true && branchUnpushed !== true && cutBeforeAgentStarted !== true),
+      {
+        message:
+          "Expected ciCanceled without agentFinished, branchUnpushed, or cutBeforeAgentStarted",
       },
     ),
   ),
