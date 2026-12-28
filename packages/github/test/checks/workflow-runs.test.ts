@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { DateTime, Effect, Option } from "effect";
+import { Effect, Option } from "effect";
 import { GitHubChecks, type WorkflowJob } from "../../src/checks.ts";
 import { head, json, repository, withClient } from "./support.ts";
 
@@ -186,66 +186,88 @@ it.effect("reports the jobs of the latest attempt of a failed run and of a runni
   ),
 );
 
-it.effect("tells canceled jobs from failed ones and keeps when each was created and ended", () =>
-  Effect.gen(function* () {
+const workflowFile = `
+on: pull_request
+jobs:
+  static: { runs-on: ubuntu-latest }
+  test:
+    name: test (\${{ matrix.leg }})
+    strategy: { matrix: { leg: [engine] } }
+  test-changes: { runs-on: ubuntu-latest }
+  flake: { needs: static, strategy: { matrix: { include: [] } } }
+  macos: { needs: [test-changes], uses: ./.github/workflows/macos.yml }
+  ci:
+    if: always()
+    needs: [test, flake, macos]
+`;
+const canceledRunJobs = [
+  runJob("success", "static", 20),
+  runJob("cancelled", "test (engine)", 21),
+  runJob("success", "test-changes", 22),
+  // GitHub cuts long job names short.
+  runJob("cancelled", "flake (web, mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b...", 23),
+  runJob("success", "macos / build", 24),
+  runJob("cancelled", "watchdog", 25),
+  runJob("failure", "ci", 26),
+];
+const withCanceledRun = (file: () => Response) => {
+  const requested: Array<string> = [];
+  const layer = withClient((url) => {
+    if (url.includes("/contents/")) {
+      requested.push(url);
+      return file();
+    }
+    return url.includes("/jobs")
+      ? json({ total_count: canceledRunJobs.length, jobs: canceledRunJobs })
+      : json({
+          total_count: 1,
+          workflow_runs: [
+            {
+              ...workflowRun(51730635719, {
+                name: "CI",
+                workflow: 1,
+                number: 9,
+                conclusion: "cancelled",
+              }),
+              path: ".github/workflows/ci.yml@refs/heads/main",
+            },
+          ],
+        });
+  });
+  return { requested, layer };
+};
+
+it.effect("tells canceled jobs from failed ones and names the jobs that each one needs", () => {
+  const { requested, layer } = withCanceledRun(() => new Response(workflowFile));
+  return Effect.gen(function* () {
     const { failed } = yield* (yield* GitHubChecks).workflowRuns(repository, head);
-    const time = Option.map(DateTime.formatIso);
     assert.deepStrictEqual(
-      failed[0]?.jobs.map((job) => ({
-        name: job.name,
-        failed: job.failed,
-        canceled: job.canceled,
-        createdAt: time(job.createdAt),
-        completedAt: time(job.completedAt),
-      })),
+      failed[0]?.jobs.map(({ id, failed, canceled, needs }) => ({ id, failed, canceled, needs })),
       [
-        {
-          name: "test (engine)",
-          failed: false,
-          canceled: true,
-          createdAt: Option.some("2026-12-25T05:17:04.000Z"),
-          completedAt: Option.some("2026-12-25T05:27:09.000Z"),
-        },
-        {
-          name: "ci",
-          failed: true,
-          canceled: false,
-          createdAt: Option.some("2026-12-25T05:27:09.000Z"),
-          completedAt: Option.some("2026-12-25T05:27:17.000Z"),
-        },
+        { id: 20, failed: false, canceled: false, needs: [] },
+        { id: 21, failed: false, canceled: true, needs: [] },
+        { id: 22, failed: false, canceled: false, needs: [] },
+        { id: 23, failed: false, canceled: true, needs: [20] },
+        { id: 24, failed: false, canceled: false, needs: [22] },
+        { id: 25, failed: false, canceled: true, needs: [] },
+        { id: 26, failed: true, canceled: false, needs: [21, 23, 24] },
       ],
     );
-  }).pipe(
-    Effect.provide(
-      withClient((url) =>
-        url.includes("/jobs")
-          ? json({
-              total_count: 2,
-              jobs: [
-                {
-                  ...runJob("cancelled", "test (engine)", 21),
-                  created_at: "2026-12-25T05:17:04Z",
-                  completed_at: "2026-12-25T05:27:09Z",
-                },
-                {
-                  ...runJob("failure", "ci", 22),
-                  created_at: "2026-12-25T05:27:09Z",
-                  completed_at: "2026-12-25T05:27:17Z",
-                },
-              ],
-            })
-          : json({
-              total_count: 1,
-              workflow_runs: [
-                workflowRun(51730635719, {
-                  name: "CI",
-                  workflow: 1,
-                  number: 9,
-                  conclusion: "cancelled",
-                }),
-              ],
-            }),
-      ),
-    ),
-  ),
+    assert.deepStrictEqual(requested, [
+      `https://api.github.com/repos/${repository}/contents/.github/workflows/ci.yml?ref=${head}`,
+    ]);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect.each([
+  { case: "missing", file: () => new Response("{}", { status: 404 }) },
+  { case: "invalid", file: () => new Response("jobs: [") },
+])("reports the jobs of a run without their needs when its workflow file is $case", ({ file }) =>
+  Effect.gen(function* () {
+    const { failed } = yield* (yield* GitHubChecks).workflowRuns(repository, head);
+    assert.deepStrictEqual(
+      failed[0]?.jobs.map(({ id, needs }) => ({ id, needs })),
+      canceledRunJobs.map(({ id }) => ({ id, needs: [] })),
+    );
+  }).pipe(Effect.provide(withCanceledRun(file).layer)),
 );

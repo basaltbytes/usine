@@ -116,11 +116,12 @@ export const ciQueries = (
                   cause: { resolution: _tag, pullRequest: handoff.pullRequest, head },
                 }),
               }),
-            CiIncomplete: ({ _tag, message }) =>
+            CiIncomplete: ({ _tag, message, canceled }) =>
               AttemptFailed.make({
                 failure: InfraFailure.make({
                   message,
                   cause: { resolution: _tag, pullRequest: handoff.pullRequest, head },
+                  ...(canceled && { ciCanceled: true }),
                 }),
               }),
             CiSuperseded: () => AttemptCanceled.make(),

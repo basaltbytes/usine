@@ -100,6 +100,7 @@ import {
   unfinishedCi,
   unfinishedRunFailure,
   unfinishedRuns,
+  wasCanceled,
   workflowRunDetails,
 } from "./workflow-runs.ts";
 
@@ -423,6 +424,7 @@ export class CiMonitor extends Context.Service<
                 CiIncomplete.make({
                   message,
                   workflowRunIds: ids.map((id) => WorkflowRunId.make(id)),
+                  canceled: [...incomplete, ...running].every(wasCanceled),
                 }),
               );
               return true;

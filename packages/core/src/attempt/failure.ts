@@ -60,6 +60,11 @@ export class InfraFailure extends Schema.TaggedError<
      * which only an agent that started can cause.
      */
     cutBeforeAgentStarted: Schema.optionalKey(Schema.Literal(true)),
+    /**
+     * Set if CI didn't finish because GitHub canceled it, which isn't the agent's failure. Absent
+     * for any other failure.
+     */
+    ciCanceled: Schema.optionalKey(Schema.Literal(true)),
   }).check(
     Schema.makeFilter(
       ({ agentFinished, branchUnpushed }) => agentFinished !== true || branchUnpushed !== true,

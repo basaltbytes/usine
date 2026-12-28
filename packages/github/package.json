@@ -124,7 +124,8 @@
   },
   "dependencies": {
     "@usine/core": "workspace:*",
-    "fflate": "0.8.4"
+    "fflate": "0.8.4",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

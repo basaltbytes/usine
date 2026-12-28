@@ -753,9 +753,12 @@ describe("Run statistics", () => {
       [{ succeeded: 0, failed: 0, canceled: 0 }],
     );
   });
-  it("leaves green CI without a loop's labels out of the agent's failures, not attention", () => {
-    const unlabeled = summary({
-      id: "unlabeled",
+  it.each([
+    MissingLabelsFailure.make({ message: "Apply loop start-dev's labels." }),
+    InfraFailure.make({ message: "CI was canceled.", cause: {}, ciCanceled: true }),
+  ])("leaves a CI wait's $_tag out of the agent's failures, not attention", (failure) => {
+    const failed = summary({
+      id: "failed",
       item: 829,
       loop: startDev,
       agent: developer,
@@ -767,16 +770,14 @@ describe("Run statistics", () => {
           worker: "w1",
           startedAt: "25T08:01",
           endedAt: "25T09:00",
-          outcome: AttemptFailed.make({
-            failure: MissingLabelsFailure.make({ message: "Apply loop start-dev's labels." }),
-          }),
+          outcome: AttemptFailed.make({ failure }),
         },
       ],
     });
     const view = runStatisticsView({
       window: "7d",
       now,
-      runs: [unlabeled],
+      runs: [failed],
       usage: new Map(),
       workers,
       pools: catalog.pools,
@@ -784,9 +785,8 @@ describe("Run statistics", () => {
     const counts = ({ outcomes }: { readonly outcomes: typeof view.runs }) => ({ ...outcomes });
     const none = { succeeded: 0, failed: 0, canceled: 0 };
     assert.deepStrictEqual({ ...view.runs }, none);
-    assert.deepStrictEqual(view.agents.map(counts), [none]);
-    assert.deepStrictEqual(view.loops.map(counts), [none]);
-    assert.deepStrictEqual(view.brains.map(counts), [none]);
+    const groups = [...view.agents, ...view.loops, ...view.brains];
+    assert.deepStrictEqual(groups.map(counts), [none, none, none]);
     assert.strictEqual(view.needsAttention.failures, 1);
   });
 

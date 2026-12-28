@@ -5,7 +5,7 @@ import type {
   PendingCheckReport,
   WorkflowJob,
 } from "@usine/github/checks";
-import { DateTime, Option } from "effect";
+import { Option } from "effect";
 
 const durationMinutes = (milliseconds: number) => `${Math.ceil(milliseconds / 60000)} min`;
 
@@ -33,7 +33,7 @@ export const pendingCheckDetails = ({ checks, omitted }: PendingCheckReport) =>
           : [`${omitted} more pending ${omitted === 1 ? "check is" : "checks are"} not listed.`]),
       ].join(" ");
 
-/** The only failed job of a workflow run and the jobs of that run that didn't finish or were canceled. */
+/** The only failed job of a workflow run and the jobs it needs that didn't finish or were canceled. */
 interface LoneJobFailure {
   readonly job: WorkflowJob;
   readonly unfinished: ReadonlyArray<WorkflowJob>;
@@ -53,46 +53,44 @@ export interface UnfinishedRun {
 }
 
 /**
- * Returns whether `job` was created once `canceled` had ended, as GitHub creates a gate job when the
- * jobs it needs end. A job whose own failure canceled its matrix siblings was created before that.
+ * Returns the jobs that `job` needs that GitHub canceled or that didn't complete. A skipped job that
+ * it needs stands for the jobs that the skipped job needs.
  */
-const createdAfterCancel = (job: WorkflowJob, canceled: WorkflowJob) =>
-  canceled.canceled &&
-  Option.exists(job.createdAt, (createdAt) =>
-    Option.exists(canceled.completedAt, (endedAt) =>
-      DateTime.isGreaterThanOrEqualTo(createdAt, endedAt),
-    ),
+const unfinishedNeeds = (job: WorkflowJob, jobs: ReadonlyArray<WorkflowJob>) => {
+  const byId = new Map(jobs.map((other) => [other.id, other]));
+  const needed = new Set(job.needs);
+  // The iteration also visits the IDs that it adds, and visits each ID once.
+  for (const id of needed) {
+    const other = byId.get(id);
+    if (other !== undefined && Option.contains(other.conclusion, "skipped"))
+      other.needs.forEach((need) => needed.add(need));
+  }
+  return jobs.filter(
+    ({ id, status, canceled }) => needed.has(id) && (canceled || status !== "completed"),
   );
+};
 
 /**
- * Returns the only failed job of a run with the jobs that didn't finish, or `None` if no job
- * failed, several failed, or every other job finished. In a run still going, a job in progress may
- * still finish, so only queued or waiting jobs count. Canceled jobs count when the failed job was
- * created after one of them was canceled.
+ * Returns the only failed job of a run if it's a gate job, which failed because jobs that it needs
+ * didn't finish or were canceled. Returns `None` if no job or several jobs failed, or if every job
+ * that the failed one needs finished.
  */
-const loneJobFailure = (
-  jobs: ReadonlyArray<WorkflowJob>,
-  concluded: boolean,
-): Option.Option<LoneJobFailure> => {
-  const failed = jobs.filter(({ failed }) => failed);
-  const [job] = failed;
-  if (failed.length !== 1 || job === undefined) return Option.none();
-  const afterCancel = jobs.some((other) => createdAfterCancel(job, other));
-  const unfinished = jobs.filter(({ status, canceled }) =>
-    status === "completed" ? afterCancel && canceled : concluded || status !== "in_progress",
-  );
+const loneJobFailure = (jobs: ReadonlyArray<WorkflowJob>): Option.Option<LoneJobFailure> => {
+  const [job, ...others] = jobs.filter(({ failed }) => failed);
+  if (job === undefined || others.length > 0) return Option.none();
+  const unfinished = unfinishedNeeds(job, jobs);
   return unfinished.length === 0 ? Option.none() : Option.some({ job, unfinished });
 };
 
 /**
  * Sorts the workflow runs on the head into runs that concluded without running in full and runs
  * still going. A run concluded in full when it failed through a job that a fix can address: more
- * than one failed job, or one failed job that no unfinished or canceled job explains. A canceled job
+ * than one failed job, or one failed job that needs no unfinished or canceled job. A canceled job
  * isn't a failed one.
  */
 export const unfinishedRuns = ({ failed, running }: HeadWorkflowRunState) => ({
   incomplete: failed.flatMap(({ id, workflow, url, conclusion, jobs }): Array<UnfinishedRun> => {
-    const lone = loneJobFailure(jobs, true);
+    const lone = loneJobFailure(jobs);
     return Option.isNone(lone) && jobs.some(({ failed }) => failed)
       ? []
       : [{ id, workflow, url, state: conclusion, jobs, loneFailure: lone }];
@@ -103,7 +101,7 @@ export const unfinishedRuns = ({ failed, running }: HeadWorkflowRunState) => ({
     url,
     state: status,
     jobs,
-    loneFailure: loneJobFailure(jobs, false),
+    loneFailure: loneJobFailure(jobs),
   })),
 });
 
@@ -148,7 +146,7 @@ export const unfinishedRunFailure = ({
 };
 
 /** Returns whether GitHub canceled `run` or one of its jobs, so a rerun can still finish it. */
-const wasCanceled = ({ state, jobs }: UnfinishedRun) =>
+export const wasCanceled = ({ state, jobs }: UnfinishedRun) =>
   state === "cancelled" || jobs.some(({ canceled }) => canceled);
 
 /**
@@ -156,7 +154,7 @@ const wasCanceled = ({ state, jobs }: UnfinishedRun) =>
  * job. Before the deadline, a run still going keeps the wait pending (`Running`), and so do canceled
  * runs that a rerun can still finish (`Canceled`). Otherwise, a run that concluded without running in
  * full ends the wait (`Incomplete`). At the deadline, `Incomplete` names every run that didn't run or
- * finish in full, including a lone failed job whose sibling jobs are still queued, and `Stalled`
+ * finish in full, including a run whose failed gate job needs jobs that are still queued, and `Stalled`
  * names the runs still going when no run ran only in part.
  */
 export const unfinishedCi = (state: HeadWorkflowRunState, timedOut: boolean) => {
