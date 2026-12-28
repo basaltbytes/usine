@@ -8,6 +8,8 @@ export interface FakeImageState {
   imageOnMachine: boolean;
   /** The stderr of a failed image pull. */
   pullError: string | undefined;
+  /** The exit code of a failed image pull; the SSH client exits with 255 if it loses the machine. */
+  pullExitCode: number;
   imageInspectFailure: { readonly exitCode: number; readonly stderr: string } | undefined;
   /** The ID of the image that each reference in `imageReferences` names. */
   imageId: string;
@@ -33,6 +35,7 @@ export const fakeImageState = (): FakeImageState => ({
   podmanInfo: undefined,
   imageOnMachine: true,
   pullError: undefined,
+  pullExitCode: 1,
   imageInspectFailure: undefined,
   imageId: fakeImageId("0123"),
   pulledImageId: fakeImageId("0123"),
@@ -69,7 +72,7 @@ const formatImage = (state: FakeImageState, id: string, format: string) => {
 
 /** Answers `<runtime> pull <image>`: the reference then names the image in the registry. */
 export const pullImage = (state: FakeImageState, words: ReadonlyArray<string>) => {
-  if (state.pullError !== undefined) return oneShotHandle("", 1, state.pullError);
+  if (state.pullError !== undefined) return oneShotHandle("", state.pullExitCode, state.pullError);
   const reference = words.at(-1) ?? "";
   if (state.imageOnMachine) state.imageIds.add(state.imageId);
   state.imageOnMachine = true;

@@ -5,7 +5,8 @@ import { jsonKey } from "@usine/core/json-key";
 import { AttemptId } from "@usine/core/attempt";
 import { ContainerImage } from "@usine/core/worker";
 import { Deferred, Effect, Fiber, Layer, Option, Schema } from "effect";
-import { CheckoutRequest, Executor } from "../../src/executor.ts";
+import { TestClock } from "effect/testing";
+import { CheckoutRequest, Executor, WorkerCapabilityError } from "../../src/executor.ts";
 import { imageRepository } from "../../src/ssh/image.ts";
 import { SshWorkers } from "../../src/ssh/ssh.ts";
 import { podmanInfo } from "./fake-containers.ts";
@@ -152,8 +153,12 @@ describe("the attempt image of an SSH Worker whose tag moved after preflight", (
     }).pipe(Effect.scoped, Effect.provide(executorOn(machine, reference)));
   });
 
-  it.effect("runs an Attempt from the machine's image and warns when the pull fails", () => {
+  it.effect.each([
+    ["the pull fails", 1],
+    ["the pull loses its connection", 255],
+  ] as const)("runs an Attempt from the machine's image and warns when %s", ([, exitCode]) => {
     const machine = machineWith(DESKTOP);
+    machine.state.pullExitCode = exitCode;
     const logs = capturedLogs();
     return Effect.gen(function* () {
       yield* preflight;
@@ -174,6 +179,24 @@ describe("the attempt image of an SSH Worker whose tag moved after preflight", (
       Effect.scoped,
       Effect.provide(executorOn(machine, DESKTOP).pipe(Layer.provideMerge(logs.layer))),
     );
+  });
+
+  it.effect("waits for a download that takes longer than other commands can", () => {
+    const machine = machineWith(DESKTOP);
+    return Effect.gen(function* () {
+      yield* preflight;
+      machine.state.startedImages.length = 0;
+      moveTag(machine);
+      const downloading = yield* Deferred.make<void>();
+      machine.state.beforePull = Deferred.succeed(downloading, undefined).pipe(
+        Effect.andThen(Effect.sleep("11 minutes")),
+      );
+      const running = yield* attempt().pipe(Effect.forkChild);
+      yield* Deferred.await(downloading);
+      yield* TestClock.adjust("11 minutes");
+      yield* Fiber.join(running);
+      assert.deepStrictEqual(machine.state.startedImages, [NEXT]);
+    }).pipe(Effect.scoped, Effect.provide(executorOn(machine, DESKTOP)));
   });
 
   // Its containers couldn't write the checkout, so preflight refuses the same image.
@@ -218,6 +241,94 @@ describe("the attempt image of an SSH Worker whose tag moved after preflight", (
       assert.deepStrictEqual(machine.state.startedImages, [FIRST]);
     }).pipe(Effect.scoped, Effect.provide(executorOn(machine, DESKTOP)));
   });
+});
+
+describe("the user check of an SSH Worker's attempt image", () => {
+  const refused = <A, E, R>(check: Effect.Effect<A, E, R>) =>
+    Effect.flip(check).pipe(
+      Effect.map((error) => {
+        assert(Schema.is(WorkerCapabilityError)(error));
+        assert.strictEqual(error.capability, "container");
+        assert.include(error.message, "its containers can't write the checkouts");
+      }),
+    );
+
+  it.effect.each(["pull", "defer"] as const)(
+    "refuses an image whose user has only another group at a %s preflight",
+    (mode) => {
+      const machine = machineWith(DESKTOP);
+      machine.state.imageGroupId = "2001";
+      return Effect.gen(function* () {
+        const executor = yield* Executor;
+        yield* refused(executor.preflight(WORKER, [], 1, mode));
+        yield* reports(undefined);
+      }).pipe(Effect.scoped, Effect.provide(executorOn(machine, DESKTOP)));
+    },
+  );
+
+  it.effect("covers a pinned image that the first Attempt finds on the machine", () => {
+    const machine = machineWith(PINNED);
+    machine.state.imageUserIds.set(FIRST, "2001");
+    return Effect.gen(function* () {
+      yield* refused(attempt());
+      assert.deepStrictEqual(machine.state.startedImages, []);
+    }).pipe(Effect.scoped, Effect.provide(executorOn(machine, PINNED)));
+  });
+
+  // The tag then names an image that would fail, and the containers don't start from it.
+  it.effect("covers the image that the containers start from when the tag moves before it", () => {
+    const machine = machineWith(DESKTOP);
+    machine.state.imageUserIds.set(NEXT, "2001");
+    machine.state.beforeUserCheck = Effect.sync(() => {
+      machine.state.imageIds.add(FIRST);
+      machine.state.imageId = NEXT;
+    });
+    return Effect.gen(function* () {
+      yield* preflight;
+      assert.deepStrictEqual([...new Set(machine.state.startedImages)], [FIRST]);
+      yield* reports(FIRST_DIGEST);
+    }).pipe(Effect.scoped, Effect.provide(executorOn(machine, DESKTOP)));
+  });
+
+  it.effect("runs again at preflight, whose failure also refuses the next Attempt", () => {
+    const machine = machineWith(DESKTOP);
+    return Effect.gen(function* () {
+      yield* preflight;
+      machine.state.startedImages.length = 0;
+      machine.state.hostUserId = "2001";
+      yield* refused(preflight);
+      yield* refused(attempt());
+      assert.deepStrictEqual(machine.state.startedImages, []);
+    }).pipe(Effect.scoped, Effect.provide(executorOn(machine, DESKTOP)));
+  });
+});
+
+describe("the preflight report of an SSH Worker's attempt image", () => {
+  it.effect.each([
+    { reference: DESKTOP, cached: true, mode: "defer", unpulled: DESKTOP, missing: undefined },
+    { reference: DESKTOP, cached: true, mode: "pull", unpulled: undefined, missing: undefined },
+    { reference: PINNED, cached: true, mode: "defer", unpulled: undefined, missing: undefined },
+    { reference: PINNED, cached: true, mode: "pull", unpulled: undefined, missing: undefined },
+    { reference: DESKTOP, cached: false, mode: "defer", unpulled: undefined, missing: DESKTOP },
+    { reference: DESKTOP, cached: false, mode: "pull", unpulled: undefined, missing: undefined },
+  ] as const)(
+    "names $reference, cached: $cached, at a $mode preflight as unpulled: $unpulled, missing: $missing",
+    ({ reference, cached, mode, unpulled, missing }) => {
+      const machine = machineWith(reference);
+      machine.state.imageOnMachine = cached;
+      return Effect.gen(function* () {
+        const report = yield* (yield* Executor).preflight(WORKER, [], 1, mode);
+        assert.deepStrictEqual(
+          Option.toArray(report.unpulledImage).map(String),
+          unpulled === undefined ? [] : [unpulled],
+        );
+        assert.deepStrictEqual(
+          Option.toArray(report.missingImage).map(String),
+          missing === undefined ? [] : [missing],
+        );
+      }).pipe(Effect.scoped, Effect.provide(executorOn(machine, reference)));
+    },
+  );
 });
 
 describe("the image digest of an SSH Worker", () => {
@@ -273,16 +384,22 @@ describe("the image digest of an SSH Worker", () => {
       `${repository}@${FIRST_DIGEST}`,
       `${repository}@${NEXT_DIGEST}`,
     ]);
+    const logs = capturedLogs();
     return Effect.gen(function* () {
       const executor = yield* Executor;
       yield* executor.preflight(WORKER, [], 1, "defer");
       yield* reports(FIRST);
       yield* preflight;
       yield* reports(FIRST_DIGEST);
+      const changes = yield* changesIn(logs.infos);
+      assert.deepStrictEqual(changes, [], "the image is the same");
       machine.state.pullError = "Get https://ghcr.io/v2/: timeout";
       yield* attempt();
       yield* reports(FIRST_DIGEST, "a failed pull keeps the digest that the last one reported");
-    }).pipe(Effect.scoped, Effect.provide(executorOn(machine, DESKTOP)));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(executorOn(machine, DESKTOP).pipe(Layer.provideMerge(logs.layer))),
+    );
   });
 
   it.effect("is the one of the image's own repository, and goes with the Worker", () => {
@@ -314,11 +431,15 @@ describe("the image digest of an SSH Worker", () => {
 describe("concurrent Attempts on an SSH Worker", () => {
   const RUNS = [AttemptId.make("run-1/execute/1"), AttemptId.make("run-2/execute/1")];
 
-  it.live("pull a moving tag one after the other", () => {
+  it.live.each([
+    ["another Attempt", attempt(RUNS[0])],
+    ["a preflight", preflight],
+  ] as const)("pull a moving tag after the pull of %s", ([, earlier]) => {
     const machine = machineWith(DESKTOP);
     return Effect.gen(function* () {
       yield* preflight;
       machine.state.calls.length = 0;
+      moveTag(machine);
       const started = yield* Deferred.make<void>();
       const proceed = yield* Deferred.make<void>();
       let pulling = 0;
@@ -331,16 +452,44 @@ describe("concurrent Attempts on an SSH Worker", () => {
         yield* Effect.sleep("20 millis");
         pulling -= 1;
       });
-      const attempts = yield* Effect.forEach(RUNS, attempt, {
-        concurrency: "unbounded",
-        discard: true,
-      }).pipe(Effect.forkChild);
+      const first = yield* earlier.pipe(Effect.forkChild);
       yield* Deferred.await(started);
+      const second = yield* attempt(RUNS[1]).pipe(Effect.forkChild);
       yield* Effect.sleep("50 millis");
       yield* Deferred.succeed(proceed, undefined);
-      yield* Fiber.join(attempts);
+      yield* Fiber.join(first);
+      yield* Fiber.join(second);
       assert.strictEqual(most, 1);
       assert.lengthOf(pullsOf(machine), 2);
+      assert.strictEqual(machine.state.startedImages.at(-1), NEXT);
+      yield* reports(NEXT_DIGEST);
+    }).pipe(Effect.scoped, Effect.provide(executorOn(machine, DESKTOP)));
+  });
+
+  // A configuration save waits for its preflight, and must not wait for a download.
+  it.live("don't hold the preflight of a save while an earlier preflight pulls", () => {
+    const machine = machineWith(DESKTOP);
+    return Effect.gen(function* () {
+      const executor = yield* Executor;
+      yield* executor.preflight(WORKER, [], 1, "defer");
+      moveTag(machine);
+      const pulling = yield* Deferred.make<void>();
+      const proceed = yield* Deferred.make<void>();
+      machine.state.beforePull = Deferred.succeed(pulling, undefined).pipe(
+        Effect.andThen(Deferred.await(proceed)),
+      );
+      const background = yield* preflight.pipe(Effect.forkChild);
+      yield* Deferred.await(pulling);
+
+      const saved = yield* executor
+        .preflight(WORKER, [], 1, "defer")
+        .pipe(Effect.timeout("20 seconds"));
+      assert.isTrue(Option.isSome(saved.unpulledImage));
+      yield* reports(FIRST_DIGEST);
+
+      yield* Deferred.succeed(proceed, undefined);
+      yield* Fiber.join(background);
+      yield* reports(NEXT_DIGEST);
     }).pipe(Effect.scoped, Effect.provide(executorOn(machine, DESKTOP)));
   });
 

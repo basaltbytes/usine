@@ -165,7 +165,7 @@ const makeSshExecutor = (options: SshExecutorOptions) =>
       entries,
       machineAt,
       verifyMachine,
-      prepareContainers: (machine) => containers.isolation(machine).pipe(Effect.asVoid),
+      prepareContainers: (machine) => containers.isolation(machine, "new").pipe(Effect.asVoid),
       reset: reset.reset,
       verifyGatewayAdmin: (worker, gateway) => verifyGatewayAdmin(catalog, worker, gateway),
       settings: options,
@@ -348,7 +348,7 @@ const makeSshExecutor = (options: SshExecutorOptions) =>
       }),
       preflight: sshPreflightFor(workerFor, verifyMachine, provisioned.verifyProvisioned),
       harnessProbe,
-      isolation: containers.isolation,
+      isolation: (machine) => containers.isolation(machine),
       beforeCheckout: Effect.fn("SshExecutor.beforeCheckout")(function* (
         machine: SshMachine,
         isolation: AttemptIsolation,

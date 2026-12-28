@@ -1,5 +1,6 @@
 // @module-tag timing
 import { itemProjectionReaderLayer } from "./support/polling.ts";
+import { jsonKey } from "@usine/core/json-key";
 import { PluginName } from "@usine/core/plugin";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceScope } from "@usine/core/access";
@@ -1536,32 +1537,69 @@ describe("Worker scheduler on reload", () => {
       ),
   );
 
-  it.live("stops the pull of a moving tag when a reload removes the Worker", () =>
-    withWorkers(localWorkers([["local", 1]]), (root) =>
-      Effect.gen(function* () {
-        const instances = yield* CurrentInstance;
-        const pulling = yield* Deferred.make<void>();
-        const interrupted = yield* Deferred.make<void>();
-        yield* schedulerContext([], {
-          movingImage: ["spare"],
-          pulling: Deferred.succeed(pulling, undefined).pipe(
-            Effect.andThen(Effect.never),
-            Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)),
-          ),
-        });
-        yield* writeLocalWorkers(root, [
-          ["local", 1],
-          ["spare", 1],
-        ]);
-        yield* instances.reload;
-        yield* Deferred.await(pulling);
+  it.live.each([
+    { change: "removes the Worker", workers: [["local", 1]], reason: "left the configuration" },
+    {
+      change: "checks the Worker again",
+      workers: [
+        ["local", 1],
+        ["spare", 2],
+      ],
+      reason: "checked the worker again",
+    },
+  ] satisfies ReadonlyArray<{ change: string; workers: LocalWorkers; reason: string }>)(
+    "stops the pull of a moving tag, and ignores its late failure, when a reload $change",
+    ({ workers, reason }) => {
+      const logs: Array<string> = [];
+      return withWorkers(localWorkers([["local", 1]]), (root) =>
+        Effect.gen(function* () {
+          const instances = yield* CurrentInstance;
+          const failing: Array<string> = [];
+          const movingImage = ["spare"];
+          const pulling = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          const interrupted = yield* Deferred.make<void>();
+          const context = yield* schedulerContext([], {
+            failing,
+            movingImage,
+            pulling: Deferred.succeed(pulling, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)),
+            ),
+          });
+          yield* writeLocalWorkers(root, [
+            ["local", 1],
+            ["spare", 1],
+          ]);
+          yield* instances.reload;
+          yield* Deferred.await(pulling);
 
-        yield* writeLocalWorkers(root, [["local", 1]]);
-        yield* instances.reload;
+          // The Worker's image no longer moves, so the second save starts no pull of its own.
+          movingImage.length = 0;
+          yield* writeLocalWorkers(root, workers);
+          yield* instances.reload;
+          failing.push("spare");
+          yield* Deferred.succeed(release, undefined);
 
-        yield* Deferred.await(interrupted).pipe(Effect.timeout("3 seconds"));
-      }).pipe(Effect.scoped),
-    ),
+          yield* Deferred.await(interrupted);
+          const status = Context.get(context, WorkerStatus);
+          const slots = yield* status.slots;
+          assert.deepStrictEqual(
+            slots.map(({ worker, capacity }): LocalWorkers[number] => [worker, capacity]),
+            workers,
+          );
+          const stops = logs.filter((line) => line.includes("Stopped the background preflight"));
+          assert.lengthOf(stops, 1);
+          assert.include(stops[0], reason);
+        }).pipe(Effect.scoped, Effect.timeout("20 seconds")),
+      ).pipe(
+        Effect.provide(
+          Logger.layer([
+            Logger.make<unknown, void>(({ message }) => void logs.push(jsonKey(message))),
+          ]),
+        ),
+      );
+    },
   );
 
   it.effect(

@@ -1,5 +1,5 @@
 import { type ContainerImage, ImageDigest, type WorkerName } from "@usine/core/worker";
-import { Array as Arr, Duration, Effect, Option, Schema } from "effect";
+import { Array as Arr, Duration, Effect, Option, Result, Schema } from "effect";
 import { WorkerCapabilityError } from "../executor.ts";
 import type { RemoteCommands } from "../remote/commands.ts";
 import type { ContainerRuntime } from "../remote/runtime.ts";
@@ -201,8 +201,9 @@ export const findAttemptImage = Effect.fn("SshExecutor.findAttemptImage")(functi
 
 /**
  * Pulls the attempt image if the machine doesn't have it, or whatever the machine has with `pull`
- * `always`, and returns the image that containers then start from. If the pull fails, the image
- * that the machine has stays in use.
+ * `always`, and returns the image that containers then start from. If the pull fails, or its
+ * connection ends, the image that the machine has stays in use. An Attempt's pull has no time limit
+ * of its own.
  */
 export const prepareAttemptImage = Effect.fn("SshExecutor.prepareAttemptImage")(function* (
   commands: RemoteCommands,
@@ -256,21 +257,31 @@ export const prepareAttemptImage = Effect.fn("SshExecutor.prepareAttemptImage")(
   for (let attempt = 1; ; attempt++) {
     yield* Effect.logInfo("Pulling the attempt image", { ...fields, attempt });
     const [duration, pulled] = yield* commands
-      .inspect(operation, machine.shell, runtime, [...PULL_ARGS[runtime], image])
-      .pipe(Effect.timed);
+      .inspect(
+        operation,
+        machine.shell,
+        runtime,
+        [...PULL_ARGS[runtime], image],
+        operation === "prepare" ? "none" : "default",
+      )
+      .pipe(Effect.result, Effect.timed);
     const pullFields = {
       ...fields,
       attempt,
       durationMillis: Duration.toMillis(duration),
-      exitCode: pulled.exitCode,
+      ...(Result.isSuccess(pulled) && { exitCode: pulled.success.exitCode }),
     };
-    if (pulled.exitCode !== 0) {
+    if (Result.isFailure(pulled) || pulled.success.exitCode !== 0) {
+      const message = Result.isFailure(pulled)
+        ? pulled.failure.message
+        : pulled.success.stderr.trim();
       yield* Effect.logWarning("Attempt image pull failed", {
         ...pullFields,
-        stderr: pulled.stderr.trim().slice(0, 1000),
+        [Result.isFailure(pulled) ? "message" : "stderr"]: message.slice(0, 1000),
       });
       const local = yield* inspect();
       if (Option.isNone(local)) {
+        if (Result.isFailure(pulled)) return yield* pulled.failure;
         if (attempt < 3) {
           const delayMillis = attempt === 1 ? 5000 : 15000;
           yield* Effect.logInfo("Retrying the attempt image pull", {
@@ -283,16 +294,16 @@ export const prepareAttemptImage = Effect.fn("SshExecutor.prepareAttemptImage")(
         }
         return yield* gap(
           `SSH worker "${worker}" can't pull the attempt image ${image}`,
-          pulled.stderr.trim() || `${runtime} pull exited with code ${pulled.exitCode}`,
+          message || `${runtime} pull exited with code ${pulled.success.exitCode}`,
         );
       }
       yield* Effect.logWarning(
         "SSH Worker could not pull the Attempt image; its Attempts use the image already on the machine",
-        { ...fields, message: pulled.stderr.trim() },
+        { ...fields, message },
       );
       return local.value;
     }
-    const after = yield* inspect(pulledDigest(pulled.stdout));
+    const after = yield* inspect(pulledDigest(pulled.success.stdout));
     if (Option.isNone(after))
       return yield* gap(
         `Can't inspect the pulled attempt image ${image}`,

@@ -12,7 +12,7 @@ import {
   type ContainerOutOfMemoryKills,
 } from "@usine/core/attempt";
 import { type AttemptSalvage, SalvageRef } from "@usine/core/attempt/salvage";
-import { ContainerMemoryMib, SshDestination, WorkerName } from "@usine/core/worker";
+import { ContainerImage, ContainerMemoryMib, SshDestination, WorkerName } from "@usine/core/worker";
 import type { AttemptRequest } from "@usine/durable/attempt-runtime";
 import {
   completes,
@@ -1406,7 +1406,7 @@ describe("SSH Worker with Docker", () => {
       const address: SshWorkerAddress = {
         ...ADDRESS,
         container: {
-          image: Option.none(),
+          image: Option.some(ContainerImage.make("ghcr.io/example/attempt:desktop")),
           cpus: Option.none(),
           memoryMib: Option.none(),
           pids: Option.none(),
@@ -1449,6 +1449,8 @@ describe("SSH Worker with Docker", () => {
           1,
           "the recovery read the machine once",
         );
+        const pulls = linesOf(machine).filter((line) => line.startsWith("exec 'docker' 'pull' "));
+        assert.lengthOf(pulls, 0, "a recovery pulls no moving tag that the machine has");
         const contained = logs.lines.find((line) =>
           line.includes("SSH Worker runs each Attempt in its own container"),
         );

@@ -22,6 +22,9 @@ export interface CommandResult {
 
 const COMMAND_TIMEOUT = "10 minutes";
 
+/** Whether a command ends after 10 minutes, the default, or runs until it exits or is interrupted. */
+export type CommandTimeLimit = "default" | "none";
+
 export class CommandOutputLimitExceeded extends Schema.TaggedError<
   CommandOutputLimitExceeded,
   Brand.Brand<"@usine/executor/child-command/CommandOutputLimitExceeded">
@@ -66,8 +69,8 @@ interface StartedCommand<E> {
 
 /**
  * Starts a command with `start`, reads its stdout and stderr to their end, then its exit code, with
- * a 10-minute timeout, and returns them without checking the exit code. When `maxOutputBytes` is
- * set, caps each output stream before decoding it. Fails with `ExecutorOperationError`, which
+ * a 10-minute timeout unless `timeLimit` is `none`, and returns them without checking the exit code.
+ * When `maxOutputBytes` is set, caps each output stream before decoding it. Fails with `ExecutorOperationError`, which
  * names `command`, if the command can't run or times out; the cause is `HostUnreachable` if a host
  * couldn't run it or lost it, and `ReleaseLimitPassed` if the `ReleaseLimit` of the Attempt's
  * release ended it.
@@ -77,6 +80,7 @@ export const collectOutput = <E>(
   command: string,
   start: Effect.Effect<StartedCommand<E>, E, Scope.Scope>,
   maxOutputBytes?: number,
+  timeLimit: CommandTimeLimit = "default",
 ): Effect.Effect<CommandResult, ExecutorOperationError> =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -89,7 +93,7 @@ export const collectOutput = <E>(
       return { exitCode: Number(exitCode), stderr, stdout } satisfies CommandResult;
     }),
   ).pipe(
-    Effect.timeout(COMMAND_TIMEOUT),
+    (run) => (timeLimit === "none" ? run : Effect.timeout(run, COMMAND_TIMEOUT)),
     // The limit comes first, so that no command starts once it passed.
     (run) => ReleaseLimit.use(({ passed }) => Effect.raceFirst(passed, run)),
     Effect.mapError((cause) =>
@@ -110,7 +114,7 @@ export const collectOutput = <E>(
   );
 
 /**
- * Runs `command` with a 10-minute timeout and returns its exit code and output without checking
+ * Runs `command` with a 10-minute timeout, unless `timeLimit` is `none`, and returns its exit code and output without checking
  * the exit code. When `maxOutputBytes` is set, caps each output stream before decoding it.
  * Fails with `ExecutorOperationError` if the command can't run or times out.
  */
@@ -121,12 +125,14 @@ export const collectCommand = (
   args: ReadonlyArray<string>,
   options: ChildProcess.CommandOptions,
   maxOutputBytes?: number,
+  timeLimit?: CommandTimeLimit,
 ): Effect.Effect<CommandResult, ExecutorOperationError> =>
   collectOutput(
     operation,
     command,
     spawner.spawn(ChildProcess.make(command, args, options)),
     maxOutputBytes,
+    timeLimit,
   );
 
 /** Returns whether `error` reports that a remote host couldn't run a command or lost it. */

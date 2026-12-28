@@ -85,7 +85,7 @@ The tag of `container.image` decides when usine pulls the image:
 | A tag without a digit, or no tag | `desktop`, `latest` | At preflight and before each new attempt. |
 | A tag with a digit, or a digest | `node-24`, `1.2`, `desktop-claude-2.1.354-…`, `@sha256:…` | At preflight, and before an attempt only if the machine doesn't have the image. |
 
-With a moving tag, the next attempt after a build uses the new image, and running attempts keep theirs. If a pull fails, attempts use the image on the machine, and usine logs a warning. Saving a configuration doesn't wait for a pull: usine checks the image that the machine has, and pulls a moving tag in the background after the save.
+With a moving tag, the next attempt after a build uses the new image, and running attempts keep theirs. If a pull fails, attempts use the image on the machine, and usine logs a warning. Saving a configuration doesn't wait for a pull: usine checks the image that the machine has, and pulls a moving tag in the background after the save. The worker takes attempts meanwhile, and each one waits for the download before its checkout. That wait has no time limit of its own.
 
 usine checks the user ID of each new image before an attempt uses it. If the image can't write the attempts' checkouts, the worker takes no attempts until a preflight passes. usine retries preflight after `1`, `2`, and `5` minutes, then every `10` minutes.
 

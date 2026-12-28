@@ -384,6 +384,42 @@ it.live(
   },
 );
 
+// The snapshot's image can be too old to run Attempts, and the registry has its replacement.
+it.live.each([
+  ["pulls a moving tag before it checks", "ghcr.io/example/attempt:desktop", 1],
+  ["doesn't pull a pinned image", "ghcr.io/example/attempt:1.2", 0],
+] as const)("%s on a machine without a preflight", ([, reference, expected]) => {
+  const machine = fakeMachine();
+  machine.state.localFiles.set("/keys/usine_boat.pub", "ssh-ed25519 AAAATest");
+  machine.state.docker = "running";
+  const snapshot = fakeImageId("a0");
+  const latest = fakeImageId("b0");
+  const address = {
+    ...boatAddress,
+    container: { ...boatAddress.container, image: Option.some(ContainerImage.make(reference)) },
+  };
+  return Effect.gen(function* () {
+    const machines = yield* WorkerMachines;
+    const first = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, []);
+    yield* machines.release(first.hold);
+    machine.state.calls.length = 0;
+    machine.state.imageId = snapshot;
+    machine.state.pulledImageId = latest;
+    if (expected > 0) machine.state.imageUserIds.set(snapshot, "2001");
+
+    const second = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, []);
+
+    assert.isTrue(Option.isNone(second.checked), "the first machine's preflight is recent");
+    assert.lengthOf(
+      machine.state.calls.filter(({ line }) => line.startsWith("exec 'docker' 'pull' ")),
+      expected,
+    );
+    const digests = yield* (yield* SshWorkers).imageDigests;
+    assert.strictEqual(digests.get(WORKER), expected > 0 ? latest : snapshot);
+    yield* machines.release(second.hold);
+  }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), address)));
+});
+
 // The provider sets the guidance and the mode sets the check, so each provider runs one mode.
 for (const [provider, address, mode] of [
   ["hetzner", hetznerAddress, "preflight"],

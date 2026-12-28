@@ -264,9 +264,13 @@ interface FakeMachineState extends TemporaryDirectoryState, FakeImageState {
   /** Whether `docker manifest inspect` finds the image in its registry. */
   imageInRegistry: boolean;
   beforePull: Effect.Effect<void>;
+  /** Runs before the machine checks the user IDs inside an image. */
+  beforeUserCheck: Effect.Effect<void>;
   /** The user IDs on the machine and inside the Attempt image. */
   hostUserId: string;
   imageUserId: string;
+  /** The group ID inside each image; the machine's is `hostGroupId`. */
+  imageGroupId: string;
   cachePreparationFailure: string | undefined;
   cachePreparationDuration: string;
   storeSizeKiB: string;
@@ -417,7 +421,9 @@ export const fakeMachine = () => {
     resourcesDisconnect: false,
     ...fakeImageState(),
     beforePull: Effect.void,
+    beforeUserCheck: Effect.void,
     imageUserId: "1000",
+    imageGroupId: "1000",
     hostUserId: "1000",
     cachePreparationFailure: undefined,
     cachePreparationDuration: "17\n",
@@ -607,7 +613,7 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
       if (id === undefined) return oneShotHandle("", 125, "Unable to find image locally");
       const userId = state.imageUserIds.get(id) ?? state.imageUserId;
       return oneShotHandle(
-        `${state.hostUserId} ${state.hostGroupId} ${userId} ${state.hostGroupId}\n`,
+        `${state.hostUserId} ${state.hostGroupId} ${userId} ${state.imageGroupId}\n`,
         0,
       );
     }
@@ -1078,6 +1084,7 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
         : line;
       state.calls.push({ command, line: direct, input, stdinEnvironment });
       if (/^exec '(?:docker|podman)' 'pull' /u.test(direct)) yield* state.beforePull;
+      if (direct.includes("image_ids=")) yield* state.beforeUserCheck;
       if (/^exec '(?:docker|podman)' 'run' '.*'--name'/u.test(direct))
         yield* state.beforeContainerRun;
       return respond(command, direct, input, stdinEnvironment);
