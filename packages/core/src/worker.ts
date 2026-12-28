@@ -182,7 +182,10 @@ export type ContainerImage = typeof ContainerImage.Type;
  */
 export const ImageDigest = Schema.String.check(
   Schema.isPattern(/^sha256:[0-9a-f]+$/u, { message: "Expected a sha256 image digest" }),
-).pipe(Schema.brand("ImageDigest"));
+).pipe(
+  // Stryker disable next-line StringLiteral: The brand distinguishes types at compile time. The check validates the digest.
+  Schema.brand("ImageDigest"),
+);
 export type ImageDigest = typeof ImageDigest.Type;
 
 /**
