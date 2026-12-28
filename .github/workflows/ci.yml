@@ -33,10 +33,11 @@ env:
 # runs route jobs to single-use ephemeral runners provisioned from workflow_job
 # webhooks; re-runs, hosted dispatches, external pull requests, Dependabot, and
 # unconfigured forks fall back cleanly to ubuntu-latest.
-# When CI_BLACKSMITH is enabled, the static, test and rune jobs run on Blacksmith
+# When CI_BLACKSMITH is enabled, the static and test jobs run on Blacksmith
 # runners instead, in every attempt, and the watchdog doesn't run. A dispatch
-# with `hosted` still uses ubuntu-latest. CI_BLACKSMITH_WINDOWS does the same for
-# rune-windows. infra/ci-runner/webhook/README.md has the commands.
+# with `hosted` still uses ubuntu-latest. CI_BLACKSMITH_DESKTOP moves the rune
+# and rune-windows jobs, which GitHub's runners run at no charge in a public
+# repository. infra/ci-runner/webhook/README.md has the commands.
 jobs:
   watchdog:
     if: vars.CI_BLACKSMITH != 'true' && vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
@@ -563,7 +564,7 @@ jobs:
   rune-windows:
     needs: windows-changes
     if: needs.windows-changes.outputs.changed == 'true'
-    runs-on: ${{ vars.CI_BLACKSMITH_WINDOWS == 'true' && 'blacksmith-16vcpu-windows-2025' || 'windows-2025' }}
+    runs-on: ${{ vars.CI_BLACKSMITH_DESKTOP == 'true' && 'blacksmith-16vcpu-windows-2025' || 'windows-2025' }}
     timeout-minutes: 60
     env:
       CARGO_INCREMENTAL: "0"
@@ -609,7 +610,7 @@ jobs:
   # time for one. Pull requests restore the cache that main saved and save none of their own:
   # their copies filled the repository's 10 GB and GitHub then evicted main's.
   rune:
-    runs-on: ${{ (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true) && 'blacksmith-8vcpu-ubuntu-2404' || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_BLACKSMITH_DESKTOP == 'true' && 'blacksmith-8vcpu-ubuntu-2404' || 'ubuntu-latest' }}
     timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: "0"
