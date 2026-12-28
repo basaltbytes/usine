@@ -20,9 +20,9 @@ return (host, engine) => {
     }
   };
 
-  // Converting an object can run code of the script.
+  // Converting an object or a function can run code of the script, and a symbol throws.
   const number = (value) =>
-    String(typeof value === "object" || typeof value === "symbol" ? NaN : Number(value));
+    String(["object", "function", "symbol"].includes(typeof value) ? NaN : Number(value));
 
   // Puts the values that follow a text in place of its `%s`, `%d`, and `%o`.
   const words = ([first, ...rest]) => {
@@ -41,7 +41,13 @@ return (host, engine) => {
 
   const hasFields = (value) =>
     typeof value === "object" && value !== null && Object.keys(value).length > 0;
-  const cell = (value) => host.shown(value).replace(/\s+/g, " ");
+  const oneLine = (text) => text.replace(/\s+/g, " ");
+  const cell = (value) => oneLine(host.shown(value));
+  // A getter is code of the script, so it doesn't run and shows the way the log shows it.
+  const valueOf = (object, name) => {
+    const field = Object.getOwnPropertyDescriptor(object, name);
+    return Object.hasOwn(field, "value") ? field.value : "[Getter]";
+  };
 
   return {
     log: writer("log"),
@@ -87,16 +93,20 @@ return (host, engine) => {
     // A row for each entry of `data`, and a column for each field of the rows.
     table(data, columns) {
       if (!hasFields(data)) return write("log", host.shown(data));
-      const rows = Object.entries(data);
+      const rows = Object.keys(data).map((index) => [index, valueOf(data, index)]);
       const fields = rows.flatMap(([, row]) => (hasFields(row) ? Object.keys(row) : []));
       const names = (columns ?? [...new Set(fields)]).map(String);
       const last = rows.every(([, row]) => hasFields(row)) ? [] : ["Values"];
-      const lines = [["(index)", ...names, ...last]];
+      const lines = [["(index)", ...names.map(oneLine), ...last]];
       for (const [index, row] of rows) {
         const cells = names.map((name) =>
-          hasFields(row) && Object.hasOwn(row, name) ? cell(row[name]) : "",
+          hasFields(row) && Object.hasOwn(row, name) ? cell(valueOf(row, name)) : "",
         );
-        lines.push([index, ...cells, ...last.map(() => (hasFields(row) ? "" : cell(row)))]);
+        lines.push([
+          oneLine(index),
+          ...cells,
+          ...last.map(() => (hasFields(row) ? "" : cell(row))),
+        ]);
       }
       const widths = lines[0].map((_, at) =>
         lines.reduce((width, line) => Math.max(width, line[at].length), 0),

@@ -36,7 +36,7 @@ fn examples() -> BTreeMap<String, String> {
 }
 
 /// Catches an example that doesn't run as the guide has it, one that takes the key or the title of
-/// another one, and a clock that stands still.
+/// another one, a second shortcut that does nothing, and a clock that stands still.
 #[test]
 fn the_examples_of_the_guide_run_together() {
     let mut files = examples();
@@ -77,6 +77,10 @@ fn the_examples_of_the_guide_run_together() {
         frame(&mut rt);
         assert_eq!(page(&rt), "nav.overview", "{command}");
     }
+    rt.state.route = Route::Workers;
+    frame(&mut rt);
+    press(&mut rt, 'u');
+    assert_eq!(page(&rt), "nav.overview", "the second shortcut");
 
     rt.state.palette_open = true;
     rt.state.palette_query = TextEdit::new("Show");

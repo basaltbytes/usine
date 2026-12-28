@@ -34,6 +34,25 @@ fn the_first_text_takes_in_the_values_after_it() {
     }
 }
 
+/// Catches a `%d` or a table that runs code of the script, which can change its state or stop it.
+#[test]
+fn writing_a_value_runs_no_code_of_the_script() {
+    let code = r#"let calls = 0;
+const called = () => { calls += 1; throw new Error("called"); };
+const convert = Object.assign(() => 1, { valueOf: called, toString: called });
+console.log("%d %d %d", { valueOf: called, toString: called }, convert, Symbol.iterator);
+console.table([{ get hours() { return called(); }, name: "core" }]);
+console.table({ get run() { return called(); }, state: "failed" });
+console.log(calls);"#;
+    let expected = [
+        "NaN NaN NaN",
+        "(index)  hours     name\n0        [Getter]  core",
+        "(index)  Values\nrun      [Getter]\nstate    failed",
+        "0",
+    ];
+    assert_eq!(written(code), expected);
+}
+
 /// Catches a table that can't be read as one, or that loses a field or a value.
 #[test]
 fn table_writes_aligned_rows() {
@@ -52,6 +71,14 @@ fn table_writes_aligned_rows() {
         (
             r#"console.table({ one: { a: 1, b: 2 } }, ["b"])"#.to_owned(),
             "(index)  b\none      2".to_owned(),
+        ),
+        (
+            r#"console.table({ "a\nb": { "x\ny": 3 } })"#.to_owned(),
+            "(index)  x y\na b      3".to_owned(),
+        ),
+        (
+            r#"console.table({ one: { "x\ny": 3, z: 4 } }, ["x\ny"])"#.to_owned(),
+            "(index)  x y\none      3".to_owned(),
         ),
         ("console.table([])".to_owned(), "[]".to_owned()),
         (r#"console.table("%s")"#.to_owned(), "%s".to_owned()),
