@@ -175,24 +175,21 @@ export const wasCanceled = ({ state, jobs }: UnfinishedRun) =>
  * runs that a rerun can still finish (`Canceled`). Otherwise, a run that concluded without running in
  * full ends the wait (`Incomplete`). At the deadline, `Incomplete` names every run that didn't run or
  * finish in full, including a run whose failed gate job needs jobs that are still queued, and `Stalled`
- * names the runs still going when no run ran only in part. `Incomplete` also names the runs that
- * failed in full, which need a rerun or a fix as well.
+ * names the runs still going when no run failed or ran only in part. `Incomplete` also names the runs
+ * that failed in full, which need a rerun or a fix as well.
  */
 export const unfinishedCi = (state: HeadWorkflowRunState, timedOut: boolean) => {
   const { incomplete, running } = unfinishedRuns(state);
   if (!timedOut && running.length > 0) return { _tag: "Running", runs: running } as const;
   if (!timedOut && incomplete.length > 0 && incomplete.every(wasCanceled))
     return { _tag: "Canceled", runs: incomplete } as const;
+  const failed = state.failed.filter(failedInFull);
   if (
     incomplete.length > 0 ||
-    (timedOut && running.some(({ loneFailure }) => Option.isSome(loneFailure)))
+    (running.length > 0 &&
+      (failed.length > 0 || running.some(({ loneFailure }) => Option.isSome(loneFailure))))
   )
-    return {
-      _tag: "Incomplete",
-      incomplete,
-      running,
-      failed: state.failed.filter(failedInFull),
-    } as const;
+    return { _tag: "Incomplete", incomplete, running, failed } as const;
   if (running.length === 0) return { _tag: "Concluded" } as const;
   return { _tag: "Stalled", runs: running } as const;
 };

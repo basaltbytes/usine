@@ -55,6 +55,7 @@ import { RunReader, type RunSnapshot } from "@usine/engine/run-reader";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import {
   type CheckFailureEvidence,
+  type FailedWorkflowRun,
   GitHubChecks,
   type UnfinishedCheck,
 } from "@usine/github/checks";
@@ -451,6 +452,29 @@ export class CiMonitor extends Context.Service<
             }
           }
         });
+        // Settles a wait at its deadline when workflow runs failed in full but the rollup isn't red.
+        const settleFailedRuns = Effect.fn("CiMonitor.settleFailedRuns")(function* (
+          failed: ReadonlyArray<FailedWorkflowRun>,
+        ) {
+          const workflowRunIds = failed.map(({ id }) => id);
+          yield* Effect.annotateCurrentSpan({ runId, head, runs: workflowRunIds });
+          const pending = observed.state === "pending";
+          const rollup = pending ? "pending" : "green";
+          yield* Effect.logWarning(
+            "A workflow run failed but the check rollup isn't red at the deadline; operator attention is required",
+            { runId, head, rollup, runs: workflowRunIds },
+          );
+          const message = [
+            `GitHub reports the checks on head ${head} as ${rollup}, but these workflow runs on it failed: ${failedRunDetails(failed)}.`,
+            ...(pending ? [yield* pendingDiagnostics] : []),
+            `usine applied no completion labels and started no fix. Rerun these workflow runs, or push a commit to start new ones. ${afterGreen(head)} Check ${checksUrl(wait.repository, pullRequest)}`,
+          ].join(" ");
+          yield* engine.settleCi(
+            runId,
+            head,
+            CiIncomplete.make({ message, workflowRunIds, canceled: false }),
+          );
+        });
         const readWorkflowRuns = workflowRunsOrRollup(checks, wait.repository, head, { runId });
         if (observed.state === "pending") {
           if (timedOut) {
@@ -467,6 +491,7 @@ export class CiMonitor extends Context.Service<
             );
             // The pending rollup already adds the pending job diagnostics.
             if (yield* settleUnfinished(unfinishedCi(runs, timedOut), [])) return;
+            if (runs.failed.length > 0) return yield* settleFailedRuns(runs.failed);
             const details = yield* pendingDiagnostics;
             yield* Effect.logWarning("CI wait timed out; operator attention is required", {
               runId,
@@ -560,27 +585,12 @@ export class CiMonitor extends Context.Service<
         else if (yield* settleUnfinished(unfinished, pendingChecks)) return;
         if (observed.state === "success" && runs.failed.length > 0) {
           // The rollup and the runs contradict each other, so neither green nor a fix is safe yet.
-          const fields = { runId, head, runs: runs.failed.map(({ id }) => id) };
-          if (!timedOut) {
-            yield* Effect.logInfo(
-              "The check rollup reads green but a workflow run failed; CI decides on the next poll",
-              fields,
-            );
-            return;
-          }
-          yield* Effect.logWarning(
-            "The check rollup reads green but a workflow run failed at the deadline; operator attention is required",
-            fields,
+          if (timedOut) return yield* settleFailedRuns(runs.failed);
+          yield* Effect.logInfo(
+            "The check rollup reads green but a workflow run failed; CI decides on the next poll",
+            { runId, head, runs: runs.failed.map(({ id }) => id) },
           );
-          return yield* engine.settleCi(
-            runId,
-            head,
-            CiIncomplete.make({
-              message: `GitHub reports the checks on head ${head} as green, but these workflow runs on it failed: ${failedRunDetails(runs.failed)}. usine applied no completion labels and started no fix. Rerun these workflow runs, or push a commit to start new ones. ${afterGreen(head)} Check ${checksUrl(wait.repository, pullRequest)}`,
-              workflowRunIds: fields.runs,
-              canceled: false,
-            }),
-          );
+          return;
         }
         if (observed.state === "success") {
           yield* effects

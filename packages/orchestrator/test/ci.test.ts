@@ -1740,6 +1740,80 @@ it.effect.each([
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
+// An instance whose only project includes the repository `name`, as a rerun watch requires.
+const projectInstance = Effect.fn("test.projectInstance")(function* (name: RepositoryName) {
+  const config = yield* Schema.decodeEffect(UsineConfig)({
+    version: 2,
+    repos: [{ name }],
+    projects: [{ id: "demo", name: "Demo", repositories: [name] }],
+  });
+  return LoadedInstance.make({ ...(yield* instance), config, loops: [] });
+});
+
+// The rerun watch matches the workflow run IDs that the failure names.
+it.effect.each([
+  {
+    case: "beside a run still going under a green rollup",
+    state: "success",
+    running: [queuedRun],
+    ids: [queuedRun.id, gateRunId],
+  },
+  {
+    case: "beside a run still going under a pending rollup",
+    state: "pending",
+    running: [queuedRun],
+    ids: [queuedRun.id, gateRunId],
+  },
+  { case: "under a pending rollup", state: "pending", running: [], ids: [gateRunId] },
+] as const)(
+  "a rerun of a failed run $case at the deadline applies the labels once it passes",
+  ({ state, running, ids }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fixtureInstance = yield* projectInstance(repository);
+        const setup = yield* scenario(1);
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const monitor = yield* CiMonitor;
+          const runId = yield* openWait(setup.timeoutSeconds);
+          yield* observeRuns(
+            setup,
+            HeadWorkflowRunState.make({ failed: failedRun.failed, running }),
+          );
+          yield* Ref.set(
+            setup.observed,
+            CheckSnapshot.make({ pullRequestState: "open", head, state }),
+          );
+          yield* passCiDeadline(setup);
+          yield* monitor.reconcile(fixtureInstance, Option.none());
+
+          const incomplete = yield* engine.inspect(runId);
+          assert(incomplete.run.state._tag === "Failed");
+          assert.deepStrictEqual(incomplete.run.state.incompleteWorkflowRunIds, ids);
+          const { attemptId, failure } = failedAttempt(incomplete);
+          assert(failure._tag === "InfraFailure");
+          assert.isUndefined(failure.ciCanceled);
+          assert.include(failure.message, `CI (run ${gateRunId}; test (web) failed)`);
+          assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
+
+          yield* monitor.rerunWorkflow(
+            WorkflowRerun.make({ repository, workflowRunId: gateRunId, failedOnly: false }),
+          );
+          yield* observeStaleGreen(
+            setup,
+            "open",
+            HeadWorkflowRunState.make({ failed: [], running: [] }),
+          );
+          yield* monitor.reconcile(fixtureInstance, Option.none());
+          const resolved = yield* engine.inspect(runId);
+          assert.isTrue(Option.contains(resolved.resolvedFailureAttemptId, attemptId));
+          assert.strictEqual((yield* Ref.get(setup.mutations)).length, 1);
+          assert.strictEqual((yield* Ref.get(setup.tasks)).length, 1);
+        }).pipe(Effect.provide(setup.runtime));
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.live.each([
   { case: "a failed run", runs: failedRun },
   { case: "a canceled run", runs: canceledRun },
@@ -1919,17 +1993,9 @@ it.live.each([
 it.effect("only eligible reruns submit and watch matching waits until expiry or green CI", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const project = Effect.fn("test.ciProject")(function* (name: RepositoryName) {
-        const config = yield* Schema.decodeEffect(UsineConfig)({
-          version: 2,
-          repos: [{ name }],
-          projects: [{ id: "demo", name: "Demo", repositories: [name] }],
-        });
-        return LoadedInstance.make({ ...(yield* instance), config, loops: [] });
-      });
-      const fixtureInstance = yield* project(repository);
+      const fixtureInstance = yield* projectInstance(repository);
       const other = RepositoryName.make("other/project");
-      const otherInstance = yield* project(other);
+      const otherInstance = yield* projectInstance(other);
       const setup = yield* scenario(60);
       yield* Effect.gen(function* () {
         const engine = yield* RunEngine;
