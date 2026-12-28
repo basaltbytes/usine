@@ -1,5 +1,7 @@
+import type { WorkflowRunId } from "@usine/core/ci";
 import type {
   FailedCheck,
+  FailedWorkflowRun,
   HeadWorkflowRunState,
   PendingCheck,
   PendingCheckReport,
@@ -44,7 +46,7 @@ interface LoneJobFailure {
  * run that concluded, or the status of a run still going.
  */
 export interface UnfinishedRun {
-  readonly id: number;
+  readonly id: WorkflowRunId;
   readonly workflow: string;
   readonly url: string;
   readonly state: string;
@@ -72,12 +74,12 @@ const unfinishedNeeds = (job: WorkflowJob, jobs: ReadonlyArray<WorkflowJob>) => 
 
 /**
  * Returns the only failed job of a run if it's a gate job, which failed because jobs that it needs
- * didn't finish or were canceled. Returns `None` if no job or several jobs failed, or if every job
- * that the failed one needs finished.
+ * didn't finish or were canceled. Returns `None` if no job or several jobs failed, if the failed job
+ * failed in a step that doesn't check the results of the jobs it needs, or if all of those finished.
  */
 const loneJobFailure = (jobs: ReadonlyArray<WorkflowJob>): Option.Option<LoneJobFailure> => {
   const [job, ...others] = jobs.filter(({ failed }) => failed);
-  if (job === undefined || others.length > 0) return Option.none();
+  if (job === undefined || others.length > 0 || !job.failedOnNeeds) return Option.none();
   const unfinished = unfinishedNeeds(job, jobs);
   return unfinished.length === 0 ? Option.none() : Option.some({ job, unfinished });
 };
@@ -85,8 +87,7 @@ const loneJobFailure = (jobs: ReadonlyArray<WorkflowJob>): Option.Option<LoneJob
 /**
  * Sorts the workflow runs on the head into runs that concluded without running in full and runs
  * still going. A run concluded in full when it failed through a job that a fix can address: more
- * than one failed job, or one failed job that needs no unfinished or canceled job. A canceled job
- * isn't a failed one.
+ * than one failed job, or one failed job that isn't a gate job. A canceled job isn't a failed one.
  */
 export const unfinishedRuns = ({ failed, running }: HeadWorkflowRunState) => ({
   incomplete: failed.flatMap(({ id, workflow, url, conclusion, jobs }): Array<UnfinishedRun> => {
@@ -120,6 +121,15 @@ export const workflowRunDetails = (runs: ReadonlyArray<UnfinishedRun>) =>
       });
       return `${run.workflow} (run ${run.id}, ${run.state}${lone}): ${run.url}`;
     })
+    .join("; ");
+
+/** Names each workflow run that failed in full, with its failed jobs. */
+export const failedRunDetails = (runs: ReadonlyArray<FailedWorkflowRun>) =>
+  runs
+    .map(
+      ({ id, workflow, url, jobs }) =>
+        `${workflow} (run ${id}; ${jobNames(jobs.filter(({ failed }) => failed))} failed): ${url}`,
+    )
     .join("; ");
 
 /**

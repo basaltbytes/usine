@@ -15,7 +15,7 @@ import {
   refusal,
   workflowRunsOrRollup,
 } from "./green.ts";
-import { unfinishedRuns, workflowRunDetails } from "./workflow-runs.ts";
+import { failedRunDetails, unfinishedRuns, workflowRunDetails } from "./workflow-runs.ts";
 
 type LabelTrigger =
   | { readonly _tag: "Operator"; readonly actor: Option.Option<OperatorActor> }
@@ -107,8 +107,10 @@ export const rerunOperations = Effect.gen(function* () {
       return yield* notPassed(
         `CI on head ${head} reads green, but these workflow runs on it didn't finish in full: ${workflowRunDetails([...incomplete, ...running])}.`,
       );
-    if (trigger._tag === "RerunWatch" && runs.failed.length > 0)
-      return yield* notPassed("GitHub Actions still reports failed or canceled workflows.");
+    if (runs.failed.length > 0)
+      return yield* notPassed(
+        `CI on head ${head} reads green, but these workflow runs on it failed: ${failedRunDetails(runs.failed)}.`,
+      );
     const mutations = greenEffects(failed.repository, handoff);
     yield* effects
       .green(failed, mutations, trigger._tag === "RerunWatch" ? "ci" : "operator", pullRequest)

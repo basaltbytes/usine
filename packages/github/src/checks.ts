@@ -1,4 +1,4 @@
-import type { WorkflowRerun, WorkflowRunFacts } from "@usine/core/ci";
+import { type WorkflowRerun, type WorkflowRunFacts, WorkflowRunId } from "@usine/core/ci";
 import { prepareRerun } from "./rerun.ts";
 import { ObservedCheckName } from "@usine/core/check-run";
 import { GitHubItemNumber } from "./item.ts";
@@ -36,6 +36,7 @@ import {
   HeadWorkflowRunState,
   RunningWorkflowRun,
   WorkflowJob,
+  WorkflowJobId,
 } from "./workflow/runs.ts";
 
 export {
@@ -43,6 +44,7 @@ export {
   HeadWorkflowRunState,
   RunningWorkflowRun,
   WorkflowJob,
+  WorkflowJobId,
 } from "./workflow/runs.ts";
 
 /**
@@ -58,15 +60,13 @@ export class CheckSnapshot extends Schema.Class<
   state: Schema.Literals(["pending", "success", "failure", "conflict"]),
 }) {}
 
-const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0));
-
 /** A GitHub Actions job, by the ID of its workflow run and its own job ID. */
 export class ActionsJobRef extends Schema.Class<
   ActionsJobRef,
   Brand.Brand<"@usine/github/checks/ActionsJobRef">
 >("ActionsJobRef")({
-  runId: PositiveInt,
-  jobId: PositiveInt,
+  runId: WorkflowRunId,
+  jobId: WorkflowJobId,
 }) {}
 
 /** A failed check run or commit status on a head. */
@@ -259,18 +259,22 @@ const WorkflowRun = Schema.Struct({
   event: Schema.NonEmptyString,
 });
 const WorkflowRuns = Schema.Struct({
-  workflow_runs: Schema.Array(Schema.Struct({ id: Schema.Int.check(Schema.isGreaterThan(0)) })),
+  workflow_runs: Schema.Array(Schema.Struct({ id: WorkflowRunId })),
 });
 const CompletedJobs = Schema.Struct({
   total_count: Schema.Int,
   jobs: Schema.Array(
     Schema.Struct({
-      id: PositiveInt,
+      id: WorkflowJobId,
       name: Schema.NonEmptyString,
       status: Schema.String,
       conclusion: Schema.NullOr(Schema.String),
       started_at: Schema.NullOr(Schema.DateTimeUtcFromString),
       completed_at: Schema.NullOr(Schema.DateTimeUtcFromString),
+      steps: Schema.Struct({
+        name: Schema.String,
+        conclusion: Schema.NullOr(Schema.String),
+      }).pipe(Schema.Array, Schema.optionalKey),
     }),
   ),
 });
@@ -283,7 +287,10 @@ const actionsJobRef = (detailsUrl: string | null) => {
   const ids = detailsUrl?.match(ACTIONS_JOB_URL);
   return ids?.[1] === undefined || ids[2] === undefined
     ? Option.none()
-    : ActionsJobRef.makeOption({ runId: Number(ids[1]), jobId: Number(ids[2]) });
+    : Option.all({
+        runId: WorkflowRunId.makeOption(Number(ids[1])),
+        jobId: WorkflowJobId.makeOption(Number(ids[2])),
+      }).pipe(Option.map((ref) => ActionsJobRef.make(ref)));
 };
 const jobDuration = (job: CompletedJob) =>
   job.started_at !== null && job.completed_at !== null
@@ -299,7 +306,7 @@ const HeadWorkflowRuns = Schema.Struct({
   total_count: Schema.Int,
   workflow_runs: Schema.Array(
     Schema.Struct({
-      id: Schema.Int.check(Schema.isGreaterThan(0)),
+      id: WorkflowRunId,
       name: Schema.NullOr(Schema.String),
       workflow_id: Schema.Int,
       event: Schema.String,
@@ -387,9 +394,9 @@ export class GitHubChecks extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<UnfinishedCheck>, GitHubError>;
     /**
      * Reads the latest run of each workflow and event on `head`, with the jobs of its latest
-     * attempt and the jobs that each of them needs. `failed` holds runs that concluded `failure` or `cancelled`. `running` holds runs
-     * that have not concluded yet, which can outlast their last created job while the check
-     * rollup already reads green, or stay queued when Actions stalls.
+     * attempt and the jobs that each of them needs. `failed` holds runs that concluded `failure` or
+     * `cancelled`. `running` holds runs that have not concluded yet, which can outlast their last
+     * created job while the check rollup already reads green, or stay queued when Actions stalls.
      */
     readonly workflowRuns: (
       repository: RepositoryName,
@@ -549,7 +556,8 @@ export class GitHubChecks extends Context.Service<
         { id, path }: HeadWorkflowRun,
       ) {
         yield* Effect.annotateCurrentSpan({ run: id });
-        const jobs = (yield* runJobs(prefix, id)).map(workflowJob);
+        const reported = yield* runJobs(prefix, id);
+        const jobs = reported.map(workflowJob);
         const explainable =
           jobs.some(({ failed }) => failed) &&
           jobs.some(({ status, canceled }) => canceled || status !== "completed");
@@ -561,8 +569,12 @@ export class GitHubChecks extends Context.Service<
           .map(encodeURIComponent)
           .join("/");
         const url = `${prefix}/contents/${file}?ref=${head}`;
-        const needs = yield* readJobNeeds(get(url, "application/vnd.github.raw+json"), url, jobs);
-        return jobs.map((job) => WorkflowJob.make({ ...job, needs: needs.get(job.id) ?? [] }));
+        const needs = yield* readJobNeeds(
+          get(url, "application/vnd.github.raw+json"),
+          url,
+          reported,
+        );
+        return jobs.map((job) => WorkflowJob.make({ ...job, ...needs.get(job.id) }));
       });
       const previousSuccessfulJobs = Effect.fn("GitHubChecks.previousSuccessfulJobs")(function* (
         prefix: string,

@@ -22,7 +22,6 @@ import {
   type CiHandoff,
   CiHandedOff,
   CiIncomplete,
-  WorkflowRunId,
   type WorkflowRerun,
   type WorkflowRerunRefusedError,
   CiPassed,
@@ -94,6 +93,7 @@ import { itemApprovalNotes, payloadLabels } from "../item-labels.ts";
 import { EffectRegistry } from "@usine/config/effect";
 import { StreamCatalog } from "@usine/config/stream";
 import {
+  failedRunDetails,
   failuresAfterRunRead,
   pendingCheckDetails,
   type UnfinishedRun,
@@ -184,8 +184,8 @@ export class CiMonitor extends Context.Service<
     /**
      * Applies the label changes that a Run recorded when its CI wait started, after the wait ended
      * because CI on its head didn't finish, then resolves the failure of `attemptId`. CI on the
-     * recorded head must read green with every workflow run on it concluded in full, and the pull
-     * request must not be closed without a merge. If GitHub refuses the workflow-run read, the
+     * recorded head must read green with every workflow run on it passed, and the pull request must
+     * not be closed without a merge. If GitHub refuses the workflow-run read, the
      * check rollup decides alone. Fails with `CiNotPassedError` otherwise, or with
      * `RunOperationRejectedError` if the Run kept no CI wait or `attemptId` isn't its unresolved
      * latest failure.
@@ -423,7 +423,7 @@ export class CiMonitor extends Context.Service<
                 head,
                 CiIncomplete.make({
                   message,
-                  workflowRunIds: ids.map((id) => WorkflowRunId.make(id)),
+                  workflowRunIds: ids,
                   canceled: [...incomplete, ...running].every(wasCanceled),
                 }),
               );
@@ -546,6 +546,32 @@ export class CiMonitor extends Context.Service<
             unfinishedRunFailures: unfinishedFailures.map(({ name }) => name),
           });
         else if (yield* settleUnfinished(unfinished, pendingChecks)) return;
+        if (observed.state === "success" && runs.failed.length > 0) {
+          // The rollup and the runs contradict each other, so neither green nor a fix is safe yet.
+          const fields = { runId, head, runs: runs.failed.map(({ id }) => id) };
+          if (observed.pullRequestState === "merged")
+            return yield* settleClosed(runId, handoff, true, "after a workflow run failed");
+          if (!timedOut) {
+            yield* Effect.logInfo(
+              "The check rollup reads green but a workflow run failed; CI decides on the next poll",
+              fields,
+            );
+            return;
+          }
+          yield* Effect.logWarning(
+            "The check rollup reads green but a workflow run failed at the deadline; operator attention is required",
+            fields,
+          );
+          return yield* engine.settleCi(
+            runId,
+            head,
+            CiIncomplete.make({
+              message: `GitHub reports the checks on head ${head} as green, but these workflow runs on it failed: ${failedRunDetails(runs.failed)}. usine applied no completion labels and started no fix. Rerun these workflow runs, or push a commit to start new ones. ${afterGreen(head)} Check ${checksUrl(wait.repository, pullRequest)}`,
+              workflowRunIds: fields.runs,
+              canceled: false,
+            }),
+          );
+        }
         if (observed.state === "success") {
           yield* effects
             .green(wait, greenEffects(wait.repository, handoff), "ci", handoff.pullRequest)

@@ -1,14 +1,19 @@
+import { WorkflowRunId } from "@usine/core/ci";
 import { type Brand, Effect, Option, Schema } from "effect";
 import { FAILED_CONCLUSIONS } from "../actions-log.ts";
 
-const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0));
+/** GitHub's ID of a job in one attempt of a workflow run. */
+export const WorkflowJobId = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
+  Schema.brand("WorkflowJobId"),
+);
+export type WorkflowJobId = typeof WorkflowJobId.Type;
 
 /** A job in the latest attempt of a workflow run. */
 export class WorkflowJob extends Schema.Class<
   WorkflowJob,
   Brand.Brand<"@usine/github/checks/WorkflowJob">
 >("WorkflowJob")({
-  id: PositiveInt,
+  id: WorkflowJobId,
   name: Schema.NonEmptyString,
   /** The job's status, such as `queued`, `waiting`, `in_progress`, or `completed`. */
   status: Schema.NonEmptyString,
@@ -21,9 +26,14 @@ export class WorkflowJob extends Schema.Class<
    * only for a run with a failed job beside a canceled or unfinished one; otherwise empty, as it is
    * when the file can't be read.
    */
-  needs: Schema.Array(PositiveInt).pipe(
-    Schema.withConstructorDefault(Effect.succeed<ReadonlyArray<number>>([])),
+  needs: Schema.Array(WorkflowJobId).pipe(
+    Schema.withConstructorDefault(Effect.succeed<ReadonlyArray<WorkflowJobId>>([])),
   ),
+  /**
+   * Whether the job failed only in steps that check the results of the jobs in its `needs`, as a
+   * gate job does. Read from the workflow file with `needs`; `false` when that isn't known.
+   */
+  failedOnNeeds: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 }) {
   /** Whether the job itself failed, such as `failure` or `timed_out`, and wasn't canceled. */
   get failed(): boolean {
@@ -51,7 +61,7 @@ export class FailedWorkflowRun extends Schema.Class<
   FailedWorkflowRun,
   Brand.Brand<"@usine/github/checks/FailedWorkflowRun">
 >("FailedWorkflowRun")({
-  id: PositiveInt,
+  id: WorkflowRunId,
   workflow: Schema.NonEmptyString,
   conclusion: Schema.Literals(["failure", "cancelled"]),
   url: Schema.NonEmptyString,
@@ -64,7 +74,7 @@ export class RunningWorkflowRun extends Schema.Class<
   RunningWorkflowRun,
   Brand.Brand<"@usine/github/checks/RunningWorkflowRun">
 >("RunningWorkflowRun")({
-  id: PositiveInt,
+  id: WorkflowRunId,
   workflow: Schema.NonEmptyString,
   status: Schema.NonEmptyString,
   url: Schema.NonEmptyString,

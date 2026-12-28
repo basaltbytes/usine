@@ -84,6 +84,8 @@ import {
   gateRunId,
   gateJob,
   gateJobs,
+  failedGate,
+  jobRef,
   canceledJobs,
   job,
   failedCheck,
@@ -647,7 +649,7 @@ it.live(
 );
 
 const partialRun = FailedWorkflowRun.make({
-  id: 42672750451,
+  id: WorkflowRunId.make(42672750451),
   workflow: "CI",
   conclusion: "failure",
   url: `https://github.com/${repository}/actions/runs/42672750451`,
@@ -706,7 +708,7 @@ it.live(
 );
 
 const runningRun = RunningWorkflowRun.make({
-  id: 42672750451,
+  id: WorkflowRunId.make(42672750451),
   workflow: "CI",
   status: "in_progress",
   url: `https://github.com/${repository}/actions/runs/42672750451`,
@@ -753,7 +755,7 @@ it.effect("a workflow run that has not concluded keeps green CI waiting until th
 
 // The CI run on #1193 that GitHub Actions left queued with no jobs on 2026-11-11.
 const queuedRun = RunningWorkflowRun.make({
-  id: 43097310882,
+  id: WorkflowRunId.make(43097310882),
   workflow: "CI",
   status: "queued",
   url: `https://github.com/${repository}/actions/runs/43097310882`,
@@ -863,11 +865,11 @@ it.effect("a failed gate job with queued siblings is incomplete CI and starts no
         yield* Ref.set(setup.unfinishedChecks, [
           UnfinishedCheck.make({
             name: "static",
-            actionsJob: Option.some(ActionsJobRef.make({ runId: gateRunId, jobId: 9002 })),
+            actionsJob: Option.some(jobRef(gateRunId, 9002)),
           }),
           UnfinishedCheck.make({
             name: "test (rest)",
-            actionsJob: Option.some(ActionsJobRef.make({ runId: gateRunId, jobId: 9003 })),
+            actionsJob: Option.some(jobRef(gateRunId, 9003)),
           }),
         ]);
         yield* monitor.reconcile(fixtureInstance, Option.none());
@@ -1030,7 +1032,7 @@ it.live("a rerun that concludes while the failed checks are read keeps the wait 
 
 // Worker image run 43099999999 concluded with a publish job that failed because the build that it
 // needs stayed queued, so its failed check is exempt and the rollup is red while CI run 43098104121 goes on.
-const workerImageRunId = 43099999999;
+const workerImageRunId = WorkflowRunId.make(43099999999);
 const workerImageRun = (status: string, jobs: ReadonlyArray<WorkflowJob> = []) =>
   RunningWorkflowRun.make({
     id: workerImageRunId,
@@ -1039,16 +1041,13 @@ const workerImageRun = (status: string, jobs: ReadonlyArray<WorkflowJob> = []) =
     url: `https://github.com/${repository}/actions/runs/${workerImageRunId}`,
     jobs,
   });
-const workerImageJob = ActionsJobRef.make({ runId: workerImageRunId, jobId: 8001 });
+const workerImageJob = jobRef(workerImageRunId, 8001);
 const partialWorkerImageRun = FailedWorkflowRun.make({
   id: workerImageRunId,
   workflow: "Worker image",
   conclusion: "failure",
   url: `https://github.com/${repository}/actions/runs/${workerImageRunId}`,
-  jobs: [
-    job(workerImageJob.jobId, "publish", "completed", "failure", [8002]),
-    job(8002, "build (arm64)", "queued"),
-  ],
+  jobs: [failedGate(workerImageJob.jobId, "publish", [8002]), job(8002, "build (arm64)", "queued")],
 });
 const gateRunWithJobs = (jobs: ReadonlyArray<WorkflowJob>) =>
   HeadWorkflowRunState.make({
@@ -1075,7 +1074,7 @@ it.live(
           const engine = yield* RunEngine;
           const monitor = yield* CiMonitor;
           const runId = yield* openWait(setup.timeoutSeconds);
-          const failedGate = gateRunWithJobs(gateJobs);
+          const gateFailure = gateRunWithJobs(gateJobs);
           // The run read lists `ci` in progress, and `ci` fails while the failed checks are read.
           yield* Ref.set(
             setup.workflowRuns,
@@ -1090,7 +1089,7 @@ it.live(
           );
           yield* Ref.set(
             setup.duringFailures,
-            Ref.set(setup.workflowRuns, Effect.succeed(failedGate)),
+            Ref.set(setup.workflowRuns, Effect.succeed(gateFailure)),
           );
           yield* Ref.set(setup.failedChecks, [
             failedCheck("publish", workerImageJob),
@@ -1123,9 +1122,7 @@ it.live("a failed job named like a lone gate job in another workflow run starts 
       const setup = yield* scenario(3600);
       yield* Effect.gen(function* () {
         const runId = yield* openWait(setup.timeoutSeconds);
-        yield* Ref.set(setup.failedChecks, [
-          failedCheck("ci", ActionsJobRef.make({ runId: 43097310882, jobId: 7001 })),
-        ]);
+        yield* Ref.set(setup.failedChecks, [failedCheck("ci", jobRef(queuedRun.id, 7001))]);
         yield* Ref.set(setup.workflowRuns, Effect.succeed(gateRun("concluded")));
         yield* Ref.set(
           setup.observed,
@@ -1273,7 +1270,7 @@ it.live(
             UnfinishedCheck.make({ name: "external-ci" }),
             UnfinishedCheck.make({
               name: "static",
-              actionsJob: Option.some(ActionsJobRef.make({ runId: gateRunId, jobId: 9002 })),
+              actionsJob: Option.some(jobRef(gateRunId, 9002)),
             }),
           ]);
 
@@ -1615,7 +1612,7 @@ it.effect.each([
       jobs: [
         job(9002, "build", "completed", "cancelled"),
         job(9003, "test", "completed", "skipped", [9002]),
-        job(gateJob.jobId, "ci", "completed", "failure", [9003]),
+        failedGate(gateJob.jobId, "ci", [9003]),
       ],
     }),
     outcome: "AwaitingCi",
@@ -1636,7 +1633,99 @@ it.effect.each([
 
         yield* (yield* CiMonitor).reconcile(fixtureInstance, Option.none());
 
-        assert.strictEqual((yield* (yield* RunEngine).inspect(runId)).run.state._tag, outcome);
+        const settled = yield* (yield* RunEngine).inspect(runId);
+        assert.strictEqual(settled.run.state._tag, outcome);
+        if (outcome === "Failed") {
+          // Statistics count the run as failed, because GitHub canceled only one of its workflows.
+          const { failure } = failedAttempt(settled);
+          assert(failure._tag === "InfraFailure");
+          assert.isUndefined(failure.ciCanceled);
+        }
+        assert.strictEqual((yield* Ref.get(setup.tasks)).length, 1);
+      }).pipe(Effect.provide(setup.runtime));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+// A failed test beside a queued job that it doesn't need.
+const failedRun = gateRun("concluded", {
+  jobs: [job(9006, "test (web)", "completed", "failure"), job(9002, "linux", "queued")],
+});
+const observeStaleGreen = (setup: CiScenario, pullRequestState: "open" | "merged") =>
+  Effect.andThen(
+    observeRuns(setup, failedRun),
+    Ref.set(setup.observed, CheckSnapshot.make({ pullRequestState, head, state: "success" })),
+  );
+
+it.live("a green rollup beside a failed run applies no labels, and red CI then starts a fix", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const setup = yield* scenario(3600);
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const monitor = yield* CiMonitor;
+        const runId = yield* openWait(setup.timeoutSeconds);
+        yield* observeStaleGreen(setup, "open");
+        yield* monitor.reconcile(fixtureInstance, Option.none());
+        assert.strictEqual((yield* engine.inspect(runId)).run.state._tag, "AwaitingCi");
+        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
+
+        yield* observeRuns(setup, failedRun);
+        yield* monitor.reconcile(fixtureInstance, Option.none());
+        assert.strictEqual((yield* engine.inspect(runId)).run.state._tag, "HandedOff");
+        yield* waitForFixTask(setup);
+        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
+      }).pipe(Effect.provide(setup.runtime));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a green rollup beside a failed run needs the operator at the deadline", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const setup = yield* scenario(1);
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const monitor = yield* CiMonitor;
+        const runId = yield* openWait(setup.timeoutSeconds);
+        yield* observeStaleGreen(setup, "open");
+        yield* passCiDeadline(setup);
+        yield* monitor.reconcile(fixtureInstance, Option.none());
+
+        const incomplete = yield* engine.inspect(runId);
+        assert(incomplete.run.state._tag === "Failed");
+        assert.deepStrictEqual(incomplete.run.state.incompleteWorkflowRunIds, [gateRunId]);
+        const { attemptId, failure } = failedAttempt(incomplete);
+        assert(failure._tag === "InfraFailure");
+        assert.isUndefined(failure.ciCanceled);
+        assert.include(failure.message, `CI (run ${gateRunId}; test (web) failed)`);
+
+        // The operator's action reads the same stale rollup.
+        const refused = yield* Effect.flip(
+          monitor.applyLabelsAfterGreen(runId, attemptId, Option.none()),
+        );
+        assert(refused._tag === "CiNotPassedError");
+        assert.include(refused.message, `CI (run ${gateRunId}; test (web) failed)`);
+        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
+        assert.strictEqual((yield* Ref.get(setup.tasks)).length, 1);
+      }).pipe(Effect.provide(setup.runtime));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live("a merged pull request with a green rollup beside a failed run ends without labels", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const setup = yield* scenario(3600);
+      yield* Effect.gen(function* () {
+        const runId = yield* openWait(setup.timeoutSeconds);
+        yield* observeStaleGreen(setup, "merged");
+        yield* (yield* CiMonitor).reconcile(fixtureInstance, Option.none());
+        assert.strictEqual((yield* (yield* RunEngine).inspect(runId)).run.state._tag, "Succeeded");
+        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
         assert.strictEqual((yield* Ref.get(setup.tasks)).length, 1);
       }).pipe(Effect.provide(setup.runtime));
     }),
@@ -1644,10 +1733,17 @@ it.effect.each([
 );
 
 const testFailure = job(9006, "test (web)", "completed", "failure");
+// The build ran although it needs the canceled job, so it can't explain a failure after it.
 const dependentFailure = [
   job(9002, "windows", "completed", "cancelled"),
+  job(9003, "build", "completed", "success", [9002]),
+  failedGate(9006, "test (web)", [9003]),
+];
+// `if: always()` ran the tests although a job that they need was canceled.
+const independentFailure = [
+  job(9002, "windows", "completed", "cancelled"),
   job(9003, "build", "completed", "success"),
-  job(9006, "test (web)", "completed", "failure", [9003]),
+  job(9006, "test (web)", "completed", "failure", [9002, 9003]),
 ];
 const failureBesideQueuedJob = [
   testFailure,
@@ -1675,6 +1771,16 @@ it.live.each([
     case: "a failed job that needs only a job that passed",
     state: "concluded",
     jobs: dependentFailure,
+  },
+  {
+    case: "a failed test that needs a canceled job, in a run still going,",
+    state: "running",
+    jobs: independentFailure,
+  },
+  {
+    case: "a failed test that needs a canceled job",
+    state: "concluded",
+    jobs: independentFailure,
   },
   {
     case: "a failed job beside a canceled and a queued job, in a run still going,",
@@ -1715,7 +1821,7 @@ it.live.each([
     case: "two failed jobs beside a queued job",
     state: "concluded",
     jobs: [
-      job(gateJob.jobId, "ci", "completed", "failure", [9002, 9004]),
+      failedGate(gateJob.jobId, "ci", [9002, 9004]),
       job(9002, "static", "queued"),
       job(9004, "test (web)", "completed", "failure"),
     ],
@@ -1725,7 +1831,7 @@ it.live.each([
     case: "a failed job beside a timed-out job and a queued job",
     state: "concluded",
     jobs: [
-      job(gateJob.jobId, "ci", "completed", "failure", [9002, 9003]),
+      failedGate(gateJob.jobId, "ci", [9002, 9003]),
       job(9002, "static", "queued"),
       job(9003, "test (rest)", "completed", "timed_out"),
     ],
@@ -1734,10 +1840,7 @@ it.live.each([
   {
     case: "one failed job that needs a job left in progress",
     state: "concluded",
-    jobs: [
-      job(gateJob.jobId, "ci", "completed", "failure", [9002]),
-      job(9002, "static", "in_progress"),
-    ],
+    jobs: [failedGate(gateJob.jobId, "ci", [9002]), job(9002, "static", "in_progress")],
     outcome: "Failed",
   },
   {
@@ -1749,10 +1852,7 @@ it.live.each([
   {
     case: "one failed job that needs a waiting job",
     state: "running",
-    jobs: [
-      job(gateJob.jobId, "ci", "completed", "failure", [9002]),
-      job(9002, "static", "waiting"),
-    ],
+    jobs: [failedGate(gateJob.jobId, "ci", [9002]), job(9002, "static", "waiting")],
     outcome: "AwaitingCi",
   },
 ] as const)(
@@ -1817,7 +1917,7 @@ it.effect("only eligible reruns submit and watch matching waits until expiry or 
         const { attemptId } = failedAttempt(incomplete);
         const request = WorkflowRerun.make({
           repository,
-          workflowRunId: WorkflowRunId.make(partialRun.id),
+          workflowRunId: partialRun.id,
           failedOnly: false,
         });
         const items = yield* monitor.workflowItems(request);

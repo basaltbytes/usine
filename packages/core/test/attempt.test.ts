@@ -148,6 +148,17 @@ describe("auto-retry law", () => {
       expect(failure.ciCanceled).toBe(true);
       const reencoded = yield* Schema.encodeEffect(InfraFailure)(failure);
       expect(reencoded).toStrictEqual(encoded);
+      // Each says that the attempt never reached a CI wait.
+      for (const contradictory of [
+        { ...encoded, agentFinished: true },
+        { ...encoded, branchUnpushed: true },
+        { ...encoded, cutBeforeAgentStarted: true },
+      ] as const) {
+        const rejected = yield* Effect.flip(Schema.decodeEffect(InfraFailure)(contradictory));
+        expect(rejected.message).toBe(
+          "Expected ciCanceled without agentFinished, branchUnpushed, or cutBeforeAgentStarted",
+        );
+      }
     }),
   );
 

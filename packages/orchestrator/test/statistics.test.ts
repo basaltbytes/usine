@@ -754,9 +754,10 @@ describe("Run statistics", () => {
     );
   });
   it.each([
-    MissingLabelsFailure.make({ message: "Apply loop start-dev's labels." }),
-    InfraFailure.make({ message: "CI was canceled.", cause: {}, ciCanceled: true }),
-  ])("leaves a CI wait's $_tag out of the agent's failures, not attention", (failure) => {
+    [0, MissingLabelsFailure.make({ message: "Apply loop start-dev's labels." })],
+    [0, InfraFailure.make({ message: "CI was canceled.", cause: {}, ciCanceled: true })],
+    [1, InfraFailure.make({ message: "CI ran only in part.", cause: {} })],
+  ] as const)("counts %i agent failures and one need after: %s", (failures, failure) => {
     const failed = summary({
       id: "failed",
       item: 829,
@@ -782,11 +783,10 @@ describe("Run statistics", () => {
       workers,
       pools: catalog.pools,
     });
-    const counts = ({ outcomes }: { readonly outcomes: typeof view.runs }) => ({ ...outcomes });
-    const none = { succeeded: 0, failed: 0, canceled: 0 };
-    assert.deepStrictEqual({ ...view.runs }, none);
     const groups = [...view.agents, ...view.loops, ...view.brains];
-    assert.deepStrictEqual(groups.map(counts), [none, none, none]);
+    const rows = [view.runs, ...groups.map(({ outcomes }) => outcomes)];
+    const counts = rows.map(({ succeeded, failed, canceled }) => [succeeded, failed, canceled]);
+    assert.deepStrictEqual(counts, Array(4).fill([0, failures, 0]));
     assert.strictEqual(view.needsAttention.failures, 1);
   });
 
