@@ -1,7 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { TurnId } from "@usine/core/conversation";
-import { Effect, FileSystem, Option } from "effect";
+import { Effect, FileSystem, Option, type Schema } from "effect";
 import { hidingHome, homeFolders } from "../../src/computer/home.ts";
 
 const home = "/Users/ada.lovelace";
@@ -15,8 +15,8 @@ const shown = (text: string, folders: ReadonlyArray<string> = [home]) =>
       Effect.map((message) => (message._tag === "TurnFailed" ? message.message : message._tag)),
     );
 
-/** Returns the string `value` as the input of a tool on the instance has it. */
-const shownInput = (value: string) =>
+/** Returns `value` as the input of a tool on the instance has it. */
+const shownInput = (value: Schema.Json) =>
   hidingHome([home])
     .hide({
       _tag: "ToolCalled",
@@ -42,6 +42,9 @@ describe("the member's home folder in a text", () => {
         [`FILE://localhost${home}/a.md`, "FILE://localhost~/a.md"],
         [`-file://localhost${home}/a.md`, "-file://localhost~/a.md"],
         [`{"text":"a\\nfile://localhost${home}"}`, '{"text":"a\\nfile://localhost~"}'],
+        [`file://localhost${home}#readme`, "file://localhost~#readme"],
+        [`file://LOCALHOST${home}#readme`, "file://LOCALHOST~#readme"],
+        [`file://${home}#readme`, "file://~#readme"],
         [`git+file://localhost${home}/a`, "git+file://localhost~/a"],
         [`https://example.com/?file=${home}/a.md`, "https://example.com/?file=~/a.md"],
         [`scp [2001:db8::1]:${home}/a.md .`, "scp [2001:db8::1]:~/a.md ."],
@@ -61,8 +64,16 @@ describe("the member's home folder in a text", () => {
         [`"${home} /tmp/x" "${home} -I/x" "${home} ../x"`, '"~ /tmp/x" "~ -I/x" "~ ../x"'],
         [`"PATH=${home}:/bin" "${home}" "a/b"`, '"PATH=~:/bin" "~" "a/b"'],
         [
-          `"${home} has src/ and docs/" "${home} has src/a."`,
-          '"~ has src/ and docs/" "~ has src/a."',
+          `{"error":"${home} is a folder","text": "${home} has src/a."} "${home} has src/ and docs/"`,
+          '{"error":"~ is a folder","text": "~ has src/a."} "~ has src/ and docs/"',
+        ],
+        [`"{\\"error\\":\\"${home} is a folder\\"}"`, '"{\\"error\\":\\"~ is a folder\\"}"'],
+        [`"${home}, /tmp/x" "${home},/tmp/x" "${home},"`, '"~, /tmp/x" "~,/tmp/x" "~,"'],
+        [`"${home},b,/tmp/x"`, '"~,b,/tmp/x"'],
+        [`"${home} -> src/app" "${home}|src/app"`, '"~ -> src/app" "~|src/app"'],
+        [
+          `/bin/bash -lc 'HOME=${home} node scripts/build.mjs'`,
+          "/bin/bash -lc 'HOME=~ node scripts/build.mjs'",
         ],
         [`${home} is a link to src/app`, "~ is a link to src/app"],
         [`**${home}**, “${home}”… ${home}!`, "**~**, “~”… ~!"],
@@ -90,6 +101,17 @@ describe("the member's home folder in a text", () => {
         "/Users/ada.lovelace(1)/x",
         "/Users/ada.lovelace\\ 2/x",
         "/Users/ada.lovelace=work/x",
+        "/Users/ada.lovelace (1)/x",
+        "env 'DATA=/Users/ada.lovelace (1)/x'",
+        'ls "/Users/ada.lovelace Archive"',
+        'ls "/Users/ada.lovelace, Jr./notes.md"',
+        `ls "/Users/ada.lovelace's files/a.md"`,
+        `ls "/Users/ada.lovelace Archive/John's notes, old: 1.md"`,
+        'ls "/Users/ada.lovelace Archive/Acme Inc."',
+        'ls "/Users/ada.lovelace, Jr."',
+        '{"file_path":"/Users/ada.lovelace Archive","name":"/Users/ada.lovelace old/a.md"}',
+        '{\\"filePath\\":\\"/Users/ada.lovelace Archive\\"}',
+        `bash -lc 'ls "/Users/ada.lovelace Archive"'`,
         'ls "/Users/ada.lovelace (1)/notes.md"',
         'ls "/Users/ada.lovelace (1)"',
         "ls '/Users/ada.lovelace old files/my notes/a.md'",
@@ -130,6 +152,9 @@ describe("the member's home folder in a text", () => {
         ["/Users/ada.lovelace (1)/notes.md", "/Users/ada.lovelace (1)/notes.md"],
         ["/Users/ada.lovelace (1)", "/Users/ada.lovelace (1)"],
         ["--data=/Users/ada.lovelace old/x", "--data=/Users/ada.lovelace old/x"],
+        ["/Users/ada.lovelace old/John's a.md", "/Users/ada.lovelace old/John's a.md"],
+        ["HOME=/Users/ada.lovelace node scripts/build.mjs", "HOME=~ node scripts/build.mjs"],
+        ["/Users/ada.lovelace is a folder", "~ is a folder"],
         ["/Users/ada.lovelace/my notes/a.md", "~/my notes/a.md"],
         ["/Users/ada.lovelace /tmp/x", "~ /tmp/x"],
         ["/Users/ada.lovelace $TMPDIR/x", "~ $TMPDIR/x"],
@@ -140,6 +165,34 @@ describe("the member's home folder in a text", () => {
       for (const [text, expected] of cases) {
         const actual = yield* shownInput(text);
         assert.strictEqual(actual, expected);
+      }
+    }),
+  );
+
+  // The name of the field tells that the whole string is a path, whatever its names have.
+  it.effect("isn't found in a field for the path to another folder", () =>
+    Effect.gen(function* () {
+      const cases = [
+        ["/Users/ada.lovelace Archive", "/Users/ada.lovelace Archive"],
+        ["/Users/ada.lovelace, Jr.", "/Users/ada.lovelace, Jr."],
+        ['/Users/ada.lovelace "old"/a.md', '/Users/ada.lovelace "old"/a.md'],
+        ["/Users/ada.lovelace (1)/John's notes.md", "/Users/ada.lovelace (1)/John's notes.md"],
+        ["/Users/ada.lovelace", "~"],
+        ["/Users/ada.lovelace/John's notes, old.md", "~/John's notes, old.md"],
+        ["/Users/ada.lovelace:src/app", "~:src/app"],
+        ["/Users/ada.lovelace*/a.md", "~*/a.md"],
+      ] as const;
+      for (const [path, expected] of cases) {
+        const actual = yield* shownInput({
+          file_path: path,
+          edits: [{ filePath: path }],
+          paths: [path],
+        });
+        assert.deepStrictEqual(actual, {
+          file_path: expected,
+          edits: [{ filePath: expected }],
+          paths: [expected],
+        });
       }
     }),
   );

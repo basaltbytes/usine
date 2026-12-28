@@ -47,14 +47,16 @@ const URL_HOST = [
   String.raw`(?:\[[^\s\/\[\]]+\]|[\p{L}\p{N}\p{M}._~%\-]+)(?::\d*)?`,
 ].join("");
 
+/** What the path of a URL on this computer follows: the `://` of a URL without a host, or `file://localhost`. */
+const LOCAL_URL = String.raw`:\/{2,3}|${LOCAL_FILE_URL}`;
+
 /**
  * Where a path can start: at a boundary, also with the markers of a line in a diff or an option such
- * as `-I` between them, after the `://` of a URL without a host, or after `file://localhost`. The
- * path of a URL with another host isn't on this computer.
+ * as `-I` between them, or in a local URL. The path of a URL with another host isn't on this computer.
  */
 const PATH_START = [
   String.raw`(?<!${URL_HOST})(?<=(?:${BOUNDARY})${MARKERS}(?:-[A-Za-z])?)`,
-  String.raw`(?<=:\/{2,3}|${LOCAL_FILE_URL})`,
+  String.raw`(?<=${LOCAL_URL})`,
 ].join("|");
 
 /** The separators that a path can repeat at its start. Those of a URL belong to the URL. */
@@ -75,48 +77,93 @@ const DELIMITER = [
  */
 const NAME_END = String.raw`(?=\/|[.@~#$%^!]*(?:$|${DELIMITER}))`;
 
-/** What the rest of a folder's name can have after a space or `=`. The others separate the items of a list. */
+/** A number that a copy of a folder has, such as in `H (1)/a.md` for the home folder `H`. */
+const COPY = String.raw`\p{Z}\(\d+\)`;
+
+/** What the rest of a folder's name can have without quotes. The others separate the items of a list. */
 const NAME_REST = String.raw`[^\/\p{Cc}"'\x60:;,|<>\\]`;
 
 /** A separator inside a path, and not at the start of one such as `/x`, `./x`, `$A/x`, or `-I/x`. */
-const INNER_SEPARATOR = String.raw`(?<![\p{Z}\p{Ps}=](?:[.~+\-]*|[+\-]*-[A-Za-z]|\$\w*))\/`;
+const INNER_SEPARATOR = String.raw`(?<![\p{Z}\p{Ps}=,&:;](?:[.~+\-]*|[+\-]*-[A-Za-z]|\$\w*))\/`;
+
+/** An option before a path in the same argument, such as `--data=` or `-I`. */
+const OPTION = String.raw`(?:-[\w\-]*=?)?`;
 
 /** The rest of a path after a separator, with no space next to a separator and no end of a sentence. */
-const PATH_REST = String.raw`(?!\p{Z})(?:[^\/\p{Cc}"'\x60\\]|(?<!\p{Z})\/(?!\p{Z})){0,4096}(?<![\p{Z}.!?])`;
+const PATH_REST = String.raw`(?!\p{Z})(?:[^\/\p{Cc}"\x60\\]|(?<!\p{Z})\/(?!\p{Z})){0,4096}(?<![\p{Z}.!?])`;
 
-/** The rest of a path to another folder: `H (1)/a.md` or `H=work/a.md` for the home folder `H`. */
-const OTHER_FOLDER = String.raw`(?:[\p{Z}=]${NAME_REST}{0,255}${INNER_SEPARATOR}${PATH_REST}|\p{Z}\(\d+\))`;
+/** The end of the name of a field whose strings are paths, such as `file_path`, `filePath`, or `cwd`. */
+const PATH_FIELD = String.raw`(?:${inAnyCase("(?:path|file|filename|folder|dir|cwd)s?|director(?:y|ies)")})`;
 
-/** An option or variable before a path in the same argument, such as `--data=` or `-I`. */
-const OPTION = String.raw`[\w\-]*=?`;
+/** A character inside the quotes that `QUOTED_START` found. */
+const IN_QUOTES = String.raw`(?!\k<quote>)[^\p{Cc}]`;
+
+/**
+ * The start of a quoted argument that is a path. In quotes, a variable such as `HOME=` starts a shell
+ * command instead, where a space ends the path.
+ */
+const QUOTED_START = String.raw`(?<=(?<quote>["'\x60])${OPTION})`;
+
+/**
+ * The rest of a quoted path to another folder, such as `H Archive` or `H, Jr./a.md`. Only a space next
+ * to a later separator shows a text or a list of paths there, since names can have any punctuation.
+ */
+const QUOTED_OTHER = [
+  String.raw`(?=[\p{Z}=,&'])(?=(?:${IN_QUOTES}(?<!\/)){0,255}[\p{L}\p{N}])`,
+  String.raw`(?:(?!\k<quote>)[^\/\p{Cc}"\x60|<>\\]){1,255}`,
+  String.raw`(?:${INNER_SEPARATOR}(?!\p{Z}|(?:${IN_QUOTES}){0,4096}(?:\p{Z}\/|\/\p{Z}))`,
+  String.raw`|(?<!\p{Z})\\*\k<quote>)`,
+].join("");
+
+/** The opening quote of a field's string in JSON, unless the name of the field tells that it's a path. */
+const JSON_TEXT_START = String.raw`(?<=(?<!${PATH_FIELD}\\*)"\s{0,16}:\s{0,16}\\*")`;
+
+/** The rest of a string in JSON that is a text and no path: it has no separator, or ends a sentence. */
+const JSON_TEXT_REST = String.raw`(?:[^\/\p{Cc}"]{0,255}|[^\p{Cc}"]{0,4096}[.!?])\\*"`;
+
+/** The rest of the first name of a string that is a path, when it names another folder. */
+const PATH_OTHER = String.raw`[^\/:\p{Cc}]*[\p{L}\p{N}]`;
 
 type Replace = (text: string) => string;
 
 /**
- * Returns the functions that replace each of `folders` at the start of a path by `~`. In quotes, a
- * path can have spaces. `inText` takes a text that isn't in quotes to have none, and `inData` takes
- * a whole string that can be a single path to be one.
+ * Returns the functions that replace each of `folders` at the start of a path by `~`:
+ *
+ * - `inText` takes a text, in which a path can have spaces only in quotes.
+ * - `inData` takes a string that can be a text or, as a whole, a path with spaces.
+ * - `inPath` takes a string that is a path.
  */
 const replacing = (folders: ReadonlyArray<string>) => {
   const unchanged: Replace = (text) => text;
-  if (folders.length === 0) return { inText: unchanged, inData: unchanged };
+  if (folders.length === 0) return { inText: unchanged, inData: unchanged, inPath: unchanged };
   const names = `(?:${folders.map(RegExp.escape).join("|")})`;
-  const quoted = String.raw`(?<=["'\x60]${OPTION})\/*${names}${OTHER_FOLDER}\\*["'\x60]`;
-  const unquoted = String.raw`\/*${names}=(?:(?!\p{Z})${NAME_REST}){1,255}${INNER_SEPARATOR}`;
-  const whole = String.raw`(?<=^${OPTION})\/*${names}${OTHER_FOLDER}$`;
-  const replacingExcept = (...others: ReadonlyArray<string>): Replace => {
+  const others = [
+    String.raw`\/*${names}${COPY}\/`,
+    String.raw`\/*${names}=(?:(?!\p{Z})${NAME_REST}){1,255}${INNER_SEPARATOR}`,
+    String.raw`${QUOTED_START}(?!${JSON_TEXT_START}\/*${names}${JSON_TEXT_REST})\/*${names}${QUOTED_OTHER}`,
+  ];
+  const nameEnd = String.raw`(?:${NAME_END}|(?<=(?:${LOCAL_URL})\/*${names})(?=#))`;
+  const replacingExcept = (...exceptions: ReadonlyArray<string>): Replace => {
     // The first lookahead skips the costly search for a start everywhere but at a separator.
     const pattern = new RegExp.RegExp(
-      String.raw`(?=\/)(?:${PATH_START})(?!${others.join("|")})${REPEATED}${names}${NAME_END}`,
+      String.raw`(?=\/)(?:${PATH_START})(?!${[...others, ...exceptions].join("|")})${REPEATED}${names}${nameEnd}`,
       "gu",
     );
     return (text) => text.replaceAll(pattern, "~");
   };
+  const rest = String.raw`(?:[\p{Z}=]${NAME_REST}{0,255}${INNER_SEPARATOR}${PATH_REST}|${COPY})$`;
   return {
-    inText: replacingExcept(quoted, unquoted),
-    inData: replacingExcept(quoted, unquoted, whole),
+    inText: replacingExcept(),
+    inData: replacingExcept(String.raw`(?<=^${OPTION})\/*${names}${rest}`),
+    inPath: replacingExcept(String.raw`^\/*${names}${PATH_OTHER}`),
   };
 };
+
+/** The functions that replace the home folder in the names of an object's fields and in their values. */
+interface Replacing {
+  readonly inName: Replace;
+  readonly inField: (name: string) => Replace;
+}
 
 const isList = (value: Schema.Json): value is Schema.JsonArray => Array.isArray(value);
 const isObject = (value: Schema.Json): value is Schema.JsonObject => Predicate.isObject(value);
@@ -137,14 +184,20 @@ const renaming = (names: ReadonlyArray<string>, replace: Replace): Replace => {
   };
 };
 
-/** Returns `value` with `replace` applied to every string in it, the names of fields included. */
-const mapStrings = (value: Schema.Json, replace: Replace): Schema.Json => {
+/**
+ * Returns `value` with the home folder replaced in every string in it, the names of fields included.
+ * `replace` applies to a string, and to those of a list.
+ */
+const mapStrings = (value: Schema.Json, replacing: Replacing, replace: Replace): Schema.Json => {
   if (Predicate.isString(value)) return replace(value);
-  if (isList(value)) return value.map((item) => mapStrings(item, replace));
+  if (isList(value)) return value.map((item) => mapStrings(item, replacing, replace));
   if (!isObject(value)) return value;
-  const rename = renaming(Object.keys(value), replace);
+  const rename = renaming(Object.keys(value), replacing.inName);
   return Object.fromEntries(
-    Object.entries(value).map(([name, field]) => [rename(name), mapStrings(field, replace)]),
+    Object.entries(value).map(([name, field]) => [
+      rename(name),
+      mapStrings(field, replacing, replacing.inField(name)),
+    ]),
   );
 };
 
@@ -163,7 +216,7 @@ const MessageJson = Schema.toCodecJson(TurnMessage);
 const encode = Schema.encodeEffect(MessageJson);
 const decode = Schema.decodeUnknownEffect(MessageJson);
 
-/** Whether `message` has the input or the output of a tool, whose strings can each be a path. */
+/** Whether `message` has the input or the output of a tool, whose strings and names can be paths. */
 const hasToolData = (message: TurnMessage) =>
   message._tag === "ToolCalled" ||
   (message._tag === "TurnEmitted" &&
@@ -171,7 +224,13 @@ const hasToolData = (message: TurnMessage) =>
 
 /** Hides the member's home `folders`, which can name the member's account, from a turn's readers. */
 export const hidingHome = (folders: ReadonlyArray<string>) => {
-  const { inText, inData } = replacing(folders);
+  const { inText, inData, inPath } = replacing(folders);
+  const pathField = new RegExp.RegExp(`${PATH_FIELD}$`, "u");
+  const ofText: Replacing = { inName: inText, inField: () => inText };
+  const ofTool: Replacing = {
+    inName: inPath,
+    inField: (name) => (pathField.test(name) ? inPath : inData),
+  };
   return {
     /**
      * Returns `message` with `~` for the home folder in what the readers of a conversation can see.
@@ -187,13 +246,13 @@ export const hidingHome = (folders: ReadonlyArray<string>) => {
         default:
           return encode(message).pipe(
             Effect.flatMap((json) =>
-              decode(mapStrings(json, hasToolData(message) ? inData : inText)),
+              decode(mapStrings(json, hasToolData(message) ? ofTool : ofText, inText)),
             ),
             Effect.orDie,
           );
       }
     },
     /** Whether a tool's `input` has two fields that `hide` would have to tell apart by a number. */
-    isAmbiguous: (input: Schema.Json) => mergesFields(input, inData),
+    isAmbiguous: (input: Schema.Json) => mergesFields(input, inPath),
   };
 };

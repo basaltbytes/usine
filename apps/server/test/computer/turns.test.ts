@@ -265,27 +265,49 @@ describe("the member's home folder in the frames of a turn", () => {
       const others = [
         `${home} (1)/notes.md`,
         `ls "${home} (1)/notes.md"`,
+        `ls "${home} Archive"`,
+        `ls "${home}, Jr./notes.md"`,
         `${home}=work/x`,
         `file://[2001:db8::1]${home}/notes.md`,
         `vscode-file://localhost${home}/notes.md`,
       ];
-      const input = { paths: others, [`${home} (1)/a.md`]: 1, "~ (1)/a.md": 2 };
+      const input = { paths: others, [`${home} Archive`]: 1, "~ Archive": 2 };
       const { frames } = yield* framesOf({
-        output: [`file://LOCALHOST${home}/a.md`, `FILE://localhost${home}/a.md`, ...others],
+        output: [
+          `file://LOCALHOST${home}/a.md`,
+          `FILE://localhost${home}/a.md`,
+          `file://localhost${home}#readme`,
+          ...others,
+        ],
         input,
-        file: `${home} (1)/notes.md`,
+        file: `${home} (1)/John's notes.md`,
       });
-      assert.include(frames.get("ToolStarted"), `"file_path":"${home} (1)/notes.md"`);
+      assert.include(frames.get("ToolStarted"), `"file_path":"${home} (1)/John's notes.md"`);
       const finished = yield* decodeComputerFrame(frames.get("ToolFinished") ?? "");
       assert(finished._tag === "TurnEmitted" && finished.event._tag === "ToolFinished");
       assert.deepStrictEqual(finished.event.output, [
         "file://LOCALHOST~/a.md",
         "FILE://localhost~/a.md",
+        "file://localhost~#readme",
         ...others,
       ]);
       const called = yield* decodeComputerFrame(frames.get("ToolCalled") ?? "");
       assert(called._tag === "ToolCalled");
       assert.deepStrictEqual(called.input, input);
+    }),
+  );
+
+  // Catches a variable of a shell command whose value is taken for a folder with spaces.
+  it.live("is ~ in the variable of a shell command", () =>
+    Effect.gen(function* () {
+      const command = (value: string) =>
+        `/bin/bash -lc 'HOME=${value} node scripts/build.mjs' && HOME=${value} node a/b.mjs`;
+      const { frames } = yield* framesOf({
+        output: { command: command(home) },
+        input: { command: command(home) },
+      });
+      assert.include(frames.get("ToolFinished"), command("~"));
+      assert.include(frames.get("ToolCalled"), command("~"));
     }),
   );
 
