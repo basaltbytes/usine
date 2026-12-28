@@ -366,6 +366,27 @@ describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
     }),
   );
 
+  // Without the command's own limit, a stalled command uses up the limit of the whole test, and the
+  // failure doesn't name the command.
+  it.live(
+    "ends a stalled CLI command at its own limit, and names only that command's timeout",
+    () =>
+      Effect.gen(function* () {
+        const directory = instanceFolder();
+        const record = yield* startFixture(directory);
+        writeFileSync(join(directory, "fixture-handover"), "never");
+
+        const refused = yield* runCli(directory, ["stop", "--timeout", "bogus"]).pipe(Effect.flip);
+        assert.match(refused.message, /^--timeout must be a whole number/u);
+
+        const stalled = yield* runCli(directory, ["stop", "--wait"], process.env, 2_000).pipe(
+          Effect.flip,
+        );
+        assert.include(stalled.message, "usine stop didn't end within 2 seconds");
+        assert.isTrue(alive(record.pid), "the instance still waits for its handover");
+      }),
+  );
+
   it.live("sends SIGKILL to a process that outlives the second signal, and says so", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();

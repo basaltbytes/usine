@@ -31,7 +31,7 @@ import { hasStarted } from "../../src/instance/operator-api.ts";
 import { InstanceLaunch, ProcessId } from "../../src/instance/record.ts";
 import { probeInstance } from "../../src/instance/state.ts";
 
-/** Limits one CLI command. */
+/** Limits one CLI command, unless its test sets another limit. */
 const COMMAND_TIMEOUT_MS = 60_000;
 /** Limits a test that runs several commands in turn, each with its own `COMMAND_TIMEOUT_MS`. */
 export const SCENARIO_TIMEOUT_MS = 180_000;
@@ -113,13 +113,14 @@ class CliCommandFailed extends Schema.TaggedError<
 
 /**
  * Runs the `usine` CLI in `directory` and returns its standard output, or fails with its standard
- * error if it fails or runs longer than `COMMAND_TIMEOUT_MS`. Asynchronous, so this process reaps
- * the instance processes it started.
+ * error if it fails or runs longer than `timeoutMs`. Asynchronous, so this process reaps the
+ * instance processes it started.
  */
 export const runCli = (
   directory: InstanceDirectory,
   args: ReadonlyArray<string>,
   environment: NodeJS.ProcessEnv = process.env,
+  timeoutMs = COMMAND_TIMEOUT_MS,
 ) =>
   Effect.callback<string, CliCommandFailed>((resume) => {
     const resolve = (value: string) => resume(Effect.succeed(value));
@@ -127,13 +128,11 @@ export const runCli = (
     execFile(
       process.execPath,
       ["--experimental-strip-types", "--no-warnings", CLI, ...args],
-      { cwd: directory, timeout: COMMAND_TIMEOUT_MS, env: environment },
+      { cwd: directory, timeout: timeoutMs, env: environment },
       (error, stdout, stderr) => {
         if (error === null) resolve(stdout);
         else if (error.killed === true)
-          reject(
-            `usine ${args[0]} didn't end within ${COMMAND_TIMEOUT_MS / 1000} seconds\n${stderr}`,
-          );
+          reject(`usine ${args[0]} didn't end within ${timeoutMs / 1000} seconds\n${stderr}`);
         else reject(stderr);
       },
     );
