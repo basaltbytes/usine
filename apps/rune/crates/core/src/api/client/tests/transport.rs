@@ -2,7 +2,10 @@ use std::io::Write;
 
 use super::*;
 
-async fn serve(
+/// Keeps every connection open, and reports each request with the number of its connection.
+/// `reply` returns extra header lines, each with its CRLF, and the body.
+/// A connection ends when its client closes it or the test drops the receiver.
+pub(crate) async fn serve(
     reply: impl Fn(&RecordedRequest) -> (&'static str, Vec<u8>) + Send + Sync + 'static,
 ) -> (
     String,
@@ -21,13 +24,18 @@ async fn serve(
             tokio::spawn(async move {
                 while let Some(request) = read_http_request(&mut socket).await {
                     let (encoding, body) = reply(&request);
-                    tx.send((connections, request)).unwrap();
+                    if tx.send((connections, request)).is_err() {
+                        return;
+                    }
                     let head = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{encoding}\r\n",
                         body.len()
                     );
-                    socket.write_all(head.as_bytes()).await.unwrap();
-                    socket.write_all(&body).await.unwrap();
+                    if socket.write_all(head.as_bytes()).await.is_err()
+                        || socket.write_all(&body).await.is_err()
+                    {
+                        return;
+                    }
                 }
             });
         }
