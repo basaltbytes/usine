@@ -417,3 +417,33 @@ fn a_focus_ring_takes_the_accent_of_the_theme() {
         assert_eq!(ring.expect("a ring").border, accent, "{}", theme.id());
     }
 }
+
+/// Catches a tab of a task that shows the checks of a pull request without the color of their state.
+#[test]
+fn checks_have_the_color_of_their_state_on_each_task_tab() {
+    let theme = UsineTheme::mocha();
+    let states = [
+        ("Succeeded", "Checks: passed", theme.colors.run_succeeded),
+        ("Failed", "Checks: failed", theme.colors.run_failed),
+        ("Pending", "Checks: pending", theme.colors.run_waiting),
+    ];
+    for scene in ["task", "task-files"] {
+        for (state, label, tone) in states {
+            let (rt, _rx) = mount_scene(scene, SIZES[0], |app| {
+                let task = app.active_task.as_mut().expect("a task");
+                let view = task.task.as_mut().expect("a loaded task");
+                for pull in view
+                    .items
+                    .iter_mut()
+                    .filter_map(|i| i.pull_request.as_mut())
+                {
+                    pull.checks = Some(state.to_owned());
+                }
+            });
+            let checks = rt.elements().into_iter();
+            let mut checks = checks.filter(|el| el.text.as_deref() == Some(label));
+            let ink = checks.next().expect("the checks").text_color;
+            assert_eq!(ink, Some(theme.ink(tone)), "{scene} {state}");
+        }
+    }
+}

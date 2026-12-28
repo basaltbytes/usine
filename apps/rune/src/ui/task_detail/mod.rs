@@ -512,13 +512,6 @@ fn task_result_card(
         );
 
         let checks_url = format!("{}/checks", pr.url);
-        let checks_label = files::checks_state_label(pr_meta.checks.as_deref());
-        let checks_tone = match pr_meta.checks.as_deref() {
-            Some("SUCCESS" | "Succeeded") => theme.colors.run_succeeded,
-            Some("FAILURE" | "ERROR" | "Failed") => theme.colors.run_failed,
-            Some("PENDING" | "EXPECTED" | "Pending") => theme.colors.run_waiting,
-            _ => theme.colors.text_muted,
-        };
         meta = meta.child(
             row()
                 .px(4.0)
@@ -529,11 +522,7 @@ fn task_result_card(
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     open_external_url(s, &checks_url, tx);
                 })
-                .child(
-                    text(checks_label)
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.ink(checks_tone)),
-                ),
+                .child(files::checks_state(pr_meta.checks.as_deref(), theme)),
         );
 
         meta = meta.child(

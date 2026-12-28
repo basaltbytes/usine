@@ -87,14 +87,19 @@ pub fn dispatch_pr_files(
     }
 }
 
-/// Formats checks state matching `apps/web/src/features/tasks/strings.ts::checksState`.
-pub fn checks_state_label(state: Option<&str>) -> &'static str {
-    match state {
-        Some("SUCCESS" | "Succeeded") => "Checks: passed",
-        Some("FAILURE" | "ERROR" | "Failed") => "Checks: failed",
-        Some("PENDING" | "EXPECTED" | "Pending") => "Checks: pending",
-        _ => "Checks: unavailable",
-    }
+/// Renders the checks of a pull request in the color of their state. The words match
+/// `apps/web/src/features/tasks/strings.ts::checksState`.
+pub fn checks_state(state: Option<&str>, theme: &UsineTheme) -> El {
+    let c = &theme.colors;
+    let (label, tone) = match state {
+        Some("SUCCESS" | "Succeeded") => ("Checks: passed", c.run_succeeded),
+        Some("FAILURE" | "ERROR" | "Failed") => ("Checks: failed", c.run_failed),
+        Some("PENDING" | "EXPECTED" | "Pending") => ("Checks: pending", c.run_waiting),
+        _ => ("Checks: unavailable", c.text_muted),
+    };
+    text(label)
+        .font(theme.kit.ty.small_medium)
+        .color(theme.ink(tone))
 }
 
 /// Formats review decision matching `apps/web/src/features/tasks/strings.ts::reviewState`.
@@ -484,11 +489,7 @@ fn pr_metadata_header(pr: &TaskItemView, theme: &UsineTheme) -> El {
                         .color(theme.colors.text_secondary),
                     ),
             )
-            .child(
-                text(checks_state_label(pr_meta.checks.as_deref()))
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.text_muted),
-            )
+            .child(checks_state(pr_meta.checks.as_deref(), theme))
             .child(
                 text(review_state_label(pr_meta.review.as_deref()))
                     .font(theme.kit.ty.small)
