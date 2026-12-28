@@ -8,6 +8,7 @@ use usine_rune_plugin_contract::{Contributes, VERSION};
 
 use super::manifest::{self, Checked};
 use super::{USER, USER_NAME, is_app_area, is_script_id};
+use crate::config::is_id_like;
 
 pub(super) const USER_ENTRIES: [&str; 2] = ["init.js", "init.ts"];
 pub(super) const PLUGIN_ENTRIES: [&str; 4] = ["init.js", "init.ts", "init.jsx", "init.tsx"];
@@ -83,9 +84,17 @@ impl Place {
 pub struct RawScript {
     pub place: Place,
     /// The text of each file under its path in the folder, or why the app didn't read them.
-    pub files: Result<BTreeMap<String, String>, String>,
+    pub files: Result<BTreeMap<String, String>, Unread>,
     /// What the app left out while it read the folder.
     pub notes: Vec<String>,
+}
+
+/// A folder that the app didn't read to its end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unread {
+    pub problem: String,
+    /// The text of `plugin.json`, when the app could read that file.
+    pub manifest: Option<String>,
 }
 
 /// One script on disk.
@@ -188,7 +197,8 @@ impl RawScript {
             mut notes,
         } = self;
         let version = match (&place, files) {
-            (_, Err(problem)) => Err(Refused::unnamed(Refusal::Files(problem))),
+            (Place::User, Err(unread)) => Err(Refused::unnamed(Refusal::Files(unread.problem))),
+            (Place::Plugin { folder, .. }, Err(unread)) => Err(refuse_unread(folder, unread)),
             (Place::User, Ok(files)) => match ScriptCode::new(&USER_ENTRIES, files) {
                 Ok(code) => Ok(ScriptVersion {
                     id: ScriptId::user(),
@@ -206,6 +216,28 @@ impl RawScript {
             version: version.map(Arc::new),
             notes,
         }
+    }
+}
+
+/// Refuses a plugin for the file that the app couldn't read, and keeps what its manifest says.
+fn refuse_unread(folder: &str, unread: Unread) -> Refused {
+    let Unread { problem, manifest } = unread;
+    let checked = manifest.and_then(|text| manifest::check(&text, folder).ok());
+    let manifest = checked.map(|checked| match checked {
+        Checked::Ours {
+            about, contributes, ..
+        } => ReadManifest {
+            about,
+            contributes: Some(contributes),
+        },
+        Checked::OtherContract { about, .. } => ReadManifest {
+            about,
+            contributes: None,
+        },
+    });
+    Refused {
+        manifest: manifest.map(Box::new),
+        reason: Refusal::Files(problem),
     }
 }
 
@@ -321,6 +353,19 @@ impl ScriptFiles {
             Ok(version) => version.contributes(),
             Err(refused) => refused.manifest.as_ref()?.contributes.as_ref(),
         }
+    }
+
+    /// Whether a plugin in this folder can have a command with the full ID `command`, whatever its
+    /// `plugin.json` declares. `false` for `init.js`, and for a folder with a name that no plugin
+    /// may have.
+    pub fn can_declare(&self, command: &str) -> bool {
+        let Ok(id) = ScriptId::of_plugin(self.id()) else {
+            return false;
+        };
+        let own = command
+            .strip_prefix(id.as_str())
+            .and_then(|rest| rest.strip_prefix('.'));
+        own.is_some_and(is_script_id) && is_id_like(command)
     }
 
     /// What the app calls the script.

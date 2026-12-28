@@ -109,7 +109,7 @@ impl PluginHost {
     }
 
     /// Whether `command` belongs to a script that has nothing registered now, because it is off or
-    /// it failed. When nothing says which commands it has, any command under its ID can be one.
+    /// it failed. When nothing says which commands it has, each one that it could declare counts.
     fn brings_back(&self, command: &CommandId) -> bool {
         let id = command.area();
         let Some(script) = self.get(id) else {
@@ -119,10 +119,10 @@ impl PluginHost {
             return false;
         }
         let command = command.to_string();
-        script.known_commands().is_none_or(|known| {
-            let mut known = known.iter();
-            known.any(|own| format!("{id}.{own}") == command)
-        })
+        match script.known_commands() {
+            Some(known) => known.iter().any(|own| format!("{id}.{own}") == command),
+            None => script.files.can_declare(&command),
+        }
     }
 
     /// The title of the command that the script calls `command`.

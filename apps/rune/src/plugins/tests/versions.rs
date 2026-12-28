@@ -573,6 +573,29 @@ bindKey("mod+o", "builds.opne");"#;
     }
 }
 
+/// Catches a typo that nobody hears about because a folder that can't be a plugin, or a plugin that
+/// can't have such a command, has the first word of its ID.
+#[test]
+fn a_folder_without_a_readable_manifest_hides_only_keys_for_commands_it_could_have() {
+    let init = r#"import { bindKey } from "@usine/desktop/init";
+bindKey("mod+u", "nav.overveiw");
+bindKey("mod+j", "builds.open");
+bindKey("mod+o", "builds");
+bindKey("mod+y", "builds.Open");"#;
+    let refused = |id: &str| {
+        let manifest = json!({ "id": id });
+        plugin_from(PluginSource::Installed, id, &manifest, "")
+    };
+    let scripts = vec![user_script(init), refused("nav"), refused("builds")];
+    let (rt, _sent) = mount(scripts, &[]);
+    let named = [
+        "mod+u is bound to nav.overveiw, which isn't a command.",
+        "mod+o is bound to builds, which isn't a command.",
+        "mod+y is bound to builds.Open, which isn't a command.",
+    ];
+    assert_eq!(log(&rt, "user"), named);
+}
+
 /// Catches a way to import a file that runs without it, and an import that the engine erases, or a
 /// function of the script with the name `require`, that brings in the error of its file.
 #[test]

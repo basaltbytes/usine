@@ -97,6 +97,7 @@ fn a_folder_over_a_limit_is_refused() {
         problem(&read(root)["builds"]),
         "The folder has more than 256 script files"
     );
+    assert_eq!(read(root)["builds"].name(), "Builds");
 }
 
 /// Catches a plugin that vanishes from the list when its files are wrong, and a folder that isn't
@@ -198,6 +199,7 @@ fn a_link_in_place_of_a_script_or_its_folder_is_not_followed() {
         problem(&scripts["builds"]),
         "The folder is a link. Start usine with --plugin-dir to use it."
     );
+    assert_eq!(scripts["builds"].name(), "builds");
 
     fs::remove_file(root.join("init.js")).expect("the script goes");
     symlink(elsewhere.path().join("init.js"), root.join("init.js")).expect("a link");

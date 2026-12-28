@@ -301,3 +301,22 @@ fn a_plugin_that_waits_says_why_a_save_or_a_reload_does_not_compile() {
             .ends_with(&["started", "run 1"].map(str::to_owned))
     );
 }
+
+/// Catches a typo that nobody hears about because the app can't read another file of the plugin,
+/// although it can read the `plugin.json` that says which commands there are.
+#[test]
+fn a_key_for_a_plugin_with_an_unreadable_file_is_checked_against_its_manifest() {
+    let mut app = Watched::start(PLUGIN);
+    let file = app.scripts.join("plugins/builds/lib/bad.js");
+    fs::write(file, [0xff]).expect("the file");
+    app.reload("builds");
+    let words = "lib/bad.js isn't UTF-8 text";
+    assert_eq!(problem(&app.rt, "builds").as_deref(), Some(words));
+
+    let init = r#"import { bindKey } from "@usine/desktop/init";
+bindKey("mod+j", "builds.open");
+bindKey("mod+x", "builds.wrong");"#;
+    app.save("init.js", init);
+    let named = ["mod+x is bound to builds.wrong, which isn't a command."];
+    assert_eq!(log(&app.rt, "user"), named);
+}
