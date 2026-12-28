@@ -57,7 +57,7 @@ Fields belong to `container` on an SSH worker.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `image` | image reference | release worker image | Container image with Git, `gh`, Node.js, and child harnesses (content-addressed tag per release). |
+| `image` | image reference | release worker image | Container image with Git, `gh`, Node.js, and child harnesses (content-addressed tag per release). See [Moving tags](#moving-tags). |
 | `cpus` | number > 0 | host CPUs ÷ slots | CPU quota per attempt (minimum `0.01`). |
 | `memory_mib` | integer ≥ 256 | (host MiB − 1024) ÷ slots | Memory limit per attempt. |
 | `pids` | integer ≥ 64 | (host process cap − 1024) ÷ slots | Process limit per attempt. |
@@ -75,6 +75,25 @@ container:
 **Instance > Workers** displays applied and derived limits. `/etc/usine/container-runtime` selects Podman or Docker (defaulting to Podman if both exist); without a container runtime, fixed SSH workers run in degraded shared-user mode.
 
 Each container mounts only its attempt checkout, credentials, persistent session directory (such as `<root>/workers/<name>/claude/<attempt>` for Claude Code resume across restarts), and shared `usine-pnpm-store` and `usine-turbo-cache` volumes (and omits host login files when a gateway or provisioner supplies credentials). Custom images must match the SSH user's UID with home `/home/usine` and pre-create `~/.cache/turbo`, `~/.local/share/pnpm/store`, `~/.config`, and `~/.local/state`.
+
+### Moving tags
+
+The tag of `container.image` decides when usine pulls the image:
+
+| Reference | Examples | Pulled |
+| --- | --- | --- |
+| A tag without a digit, or no tag | `desktop`, `latest` | At preflight and before each new attempt. |
+| A tag with a digit, or a digest | `node-24`, `1.2`, `desktop-claude-2.1.354-…`, `@sha256:…` | At preflight, and before an attempt only if the machine doesn't have the image. |
+
+With a moving tag, the next attempt after a build uses the new image, and running attempts keep theirs. If a pull fails, attempts use the image on the machine, and usine logs a warning. Saving a configuration doesn't pull a moving tag: usine checks the image that the machine has, and the next attempt pulls the tag before its checkout. If the machine doesn't have the image, a preflight pulls it after the save, before the worker takes attempts. An attempt's pull has no time limit of its own.
+
+usine checks the user ID of each new image before an attempt uses it. It also checks the attempt's harness in the attempt's container. If the image can't write the attempts' checkouts, or the harness is missing or has an unsupported version, the worker takes no attempts until a preflight passes. usine retries preflight after `1`, `2`, and `5` minutes, then every `10` minutes. The attempt that got the image fails as an infrastructure failure, and usine retries it.
+
+On a provisioned worker, usine also deletes a new machine whose image has the wrong user ID. Preflight of a provisioned worker creates no machine, so it can pass while the image is still wrong. The machine of the next attempt then checks the image again.
+
+When a pull changes the image, usine logs the old and the new digest at Info. **Instance > Workers** shows the digest in use: the registry's digest, or the image ID for an image that you built on the machine or whose digest the container runtime can't tell.
+
+Use a full tag or a digest to keep the same tools in every attempt, or when the latest image has harness versions that your usine release doesn't support.
 
 ### Free disk space and older images
 
@@ -128,7 +147,7 @@ Fields belong to `provisioner` on an SSH worker.
 | `reuse.attempts` | integer, 1–100000 | omitted | Maximum attempts per machine (Hetzner and Boat only; required with `reuse.max_age`). |
 | `reuse.max_age` | duration up to `24d` | omitted | Maximum machine age (`s`, `m`, `h`, or `d`; Hetzner and Boat only). |
 
-Preflight validates provider credentials and settings without creating a machine; creation failures back off exponentially while other workers continue (failed machine checks mark the worker's preflight failed on **Instance > Workers** and **Overview** until a machine succeeds). Machine reuse requires containers, cleans checkouts and credentials between attempts, and retires machines on age limits, cleanup failures, or shutdown. Orphan machines are swept every three minutes.
+Preflight validates provider credentials and settings without creating a machine; creation failures back off exponentially while other workers continue, except when a new machine [refuses the attempt image](#moving-tags) (failed machine checks mark the worker's preflight failed on **Instance > Workers** and **Overview** until a machine succeeds). Machine reuse requires containers, cleans checkouts and credentials between attempts, and retires machines on age limits, cleanup failures, or shutdown. Orphan machines are swept every three minutes.
 
 ## Hetzner provisioner
 

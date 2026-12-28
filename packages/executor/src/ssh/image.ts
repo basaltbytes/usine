@@ -1,5 +1,5 @@
-import type { ContainerImage, WorkerName } from "@usine/core/worker";
-import { Duration, Effect, Option } from "effect";
+import { type ContainerImage, ImageDigest, type WorkerName } from "@usine/core/worker";
+import { Array as Arr, Duration, Effect, Option, Result, Schema } from "effect";
 import { WorkerCapabilityError } from "../executor.ts";
 import type { RemoteCommands } from "../remote/commands.ts";
 import type { ContainerRuntime } from "../remote/runtime.ts";
@@ -13,19 +13,105 @@ const imageGap = (worker: WorkerName, message: string, detail: string) =>
     cause: new Error(detail),
   });
 
-/** Returns the ID of `image` on the machine, or `None` if the machine doesn't have it. */
+/** The attempt image on a machine. */
+export interface LocalImage {
+  /** The image ID, as the runtime prints it. */
+  readonly id: string;
+  /**
+   * The digest of the manifest that the reference names in the registry, or the image ID if no
+   * registry gave the image, or the runtime doesn't tell which of several manifests it is.
+   */
+  readonly digest: ImageDigest;
+}
+
+/**
+ * Returns whether a registry can move `image` to another build: `image` has no digest, and it has
+ * no tag or a tag without a digit, such as `latest` or `desktop`. A tag with a digit names one
+ * build, as a version or a content digest does.
+ */
+export const isMovingImage = (image: ContainerImage): boolean => {
+  if (image.includes("@")) return false;
+  const [, tag] = image.slice(image.lastIndexOf("/") + 1).split(":");
+  return tag === undefined || !/\d/u.test(tag);
+};
+
+/**
+ * Prints the image ID, and then each `repository@digest` that a registry gave the image. Podman
+ * also prints the digest of the manifest that it pulled last, which Docker's inspect doesn't have.
+ */
+const LOCAL_IMAGE_FORMAT = {
+  docker: "{{.Id}}{{range .RepoDigests}} {{.}}{{end}}",
+  podman: "{{.Id}} {{.Digest}}{{range .RepoDigests}} {{.}}{{end}}",
+} as const satisfies Record<ContainerRuntime, string>;
+
+/**
+ * The `pull` arguments before the image. Docker prints the digest that the tag names only without
+ * `--quiet`, and `image inspect` can list several for one image.
+ */
+const PULL_ARGS = {
+  docker: ["pull"],
+  podman: ["pull", "--quiet"],
+} as const satisfies Record<ContainerRuntime, ReadonlyArray<string>>;
+
+const decodeImageDigest = Schema.decodeUnknownOption(ImageDigest);
+
+/** Returns the digest that `docker pull` printed, or `None` for Podman, which prints none. */
+const pulledDigest = (stdout: string): Option.Option<ImageDigest> =>
+  decodeImageDigest(/^Digest: (\S+)\s*$/mu.exec(stdout)?.[1]);
+
+const idDigest = (id: string): string => `sha256:${withoutAlgorithm(id)}`;
+
+/**
+ * Parses the output of `LOCAL_IMAGE_FORMAT` for `image`. Returns `None` if it has no image ID. If
+ * the repository has several digests for the image, the digest in `image`, `pulled`, the one that
+ * Podman selected, and `known` take precedence in this order.
+ */
+const localImageFromOutput = (
+  output: string,
+  image: ContainerImage,
+  pulled: Option.Option<ImageDigest>,
+  known: Option.Option<ImageDigest>,
+): Option.Option<LocalImage> => {
+  const [id = "", ...rest] = output.trim().split(/\s+/u);
+  const repository = familiarRepository(imageRepository(image));
+  const published = rest.flatMap((reference) =>
+    reference.includes("@") && familiarRepository(imageRepository(reference)) === repository
+      ? [reference.slice(reference.indexOf("@") + 1)]
+      : [],
+  );
+  const [, pinned] = image.split("@");
+  const preferred = [
+    ...Option.toArray(pulled),
+    ...rest.filter((word) => !word.includes("@")),
+    ...Option.toArray(known),
+  ].filter((digest) => published.includes(digest));
+  return Arr.findFirst(
+    [pinned, ...preferred, ...(published.length === 1 ? published : []), idDigest(id)],
+    (digest) => decodeImageDigest(digest),
+  ).pipe(Option.map((digest) => ({ id, digest })));
+};
+
+/** Returns `image` on the machine, or `None` if the machine doesn't have it. */
 const inspectAttemptImage = Effect.fn("SshExecutor.inspectAttemptImage")(function* (
   commands: RemoteCommands,
   machine: SshMachine,
   image: ContainerImage,
   runtime: ContainerRuntime,
   operation: "preflight" | "prepare",
+  pulled: Option.Option<ImageDigest>,
+  known: Option.Option<ImageDigest>,
 ) {
   const worker = machine.address.name;
   const fields = { worker, host: machine.shell.destination, image, runtime };
   yield* Effect.annotateCurrentSpan(fields);
   const [duration, result] = yield* commands
-    .inspect(operation, machine.shell, runtime, ["image", "inspect", "--format", "{{.Id}}", image])
+    .inspect(operation, machine.shell, runtime, [
+      "image",
+      "inspect",
+      "--format",
+      LOCAL_IMAGE_FORMAT[runtime],
+      image,
+    ])
     .pipe(Effect.timed);
   const absent =
     runtime === "podman"
@@ -37,43 +123,55 @@ const inspectAttemptImage = Effect.fn("SshExecutor.inspectAttemptImage")(functio
       `Can't inspect the attempt image ${image}`,
       result.stderr.trim(),
     );
-  const id = result.stdout.trim();
-  if (result.exitCode === 0 && id.length === 0)
+  const present = result.exitCode === 0;
+  const local = present
+    ? localImageFromOutput(result.stdout, image, pulled, known)
+    : Option.none<LocalImage>();
+  if (present && Option.isNone(local))
     return yield* imageGap(
       worker,
       `Can't inspect the attempt image ${image}`,
       "Image inspect returned no ID",
     );
-  const present = result.exitCode === 0;
   yield* Effect.logInfo("Inspected the attempt image", {
     ...fields,
     status: present ? "present" : "absent",
     durationMillis: Duration.toMillis(duration),
   });
-  return present ? Option.some(id) : Option.none<string>();
+  return local;
 });
 
 /**
- * Checks the attempt image without pulling it, for a `defer` preflight. Returns `true` if the
- * machine has `image`. Otherwise checks with a manifest request that the registry has it, so
- * that a `pull` preflight can download it, and returns `false`.
+ * Checks the attempt image without pulling it, for a `defer` preflight. Returns `image` if the
+ * machine has it. Otherwise checks with a manifest request that the registry has it, so that a
+ * `pull` preflight can download it, and returns `None`. `known` is the digest that the image had
+ * before, if any.
  */
 export const findAttemptImage = Effect.fn("SshExecutor.findAttemptImage")(function* (
   commands: RemoteCommands,
   machine: SshMachine,
   image: ContainerImage,
   runtime: ContainerRuntime,
+  known: Option.Option<ImageDigest>,
 ) {
   const worker = machine.address.name;
   const fields = { worker, host: machine.shell.destination, image, runtime };
   yield* Effect.annotateCurrentSpan(fields);
-  const local = yield* inspectAttemptImage(commands, machine, image, runtime, "preflight");
+  const local = yield* inspectAttemptImage(
+    commands,
+    machine,
+    image,
+    runtime,
+    "preflight",
+    Option.none(),
+    known,
+  );
   if (Option.isSome(local)) {
     yield* Effect.logInfo(
       "Checking the attempt image that the worker has, without pulling it",
       fields,
     );
-    return true;
+    return local;
   }
   const [duration, manifest] = yield* commands
     .inspect("preflight", machine.shell, runtime, ["manifest", "inspect", image])
@@ -98,24 +196,47 @@ export const findAttemptImage = Effect.fn("SshExecutor.findAttemptImage")(functi
     "The worker doesn't have the attempt image, and the registry has it; a pull preflight downloads it",
     manifestFields,
   );
-  return false;
+  return local;
 });
 
-/** Checks the local image before any container starts and pulls it during preflight or when absent. */
+/**
+ * Pulls the attempt image if the machine doesn't have it, or whatever the machine has with `pull`
+ * `always`, and returns the image that containers then start from. If the pull fails, or its
+ * connection ends, the image that the machine has stays in use. An Attempt's pull has no time limit
+ * of its own.
+ */
 export const prepareAttemptImage = Effect.fn("SshExecutor.prepareAttemptImage")(function* (
   commands: RemoteCommands,
   machine: SshMachine,
   image: ContainerImage,
   runtime: ContainerRuntime,
   operation: "preflight" | "prepare",
+  {
+    pull,
+    known,
+    keep,
+  }: {
+    readonly pull: "always" | "if-absent";
+    /** The digest that the image had before, if any. */
+    readonly known: Option.Option<ImageDigest>;
+    /** The ID of the image that the machine's containers start from, which the cleanup keeps. */
+    readonly keep: Option.Option<string>;
+  },
 ) {
   const worker = machine.address.name;
   const fields = { worker, host: machine.shell.destination, image, runtime };
-  yield* Effect.annotateCurrentSpan(fields);
+  yield* Effect.annotateCurrentSpan({ ...fields, pull });
   const gap = (message: string, detail: string) => imageGap(worker, message, detail);
-  const inspect = () => inspectAttemptImage(commands, machine, image, runtime, operation);
+  const inspect = (pulled = Option.none<ImageDigest>()) =>
+    inspectAttemptImage(commands, machine, image, runtime, operation, pulled, known);
   const before = yield* inspect();
-  if (operation === "prepare" && Option.isSome(before)) return;
+  if (pull === "if-absent" && Option.isSome(before)) {
+    yield* Effect.logInfo("Not pulling the attempt image", {
+      ...fields,
+      reason: "The worker has the image, and only a missing one is pulled now",
+    });
+    return before.value;
+  }
   if (Option.isNone(before)) {
     if (
       machine.address.machine._tag === "Provisioned" &&
@@ -133,24 +254,34 @@ export const prepareAttemptImage = Effect.fn("SshExecutor.prepareAttemptImage")(
         fields,
       );
   }
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; ; attempt++) {
     yield* Effect.logInfo("Pulling the attempt image", { ...fields, attempt });
     const [duration, pulled] = yield* commands
-      .inspect(operation, machine.shell, runtime, ["pull", "--quiet", image])
-      .pipe(Effect.timed);
+      .inspect(
+        operation,
+        machine.shell,
+        runtime,
+        [...PULL_ARGS[runtime], image],
+        operation === "prepare" ? "none" : "default",
+      )
+      .pipe(Effect.result, Effect.timed);
     const pullFields = {
       ...fields,
       attempt,
       durationMillis: Duration.toMillis(duration),
-      exitCode: pulled.exitCode,
+      ...(Result.isSuccess(pulled) && { exitCode: pulled.success.exitCode }),
     };
-    if (pulled.exitCode !== 0) {
+    if (Result.isFailure(pulled) || pulled.success.exitCode !== 0) {
+      const message = Result.isFailure(pulled)
+        ? pulled.failure.message
+        : pulled.success.stderr.trim();
       yield* Effect.logWarning("Attempt image pull failed", {
         ...pullFields,
-        stderr: pulled.stderr.trim().slice(0, 1000),
+        [Result.isFailure(pulled) ? "message" : "stderr"]: message.slice(0, 1000),
       });
       const local = yield* inspect();
       if (Option.isNone(local)) {
+        if (Result.isFailure(pulled)) return yield* pulled.failure;
         if (attempt < 3) {
           const delayMillis = attempt === 1 ? 5000 : 15000;
           yield* Effect.logInfo("Retrying the attempt image pull", {
@@ -163,27 +294,53 @@ export const prepareAttemptImage = Effect.fn("SshExecutor.prepareAttemptImage")(
         }
         return yield* gap(
           `SSH worker "${worker}" can't pull the attempt image ${image}`,
-          pulled.stderr.trim() || `${runtime} pull exited with code ${pulled.exitCode}`,
+          message || `${runtime} pull exited with code ${pulled.success.exitCode}`,
         );
       }
       yield* Effect.logWarning(
         "SSH Worker could not pull the Attempt image; its Attempts use the image already on the machine",
-        { ...fields, message: pulled.stderr.trim() },
+        { ...fields, message },
       );
-      return;
+      return local.value;
     }
-    const after = yield* inspect();
+    const after = yield* inspect(pulledDigest(pulled.success.stdout));
     if (Option.isNone(after))
       return yield* gap(
         `Can't inspect the pulled attempt image ${image}`,
         "Image is absent after pull",
       );
-    yield* Effect.logInfo("Pulled the attempt image", {
-      ...pullFields,
-      downloaded: Option.isNone(before) || before.value !== after.value,
-    });
-    yield* removeOldWorkerImages(commands, machine, image, after.value, before, runtime, operation);
-    return;
+    const downloaded = Option.isNone(before) || before.value.id !== after.value.id;
+    yield* Effect.logInfo("Pulled the attempt image", { ...pullFields, downloaded });
+    // Two manifests can have one image ID, so the digest can change without a new image. An image
+    // ID as the earlier digest means that its manifest wasn't known.
+    if (
+      Option.isSome(before) &&
+      before.value.digest !== after.value.digest &&
+      (downloaded || before.value.digest !== idDigest(before.value.id))
+    )
+      yield* Effect.logInfo("The pull changed the worker's attempt image", {
+        ...fields,
+        previousDigest: before.value.digest,
+        digest: after.value.digest,
+      });
+    // Each attempt can pull, and an unchanged image left nothing to remove.
+    if (downloaded || operation === "preflight")
+      yield* removeOldWorkerImages(
+        commands,
+        machine,
+        image,
+        after.value.id,
+        Option.map(before, ({ id }) => id),
+        keep,
+        runtime,
+        operation,
+      );
+    else
+      yield* Effect.logInfo("Not looking for older worker images", {
+        ...fields,
+        reason: "The pull before the attempt didn't change the image",
+      });
+    return after.value;
   }
 });
 
@@ -196,7 +353,7 @@ ids=$("$1" ps --all --quiet --no-trunc)
 
 /**
  * Removes the images of the repository of `image` other than the current one, `currentId`, the
- * newest of the others, which a rollback uses, and those that a container uses. Logs what it
+ * newest of the others, which a rollback uses, `keep`, and those that a container uses. Logs what it
  * removes and any failure without failing: the free disk space check decides whether Attempts
  * start.
  */
@@ -207,6 +364,7 @@ const removeOldWorkerImages = Effect.fn("SshExecutor.removeOldWorkerImages")(
     image: ContainerImage,
     currentId: string,
     before: Option.Option<string>,
+    keep: Option.Option<string>,
     runtime: ContainerRuntime,
     operation: "preflight" | "prepare",
   ) {
@@ -267,12 +425,13 @@ const removeOldWorkerImages = Effect.fn("SshExecutor.removeOldWorkerImages")(
     const selection = oldWorkerImages(
       retained,
       currentId,
-      new Set(
-        used
+      new Set([
+        ...used
           .split("\n")
           .map((id) => id.trim())
           .filter((id) => id.length > 0),
-      ),
+        ...Option.toArray(keep),
+      ]),
     );
     const selectionFields = {
       ...fields,

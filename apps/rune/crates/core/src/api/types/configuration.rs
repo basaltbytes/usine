@@ -139,6 +139,9 @@ pub struct WorkerConfigurationView {
     pub gateway: Option<GatewayView>,
     #[serde(default)]
     pub container: Option<ContainerView>,
+    /// The digest of the image that new attempt containers start from.
+    #[serde(default)]
+    pub image_digest: Option<String>,
     #[serde(default)]
     pub container_limits: Option<ContainerLimitsView>,
     #[serde(default)]
@@ -731,6 +734,7 @@ mod tests {
                     "shmSizeMib": 512,
                     "tmpfsSizeMib": 512
                 },
+                "imageDigest": "sha256:4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b",
                 "containerLimits": {
                     "cpus": 1.5,
                     "memoryMib": 2048,
@@ -783,6 +787,10 @@ mod tests {
         assert_eq!(cfg.workers.len(), 1);
         assert_eq!(cfg.workers[0].port, Some(2222));
         assert_eq!(cfg.workers[0].harnesses[0].harness, "harness-a");
+        assert_eq!(
+            cfg.workers[0].image_digest,
+            Some(format!("sha256:{}", "4b".repeat(32)))
+        );
         assert_eq!(
             cfg.workers[0].container_limits.as_ref().map(|l| l.cpus),
             Some(1.5)

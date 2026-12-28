@@ -8,6 +8,7 @@ import { completes, type StubParent } from "@usine/durable/testing";
 import { Deferred, Effect, Fiber, Option, Layer, Schema } from "effect";
 import { Executor } from "../../src/executor.ts";
 import { ATTEMPT_IMAGE } from "../../src/ssh/ssh.ts";
+import { podmanInfo } from "./fake-containers.ts";
 import { fakeGateway, gatewayRuntime } from "./gateway/support.ts";
 import {
   aloneOnItem,
@@ -27,21 +28,9 @@ import {
 } from "./support.ts";
 
 const CONTAINER = "usine-remote-run_execute_1";
-const info = () => ({
-  version: { Version: "5.4.2" },
-  host: {
-    security: { rootless: true },
-    serviceIsRemote: false,
-    cgroupVersion: "v2",
-    cgroupManager: "systemd",
-    cgroupControllers: ["cpu", "memory", "pids"],
-    kernel: "6.12.43+deb13-amd64",
-    ociRuntime: { name: "crun", version: "crun version 1.21" },
-  },
-});
 const podmanMachine = () => {
   const machine = fakeMachine();
-  machine.state.podmanInfo = jsonKey(info());
+  machine.state.podmanInfo = jsonKey(podmanInfo());
   return machine;
 };
 const sink = {
@@ -153,19 +142,19 @@ describe("rootless Podman", () => {
   it.effect.each([
     [
       "rootful",
-      (value: ReturnType<typeof info>) => {
+      (value: ReturnType<typeof podmanInfo>) => {
         value.host.security.rootless = false;
       },
     ],
     [
       "missing CPU delegation",
-      (value: ReturnType<typeof info>) => {
+      (value: ReturnType<typeof podmanInfo>) => {
         value.host.cgroupControllers = ["memory", "pids"];
       },
     ],
   ] as const)("refuses %s instead of running as the shared SSH user", ([, change]) => {
     const machine = podmanMachine();
-    const value = info();
+    const value = podmanInfo();
     change(value);
     machine.state.podmanInfo = jsonKey(value);
     return Effect.gen(function* () {

@@ -172,18 +172,20 @@ const makeOperatorConfiguration = Effect.gen(function* () {
 
   const view = Effect.fn("OperatorConfiguration.view")(function* (instance: LoadedInstance) {
     const { config } = instance;
-    const [states, findings, slots, preflights, inFlight, pauses, checking] = yield* Effect.all(
-      [
-        controls.states,
-        readFindings,
-        workerStatus.slots,
-        workerStatus.preflights,
-        workerStatus.machines,
-        workerStatus.provisioning,
-        workerStatus.checking,
-      ] as const,
-      { concurrency: "unbounded" },
-    );
+    const [states, findings, slots, preflights, imageDigests, inFlight, pauses, checking] =
+      yield* Effect.all(
+        [
+          controls.states,
+          readFindings,
+          workerStatus.slots,
+          workerStatus.preflights,
+          workerStatus.imageDigests,
+          workerStatus.machines,
+          workerStatus.provisioning,
+          workerStatus.checking,
+        ] as const,
+        { concurrency: "unbounded" },
+      );
     const paused = new Set(states.filter((state) => state.paused).map((state) => state.loop));
     const repositories = yield* Effect.forEach(
       config.repos,
@@ -282,6 +284,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         harnesses: (preflight?.harnesses ?? []).map(({ harness, check }) =>
           HarnessPreflightView.make({ harness, check: checkView(check) }),
         ),
+        imageDigest: imageDigests.get(worker.name) ?? null,
         containerLimits:
           preflight === undefined ? null : Option.getOrNull(preflight.containerLimits),
         findings: preflight?.findings ?? [],

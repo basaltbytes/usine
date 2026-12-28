@@ -6,10 +6,11 @@ use rune::{Cx, El, Env, Runtime, col};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
-    ConfigurationCapabilitiesView, ConfigurationDraft, ConfigurationEntityKey,
-    ConfigurationEntityView, ContainerLimitsView, ContainerView, HarnessPreflightView,
-    HarnessPresentationView, MachineView, NeedView, PreflightCheckView, ProvisioningPauseView,
-    RemovedWorkerView, WorkerConfigurationView, WorkerSlots, WorkersResponse,
+    ConfigurationCapabilitiesView, ConfigurationDraft, ConfigurationEntityCan,
+    ConfigurationEntityKey, ConfigurationEntityView, ContainerLimitsView, ContainerView,
+    HarnessPreflightView, HarnessPresentationView, MachineView, NeedView, PreflightCheckView,
+    ProvisioningPauseView, RemovedWorkerView, WorkerConfigurationView, WorkerSlots,
+    WorkersResponse,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigurationWriteError};
 
@@ -19,6 +20,7 @@ use super::{
 use crate::state::{AppState, CreateEntityStep, NeedAction, Route};
 use crate::ui::scenes::removed_worker;
 use crate::ui::tests_design::{ancestors, is_disabled, keyed};
+use crate::ui::tests_layout::mount_scene;
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -995,4 +997,31 @@ fn workers_toggles_prune_stale_form_inputs_and_invalid_numeric_blocks_save() {
         rt.state.entity_editor.write_error,
         Some(ConfigurationWriteError::ConfigurationInvalid { .. })
     ));
+}
+
+/// Catches a digest that only the form or only the read-only facts show, and a row without one.
+#[test]
+fn worker_page_shows_the_digest_of_the_attempt_image_if_there_is_one() {
+    let digest = format!("sha256:{}", "4b".repeat(32));
+    for editable in [true, false] {
+        for reported in [Some(digest.clone()), None] {
+            let shown = reported.is_some();
+            let (rt, _sent) = mount_scene("worker-detail", (1360.0, 2400.0), |s| {
+                if !editable {
+                    let entity = s.entity_editor.entity.as_mut().expect("entity");
+                    entity.can = Some(ConfigurationEntityCan::default());
+                }
+                let data = s.workers_ui.data.as_mut().expect("workers");
+                let worker = data.workers.iter_mut().find(|w| w.name == "eu-hetzner-1");
+                worker.expect("worker").image_digest = reported;
+            });
+            let texts = collect_texts(&rt);
+            let has = |text: &str| texts.iter().any(|t| t == text);
+            assert!(has("Container image"), "editable: {editable}");
+            // Only the form has this field, so each pass covers the view that it names.
+            assert_eq!(has("Process limit (PIDs)"), editable);
+            assert_eq!(has("Image digest"), shown, "editable: {editable}");
+            assert_eq!(has(&digest), shown, "editable: {editable}");
+        }
+    }
 }

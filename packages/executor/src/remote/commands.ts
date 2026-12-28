@@ -18,6 +18,7 @@ import {
   collectCommand,
   collectOutput,
   type CommandResult,
+  type CommandTimeLimit,
   requireSuccess,
 } from "../child-command.ts";
 import { type ExecutorOperation, ExecutorOperationError } from "../executor.ts";
@@ -46,13 +47,14 @@ export interface RemoteCommands {
    * Runs a remote command and returns its exit code and output without checking the exit code.
    * Fails with an `ExecutorOperationError` whose cause is `HostUnreachable` if the host can't run
    * the command or loses it: an exec transport failure, or an SSH client that exits with
-   * `SSH_FAILURE`.
+   * `SSH_FAILURE`. Ends the command after 10 minutes unless `timeLimit` is `none`.
    */
   readonly inspect: (
     operation: ExecutorOperation,
     shell: RemoteHost,
     command: string,
     args: ReadonlyArray<string>,
+    timeLimit?: CommandTimeLimit,
   ) => Effect.Effect<CommandResult, ExecutorOperationError>;
   /** Runs a remote command and returns its stdout. Fails if it exits non-zero. */
   readonly run: (
@@ -105,6 +107,8 @@ interface ExecuteOptions {
   readonly input?: Stream.Stream<Uint8Array>;
   /** The output limit of `collectOutput`. */
   readonly maxOutputBytes?: number | undefined;
+  /** The time limit of `collectOutput`. */
+  readonly timeLimit?: CommandTimeLimit | undefined;
   /** Applied to the SSH client's message before it goes into an error or a log. */
   readonly scrub?: (text: string) => string;
 }
@@ -185,13 +189,19 @@ export const remoteCommandsFor = Effect.gen(function* () {
     options: ExecuteOptions,
   ) {
     yield* Effect.annotateCurrentSpan({ host: shell.destination, operation });
-    const { input = Stream.empty, maxOutputBytes, scrub = (text: string) => text } = options;
+    const {
+      input = Stream.empty,
+      maxOutputBytes,
+      timeLimit,
+      scrub = (text: string) => text,
+    } = options;
     if (shell._tag === "ExecShell")
       return yield* collectOutput(
         operation,
         invocation.command,
         shell.transport.run(remoteCommandLine(shell, invocation), remoteInput(shell, input)),
         maxOutputBytes,
+        timeLimit,
       );
     const result = yield* collectCommand(
       spawner,
@@ -200,6 +210,7 @@ export const remoteCommandsFor = Effect.gen(function* () {
       sshArguments(shell, invocation),
       { env: { ...shell.sshEnvironment }, extendEnv: false, stdin: remoteInput(shell, input) },
       maxOutputBytes,
+      timeLimit,
     );
     if (result.exitCode !== SSH_FAILURE) return result;
     const cause = HostUnreachable.make({
@@ -231,8 +242,9 @@ export const remoteCommandsFor = Effect.gen(function* () {
     shell: RemoteHost,
     command: string,
     args: ReadonlyArray<string>,
+    timeLimit?: CommandTimeLimit,
   ): Effect.Effect<CommandResult, ExecutorOperationError> =>
-    execute(operation, shell, { command, args }, {});
+    execute(operation, shell, { command, args }, { timeLimit });
 
   const run = Effect.fn("RemoteExecutor.run")(function* (
     operation: ExecutorOperation,

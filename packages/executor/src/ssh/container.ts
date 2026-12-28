@@ -1,4 +1,4 @@
-import { findAttemptImage, prepareAttemptImage } from "./image.ts";
+import { findAttemptImage, isMovingImage, type LocalImage, prepareAttemptImage } from "./image.ts";
 import { reclaimOnceFor } from "../remote/reclaim.ts";
 import { detectRuntime, verifyPodmanLimits } from "./runtime.ts";
 import { type ContainerRuntime, runtimeOptions } from "../remote/runtime.ts";
@@ -8,10 +8,15 @@ import { catalog, workerImageInputs } from "@usine/agents/harness";
 import type { Harness } from "@usine/core/agent/brain";
 import type { InstanceId } from "@usine/core/instance";
 import { safeSegment } from "@usine/core/repository";
-import { ContainerImage, ContainerScratchMib, type WorkerName } from "@usine/core/worker";
+import {
+  ContainerImage,
+  ContainerScratchMib,
+  type ImageDigest,
+  type WorkerName,
+} from "@usine/core/worker";
 import { Duration, Effect, Option, Random, Schema } from "effect";
 import { unreachableHost } from "../child-command.ts";
-import { type PreflightImage, WorkerCapabilityError } from "../executor.ts";
+import { type ExecutorOperation, type PreflightImage, WorkerCapabilityError } from "../executor.ts";
 import { keyedLockFor } from "../keyed-lock.ts";
 import type { RemoteCommands } from "../remote/commands.ts";
 import {
@@ -88,6 +93,25 @@ type ContainerCheck =
 const containerGap = (worker: WorkerName, message: string, cause: unknown) =>
   WorkerCapabilityError.make({ worker, capability: "container", message, cause });
 
+/** A machine that is ready for containers from `image`. */
+interface PreparedMachine {
+  readonly store: ContainerStore;
+  readonly image: LocalImage;
+}
+
+/**
+ * Whether usine just created the machine for an Attempt (`new`), or the machine ran a preflight or
+ * an Attempt before (`existing`), as for a recovery.
+ */
+type MachineUse = "new" | "existing";
+
+/**
+ * Returns the reference that starts containers from `local`, the image that `image` names on the
+ * machine: the image ID if the tag of `image` can move, so that no later pull changes it.
+ */
+const startImage = (image: ContainerImage, local: LocalImage): ContainerImage =>
+  isMovingImage(image) ? ContainerImage.make(local.id) : image;
+
 /**
  * Returns the container operations of the SSH executor: the preflight checks of a Worker's
  * container runtime and image, the isolation they found, a container for a preflight's harness probes, and
@@ -99,24 +123,169 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
   instanceId: InstanceId,
 ) {
   const containers = yield* containersFor(commands);
-  /** The container store of each machine whose shared caches are prepared. */
-  const preparedCaches = new WeakMap<SshMachine, ContainerStore>();
-  const cacheLocks = yield* keyedLockFor<WorkerName>();
-  /** Prepares the shared caches once per machine, and returns the container store that has them. */
-  const prepareCaches = Effect.fn("SshExecutor.prepareSharedCaches")(
-    function* (machine: SshMachine, image: ContainerImage, runtime: ContainerRuntime) {
-      const fields = {
-        worker: machine.address.name,
-        host: machine.shell.destination,
-        image,
+  /**
+   * The container store of each machine whose shared caches are prepared, and the last image on it
+   * whose user passed `verifyUser`.
+   */
+  const preparedMachines = new WeakMap<SshMachine, PreparedMachine>();
+  /** The IDs of the images whose user passed `verifyUser`, by connection. */
+  const passedImages = new WeakMap<SshWorkerAddress, Set<string>>();
+  /** The digest of the last image that passed `verifyUser`, by connection. */
+  const imageDigests = new WeakMap<SshWorkerAddress, ImageDigest>();
+  const lockKey = (machine: SshMachine) => `${machine.address.name} ${machine.shell.destination}`;
+  const imageLocks = yield* keyedLockFor<string>();
+  /** One preflight or Attempt at a time pulls a machine's image, until it has checked the image. */
+  const imageLock = (machine: SshMachine) => imageLocks.withLock(lockKey(machine));
+  const checkLocks = yield* keyedLockFor<string>();
+  /**
+   * One preflight or Attempt at a time checks a machine's image and records the result. It's never
+   * held during a pull, so a `defer` preflight, which takes only this one, doesn't wait for a
+   * download. Taken after `imageLock`.
+   */
+  const checkLock = (machine: SshMachine) => checkLocks.withLock(lockKey(machine));
+
+  /**
+   * Checks that the user of `local`, the image that `image` names, has the SSH user's ID, so the
+   * containers can write the checkouts. An Attempt skips an image that passed on the connection.
+   */
+  const verifyUser = Effect.fn("SshExecutor.verifyAttemptImageUser")(function* (
+    machine: SshMachine,
+    image: ContainerImage,
+    local: LocalImage,
+    runtime: ContainerRuntime,
+    operation: Extract<ExecutorOperation, "preflight" | "prepare">,
+  ) {
+    const worker = machine.address.name;
+    const host = machine.shell.destination;
+    const fields = { worker, host, image, imageId: local.id, runtime };
+    const refused = (message: string, cause: unknown) =>
+      WorkerCapabilityError.make({
+        worker,
+        capability: "container",
+        refusedImage: Option.some(image),
+        message,
+        cause,
+      });
+    yield* Effect.annotateCurrentSpan(fields);
+    const passed = passedImages.get(machine.address) ?? new Set();
+    passedImages.set(machine.address, passed);
+    if (operation === "prepare" && passed.has(local.id)) {
+      yield* Effect.logInfo("Not checking the user of the attempt image again", {
+        ...fields,
+        reason: "The image passed the check on this connection",
+      });
+      return;
+    }
+    passed.delete(local.id);
+    const [probeDuration, ids] = yield* commands
+      .inspect(operation, machine.shell, "sh", [
+        "-c",
+        USER_IDS_SCRIPT,
+        "sh",
         runtime,
-      };
-      yield* Effect.annotateCurrentSpan(fields);
-      const prepared = preparedCaches.get(machine);
-      if (prepared !== undefined) {
-        yield* Effect.logDebug("Shared caches already prepared on this machine", fields);
-        return prepared;
-      }
+        startImage(image, local),
+      ])
+      .pipe(Effect.timed);
+    yield* Effect.logInfo("Ran the attempt image user probe", {
+      ...fields,
+      durationMillis: Duration.toMillis(probeDuration),
+      exitCode: ids.exitCode,
+    });
+    if (ids.exitCode !== 0)
+      return yield* refused(
+        `SSH worker "${worker}" can't run the attempt image ${image}`,
+        new Error(ids.stderr.trim() || `exit code ${ids.exitCode}`),
+      );
+    const [hostId, hostGid, imageId, imageGid] = yield* decodeUserIds(
+      ids.stdout.trim().split(/\s+/u),
+    ).pipe(
+      Effect.mapError((cause) =>
+        refused("The image user probe returned invalid UID/GID values", cause),
+      ),
+    );
+    if (hostId !== imageId || hostGid !== imageGid)
+      return yield* refused(
+        `The attempt image ${image} runs as user ID ${imageId} and group ID ${imageGid}, and the SSH user of worker "${worker}" has ID ${hostId} and group ID ${hostGid}, so its containers can't write the checkouts. Build the image with --build-arg USINE_UID=${hostId}.`,
+        new Error(`user IDs ${hostId} and ${imageId}`),
+      );
+    passed.add(local.id);
+  });
+
+  /**
+   * Returns the image that `image` names on the machine, unchecked, after a pull as
+   * `prepareAttemptImage` does it. The caller holds `imageLock`.
+   */
+  const pullImage = (
+    machine: SshMachine,
+    image: ContainerImage,
+    runtime: ContainerRuntime,
+    operation: "preflight" | "prepare",
+    pull: "always" | "if-absent",
+  ) =>
+    Effect.suspend(() =>
+      prepareAttemptImage(commands, machine, image, runtime, operation, {
+        pull,
+        known: Option.fromUndefinedOr(imageDigests.get(machine.address)),
+        keep: Option.map(
+          Option.fromUndefinedOr(preparedMachines.get(machine)),
+          (prepared) => prepared.image.id,
+        ),
+      }),
+    );
+
+  /**
+   * Checks `local`, the image that `image` names on the machine, with `verifyUser`, and records its
+   * digest. If the check fails, the containers keep the image that passed before. The caller holds
+   * `checkLock`.
+   */
+  const acceptImage = Effect.fn("SshExecutor.acceptAttemptImage")(function* (
+    machine: SshMachine,
+    image: ContainerImage,
+    local: LocalImage,
+    runtime: ContainerRuntime,
+    operation: "preflight" | "prepare",
+  ) {
+    yield* Effect.annotateCurrentSpan({ worker: machine.address.name, image, imageId: local.id });
+    yield* verifyUser(machine, image, local, runtime, operation);
+    imageDigests.set(machine.address, local.digest);
+  });
+
+  /**
+   * Resolves the machine's image and prepares the shared caches, once per machine, and returns the
+   * result. On a `new` machine it pulls a moving tag first, because the machine's snapshot can have
+   * an older image; otherwise it pulls only a missing image.
+   */
+  const prepareMachine = Effect.fn("SshExecutor.prepareSharedCaches")(function* (
+    machine: SshMachine,
+    image: ContainerImage,
+    runtime: ContainerRuntime,
+    use: MachineUse,
+  ) {
+    const fields = {
+      worker: machine.address.name,
+      host: machine.shell.destination,
+      image,
+      runtime,
+    };
+    yield* Effect.annotateCurrentSpan({ ...fields, use });
+    const alreadyPrepared = Effect.sync(() =>
+      Option.fromUndefinedOr(preparedMachines.get(machine)),
+    ).pipe(
+      Effect.tap((prepared) =>
+        Option.isSome(prepared)
+          ? Effect.logInfo("Not preparing the attempt image and the shared caches again", {
+              ...fields,
+              reason: "They are ready on this machine",
+            })
+          : Effect.void,
+      ),
+    );
+    // A prepared machine doesn't wait for another preparation's download.
+    const earlier = yield* alreadyPrepared;
+    if (Option.isSome(earlier)) return earlier.value;
+    return yield* Effect.gen(function* () {
+      const meanwhile = yield* alreadyPrepared;
+      if (Option.isSome(meanwhile)) return meanwhile.value;
       const detected = yield* detectRuntime(commands, machine);
       if (Option.isNone(detected) || detected.value.runtime !== runtime)
         return yield* containerGap(
@@ -124,19 +293,23 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
           "The machine's container runtime differs from its last preflight. Run preflight before starting attempts.",
           new Error("container runtime changed"),
         );
-      yield* prepareAttemptImage(commands, machine, image, runtime, "prepare");
-      yield* containers.prepareCaches(
-        "prepare",
-        machine.shell,
-        image,
-        machine.address.name,
-        runtime,
-      );
-      preparedCaches.set(machine, detected.value.store);
-      return detected.value.store;
-    },
-    (effect, machine) => effect.pipe(cacheLocks.withLock(machine.address.name)),
-  );
+      const pull = use === "new" && isMovingImage(image) ? "always" : "if-absent";
+      const local = yield* pullImage(machine, image, runtime, "prepare", pull);
+      return yield* Effect.gen(function* () {
+        yield* acceptImage(machine, image, local, runtime, "prepare");
+        yield* containers.prepareCaches(
+          "prepare",
+          machine.shell,
+          startImage(image, local),
+          machine.address.name,
+          runtime,
+        );
+        const prepared: PreparedMachine = { store: detected.value.store, image: local };
+        preparedMachines.set(machine, prepared);
+        return prepared;
+      }).pipe(checkLock(machine));
+    }).pipe(imageLock(machine));
+  });
   const isolations = new WeakMap<SshWorkerAddress, AttemptIsolation>();
   const process = `${yield* Random.nextInt}:${yield* Random.nextInt}`;
 
@@ -259,48 +432,18 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
   });
 
   /**
-   * Checks the Attempt image on the machine for preflight: its user has the SSH user's ID, so the
-   * containers can write the checkouts, the shared caches are prepared, and the shared pnpm store
-   * can be measured.
+   * Prepares the shared caches with the checked Attempt image `local` for preflight, and measures
+   * the shared pnpm store.
    */
-  const verifyImage = Effect.fn("SshExecutor.verifyAttemptImage")(function* (
+  const verifyCaches = Effect.fn("SshExecutor.verifySharedCaches")(function* (
     machine: SshMachine,
-    image: ContainerImage,
+    local: LocalImage,
     { runtime, store }: RuntimeStore,
   ) {
     const worker = machine.address.name;
     const host = machine.shell.destination;
+    const image = startImage(imageFor(machine), local);
     yield* Effect.annotateCurrentSpan({ worker, host, image, runtime });
-    const [probeDuration, ids] = yield* commands
-      .inspect("preflight", machine.shell, "sh", ["-c", USER_IDS_SCRIPT, "sh", runtime, image])
-      .pipe(Effect.timed);
-    yield* Effect.logInfo("Ran the attempt image user probe", {
-      worker,
-      host,
-      image,
-      runtime,
-      durationMillis: Duration.toMillis(probeDuration),
-      exitCode: ids.exitCode,
-    });
-    if (ids.exitCode !== 0)
-      return yield* containerGap(
-        worker,
-        `SSH worker "${worker}" can't run the attempt image ${image}`,
-        new Error(ids.stderr.trim() || `exit code ${ids.exitCode}`),
-      );
-    const [hostId, hostGid, imageId, imageGid] = yield* decodeUserIds(
-      ids.stdout.trim().split(/\s+/u),
-    ).pipe(
-      Effect.mapError((cause) =>
-        containerGap(worker, "The image user probe returned invalid UID/GID values", cause),
-      ),
-    );
-    if (hostId !== imageId || hostGid !== imageGid)
-      return yield* containerGap(
-        worker,
-        `The attempt image ${image} runs as user ID ${imageId} and group ID ${imageGid}, and the SSH user of worker "${worker}" has ID ${hostId} and group ID ${hostGid}, so its containers can't write the checkouts. Build the image with --build-arg USINE_UID=${hostId}.`,
-        new Error(`user IDs ${hostId} and ${imageId}`),
-      );
     yield* containers
       .prepareCaches("preflight", machine.shell, image, worker, runtime)
       .pipe(
@@ -308,7 +451,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
           containerGap(worker, `Can't prepare the shared caches: ${error.message}`, error),
         ),
       );
-    preparedCaches.set(machine, store);
+    preparedMachines.set(machine, { store, image: local });
     const size = yield* commands
       .run("preflight", machine.shell, runtime, [
         "run",
@@ -340,9 +483,9 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
 
   /**
    * Checks the machine's runtime for preflight, pulls the Attempt image if `preflightImage` is
-   * `pull`, checks the image with `verifyImage`, and finds the limits of each container when
+   * `pull`, checks the image with `verifyUser` and `verifyCaches`, and finds the limits of each container when
    * `slots` Attempts run on the machine at once. With `defer`, a machine without the image skips
-   * `verifyImage`, and the result gives the image as `missing`. Only a machine without runtime
+   * these checks, and the result gives the image as `missing`. Only a machine without runtime
    * runs attempts as the SSH user, which the result reports as degraded; with a runtime, any
    * failure fails the preflight.
    */
@@ -358,6 +501,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
     const selected = yield* detectRuntime(commands, machine);
     if (Option.isNone(selected)) {
       yield* recordSharedUser(machine);
+      imageDigests.delete(machine.address);
       return {
         _tag: "SharedUser",
         degraded:
@@ -365,30 +509,55 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
       } satisfies ContainerCheck;
     }
     const { runtime } = selected.value;
-    const present =
+    const checkImage = Effect.fnUntraced(function* (local: LocalImage) {
+      yield* acceptImage(machine, image, local, runtime, "preflight");
+      yield* verifyCaches(machine, local, selected.value);
+    });
+    const checked =
       preflightImage === "pull"
-        ? yield* prepareAttemptImage(commands, machine, image, runtime, "preflight").pipe(
-            Effect.as(true),
+        ? yield* pullImage(machine, image, runtime, "preflight", "always").pipe(
+            Effect.tap((local) => checkImage(local).pipe(checkLock(machine))),
+            Effect.asSome,
+            imageLock(machine),
           )
-        : yield* findAttemptImage(commands, machine, image, runtime);
-    if (present) yield* verifyImage(machine, image, selected.value);
-    // An Attempt that starts before the image is checked pulls it with the shared caches.
-    else preparedCaches.delete(machine);
+        : yield* Effect.gen(function* () {
+            const local = yield* findAttemptImage(
+              commands,
+              machine,
+              image,
+              runtime,
+              Option.fromUndefinedOr(imageDigests.get(machine.address)),
+            );
+            if (Option.isSome(local)) yield* checkImage(local.value);
+            else {
+              // An Attempt that starts before the image is checked pulls it with the shared caches.
+              preparedMachines.delete(machine);
+              imageDigests.delete(machine.address);
+            }
+            return local;
+          }).pipe(checkLock(machine));
     const { settings, limits } = yield* recordContainer(machine, selected.value, slots);
     return {
       _tag: "Container",
-      settings,
+      settings: Option.match(checked, {
+        onNone: () => settings,
+        onSome: (local) => ({ ...settings, image: startImage(image, local) }),
+      }),
       limits,
-      image: present ? "verified" : "missing",
+      image: Option.isSome(checked) ? "verified" : "missing",
     } satisfies ContainerCheck;
   });
 
   /**
    * Returns the isolation from the last preflight for this connection configuration, with the
-   * container store of this machine, or detects and logs it. Without a preflight, it derives unset
+   * container store and the last checked image of this machine, or detects and logs it. Without a preflight, it derives unset
    * limits using the original slot count for a fixed machine, or one slot for a provisioned machine.
+   * `use` decides which image `prepareMachine` pulls.
    */
-  const isolationOf = Effect.fn("SshExecutor.isolation")(function* (machine: SshMachine) {
+  const isolationOf = Effect.fn("SshExecutor.isolation")(function* (
+    machine: SshMachine,
+    use: MachineUse = "existing",
+  ) {
     const recorded = isolations.get(machine.address);
     const fields = { worker: machine.address.name, host: machine.shell.destination };
     yield* Effect.annotateCurrentSpan(fields);
@@ -399,18 +568,67 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
       });
       if (recorded._tag === "SharedUser") return recorded;
       const { settings } = recorded;
-      const store = yield* prepareCaches(machine, settings.image, settings.runtime);
-      return { _tag: "Container", settings: { ...settings, store } } satisfies AttemptIsolation;
+      const { store, image } = yield* prepareMachine(
+        machine,
+        settings.image,
+        settings.runtime,
+        use,
+      );
+      return {
+        _tag: "Container",
+        settings: { ...settings, store, image: startImage(settings.image, image) },
+      } satisfies AttemptIsolation;
     }
     const selected = yield* detectRuntime(commands, machine);
     if (Option.isNone(selected)) return yield* recordSharedUser(machine);
-    yield* prepareCaches(machine, imageFor(machine), selected.value.runtime);
+    const { image } = yield* prepareMachine(
+      machine,
+      imageFor(machine),
+      selected.value.runtime,
+      use,
+    );
     const { settings } = yield* recordContainer(
       machine,
       selected.value,
       Option.isSome(machine.provisioned) ? 1 : (machine.address.maxConcurrentAttempts ?? 1),
     );
-    return { _tag: "Container", settings } satisfies AttemptIsolation;
+    return {
+      _tag: "Container",
+      settings: { ...settings, image: startImage(settings.image, image) },
+    } satisfies AttemptIsolation;
+  });
+
+  /**
+   * Pulls the machine's image before a new Attempt's container starts from it, if its tag can move,
+   * and returns `settings` with the checked image, so the container gets the latest build.
+   */
+  const refreshImage = Effect.fn("SshExecutor.refreshAttemptImage")(function* (
+    machine: SshMachine,
+    settings: ContainerSettings,
+  ) {
+    const image = imageFor(machine);
+    const { runtime, store } = settings;
+    const fields = { worker: machine.address.name, host: machine.shell.destination, image };
+    yield* Effect.annotateCurrentSpan(fields);
+    if (!isMovingImage(image)) {
+      yield* Effect.logInfo("Not pulling the attempt image before the attempt", {
+        ...fields,
+        reason: "Its reference names one build",
+      });
+      return settings;
+    }
+    const local = yield* pullImage(machine, image, runtime, "prepare", "always").pipe(
+      Effect.tap((pulled) =>
+        acceptImage(machine, image, pulled, runtime, "prepare").pipe(
+          Effect.andThen(
+            Effect.sync(() => preparedMachines.set(machine, { store, image: pulled })),
+          ),
+          checkLock(machine),
+        ),
+      ),
+      imageLock(machine),
+    );
+    return { ...settings, image: startImage(image, local) };
   });
 
   /**
@@ -470,7 +688,13 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
   return {
     operations: containers,
     verify,
+    /** Returns the image that `usine.yaml` names for the machine's containers, or the default. */
+    imageFor,
     isolation: isolationOf,
+    refreshImage,
+    /** Returns the digest of the image that new containers of the connection `address` start from. */
+    imageDigestOf: (address: SshWorkerAddress) =>
+      Effect.sync(() => Option.fromUndefinedOr(imageDigests.get(address))),
     preflightShell,
     reclaim,
   };

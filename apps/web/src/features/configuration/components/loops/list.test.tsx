@@ -380,6 +380,20 @@ describe("Workers page", () => {
     );
   });
 
+  it("shows the digest of the image that a Worker's attempts start from", async () => {
+    const digest = `sha256:${"4b".repeat(32)}`;
+    const checked = Schema.decodeUnknownSync(ConfigurationView)({
+      ...configurationJson,
+      workers: configurationJson.workers.map((worker) =>
+        worker.name === "eu-1" ? { ...worker, imageDigest: digest } : worker,
+      ),
+    });
+    assert.include(
+      text(await render(() => <WorkerDetail name="eu-1" configuration={checked} />)),
+      `Image digest ${digest}`,
+    );
+  });
+
   it("lists the findings of a Worker's last machine preflight, and nothing without any", async () => {
     const finding =
       "The SSH user can't read the kernel journal or ring buffer on usine@eu-1, so out-of-memory kills record no process names.";

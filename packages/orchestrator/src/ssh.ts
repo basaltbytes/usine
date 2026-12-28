@@ -311,6 +311,7 @@ export const sshStepExecutorLayer = (
               .removeWorker(worker)
               .pipe(Effect.tap(() => Effect.sync(() => initialized.delete(worker)))),
         },
+        imageDigests: machines.imageDigests,
         ...Option.match(provisioned, { onNone: () => ({}), onSome: (machines) => ({ machines }) }),
       });
     }),

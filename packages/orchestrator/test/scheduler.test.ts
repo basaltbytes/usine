@@ -4,14 +4,12 @@ import { PluginName } from "@usine/core/plugin";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceScope } from "@usine/core/access";
 import { ChangeBus, changeBusLayer, type ScopedChange } from "@usine/core/changes";
-import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import type { Agent } from "@usine/core/agent";
 import { HarnessUnavailableError } from "@usine/core/agent/capability";
 import { Attempt, AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
-import { InstanceDirectory } from "@usine/core/instance";
 import { rawItemRef, ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
@@ -67,11 +65,22 @@ import { sshStepExecutorLayer } from "../src/ssh.ts";
 import { type WorkerPreflight, WorkerStatus } from "../src/worker-status.ts";
 import { fixedConfigLayer } from "./support/current-instance.ts";
 import { testAppLayer } from "./support/github-app.ts";
-import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
+import { writeInstanceFiles } from "./support/instance-folder.ts";
 import { attachedSourcesLayer, schedulerTestLayer } from "./support/sources.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { RunningSources } from "../src/plugins/supervisor.ts";
 import { startupChecked } from "./support/startup-checks.ts";
+import {
+  instanceFiles,
+  type LocalWorkers,
+  localWorkers,
+  pausedWorker,
+  sshWorker,
+  usineYaml,
+  withInstance,
+  withWorkers,
+  writeLocalWorkers,
+} from "./support/worker-instance.ts";
 import { gitHubPlugin } from "@usine/plugin-github";
 import { payloadLabels as gitHubLabels } from "@usine/github/items";
 import { gitHubSourceStreams } from "@usine/plugin-github";
@@ -370,93 +379,6 @@ describe("Worker scheduler startup", () => {
     ),
   );
 });
-
-type LocalWorkers = ReadonlyArray<readonly [name: string, slots: number]>;
-
-const localWorkers = (workers: LocalWorkers) =>
-  workers
-    .map(
-      ([name, max]) => `  - name: ${name}
-    kind: local
-    max_concurrent_attempts: ${max}
-`,
-    )
-    .join("");
-
-const writeLocalWorkers = (root: InstanceDirectory, workers: LocalWorkers) =>
-  writeInstanceFiles(root, [["usine.yaml", usineYaml(localWorkers(workers))]]);
-
-const pausedWorker = (name: string, max: number) => `  - name: ${name}
-    kind: local
-    max_concurrent_attempts: ${max}
-    paused: true
-`;
-
-const sshWorker = (name: string, max: number, destination = `usine@${name}`) => `  - name: ${name}
-    kind: ssh
-    max_concurrent_attempts: ${max}
-    destination: ${destination}
-    root: /srv/usine
-`;
-
-const usineYaml = (workers: string) => `version: 1
-repos:
-  - name: basaltbytes/usine
-workers:
-${workers}`;
-
-const instanceFiles = (workers: string) =>
-  [
-    ["usine.yaml", usineYaml(workers)],
-    [
-      "agents/developer.md",
-      `---
-harness: codex
-model: gpt-5.6-sol
-effort: high
----
-Implement the issue.
-`,
-    ],
-    [
-      "loops/start-dev.md",
-      `---
-trigger:
-  on: github.issue
-  if: item.labels.nodes.exists(label, label.name == "ready")
-agent: developer
-step: implement
----
-Implement issue #{{ item.number }}.
-`,
-    ],
-  ] as const;
-
-/** Runs `test` against a reloadable instance in a new folder with `files`. */
-const withInstance = <A, E>(
-  files: ReadonlyArray<readonly [string, string]>,
-  test: (
-    root: InstanceDirectory,
-  ) => Effect.Effect<A, E, CurrentInstance | FileSystem.FileSystem | Path.Path>,
-) =>
-  Effect.gen(function* () {
-    const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
-      prefix: "usine-workers-",
-    });
-    const root = InstanceDirectory.make(directory);
-    yield* writeInstanceFiles(root, files);
-    return yield* test(root).pipe(Effect.provide(reloadableInstanceLayer(root)));
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
-
-/**
- * Runs `test` against a reloadable instance in a new folder whose `usine.yaml` declares `workers`.
- */
-const withWorkers = <A, E>(
-  workers: string,
-  test: (
-    root: InstanceDirectory,
-  ) => Effect.Effect<A, E, CurrentInstance | FileSystem.FileSystem | Path.Path>,
-) => withInstance(instanceFiles(workers), test);
 
 /** Builds the scheduler on the current instance with a `recordingExecutor`, and checks its Workers. */
 const schedulerContext = (
@@ -1377,20 +1299,19 @@ describe("Worker scheduler on reload", () => {
       ),
   );
 
-  it.effect(
-    "fails an Attempt on a Worker out of disk space for a retry and holds the Worker until a preflight passes",
-    () =>
+  it.effect.each(["disk", "container"] as const)(
+    "fails an Attempt on a Worker with a %s failure for a retry and holds the Worker until a preflight passes",
+    (capability) =>
       withWorkers(localWorkers([["local", 1]]), () =>
         Effect.gen(function* () {
           const preflighted: Array<string> = [];
-          const message =
-            'SSH worker "local" has 1.0 GiB free on /, below its threshold of 10 GiB.';
+          const message = 'SSH worker "local" can\'t run an attempt.';
           const context = yield* schedulerContext(preflighted, {
             prepareFailure: WorkerCapabilityError.make({
               worker: local,
-              capability: "disk",
+              capability,
               message,
-              cause: new Error("/=1.0 GiB"),
+              cause: new Error("the machine isn't ready"),
             }),
           });
           const steps = Context.get(context, StepExecutor);
@@ -1408,7 +1329,7 @@ describe("Worker scheduler on reload", () => {
           )?.prerequisites;
           assert(prerequisites !== undefined && Option.isSome(prerequisites));
           assert(prerequisites.value._tag === "Failed");
-          assert.deepStrictEqual(prerequisites.value.capability, Option.some("disk"));
+          assert.deepStrictEqual(prerequisites.value.capability, Option.some(capability));
           assert.strictEqual(
             (yield* status.slots).find(({ worker }) => worker === local)?.capacity,
             0,
@@ -1818,6 +1739,7 @@ const sshSchedulerContext = (
         Effect.sync(() => {
           events.push(`remove ${worker}`);
         }),
+      imageDigests: Effect.succeed(new Map()),
     });
     return yield* Layer.build(
       sshStepExecutorLayer(

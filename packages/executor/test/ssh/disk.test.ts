@@ -1,4 +1,5 @@
 // @module-tag timing
+import { fakeImageId } from "./fake-images.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { ContainerImage, MinFreeDiskGib } from "@usine/core/worker";
 import { Effect, Fiber, Layer, Option } from "effect";
@@ -21,6 +22,9 @@ import {
 } from "./support.ts";
 
 const REPOSITORY = imageRepository(ATTEMPT_IMAGE);
+
+/** Returns the image ID of `fakeImageId` without its algorithm, as the cleanup prints it. */
+const bareId = (prefix: string) => fakeImageId(prefix).replace("sha256:", "");
 
 const linesOf = (machine: ReturnType<typeof fakeMachine>) =>
   machine.state.calls.map(({ line }) => line);
@@ -159,11 +163,11 @@ describe("older worker images on an SSH Worker", () => {
     const machine = fakeMachine();
     machine.state.docker = "running";
     machine.state.freeDiskGib = 3.5;
-    machine.state.pulledImageId = "sha256:c0";
+    machine.state.pulledImageId = fakeImageId("c0");
     machine.state.workerImages = [
-      `sha256:c0 ${REPOSITORY} current 2026-11-13 08:00:00 +0000 UTC`,
-      `sha256:b0 ${REPOSITORY} previous 2026-11-12 08:00:00 +0000 UTC`,
-      `sha256:a1 ${REPOSITORY} older 2026-11-11 08:00:00 +0000 UTC`,
+      `${fakeImageId("c0")} ${REPOSITORY} current 2026-11-13 08:00:00 +0000 UTC`,
+      `${fakeImageId("b0")} ${REPOSITORY} previous 2026-11-12 08:00:00 +0000 UTC`,
+      `${fakeImageId("a1")} ${REPOSITORY} older 2026-11-11 08:00:00 +0000 UTC`,
     ];
     return Effect.gen(function* () {
       const executor = yield* Executor;
@@ -178,12 +182,12 @@ describe("older worker images on an SSH Worker", () => {
     ({ configured, listed }) => {
       const machine = fakeMachine();
       machine.state.docker = "running";
-      machine.state.pulledImageId = "sha256:c0";
+      machine.state.pulledImageId = fakeImageId("c0");
       machine.state.workerImages = [
-        `sha256:c0 ${listed} current 2026-11-13 08:00:00 +0000 UTC`,
-        `sha256:b0 ${listed} previous 2026-11-12 08:00:00 +0000 UTC`,
-        `sha256:a0 ${listed} older 2026-11-11 08:00:00 +0000 UTC`,
-        `sha256:ff private.example.com/${listed} older 2026-11-10 08:00:00 +0000 UTC`,
+        `${fakeImageId("c0")} ${listed} current 2026-11-13 08:00:00 +0000 UTC`,
+        `${fakeImageId("b0")} ${listed} previous 2026-11-12 08:00:00 +0000 UTC`,
+        `${fakeImageId("a0")} ${listed} older 2026-11-11 08:00:00 +0000 UTC`,
+        `${fakeImageId("ff")} private.example.com/${listed} older 2026-11-10 08:00:00 +0000 UTC`,
       ];
       return Effect.gen(function* () {
         const executor = yield* Executor;
@@ -210,10 +214,10 @@ describe("older worker images on an SSH Worker", () => {
     const listed = REPOSITORY;
     const machine = fakeMachine();
     machine.state.docker = "running";
-    machine.state.imageId = "sha256:a0";
+    machine.state.imageId = fakeImageId("a0");
     machine.state.workerImages = [
-      `sha256:a0 ${listed} latest 2026-11-10 08:00:00 +0000 UTC`,
-      "sha256:ff <none> <none> 2026-11-01 08:00:00 +0000 UTC",
+      `${fakeImageId("a0")} ${listed} latest 2026-11-10 08:00:00 +0000 UTC`,
+      `${fakeImageId("ff")} <none> <none> 2026-11-01 08:00:00 +0000 UTC`,
     ];
     machine.state.beforePull = Effect.sync(() => {
       machine.state.workerImages = machine.state.workerImages.map((line) =>
@@ -221,7 +225,7 @@ describe("older worker images on an SSH Worker", () => {
           ? line.replace(`${listed} latest`, "<none> <none>")
           : line,
       );
-      const day = machine.state.pulledImageId === "sha256:b0" ? 11 : 12;
+      const day = machine.state.pulledImageId === fakeImageId("b0") ? 11 : 12;
       machine.state.workerImages.push(
         `${machine.state.pulledImageId} ${listed} latest 2026-11-${day} 08:00:00 +0000 UTC`,
       );
@@ -234,23 +238,25 @@ describe("older worker images on an SSH Worker", () => {
       },
     }).pipe(Layer.provide(noGateway));
     return Effect.gen(function* () {
-      machine.state.pulledImageId = "sha256:b0";
+      machine.state.pulledImageId = fakeImageId("b0");
       yield* Effect.gen(function* () {
         const executor = yield* Executor;
         yield* executor.preflight(WORKER, [], 1);
       }).pipe(Effect.scoped, Effect.provide(layer));
       assert.lengthOf(machine.state.imageRemovals, 0);
-      const retained = machine.state.workerImages.find((line) => line.startsWith("sha256:a0 "));
+      const retained = machine.state.workerImages.find((line) =>
+        line.startsWith(`${fakeImageId("a0")} `),
+      );
       assert.strictEqual(retained?.split(" ")[1], listed);
-      machine.state.pulledImageId = "sha256:c0";
+      machine.state.pulledImageId = fakeImageId("c0");
       yield* Effect.gen(function* () {
         const executor = yield* Executor;
         yield* executor.preflight(WORKER, [], 1);
       }).pipe(Effect.scoped, Effect.provide(layer));
       assert.deepStrictEqual(machine.state.workerImages.map((line) => line.split(" ")[0]).sort(), [
-        "sha256:b0",
-        "sha256:c0",
-        "sha256:ff",
+        fakeImageId("b0"),
+        fakeImageId("c0"),
+        fakeImageId("ff"),
       ]);
       assert.lengthOf(machine.state.imageRemovals, 1);
     });
@@ -259,20 +265,20 @@ describe("older worker images on an SSH Worker", () => {
   it.effect("keeps another repository's tag when a mutable worker image rolls back", () => {
     const machine = fakeMachine();
     machine.state.docker = "running";
-    machine.state.imageId = "sha256:a0";
-    machine.state.pulledImageId = "sha256:b0";
-    const previous = `sha256:c0 ${REPOSITORY} 1.0 2026-11-12 08:00:00 +0000 UTC`;
-    const unrelated = "sha256:a0 team/tools a 2026-11-11 08:00:00 +0000 UTC";
-    const current = `sha256:b0 ${REPOSITORY} latest 2026-11-10 08:00:00 +0000 UTC`;
+    machine.state.imageId = fakeImageId("a0");
+    machine.state.pulledImageId = fakeImageId("b0");
+    const previous = `${fakeImageId("c0")} ${REPOSITORY} 1.0 2026-11-12 08:00:00 +0000 UTC`;
+    const unrelated = `${fakeImageId("a0")} team/tools a 2026-11-11 08:00:00 +0000 UTC`;
+    const current = `${fakeImageId("b0")} ${REPOSITORY} latest 2026-11-10 08:00:00 +0000 UTC`;
     machine.state.workerImages = [
       previous,
-      `sha256:a0 ${REPOSITORY} latest 2026-11-11 08:00:00 +0000 UTC`,
+      `${fakeImageId("a0")} ${REPOSITORY} latest 2026-11-11 08:00:00 +0000 UTC`,
       unrelated,
     ];
     machine.state.beforePull = Effect.sync(() => {
       machine.state.workerImages = [
         previous,
-        `sha256:a0 ${REPOSITORY} <none> 2026-11-11 08:00:00 +0000 UTC`,
+        `${fakeImageId("a0")} ${REPOSITORY} <none> 2026-11-11 08:00:00 +0000 UTC`,
         unrelated,
         current,
       ];
@@ -283,7 +289,9 @@ describe("older worker images on an SSH Worker", () => {
       assert.include(machine.state.workerImages, unrelated);
       assert.include(machine.state.workerImages, previous);
       assert.include(machine.state.workerImages, current);
-      assert.deepStrictEqual(machine.state.imageRemovals, [[`${REPOSITORY}:usine-retained-a0`]]);
+      assert.deepStrictEqual(machine.state.imageRemovals, [
+        [`${REPOSITORY}:usine-retained-${bareId("a0")}`],
+      ]);
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -301,11 +309,11 @@ describe("older worker images on an SSH Worker", () => {
   it.effect("keeps all images and warns when a worker image creation time is unreadable", () => {
     const machine = fakeMachine();
     machine.state.docker = "running";
-    machine.state.pulledImageId = "sha256:c0";
+    machine.state.pulledImageId = fakeImageId("c0");
     machine.state.workerImages = [
-      `sha256:c0 ${REPOSITORY} current 2026-11-13 08:00:00 +0000 UTC`,
-      `sha256:b0 ${REPOSITORY} previous yesterday`,
-      `sha256:a0 ${REPOSITORY} older 2026-11-11 08:00:00 +0000 UTC`,
+      `${fakeImageId("c0")} ${REPOSITORY} current 2026-11-13 08:00:00 +0000 UTC`,
+      `${fakeImageId("b0")} ${REPOSITORY} previous yesterday`,
+      `${fakeImageId("a0")} ${REPOSITORY} older 2026-11-11 08:00:00 +0000 UTC`,
     ];
     const images = [...machine.state.workerImages];
     const logs = capturedLogs();
@@ -399,11 +407,11 @@ describe("older worker images on an SSH Worker", () => {
     (failure) => {
       const machine = fakeMachine();
       machine.state.docker = "running";
-      machine.state.pulledImageId = "sha256:c0";
+      machine.state.pulledImageId = fakeImageId("c0");
       machine.state.workerImages = [
-        `sha256:c0 ${REPOSITORY} current 2026-11-13 08:00:00 +0000 UTC`,
-        `sha256:b0 ${REPOSITORY} previous 2026-11-12 08:00:00 +0000 UTC`,
-        `sha256:a0 ${REPOSITORY} older 2026-11-11 08:00:00 +0000 UTC`,
+        `${fakeImageId("c0")} ${REPOSITORY} current 2026-11-13 08:00:00 +0000 UTC`,
+        `${fakeImageId("b0")} ${REPOSITORY} previous 2026-11-12 08:00:00 +0000 UTC`,
+        `${fakeImageId("a0")} ${REPOSITORY} older 2026-11-11 08:00:00 +0000 UTC`,
       ];
       const images = [...machine.state.workerImages];
       machine.state[failure] =
@@ -437,24 +445,26 @@ describe("older worker images on an SSH Worker", () => {
     () => {
       const machine = fakeMachine();
       machine.state.docker = "running";
-      machine.state.pulledImageId = "sha256:c0";
+      machine.state.pulledImageId = fakeImageId("c0");
       machine.state.workerImages = [
-        `sha256:c0 ${REPOSITORY} current 2026-11-13 08:00:00 +0000 UTC`,
-        `sha256:b0 ${REPOSITORY} previous 2026-11-12 08:00:00 +0000 UTC`,
-        `sha256:a1 ${REPOSITORY} older 2026-11-11 08:00:00 +0000 UTC`,
-        `sha256:a2 ${REPOSITORY} used 2026-11-10 08:00:00 +0000 UTC`,
-        `sha256:a3 ${REPOSITORY} <none> 2026-11-09 08:00:00 +0000 UTC`,
-        `sha256:a4 ${REPOSITORY} also-used 2026-11-08 08:00:00 +0000 UTC`,
+        `${fakeImageId("c0")} ${REPOSITORY} current 2026-11-13 08:00:00 +0000 UTC`,
+        `${fakeImageId("b0")} ${REPOSITORY} previous 2026-11-12 08:00:00 +0000 UTC`,
+        `${fakeImageId("a1")} ${REPOSITORY} older 2026-11-11 08:00:00 +0000 UTC`,
+        `${fakeImageId("a2")} ${REPOSITORY} used 2026-11-10 08:00:00 +0000 UTC`,
+        `${fakeImageId("a3")} ${REPOSITORY} <none> 2026-11-09 08:00:00 +0000 UTC`,
+        `${fakeImageId("a4")} ${REPOSITORY} also-used 2026-11-08 08:00:00 +0000 UTC`,
       ];
-      machine.state.containerImageIds = ["sha256:a2", "sha256:a4"];
+      machine.state.containerImageIds = [fakeImageId("a2"), fakeImageId("a4")];
       const logs = capturedLogs();
       return Effect.gen(function* () {
         const executor = yield* Executor;
         yield* executor.preflight(WORKER, [], 1);
-        assert.deepStrictEqual(machine.state.imageRemovals, [[`${REPOSITORY}:older`, "a3"]]);
+        assert.deepStrictEqual(machine.state.imageRemovals, [
+          [`${REPOSITORY}:older`, bareId("a3")],
+        ]);
         assert.deepStrictEqual(
           machine.state.workerImages.map((line) => line.split(" ")[0]),
-          ["sha256:c0", "sha256:b0", "sha256:a2", "sha256:a4"],
+          [fakeImageId("c0"), fakeImageId("b0"), fakeImageId("a2"), fakeImageId("a4")],
         );
         assert.isTrue(logs.lines.some((line) => line.includes("Removed older worker images")));
       }).pipe(

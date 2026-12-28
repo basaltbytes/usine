@@ -28,7 +28,7 @@ import {
   ExecutorOperationError,
   WorkerCapabilityError,
 } from "../executor.ts";
-import { verifyHarnessReadiness } from "../harness-preflight.ts";
+import { refusingImage, verifyHarnessReadiness } from "../harness-preflight.ts";
 import { classifyDiskFull } from "../disk-full.ts";
 import { commitIdentity } from "../child-environment.ts";
 import { cacheDirectoryName, type CheckoutOps } from "../provision.ts";
@@ -713,16 +713,22 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
       yield* Effect.addFinalizer(
         () => worker.released?.(request.attemptId, machine) ?? Effect.void,
       );
-      const isolation = yield* worker.isolation(machine);
-      if (!request.reattach && worker.verifyBeforeCheckout !== undefined)
-        yield* worker.verifyBeforeCheckout(machine, isolation);
-      const probe = (shell: RemoteHost) =>
+      const found = yield* worker.isolation(machine);
+      const isolation =
+        request.reattach || worker.beforeCheckout === undefined
+          ? found
+          : yield* worker.beforeCheckout(machine, found);
+      const { brain } = request.agent;
+      const ready = (shell: RemoteHost) =>
         verifyHarnessReadiness(
           request.worker,
           machine.provisioned,
-          [request.agent.brain],
+          [brain],
           worker.harnessProbe(machine, shell),
         );
+      const image = isolation._tag === "Container" ? worker.attemptImage?.(machine) : undefined;
+      const probe = (shell: RemoteHost) =>
+        image === undefined ? ready(shell) : refusingImage(ready(shell), image, brain);
       // An Attempt container doesn't exist yet, so its probe runs once the checkout is prepared.
       if (isolation._tag === "SharedUser") yield* probe(machine.shell);
       yield* abandonedWorktrees.sweep(

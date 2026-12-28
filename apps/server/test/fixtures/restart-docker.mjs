@@ -105,7 +105,7 @@ switch (command) {
     console.log(after("--format")[0] === "{{.DockerRootDir}}" ? root : `daemon ${root} overlay2`);
     break;
   case "image":
-    console.log("sha256:image");
+    console.log(`sha256:${"0".repeat(64)}`);
     break;
   case "volume":
   case "pull":

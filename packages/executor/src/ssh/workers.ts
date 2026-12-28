@@ -1,7 +1,7 @@
 import { tailnetOf } from "./model.ts";
 import { ExecShell, type SshCommand } from "@usine/agents/child-host";
 import { safeSegment } from "@usine/core/repository";
-import type { MachineId, MachineProvider, WorkerName } from "@usine/core/worker";
+import type { ImageDigest, MachineId, MachineProvider, WorkerName } from "@usine/core/worker";
 import { Context, Effect, Equal, Exit, Option, Ref, Scope, SynchronizedRef } from "effect";
 import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
@@ -37,6 +37,12 @@ export class SshWorkers extends Context.Service<
      * closes the admin API forward. Removing an unknown Worker does nothing.
      */
     readonly removeWorker: (worker: WorkerName) => Effect.Effect<void>;
+    /**
+     * The digest of the image that each Worker's new Attempt containers start from: the one that
+     * the last preflight of its machine found, or that an Attempt pulled since. A Worker without
+     * containers, or whose machine doesn't have the image, has none.
+     */
+    readonly imageDigests: Effect.Effect<ReadonlyMap<WorkerName, ImageDigest>>;
   }
 >()("@usine/executor/ssh/workers/SshWorkers") {}
 
@@ -381,6 +387,6 @@ export const sshMachinesFor = Effect.fnUntraced(function* (
     entries: SynchronizedRef.get(machines).pipe(
       Effect.map(({ byWorker }) => [...byWorker.values()]),
     ),
-    workers: SshWorkers.of({ addWorker, removeWorker }),
+    workers: { addWorker, removeWorker },
   };
 });

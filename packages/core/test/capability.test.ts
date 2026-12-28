@@ -44,4 +44,22 @@ describe("HarnessReadiness", () => {
       assert.isTrue(Option.isNone(readiness.models));
     }),
   );
+
+  // A renamed or dropped capability would make the stored failure of an earlier run unreadable.
+  it.effect("decodes an unavailable harness with each known capability and refuses any other", () =>
+    Effect.gen(function* () {
+      const unavailable = (capability: string) => ({
+        _tag: "HarnessUnavailableError",
+        harness: "claude",
+        capability,
+        message: "The harness failed preflight",
+      });
+      for (const capability of ["binary", "version", "login", "admission"]) {
+        const readiness = yield* decode(unavailable(capability));
+        assert(readiness._tag === "HarnessUnavailableError");
+        assert.strictEqual(readiness.capability, capability);
+      }
+      yield* Effect.flip(decode(unavailable("network")));
+    }),
+  );
 });

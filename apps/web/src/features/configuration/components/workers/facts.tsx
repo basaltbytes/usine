@@ -57,6 +57,11 @@ export const WorkerFacts = ({ worker }: WorkerFactsProps) => (
               <code className="font-mono text-xs wrap-anywhere">{worker.container.image}</code>
             )}
           </Fact>
+          {worker.imageDigest !== null && (
+            <Fact label="Image digest">
+              <code className="font-mono text-xs wrap-anywhere">{worker.imageDigest}</code>
+            </Fact>
+          )}
           <Fact label="Limits">
             <ContainerLimits container={worker.container} applied={worker.containerLimits} />
           </Fact>

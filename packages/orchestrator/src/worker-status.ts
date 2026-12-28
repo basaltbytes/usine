@@ -4,7 +4,7 @@ import { type HarnessModels, HarnessUnavailableError } from "@usine/core/agent/c
 import type { ItemKey } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
 import type { RunId } from "@usine/core/run";
-import { type ContainerLimits, WorkerName } from "@usine/core/worker";
+import { type ContainerLimits, type ImageDigest, WorkerName } from "@usine/core/worker";
 import {
   type ExecutorError,
   type MachineStatus,
@@ -388,6 +388,8 @@ export class WorkerStatus extends Context.Service<
      * configuration's brains only. A refused reload's preflight leaves it unchanged.
      */
     readonly preflights: Effect.Effect<ReadonlyArray<WorkerPreflight>>;
+    /** The digest of the image that new Attempt containers start from, of each Worker that has one. */
+    readonly imageDigests: Effect.Effect<ReadonlyMap<WorkerName, ImageDigest>>;
     /** Workers with a queued or running preflight. */
     readonly checking: Effect.Effect<ReadonlySet<WorkerName>>;
     /**
@@ -416,6 +418,7 @@ export class WorkerStatus extends Context.Service<
     slots: Effect.succeed([]),
     queue: Effect.succeed([]),
     preflights: Effect.succeed([]),
+    imageDigests: Effect.succeed(new Map()),
     checking: Effect.succeed(new Set()),
     runPreflight: (worker) =>
       Effect.fail(

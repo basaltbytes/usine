@@ -98,6 +98,7 @@ pub(super) fn demo_workers() -> WorkersResponse {
                 root: None,
                 gateway: None,
                 container: None,
+                image_digest: None,
                 container_limits: None,
                 provisioner: None,
                 machines: Vec::new(),
@@ -151,6 +152,10 @@ pub(super) fn demo_workers() -> WorkersResponse {
                     shm_size_mib: Some(512),
                     tmpfs_size_mib: Some(1024),
                 }),
+                image_digest: Some(
+                    "sha256:7c1f0a94e2d85b36c9e47d10f8a2b5637e0d9c418fb62a35d7e8014c96ab3f52"
+                        .to_owned(),
+                ),
                 container_limits: Some(ContainerLimitsView {
                     cpus: 4.0,
                     memory_mib: 8192,
@@ -239,6 +244,7 @@ pub(super) fn demo_workers() -> WorkersResponse {
                 root: None,
                 gateway: None,
                 container: None,
+                image_digest: None,
                 container_limits: None,
                 provisioner: Some(json!({
                     "_tag": "cloudflare",

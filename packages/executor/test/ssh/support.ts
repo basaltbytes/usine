@@ -6,6 +6,13 @@ import {
   type TemporaryDirectoryState,
   temporaryDirectoryState,
 } from "./fake-containers.ts";
+import {
+  type FakeImageState,
+  fakeImageState,
+  inspectImage,
+  pullImage,
+  resolveImage,
+} from "./fake-images.ts";
 import { catalog } from "@usine/agents/harness";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
@@ -80,7 +87,6 @@ import {
   type SshExecutorOptions,
   type SshWorkerAddress,
 } from "../../src/ssh/ssh.ts";
-import { claudeVersionOutput } from "../claude-code.ts";
 import {
   type ListedModels,
   modelListHandle,
@@ -165,7 +171,7 @@ interface FakeForward {
   readonly drop: Effect.Effect<void>;
 }
 
-interface FakeMachineState extends TemporaryDirectoryState {
+interface FakeMachineState extends TemporaryDirectoryState, FakeImageState {
   outputCollection: string;
   readonly calls: Array<RemoteCall>;
   /** The token in each credential directory on the machine, by path. */
@@ -241,11 +247,6 @@ interface FakeMachineState extends TemporaryDirectoryState {
   gatewayAcceptsSsh: boolean;
   /** Every forward the executor started, in order. */
   readonly forwards: Array<FakeForward>;
-  /**
-   * Whether the machine has Docker, and whether its daemon answers the SSH user. With
-   * `socket-only`, the SSH user is in the docker group, but the machine has no docker CLI.
-   */
-  podmanInfo: string | undefined;
   limitsEnforced: boolean;
   runtimeExitCode: number;
   memoryEvents: "counted" | "unreadable";
@@ -254,19 +255,21 @@ interface FakeMachineState extends TemporaryDirectoryState {
   /** How many processes a readable kernel log names as killed in a container. */
   kernelVictims: number;
   hostGroupId: string;
+  /**
+   * Whether the machine has Docker, and whether its daemon answers the SSH user. With
+   * `socket-only`, the SSH user is in the docker group, but the machine has no docker CLI.
+   */
   docker: "absent" | "running" | "unusable" | "socket-only";
-  /** The stderr of a failed image pull, and whether the image is on the machine anyway. */
-  pullError: string | undefined;
-  imageOnMachine: boolean;
-  imageInspectFailure: { readonly exitCode: number; readonly stderr: string } | undefined;
   /** Whether `docker manifest inspect` finds the image in its registry. */
   imageInRegistry: boolean;
-  imageId: string;
-  pulledImageId: string;
   beforePull: Effect.Effect<void>;
+  /** Runs before the machine checks the user IDs inside an image. */
+  beforeUserCheck: Effect.Effect<void>;
   /** The user IDs on the machine and inside the Attempt image. */
   hostUserId: string;
   imageUserId: string;
+  /** The group ID inside each image; the machine's is `hostGroupId`. */
+  imageGroupId: string;
   cachePreparationFailure: string | undefined;
   cachePreparationDuration: string;
   storeSizeKiB: string;
@@ -406,7 +409,6 @@ export const fakeMachine = () => {
     missingPaths: new Set(),
     gatewayAcceptsSsh: true,
     forwards: [],
-    podmanInfo: undefined,
     limitsEnforced: true,
     runtimeExitCode: 0,
     memoryEvents: "counted",
@@ -414,15 +416,13 @@ export const fakeMachine = () => {
     kernelVictims: 1,
     hostGroupId: "1000",
     docker: "absent",
-    pullError: undefined,
-    imageOnMachine: true,
-    imageInspectFailure: undefined,
     imageInRegistry: true,
     resourcesDisconnect: false,
-    imageId: "sha256:0123",
-    pulledImageId: "sha256:0123",
+    ...fakeImageState(),
     beforePull: Effect.void,
+    beforeUserCheck: Effect.void,
     imageUserId: "1000",
+    imageGroupId: "1000",
     hostUserId: "1000",
     cachePreparationFailure: undefined,
     cachePreparationDuration: "17\n",
@@ -569,6 +569,8 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
           !removed.includes(id.replace(/^sha256:/u, ""))
         );
       });
+      const listed = new Set(state.workerImages.map((image) => image.split(" ")[0]));
+      for (const id of state.imageIds) if (!listed.has(id)) state.imageIds.delete(id);
       return oneShotHandle("", 0);
     }
     if (line.includes("version -f")) {
@@ -590,27 +592,14 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
     if (line.includes("/sys/fs/cgroup/cpu.max"))
       return oneShotHandle("", state.limitsEnforced ? 0 : 1);
     if (line.startsWith("exec 'docker' 'pull' ")) {
-      if (state.pullError !== undefined) return oneShotHandle("", 1, state.pullError);
-      state.imageOnMachine = true;
-      state.imageId = state.pulledImageId;
-      return oneShotHandle("", 0);
+      return pullImage(state, words);
     }
     if (line.startsWith("exec 'docker' 'manifest' 'inspect' "))
       return state.imageInRegistry
         ? oneShotHandle('{"schemaVersion":2}\n', 0)
         : oneShotHandle("", 1, "no such manifest\n");
     if (line.startsWith("exec 'docker' 'image' 'inspect' ")) {
-      if (state.imageInspectFailure !== undefined)
-        return oneShotHandle(
-          "",
-          state.imageInspectFailure.exitCode,
-          state.imageInspectFailure.stderr,
-        );
-      return oneShotHandle(
-        state.imageOnMachine ? `${state.imageId}\n` : "",
-        state.imageOnMachine ? 0 : state.podmanInfo === undefined ? 1 : 125,
-        state.imageOnMachine || state.podmanInfo === undefined ? "" : "Error: image not known\n",
-      );
+      return inspectImage(state, words);
     }
     if (line.includes("volume create"))
       return state.cachePreparationFailure !== undefined &&
@@ -618,11 +607,15 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
         ? oneShotHandle("", 1, "cache volume: permission denied")
         : oneShotHandle(state.cachePreparationDuration, 0);
     if (words.includes("du")) return oneShotHandle(`${state.storeSizeKiB}\t/store\n`, 0);
-    if (line.includes("--entrypoint"))
+    if (line.includes("--entrypoint")) {
+      const id = resolveImage(state, words.at(-1) ?? "");
+      if (id === undefined) return oneShotHandle("", 125, "Unable to find image locally");
+      const userId = state.imageUserIds.get(id) ?? state.imageUserId;
       return oneShotHandle(
-        `${state.hostUserId} ${state.hostGroupId} ${state.imageUserId} ${state.hostGroupId}\n`,
+        `${state.hostUserId} ${state.hostGroupId} ${userId} ${state.imageGroupId}\n`,
         0,
       );
+    }
     if (line.includes("absolute=$3")) {
       // sh -c <script> sh docker <name> <count> <absolute paths...> <home files...>
       const [, , , , , name = "", count = "0", ...rest] = words;
@@ -654,6 +647,12 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
           125,
           `docker: Error response from daemon: Duplicate mount point: ${repeated}\n`,
         );
+      // The image follows the last mount.
+      const image = words[words.lastIndexOf("--mount") + 2] ?? "";
+      const imageId = resolveImage(state, image);
+      if (imageId === undefined)
+        return oneShotHandle("", 125, `docker: Unable to find image '${image}' locally\n`);
+      state.startedImages.push(imageId);
       const labels = new Map(
         words.flatMap((word, index) => {
           if (words[index - 1] !== "--label") return [];
@@ -907,7 +906,8 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
     }
     if (line.includes("const collect = () =>")) return oneShotHandle(state.outputCollection, 0);
     if (line === "exec 'git' '--version'") return oneShotHandle("git version 2.47.3\n", 0);
-    if (line === "exec 'claude' '--version'") return oneShotHandle(claudeVersionOutput, 0);
+    if (line === "exec 'claude' '--version'")
+      return oneShotHandle(state.claudeVersion ?? "", state.claudeVersion === undefined ? 127 : 0);
     if (line === "exec 'mktemp' '-d'") return oneShotHandle(`${TEMPORARY_HOME}\n`, 0);
     if (line === "exec 'node' '--version'") return oneShotHandle("v24.11.0\n", 0);
     if (line.includes('opencode "$@"') && line.endsWith("'--version'"))
@@ -1084,6 +1084,7 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
         : line;
       state.calls.push({ command, line: direct, input, stdinEnvironment });
       if (/^exec '(?:docker|podman)' 'pull' /u.test(direct)) yield* state.beforePull;
+      if (direct.includes("image_ids=")) yield* state.beforeUserCheck;
       if (/^exec '(?:docker|podman)' 'run' '.*'--name'/u.test(direct))
         yield* state.beforeContainerRun;
       return respond(command, direct, input, stdinEnvironment);

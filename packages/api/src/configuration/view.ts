@@ -24,6 +24,7 @@ import { StepName } from "@usine/core/step";
 import {
   ContainerCpus,
   ContainerImage,
+  ImageDigest,
   ContainerLimits,
   ContainerMemoryMib,
   ContainerScratchMib,
@@ -365,6 +366,15 @@ export class WorkerConfigurationView extends Schema.Class<
   gateway: Schema.NullOr(GatewayView),
   /** An SSH Worker's Attempt container, used if its machine has Docker; null for the other kinds. */
   container: Schema.NullOr(ContainerView),
+  /**
+   * The digest of the image that new Attempt containers start from, from the last preflight or the
+   * last pull before an Attempt. Null before either, for a machine without the image or a container
+   * runtime, and for the other kinds.
+   */
+  imageDigest: Schema.NullOr(ImageDigest).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
   /**
    * The limits of each Attempt container from the last passed preflight that checked the
    * Worker's machine: the ones `usine.yaml` sets and the ones derived from the machine. Null

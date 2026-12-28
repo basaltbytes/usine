@@ -1,4 +1,5 @@
 // @module-tag timing
+import { fakeImageId } from "../fake-images.ts";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { assert, it } from "@effect/vitest";
 import { RemoteShell } from "@usine/agents/child-host";
@@ -335,6 +336,8 @@ it.live(
       yield* workers.addWorker(replacementAddress);
       machine.state.docker = "absent";
       yield* executor.preflight(WORKER, [TEST_AGENT.brain], 1);
+      const replaced = yield* workers.imageDigests;
+      assert.isFalse(replaced.has(WORKER), "the replacement has no container runtime");
       machine.state.docker = "running";
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -345,7 +348,13 @@ it.live(
       const originalRun = machine.state.calls.find(({ line }) =>
         line.startsWith("exec 'docker' 'run' '--detach' '--name' 'usine-remote-run_execute_1'"),
       );
-      assert.include(originalRun?.line, `'${originalImage}'`);
+      assert.include(originalRun?.line, `'${machine.state.imageId}'`);
+      assert.include(
+        machine.state.calls.map(({ line }) => line),
+        `exec 'docker' 'pull' '${originalImage}'`,
+      );
+      const afterLaunch = yield* workers.imageDigests;
+      assert.isFalse(afterLaunch.has(WORKER), "the image is the retired connection's");
       assert.include(
         originalRun?.line,
         "'--cpus' '2' '--memory' '4096m' '--memory-swap' '4096m' '--pids-limit' '4096'",
@@ -375,6 +384,109 @@ it.live(
   },
 );
 
+// The snapshot's image can be too old to run Attempts, and the registry has its replacement.
+it.live.each([
+  ["pulls a moving tag before it checks", "ghcr.io/example/attempt:desktop", 1],
+  ["doesn't pull a pinned image", "ghcr.io/example/attempt:1.2", 0],
+] as const)("%s on a machine without a preflight", ([, reference, expected]) => {
+  const machine = fakeMachine();
+  machine.state.localFiles.set("/keys/usine_boat.pub", "ssh-ed25519 AAAATest");
+  machine.state.docker = "running";
+  const snapshot = fakeImageId("a0");
+  const latest = fakeImageId("b0");
+  const address = {
+    ...boatAddress,
+    container: { ...boatAddress.container, image: Option.some(ContainerImage.make(reference)) },
+  };
+  return Effect.gen(function* () {
+    const machines = yield* WorkerMachines;
+    const first = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, []);
+    yield* machines.release(first.hold);
+    machine.state.calls.length = 0;
+    machine.state.imageId = snapshot;
+    machine.state.pulledImageId = latest;
+    if (expected > 0) machine.state.imageUserIds.set(snapshot, "2001");
+
+    const second = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, []);
+
+    assert.isTrue(Option.isNone(second.checked), "the first machine's preflight is recent");
+    assert.lengthOf(
+      machine.state.calls.filter(({ line }) => line.startsWith("exec 'docker' 'pull' ")),
+      expected,
+    );
+    const digests = yield* (yield* SshWorkers).imageDigests;
+    assert.strictEqual(digests.get(WORKER), expected > 0 ? latest : snapshot);
+    yield* machines.release(second.hold);
+  }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), address)));
+});
+
+// A retry on another machine gets the same image, so the caller must tell it from a machine's failure.
+it.live.each([
+  { check: "its preflight", checkedBefore: false },
+  { check: "the check of its image alone", checkedBefore: true },
+])("names the image that a new machine refuses in $check, and deletes the machine", (mode) => {
+  const machine = fakeMachine();
+  machine.state.docker = "running";
+  const providers = fakeProviders();
+  const image = ContainerImage.make("ghcr.io/example/attempt:desktop");
+  const refused = fakeImageId("b0");
+  const address = {
+    ...imagePullAddress,
+    container: { ...imagePullAddress.container, image: Option.some(image) },
+  };
+  return Effect.gen(function* () {
+    const machines = yield* WorkerMachines;
+    if (mode.checkedBefore) {
+      const first = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, []);
+      yield* machines.release(first.hold);
+    }
+    machine.state.pulledImageId = refused;
+    machine.state.imageUserIds.set(refused, "2001");
+
+    const error = yield* machines
+      .create(WORKER, MACHINE_RUN, request.attemptId, [])
+      .pipe(Effect.flip);
+
+    assert(error._tag === "WorkerCapabilityError", error._tag);
+    assert.strictEqual(error.capability, "container");
+    assert.deepStrictEqual(error.refusedImage, Option.some(image));
+    assert.strictEqual(providers.hetzner.servers.size, 0);
+  }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, address)));
+});
+
+// The machine passes the check of the image's user, so only the Attempt's own check finds the gap.
+it.live("refuses the image of a new machine that lacks the Attempt's harness", () => {
+  const machine = fakeMachine();
+  machine.state.docker = "running";
+  const image = ContainerImage.make("ghcr.io/example/attempt:desktop");
+  const address = {
+    ...imagePullAddress,
+    machine: hetznerAddress.machine,
+    container: { ...imagePullAddress.container, image: Option.some(image) },
+  };
+  return Effect.gen(function* () {
+    const machines = yield* WorkerMachines;
+    const executor = yield* Executor;
+    const first = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, [
+      TEST_AGENT.brain,
+    ]);
+    yield* machines.release(first.hold);
+    machine.state.pulledImageId = fakeImageId("b0");
+    machine.state.claudeVersion = undefined;
+    const second = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, [
+      TEST_AGENT.brain,
+    ]);
+    assert.isTrue(Option.isNone(second.checked), "the first machine's preflight is recent");
+
+    const error = yield* executor.prepare(request).pipe(Effect.scoped, Effect.flip);
+
+    assert(error._tag === "WorkerCapabilityError", error._tag);
+    assert.strictEqual(error.capability, "container");
+    assert.deepStrictEqual(error.refusedImage, Option.some(image));
+    yield* machines.release(second.hold);
+  }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), address)));
+});
+
 // The provider sets the guidance and the mode sets the check, so each provider runs one mode.
 for (const [provider, address, mode] of [
   ["hetzner", hetznerAddress, "preflight"],
@@ -401,6 +513,7 @@ for (const [provider, address, mode] of [
           logs.lines.length = 0;
           logs.warnings.length = 0;
           logs.infos.length = 0;
+          machine.state.pulledImageId = fakeImageId("b0");
         }
         machine.state.imageOnMachine = false;
         machine.state.beforePull = Deferred.succeed(started, undefined).pipe(
@@ -431,6 +544,8 @@ for (const [provider, address, mode] of [
         const grant = yield* Fiber.join(creating);
         assert.strictEqual(Option.isSome(grant.checked), mode === "preflight");
         assert.strictEqual((yield* machines.machines)[0]?.state, "ready");
+        const digests = yield* (yield* SshWorkers).imageDigests;
+        assert.strictEqual(digests.get(WORKER), machine.state.pulledImageId);
         assert.lengthOf(
           logs.lines.filter((line) => line.includes("Pulled the attempt image")),
           1,

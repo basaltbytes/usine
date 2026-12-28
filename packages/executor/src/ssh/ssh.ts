@@ -7,7 +7,7 @@ import type { BrainSpec } from "@usine/core/agent/brain";
 import { safeSegment, type RepositoryName } from "@usine/core/repository";
 import type { GatewayCredentialKind, WorkerName } from "@usine/core/worker";
 import type { AttemptRuntime } from "@usine/durable/attempt-runtime";
-import { Cache, Context, Effect, FileSystem, Layer, Option, type Path } from "effect";
+import { Array as Arr, Cache, Context, Effect, FileSystem, Layer, Option, type Path } from "effect";
 import type { Digest } from "effect/crypto";
 import type { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
@@ -17,6 +17,7 @@ import { modelHostFor } from "./listing-host.ts";
 import { DEFAULT_SSH, remoteCommandsFor } from "../remote/commands.ts";
 import type { RemoteGrant } from "../remote/machine.ts";
 import { remoteExecutorFor } from "../remote/remote.ts";
+import type { AttemptIsolation } from "../remote/container.ts";
 import { attemptHomesFor } from "./attempt-homes.ts";
 import { sshContainersFor } from "./container.ts";
 import { verifyFreeDisk } from "./disk.ts";
@@ -164,7 +165,7 @@ const makeSshExecutor = (options: SshExecutorOptions) =>
       entries,
       machineAt,
       verifyMachine,
-      prepareContainers: (machine) => containers.isolation(machine).pipe(Effect.asVoid),
+      prepareContainers: (machine) => containers.isolation(machine, "new").pipe(Effect.asVoid),
       reset: reset.reset,
       verifyGatewayAdmin: (worker, gateway) => verifyGatewayAdmin(catalog, worker, gateway),
       settings: options,
@@ -347,20 +348,22 @@ const makeSshExecutor = (options: SshExecutorOptions) =>
       }),
       preflight: sshPreflightFor(workerFor, verifyMachine, provisioned.verifyProvisioned),
       harnessProbe,
-      isolation: containers.isolation,
-      verifyBeforeCheckout: (machine, isolation) =>
-        verifyFreeDisk(
-          commands,
-          machine,
-          isolation._tag === "Container" ? Option.some(isolation.settings.runtime) : Option.none(),
-          "prepare",
-        ).pipe(
-          Effect.andThen(
-            isolation._tag === "Container"
-              ? verifyTemporaryStorage(commands, machine, "prepare")
-              : Effect.void,
-          ),
-        ),
+      attemptImage: containers.imageFor,
+      isolation: (machine) => containers.isolation(machine),
+      beforeCheckout: Effect.fn("SshExecutor.beforeCheckout")(function* (
+        machine: SshMachine,
+        isolation: AttemptIsolation,
+      ) {
+        yield* Effect.annotateCurrentSpan({ worker: machine.address.name });
+        if (isolation._tag === "SharedUser") {
+          yield* verifyFreeDisk(commands, machine, Option.none(), "prepare");
+          return isolation;
+        }
+        const settings = yield* containers.refreshImage(machine, isolation.settings);
+        yield* verifyFreeDisk(commands, machine, Option.some(settings.runtime), "prepare");
+        yield* verifyTemporaryStorage(commands, machine, "prepare");
+        return { _tag: "Container", settings } satisfies AttemptIsolation;
+      }),
       runsContainers: true,
       containers: containers.operations,
       repositoryUrl: (machine, repository) =>
@@ -388,6 +391,16 @@ const makeSshExecutor = (options: SshExecutorOptions) =>
             addWorker(address).pipe(Effect.andThen(provisioned.refresh(address))),
           removeWorker: (worker) =>
             provisioned.retire(worker).pipe(Effect.andThen(workers.removeWorker(worker))),
+          imageDigests: entries.pipe(
+            Effect.flatMap(
+              Effect.forEach(({ address }) =>
+                containers
+                  .imageDigestOf(address)
+                  .pipe(Effect.map(Option.map((digest) => [address.name, digest] as const))),
+              ),
+            ),
+            Effect.map((digests) => new Map(Arr.getSomes(digests))),
+          ),
         }),
       ),
       Context.add(WorkerMachines, provisioned.port),

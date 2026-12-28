@@ -217,7 +217,7 @@ export const admitPreflight = Effect.fn("HarnessAdmission.preflight")(function* 
     Effect.mapError((error) =>
       HarnessUnavailableError.make({
         harness: error.harness,
-        capability: "binary",
+        capability: "admission",
         message: error.message,
       }),
     ),

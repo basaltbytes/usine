@@ -151,11 +151,22 @@ export class WorkerCapabilityError extends Schema.TaggedError<
    * - `gateway`: the Gateway doesn't respond or isn't reachable from the machine.
    * - `container`: the machine's Docker doesn't respond to the SSH user, the SSH user can use
    *   Docker's socket without the `docker` CLI, the Attempt image can't be pulled, its user ID
-   *   differs from the SSH user's, or the filesystem of the Attempts' `/tmp` runs no programs.
+   *   differs from the SSH user's, it can't run the harness of an Attempt that prepares, or the
+   *   filesystem of the Attempts' `/tmp` runs no programs.
    * - `provider`: a provisioned Worker's provider refuses its token, or its image, SSH key,
    *   network, server type, or location doesn't exist there.
    */
   capability: WorkerCapability,
+  /**
+   * The Attempt image, if a check of what it contains refused it: the machine can't run it, its
+   * user can't write the checkouts, or the harness of an Attempt that prepares is missing or
+   * unsupported in it. Another machine of the Worker refuses it too. `None` for any other failure,
+   * such as an image that can't be pulled, and for a harness that a preflight found missing, which
+   * is `toolchain`.
+   */
+  refusedImage: Schema.Option(ContainerImage).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
   progress,
   message: Schema.NonEmptyString,
   /** The observed value, for example unrecognized `git --version` output or the harness readiness report. */
@@ -631,7 +642,8 @@ export class WorkerMachines extends Context.Service<
      * Reuses an eligible idle machine or creates one on `worker` for the persisted `attemptId`, labeled with the instance,
      * Worker, Run, and Attempt, and waits until it answers over SSH. The first machine after the configured
      * check interval also gets the preflight checks of `brains`, whose failure is a `WorkerCapabilityError`.
-     * A provider that refuses the creation request itself, which a retry repeats, also fails with one.
+     * A provider that refuses the creation request itself, which a retry repeats, also fails with one,
+     * and so does a machine that refuses the Attempt image, with `refusedImage`.
      * Call only before preparing the Attempt. A retry first deletes machines from its earlier failed creation.
      * Reused machines always get preflight. On failure or interruption, deletes the machine.
      */

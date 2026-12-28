@@ -5,7 +5,13 @@ import type { AttemptId } from "@usine/core/attempt";
 import type { AttemptRecovery } from "@usine/core/attempt/salvage";
 import type { LoopPermissions } from "@usine/core/loop";
 import type { RepositoryName } from "@usine/core/repository";
-import type { GatewayCredentialKind, MachineId, WorkerKind, WorkerName } from "@usine/core/worker";
+import type {
+  ContainerImage,
+  GatewayCredentialKind,
+  MachineId,
+  WorkerKind,
+  WorkerName,
+} from "@usine/core/worker";
 import type { Effect, Option, Redacted, Scope } from "effect";
 import type {
   CredentialUnavailableError,
@@ -131,16 +137,22 @@ export interface RemoteWorker<M extends RemoteMachine> {
   ) => Effect.Effect<PreflightReport, ExecutorError>;
   /** Returns the probe of a brain's binary and login through `shell`, on `machine` or in a container on it. */
   readonly harnessProbe: (machine: M, shell: RemoteHost) => HarnessProbe;
+  /**
+   * Returns the image that the Worker's configuration names for the Attempt containers on
+   * `machine`. Absent if the Worker kind runs no containers.
+   */
+  readonly attemptImage?: (machine: M) => ContainerImage;
   /** Returns how new Attempts on `machine` run, as the Worker's last preflight found. */
   readonly isolation: (machine: M) => Effect.Effect<AttemptIsolation, ExecutorError>;
   /**
-   * Checks `machine` before a new Attempt's checkout starts, such as its free disk space. A
-   * reattachment skips it. Defaults to no check.
+   * Gets `machine` ready for a new Attempt's checkout and container, and checks it, such as its
+   * free disk space. Returns how the Attempt runs, such as with an image that it pulled. A
+   * reattachment skips it. Defaults to returning `isolation`.
    */
-  readonly verifyBeforeCheckout?: (
+  readonly beforeCheckout?: (
     machine: M,
     isolation: AttemptIsolation,
-  ) => Effect.Effect<void, ExecutorError>;
+  ) => Effect.Effect<AttemptIsolation, ExecutorError>;
   /**
    * Whether the Worker kind runs Attempt containers. If true, each existing checkout's container
    * marker decides how a reattachment or recovery runs commands in it.
