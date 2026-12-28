@@ -186,11 +186,6 @@ it.effect("reports the jobs of the latest attempt of a failed run and of a runni
   ),
 );
 
-const gateSteps = `
-    steps:
-      - name: Require successful jobs
-        env: { RESULTS: "\${{ toJSON(needs) }}" }
-        run: echo "$RESULTS" | jq -e 'all(.[]; .result == "success")'`;
 const workflowFile = `
 on: pull_request
 jobs:
@@ -203,16 +198,8 @@ jobs:
   macos: { needs: [test-changes], uses: ./.github/workflows/macos.yml }
   ci:
     if: always()
-    needs: [test, flake, macos]${gateSteps}
+    needs: [test, flake, macos]
 `;
-const failedAt = (id: number, name: string, ...steps: ReadonlyArray<string>) => ({
-  ...runJob("failure", name, id),
-  steps: [
-    { name: "Set up job", conclusion: "success" },
-    ...steps.map((step) => ({ name: step, conclusion: "failure" })),
-  ],
-});
-const failedGate = (id: number, name = "ci") => failedAt(id, name, "Require successful jobs");
 const queued = (id: number, name: string) => ({ ...runJob(null, name, id), status: "queued" });
 const canceledRunJobs = [
   runJob("success", "static", 20),
@@ -222,7 +209,7 @@ const canceledRunJobs = [
   runJob("cancelled", "flake (web, mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b...", 23),
   runJob("success", "macos / build", 24),
   runJob("cancelled", "watchdog", 25),
-  failedGate(26),
+  runJob("failure", "ci", 26),
 ];
 const stalledRunJobs = canceledRunJobs.map((job) =>
   job.conclusion === "cancelled" ? queued(job.id, job.name) : job,
@@ -301,7 +288,7 @@ it.effect.each([
   const { requested, layer } = withRun(
     () => new Response(workflowFile),
     others === "success"
-      ? [runJob("success", "static", 20), failedGate(26)]
+      ? [runJob("success", "static", 20), runJob("failure", "ci", 26)]
       : [runJob("cancelled", "static", 20), runJob("success", "ci", 26)],
   );
   return Effect.gen(function* () {
@@ -320,7 +307,6 @@ it.effect.each([
       needsById(jobs),
       Object.fromEntries(canceledRunJobs.map(({ id }) => [id, []])),
     );
-    assert.isFalse(jobs.some(({ failedOnNeeds }) => failedOnNeeds));
   }).pipe(Effect.provide(withRun(file).layer)),
 );
 
@@ -342,14 +328,14 @@ it.effect.each([
     definitions: `
   test: { needs: windows }
   legs: { name: "\${{ matrix.job }}", needs: windows, strategy: { matrix: { job: [test] } } }`,
-    jobs: [runJob("skipped", "test", 2), failedGate(3, "test")],
+    jobs: [runJob("skipped", "test", 2), runJob("failure", "test", 3)],
     needs: { 2: [], 3: [] },
   },
   {
     case: "two jobs that match the definition of a single job",
     definitions: `
   test: { needs: windows }`,
-    jobs: [runJob("skipped", "test", 2), failedGate(3, "test")],
+    jobs: [runJob("skipped", "test", 2), runJob("failure", "test", 3)],
     needs: { 2: [], 3: [] },
   },
   {
@@ -357,7 +343,7 @@ it.effect.each([
     definitions: `
   unit: { name: "test \${{ matrix.a }}", needs: windows, strategy: {} }
   e2e: { name: "test \${{ matrix.b }}", strategy: {} }`,
-    jobs: [failedGate(2, "test web")],
+    jobs: [runJob("failure", "test web", 2)],
     needs: { 2: [] },
   },
   {
@@ -365,14 +351,14 @@ it.effect.each([
     definitions: `
   unit: { name: "\${{ matrix.os }} unit", needs: windows, strategy: {} }
   e2e: { name: "\${{ matrix.os }} e2e", needs: unit, strategy: {} }`,
-    jobs: [runJob("skipped", "linux unit", 2), failedGate(3, "linux e2e")],
+    jobs: [runJob("skipped", "linux unit", 2), runJob("failure", "linux e2e", 3)],
     needs: { 2: [1], 3: [2] },
   },
   {
     case: "a name cut short before the text after its expression",
     definitions: `
   flake: { name: "flake \${{ matrix.image }} tests", needs: windows, strategy: {} }`,
-    jobs: [failedGate(2, "flake mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b...")],
+    jobs: [runJob("failure", "flake mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b...", 2)],
     needs: { 2: [1] },
   },
 ])("matches $case to the workflow file", ({ definitions, jobs, needs }) =>
@@ -384,104 +370,6 @@ it.effect.each([
       withRun(
         () => new Response(`jobs:\n  windows: { runs-on: windows-latest }${definitions}\n`),
         [runJob("cancelled", "windows", 1), ...jobs],
-      ).layer,
-    ),
-  ),
-);
-
-const always = "always()";
-it.effect.each([
-  {
-    case: "a step that receives every result",
-    steps: `[{ name: Check, env: { R: "\${{ toJSON(needs) }}" }, run: ./check.sh }]`,
-    failed: ["Check"],
-    expected: true,
-  },
-  {
-    case: "an unnamed step whose script reads one result",
-    steps: `[{ run: "test \${{ needs.windows.result }} = success\\necho passed" }]`,
-    failed: ["Run test ${{ needs.windows.result }} = success"],
-    expected: true,
-  },
-  {
-    case: "an unnamed action that receives the results",
-    steps: `[{ uses: re-actors/alls-green@v1, with: { jobs: "\${{ toJSON(needs) }}" } }]`,
-    failed: ["Run re-actors/alls-green@v1"],
-    expected: true,
-  },
-  {
-    case: "a step that only exits under a condition on the results",
-    steps: `[{ if: "contains(needs.*.result, 'cancelled')", run: "echo canceled >&2\\nexit 1" }]`,
-    failed: ["Run echo canceled >&2"],
-    expected: true,
-  },
-  {
-    case: "a step that only exits in a job with a condition on the results",
-    condition: "contains(needs.*.result, 'cancelled')",
-    steps: `[{ run: exit 1 }]`,
-    failed: ["Run exit 1"],
-    expected: true,
-  },
-  {
-    case: "a test step in a job that always runs",
-    steps: `[{ run: npm test }]`,
-    failed: ["Run npm test"],
-    expected: false,
-  },
-  {
-    case: "a test step under a condition on the results",
-    steps: `[{ if: "needs.build.result == 'success'", run: "echo start & npm test" }]`,
-    failed: ["Run echo start & npm test"],
-    expected: false,
-  },
-  {
-    case: "a test step that receives an output of a needed job",
-    steps: `[{ run: npm test, env: { V: "\${{ needs.build.outputs.result }}" } }]`,
-    failed: ["Run npm test"],
-    expected: false,
-  },
-  {
-    case: "a test step after a step that checks the results",
-    steps: `[{ name: Check, run: "echo \${{ needs.build.result }}" }, { run: npm test }]`,
-    failed: ["Run npm test"],
-    expected: false,
-  },
-  {
-    case: "a failed test step beside a failed step that checks the results",
-    steps: `[{ run: npm test }, { name: Check, run: "echo \${{ needs.build.result }}" }]`,
-    failed: ["Run npm test", "Check"],
-    expected: false,
-  },
-  {
-    case: "a step that the file doesn't define",
-    steps: `[{ name: Check, run: "echo \${{ needs.build.result }}" }]`,
-    failed: ["Set up job"],
-    expected: false,
-  },
-  {
-    case: "no failed step",
-    steps: `[{ name: Check, run: "echo \${{ needs.build.result }}" }]`,
-    failed: [],
-    expected: false,
-  },
-])("$case makes failedOnNeeds $expected", ({ condition = always, steps, failed, expected }) =>
-  Effect.gen(function* () {
-    const gate = (yield* readJobs).find(({ name }) => name === "ci");
-    assert(gate !== undefined);
-    assert.deepStrictEqual(gate.needs.map(Number), [1, 2]);
-    assert.strictEqual(gate.failedOnNeeds, expected);
-  }).pipe(
-    Effect.provide(
-      withRun(
-        () =>
-          new Response(
-            `jobs:\n  windows: {}\n  build: {}\n  ci: { if: "${condition}", needs: [windows, build], steps: ${steps} }\n`,
-          ),
-        [
-          runJob("cancelled", "windows", 1),
-          runJob("success", "build", 2),
-          failedAt(3, "ci", ...failed),
-        ],
       ).layer,
     ),
   ),

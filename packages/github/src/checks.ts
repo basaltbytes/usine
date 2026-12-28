@@ -271,10 +271,6 @@ const CompletedJobs = Schema.Struct({
       conclusion: Schema.NullOr(Schema.String),
       started_at: Schema.NullOr(Schema.DateTimeUtcFromString),
       completed_at: Schema.NullOr(Schema.DateTimeUtcFromString),
-      steps: Schema.Struct({
-        name: Schema.String,
-        conclusion: Schema.NullOr(Schema.String),
-      }).pipe(Schema.Array, Schema.optionalKey),
     }),
   ),
 });
@@ -556,8 +552,7 @@ export class GitHubChecks extends Context.Service<
         { id, path }: HeadWorkflowRun,
       ) {
         yield* Effect.annotateCurrentSpan({ run: id });
-        const reported = yield* runJobs(prefix, id);
-        const jobs = reported.map(workflowJob);
+        const jobs = (yield* runJobs(prefix, id)).map(workflowJob);
         const explainable =
           jobs.some(({ failed }) => failed) &&
           jobs.some(({ status, canceled }) => canceled || status !== "completed");
@@ -569,12 +564,8 @@ export class GitHubChecks extends Context.Service<
           .map(encodeURIComponent)
           .join("/");
         const url = `${prefix}/contents/${file}?ref=${head}`;
-        const needs = yield* readJobNeeds(
-          get(url, "application/vnd.github.raw+json"),
-          url,
-          reported,
-        );
-        return jobs.map((job) => WorkflowJob.make({ ...job, ...needs.get(job.id) }));
+        const needs = yield* readJobNeeds(get(url, "application/vnd.github.raw+json"), url, jobs);
+        return jobs.map((job) => WorkflowJob.make({ ...job, needs: needs.get(job.id) ?? [] }));
       });
       const previousSuccessfulJobs = Effect.fn("GitHubChecks.previousSuccessfulJobs")(function* (
         prefix: string,

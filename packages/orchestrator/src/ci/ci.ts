@@ -365,7 +365,9 @@ export class CiMonitor extends Context.Service<
             unfinished._tag === "Concluded"
               ? []
               : unfinished._tag === "Incomplete"
-                ? [...unfinished.incomplete, ...unfinished.running].map(({ id }) => id)
+                ? [...unfinished.incomplete, ...unfinished.running, ...unfinished.failed].map(
+                    ({ id }) => id,
+                  )
                 : unfinished.runs.map(({ id }) => id);
           const fields = { runId, head, state: observed.state, runs: ids };
           yield* Effect.annotateCurrentSpan({ outcome: unfinished._tag, runs: ids });
@@ -380,12 +382,12 @@ export class CiMonitor extends Context.Service<
               return true;
             case "Canceled":
               yield* Effect.logInfo(
-                "GitHub canceled workflow runs on the head and no job failed; CI is still pending until a rerun or the deadline",
+                "GitHub canceled workflow runs on the head; CI is still pending until a rerun or the deadline",
                 fields,
               );
               return true;
             case "Incomplete": {
-              const { incomplete, running } = unfinished;
+              const { incomplete, running, failed } = unfinished;
               // A check outside the runs that concluded can still fail, and that failure must reach
               // the fix loop.
               if (!timedOut && pendingChecks.length > 0) {
@@ -404,7 +406,9 @@ export class CiMonitor extends Context.Service<
                 { ...fields, details },
               );
               const message = [
-                `GitHub Actions didn't run CI on head ${head} in full, so it isn't a failure that a fix can address.`,
+                failed.length === 0
+                  ? `GitHub Actions didn't run CI on head ${head} in full, so it isn't a failure that a fix can address.`
+                  : `GitHub Actions didn't run CI on head ${head} in full. These workflow runs on it failed: ${failedRunDetails(failed)}.`,
                 ...(incomplete.length > 0
                   ? [
                       `These workflow runs concluded without running in full: ${workflowRunDetails(incomplete)}.`,
@@ -424,7 +428,7 @@ export class CiMonitor extends Context.Service<
                 CiIncomplete.make({
                   message,
                   workflowRunIds: ids,
-                  canceled: [...incomplete, ...running].every(wasCanceled),
+                  canceled: failed.length === 0 && [...incomplete, ...running].every(wasCanceled),
                 }),
               );
               return true;
@@ -491,6 +495,14 @@ export class CiMonitor extends Context.Service<
         // Read the runs before the failed checks: a rerun that concludes between the two reads then
         // delays a fix by one poll, instead of leaving its earlier attempt's failure unexempt.
         const runs = observed.state === "conflict" ? noWorkflowRuns : yield* readWorkflowRuns;
+        // Only a merged pull request with a green rollup gets here.
+        if (observed.pullRequestState === "merged" && runs.failed.length > 0)
+          return yield* settleClosed(
+            runId,
+            handoff,
+            true,
+            "after a workflow run failed or was canceled",
+          );
         const unfinished = unfinishedCi(runs, timedOut);
         // Read the pending checks before the failed checks too: a check that completes between the
         // two reads then shows up as failed or keeps the wait pending.
@@ -549,8 +561,6 @@ export class CiMonitor extends Context.Service<
         if (observed.state === "success" && runs.failed.length > 0) {
           // The rollup and the runs contradict each other, so neither green nor a fix is safe yet.
           const fields = { runId, head, runs: runs.failed.map(({ id }) => id) };
-          if (observed.pullRequestState === "merged")
-            return yield* settleClosed(runId, handoff, true, "after a workflow run failed");
           if (!timedOut) {
             yield* Effect.logInfo(
               "The check rollup reads green but a workflow run failed; CI decides on the next poll",

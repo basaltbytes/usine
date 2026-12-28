@@ -29,11 +29,6 @@ export class WorkflowJob extends Schema.Class<
   needs: Schema.Array(WorkflowJobId).pipe(
     Schema.withConstructorDefault(Effect.succeed<ReadonlyArray<WorkflowJobId>>([])),
   ),
-  /**
-   * Whether the job failed only in steps that check the results of the jobs in its `needs`, as a
-   * gate job does. Read from the workflow file with `needs`; `false` when that isn't known.
-   */
-  failedOnNeeds: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 }) {
   /** Whether the job itself failed, such as `failure` or `timed_out`, and wasn't canceled. */
   get failed(): boolean {

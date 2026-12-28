@@ -107,13 +107,10 @@ export const job = (
     conclusion: Option.fromUndefinedOr(conclusion),
     needs: needs.map((need) => WorkflowJobId.make(need)),
   });
-/** A job whose only failed step checks the results of the jobs in `needs`. */
-export const failedGate = (id: number, name: string, needs: ReadonlyArray<number>) =>
-  WorkflowJob.make({ ...job(id, name, "completed", "failure", needs), failedOnNeeds: true });
 // The jobs of CI run 43098104121 on 2026-11-11: the gate job failed because the jobs it needs
 // stayed queued after GitHub Actions stalled.
 export const gateJobs = [
-  failedGate(gateJob.jobId, "ci", [9002, 9003, 9004]),
+  job(gateJob.jobId, "ci", "completed", "failure", [9002, 9003, 9004]),
   job(9002, "static", "queued"),
   job(9003, "test (rest)", "queued"),
   job(9004, "test (web)", "completed", "success"),
@@ -125,7 +122,7 @@ export const canceledJobs = [
   job(9003, "test (server)", "completed", "cancelled"),
   job(9004, "watchdog", "completed", "cancelled"),
   job(9005, "latency", "completed", "skipped"),
-  failedGate(gateJob.jobId, "ci", [9002, 9003, 9005]),
+  job(gateJob.jobId, "ci", "completed", "failure", [9002, 9003, 9005]),
 ];
 
 export const failedCheck = (name: string, actionsJob?: ActionsJobRef) =>
