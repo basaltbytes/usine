@@ -57,14 +57,15 @@ impl AppState {
                 if drawn.refused.is_none() {
                     item.press = drawn.press.clone().and_then(Result::ok);
                 }
-                Some(item)
+                Some(item.gives_way())
             }
             Err(problem) => Some(
                 StatusItem::new(script.name())
                     .mark(Mark::Dot(Tone::Bad))
                     .tone(Tone::Bad)
                     .tooltip(problem.clone())
-                    .on_press(ids::DESKTOP_PLUGINS_OPEN.on(id)),
+                    .on_press(ids::DESKTOP_PLUGINS_OPEN.on(id))
+                    .gives_way(),
             ),
         }
     }

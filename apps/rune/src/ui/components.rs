@@ -27,8 +27,8 @@ mod tabs;
 mod toasts;
 
 pub use badges::{
-    count_pill, item_mark_el, item_mark_width, item_state_icon, mono_chip, slot_bars, state_dot,
-    status_badge, tone_dot, tone_pill, worker_pill,
+    count_pill, item_mark_el, item_mark_width, item_state_icon, mono_chip, slot_bars,
+    slot_bars_width, state_dot, status_badge, tone_dot, tone_pill, worker_pill,
 };
 pub(crate) use brand::USINE_MARK_TILES;
 #[cfg(test)]
@@ -52,8 +52,8 @@ pub use header::page_heading;
 pub(crate) use header::refresh_warning;
 pub(crate) use hover_card::mount_hover_card;
 pub use keycap::{
-    key_legend, keycaps, keycaps_on, keycaps_on_accent, keycaps_width, tooltip_look,
-    with_shortcut_help,
+    key_legend, keycaps, keycaps_on, keycaps_on_accent, keycaps_width, struck_keycaps,
+    tooltip_look, with_shortcut_help,
 };
 pub use labels::{described_label_chip, github_label_chip, label_pill, project_label_chip};
 pub(crate) use menu::menu_surface;

@@ -5,18 +5,31 @@ mod entries;
 
 pub(crate) use entries::{can_open, connection_status, entries};
 
-use rune::{Cursor, El, Icon, Tx, col, el, icon, row, text};
+use rune::{Cursor, El, Icon, TextStyle, Tx, col, el, icon, row, text};
 
 use crate::commands::OpensPage;
 use crate::slots::{Mark, StatusItem, Tone};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{slot_bars, with_shortcut_help};
+use crate::ui::components::{slot_bars, slot_bars_width, with_shortcut_help};
 
 pub(crate) const HEIGHT: f32 = 24.0;
 
+/// Left and right of the bar.
+const BAR_PADDING: f32 = 6.0;
+/// Between two items.
+const ITEM_GAP: f32 = 2.0;
+/// Left and right in an item.
+const ITEM_PADDING: f32 = 7.0;
+/// Between the parts of an item.
+const PART_GAP: f32 = 6.0;
+const DOT: f32 = 8.0;
+const GLYPH: f32 = 13.0;
+/// The width that an item keeps when it [gives way](StatusItem::gives_way).
+const LEAST_WIDTH: f32 = 80.0;
+
 /// Places the status bar under `split`, which keeps the rest of the window's height.
-pub(super) fn under(state: &AppState, split: El) -> El {
+pub(super) fn under(state: &AppState, split: El, width: f32) -> El {
     col()
         .key("shell-frame")
         .w_full()
@@ -28,11 +41,27 @@ pub(super) fn under(state: &AppState, split: El) -> El {
                 .min_h(0.0)
                 .child(split),
         )
-        .child(view(state, &state.theme))
+        .child(view(state, width, &state.theme))
 }
 
-fn view(state: &AppState, theme: &UsineTheme) -> El {
+fn view(state: &AppState, width: f32, theme: &UsineTheme) -> El {
     let items = state.slots.status_bar.contents(state);
+    let items = items.map(|(id, item)| {
+        let width = natural_width(&item, theme);
+        let least = if item.gives_way {
+            width.min(LEAST_WIDTH)
+        } else {
+            width
+        };
+        (id, item, least)
+    });
+    let mut items: Vec<_> = items.collect();
+    let room = width - 2.0 * BAR_PADDING;
+    while least_width(&items) > room
+        && let Some(last) = items.iter().rposition(|(_, item, _)| item.gives_way)
+    {
+        items.remove(last);
+    }
     row()
         .key("status-bar")
         .role("group")
@@ -40,16 +69,56 @@ fn view(state: &AppState, theme: &UsineTheme) -> El {
         .w_full()
         .h(HEIGHT)
         .shrink_by(0.0)
-        .px(6.0)
-        .gap(2.0)
+        .px(BAR_PADDING)
+        .gap(ITEM_GAP)
         .center_y()
         .fill(theme.colors.sunken)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .border_layout()
-        .children(items.map(|(id, content)| item(state, id, content, theme)))
+        .children(
+            items
+                .into_iter()
+                .map(|(id, content, least)| item(state, id, content, least, theme)),
+        )
 }
 
-fn item(state: &AppState, id: &str, item: StatusItem, theme: &UsineTheme) -> El {
+/// The width that the bar needs for `items`, each with its least width.
+fn least_width(items: &[(&str, StatusItem, f32)]) -> f32 {
+    let gaps = ITEM_GAP * items.len().saturating_sub(1) as f32;
+    gaps + items.iter().map(|(.., least)| least).sum::<f32>()
+}
+
+/// The width of an item that shows whole.
+fn natural_width(item: &StatusItem, theme: &UsineTheme) -> f32 {
+    let measure = |words: &str, font| rune::text::measure(words, &[], font, None).0.ceil();
+    let mark = item.mark.and_then(|mark| match mark {
+        Mark::Dot(_) => Some(DOT),
+        Mark::Icon(_) => Some(GLYPH),
+        Mark::Meter { used, capacity } => slot_bars_width(used, capacity),
+    });
+    let detail = item.detail.as_deref();
+    let parts = [
+        mark,
+        Some(measure(&item.text, words_font(item, theme))),
+        detail.map(|detail| measure(detail, theme.kit.ty.small)),
+        item.opens_chooser.then_some(GLYPH),
+    ];
+    let parts = parts.into_iter().flatten();
+    let (width, count) = parts.fold((0.0, 0), |(width, count), part| (width + part, count + 1));
+    2.0 * ITEM_PADDING + width + PART_GAP * (count - 1) as f32
+}
+
+/// The font of the item's own text.
+fn words_font(item: &StatusItem, theme: &UsineTheme) -> TextStyle {
+    match item.detail {
+        // Set apart from the muted detail after it.
+        Some(_) => theme.kit.ty.small_medium,
+        None => theme.tabular_xs(),
+    }
+}
+
+fn item(state: &AppState, id: &str, item: StatusItem, least_width: f32, theme: &UsineTheme) -> El {
+    let font = words_font(&item, theme);
     let StatusItem {
         text: words,
         detail,
@@ -59,6 +128,7 @@ fn item(state: &AppState, id: &str, item: StatusItem, theme: &UsineTheme) -> El 
         tooltip,
         opens_chooser,
         press,
+        gives_way,
     } = item;
     let label = label.unwrap_or_else(|| match &detail {
         Some(detail) => format!("{words}, {detail}"),
@@ -68,12 +138,12 @@ fn item(state: &AppState, id: &str, item: StatusItem, theme: &UsineTheme) -> El 
         .key(format!("status-{id}"))
         .label(label)
         .h(20.0)
-        .px(7.0)
-        .gap(6.0)
+        .px(ITEM_PADDING)
+        .gap(PART_GAP)
         .center_y()
         .radius(theme.kit.radius.xs);
-    line = if detail.is_some() {
-        line.shrink().min_w(0.0)
+    line = if gives_way {
+        line.shrink().min_w(least_width)
     } else {
         line.shrink_by(0.0)
     };
@@ -101,37 +171,38 @@ fn item(state: &AppState, id: &str, item: StatusItem, theme: &UsineTheme) -> El 
         None => line.role("group"),
     };
 
-    let words = text(words).group_color(theme.colors.text).shrink_by(0.0);
-    let words = match (&detail, tone) {
-        // Set apart from the muted detail after it.
-        (Some(_), Tone::Neutral) => words
-            .font(theme.kit.ty.small_medium)
-            .color(theme.colors.text_secondary),
-        (Some(_), tone) => words
-            .font(theme.kit.ty.small_medium)
-            .color(theme.ink(theme.colors.tone(tone))),
-        (None, tone) => words
-            .font(theme.tabular_xs())
-            .color(theme.ink(theme.colors.tone(tone))),
+    let color = match (&detail, tone) {
+        (Some(_), Tone::Neutral) => theme.colors.text_secondary,
+        (_, tone) => theme.ink(theme.colors.tone(tone)),
     };
+    // The detail gives up its end before the text does.
+    let cut = |text: El, share: f32| {
+        if gives_way {
+            text.truncate().shrink_by(share).min_w(0.0)
+        } else {
+            text.shrink_by(0.0)
+        }
+    };
+    let words = text(words)
+        .font(font)
+        .color(color)
+        .group_color(theme.colors.text);
+    let detail = detail.map(|detail| {
+        text(detail)
+            .font(theme.kit.ty.small)
+            .color(theme.ink(theme.colors.text_muted))
+            .group_color(theme.colors.text)
+    });
     line.children(mark.and_then(|mark| draw_mark(mark, theme)))
-        .child(words)
-        .children(detail.map(|detail| {
-            text(detail)
-                .font(theme.kit.ty.small)
-                .color(theme.ink(theme.colors.text_muted))
-                .group_color(theme.colors.text)
-                .truncate()
-                .shrink()
-                .min_w(0.0)
-        }))
+        .child(cut(words, 1.0))
+        .children(detail.map(|detail| cut(detail, 1_000.0)))
         .children(opens_chooser.then(|| glyph(&icons::CHEVRON_UP_DOWN, theme)))
 }
 
 fn draw_mark(mark: Mark, theme: &UsineTheme) -> Option<El> {
     match mark {
         Mark::Dot(tone) => Some(
-            el().size(8.0, 8.0)
+            el().size(DOT, DOT)
                 .radius(999.0)
                 .shrink_by(0.0)
                 .fill(theme.colors.tone(tone))
@@ -143,7 +214,7 @@ fn draw_mark(mark: Mark, theme: &UsineTheme) -> Option<El> {
 }
 
 fn glyph(glyph: &'static Icon, theme: &UsineTheme) -> El {
-    icon(glyph, 13.0)
+    icon(glyph, GLYPH)
         .color(theme.colors.text_muted)
         .group_color(theme.colors.text)
         .shrink_by(0.0)

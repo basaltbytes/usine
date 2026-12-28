@@ -39,6 +39,8 @@ pub struct StatusItem {
     pub(crate) tooltip: Option<String>,
     pub(crate) opens_chooser: bool,
     pub(crate) press: Option<CommandCall>,
+    /// See [`Self::gives_way`].
+    pub(crate) gives_way: bool,
 }
 
 impl StatusItem {
@@ -52,10 +54,11 @@ impl StatusItem {
             tooltip: None,
             opens_chooser: false,
             press: None,
+            gives_way: false,
         }
     }
 
-    /// Muted text after the item's own. It gives up its end in a narrow window.
+    /// Muted text after the item's own.
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
         self
@@ -92,6 +95,13 @@ impl StatusItem {
     /// Runs a command on a press. Without one, the item only informs.
     pub fn on_press(mut self, command: impl Into<CommandCall>) -> Self {
         self.press = Some(command.into());
+        self
+    }
+
+    /// Lets the item give up its end in a narrow window, and then its place. Every item of a script
+    /// does, so that those of the app show whole.
+    pub(crate) fn gives_way(mut self) -> Self {
+        self.gives_way = true;
         self
     }
 }

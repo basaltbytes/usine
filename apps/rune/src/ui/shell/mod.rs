@@ -141,7 +141,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
             Toolbar::new(),
             false,
         );
-        return status_bar::under(state, split);
+        return status_bar::under(state, split, cx.window_size().0);
     }
 
     let main_body = page::collect(state, cx, |cx| main_content(state, theme, cx, overlays));
@@ -180,6 +180,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
     status_bar::under(
         state,
         split_view(state, cx, main_body, toolbar, unread_indicator),
+        cx.window_size().0,
     )
 }
 
