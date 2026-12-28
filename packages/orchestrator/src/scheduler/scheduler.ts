@@ -9,7 +9,6 @@ import { TriggerSources } from "../plugins/supervisor.ts";
 import type { UsineConfig, Worker as ConfigWorker } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { BrainSpec } from "@usine/core/agent/brain";
-import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
 import { salvageRefFor } from "@usine/core/attempt/salvage";
 import type { ItemKey } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
@@ -23,7 +22,6 @@ import {
   ExecutorError,
   writerLoginFor,
   type MachineHold,
-  type ReattachmentError,
   type WorkerMachines,
 } from "@usine/executor";
 import { CredentialHolders, type Submission } from "@usine/engine/engine";
@@ -62,7 +60,8 @@ import {
 import { credentialHolderOf } from "../credential-holders.ts";
 import { type LeaseCandidate, aheadCount, leaseOrder, passedCount } from "../lease-order.ts";
 import { type ProvisioningPause, type QueuedRun, WorkerStatus } from "../worker-status.ts";
-
+import { asAttemptFailure } from "./attempt-failure.ts";
+import { type ImageDigests, noImageDigests, publishingImageChange } from "./image-digests.ts";
 import { type PassedCheck, preflightFor } from "./preflight.ts";
 import { decisionsWithNewLists, type PreflightRoster, reloadChecks, rosterOf } from "./roster.ts";
 import { provisioningPausesFor, type WorkerPause } from "./provisioning.ts";
@@ -203,23 +202,6 @@ const releasedFrom = (pool: SlotPool, worker: WorkerName): [SlotRelease, SlotPoo
     : [{ _tag: "Freed" }, next];
 };
 
-// Only errors that a retry can avoid become the `InfraFailure` that the engine retries. A Worker
-// out of disk space waits for a preflight that passes, so the retry can run there or elsewhere.
-const asAttemptFailure = (error: ReattachmentError): AgentFailure | InfraFailure =>
-  Match.valueTags(error, {
-    ReattachmentLimitPassed: ({ message }) => InfraFailure.make({ message, cause: error }),
-    WorkerCapabilityError: ({ capability, message }) =>
-      capability === "disk"
-        ? InfraFailure.make({ message, cause: error })
-        : AgentFailure.make({ message }),
-    CredentialUnavailableError: ({ reason, message }) =>
-      reason === "refused"
-        ? AgentFailure.make({ message })
-        : InfraFailure.make({ message, cause: error }),
-    ExecutorOperationError: ({ operation, message }) =>
-      InfraFailure.make({ message: `Executor ${operation} failed: ${message}`, cause: error }),
-  });
-
 const validateWorkers = (
   kind: ConfigWorker["kind"],
   workers: ReadonlyArray<ConfigWorker>,
@@ -270,6 +252,11 @@ export interface StepExecutorOptions {
    * no Worker is provisioned.
    */
   readonly machines?: WorkerMachines["Service"];
+  /**
+   * The digest of the image that each Worker's new Attempt containers start from. If omitted, no
+   * Worker reports one.
+   */
+  readonly imageDigests?: ImageDigests;
   /**
    * Removes what discarded Attempts left on a Worker outside their checkouts; see
    * `StepExecutor.discard`. If omitted, removes nothing.
@@ -327,6 +314,7 @@ export const stepExecutorLayer = (
       const bus = yield* ChangeBus;
       const changedWorker = (worker: WorkerName) =>
         bus.publish([{ audience: InstanceScope.make(), target: { kind: "worker", id: worker } }]);
+      const imageDigests = options.imageDigests ?? noImageDigests;
       const pool = yield* TxRef.make(slotPoolOf(workers, new Map()));
       const pending = yield* TxPriorityQueue.empty<Reservation>(leaseOrder);
       const nextOrder = yield* Ref.make(0);
@@ -1029,6 +1017,7 @@ export const stepExecutorLayer = (
               Option.getOrUndefined(reattachment),
             )
             .pipe(
+              publishingImageChange(imageDigests, attempt.worker, changedWorker(attempt.worker)),
               Effect.tapError((error) =>
                 error._tag === "CredentialUnavailableError"
                   ? Effect.logWarning(
@@ -1078,6 +1067,7 @@ export const stepExecutorLayer = (
           Effect.map(([queued, current]) => queuedRuns(queued, current)),
         ),
         ...preflight.status,
+        imageDigests,
         runPreflight: (worker) =>
           preflight.run(
             worker,

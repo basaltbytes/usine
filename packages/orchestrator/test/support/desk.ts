@@ -651,6 +651,7 @@ export const deskLayer = (
     reconnecting: Effect.succeed([
       { runId: RunId.make("running-8"), worker: WorkerName.make("local"), error: "lost contact" },
     ]),
+    imageDigests: Effect.succeed(new Map()),
     preflights: Effect.succeed([
       {
         worker: WorkerName.make("local"),

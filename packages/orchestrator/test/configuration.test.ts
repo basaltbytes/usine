@@ -21,6 +21,7 @@ import {
   ContainerLimits,
   ContainerMemoryMib,
   ContainerPids,
+  ImageDigest,
   WorkerName,
 } from "@usine/core/worker";
 import { LoopControl, LoopRuntimeState } from "@usine/engine/loop-control";
@@ -287,6 +288,9 @@ const workers = Layer.succeed(WorkerStatus)({
   machineStarts: Effect.succeed([]),
   provisioning: Effect.succeed([]),
   reconnecting: Effect.succeed([]),
+  imageDigests: Effect.succeed(
+    new Map([[WorkerName.make("eu-1"), ImageDigest.make("sha256:4b4b")]]),
+  ),
   preflights: Effect.sync(() => {
     const codex = BrainSpec.make({
       harness: Harness.make("codex"),
@@ -540,6 +544,8 @@ describe("Configuration view", () => {
       });
       assert.deepStrictEqual(onSsh.containerLimits, { cpus: 1.16, memoryMib: 2389, pids: 20325 });
       assert.isNull(onLocal.containerLimits);
+      assert.strictEqual(onSsh.imageDigest, "sha256:4b4b");
+      assert.isNull(onLocal.imageDigest);
       assert.deepStrictEqual(onSsh.findings, [kernelLogFinding]);
       assert.deepStrictEqual(onLocal.findings, []);
       assert.deepStrictEqual(onSsh.gateway, {
