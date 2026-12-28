@@ -14,7 +14,7 @@ use rune::{El, LiveText, Tx, WakeKey, text};
 use rune_kit::{ToastEffect, ToastEvent};
 use usine_rune_core::transcript::{age_ms_label, elapsed_ms_label};
 
-use crate::state::{AppState, duration_label_web};
+use crate::state::{AppState, ago_label, duration_label_web};
 
 /// Keyed Rune timer token dedicated to live relative/elapsed clocks.
 pub const LIVE_CLOCK_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_434C);
@@ -40,7 +40,7 @@ pub enum LiveClockKind {
     AgoSeconds,
     /// 1s cadence: `Last activity just now`, `Last activity 14s ago`, `Last activity 2m ago`.
     LastActivityPrefix,
-    /// 15s cadence: `just now` (<45s), `2m ago`, `1h ago`, `3d ago`, or `YYYY-MM-DD`.
+    /// 15s cadence: `just now` (<1 min), `2m ago`, `1h ago`, `3d ago`, or `YYYY-MM-DD`.
     OverviewAgo,
     /// 15s cadence: `Checked just now`, `Checked 12s ago`, `Checked 1m ago`.
     CheckedPrefix,
@@ -101,7 +101,7 @@ impl LiveClockKind {
             Self::ToolElapsed => format_tool_elapsed_secs(secs),
             Self::AgoSeconds => format_ago_seconds(secs),
             Self::LastActivityPrefix => format!("Last activity {}", format_ago_seconds(secs)),
-            Self::OverviewAgo => format_overview_ago(elapsed_ms / 1_000, fallback_date),
+            Self::OverviewAgo => ago_label(elapsed_ms / 1_000, fallback_date),
             Self::CheckedPrefix => format_checked_prefix(secs),
             Self::Age => age_ms_label(elapsed_ms),
         }
@@ -156,29 +156,6 @@ fn format_ago_seconds(seconds: u64) -> String {
         return format!("{hours}h ago");
     }
     format!("{}d ago", hours / 24)
-}
-
-fn format_overview_ago(secs: i64, fallback_date: &str) -> String {
-    if secs < 45 {
-        return "just now".to_owned();
-    }
-    let mins = secs / 60;
-    if mins < 60 {
-        return format!("{mins}m ago");
-    }
-    let hours = mins / 60;
-    if hours < 24 {
-        return format!("{hours}h ago");
-    }
-    let days = hours / 24;
-    if days < 30 {
-        return format!("{days}d ago");
-    }
-    if fallback_date.is_empty() {
-        format!("{days}d ago")
-    } else {
-        fallback_date.to_owned()
-    }
 }
 
 fn format_checked_prefix(secs: u64) -> String {

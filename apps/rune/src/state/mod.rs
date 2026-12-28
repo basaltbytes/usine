@@ -83,12 +83,12 @@ pub use conversations::{
     ConversationUiState, ScopeFilter,
 };
 pub use destination::{ConversationTarget, Destination, PendingLeave, SwitchedIn};
-pub(crate) use formatting::group_digits;
 pub use formatting::{
     age_label, clock_label, clock_seconds_label, day_time_label, duration_label_web, format_cost,
     format_duration_ms, format_int, format_tokens, full_time_label, machine_provider_label,
     relative_time,
 };
+pub(crate) use formatting::{ago_label, group_digits};
 pub use hover_card::{CardKind, HoverCards};
 pub use merge::{MergeCheck, MergeConfirmation, NO_HEAD, NO_METHOD, merge_refusal};
 pub use operations::{OperationCall, OperationStatus};

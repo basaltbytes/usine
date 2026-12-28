@@ -384,8 +384,8 @@ fn next_age(time: &str, now: DateTime<Utc>) -> Option<u64> {
         .signed_duration_since(time.with_timezone(&Utc))
         .num_seconds();
     let left = match age {
-        ..45 => 45 - age,
-        45..3600 => 60 - age % 60,
+        ..60 => 60 - age,
+        60..3600 => 60 - age % 60,
         _ => 3600 - age % 3600,
     };
     u64::try_from(left).ok()
