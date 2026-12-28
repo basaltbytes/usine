@@ -5,11 +5,12 @@ use rune::{Cursor, El, Key, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant};
 
 use crate::commands::{CommandCall, REVEAL_PLUGINS, ids};
-use crate::plugins::{HostedScript, LogLevel, Status};
+use crate::plugins::{AddedCommand, HostedScript, LogLevel, Status};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
-    Callout, Switch, compact_empty_state, keycaps, panel_card, surface_card, tone_pill,
+    Callout, Switch, compact_empty_state, keycaps, panel_card, struck_keycaps, surface_card,
+    tone_pill,
 };
 use crate::ui::shell;
 
@@ -287,19 +288,10 @@ fn details(state: &AppState, script: &HostedScript, theme: &UsineTheme) -> El {
     }
 
     let host = &state.desktop_plugins;
-    let commands = host
-        .commands_of(script.id())
-        .into_iter()
-        .map(|(id, title)| {
-            let call = CommandCall::from(id.as_str());
-            let chord = state.chord(call);
-            added_row(
-                &id,
-                Some(title),
-                chord.map(|chord| keycaps(chord, theme)),
-                theme,
-            )
-        });
+    let commands = host.commands_of(script.id()).into_iter().map(|command| {
+        let key = key_of(state, &command, theme);
+        added_row(&command.id, Some(command.title), key, theme)
+    });
     let commands: Vec<El> = commands.collect();
     let entries = host.entries_of(script.id()).into_iter();
     let entries: Vec<El> = entries
@@ -315,6 +307,17 @@ fn details(state: &AppState, script: &HostedScript, theme: &UsineTheme) -> El {
         }
     }
     body.child(logs(script, theme))
+}
+
+/// The key that runs `command`. Without one, a key that it asks for and another command has.
+fn key_of(state: &AppState, command: &AddedCommand, theme: &UsineTheme) -> Option<El> {
+    if let Some(chord) = state.chord(CommandCall::from(command.id.as_str())) {
+        return Some(keycaps(chord, theme));
+    }
+    command.keys.iter().find_map(|chord| {
+        let used_by = state.command_on(chord)?;
+        Some(struck_keycaps(*chord, &used_by, theme))
+    })
 }
 
 fn small_button(label: &str) -> Button {
@@ -418,11 +421,11 @@ fn logs(script: &HostedScript, theme: &UsineTheme) -> El {
                 .font(theme.mono_sm())
                 .color(theme.colors.text_muted)
         });
-        let words = text(line.text).font(theme.mono_sm()).color(color).wrap();
+        let words = text(line.text).font(theme.mono_sm()).color(color);
         row()
             .w_full()
             .gap(8.0)
-            .child(words.grow(1.0).min_w(0.0))
+            .child(words.wrap_anywhere().grow(1.0).min_w(0.0))
             .children(repeats)
     });
     let shown = surface_card(col(), theme)

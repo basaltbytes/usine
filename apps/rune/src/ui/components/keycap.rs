@@ -1,6 +1,6 @@
 //! Keyboard shortcut hints, drawn as one cap per key.
 
-use rune::{Chord, Color, El, HelpKey, HelpLook, Icon, KeyPlatform, icon, row, text};
+use rune::{Chord, Color, El, HelpKey, HelpLook, Icon, KeyPlatform, el, icon, row, text};
 
 use crate::theme::{UsineTheme, icons, ink_over, painted};
 
@@ -33,6 +33,22 @@ pub fn keycaps_on(chord: Chord, fill: Color, theme: &UsineTheme) -> El {
 pub fn keycaps_on_accent(chord: Chord, theme: &UsineTheme) -> El {
     let ink = theme.colors.ink_on_accent;
     caps(chord, ink, cap_ink(ink, theme.colors.accent), theme)
+}
+
+/// [`keycaps`] struck through, for a key that the command `used_by` has instead.
+pub fn struck_keycaps(chord: Chord, used_by: &str, theme: &UsineTheme) -> El {
+    let line = el()
+        .pin(Some(-2.0), Some((HEIGHT - 1.0) / 2.0), Some(-2.0), None)
+        .h(1.0)
+        .fill(theme.ink(theme.colors.text_muted))
+        .a11y_hidden();
+    row()
+        .role("note")
+        .label(chord.label())
+        .help(format!("Used by {used_by}"))
+        .shrink_by(0.0)
+        .child(keycaps(chord, theme))
+        .child(line)
 }
 
 /// Keys, one hint per chord, before the word for what they do.

@@ -42,7 +42,7 @@ use usine_rune_core::config::{Experimental, Flag};
 
 use crate::registry::{Owner, Registered, Registry};
 use crate::state::AppState;
-use keymap::Keymap;
+use keymap::{DefaultChord, Keymap};
 use page::{PageCommand, Supplied};
 
 /// Returns whether it did something. When it didn't, its key goes on to what has focus.
@@ -173,8 +173,7 @@ pub struct Command {
     subtitle: Cow<'static, str>,
     section: Section,
     listed: bool,
-    /// Each default chord, and the target it names.
-    chords: Vec<(Chord, Option<String>)>,
+    chords: Vec<DefaultChord>,
     repeats: bool,
     target_form: Option<TargetForm>,
     full_target: Option<FullTarget>,
@@ -313,19 +312,6 @@ impl Command {
     /// Leaves the command out of the palette.
     pub fn unlisted(mut self) -> Self {
         self.listed = false;
-        self
-    }
-
-    /// Adds a default chord. Hints show the first one. On a command that needs a target, use
-    /// [`Self::chord_on`]: this chord is skipped, and stays free for other commands.
-    pub fn chord(mut self, chord: Chord) -> Self {
-        self.chords.push((chord, None));
-        self
-    }
-
-    /// Adds a default chord that runs the command on `target`.
-    pub fn chord_on(mut self, chord: Chord, target: impl Into<String>) -> Self {
-        self.chords.push((chord, Some(target.into())));
         self
     }
 
@@ -528,12 +514,16 @@ impl Commands {
 
     /// The handler of `call`, or `None` when it can't run now.
     fn handler(&self, call: &CommandCall, state: &AppState) -> Option<Handler> {
+        self.handler_under(call, state, crate::ui::shell::dialog_open(state))
+    }
+
+    /// Like [`Self::handler`], with `dialog` in place of whether a dialog holds back the page.
+    fn handler_under(&self, call: &CommandCall, state: &AppState, dialog: bool) -> Option<Handler> {
         let command = self.get(&call.id)?;
         if command.refusal(&self.experimental).is_some() {
             return None;
         }
         let page = self.page.borrow();
-        let dialog = crate::ui::shell::dialog_open(state);
         let call = &self.with_target(call, state, |id| page::first(&page, id, dialog).cloned())?;
         let accepts = command.accepts(names_page_item(&self.registered, call), state);
         if !accepts(call.target.as_deref()) {
