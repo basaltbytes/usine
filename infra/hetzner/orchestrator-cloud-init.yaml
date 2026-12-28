@@ -115,6 +115,9 @@ write_files:
       [Install]
       WantedBy=multi-user.target
 
+  # ExecStopPost starts usine.service again when the helper was killed before it recorded a result,
+  # and within TimeoutStopSec it first restores the database of a rollback. The leading "-" accepts
+  # an instance folder whose server hasn't written recover.sh.
   - path: /etc/systemd/system/usine-upgrade.service
     permissions: "0644"
     content: |
@@ -128,7 +131,9 @@ write_files:
       Group=usine
       WorkingDirectory=/home/usine/factory
       ExecStart=/bin/bash /home/usine/factory/.usine/upgrade/run.sh
+      ExecStopPost=-/bin/bash /home/usine/factory/.usine/upgrade/recover.sh
       TimeoutStartSec=infinity
+      TimeoutStopSec=5min
       NoNewPrivileges=yes
 
   # The helper runs outside usine.service so stopping the server doesn't stop rollback.

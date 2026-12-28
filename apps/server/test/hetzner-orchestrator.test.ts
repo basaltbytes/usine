@@ -179,6 +179,16 @@ describe("the orchestrator's Hetzner server", () => {
     assert.isUndefined(allowed("usine-upgrade.service", "set-property", "usine"));
     const helper = fileOf(userData, "/etc/systemd/system/usine-upgrade.service");
     assert.include(helper, "ExecStart=/bin/bash /home/usine/factory/.usine/upgrade/run.sh");
+    assert.include(
+      helper,
+      "ExecStopPost=-/bin/bash /home/usine/factory/.usine/upgrade/recover.sh",
+      "a killed helper leaves no stopped server",
+    );
+    assert.include(
+      helper,
+      "TimeoutStopSec=5min",
+      "systemd doesn't kill the restore of a large database after its default 90 seconds",
+    );
     assert.include(helper, "User=usine");
   });
 });

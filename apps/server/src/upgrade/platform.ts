@@ -90,11 +90,17 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
     );
     return Option.some(upgradeRecord);
   }).pipe(Effect.mapError(failure));
+  // While a unit deactivates, its ExecStopPost can still stop, restore, and start the server.
+  const helperRuns = serviceState(helperUnit).pipe(
+    Effect.mapBoth({
+      onSuccess: ({ active }) => ["active", "activating", "deactivating"].includes(active),
+      onFailure: serviceFailure,
+    }),
+  );
   const outcome = Effect.gen(function* () {
     const result = yield* readOutcome;
     if (Option.isSome(result) && result.value.status === "installing") {
-      const state = yield* serviceState(helperUnit).pipe(Effect.mapError(serviceFailure));
-      if (state.active !== "active" && state.active !== "activating") {
+      if (!(yield* helperRuns)) {
         return Option.some(
           UpgradeRecord.make({
             ...result.value,
@@ -133,10 +139,9 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
       }
     }
     // The helper records a good upgrade before it archives the backup.
-    const helper = yield* serviceState(helperUnit).pipe(Effect.mapError(serviceFailure));
-    if (helper.active === "active" || helper.active === "activating") {
+    if (yield* helperRuns) {
       return yield* UpgradeError.make({
-        message: `${helperUnit} still archives the backup of the last upgrade. Request the upgrade again once it is done.`,
+        message: `${helperUnit} still archives the backup of the last upgrade, or recovers from it. Request the upgrade again once it is done.`,
       });
     }
     if (launchd) {
@@ -178,22 +183,42 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
           .fromFileUrl(new URL("./launchd.sh", import.meta.url))
           .pipe(Effect.flatMap((file) => fs.readFileString(file)))
       : "";
-    const variables = Object.entries({
-      folder,
-      previous,
-      target,
-      prefix,
-      unit: service,
-      service_manager: launchd ? "launchd" : "systemd",
-      plist,
-      port: String(record.launch.port),
-      api_url: localUrl(record.launch),
-    })
-      .map(([key, value]) => `${key}=${quote(value)}`)
-      .join("\n");
-    yield* fs.writeFileString(path.join(folder, "run.sh"), `${variables}\n${adapter}\n${helper}`, {
+    const helperScript = (mode: "upgrade" | "recover") => {
+      const variables = Object.entries({
+        mode,
+        folder,
+        previous,
+        target,
+        prefix,
+        unit: service,
+        service_manager: launchd ? "launchd" : "systemd",
+        plist,
+        port: String(record.launch.port),
+        api_url: localUrl(record.launch),
+      })
+        .map(([key, value]) => `${key}=${quote(value)}`)
+        .join("\n");
+      return `${variables}\n${adapter}\n${helper}`;
+    };
+    yield* fs.writeFileString(path.join(folder, "run.sh"), helperScript("upgrade"), {
       mode: 0o700,
     });
+    // A separate file for the unit's ExecStopPost: the run.sh of an earlier release has no mode, so
+    // it would run the upgrade a second time. launchd has no such hook.
+    if (!launchd)
+      yield* fs.writeFileString(path.join(folder, "recover.sh"), helperScript("recover"), {
+        mode: 0o700,
+      });
+    // An earlier rollback that failed leaves this file, and recover.sh would restore its old backup.
+    const restorePending = path.join(folder, "restore-pending");
+    if (yield* fs.exists(restorePending)) {
+      yield* fs.remove(restorePending, { force: true });
+      yield* Effect.logInfo("Removed the unfinished rollback of an earlier upgrade", {
+        previous,
+        target,
+        unit: service,
+      });
+    }
     const serializedRecord = yield* Schema.encodeEffect(Schema.fromJsonString(UpgradeRecord))(
       UpgradeRecord.make({ previous, target, status: "installing" }),
     ).pipe(Effect.orDie);

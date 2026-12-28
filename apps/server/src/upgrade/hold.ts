@@ -7,8 +7,9 @@ import type { UpgradeError, UpgradePlatform } from "./control.ts";
 /** What the upgrade helper recorded about the version that it installed. */
 export interface UpgradeAcceptance extends Pick<UpgradePlatform, "outcome"> {
   /**
-   * The version that the helper marked before it installed it. The helper removes the mark when it
-   * records a result, so a mark without a result outlives a helper that was killed.
+   * The version that the helper marked before it installed it. The helper removes the mark with its
+   * result, unless a failed rollback can leave the version running. The mark also outlives a helper
+   * that was killed.
    */
   readonly unaccepted: Effect.Effect<Option.Option<string>, UpgradeError>;
   /** Removes the mark, so that the next start of the version doesn't wait. */
