@@ -207,6 +207,27 @@ fn a_broken_file_that_nothing_imports_stops_no_script() {
     assert_eq!(app.count(), ["run 1"]);
 }
 
+/// Catches a script that a save restarts or stops, although the script only names the file in a
+/// declaration of types, which the engine erases.
+#[test]
+fn a_file_that_only_a_declaration_of_types_names_neither_restarts_nor_stops_a_script() {
+    let init = r#"declare module "tools" {
+  import { Options } from "@self/lib/options";
+  export function use(options: Options): void;
+}
+console.log("started");"#;
+    let mut app = Watched::start(&[("init.ts", init)]);
+    assert_eq!(log(&app.rt, "user"), ["started"]);
+    for text in [
+        "export interface Options { name: string }",
+        "export const a = {",
+    ] {
+        app.save("lib/options.ts", text);
+        assert_eq!(status(&app.rt, "user"), Status::On, "{text}");
+        assert_eq!(log(&app.rt, "user"), ["started"], "{text}");
+    }
+}
+
 /// Catches a plugin that loses what it holds because of a file that it doesn't use, and one that
 /// goes on with an old version of a file that it does.
 #[test]

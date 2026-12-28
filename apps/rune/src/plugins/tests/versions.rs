@@ -662,6 +662,20 @@ export default definePlugin({{ slots: {{ status_bar: {{ item: () => ({{ text }})
         "import type { Text } from './broken'; const text: Text = 'here';",
         "import { type Text } from './broken'; const text: Text = 'here';",
         "export type { Text } from './broken'; const text = 'here';",
+        "declare module 'tools' { import { Text } from '@self/broken'; } const text = 'here';",
+        "declare module 'tools' { export * from './broken'; } const text = 'here';",
+        "declare global { class Own extends require('./broken').Own {} } const text = 'here';",
+        "declare namespace own { const a = require('./broken'); } const text = 'here';",
+        "declare enum Own { A = require('./broken').a } const text = 'here';",
+        "declare const own = require('./broken'); const text = 'here';",
+        "declare class Own extends require('./broken').Own {} const text = 'here';",
+        "function own(a = require('./broken')): any; function own() {} const text = 'here';",
+        "interface Own { [require('./broken').a]: string } const text = 'here';",
+        "type Own = { [require('./broken').a]: string }; const text = 'here';",
+        "abstract class Own { abstract [require('./broken').a]: string } const text = 'here';",
+        "abstract class Own { abstract [require('./broken').a](): void } const text = 'here';",
+        "abstract class Own { abstract accessor [require('./broken').a]: any } const text = 'here';",
+        "class Own { declare [require('./broken').a]: string } const text = 'here';",
     ] {
         let (rt, _sent) = mount(vec![plugin(init)], &[]);
         let shown = entry(&rt, "builds.item");

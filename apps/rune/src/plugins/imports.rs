@@ -12,13 +12,14 @@ use std::collections::BTreeSet;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, CallExpression, ExportAllDeclaration, ExportFromDeclaration, ExportSpecifier,
-    Expression, IdentifierReference, ImportDeclaration, ImportDeclarationSpecifier,
-    ImportOrExportKind, StringLiteral,
+    AccessorPropertyType, Argument, CallExpression, Class, ClassElement, Declaration,
+    ExportAllDeclaration, ExportFromDeclaration, ExportSpecifier, Expression, Function,
+    IdentifierReference, ImportDeclaration, ImportDeclarationSpecifier, ImportOrExportKind,
+    MethodDefinitionType, PropertyDefinitionType, StringLiteral, TSInterfaceDeclaration, TSType,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::{ParseOptions, Parser};
-use oxc_semantic::{Scoping, SemanticBuilder};
+use oxc_semantic::{ScopeFlags, Scoping, SemanticBuilder};
 use oxc_span::SourceType;
 use serde::{Deserialize, Serialize};
 use usine_rune_core::plugins::ScriptCode;
@@ -103,6 +104,24 @@ fn is_erased(kind: ImportOrExportKind, names: impl Iterator<Item = bool>) -> boo
     kind == ImportOrExportKind::Type || names.reduce(|a, b| a && b).unwrap_or(false)
 }
 
+/// Whether the engine erases `member`, which only declares something for the type checker.
+fn is_erased_member(member: &ClassElement) -> bool {
+    match member {
+        ClassElement::MethodDefinition(method) => {
+            method.r#type == MethodDefinitionType::TSAbstractMethodDefinition
+                || method.value.body.is_none()
+        }
+        ClassElement::PropertyDefinition(field) => {
+            field.declare || field.r#type == PropertyDefinitionType::TSAbstractPropertyDefinition
+        }
+        ClassElement::AccessorProperty(field) => {
+            field.r#type == AccessorPropertyType::TSAbstractAccessorProperty
+        }
+        ClassElement::TSIndexSignature(_) => true,
+        ClassElement::StaticBlock(_) => false,
+    }
+}
+
 impl Imports {
     fn add(&mut self, specifier: &StringLiteral) {
         self.found.push(specifier.value.display().to_string());
@@ -131,7 +150,44 @@ impl Imports {
     }
 }
 
+/// Leaves out what the engine erases: a type, and each declaration without code to run.
 impl<'a> Visit<'a> for Imports {
+    fn visit_declaration(&mut self, declaration: &Declaration<'a>) {
+        let is_erased = match declaration {
+            Declaration::VariableDeclaration(variables) => variables.declare,
+            Declaration::TSEnumDeclaration(names) => names.declare,
+            Declaration::TSNamespaceDeclaration(names) => names.declare,
+            Declaration::TSExternalModuleDeclaration(module) => module.declare,
+            Declaration::TSGlobalDeclaration(_) => true,
+            _ => false,
+        };
+        if !is_erased {
+            walk::walk_declaration(self, declaration);
+        }
+    }
+
+    fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
+        if !function.declare && function.body.is_some() {
+            walk::walk_function(self, function, flags);
+        }
+    }
+
+    fn visit_class(&mut self, class: &Class<'a>) {
+        if !class.declare {
+            walk::walk_class(self, class);
+        }
+    }
+
+    fn visit_class_element(&mut self, member: &ClassElement<'a>) {
+        if !is_erased_member(member) {
+            walk::walk_class_element(self, member);
+        }
+    }
+
+    fn visit_ts_interface_declaration(&mut self, _: &TSInterfaceDeclaration<'a>) {}
+
+    fn visit_ts_type(&mut self, _: &TSType<'a>) {}
+
     fn visit_import_declaration(&mut self, import: &ImportDeclaration<'a>) {
         let names = import.specifiers.iter().flatten();
         let is_type = |name: &ImportDeclarationSpecifier| {
