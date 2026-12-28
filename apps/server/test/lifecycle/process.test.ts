@@ -1,6 +1,7 @@
 // @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
 import { DateTime, Effect, Fiber, Option } from "effect";
+import { TestClock } from "effect/testing";
 import {
   chmodSync,
   existsSync,
@@ -368,21 +369,37 @@ describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
 
   // Without the command's own limit, a stalled command uses up the limit of the whole test, and the
   // failure doesn't name the command.
-  it.live(
+  it.effect(
     "ends a stalled CLI command at its own limit, and names only that command's timeout",
     () =>
       Effect.gen(function* () {
         const directory = instanceFolder();
-        const record = yield* startFixture(directory);
+        const record = yield* TestClock.withLive(startFixture(directory));
         writeFileSync(join(directory, "fixture-handover"), "never");
 
         const refused = yield* runCli(directory, ["stop", "--timeout", "bogus"]).pipe(Effect.flip);
         assert.match(refused.message, /^--timeout must be a whole number/u);
 
-        const stalled = yield* runCli(directory, ["stop", "--wait"], process.env, 2_000).pipe(
-          Effect.flip,
+        const stalled = yield* Effect.forkChild(
+          runCli(directory, ["stop", "--wait"]).pipe(Effect.flip),
         );
-        assert.include(stalled.message, "usine stop didn't end within 2 seconds");
+        yield* TestClock.withLive(handingOver(directory));
+        assert.strictEqual(
+          readFileSync(instanceFiles(directory).waitForAttempts, "utf8").trim(),
+          String(record.pid),
+        );
+
+        yield* TestClock.adjust("59 seconds");
+        // A command that was ended too early needs real time to exit.
+        yield* TestClock.withLive(Effect.sleep("1 second"));
+        assert.strictEqual(stalled.pollUnsafe(), undefined, "the command still runs");
+
+        yield* TestClock.adjust("1 second");
+        const failure = yield* Fiber.join(stalled).pipe(
+          Effect.timeout("40 seconds"),
+          TestClock.withLive,
+        );
+        assert.include(failure.message, "usine stop didn't end within 60 seconds");
         assert.isTrue(alive(record.pid), "the instance still waits for its handover");
       }),
   );
