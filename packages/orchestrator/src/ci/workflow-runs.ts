@@ -5,6 +5,7 @@ import type {
   HeadWorkflowRunState,
   PendingCheck,
   PendingCheckReport,
+  RunningWorkflowRun,
   WorkflowJob,
 } from "@usine/github/checks";
 import { Option } from "effect";
@@ -85,10 +86,10 @@ const loneJobFailure = (jobs: ReadonlyArray<WorkflowJob>): Option.Option<LoneJob
 };
 
 /**
- * Returns whether a run failed through a job that a fix can address: more than one failed job, or
- * one failed job that isn't a gate job. A canceled job isn't a failed one.
+ * Returns whether a run, concluded or still going, failed through a job that a fix can address: more
+ * than one failed job, or one failed job that isn't a gate job. A canceled job isn't a failed one.
  */
-const failedInFull = ({ jobs }: FailedWorkflowRun) =>
+const failedInFull = ({ jobs }: FailedWorkflowRun | RunningWorkflowRun) =>
   jobs.some(({ failed }) => failed) && Option.isNone(loneJobFailure(jobs));
 
 /**
@@ -134,7 +135,7 @@ export const workflowRunDetails = (runs: ReadonlyArray<UnfinishedRun>) =>
     .join("; ");
 
 /** Names each workflow run that failed in full, with its failed jobs. */
-export const failedRunDetails = (runs: ReadonlyArray<FailedWorkflowRun>) =>
+export const failedRunDetails = (runs: ReadonlyArray<FailedWorkflowRun | RunningWorkflowRun>) =>
   runs
     .map(
       ({ id, workflow, url, jobs }) =>
@@ -174,20 +175,21 @@ export const wasCanceled = ({ state, jobs }: UnfinishedRun) =>
  * job. Before the deadline, a run still going keeps the wait pending (`Running`), and so do canceled
  * runs that a rerun can still finish (`Canceled`). Otherwise, a run that concluded without running in
  * full ends the wait (`Incomplete`). At the deadline, `Incomplete` names every run that didn't run or
- * finish in full, including a run whose failed gate job needs jobs that are still queued, and `Stalled`
- * names the runs still going when no run failed or ran only in part. `Incomplete` also names the runs
- * that failed in full, which need a rerun or a fix as well.
+ * finish in full, and `Stalled` names the runs still going when no job on the head failed or was
+ * canceled and no run ran only in part. `failed` lists the runs that failed in full, which need a rerun
+ * or a fix as well; a run still going that already failed in full is in both `running` and `failed`.
  */
 export const unfinishedCi = (state: HeadWorkflowRunState, timedOut: boolean) => {
   const { incomplete, running } = unfinishedRuns(state);
   if (!timedOut && running.length > 0) return { _tag: "Running", runs: running } as const;
   if (!timedOut && incomplete.length > 0 && incomplete.every(wasCanceled))
     return { _tag: "Canceled", runs: incomplete } as const;
-  const failed = state.failed.filter(failedInFull);
+  const failed = [...state.failed, ...state.running].filter(failedInFull);
   if (
     incomplete.length > 0 ||
     (running.length > 0 &&
-      (failed.length > 0 || running.some(({ loneFailure }) => Option.isSome(loneFailure))))
+      (failed.length > 0 ||
+        running.some((run) => wasCanceled(run) || Option.isSome(run.loneFailure))))
   )
     return { _tag: "Incomplete", incomplete, running, failed } as const;
   if (running.length === 0) return { _tag: "Concluded" } as const;

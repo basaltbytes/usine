@@ -206,8 +206,9 @@ export class CiTimedOut extends Schema.TaggedClass<
 
 /**
  * A workflow run on the recorded head failed or was canceled although none of its jobs failed,
- * so CI never ran in full, or a run failed while GitHub reported the checks as green or pending. The
- * operator reruns the named workflow runs.
+ * so CI never ran in full, or a run failed while GitHub reported the checks as green or pending, or
+ * a run was still going at the deadline with a failed or canceled job. The operator reruns the named
+ * workflow runs.
  */
 export class CiIncomplete extends Schema.TaggedClass<
   CiIncomplete,

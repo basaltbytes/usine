@@ -366,8 +366,12 @@ export class CiMonitor extends Context.Service<
             unfinished._tag === "Concluded"
               ? []
               : unfinished._tag === "Incomplete"
-                ? [...unfinished.incomplete, ...unfinished.running, ...unfinished.failed].map(
-                    ({ id }) => id,
+                ? Array.from(
+                    new Set(
+                      [...unfinished.incomplete, ...unfinished.running, ...unfinished.failed].map(
+                        ({ id }) => id,
+                      ),
+                    ),
                   )
                 : unfinished.runs.map(({ id }) => id);
           const fields = { runId, head, state: observed.state, runs: ids };

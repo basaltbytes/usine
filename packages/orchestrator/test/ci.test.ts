@@ -1750,24 +1750,54 @@ const projectInstance = Effect.fn("test.projectInstance")(function* (name: Repos
   return LoadedInstance.make({ ...(yield* instance), config, loops: [] });
 });
 
+// A run still going, whose queued job the Windows job doesn't need.
+const windowsRun = (...others: ReadonlyArray<WorkflowJob>) =>
+  gateRun("running", { jobs: [...others, job(9002, "linux", "queued")] });
+const canceledWindows = job(9006, "windows", "completed", "cancelled");
+const failedWindows = job(9006, "windows", "completed", "failure");
+
 // The rerun watch matches the workflow run IDs that the failure names.
-it.effect.each([
+const deadlineRuns = [
   {
-    case: "beside a run still going under a green rollup",
-    state: "success",
-    running: [queuedRun],
+    case: "a failed run beside a run still going",
+    rollups: ["success", "pending"],
+    runs: HeadWorkflowRunState.make({ failed: failedRun.failed, running: [queuedRun] }),
     ids: [queuedRun.id, gateRunId],
+    detail: `CI (run ${gateRunId}; test (web) failed)`,
   },
   {
-    case: "beside a run still going under a pending rollup",
-    state: "pending",
-    running: [queuedRun],
-    ids: [queuedRun.id, gateRunId],
+    case: "a failed run",
+    rollups: ["pending"],
+    runs: failedRun,
+    detail: `CI (run ${gateRunId}; test (web) failed)`,
   },
-  { case: "under a pending rollup", state: "pending", running: [], ids: [gateRunId] },
-] as const)(
-  "a rerun of a failed run $case at the deadline applies the labels once it passes",
-  ({ state, running, ids }) =>
+  {
+    case: "a run still going with a canceled job",
+    rollups: ["failure", "pending"],
+    runs: windowsRun(canceledWindows),
+    detail: `CI (run ${gateRunId}, in_progress; windows didn't finish)`,
+    ciCanceled: true,
+  },
+  {
+    case: "a run still going with a failed job",
+    rollups: ["success", "pending"],
+    runs: windowsRun(failedWindows),
+    detail: `CI (run ${gateRunId}; windows failed)`,
+  },
+  {
+    case: "a run still going with a failed and a canceled job",
+    rollups: ["pending"],
+    runs: windowsRun(failedWindows, job(9007, "macos", "completed", "cancelled")),
+    detail: `CI (run ${gateRunId}; windows failed)`,
+  },
+] as const;
+it.effect.each(
+  deadlineRuns.flatMap(({ rollups, ...fields }) =>
+    rollups.map((state) => ({ ids: [gateRunId], ciCanceled: undefined, ...fields, state })),
+  ),
+)(
+  "with a $state rollup at the deadline, a rerun of $case applies the labels once it passes",
+  ({ state, runs, ids, detail, ciCanceled }) =>
     Effect.scoped(
       Effect.gen(function* () {
         const fixtureInstance = yield* projectInstance(repository);
@@ -1776,10 +1806,7 @@ it.effect.each([
           const engine = yield* RunEngine;
           const monitor = yield* CiMonitor;
           const runId = yield* openWait(setup.timeoutSeconds);
-          yield* observeRuns(
-            setup,
-            HeadWorkflowRunState.make({ failed: failedRun.failed, running }),
-          );
+          yield* observeRuns(setup, runs);
           yield* Ref.set(
             setup.observed,
             CheckSnapshot.make({ pullRequestState: "open", head, state }),
@@ -1792,8 +1819,8 @@ it.effect.each([
           assert.deepStrictEqual(incomplete.run.state.incompleteWorkflowRunIds, ids);
           const { attemptId, failure } = failedAttempt(incomplete);
           assert(failure._tag === "InfraFailure");
-          assert.isUndefined(failure.ciCanceled);
-          assert.include(failure.message, `CI (run ${gateRunId}; test (web) failed)`);
+          assert.strictEqual(failure.ciCanceled, ciCanceled);
+          assert.include(failure.message, detail);
           assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
 
           yield* monitor.rerunWorkflow(
