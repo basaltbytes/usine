@@ -834,7 +834,11 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
             kept.has(harness) ? [] : [harness],
           ),
         );
-        if (droppedHarnesses.size === 0) return Effect.void;
+        if (droppedHarnesses.size === 0)
+          return Effect.logInfo(
+            "The save removed no harness from the blocked worker; its preflight keeps its retry schedule",
+            { worker },
+          );
         return Effect.logInfo(
           "The save removed the last agent of a harness on this worker; the blocked worker is preflighted again now",
           { worker, harnesses: [...droppedHarnesses] },

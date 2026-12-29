@@ -13,6 +13,7 @@ import {
   passedCount,
   type PipelinePosition,
   pipelinePosition,
+  type TargetedCandidate,
 } from "../src/lease-order.ts";
 import { loopEnvironment } from "@usine/config/payload-slices";
 import { issueStream } from "./support/streams.ts";
@@ -67,7 +68,7 @@ const candidate = (
   position: PipelinePosition,
   worker: Option.Option<WorkerName> = Option.none(),
   targetWorkers: Option.Option<ReadonlySet<WorkerName>> = Option.none(),
-): LeaseCandidate => ({ worker, targetWorkers, position, eventTime: 1_000 + order, order });
+): TargetedCandidate => ({ worker, targetWorkers, position, eventTime: 1_000 + order, order });
 
 const leased = (candidates: ReadonlyArray<LeaseCandidate>) =>
   EffectArray.sort(candidates, leaseOrder).map(({ order }) => order);

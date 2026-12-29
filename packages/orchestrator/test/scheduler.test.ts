@@ -69,6 +69,7 @@ import { writeInstanceFiles } from "./support/instance-folder.ts";
 import { attachedSourcesLayer, schedulerTestLayer } from "./support/sources.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { RunningSources } from "../src/plugins/supervisor.ts";
+import { leaseOf } from "./support/leases.ts";
 import { startupChecked } from "./support/startup-checks.ts";
 import {
   instanceFiles,
@@ -557,9 +558,6 @@ const assertWaiting = <A, E>(fiber: Fiber.Fiber<A, E>, why: string) =>
   Effect.sleep("50 millis").pipe(
     Effect.andThen(Effect.sync(() => assert.isUndefined(fiber.pollUnsafe(), why))),
   );
-
-const leaseOf = <A, E>(fiber: Fiber.Fiber<A, E>) =>
-  Fiber.join(fiber).pipe(Effect.timeout("5 seconds"));
 
 const logsIn = (lines: Array<ReadonlyArray<unknown>>) =>
   Logger.make<unknown, void>(({ message }) => {

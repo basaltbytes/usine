@@ -402,12 +402,15 @@ const makeOperatorConfiguration = Effect.gen(function* () {
       repositories: configuration.repositories.filter(({ name }) =>
         visibleRepository(instance, grants, name),
       ),
-      loops: configuration.loops.filter(({ name }) => visibleLoop(grants, name)),
+      // Only an instance admin sees the names of Workers, in targets and in model warnings.
+      loops: configuration.loops
+        .filter(({ name }) => visibleLoop(grants, name))
+        .map((loop) => LoopFileView.make({ ...loop, workers: null })),
       agents: configuration.agents.map((agent) =>
         AgentFileView.make({
           ...agent,
           loops: agent.loops.filter((name) => visibleLoop(grants, name)),
-          // A warning names Workers, which only an instance admin sees.
+          workers: null,
           modelWarnings: [],
         }),
       ),

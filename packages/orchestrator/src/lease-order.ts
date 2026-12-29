@@ -33,16 +33,20 @@ export const pipelinePosition = (
 export interface LeaseCandidate {
   /** If set, the only Worker the lease can come from: the Worker of the Run's reattached Attempt. */
   readonly worker: Option.Option<WorkerName>;
-  /**
-   * If set, the configured Workers eligible for a new Attempt of this Run. Ignored when `worker` is
-   * set for a reattached Attempt.
-   */
-  readonly targetWorkers: Option.Option<ReadonlySet<WorkerName>>;
   readonly position: PipelinePosition;
   /** When the Run's Event arrived, in epoch milliseconds. */
   readonly eventTime: number;
   /** The order in which the scheduler received the reservation. */
   readonly order: number;
+}
+
+/** A queued reservation with the Workers it can use under the current configuration. */
+export interface TargetedCandidate extends LeaseCandidate {
+  /**
+   * If set, the configured Workers eligible for a new Attempt of this Run. Ignored when `worker` is
+   * set for a reattached Attempt.
+   */
+  readonly targetWorkers: Option.Option<ReadonlySet<WorkerName>>;
 }
 
 const positionOrder = Order.combineAll([
@@ -86,7 +90,7 @@ export const passedCount = (
 const namingCount = (candidates: ReadonlyArray<LeaseCandidate>, worker: WorkerName): number =>
   candidates.filter((candidate) => Option.contains(candidate.worker, worker)).length;
 
-const canUseWorker = (candidate: LeaseCandidate, worker: WorkerName): boolean =>
+const canUseWorker = (candidate: TargetedCandidate, worker: WorkerName): boolean =>
   Option.match(candidate.worker, {
     onSome: (named) => named === worker,
     onNone: () =>
@@ -106,8 +110,8 @@ const canUseWorker = (candidate: LeaseCandidate, worker: WorkerName): boolean =>
  * eligible for any one of those Workers.
  */
 export const aheadCount = (
-  earlier: ReadonlyArray<LeaseCandidate>,
-  waiting: LeaseCandidate,
+  earlier: ReadonlyArray<TargetedCandidate>,
+  waiting: TargetedCandidate,
   open: ReadonlyArray<WorkerName>,
 ): number =>
   Option.match(waiting.worker, {

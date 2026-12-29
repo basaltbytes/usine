@@ -1,41 +1,91 @@
-import type { AgentFile } from "@usine/config/agent";
 import type { Worker as ConfigWorker } from "@usine/config/factory";
-import { targetedWorkerNames } from "@usine/config/instance";
-import type { LoopFile } from "@usine/config/loop";
+import { admitsBrain, type LoadedInstance, targetedWorkerNames } from "@usine/config/instance";
+import type { BrainSpec } from "@usine/core/agent/brain";
 import type { ItemKey } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
 import type { RunId } from "@usine/core/run";
 import type { WorkerName } from "@usine/core/worker";
 import type { Submission } from "@usine/engine/engine";
-import { Option } from "effect";
-import { type LeaseCandidate, aheadCount } from "../lease-order.ts";
+import { Equal, Option } from "effect";
+import { type LeaseCandidate, type TargetedCandidate, aheadCount } from "../lease-order.ts";
 import type { QueuedRun } from "../worker-status.ts";
 import type { WorkerPause } from "./provisioning.ts";
+import { rostersOf } from "./roster.ts";
 
-/** Resolved target workers for a submission, along with fallback and empty-intersection flags. */
-export interface ResolvedTargetWorkers {
-  readonly targetWorkers: Option.Option<ReadonlySet<WorkerName>>;
-  readonly usedFallbackAgent: boolean;
-  readonly emptyIntersection: boolean;
+/** The Workers on which a submitted Run can start a new Attempt, under one configuration. */
+export interface RunTargets {
+  /** The eligible Workers, or `None` for every configured Worker. Empty if none can run it. */
+  readonly workers: Option.Option<ReadonlySet<WorkerName>>;
+  /**
+   * Whether the configuration no longer has the submitted agent, so its targets are those that it
+   * had when the Run opened.
+   */
+  readonly agentRemoved: boolean;
 }
 
-/** Resolves effective worker targets for `submission` from the current `agents` and `loops`. */
-export const resolveTargetWorkers = (
-  agents: ReadonlyArray<Pick<AgentFile, "name" | "workers">>,
-  loops: ReadonlyArray<Pick<LoopFile, "name" | "agent" | "workers">>,
-  submission: Pick<Submission, "loop" | "agent">,
-): ResolvedTargetWorkers => {
-  const loop = loops.find(({ name }) => name === submission.loop);
-  const agent = agents.find(({ name }) => name === (loop?.agent ?? submission.agent.name));
-  const loopWorkers = loop?.workers ?? Option.none();
-  const agentWorkers = agent?.workers ?? submission.agent.workers;
-  const resolved = targetedWorkerNames(loopWorkers, agentWorkers);
-  return {
-    targetWorkers: Option.map(resolved, (targets): ReadonlySet<WorkerName> => new Set(targets)),
-    usedFallbackAgent: agent === undefined && Option.isSome(submission.agent.workers),
-    emptyIntersection: Option.exists(resolved, (targets) => targets.length === 0),
+/** Returns the `RunTargets` of a submission. */
+export type TargetsOf = (submission: Pick<Submission, "loop" | "agent">) => RunTargets;
+
+/**
+ * Returns how `instance` resolves the targets of a submission. A Run keeps the agent it opened
+ * with, whatever agent its loop names now, so its targets are the current ones of the submitted
+ * agent and of the loop, on the Workers that can run the submitted brain.
+ */
+export const runTargets = ({
+  config,
+  agents,
+  loops,
+}: Pick<LoadedInstance, "config" | "agents" | "loops">): TargetsOf => {
+  const rosters = rostersOf(config, agents, loops);
+  /**
+   * Returns the Workers that preflight checks for `brain`, or else for its harness. If no roster has
+   * that harness, as after the removal of its last agent, returns those that admit `brain`.
+   */
+  const workersFor = (brain: BrainSpec) => {
+    const checkedFor = (matches: (checked: BrainSpec) => boolean) =>
+      config.workers.filter(({ name }) => rosters.get(name)?.brains.some(matches) === true);
+    const exact = checkedFor((checked) => Equal.equals(checked, brain));
+    if (exact.length > 0) return exact;
+    const sameHarness = checkedFor(({ harness }) => harness === brain.harness);
+    return sameHarness.length > 0
+      ? sameHarness
+      : config.workers.filter((worker) => admitsBrain(brain, worker));
+  };
+  return (submission) => {
+    const agent = agents.find(({ name }) => name === submission.agent.name);
+    const loop = loops.find(({ name }) => name === submission.loop);
+    const targeted = targetedWorkerNames(
+      loop?.workers ?? Option.none(),
+      (agent ?? submission.agent).workers,
+    );
+    const able = workersFor(submission.agent.brain).map(({ name }) => name);
+    const workers =
+      Option.isNone(targeted) && able.length === config.workers.length
+        ? Option.none()
+        : Option.some(
+            new Set(
+              Option.match(targeted, {
+                onNone: () => able,
+                onSome: (names) => names.filter((name) => able.includes(name)),
+              }),
+            ),
+          );
+    return { workers, agentRemoved: agent === undefined };
   };
 };
+
+type QueuedSubmission = Pick<LeaseCandidate, "worker"> & { readonly submission: Submission };
+
+/** Returns `reservation` with its current targets, or without any if it names a Worker. */
+export const withTargets = <R extends QueuedSubmission>(
+  reservation: R,
+  targetsOf: TargetsOf,
+): R & Pick<TargetedCandidate, "targetWorkers"> => ({
+  ...reservation,
+  targetWorkers: Option.isSome(reservation.worker)
+    ? Option.none()
+    : targetsOf(reservation.submission).workers,
+});
 
 /** Returns whether two optional worker target sets contain the exact same worker names. */
 const sameTargetWorkers = (
@@ -52,37 +102,18 @@ const sameTargetWorkers = (
       ),
   });
 
-/** A queued reservation whose resolved worker targets changed after a reload. */
-export interface RefreshedReservation<R extends Pick<LeaseCandidate, "worker" | "targetWorkers">> {
-  readonly previous: R;
-  readonly updated: R;
-  readonly emptyIntersection: boolean;
-}
-
-/**
- * Recomputes `targetWorkers` for each non-reattach reservation in `waiting` against the reloaded
- * `agents` and `loops`, returning only the reservations whose target set changed.
- */
-export const refreshTargetWorkers = <
-  R extends Pick<LeaseCandidate, "worker" | "targetWorkers"> & { readonly submission: Submission },
->(
+/** Returns the reservations of `waiting` whose targets differ between two configurations, as in `after`. */
+export const retargeted = <R extends QueuedSubmission>(
   waiting: ReadonlyArray<R>,
-  agents: ReadonlyArray<Pick<AgentFile, "name" | "workers">>,
-  loops: ReadonlyArray<Pick<LoopFile, "name" | "agent" | "workers">>,
-): ReadonlyArray<RefreshedReservation<R>> => {
-  const refreshed: Array<RefreshedReservation<R>> = [];
-  for (const reservation of waiting) {
-    if (Option.isSome(reservation.worker)) continue;
-    const resolved = resolveTargetWorkers(agents, loops, reservation.submission);
-    if (sameTargetWorkers(reservation.targetWorkers, resolved.targetWorkers)) continue;
-    refreshed.push({
-      previous: reservation,
-      updated: { ...reservation, targetWorkers: resolved.targetWorkers },
-      emptyIntersection: resolved.emptyIntersection,
-    });
-  }
-  return refreshed;
-};
+  before: TargetsOf,
+  after: TargetsOf,
+) =>
+  waiting.flatMap((reservation) => {
+    const updated = withTargets(reservation, after);
+    return sameTargetWorkers(withTargets(reservation, before).targetWorkers, updated.targetWorkers)
+      ? []
+      : [updated];
+  });
 
 interface WorkerSlots {
   /** The maximum concurrent Attempts on the Worker, or zero after a reload removed it. */
@@ -128,7 +159,7 @@ export const openWorkers = (pool: SlotPool): ReadonlyArray<WorkerName> =>
 /** Returns the Runs of `queued`, which is in lease order, with the Runs ahead of each. */
 export const queuedRuns = (
   queued: ReadonlyArray<
-    LeaseCandidate & {
+    TargetedCandidate & {
       readonly runId: RunId;
       readonly loop: LoopName;
       readonly itemKey: ItemKey;
@@ -159,7 +190,7 @@ const isFree = (pool: SlotPool, worker: WorkerName): boolean => {
 export const workerFor = (
   pool: SlotPool,
   provisioning: ReadonlyMap<WorkerName, WorkerPause>,
-  reservation: Pick<LeaseCandidate, "worker" | "targetWorkers">,
+  reservation: Pick<TargetedCandidate, "worker" | "targetWorkers">,
 ): Option.Option<WorkerName> =>
   Option.match(reservation.worker, {
     onNone: () =>

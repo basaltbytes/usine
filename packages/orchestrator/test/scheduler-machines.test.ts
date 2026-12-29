@@ -8,23 +8,19 @@ import { assert, describe, it } from "@effect/vitest";
 import { LoadedInstance } from "@usine/config/instance";
 import { CurrentInstance, type WorkerReload } from "../src/current-instance/current-instance.ts";
 import { AgentFile } from "@usine/config/agent";
-import { DecisionBrain } from "@usine/core/agent";
-import { Effort, ModelId } from "@usine/core/agent/brain";
+import { AgentName, DecisionBrain } from "@usine/core/agent";
+import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { UsineConfig } from "@usine/config/factory";
 import { AttemptId } from "@usine/core/attempt";
 import { InfraFailure } from "@usine/core/attempt/failure";
 import { RunId } from "@usine/core/run";
-import { MachineId, WorkerName } from "@usine/core/worker";
+import { WorkerName } from "@usine/core/worker";
 import { StepExecutor } from "@usine/engine/step-executor";
 import {
   type CheckoutRequest,
   Executor,
   ExecutorOperationError,
   fullPreflight,
-  MachineCheck,
-  MachineGrant,
-  MachineHold,
-  MachineStatus,
   MachineUnavailableError,
   WorkerCapabilityError,
   WorkerMachines,
@@ -48,10 +44,10 @@ import { fixedConfigLayer, fixedInstance } from "./support/current-instance.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { submission, testAgent, testMachineCheck } from "./local-worker/support.ts";
 import { testExecution } from "./support/execution.ts";
+import { fakeMachines, POOL } from "./support/machines.ts";
 import { schedulerTestLayer } from "./support/sources.ts";
 import { startupChecked } from "./support/startup-checks.ts";
 
-const POOL = WorkerName.make("pool");
 const unused = () => Effect.die("unused");
 
 const configWithTimings = (
@@ -80,64 +76,6 @@ const configWithTimings = (
         },
       },
     ],
-  });
-
-/**
- * A fake `WorkerMachines` that records each call, fails the creations in `failures`, and gives
- * the next successful creations the machine checks in `checks`.
- */
-const fakeMachines = () =>
-  Effect.gen(function* () {
-    const calls: Array<string> = [];
-    /** The models of the decision brains that each creation checks. */
-    const decided: Array<string> = [];
-    const failures: Array<MachineUnavailableError | WorkerCapabilityError> = [];
-    const checks: Array<MachineCheck> = [];
-    const gate = yield* Ref.make(Option.none<Deferred.Deferred<void>>());
-    const provisioned = yield* Ref.make(true);
-    let next = 0;
-    const machines = WorkerMachines.of({
-      provisions: (worker) =>
-        Ref.get(provisioned).pipe(Effect.map((enabled) => enabled && worker === POOL)),
-      create: (worker, run, attemptId, _brains, decisions = []) =>
-        Effect.gen(function* () {
-          const runId = run.id;
-          calls.push(`create ${worker} ${runId} ${attemptId}`);
-          decided.push(...decisions.map(({ model }) => model));
-          const waiting = yield* Ref.get(gate);
-          if (Option.isSome(waiting)) yield* Deferred.await(waiting.value);
-          const failure = failures.shift();
-          if (failure !== undefined) return yield* failure;
-          next += 1;
-          return MachineGrant.make({
-            hold: MachineHold.make(`hold-${String(next)}`),
-            id: MachineId.make(String(100 + next)),
-            worker,
-            provider: "hetzner",
-            checked: Option.fromNullishOr(checks.shift()),
-          });
-        }).pipe(Effect.onInterrupt(() => Effect.sync(() => calls.push(`interrupted ${run.id}`)))),
-      adopt: (worker, attemptId) =>
-        Effect.sync(() => {
-          calls.push(`adopt ${worker} ${attemptId}`);
-          return Option.some(MachineHold.make(`adopted-${attemptId}`));
-        }),
-      release: (hold) => Effect.sync(() => void calls.push(`release ${hold}`)),
-      sweep: Effect.sync(() => void calls.push("sweep")),
-      starts: Effect.succeed([]),
-      machines: Effect.succeed([
-        MachineStatus.make({
-          worker: POOL,
-          provider: "hetzner",
-          state: "creating",
-          id: Option.none(),
-          runId: Option.some(RunId.make("run-1")),
-          attemptId: Option.none(),
-          since: DateTime.makeUnsafe(0),
-        }),
-      ]),
-    });
-    return { calls, decided, failures, checks, gate, machines, provisioned };
   });
 
 const prepared: Array<AttemptId> = [];
@@ -222,7 +160,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
     "creates the machine with the persisted Attempt ID, deletes it with the lease, and passes on sweeps and discards",
     () =>
       Effect.gen(function* () {
-        const fake = yield* fakeMachines();
+        const fake = yield* fakeMachines;
         fake.checks.push(testMachineCheck);
         const config = yield* configWithTimings({});
         const { name, persona, brain } = testAgent;
@@ -275,7 +213,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
 
   it.effect("copies settings.allow_usage_credits to the checkout", () =>
     Effect.gen(function* () {
-      const fake = yield* fakeMachines();
+      const fake = yield* fakeMachines;
       const config = yield* configWithTimings({}, 1, { allow_usage_credits: true });
       const context = yield* scheduler(fake.machines, config);
       const steps = Context.get(context, StepExecutor);
@@ -292,7 +230,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
 
   it.effect("keeps the same attempt after capacity failures without quota attention", () =>
     Effect.gen(function* () {
-      const fake = yield* fakeMachines();
+      const fake = yield* fakeMachines;
       fake.failures.push(
         MachineUnavailableError.make({
           worker: POOL,
@@ -342,6 +280,71 @@ describe("Worker scheduler on a provisioned Worker", () => {
       );
       const nextProvisioning = yield* status.provisioning;
       assert.lengthOf(nextProvisioning, 0, "a success ends the pause");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("retries a machine creation with the roster of a reload during the backoff", () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeMachines;
+      fake.failures.push(
+        MachineUnavailableError.make({
+          worker: POOL,
+          provider: "hetzner",
+          reason: "capacity",
+          message: "This product is currently unavailable",
+        }),
+      );
+      const poolOnly = yield* configWithTimings({});
+      const encoded = yield* Schema.encodeEffect(UsineConfig)(poolOnly);
+      const config = yield* Schema.decodeEffect(UsineConfig)({
+        version: 1,
+        repos: [{ name: "acme/demo" }],
+        workers: [
+          ...(encoded.workers ?? []),
+          { name: "fixed", kind: "ssh", destination: "fixed.example", root: "/srv/usine" },
+        ],
+      });
+      const { name, persona, brain } = testAgent;
+      const claude = AgentFile.make({ name, persona, ...brain });
+      const codexOn = (worker: string) =>
+        AgentFile.make({
+          name: AgentName.make("codex-agent"),
+          persona,
+          harness: Harness.make("codex"),
+          model: ModelId.make("gpt-5"),
+          effort: Effort.make("low"),
+          workers: Option.some([WorkerName.make(worker)]),
+        });
+      const instance = (codex: AgentFile) =>
+        LoadedInstance.make({
+          config,
+          agents: [claude, codex],
+          invalidAgents: [],
+          loops: [],
+          quarantinedLoops: [],
+          warnings: [],
+        });
+      const initial = instance(codexOn("pool"));
+      const current = yield* Ref.make(initial);
+      const context = yield* scheduler(
+        fake.machines,
+        config,
+        Layer.succeed(CurrentInstance)({
+          ...fixedInstance(initial),
+          get: Ref.get(current),
+        }),
+      );
+      const steps = Context.get(context, StepExecutor);
+      const run = RunId.make("run-1");
+      yield* steps.reserve(run, submission(1), Option.none());
+      const waiting = yield* Effect.forkChild(
+        steps.execute(executionOf(run, AttemptId.make("run-1/execute/1")), sink).pipe(Effect.flip),
+      );
+      yield* settle;
+      yield* Ref.set(current, instance(codexOn("fixed")));
+      yield* TestClock.adjust("30 seconds");
+      yield* Fiber.join(waiting);
+      assert.deepStrictEqual(fake.required, [["claude", "codex"], ["claude"]]);
     }).pipe(Effect.scoped),
   );
 
@@ -408,7 +411,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
         const logs = machineCheckLogs();
         return Effect.gen(function* () {
           const bus = yield* ChangeBus;
-          const fake = yield* fakeMachines();
+          const fake = yield* fakeMachines;
           fake.failures.push(gatewayFailure(), gatewayFailure());
           const context = yield* scheduler(fake.machines);
           const steps = Context.get(context, StepExecutor);
@@ -455,7 +458,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
       () => {
         const logs = machineCheckLogs();
         return Effect.gen(function* () {
-          const fake = yield* fakeMachines();
+          const fake = yield* fakeMachines;
           fake.failures.push(gatewayFailure());
           const context = yield* scheduler(fake.machines);
           const steps = Context.get(context, StepExecutor);
@@ -496,7 +499,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
       `stops provisioning retries and clears quota attention after a fixed connection ${transition}`,
       () =>
         Effect.gen(function* () {
-          const fake = yield* fakeMachines();
+          const fake = yield* fakeMachines;
           const creating = yield* Deferred.make<void>();
           if (transition === "creation") yield* Ref.set(fake.gate, Option.some(creating));
           fake.failures.push(
@@ -633,7 +636,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
 
   it.effect("stops old creation retries while a fixed connection fails initialization", () =>
     Effect.gen(function* () {
-      const fake = yield* fakeMachines();
+      const fake = yield* fakeMachines;
       fake.failures.push(
         MachineUnavailableError.make({
           worker: POOL,
@@ -721,7 +724,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
     () =>
       Effect.gen(function* () {
         const bus = yield* ChangeBus;
-        const fake = yield* fakeMachines();
+        const fake = yield* fakeMachines;
         const message = "shared core limit exceeded";
         const decodedValue2 = yield* configWithTimings({}, 2);
         const context = yield* scheduler(fake.machines, decodedValue2);
@@ -846,7 +849,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
 
   it.effect("resumes reservations after cancellation during creation backoff", () =>
     Effect.gen(function* () {
-      const fake = yield* fakeMachines();
+      const fake = yield* fakeMachines;
       fake.failures.push(
         MachineUnavailableError.make({
           worker: POOL,
@@ -900,7 +903,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
 
   it.effect("uses the configured backoff minimum and caps repeated failures at its maximum", () =>
     Effect.gen(function* () {
-      const fake = yield* fakeMachines();
+      const fake = yield* fakeMachines;
       const quota = MachineUnavailableError.make({
         worker: POOL,
         provider: "hetzner",
@@ -949,7 +952,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
 
   it.effect("stops machine creation when the Attempt is canceled, then releases its slot", () =>
     Effect.gen(function* () {
-      const fake = yield* fakeMachines();
+      const fake = yield* fakeMachines;
       const gate = yield* Deferred.make<void>();
       yield* Ref.set(fake.gate, Option.some(gate));
       const context = yield* scheduler(fake.machines);
@@ -974,7 +977,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
     "holds the machine of an Attempt that runs from before a restart, and deletes it with the slot",
     () =>
       Effect.gen(function* () {
-        const fake = yield* fakeMachines();
+        const fake = yield* fakeMachines;
         const context = yield* scheduler(fake.machines);
         const steps = Context.get(context, StepExecutor);
         const attempt = AttemptId.make("run-1/execute/1");
@@ -987,7 +990,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
 
   it.effect("creates no machine for a reattachment, which keeps the machine it ran on", () =>
     Effect.gen(function* () {
-      const fake = yield* fakeMachines();
+      const fake = yield* fakeMachines;
       const context = yield* scheduler(fake.machines);
       const steps = Context.get(context, StepExecutor);
       const run = RunId.make("run-1");
