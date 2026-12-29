@@ -11,10 +11,10 @@ import { type Cause, type Deferred, Effect, type Option, type Queue, type Ref } 
 import type { Computer } from "./store.ts";
 
 /**
- * Why the instance ended a link: another process took the computer's ID, its member removed it, or
- * its token didn't pass its check.
+ * Why the instance ended a link: another process took the computer's ID, its member removed it, its
+ * token didn't pass its check, or the instance stops.
  */
-export type LinkEnd = "replaced" | "removed" | "unauthorized";
+export type LinkEnd = "replaced" | "removed" | "unauthorized" | "stopped";
 
 /** A message to a computer, with the text of its WebSocket frame. */
 export interface LinkFrame {

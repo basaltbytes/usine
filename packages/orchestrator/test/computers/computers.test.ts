@@ -4,7 +4,7 @@ import type { GitHubUserId } from "@usine/core/access";
 import { changeBusLayer } from "@usine/core/changes";
 import { ComputerId, ComputerName } from "@usine/core/computer";
 import { CommitSha } from "@usine/core/repository";
-import { Deferred, Effect, Fiber, Layer, Option, Ref } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { Computers, computersLayer } from "../../src/computers/computers.ts";
 import { memoryComputerStoreLayer } from "../../src/computers/memory.ts";
@@ -228,6 +228,25 @@ describe("a member's computers", () => {
       }).pipe(
         Effect.provide(computersLayer.pipe(Layer.provide(Layer.merge(store, changeBusLayer)))),
       );
+    }).pipe(Effect.scoped),
+  );
+
+  // Catches a link that opens while the instance stops, whose last connection nothing stores.
+  it.live("refuses a computer that says hello once the instance stops", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const context = yield* computersLayer.pipe(
+        Layer.provide(Layer.merge(memoryComputerStoreLayer, changeBusLayer)),
+        Layer.buildWithScope(scope),
+      );
+      yield* Effect.gen(function* () {
+        const computer = yield* connect(ada);
+        yield* Scope.close(scope, Exit.void);
+        const reason = yield* computer.ended.pipe(Effect.timeout("2 seconds"));
+        assert.strictEqual(reason, "stopped");
+        const refused = yield* connect(ada).pipe(Effect.flip);
+        assert.strictEqual(refused._tag, "InstanceStopping");
+      }).pipe(Effect.provide(context));
     }).pipe(Effect.scoped),
   );
 
