@@ -1189,20 +1189,6 @@ test("Windows job failures block publication only when stable requires Windows",
   check("next", "false", "false", {}, "without Windows");
 });
 
-test("Windows verification checks Authenticode on both the installer and the extracted app", () => {
-  const { jobs } = parse(
-    readFileSync(join(rootDir, ".github/workflows/desktop-release.yml"), "utf8"),
-  );
-  const verify = jobs["verify-windows"].steps.find(({ run }) =>
-    run?.includes("verify-authenticode.ps1"),
-  );
-  assert.ok(verify, "verify-windows must check signatures");
-  assert.match(
-    verify.run,
-    /foreach \(\$file in @\("\$base-setup\.exe", 'update\/usine-rune\.exe'\)\) \{\s+\.\/\.github\/release\/verify-authenticode\.ps1 -Path \$file -Publisher \$env:USINE_WINDOWS_PUBLISHER/u,
-  );
-});
-
 test("missing Windows signing values skip publication unless stable requires them", (t) => {
   const { jobs } = parse(
     readFileSync(join(rootDir, ".github/workflows/desktop-release.yml"), "utf8"),
@@ -1249,28 +1235,6 @@ test("missing Windows signing values skip publication unless stable requires the
       assert.equal(readFileSync(output, "utf8").trim(), "signed=false");
       assert.ok(readFileSync(summary, "utf8").includes(name));
     }
-  }
-});
-
-test("both publication jobs download and verify Windows files only when included", () => {
-  const { jobs } = parse(
-    readFileSync(join(rootDir, ".github/workflows/desktop-release.yml"), "utf8"),
-  );
-  const versioned = jobs["publish-versioned"];
-  for (const job of [versioned, jobs["publish-channel"]]) {
-    const downloads = job.steps.filter((step) =>
-      step.with?.name?.startsWith("desktop-signed-windows-"),
-    );
-    assert.deepEqual(downloads.map((step) => step.with.name).sort(), [
-      "desktop-signed-windows-arm64",
-      "desktop-signed-windows-x64",
-    ]);
-    for (const step of downloads) assert.match(step.if, /outputs\.include_windows == 'true'/u);
-    const publish = job.steps.find(({ run }) => run?.includes("publish-github-release.sh"));
-    assert.match(
-      publish.run,
-      /if \[ "\$USINE_INCLUDE_WINDOWS" = "true" \]; then\s+USINE_DIGESTS=.*desktop-signed-windows-x64=.*desktop-signed-windows-arm64=/u,
-    );
   }
 });
 

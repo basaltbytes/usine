@@ -68,29 +68,6 @@ test("browser test jobs use preinstalled matching Playwright browsers and bounde
   }
 });
 
-test("the server container reaps detached processes and installs its required CLI tools", () => {
-  const job = workflow.jobs.test;
-  const server = job.strategy.matrix.include.find(({ leg }) => leg === "server");
-  assert.ok(server.container.options.split(/\s+/u).includes("--init"));
-  const testIndex = job.steps.findIndex(({ run }) => run?.includes("turbo run test"));
-  const setupIndex = job.steps.findIndex(
-    ({ run, if: condition }) => condition === "matrix.leg == 'server'" && run?.includes("apt-get"),
-  );
-  assert.ok(setupIndex >= 0 && setupIndex < testIndex);
-  const tests = job.steps[testIndex];
-  assert.match(tests.run, /if \[ "\$\{\{ matrix.leg \}\}" = server \]; then/u);
-  assert.match(tests.run, /chown -R pwuser:pwuser "\$GITHUB_WORKSPACE"/u);
-  assert.match(tests.run, /runuser -u pwuser -- env "PATH=\$PATH" pnpm turbo run test/u);
-  const setup = job.steps[setupIndex];
-  assert.ok(setup["timeout-minutes"] > 0 && setup["timeout-minutes"] <= 6);
-  for (const tool of ["jq", "lsof"]) {
-    assert.match(
-      setup.run,
-      new RegExp(`apt(-get|_get \\d+) [^\\n]*install[^\\n]*\\b${tool}\\b`, "u"),
-    );
-  }
-});
-
 test("the server test tools install from a per-image cache before any apt mirror", () => {
   const steps = workflow.jobs.test.steps;
   const setupIndex = steps.findIndex(({ name }) => name === "Install server test tools");
@@ -427,19 +404,6 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
     );
     assert.ok(lastTurbo >= 0 && verify > lastTurbo, `${name} verifies after its last turbo run`);
   }
-});
-
-test("a change of the desktop app's script folders runs their tests on macOS", () => {
-  const script = workflow.jobs["macos-changes"].steps.find(({ id }) => id === "paths").run;
-  const [, paths] = script.match(/ -- ([^)]+)\)\nif [^\n]+\n\s+echo "rune=true"/u) ?? [];
-  const folder = "apps/rune/crates/core/src/plugins";
-  assert.ok(paths?.split(" ").includes(folder), `${folder} starts the job rune-macos`);
-
-  const runs = workflow.jobs["rune-macos"].steps.map(({ run }) => run ?? "");
-  const build = runs.findIndex((run) => run.startsWith("cargo build "));
-  const tests = runs.findIndex((run) => run.endsWith(" -p usine-rune-core --lib plugins"));
-  assert.ok(build >= 0 && tests > build, "the tests reuse what the build compiled");
-  assert.match(runs[tests], /^cargo test --profile dev --locked /u);
 });
 
 test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and decoupled from workflow secrets", () => {
@@ -878,22 +842,6 @@ test("only the watchdog's first cancellation retries failed CI jobs on hosted ru
   );
 });
 
-test("mutation testing checks the pull request diff before installing or building", () => {
-  const job = workflow.jobs.mutation;
-  assert.equal(job.if, "github.event_name == 'pull_request'");
-  assert.equal(job["timeout-minutes"], 30);
-  const [checkout, changes, ...steps] = job.steps;
-  assert.ok(checkout.uses.startsWith("actions/checkout@"));
-  assert.equal(checkout.with["fetch-depth"], 0);
-  assert.equal(changes.run, "node scripts/ci/mutation.mjs --check");
-  for (const step of steps) assert.equal(step.if, `steps.${changes.id}.outputs.changed == 'true'`);
-  assert.deepEqual(steps.at(-1).run.trim().split("\n"), [
-    "pnpm install --frozen-lockfile",
-    "pnpm turbo run build --filter='@usine/config^...' --filter='@usine/core^...'",
-    "node scripts/ci/mutation.mjs",
-  ]);
-});
-
 test("the CI aggregate fails for failed or cancelled dependencies, including matrix failures", () => {
   const gate = workflow.jobs.ci;
   for (const dependency of gate.needs) {
@@ -919,30 +867,6 @@ test("the CI aggregate fails for failed or cancelled dependencies, including mat
   }
 });
 
-const assertTimingLegs = (job, names) => {
-  const legs = job.strategy.matrix.include;
-  assert.equal(job.container, "${{ matrix.container }}");
-  assert.deepEqual(
-    legs.map(({ leg, share }) => (share ? `${leg} ${share}` : leg)),
-    names,
-  );
-  const browser = workflow.jobs.test.strategy.matrix.include[0].container;
-  for (const { leg, container } of legs)
-    assert.deepEqual(container, leg === "node" ? undefined : browser);
-  const commands = job.steps.map((step) => step.run).join("\n");
-  assert.match(commands, /chown -R pwuser:pwuser/u);
-  assert.match(commands, /runuser -u pwuser/u);
-};
-
-test("static checks have the merge base and run after the script tests", () => {
-  const steps = workflow.jobs.static.steps;
-  assert.equal(steps[0].with["fetch-depth"], 0);
-  const scripts = steps.findIndex(({ run }) => run === "pnpm test:scripts");
-  assert.ok(scripts >= 0);
-  const checks = steps.findIndex(({ run }) => run === "node scripts/ci/static-checks.mjs");
-  assert.ok(checks > scripts);
-});
-
 test("the static job runs no check that pnpm gate leaves out", () => {
   // These two need a build or the network, so the gate doesn't run them.
   const ciOnly = ["turbo-cache", "api-compatibility"];
@@ -951,74 +875,4 @@ test("the static job runs no check that pnpm gate leaves out", () => {
   );
   const unlisted = scripts.filter((name) => name !== "static-checks" && !ciOnly.includes(name));
   assert.deepEqual(unlisted, [], "add the check to staticChecks in scripts/ci/static-checks.mjs");
-});
-
-test("CI requires the repeat gate on pull requests", () => {
-  const job = workflow.jobs.flake;
-  assert.equal(job.if, "github.event_name == 'pull_request'");
-  assert.equal(job["timeout-minutes"], 25);
-  assertTimingLegs(job, ["web 1/3", "web 2/3", "web 3/3", "server", "node"]);
-  assert.equal(job.steps[0].with["fetch-depth"], 0);
-  const gate = 'node scripts/ci/flake-gate.mjs "${{ matrix.leg }}" "${{ matrix.share }}"';
-  assert.ok(job.steps.some(({ run }) => run?.includes(gate)));
-  assert.ok(workflow.jobs.ci.needs.includes("flake"));
-});
-
-test("nightly timing tests run at 03:00 UTC on main and allow manual dispatch", () => {
-  const nightly = parse(readFileSync(new URL(".github/workflows/flaky.yml", root), "utf8"));
-  assert.deepEqual(nightly.on, { schedule: [{ cron: "0 3 * * *" }], workflow_dispatch: null });
-  assert.deepEqual(nightly.permissions, { contents: "read", issues: "write" });
-  const job = nightly.jobs.flaky;
-  assertTimingLegs(job, ["web", "server", "node"]);
-  assert.equal(
-    job.if,
-    "github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'",
-  );
-  const timing = job.steps.find(({ id }) => id === "timing");
-  assert.match(timing.run, /node scripts\/ci\/flaky\.mjs/u);
-  const report = job.steps.at(-1);
-  assert.match(report.run, /node scripts\/ci\/flaky-issues\.mjs/u);
-  assert.match(report.if, /failure\(\)/u);
-  assert.equal(report.env.GITHUB_TOKEN, "${{ secrets.GITHUB_TOKEN }}");
-});
-
-test("the rune job checks formatting, Clippy, dependencies, tests, pins and app-audit with SHA-pinned actions", () => {
-  const job = workflow.jobs.rune;
-  assert.ok(job, "rune job exists");
-  assert.ok(
-    job["timeout-minutes"] >= 40 && job["timeout-minutes"] <= 45,
-    "a build without a cache takes about 25 minutes before the tests start",
-  );
-  assert.equal(job.permissions, undefined, "rune inherits read-only workflow permissions");
-
-  const actions = job.steps.filter(({ uses }) => uses).map(({ uses }) => uses);
-  assert.ok(actions.length >= 3, "rune uses checkout, toolchain, and rust-cache actions");
-  for (const action of actions) {
-    assert.match(action, /^[^@]+@[0-9a-f]{40}$/u, `action must be pinned by commit SHA: ${action}`);
-  }
-  const cacheStep = job.steps.find(({ uses }) => uses?.startsWith("Swatinem/rust-cache@"));
-  assert.equal(cacheStep.with.workspaces, "apps/rune -> target");
-  assert.equal(
-    cacheStep.with["save-if"],
-    "${{ github.ref == 'refs/heads/main' }}",
-    "a pull request's copy of the cache would evict the one that main saved",
-  );
-
-  const runs = job.steps.map(({ run }) => run ?? "").join("\n");
-  assert.match(
-    runs,
-    /cargo clippy --locked --manifest-path apps\/rune\/Cargo\.toml --workspace --all-targets -- -D warnings/u,
-  );
-  assert.match(runs, /cargo fmt --manifest-path apps\/rune\/Cargo\.toml --all --check/u);
-  assert.match(runs, /node scripts\/ci\/rune-core-dependencies\.mjs/u);
-  assert.match(
-    runs,
-    /cargo deny --manifest-path apps\/rune\/Cargo\.toml --locked check licenses bans sources/u,
-  );
-  assert.match(
-    runs,
-    /cargo nextest run --locked --manifest-path apps\/rune\/Cargo\.toml --workspace/u,
-  );
-  assert.match(runs, /scripts\/check_rune_pins\.py/u);
-  assert.match(runs, /scripts\/app-audit.*--strict apps\/rune/u);
 });

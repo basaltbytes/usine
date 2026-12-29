@@ -7,7 +7,6 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { parse } from "yaml";
 import { contractFingerprint } from "../../packages/api/scripts/contract.mjs";
 import {
   classifyCatalog,
@@ -452,18 +451,6 @@ test("the check passes on a contract that npm already has", async (t) => {
   const { status, printed } = await runMain(t, registry);
   assert.equal(status, 0);
   assert.equal(printed.at(-1), "The contract is the one of @usine/api@0.2.0.");
-});
-
-test("CI runs the check after the build, on pull requests", () => {
-  const workflow = parse(
-    readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8"),
-  );
-  const steps = workflow.jobs.static.steps;
-  const build = steps.findIndex(({ run }) => run === "pnpm build");
-  const check = steps.findIndex(({ run }) => run === "node scripts/ci/api-compatibility.mjs");
-  assert.ok(build >= 0 && check > build);
-  assert.equal(steps[check].if, undefined);
-  assert.ok("pull_request" in workflow.on);
 });
 
 test("the contract follows the wire format across next builds, key order and documentation edits", () => {

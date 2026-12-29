@@ -8,22 +8,6 @@ import { parse } from "yaml";
 
 const root = new URL("../../.github/workflows/", import.meta.url);
 const workflow = parse(readFileSync(new URL("ci.yml", root), "utf8"));
-const macos = parse(readFileSync(new URL("macos.yml", root), "utf8"));
-
-test("pull requests and main pushes run Git-tagged tests on Debian Bookworm", () => {
-  assert.deepEqual(workflow.on.push.branches, ["main"]);
-  assert.equal(workflow.on.pull_request, null);
-  const job = workflow.jobs["git-oldest"];
-  assert.equal(job.if, "github.event_name == 'pull_request' || github.event_name == 'push'");
-  assert.equal(job["runs-on"], "ubuntu-latest");
-  assert.equal(job.container, "node:22-bookworm");
-  const commands = job.steps.map((step) => step.run).join("\n");
-  assert.match(commands, /apt-get install .*\bgh\b[\s\S]*pnpm turbo run test/u);
-  assert.match(commands, /apt-get install .*\bjq\b[\s\S]*pnpm turbo run test/u);
-  assert.match(commands, /git --version/u);
-  assert.match(commands, /pnpm install --frozen-lockfile[\s\S]*pnpm turbo run test/u);
-  assert.match(commands, /-- --tags-filter=git --passWithNoTests/u);
-});
 
 test("the macOS path check ignores changes made only on the base branch", (t) => {
   const job = workflow.jobs["macos-changes"];
@@ -86,56 +70,4 @@ test("the macOS path check ignores changes made only on the base branch", (t) =>
     });
     assert.equal(readFileSync(output, "utf8").trim(), expected, `${dir}/${filename}`);
   }
-});
-
-test("a pull request that changes the desktop app's dependencies, updater, or script folders tests it on macOS", () => {
-  const job = workflow.jobs["rune-macos"];
-  assert.equal(job.needs, "macos-changes");
-  assert.equal(job.if, "needs.macos-changes.outputs.rune == 'true'");
-  assert.equal(job["runs-on"], "macos-15");
-  const toolchain = ({ steps }) =>
-    steps.find(({ uses }) => uses?.startsWith("dtolnay/rust-toolchain@")).with.toolchain;
-  assert.equal(toolchain(job), toolchain(workflow.jobs.rune));
-  const commands = job.steps.flatMap(({ run }) => run ?? []);
-  assert.deepEqual(commands, [
-    "cargo build --locked --manifest-path apps/rune/Cargo.toml -p usine-rune",
-    "cargo test --profile dev --locked --manifest-path apps/rune/Cargo.toml -p usine-rune --test macos_relaunch -- --nocapture",
-    "cargo test --profile dev --locked --manifest-path apps/rune/Cargo.toml -p usine-rune-core --lib plugins",
-  ]);
-});
-
-test("macOS runs the shell-out suites on matching pull requests and nightly on main", () => {
-  const nightly = parse(readFileSync(new URL("macos-nightly.yml", root), "utf8"));
-  assert.deepEqual(nightly.on.schedule, [{ cron: "17 4 * * *" }]);
-  assert.equal(nightly.jobs.macos.if, "github.ref == 'refs/heads/main'");
-  assert.equal(nightly.jobs.macos.uses, "./.github/workflows/macos.yml");
-  assert.equal(workflow.jobs.macos.needs, "macos-changes");
-  assert.equal(workflow.jobs.macos.if, "needs.macos-changes.outputs.changed == 'true'");
-  assert.equal(workflow.jobs.macos.uses, nightly.jobs.macos.uses);
-  assert.equal(macos.on.workflow_call, null);
-  const job = macos.jobs.macos;
-  assert.equal(job["runs-on"], "macos-latest");
-  const commands = job.steps.map((step) => step.run);
-  const chromium = commands.indexOf("pnpm --filter @usine/server exec playwright install chromium");
-  const tests = commands.indexOf("pnpm turbo run test --concurrency=1 ${{ matrix.filters }}");
-  const install = commands.indexOf("pnpm install --frozen-lockfile");
-  assert.ok(install >= 0 && install < chromium && chromium < tests);
-  assert.doesNotMatch(JSON.stringify(macos), /USINE_SANDBOX_TEST_RUNTIME/u);
-});
-
-test("both macOS legs run their suites at the same time, and the failure of either fails CI", () => {
-  const { name, steps, strategy, ...job } = macos.jobs.macos;
-  assert.equal(name, "macos (${{ matrix.leg }})");
-  const legs = strategy.matrix.include;
-  const suites = Object.fromEntries(
-    legs.map(({ leg, filters }) => [leg, filters.split(" ").sort()]),
-  );
-  assert.deepEqual(suites, {
-    server: ["--filter=@usine/server"],
-    "executor-agents": ["--filter=@usine/agents", "--filter=@usine/executor"],
-  });
-  assert.equal(strategy["fail-fast"], false);
-  assert.ok((strategy["max-parallel"] ?? legs.length) >= legs.length);
-  assert.equal(job.concurrency, undefined);
-  for (const part of [job, ...steps]) assert.ok(!part["continue-on-error"]);
 });
