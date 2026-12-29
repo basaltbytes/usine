@@ -15,6 +15,7 @@ import {
   ada,
   answered,
   conversationId,
+  conversationNotice,
   conversationOf,
   conversationServer,
   turnEvents,
@@ -82,14 +83,7 @@ it("keeps a connected inbox idle and reads only new events after a conversation 
     );
     expect(fake.server.requests).toEqual([]);
     fake.server.events.set(conversationId, turnEvents("t-1", 1, true));
-    await invalidateChanges(
-      client,
-      ChangeNotice.make({
-        revision: 2,
-        reset: false,
-        changes: [{ kind: "conversation", id: conversationId }],
-      }),
-    );
+    await invalidateChanges(client, conversationNotice(2));
     await expect.poll(() => client.isFetching()).toBe(0);
     expect([...fake.server.requests].sort()).toEqual(
       [

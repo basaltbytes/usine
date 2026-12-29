@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ConversationId, defaultFormat, type TurnId } from "@usine/core/conversation";
 import { sentence } from "@usine/api/computer/sentences";
 import { isApiError } from "@usine/api/errors";
-import { DateTime } from "effect";
+import { DateTime, Option } from "effect";
 import { type RefObject, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";
 import { PageFact } from "~/components/page";
@@ -218,7 +218,7 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
           {unplaced && <p className="text-sm text-muted-foreground">{sentence("choosePlace")}</p>}
           <PromptInput
             inputRef={composerRef}
-            context={context}
+            context={Option.fromNullishOr(context)}
             value={draft}
             change={setDraft}
             files={files}

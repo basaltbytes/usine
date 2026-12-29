@@ -1,6 +1,7 @@
 import { ArrowUpIcon, StopIcon, PaperclipIcon, XIcon } from "@phosphor-icons/react";
 import type { ContextUsage } from "@usine/core/agent/session";
 import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from "@usine/core/conversation";
+import { Option } from "effect";
 import type { Draft } from "~/lib/conversations/attachments";
 import { ErrorAlert } from "~/components/error-alert";
 import { Button } from "~/components/ui/button";
@@ -13,7 +14,7 @@ import {
   InputGroupTextarea,
 } from "~/components/ui/input-group";
 import { TextTooltip } from "~/components/text-tooltip";
-import { Progress, ProgressLabel, ProgressValue } from "~/components/ui/progress";
+import { ProgressRing } from "~/components/ui/progress";
 import { Spinner } from "~/components/ui/spinner";
 import { sendOnEnter } from "~/lib/composer";
 import { composerHint, composerPlaceholder } from "~/lib/strings";
@@ -34,7 +35,11 @@ import {
 
 type PromptInputProps = {
   readonly value: string;
-  readonly context?: ContextUsage | undefined;
+  /**
+   * The use of the context window. `None` keeps the ring's place until the conversation reports it,
+   * so that nothing moves then. Without the property, the box has no such place.
+   */
+  readonly context?: Option.Option<ContextUsage>;
   readonly change: (value: string) => void;
   /** The attached files, which the owner of the draft keeps while it shows no message box. */
   readonly files: ReadonlyArray<File>;
@@ -51,6 +56,23 @@ type PromptInputProps = {
   readonly placeholder?: string;
   /** The controls beside the send button, such as where the message runs. */
   readonly controls?: ReactNode;
+};
+
+type ContextRingProps = { readonly context: ContextUsage };
+
+const ContextRing = ({ context }: ContextRingProps) => {
+  const detail = contextDetail(context);
+  return (
+    <TextTooltip text={detail} repeats>
+      <ProgressRing
+        value={context.used}
+        max={context.window}
+        aria-label={contextLabel}
+        aria-valuetext={detail}
+        tabIndex={0}
+      />
+    </TextTooltip>
+  );
 };
 
 /**
@@ -170,19 +192,6 @@ export const PromptInput = ({
           >
             <PaperclipIcon />
           </InputGroupButton>
-          {context !== undefined && (
-            <TextTooltip text={contextDetail(context)} repeats>
-              <Progress
-                value={context.used}
-                max={context.window}
-                aria-valuetext={contextDetail(context)}
-                className="w-28 shrink-0"
-              >
-                <ProgressLabel>{contextLabel}</ProgressLabel>
-                <ProgressValue />
-              </Progress>
-            </TextTooltip>
-          )}
           <InputGroupText
             weight="normal"
             id={hint}
@@ -191,39 +200,47 @@ export const PromptInput = ({
             {composerHint}
           </InputGroupText>
           <div className="ml-auto min-w-0">{controls}</div>
-          {stop !== undefined && empty && !sending ? (
-            <InputGroupButton
-              appearance="round"
-              type="button"
-              variant="default"
-              size="icon-sm"
-              aria-label={stopping ? stoppingLabel : stopLabel}
-              disabled={stopping}
-              className="shrink-0 self-end pointer-coarse:size-11 max-sm:size-11"
-              onClick={(event) => {
-                // The second click of a double-click on Send lands here once the draft clears.
-                if (event.detail > 1) return;
-                stop();
-                // A key press (detail 0) disables the focused button, so focus goes to the box.
-                if (event.detail === 0)
-                  event.currentTarget.form?.querySelector("textarea")?.focus();
-              }}
-            >
-              {stopping ? <Spinner /> : <StopIcon weight="fill" />}
-            </InputGroupButton>
-          ) : (
-            <InputGroupButton
-              appearance="round"
-              type="submit"
-              variant="default"
-              size="icon-sm"
-              aria-label={sending ? sendingLabel : sendLabel}
-              disabled={empty || sending || blocked}
-              className="shrink-0 self-end pointer-coarse:size-11 max-sm:size-11"
-            >
-              {sending ? <Spinner /> : <ArrowUpIcon weight="bold" />}
-            </InputGroupButton>
-          )}
+          {/* The ring stays beside the button when the controls take several lines. */}
+          <div className="flex shrink-0 items-center gap-2 self-end">
+            {context !== undefined && (
+              <div className="size-5 shrink-0">
+                {Option.isSome(context) && <ContextRing context={context.value} />}
+              </div>
+            )}
+            {stop !== undefined && empty && !sending ? (
+              <InputGroupButton
+                appearance="round"
+                type="button"
+                variant="default"
+                size="icon-sm"
+                aria-label={stopping ? stoppingLabel : stopLabel}
+                disabled={stopping}
+                className="pointer-coarse:size-11 max-sm:size-11"
+                onClick={(event) => {
+                  // The second click of a double-click on Send lands here once the draft clears.
+                  if (event.detail > 1) return;
+                  stop();
+                  // A key press (detail 0) disables the focused button, so focus goes to the box.
+                  if (event.detail === 0)
+                    event.currentTarget.form?.querySelector("textarea")?.focus();
+                }}
+              >
+                {stopping ? <Spinner /> : <StopIcon weight="fill" />}
+              </InputGroupButton>
+            ) : (
+              <InputGroupButton
+                appearance="round"
+                type="submit"
+                variant="default"
+                size="icon-sm"
+                aria-label={sending ? sendingLabel : sendLabel}
+                disabled={empty || sending || blocked}
+                className="pointer-coarse:size-11 max-sm:size-11"
+              >
+                {sending ? <Spinner /> : <ArrowUpIcon weight="bold" />}
+              </InputGroupButton>
+            )}
+          </div>
         </InputGroupAddon>
       </InputGroup>
     </form>

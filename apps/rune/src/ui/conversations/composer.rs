@@ -511,11 +511,19 @@ pub fn thread_composer_footer(
             controls,
             theme,
         ))
-        .child(crate::ui::transcript::composer::message_keys(theme));
-
-    if let Some(meter) = usage.and_then(|usage| super::usage::context_meter(usage, theme)) {
-        composer_col = composer_col.child(meter);
-    }
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .center_y()
+                .child(
+                    crate::ui::transcript::composer::message_keys(theme)
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0),
+                )
+                .children(usage.and_then(|usage| super::usage::context_ring(state, usage, theme))),
+        );
     let reason = read_only_reason(state, conv.conversation.project_scope());
     panel_footer_el(
         state,

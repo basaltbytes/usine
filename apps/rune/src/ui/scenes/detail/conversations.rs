@@ -557,6 +557,30 @@ pub(crate) fn scene_conversation_restarted(state: &mut AppState) {
     }
 }
 
+/// The first turn used 5% of the context window.
+pub(crate) fn scene_conversation_context_low(state: &mut AppState) {
+    conversation_context(state, 10_000);
+}
+
+/// The first turn used 90% of the context window.
+pub(crate) fn scene_conversation_context_high(state: &mut AppState) {
+    conversation_context(state, 180_000);
+}
+
+fn conversation_context(state: &mut AppState, used: u64) {
+    scene_conversations(state);
+    if let Some(turn) = state
+        .active_conversation
+        .as_mut()
+        .and_then(|conversation| conversation.turns.first_mut())
+    {
+        turn.state["usage"] = json!({
+            "totalTokens": 212_000,
+            "context": { "used": used, "window": 200_000 }
+        });
+    }
+}
+
 /// A conversation whose last turn waits for its member's computer, with a turn queued behind it.
 pub(crate) fn scene_conversation_waiting_computer(state: &mut AppState) {
     scene_conversations(state);
