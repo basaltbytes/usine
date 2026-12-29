@@ -1,11 +1,16 @@
 //! Project and Instance configuration revision history views (`Route::ProjectHistory`,
 //! `Route::InstanceHistory`).
 
+mod dates;
+mod entities;
+
+use std::borrow::Cow;
+
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use rune::{Cursor, El, TextEdit, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use usine_rune_core::api::types::{
-    ConfigurationEntityKey, ConfigurationRevisionSummary, ConfigurationRevisionView,
+    Can, ConfigurationRevisionChange, ConfigurationRevisionSummary, ConfigurationRevisionView,
     ConfigurationWrite,
 };
 use usine_rune_core::commands::AppCommand;
@@ -13,15 +18,19 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, clock_label, full_time_label, relative_time};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    Callout, SegmentedControl, compact_empty_state, empty_state, loading_skeleton_panel,
+    Callout, SegmentedControl, compact_empty_state, empty_state, loading_skeleton_panel, mono_chip,
     standard_card, usine_mark_running_el,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     field_block, format_revision_value, generate_save_token, settings_page, settings_page_header,
-    status_pill, unified_diff_view,
+    source_language, status_pill, unified_diff_view,
 };
 use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
+#[cfg(test)]
+use dates::revision_day_label;
+use dates::{group_revisions_by_day, reference_today};
+use entities::entity_link;
 
 const PROJECT_KIND_OPTIONS: &[(&str, &str)] = &[
     ("", "All"),
@@ -67,48 +76,33 @@ fn dispatch_load_revisions(state: &mut AppState, project: Option<String>, before
     });
 }
 
-mod dates;
-#[cfg(test)]
-use dates::revision_day_label;
-use dates::{group_revisions_by_day, reference_today};
-
-/// Checks whether the current operator can revert `detail` (admin for any revision, or project
-/// maintainer for a single-entity revision touching only that project or one of its loops).
-fn can_revert_revision(
-    state: &AppState,
-    project: Option<&str>,
-    entities: &[ConfigurationEntityKey],
-) -> bool {
-    if state.is_admin() {
-        return true;
+/// The texts that the diff of `change` compares, and their language: the file of the entity, or the
+/// JSON of the stored values when an older revision comes without text.
+fn change_texts(
+    change: &ConfigurationRevisionChange,
+) -> (Cow<'_, str>, Cow<'_, str>, Option<&'static str>) {
+    if let (Some(before), Some(after)) = (&change.before_text, &change.after_text) {
+        let file = if after.is_empty() { before } else { after };
+        // The server writes an agent or a loop that today's rules refuse as YAML, not as its file.
+        let language = if file.starts_with("---") {
+            source_language(&change.key.kind)
+        } else {
+            "yaml"
+        };
+        return (before.into(), after.into(), Some(language));
     }
-    let Some(proj) = project else {
-        return false;
-    };
-    if !state.can("maintain", Some(proj)) || entities.len() != 1 {
-        return false;
-    }
-    let Some(only) = entities.first() else {
-        return false;
-    };
-    match only.kind.as_str() {
-        "project" => only.identifier == proj,
-        "loop" => only
-            .identifier
-            .split_once('/')
-            .is_some_and(|(prefix, _)| prefix == proj),
-        _ => false,
-    }
-}
-
-fn entity_pill(key: &ConfigurationEntityKey, theme: &UsineTheme) -> El {
-    let label = format!("{}: {}", key.kind, key.identifier);
-    crate::ui::components::mono_chip(&label, theme).help(label)
+    let [before, after] = [&change.before, &change.after].map(Option::as_ref);
+    let value = after.filter(|value| !value.is_null()).or(before);
+    let structured = value.is_some_and(|value| value.is_object() || value.is_array());
+    (
+        format_revision_value(before).into(),
+        format_revision_value(after).into(),
+        structured.then_some("json"),
+    )
 }
 
 fn render_revision_detail_body(
     state: &AppState,
-    project: Option<&str>,
     number: u64,
     detail: &ConfigurationRevisionView,
     theme: &UsineTheme,
@@ -128,15 +122,7 @@ fn render_revision_detail_body(
         ));
     } else {
         for (idx, change) in detail.changes.iter().enumerate() {
-            let before = format_revision_value(change.before.as_ref());
-            let after = format_revision_value(change.after.as_ref());
-            let language = change
-                .after
-                .as_ref()
-                .filter(|value| !value.is_null())
-                .or(change.before.as_ref())
-                .filter(|value| value.is_object() || value.is_array())
-                .map(|_| "json");
+            let (before, after, language) = change_texts(change);
             let safe_entity = sanitize_key_segment(&change.key.as_key_string());
             let title = format!("{} / {}", change.key.kind, change.key.identifier);
             body = body.child(unified_diff_view(
@@ -150,166 +136,173 @@ fn render_revision_detail_body(
         }
     }
 
-    let can_revert = can_revert_revision(state, project, &detail.entities);
-    if can_revert {
-        let confirming = ui.confirm_revert == Some(number);
-        let reverting = ui.reverting == Some(number);
+    let revert = detail
+        .can
+        .as_ref()
+        .map(|can| &can.revert_configuration_revision);
+    let can_revert = revert.is_some_and(|can| can.allowed);
+    let confirming = can_revert && ui.confirm_revert == Some(number);
+    let reverting = ui.reverting == Some(number);
 
-        if !confirming {
-            body = body.child(
-                row().w_full().justify_between().center_y().child(
-                    Button::new("Revert")
-                        .icon(&icons::HISTORY)
-                        .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::Regular)
-                        .disabled(ui.reverting.is_some())
-                        .on_press(move |s: &mut AppState| {
-                            s.history_ui.confirm_revert = Some(number);
-                            s.history_ui.revert_error = None;
-                            s.history_ui.revert_blocked.clear();
-                        })
-                        .build(&theme.kit)
-                        .key(format!("history-revert-arm-{number}")),
-                ),
+    if !confirming {
+        let mut arm = row().w_full().gap(8.0).center_y().child(
+            Button::new("Revert")
+                .icon(&icons::HISTORY)
+                .variant(ButtonVariant::Outline)
+                .control_size(ControlSize::Regular)
+                .disabled(!can_revert || ui.reverting.is_some())
+                .on_press(move |s: &mut AppState| {
+                    s.history_ui.confirm_revert = Some(number);
+                    s.history_ui.revert_error = None;
+                    s.history_ui.revert_blocked.clear();
+                })
+                .build(&theme.kit)
+                .shrink_by(0.0)
+                .key(format!("history-revert-arm-{number}")),
+        );
+        if let Some(reason) = revert.and_then(Can::reason_plain) {
+            arm = arm.child(
+                text(reason)
+                    .font(theme.kit.ty.small)
+                    .color(theme.detail_ink)
+                    .wrap(),
             );
-        } else {
-            let mut entity_pills = row().w_full().gap(6.0).flex_wrap().center_y();
-            for key in &detail.entities {
-                entity_pills = entity_pills.child(entity_pill(key, theme));
-            }
-
-            let mut revert_card = col()
-                .key(format!("history-revert-card-{number}"))
-                .w_full()
-                .padding(16.0)
-                .gap(12.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.warning.alpha(0.08))
-                .border(1.0, tone_border(theme.colors.warning))
-                .child(
-                    row()
-                        .gap(8.0)
-                        .center_y()
-                        .child(icon(&icons::ALERT, 15.0).color(theme.colors.warning))
-                        .child(
-                            text(format!("Revert revision #{number}?"))
-                                .font(theme.kit.ty.ui_medium)
-                                .color(theme.ink(theme.colors.warning)),
-                        ),
-                )
-                .child(
-                    text("Restores all entities from this revision unless modified by a later revision.")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text)
-                        .wrap(),
-                )
-                .child(entity_pills)
-                .child(field_block(
-                    "Revert message (optional)",
-                    None,
-                    None,
-                    TextInput::new(&ui.revert_message)
-                        .placeholder("Reason for reverting…")
-                        .width(None)
-                        .read_only(reverting)
-                        .on_edit(|s: &mut AppState| &mut s.history_ui.revert_message)
-                        .build(&theme.kit)
-                        .key(format!("history-revert-msg-{number}")),
-                    theme,
-                ));
-
-            if let Some(err) = &ui.revert_error {
-                let mut err_box = Callout::danger().role("alert").title(err);
-                if !ui.revert_blocked.is_empty() {
-                    let mut blocked_pills = row().w_full().gap(6.0).flex_wrap();
-                    for blocked in &ui.revert_blocked {
-                        blocked_pills = blocked_pills.child(status_pill(
-                            &blocked.as_key_string(),
-                            theme.colors.run_failed,
-                            theme,
-                        ));
-                    }
-                    err_box = err_box
-                        .child(
-                            text("Conflicting entities changed by later revisions:")
-                                .font(theme.kit.ty.small)
-                                .color(theme.colors.text_secondary),
-                        )
-                        .child(blocked_pills);
-                }
-                revert_card = revert_card.child(
-                    err_box
-                        .build(&theme.kit)
-                        .key(format!("history-revert-err-{number}")),
-                );
-            }
-
-            revert_card = revert_card.child(
-                row()
-                    .gap(8.0)
-                    .center_y()
-                    .child(
-                        Button::new("Cancel")
-                            .variant(ButtonVariant::Ghost)
-                            .control_size(ControlSize::Regular)
-                            .disabled(reverting)
-                            .on_press(|s: &mut AppState| {
-                                s.history_ui.confirm_revert = None;
-                                s.history_ui.revert_error = None;
-                                s.history_ui.revert_blocked.clear();
-                            })
-                            .build(&theme.kit)
-                            .key(format!("history-revert-cancel-{number}")),
-                    )
-                    .child(
-                        Button::new(if reverting {
-                            "Reverting…"
-                        } else {
-                            "Confirm revert"
-                        })
-                        .variant(ButtonVariant::Danger)
-                        .control_size(ControlSize::Regular)
-                        .disabled(reverting)
-                        .on_press(move |s: &mut AppState| {
-                            let expected = s
-                                .history_ui
-                                .revisions
-                                .iter()
-                                .map(|r| r.number)
-                                .max()
-                                .unwrap_or(number);
-                            let message = {
-                                let trimmed = s.history_ui.revert_message.text.trim();
-                                (!trimmed.is_empty()).then(|| trimmed.to_owned())
-                            };
-                            let save = generate_save_token();
-                            s.history_ui.reverting = Some(number);
-                            s.history_ui.revert_error = None;
-                            s.history_ui.revert_blocked.clear();
-                            s.send(AppCommand::RevertConfigurationRevision {
-                                number,
-                                write: ConfigurationWrite {
-                                    expected,
-                                    message,
-                                    save: Some(save),
-                                },
-                            });
-                        })
-                        .build(&theme.kit)
-                        .key(format!("history-revert-confirm-{number}")),
-                    ),
-            );
-
-            body = body.child(revert_card);
         }
+        return body.child(arm);
     }
 
-    body
+    let mut entity_pills = row().w_full().gap(6.0).flex_wrap().center_y();
+    for key in &detail.entities {
+        let label = format!("{}: {}", key.kind, key.identifier);
+        entity_pills = entity_pills.child(mono_chip(&label, theme).help(label));
+    }
+
+    let mut revert_card = col()
+        .key(format!("history-revert-card-{number}"))
+        .w_full()
+        .padding(16.0)
+        .gap(12.0)
+        .radius(theme.kit.radius.md)
+        .fill(theme.colors.warning.alpha(0.08))
+        .border(1.0, tone_border(theme.colors.warning))
+        .child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(icon(&icons::ALERT, 15.0).color(theme.colors.warning))
+                .child(
+                    text(format!("Revert revision #{number}?"))
+                        .font(theme.kit.ty.ui_medium)
+                        .color(theme.ink(theme.colors.warning)),
+                ),
+        )
+        .child(
+            text("Restores all entities from this revision unless modified by a later revision.")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text)
+                .wrap(),
+        )
+        .child(entity_pills)
+        .child(field_block(
+            "Revert message (optional)",
+            None,
+            None,
+            TextInput::new(&ui.revert_message)
+                .placeholder("Reason for reverting…")
+                .width(None)
+                .read_only(reverting)
+                .on_edit(|s: &mut AppState| &mut s.history_ui.revert_message)
+                .build(&theme.kit)
+                .key(format!("history-revert-msg-{number}")),
+            theme,
+        ));
+
+    if let Some(err) = &ui.revert_error {
+        let mut err_box = Callout::danger().role("alert").title(err);
+        if !ui.revert_blocked.is_empty() {
+            let mut blocked_pills = row().w_full().gap(6.0).flex_wrap();
+            for blocked in &ui.revert_blocked {
+                blocked_pills = blocked_pills.child(status_pill(
+                    &blocked.as_key_string(),
+                    theme.colors.run_failed,
+                    theme,
+                ));
+            }
+            err_box = err_box
+                .child(
+                    text("Conflicting entities changed by later revisions:")
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.text_secondary),
+                )
+                .child(blocked_pills);
+        }
+        revert_card = revert_card.child(
+            err_box
+                .build(&theme.kit)
+                .key(format!("history-revert-err-{number}")),
+        );
+    }
+
+    revert_card = revert_card.child(
+        row()
+            .gap(8.0)
+            .center_y()
+            .child(
+                Button::new("Cancel")
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Regular)
+                    .disabled(reverting)
+                    .on_press(|s: &mut AppState| {
+                        s.history_ui.confirm_revert = None;
+                        s.history_ui.revert_error = None;
+                        s.history_ui.revert_blocked.clear();
+                    })
+                    .build(&theme.kit)
+                    .key(format!("history-revert-cancel-{number}")),
+            )
+            .child(
+                Button::new(if reverting {
+                    "Reverting…"
+                } else {
+                    "Confirm revert"
+                })
+                .variant(ButtonVariant::Danger)
+                .control_size(ControlSize::Regular)
+                .disabled(reverting)
+                .on_press(move |s: &mut AppState| {
+                    let expected = s
+                        .history_ui
+                        .revisions
+                        .iter()
+                        .map(|r| r.number)
+                        .max()
+                        .unwrap_or(number);
+                    let message = {
+                        let trimmed = s.history_ui.revert_message.text.trim();
+                        (!trimmed.is_empty()).then(|| trimmed.to_owned())
+                    };
+                    let save = generate_save_token();
+                    s.history_ui.reverting = Some(number);
+                    s.history_ui.revert_error = None;
+                    s.history_ui.revert_blocked.clear();
+                    s.send(AppCommand::RevertConfigurationRevision {
+                        number,
+                        write: ConfigurationWrite {
+                            expected,
+                            message,
+                            save: Some(save),
+                        },
+                    });
+                })
+                .build(&theme.kit)
+                .key(format!("history-revert-confirm-{number}")),
+            ),
+    );
+    body.child(revert_card)
 }
 
 fn render_revision_card(
     state: &AppState,
-    project: Option<&str>,
     rev: &ConfigurationRevisionSummary,
     theme: &UsineTheme,
 ) -> El {
@@ -365,7 +358,7 @@ fn render_revision_card(
         );
 
     for entity in &rev.entities {
-        meta_row = meta_row.child(entity_pill(entity, theme));
+        meta_row = meta_row.child(entity_link(state, number, entity, theme));
     }
 
     let header = row()
@@ -432,9 +425,7 @@ fn render_revision_card(
 
     if expanded {
         if let Some(loaded) = detail {
-            card = card.child(render_revision_detail_body(
-                state, project, number, loaded, theme,
-            ));
+            card = card.child(render_revision_detail_body(state, number, loaded, theme));
         } else if loading_detail {
             card = card.child(
                 row()
@@ -659,7 +650,7 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
                 );
 
             for rev in day_revs {
-                group_col = group_col.child(render_revision_card(state, project, rev, theme));
+                group_col = group_col.child(render_revision_card(state, rev, theme));
             }
             body = body.child(group_col);
         }
@@ -726,13 +717,23 @@ mod tests {
     use serde_json::json;
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{
-        ConfigurationEntityKey, ConfigurationRevisionChange, ConfigurationRevisionSummary,
-        ConfigurationRevisionView,
+        Can, ConfigurationEntityKey, ConfigurationRevisionCan, ConfigurationRevisionChange,
+        ConfigurationRevisionSummary, ConfigurationRevisionView, Message, PermissionGrant,
+        PermissionScope, PluginView, PluginsView, SupervisorRuleView,
     };
     use usine_rune_core::commands::AppCommand;
 
     use super::{instance_history_view, project_history_view, revision_day_label};
-    use crate::state::AppState;
+    use crate::state::{AppState, Route};
+    use crate::ui::tests_layout::mount_scene;
+
+    const SIZE: (f32, f32) = (1440.0, 2200.0);
+
+    fn revert_can(revert: Can) -> ConfigurationRevisionCan {
+        ConfigurationRevisionCan {
+            revert_configuration_revision: revert,
+        }
+    }
 
     fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
         let mut out = Vec::new();
@@ -895,7 +896,7 @@ mod tests {
                     before_text: None,
                     after_text: None,
                 }],
-                can: None,
+                can: Some(revert_can(Can::allowed())),
             },
         );
         rt.invalidate();
@@ -963,5 +964,208 @@ mod tests {
         assert!(labels.iter().any(|label| label == "Supervisor rule"));
         assert!(labels.iter().any(|label| label == "Loop"));
         assert!(!labels.iter().any(|label| label == "Settings"));
+    }
+
+    /// Catches a persona that shows as one JSON string with escaped line breaks.
+    #[test]
+    fn a_changed_persona_shows_as_the_line_diff_of_its_file() {
+        let (rt, _rx) = mount_scene("history", SIZE, |_| {});
+        let lines: Vec<String> = rt
+            .elements()
+            .into_iter()
+            .filter(|el| el.path.contains("history-diff-18"))
+            .filter_map(|el| el.text)
+            .collect();
+        for line in [
+            "- effort: medium",
+            "+ effort: high",
+            "- Implement changes cleanly and keep diffs focused.",
+            "+ Implement changes cleanly, verify every invariant, and keep diffs focused.",
+        ] {
+            assert!(lines.iter().any(|text| text == line), "{line}: {lines:?}");
+        }
+        assert!(!lines.iter().any(|text| text.contains("\\n")), "{lines:?}");
+    }
+
+    /// Catches an entity that opens nothing or the page of another scope, and a link to an entity
+    /// that was deleted.
+    #[test]
+    fn each_changed_entity_opens_its_page_while_it_exists() {
+        let core = || "core".to_owned();
+        let binding = "grace-core-maintainer";
+        for (kind, identifier, page) in [
+            ("settings", "instance", Some(Route::InstanceSettings)),
+            (
+                "project",
+                "core",
+                Some(Route::ProjectSettings { project: core() }),
+            ),
+            (
+                "loop",
+                "core/implement",
+                Some(Route::Loops { project: core() }),
+            ),
+            (
+                "agent",
+                "legacy-agent",
+                Some(Route::AgentDetail {
+                    agent: "legacy-agent".to_owned(),
+                }),
+            ),
+            (
+                "worker",
+                "eu-hetzner-1",
+                Some(Route::WorkerDetail {
+                    worker: "eu-hetzner-1".to_owned(),
+                }),
+            ),
+            (
+                "plugin",
+                "@acme/sync",
+                Some(Route::PluginDetail {
+                    name: "@acme/sync".to_owned(),
+                }),
+            ),
+            (
+                "repository",
+                "acme/core",
+                Some(Route::ProjectRepository {
+                    project: core(),
+                    repository: "acme/core".to_owned(),
+                }),
+            ),
+            (
+                "repository",
+                "acme/sandbox-tools",
+                Some(Route::InstanceRepository {
+                    repository: "acme/sandbox-tools".to_owned(),
+                }),
+            ),
+            (
+                "binding",
+                binding,
+                Some(Route::ProjectBinding {
+                    project: core(),
+                    binding: binding.to_owned(),
+                }),
+            ),
+            (
+                "binding",
+                "operator-admin",
+                Some(Route::InstanceBinding {
+                    binding: "operator-admin".to_owned(),
+                }),
+            ),
+            (
+                "rule",
+                "triage",
+                Some(Route::InstanceRule {
+                    rule: "triage".to_owned(),
+                }),
+            ),
+            (
+                "label",
+                "core/ready",
+                Some(Route::ProjectHistory { project: core() }),
+            ),
+            ("project", "deleted", None),
+            ("loop", "core/deleted", None),
+            ("agent", "deleted", None),
+            ("worker", "deleted", None),
+            ("plugin", "deleted", None),
+            ("repository", "acme/deleted", None),
+            ("binding", "deleted", None),
+            ("rule", "deleted", None),
+            ("label", "core/deleted", None),
+        ] {
+            let key = ConfigurationEntityKey::new(kind, identifier);
+            let (mut rt, _rx) = mount_scene("history", SIZE, |state| {
+                state.history_ui.revisions[0].entities = vec![key.clone()];
+                state.plugins = Some(PluginsView {
+                    plugins: vec![PluginView {
+                        name: "@acme/sync".to_owned(),
+                        ..PluginView::default()
+                    }],
+                    ..PluginsView::default()
+                });
+                let configuration = state.configuration.as_mut().expect("configuration");
+                configuration.rules.push(SupervisorRuleView {
+                    name: "triage".to_owned(),
+                    scope: PermissionScope::Instance,
+                    stream: "issues".to_owned(),
+                    paused: false,
+                    active: true,
+                });
+            });
+            let entity = rt
+                .elements()
+                .into_iter()
+                .find(|el| el.path.contains("history-entity-18-") && !el.role.is_empty())
+                .map(|el| (el.role, el.path));
+            let Some(page) = page else {
+                let role = entity.map(|(role, _)| role);
+                assert!(role.is_none_or(|role| role != "link"), "{key:?}");
+                let texts = collect_texts(&rt);
+                let label = format!("{kind}: {identifier}");
+                assert!(texts.contains(&label), "{texts:?}");
+                continue;
+            };
+            let (role, path) = entity.unwrap_or_else(|| panic!("no link for {key:?}"));
+            assert_eq!(role, "link", "{key:?}");
+            rt.click(&path);
+            rt.frame(1.0 / 60.0);
+            assert_eq!(rt.state.route, page, "{key:?}");
+            // The press opens the page without folding the revision under it.
+            if page.active_project().is_none() {
+                assert!(rt.state.history_ui.expanded.contains(&18), "{key:?}");
+            }
+        }
+    }
+
+    /// Catches a Revert that the app decides on its own: a maintainer had none for a label, which
+    /// the server lets them revert, and had one for a project's repositories, which it refuses.
+    #[test]
+    fn a_maintainer_reverts_what_the_server_allows() {
+        let refusal = "You need the admin permission on the instance to call operator.revertConfigurationRevision.";
+        let refused = Can::refused(Message {
+            code: "access.denied".to_owned(),
+            message: refusal.to_owned(),
+            ..Message::default()
+        });
+        for (kind, identifier, revert) in [
+            ("label", "core/ready", Can::allowed()),
+            ("project", "core", refused),
+        ] {
+            let allowed = revert.allowed;
+            let (mut rt, _rx) = mount_scene("history", SIZE, |state| {
+                let project = "core".to_owned();
+                state.session_permissions = ["read", "operate", "maintain"]
+                    .map(|permission| PermissionGrant {
+                        permission: permission.to_owned(),
+                        scope: PermissionScope::Project {
+                            project: project.clone(),
+                        },
+                    })
+                    .to_vec();
+                state.route = Route::ProjectHistory {
+                    project: project.clone(),
+                };
+                state.history_ui.project = Some(project);
+                let key = ConfigurationEntityKey::new(kind, identifier);
+                let detail = state.history_ui.details.get_mut(&18).expect("revision");
+                detail.entities = vec![key.clone()];
+                detail.changes[0].key = key;
+                detail.can = Some(revert_can(revert));
+            });
+            let reason = collect_texts(&rt).iter().any(|text| text == refusal);
+            assert_eq!(reason, !allowed, "{kind}");
+            rt.click("history-revert-arm-18");
+            rt.frame(1.0 / 60.0);
+            assert_eq!(
+                rt.state.history_ui.confirm_revert,
+                allowed.then_some(18),
+                "{kind}"
+            );
+        }
     }
 }

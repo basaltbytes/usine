@@ -5,6 +5,7 @@ use rune::color::srgb_encode;
 use rune::{Color, Pixels, Runtime};
 use rune_kit::syntax::Syntax;
 use serde_json::{Value, json};
+use usine_rune_core::api::types::ConfigurationEntityKey;
 use usine_rune_core::commands::ConfigurationWriteError;
 use usine_rune_core::walkthrough::CodeView;
 
@@ -127,7 +128,11 @@ fn transcript_edit_shows_rust_syntax_colors() {
 
 #[test]
 fn history_shows_json_syntax_colors() {
-    let (mut rt, _rx) = mount_scene("history", SIZES[0], |_| {});
+    let (mut rt, _rx) = mount_scene("history", SIZES[0], |state| {
+        let revision = state.history_ui.details.get_mut(&18).expect("revision");
+        revision.changes[0].before_text = None;
+        revision.changes[0].after_text = None;
+    });
     let syntax = syntax_theme(&rt.state.theme);
     // The hunk starts after the opening brace, without which keys look like strings.
     for (code, key, value) in [
@@ -138,6 +143,47 @@ fn history_shows_json_syntax_colors() {
         let pixels = line_pixels(&mut rt, "history-diff-", code);
         assert_token_color(&pixels, code, key, syntax.color(Syntax::Property));
         assert_token_color(&pixels, code, value, syntax.color(Syntax::String));
+    }
+}
+
+/// Catches the text of a file that takes the colors of JSON or none: an agent's Markdown with its
+/// frontmatter, YAML, and an agent that today's rules refuse, which the server writes as YAML.
+#[test]
+fn history_shows_the_syntax_colors_of_the_file() {
+    let project = ("id: core\nname: Core\n", "id: core\nname: Factory\n");
+    let refused = ("effort: medium\n", "effort: 2\n");
+    for (key, texts, code, token, kind) in [
+        (None, None, "+ effort: high", "effort", Syntax::Property),
+        (None, None, "  ## Checks", "Checks", Syntax::Heading),
+        (
+            Some(ConfigurationEntityKey::new("project", "core")),
+            Some(project),
+            "+ name: Factory",
+            "name",
+            Syntax::Property,
+        ),
+        (
+            None,
+            Some(refused),
+            "+ effort: 2",
+            "effort",
+            Syntax::Property,
+        ),
+    ] {
+        let (mut rt, _rx) = mount_scene("history", SIZES[0], |state| {
+            let revision = state.history_ui.details.get_mut(&18).expect("revision");
+            let change = &mut revision.changes[0];
+            if let Some(key) = key {
+                change.key = key;
+            }
+            if let Some((before, after)) = texts {
+                change.before_text = Some(before.to_owned());
+                change.after_text = Some(after.to_owned());
+            }
+        });
+        let color = syntax_theme(&rt.state.theme).color(kind);
+        let pixels = line_pixels(&mut rt, "history-diff-", code);
+        assert_token_color(&pixels, code, token, color);
     }
 }
 
@@ -178,6 +224,8 @@ fn mount_history_change(before: Value, after: Value) -> Runtime<AppState> {
         let change = &mut revision.changes[0];
         change.before = Some(before);
         change.after = Some(after);
+        change.before_text = None;
+        change.after_text = None;
     });
     rt
 }

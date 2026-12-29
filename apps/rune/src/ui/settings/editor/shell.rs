@@ -19,7 +19,7 @@ use crate::ui::components::code_lines::syntax_theme;
 use crate::ui::components::{loading_skeleton_panel, standard_card};
 use crate::ui::markdown::sanitize_key_segment;
 
-pub(super) fn source_language(kind: &str) -> &'static str {
+pub(in crate::ui::settings) fn source_language(kind: &str) -> &'static str {
     match kind {
         "agent" | "loop" => "markdown",
         _ => "yaml",

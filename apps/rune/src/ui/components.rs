@@ -27,8 +27,8 @@ mod tabs;
 mod toasts;
 
 pub use badges::{
-    count_pill, item_mark_el, item_mark_width, item_state_icon, mono_chip, slot_bars,
-    slot_bars_width, state_dot, status_badge, tone_dot, tone_pill, worker_pill,
+    MONO_CHIP_MAX_W, count_pill, item_mark_el, item_mark_width, item_state_icon, mono_chip,
+    slot_bars, slot_bars_width, state_dot, status_badge, tone_dot, tone_pill, worker_pill,
 };
 pub(crate) use brand::USINE_MARK_TILES;
 #[cfg(test)]

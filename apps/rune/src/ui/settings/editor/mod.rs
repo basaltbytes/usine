@@ -33,6 +33,7 @@ pub use self::primitives::{
     settings_page_header, status_pill, two_step_danger_button,
 };
 pub(crate) use self::section::FormSection;
+pub(super) use self::shell::source_language;
 pub use self::shell::{
     EntityEditorConfig, dispatch_entity_save, entity_editor_shell, field_problem,
 };
