@@ -63,4 +63,36 @@ function ProgressValue({ className, ...props }: ProgressPrimitive.Value.Props) {
   );
 }
 
-export { Progress, ProgressTrack, ProgressIndicator, ProgressLabel, ProgressValue };
+/** Progress as a ring that fills clockwise from the top. It is as high as a `Kbd`. */
+function ProgressRing({
+  className,
+  value,
+  max = 100,
+  ...props
+}: Omit<ProgressPrimitive.Root.Props, "value" | "min" | "children"> & { readonly value: number }) {
+  const filled = Math.min(value / max, 1) * 100;
+  return (
+    <ProgressPrimitive.Root
+      value={value}
+      max={max}
+      data-slot="progress-ring"
+      className={cn("size-5 shrink-0 rounded-full outline-ring focus-visible:outline-2", className)}
+      {...props}
+    >
+      <svg viewBox="0 0 20 20" fill="none" strokeWidth={2.5} aria-hidden className="-rotate-90">
+        <circle cx={10} cy={10} r={8.75} className="stroke-muted" />
+        <circle
+          cx={10}
+          cy={10}
+          r={8.75}
+          pathLength={100}
+          strokeDasharray="100 100"
+          strokeDashoffset={100 - filled}
+          className="stroke-primary transition-all"
+        />
+      </svg>
+    </ProgressPrimitive.Root>
+  );
+}
+
+export { Progress, ProgressTrack, ProgressIndicator, ProgressLabel, ProgressValue, ProgressRing };

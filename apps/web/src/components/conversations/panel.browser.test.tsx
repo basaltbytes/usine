@@ -1,6 +1,6 @@
 // @module-tag timing
 import { sessionOf } from "~/lib/testing/access";
-import { tooltipText } from "~/lib/testing/tooltip";
+import { keyboardTooltipText, tooltipText } from "~/lib/testing/tooltip";
 import { type PermissionGrant, PermissionGrant as Grant } from "@usine/core/access";
 import { MemberMessage, MessageBody, Succeeded, TurnSource } from "@usine/core/conversation";
 import { ContextUsage, TokenBreakdown } from "@usine/core/agent/session";
@@ -26,6 +26,7 @@ import {
   answeredConversation,
   conversationId,
   conversationOf,
+  computerView,
   conversationProject,
   type ConversationServer,
   encodedResponse,
@@ -305,44 +306,82 @@ it("updates conversation totals and the last turn cost when the supervisor finis
   expect(detail).toContain("Cache reads (excluded from total): 2,000");
 });
 
-it("shows the latest request’s share of the context window in the phone composer", async () => {
-  await page.viewport(375, 740);
-  const first = {
-    turn: "t-1",
-    member: ada,
-    text: "Why?",
-    minute: 1,
-    state: Succeeded.make({ ...answered(1), usage: reportedUsage(14567) }),
-  };
+/** Serves two turns; the second runs without a usage report, or has ended with `context`. */
+const serveContext = (context?: ContextUsage) => {
   const followUp = { turn: "t-2", member: ada, text: "What next?", minute: 3 };
   server.conversations.set(
     conversationId,
-    conversationOf([first, { ...followUp, state: running(3) }]),
-  );
-  await mount(`/tokens?conversation=${conversationId}`);
-  const gauge = panel().getByRole("progressbar", { name: "Context" });
-  await expect.element(composer()).toBeVisible();
-  await expect.element(gauge).not.toBeInTheDocument();
-
-  const context = ContextUsage.make({ used: 120000, window: 200000 });
-  server.conversations.set(
-    conversationId,
     conversationOf([
-      first,
       {
-        ...followUp,
-        state: Succeeded.make({ ...answered(3), usage: reportedUsage(18000, 1, { context }) }),
+        turn: "t-1",
+        member: ada,
+        text: "Why?",
+        minute: 1,
+        state: Succeeded.make({ ...answered(1), usage: reportedUsage(14567) }),
       },
-      { turn: "t-3", member: ada, text: "Check again.", minute: 5, state: running(5) },
+      context === undefined
+        ? { ...followUp, state: running(3) }
+        : {
+            ...followUp,
+            state: Succeeded.make({ ...answered(3), usage: reportedUsage(18000, 1, { context }) }),
+          },
     ]),
   );
-  await invalidateChanges(browser.queryClient, notice(2));
-  await expect.element(gauge.getByText("60%")).toBeVisible();
-  const detail = "120,000 of 200,000 tokens in the context window";
-  await expect.element(gauge).toHaveAttribute("aria-valuetext", detail);
-  expect(await tooltipText(gauge)).toBe(detail);
-  await expect.element(panel().getByRole("button", { name: "Stop" })).toBeVisible();
+};
+const contextRing = () => panel().getByRole("progressbar", { name: "Context window" });
+
+it("names the context window ring and gives its token counts on hover and keyboard focus", async () => {
+  serveContext(ContextUsage.make({ used: 12345, window: 200000 }));
+  await mount(`/tokens?conversation=${conversationId}`);
+  const detail = "12,345 of 200,000 tokens in the context window";
+  await expect.element(contextRing()).toHaveAttribute("aria-valuetext", detail);
+  expect(await tooltipText(contextRing())).toBe(detail);
+  expect(await keyboardTooltipText(contextRing())).toBe(detail);
 });
+
+it.each([
+  ["desktop", 1280],
+  ["phone", 375],
+])(
+  "adds the context window ring at the end of the shortcut hints’ line on a %s without moving the composer",
+  async (_name, width) => {
+    await page.viewport(width, 740);
+    server.computers = [computerView];
+    serveContext();
+    await mount(`/tokens?conversation=${conversationId}`);
+    await composer().fill("Check again.");
+    const box = (element: Element | null | undefined) => {
+      if (element === null || element === undefined) throw new Error("The element is missing.");
+      const { top, bottom, left, right, height } = element.getBoundingClientRect();
+      return { top, bottom, left, right, height };
+    };
+    const send = panel().getByRole("button", { name: "Send" });
+    const runsOn = panel().getByRole("combobox", { name: "Runs on" });
+    const layout = () => ({
+      form: box(composer().element().closest("form")),
+      hint: box(panel().getByText("Enter to send, Shift+Enter for a new line").element()),
+      runsOn: box(runsOn.element()),
+      send: box(send.element()),
+    });
+    await expect.element(send).toBeVisible();
+    await expect.element(runsOn).toBeVisible();
+    const before = layout();
+    await expect.element(contextRing()).not.toBeInTheDocument();
+
+    serveContext(ContextUsage.make({ used: 120000, window: 200000 }));
+    await invalidateChanges(browser.queryClient, notice(2));
+    await expect.element(contextRing()).toBeVisible();
+    expect(layout()).toEqual(before);
+
+    const ring = box(contextRing().element());
+    const middle = ({ top, bottom }: typeof ring) => (top + bottom) / 2;
+    expect(middle(ring)).toBeCloseTo(middle(before.send), 0);
+    if (width > 640) expect(middle(ring)).toBeCloseTo(middle(before.hint), 0);
+    expect(ring.height).toBe(20);
+    expect(before.send.left - ring.right).toBeGreaterThanOrEqual(0);
+    expect(before.send.left - ring.right).toBeLessThanOrEqual(8);
+  },
+);
 
 it("opens unpriced usage on a phone by tap and by keyboard", async () => {
   await page.viewport(375, 740);
