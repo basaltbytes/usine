@@ -200,44 +200,47 @@ export const PromptInput = ({
             {composerHint}
           </InputGroupText>
           <div className="ml-auto min-w-0">{controls}</div>
-          {context !== undefined && (
-            <div className="size-5 shrink-0">
-              {Option.isSome(context) && <ContextRing context={context.value} />}
-            </div>
-          )}
-          {stop !== undefined && empty && !sending ? (
-            <InputGroupButton
-              appearance="round"
-              type="button"
-              variant="default"
-              size="icon-sm"
-              aria-label={stopping ? stoppingLabel : stopLabel}
-              disabled={stopping}
-              className="shrink-0 self-end pointer-coarse:size-11 max-sm:size-11"
-              onClick={(event) => {
-                // The second click of a double-click on Send lands here once the draft clears.
-                if (event.detail > 1) return;
-                stop();
-                // A key press (detail 0) disables the focused button, so focus goes to the box.
-                if (event.detail === 0)
-                  event.currentTarget.form?.querySelector("textarea")?.focus();
-              }}
-            >
-              {stopping ? <Spinner /> : <StopIcon weight="fill" />}
-            </InputGroupButton>
-          ) : (
-            <InputGroupButton
-              appearance="round"
-              type="submit"
-              variant="default"
-              size="icon-sm"
-              aria-label={sending ? sendingLabel : sendLabel}
-              disabled={empty || sending || blocked}
-              className="shrink-0 self-end pointer-coarse:size-11 max-sm:size-11"
-            >
-              {sending ? <Spinner /> : <ArrowUpIcon weight="bold" />}
-            </InputGroupButton>
-          )}
+          {/* The ring stays beside the button when the controls take several lines. */}
+          <div className="flex shrink-0 items-center gap-2 self-end">
+            {context !== undefined && (
+              <div className="size-5 shrink-0">
+                {Option.isSome(context) && <ContextRing context={context.value} />}
+              </div>
+            )}
+            {stop !== undefined && empty && !sending ? (
+              <InputGroupButton
+                appearance="round"
+                type="button"
+                variant="default"
+                size="icon-sm"
+                aria-label={stopping ? stoppingLabel : stopLabel}
+                disabled={stopping}
+                className="pointer-coarse:size-11 max-sm:size-11"
+                onClick={(event) => {
+                  // The second click of a double-click on Send lands here once the draft clears.
+                  if (event.detail > 1) return;
+                  stop();
+                  // A key press (detail 0) disables the focused button, so focus goes to the box.
+                  if (event.detail === 0)
+                    event.currentTarget.form?.querySelector("textarea")?.focus();
+                }}
+              >
+                {stopping ? <Spinner /> : <StopIcon weight="fill" />}
+              </InputGroupButton>
+            ) : (
+              <InputGroupButton
+                appearance="round"
+                type="submit"
+                variant="default"
+                size="icon-sm"
+                aria-label={sending ? sendingLabel : sendLabel}
+                disabled={empty || sending || blocked}
+                className="pointer-coarse:size-11 max-sm:size-11"
+              >
+                {sending ? <Spinner /> : <ArrowUpIcon weight="bold" />}
+              </InputGroupButton>
+            )}
+          </div>
         </InputGroupAddon>
       </InputGroup>
     </form>
