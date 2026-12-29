@@ -66,7 +66,7 @@ pub use pill::{
     INSPECTOR_PILL_MAX_W, PILL_GAP, Pill, PillSize, dot_mark, external_pill, floating_pill,
     jump_pill, state_mark,
 };
-pub use progress::ProgressBar;
+pub use progress::{ProgressBar, ProgressRing};
 pub(crate) use row_menu::{HasRowMenu, item_subject, lit_row, menu_button};
 pub use segmented::SegmentedControl;
 pub use switch::Switch;

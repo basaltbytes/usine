@@ -15,6 +15,7 @@ disallowed-methods = [
   { path = "rune_kit::Menu::build", reason = "use build_trigger and ThemedOverlay::mount, which give the menu the app's look" },
   { path = "rune_kit::Menu::build_overlay", reason = "use ThemedOverlay::mount, which gives the menu the app's look" },
   { path = "rune_kit::Progress::new", reason = "use crate::ui::components::ProgressBar, the app's one progress bar" },
+  { path = "rune_kit::ProgressCircle::new", reason = "use crate::ui::components::ProgressRing, the app's one progress ring" },
   { path = "rune_kit::RadioGroup::build", reason = "use crate::ui::components::SegmentedControl, the app's one choice between a few values" },
   { path = "rune_kit::SegmentedControl::icons_only", reason = "use crate::ui::components::SegmentedControl, the app's one choice between a few values" },
   { path = "rune_kit::SegmentedControl::new", reason = "use crate::ui::components::SegmentedControl, the app's one choice between a few values" },

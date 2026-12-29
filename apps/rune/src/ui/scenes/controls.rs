@@ -11,12 +11,13 @@ use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Callout, Checkbox, Column, OptionList, Pill, ProgressBar, SegmentedControl, Switch, SwitchRow,
-    compact_empty_state, count_pill, data_table, described_label_chip, dialog_footer,
-    external_pill, fact_row, field_block, field_divider, field_row, filter_field, floating_pill,
-    gate_target_row, item_mark_el, jump_pill, key_legend, keycaps, loading_skeleton_row, mono_chip,
-    nested_standard_card, page_tab, page_tabs, panel_card, section_heading, slot_bars, state_dot,
-    status_badge, tone_pill, two_step_danger_button, usine_mark_running_el, worker_pill,
+    Callout, Checkbox, Column, OptionList, Pill, ProgressBar, ProgressRing, SegmentedControl,
+    Switch, SwitchRow, compact_empty_state, count_pill, data_table, described_label_chip,
+    dialog_footer, external_pill, fact_row, field_block, field_divider, field_row, filter_field,
+    floating_pill, gate_target_row, item_mark_el, jump_pill, key_legend, keycaps,
+    loading_skeleton_row, mono_chip, nested_standard_card, page_tab, page_tabs, panel_card,
+    section_heading, slot_bars, state_dot, status_badge, tone_pill, two_step_danger_button,
+    usine_mark_running_el, worker_pill,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::shell::tabs::styled as window_tabs;
@@ -599,6 +600,13 @@ fn progress(theme: &UsineTheme) -> El {
         .tone(theme.colors.run_active)
         .captioned()
         .build(theme);
-    let lines = vec![line("Busy", busy, theme), line("Bar", [bar], theme), named];
+    let rings = [0.05, 0.6, 0.9]
+        .map(|part| ProgressRing::new("Ring", part, "Part of a whole").build(theme));
+    let lines = vec![
+        line("Busy", busy, theme),
+        line("Bar", [bar], theme),
+        named,
+        line("Ring", rings, theme),
+    ];
     card("Progress", lines, theme)
 }
