@@ -337,7 +337,5 @@ it("runs the option that matches the text when Enter follows the last character 
   input.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
   );
-  await expect
-    .poll(() => router.state.location.pathname, { timeout: 5_000 })
-    .toBe("/configuration/agents");
+  await expect.poll(() => router.state.location.pathname).toBe("/configuration/agents");
 });
