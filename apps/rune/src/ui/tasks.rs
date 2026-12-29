@@ -361,8 +361,9 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .px(24.0)
-                .py(12.0)
+                .px(theme.layout.page_pad_x)
+                .pt(theme.layout.page_pad_y)
+                .pb(12.0)
                 .child(TASKS.sticky(scroll, state, theme)),
         )
 }

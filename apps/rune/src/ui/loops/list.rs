@@ -24,7 +24,11 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         .map(|cfg| project_quarantined(cfg, project_id))
         .unwrap_or_default();
 
-    let mut content = col().w_full().px(24.0).pb(20.0).gap(20.0);
+    let mut content = col()
+        .w_full()
+        .px(theme.layout.page_pad_x)
+        .py(theme.layout.page_pad_y)
+        .gap(20.0);
 
     if loops.is_empty() && quarantined.is_empty() {
         content = content.child(empty_state(
