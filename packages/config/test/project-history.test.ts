@@ -200,6 +200,14 @@ describe("existingEntities", () => {
         change("label", "web/old", null, { name: "web/old" }),
         change("binding", "viewer", null, viewer),
         change("binding", "root", null, binding("root", { _tag: "Instance" })),
+        change("rule", "triage", null, {
+          name: "triage",
+          scope: inProject("web"),
+          trigger: { on: "pr", if: "item.number > 0" },
+          instruction: "Summarize the review.",
+        }),
+        // A plugin's own setting can have the name of a project's list, and gives it no repository.
+        change("plugin", "sync", null, { package: "@acme/sync", repositories: ["acme/web"] }),
       ],
       [
         change("loop", "web/implement", { name: "web/implement" }, null),
@@ -228,6 +236,8 @@ describe("existingEntities", () => {
       "label:web/ready": "web",
       "binding:viewer": "api",
       "binding:root": null,
+      "rule:triage": "web",
+      "plugin:sync": null,
     });
   });
 });
