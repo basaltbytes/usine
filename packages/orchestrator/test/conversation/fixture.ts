@@ -123,7 +123,10 @@ const access = (
               yield* Effect.forEach(pending, (call, index) =>
                 requests.call(call, Option.some(`call-${index}`)).pipe(Effect.orDie),
               );
-              return yield* run(turn, Toolkit.empty, observe);
+              const answer = yield* run(turn, Toolkit.empty, observe);
+              // The poster can lose access while the session runs.
+              yield* posterGrants;
+              return answer;
             }),
         };
       }),
