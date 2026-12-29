@@ -28,8 +28,8 @@ use crate::state::{AppState, TaskState, TaskTab, relative_time};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     compact_empty_state, empty_state, item_mark_el, loading_skeleton_panel, open_external_url,
-    page_frame, page_scroll, page_tab, page_tabs_beside, section_heading, standard_card,
-    status_badge, tone_pill,
+    page_frame, page_scroll, page_scroll_with, page_tab, page_tabs_beside, section_heading,
+    standard_card, status_badge, tone_pill,
 };
 use crate::ui::run::parts::short_prefix;
 
@@ -231,7 +231,14 @@ pub fn view(
     };
 
     content = content.child(tab_body);
-    page_scroll(state, "task-detail-scroll", content, theme)
+    // The results in the history arrive one by one. They don't move what the operator reads.
+    page_scroll_with(
+        state,
+        "task-detail-scroll",
+        content,
+        theme,
+        El::scroll_anchor,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -372,6 +379,7 @@ fn tab_strip(
                 if tab == TaskTab::Files {
                     s.load_task_review();
                 }
+                s.load_run_results();
                 if tab == TaskTab::Walkthrough
                     && let Some((rid, name)) = &wt_preload
                 {

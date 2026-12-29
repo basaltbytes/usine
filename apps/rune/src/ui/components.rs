@@ -59,7 +59,9 @@ pub use labels::{described_label_chip, github_label_chip, label_pill, project_la
 pub(crate) use menu::menu_surface;
 pub use menu::{MenuItemExt, MenuRow, mount_with_pages};
 pub use option_list::OptionList;
-pub use page::{keep_scroll, page_frame, page_header, page_scroll, section_heading};
+pub use page::{
+    keep_scroll, page_frame, page_header, page_scroll, page_scroll_with, section_heading,
+};
 pub use pill::{
     INSPECTOR_PILL_MAX_W, PILL_GAP, Pill, PillSize, dot_mark, external_pill, floating_pill,
     jump_pill, state_mark,
