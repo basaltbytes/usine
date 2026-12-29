@@ -1,5 +1,5 @@
 use super::seed_full_mode_base;
-use crate::state::{AppState, Route};
+use crate::state::{AppState, PluginOperationsRead, Route};
 use serde_json::json;
 use usine_rune_core::api::types::{
     GrantRevocationView, InstanceTokenView, PermissionGrant, PermissionRequestView,
@@ -187,4 +187,15 @@ pub(crate) fn scene_tokens(state: &mut AppState) {
             parameters: serde_json::Map::new(),
         },
     ];
+}
+
+/// The tokens page after a failed read of the operations of the plugins.
+pub(crate) fn scene_tokens_operations_unread(state: &mut AppState) {
+    scene_tokens(state);
+    state.tokens_ui.created_secret = None;
+    state.plugin_operations.clear();
+    state.plugin_operations_read = PluginOperationsRead::Failed(
+        "HTTP 500 (store.failed): The instance database didn't answer. Try again in a moment."
+            .to_owned(),
+    );
 }

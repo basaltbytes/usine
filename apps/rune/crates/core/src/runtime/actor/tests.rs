@@ -742,10 +742,11 @@ async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_wor
             .iter()
             .any(|ev| matches!(ev, BackendEvent::PluginsLoaded(Err(_))))
     );
-    assert!(events.iter().any(|ev| matches!(
-        ev,
-        BackendEvent::PluginOperationsLoaded(ops) if ops.is_empty()
-    )));
+    assert!(
+        events
+            .iter()
+            .any(|ev| matches!(ev, BackendEvent::PluginOperationsLoaded(Err(_))))
+    );
     assert!(events.iter().any(|ev| matches!(
         ev,
         BackendEvent::PluginPreflightLoaded { name, result: Err(_) } if name == "linear"

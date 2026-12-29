@@ -53,6 +53,17 @@ pub fn page_frame(content: El, theme: &UsineTheme) -> El {
 
 /// Standard vertical scrolling page container with balanced padding and native scroll bar.
 pub fn page_scroll(state: &AppState, key: &str, content: El, theme: &UsineTheme) -> El {
+    page_scroll_with(state, key, content, theme, |area| area)
+}
+
+/// [`page_scroll`] with `setup` applied to its scrolling area, which the scroll bar wraps.
+pub fn page_scroll_with(
+    state: &AppState,
+    key: &str,
+    content: El,
+    theme: &UsineTheme,
+    setup: impl FnOnce(El) -> El,
+) -> El {
     let area = col()
         .key(key)
         .w_full()
@@ -63,7 +74,7 @@ pub fn page_scroll(state: &AppState, key: &str, content: El, theme: &UsineTheme)
             stick_bottom: false,
         })
         .child(page_frame(content, theme));
-    keep_scroll(area, key, state).scroll_bar_styled(theme.scroll_bar())
+    keep_scroll(setup(area), key, state).scroll_bar_styled(theme.scroll_bar())
 }
 
 /// Keeps the position of a scrolling area with the tab, which brings it back with the page. `key`

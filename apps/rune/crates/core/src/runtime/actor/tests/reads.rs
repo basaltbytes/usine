@@ -166,21 +166,35 @@ async fn desk_and_settings_failures_report_the_server_message() {
         "/api/views/configuration" => {
             MockResponse::json(503, &json!({"message":"Settings unavailable"}))
         }
+        "/api/operations" => MockResponse::json(503, &json!({"message":"Plugins unavailable"})),
         _ => MockResponse::json(200, &json!({})),
     })
     .await;
     let sink = Arc::new(RecordingSink::new());
-    let (mut actor, _internal) = test_actor(sink.clone());
+    let (mut actor, mut internal) = test_actor(sink.clone());
     actor.client = Some(Arc::new(UsineClient::new(&url, "token").unwrap()));
     let session = actor.fetch_ctx().unwrap();
     session.fetch_desk().await;
     session.fetch_configuration().await;
+    let mut commands = mpsc::unbounded_channel().1;
+    actor
+        .handle_command(AppCommand::LoadPluginOperations, &mut commands)
+        .await;
+    tokio::time::timeout(
+        Duration::from_secs(6),
+        finish_reads(&mut actor, &mut internal),
+    )
+    .await
+    .expect("the read of the operations");
     let events = sink.snapshot();
     assert!(events.iter().any(|e| matches!(e,
         BackendEvent::DeskLoadFailed(error) if error.contains("Desk unavailable")
     )));
     assert!(events.iter().any(|e| matches!(e,
         BackendEvent::ConfigurationLoadFailed(error) if error.contains("Settings unavailable")
+    )));
+    assert!(events.iter().any(|e| matches!(e,
+        BackendEvent::PluginOperationsLoaded(Err(error)) if error.contains("Plugins unavailable")
     )));
 }
 

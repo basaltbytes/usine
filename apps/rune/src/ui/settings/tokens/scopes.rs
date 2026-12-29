@@ -1,8 +1,9 @@
 use crate::state::AppState;
 use crate::theme::UsineTheme;
-use crate::ui::components::{Checkbox, Switch, surface_card};
+use crate::ui::components::{Callout, Checkbox, Switch, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use rune::{El, col, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{PermissionGrant, PermissionScope, PluginOperationView};
 
 pub(super) fn scope_label(grant: &PermissionGrant) -> String {
@@ -280,6 +281,37 @@ fn toggle_operation(name: &str, for_edit: bool) -> impl Fn(&mut AppState) + 'sta
     }
 }
 
+/// The error of the last read, with a button that reads the operations again.
+fn unread_operations_el(
+    state: &AppState,
+    safe_prefix: &str,
+    error: &str,
+    theme: &UsineTheme,
+) -> El {
+    col()
+        .w_full()
+        .gap(8.0)
+        .child(
+            Callout::danger()
+                .role("alert")
+                .title("The plugins' operations couldn't be read.")
+                .description(error)
+                .build(&theme.kit)
+                .key(format!("{safe_prefix}-plugin-ops-error")),
+        )
+        .child(
+            row().child(
+                Button::new("Try again")
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Regular)
+                    .disabled(state.plugin_operations_read.retrying())
+                    .on_press(AppState::retry_plugin_operations)
+                    .build(&theme.kit)
+                    .key(format!("{safe_prefix}-plugin-ops-retry")),
+            ),
+        )
+}
+
 pub(super) fn plugin_operations_selector_el(
     state: &AppState,
     key_prefix: &str,
@@ -292,7 +324,8 @@ pub(super) fn plugin_operations_selector_el(
         .iter()
         .filter(|name| !state.plugin_operations.iter().any(|op| &op.name == *name))
         .collect();
-    if state.plugin_operations.is_empty() && unloaded.is_empty() {
+    let error = state.plugin_operations_read.error();
+    if state.plugin_operations.is_empty() && unloaded.is_empty() && error.is_none() {
         return None;
     }
     let safe_prefix = sanitize_key_segment(key_prefix);
@@ -300,6 +333,9 @@ pub(super) fn plugin_operations_selector_el(
         .key(format!("{safe_prefix}-plugin-ops-list"))
         .w_full()
         .gap(10.0);
+    if let Some(error) = error {
+        list = list.child(unread_operations_el(state, &safe_prefix, error, theme));
+    }
 
     for op in &state.plugin_operations {
         let checked = selected.iter().any(|entry| entry == &op.name);
@@ -329,10 +365,15 @@ pub(super) fn plugin_operations_selector_el(
         );
     }
 
+    // Without a read that worked, nothing says whether a plugin declares the name.
+    let unread = error.is_some() && state.plugin_operations.is_empty();
     for name in unloaded {
+        let mut checkbox = Checkbox::new(name.clone(), true);
+        if !unread {
+            checkbox = checkbox.detail("No loaded plugin declares this operation.");
+        }
         list = list.child(
-            Checkbox::new(name.clone(), true)
-                .detail("No loaded plugin declares this operation.")
+            checkbox
                 .disabled(disabled)
                 .on_toggle(toggle_operation(name, for_edit))
                 .build(theme)
