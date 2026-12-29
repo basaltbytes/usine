@@ -5,6 +5,12 @@ use rune::{Color, El, Span, rich};
 use rune_kit::legible_on_all;
 use rune_kit::syntax::{Syntax, SyntaxTheme, highlight, known};
 
+/// Rune colors only this many bytes of a source, up to a line end, and leaves the rest plain.
+/// Its limits are private: `MAX_SOURCE` and `MAX_TOKENS` in `rune_kit::syntax`.
+const COLORED_BYTES: usize = 128 * 1024;
+/// Rune colors only this many ranges of a source, and leaves the rest plain.
+const COLORED_RANGES: usize = 32 * 1024;
+
 /// The grounds of code: the page, and an added and a removed line on it.
 fn code_grounds(theme: &UsineTheme) -> [Color; 4] {
     let c = &theme.colors;
@@ -70,6 +76,34 @@ pub(crate) fn line_spans(
         }
         start = end + 1;
     }
+    result
+}
+
+/// Returns the spans of the leading lines that Rune colors in full. The result is shorter than
+/// `lines` when a limit of Rune cuts the source.
+pub(crate) fn colored_line_spans(
+    language: Option<&str>,
+    lines: &[&str],
+    theme: &SyntaxTheme,
+) -> Vec<Vec<Span>> {
+    let mut result = line_spans(language, lines, theme);
+    let source = lines.join("\n");
+    let mut colored = source.len();
+    if colored > COLORED_BYTES {
+        let head = &source.as_bytes()[..COLORED_BYTES];
+        colored = head.iter().rposition(|&b| b == b'\n').unwrap_or(0);
+    }
+    let ranges = highlight(language, &source);
+    if ranges.len() >= COLORED_RANGES {
+        colored = ranges.last().map_or(0, |(range, _)| range.end);
+    }
+    let mut start = 0;
+    let whole = lines.iter().take_while(|line| {
+        let end = start + line.len();
+        start = end + 1;
+        end <= colored
+    });
+    result.truncate(whole.count());
     result
 }
 

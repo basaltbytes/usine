@@ -4,7 +4,7 @@ use crate::ui::components::code_lines::syntax_theme;
 use rune::color::srgb_encode;
 use rune::{Color, Pixels, Runtime};
 use rune_kit::syntax::Syntax;
-use serde_json::json;
+use serde_json::{Value, json};
 use usine_rune_core::commands::ConfigurationWriteError;
 use usine_rune_core::walkthrough::CodeView;
 
@@ -172,14 +172,60 @@ fn completed_file_change_uses_each_path_despite_the_kind_in_the_title() {
     assert_eq!(text_colors(&plain).len(), 1);
 }
 
-#[test]
-fn history_leaves_json_looking_strings_plain() {
-    let (mut rt, _rx) = mount_scene("history", SIZES[0], |state| {
+fn mount_history_change(before: Value, after: Value) -> Runtime<AppState> {
+    let (rt, _rx) = mount_scene("history", SIZES[0], |state| {
         let revision = state.history_ui.details.get_mut(&18).expect("revision");
         let change = &mut revision.changes[0];
-        change.before = Some(json!(r#"{"port": 22}"#));
-        change.after = Some(json!(r#"{"port": 2222}"#));
+        change.before = Some(before);
+        change.after = Some(after);
     });
+    rt
+}
+
+/// Catches a line that takes the colors of another line: one of the other text, or the one at its
+/// place in the other text. Each such line has a number or nothing where these have a string.
+#[test]
+fn history_colors_each_line_from_its_own_text() {
+    let mut rt = mount_history_change(
+        json!({"persona": "coding-agent", "turns": 40, "limit": 5, "effort": "medium"}),
+        json!({"budget": 9, "model": "fast", "persona": "coding-agent", "turns": 40, "limit": 5}),
+    );
+    let string = syntax_theme(&rt.state.theme).color(Syntax::String);
+    for (code, value) in [
+        (r#"-   "effort": "medium""#, "medium"),
+        (r#"+   "model": "fast","#, "fast"),
+        (r#"    "persona": "coding-agent","#, "coding-agent"),
+    ] {
+        let pixels = line_pixels(&mut rt, "history-diff-", code);
+        assert_token_color(&pixels, code, value, string);
+    }
+}
+
+/// Catches a change that has no colors because it is past the part of a long text that Rune
+/// colors, which ends at a number of bytes or of colored ranges.
+#[test]
+fn history_colors_a_change_late_in_a_long_text() {
+    let name = json!("acme/a-repository-with-a-long-name");
+    for unchanged in [vec![name; 3_500], vec![json!(1); 20_000]] {
+        let [before, after] = ["acme/old", "acme/new"].map(|last| {
+            let last = json!(last);
+            Value::from_iter(unchanged.iter().cloned().chain([last]))
+        });
+        let mut rt = mount_history_change(before, after);
+        let string = syntax_theme(&rt.state.theme).color(Syntax::String);
+        for (code, value) in [
+            (r#"-   "acme/old""#, "acme/old"),
+            (r#"+   "acme/new""#, "acme/new"),
+        ] {
+            let pixels = line_pixels(&mut rt, "history-diff-", code);
+            assert_token_color(&pixels, code, value, string);
+        }
+    }
+}
+
+#[test]
+fn history_leaves_json_looking_strings_plain() {
+    let mut rt = mount_history_change(json!(r#"{"port": 22}"#), json!(r#"{"port": 2222}"#));
     let pixels = line_pixels(&mut rt, "history-diff-", r#"+ {"port": 2222}"#);
     assert_eq!(text_colors(&pixels).len(), 1);
 }
