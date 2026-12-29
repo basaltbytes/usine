@@ -201,24 +201,71 @@ fn history_colors_each_line_from_its_own_text() {
     }
 }
 
-/// Catches a change that has no colors because it is past the part of a long text that Rune
-/// colors, which ends at a number of bytes or of colored ranges.
+/// Catches a line that has no colors because Rune doesn't color it in full. In a long text, Rune
+/// stops at a number of bytes or of colored ranges, which can be in the middle of a line. Also
+/// catches a key before that point that takes the color of a string, as in a hunk on its own.
 #[test]
-fn history_colors_a_change_late_in_a_long_text() {
-    let name = json!("acme/a-repository-with-a-long-name");
-    for unchanged in [vec![name; 3_500], vec![json!(1); 20_000]] {
-        let [before, after] = ["acme/old", "acme/new"].map(|last| {
-            let last = json!(last);
-            Value::from_iter(unchanged.iter().cloned().chain([last]))
-        });
+fn history_colors_changes_on_both_sides_of_the_limits_of_rune() {
+    let name = "acme/a-repository-with-a-long-name";
+    let bytes = |last: &str| Value::from_iter([vec![name; 3_500], vec!["nearby", last]].concat());
+    let ranges =
+        |last: &str| Value::from_iter([vec![json!(1); 20_000], vec![json!(last)]].concat());
+    // The last range that Rune colors is just before the value of `effort`.
+    let cut_line = |effort: &str| json!({"values": vec![1; 10_920], "effort": effort});
+    // The last byte that Rune colors is between `effort` and the last repository.
+    let both_sides = |effort: &str, last: &str| {
+        json!({
+            "prefix": vec![name; 3_112],
+            "a": 1,
+            "b": 2,
+            "c": 3,
+            "d": 4,
+            "effort": effort,
+            "repositories": ([vec!["next-repository"; 20], vec![last]].concat()),
+        })
+    };
+    for (before, after, tokens) in [
+        (
+            bytes("acme/old"),
+            bytes("acme/new"),
+            vec![
+                (r#"    "nearby","#, "nearby", Syntax::String),
+                (r#"-   "acme/old""#, "acme/old", Syntax::String),
+                (r#"+   "acme/new""#, "acme/new", Syntax::String),
+            ],
+        ),
+        (
+            ranges("acme/old"),
+            ranges("acme/new"),
+            vec![
+                (r#"-   "acme/old""#, "acme/old", Syntax::String),
+                (r#"+   "acme/new""#, "acme/new", Syntax::String),
+            ],
+        ),
+        (
+            cut_line("medium"),
+            cut_line("high"),
+            vec![
+                (r#"-   "effort": "medium""#, "medium", Syntax::String),
+                (r#"+   "effort": "high""#, "high", Syntax::String),
+            ],
+        ),
+        (
+            both_sides("medium", "acme/old"),
+            both_sides("high", "acme/new"),
+            vec![
+                (r#"-   "effort": "medium","#, "effort", Syntax::Property),
+                (r#"+   "effort": "high","#, "effort", Syntax::Property),
+                (r#"-     "acme/old""#, "acme/old", Syntax::String),
+                (r#"+     "acme/new""#, "acme/new", Syntax::String),
+            ],
+        ),
+    ] {
         let mut rt = mount_history_change(before, after);
-        let string = syntax_theme(&rt.state.theme).color(Syntax::String);
-        for (code, value) in [
-            (r#"-   "acme/old""#, "acme/old"),
-            (r#"+   "acme/new""#, "acme/new"),
-        ] {
+        let syntax = syntax_theme(&rt.state.theme);
+        for (code, token, kind) in tokens {
             let pixels = line_pixels(&mut rt, "history-diff-", code);
-            assert_token_color(&pixels, code, value, string);
+            assert_token_color(&pixels, code, token, syntax.color(kind));
         }
     }
 }
@@ -230,14 +277,33 @@ fn history_leaves_json_looking_strings_plain() {
     assert_eq!(text_colors(&pixels).len(), 1);
 }
 
+/// The long text also catches a hunk that takes the colors of the hunk before it, which opens a
+/// block of code and doesn't show its end.
 #[test]
 fn conflicts_highlight_worker_yaml_and_agent_markdown() {
-    for (scene, original, updated, token) in [
-        ("worker-detail", "port: 22", "port: 2222", "2222"),
+    let heading = ("# Coding Agent", "# Updated Agent");
+    let prose = "Keep each change small.\n";
+    let long_text = [
+        &prose.repeat(6_000),
+        "```rust\nlet turns = 40;\n",
+        &"run();\n".repeat(3),
+        "```\n",
+        &prose.repeat(3),
+        "# Coding Agent\n",
+    ]
+    .concat();
+    for (scene, text, changes, token) in [
+        (
+            "worker-detail",
+            None,
+            vec![("port: 22", "port: 2222")],
+            "2222",
+        ),
+        ("agent-detail", None, vec![heading], "Updated"),
         (
             "agent-detail",
-            "# Coding Agent",
-            "# Updated Agent",
+            Some(long_text),
+            vec![heading, ("turns = 40", "turns = 50")],
             "Updated",
         ),
     ] {
@@ -245,17 +311,23 @@ fn conflicts_highlight_worker_yaml_and_agent_markdown() {
             let editor = &mut state.entity_editor;
             editor.editing = true;
             editor.text_mode = true;
-            let mut latest = editor.entity.clone().expect("loaded entity");
+            let entity = editor.entity.as_mut().expect("loaded entity");
+            if let Some(text) = text {
+                entity.text = text;
+            }
+            let mut latest = entity.clone();
             editor.write_error = Some(ConfigurationWriteError::StaleRevision {
                 expected: latest.number,
                 current: latest.number + 1,
                 message: "stale".into(),
             });
             latest.number += 1;
-            latest.text = latest.text.replace(original, updated);
+            for (original, updated) in &changes {
+                latest.text = latest.text.replace(original, updated);
+            }
             editor.conflict_latest = Some(latest);
         });
-        let code = format!("+ {updated}");
+        let code = format!("+ {}", changes[0].1);
         let pixels = line_pixels(&mut rt, "entity-conflict-diff-", &code);
         let colors = &rt.state.theme.colors;
         let expected = if scene == "worker-detail" {
