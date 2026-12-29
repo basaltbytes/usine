@@ -867,6 +867,21 @@ test("the CI aggregate fails for failed or cancelled dependencies, including mat
   }
 });
 
+const assertTimingLegs = (job, names) => {
+  const legs = job.strategy.matrix.include;
+  assert.equal(job.container, "${{ matrix.container }}");
+  assert.deepEqual(
+    legs.map(({ leg, share }) => (share ? `${leg} ${share}` : leg)),
+    names,
+  );
+  const browser = workflow.jobs.test.strategy.matrix.include[0].container;
+  for (const { leg, container } of legs)
+    assert.deepEqual(container, leg === "node" ? undefined : browser);
+  const commands = job.steps.map((step) => step.run).join("\n");
+  assert.match(commands, /chown -R pwuser:pwuser/u);
+  assert.match(commands, /runuser -u pwuser/u);
+};
+
 test("the static job runs no check that pnpm gate leaves out", () => {
   // These two need a build or the network, so the gate doesn't run them.
   const ciOnly = ["turbo-cache", "api-compatibility"];
@@ -875,4 +890,63 @@ test("the static job runs no check that pnpm gate leaves out", () => {
   );
   const unlisted = scripts.filter((name) => name !== "static-checks" && !ciOnly.includes(name));
   assert.deepEqual(unlisted, [], "add the check to staticChecks in scripts/ci/static-checks.mjs");
+});
+
+test("nightly timing tests run at 03:00 UTC on main and allow manual dispatch", () => {
+  const nightly = parse(readFileSync(new URL(".github/workflows/flaky.yml", root), "utf8"));
+  assert.deepEqual(nightly.on, { schedule: [{ cron: "0 3 * * *" }], workflow_dispatch: null });
+  assert.deepEqual(nightly.permissions, { contents: "read", issues: "write" });
+  const job = nightly.jobs.flaky;
+  assertTimingLegs(job, ["web", "server", "node"]);
+  assert.equal(
+    job.if,
+    "github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'",
+  );
+  const timing = job.steps.find(({ id }) => id === "timing");
+  assert.match(timing.run, /node scripts\/ci\/flaky\.mjs/u);
+  const report = job.steps.at(-1);
+  assert.match(report.run, /node scripts\/ci\/flaky-issues\.mjs/u);
+  assert.match(report.if, /failure\(\)/u);
+  assert.equal(report.env.GITHUB_TOKEN, "${{ secrets.GITHUB_TOKEN }}");
+});
+
+test("the rune job checks formatting, Clippy, dependencies, tests, pins and app-audit with SHA-pinned actions", () => {
+  const job = workflow.jobs.rune;
+  assert.ok(job, "rune job exists");
+  assert.ok(
+    job["timeout-minutes"] >= 40 && job["timeout-minutes"] <= 45,
+    "a build without a cache takes about 25 minutes before the tests start",
+  );
+  assert.equal(job.permissions, undefined, "rune inherits read-only workflow permissions");
+
+  const actions = job.steps.filter(({ uses }) => uses).map(({ uses }) => uses);
+  assert.ok(actions.length >= 3, "rune uses checkout, toolchain, and rust-cache actions");
+  for (const action of actions) {
+    assert.match(action, /^[^@]+@[0-9a-f]{40}$/u, `action must be pinned by commit SHA: ${action}`);
+  }
+  const cacheStep = job.steps.find(({ uses }) => uses?.startsWith("Swatinem/rust-cache@"));
+  assert.equal(cacheStep.with.workspaces, "apps/rune -> target");
+  assert.equal(
+    cacheStep.with["save-if"],
+    "${{ github.ref == 'refs/heads/main' }}",
+    "a pull request's copy of the cache would evict the one that main saved",
+  );
+
+  const runs = job.steps.map(({ run }) => run ?? "").join("\n");
+  assert.match(
+    runs,
+    /cargo clippy --locked --manifest-path apps\/rune\/Cargo\.toml --workspace --all-targets -- -D warnings/u,
+  );
+  assert.match(runs, /cargo fmt --manifest-path apps\/rune\/Cargo\.toml --all --check/u);
+  assert.match(runs, /node scripts\/ci\/rune-core-dependencies\.mjs/u);
+  assert.match(
+    runs,
+    /cargo deny --manifest-path apps\/rune\/Cargo\.toml --locked check licenses bans sources/u,
+  );
+  assert.match(
+    runs,
+    /cargo nextest run --locked --manifest-path apps\/rune\/Cargo\.toml --workspace/u,
+  );
+  assert.match(runs, /scripts\/check_rune_pins\.py/u);
+  assert.match(runs, /scripts\/app-audit.*--strict apps\/rune/u);
 });
