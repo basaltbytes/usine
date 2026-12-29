@@ -40,6 +40,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { freePort } from "../../../../tooling/test/port.mts";
 import { modelRelayServer, relayModelRequest } from "../../src/supervisor/model-relay.ts";
 import {
+  BRIDGE_RETRY_LINE,
   bridgeMain,
   demultiplex,
   encodeFrame,
@@ -220,6 +221,27 @@ const TIMER_AFTER_DEADLINE = `(retry) => {
   net.createServer((socket) => socket.end()).listen(process.argv[1], retry);
 }`;
 
+/** A spawner whose only process is `process`, which ignores its stdin. */
+const spawnerOf = (
+  process: Pick<
+    ChildProcessSpawner.ChildProcessHandle,
+    "stdout" | "stderr" | "isRunning" | "kill" | "exitCode"
+  >,
+) =>
+  ChildProcessSpawner.make(() =>
+    Effect.succeed(
+      ChildProcessSpawner.makeHandle({
+        ...process,
+        pid: ChildProcessSpawner.ProcessId(1),
+        stdin: Sink.drain,
+        all: Stream.empty,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+        unref: Effect.succeed(Effect.void),
+      }),
+    ),
+  );
+
 const ClockReport = Schema.fromJsonString(
   Schema.Struct({ attempts: Schema.Array(Schema.Finite), exitedAt: Schema.Finite }),
 );
@@ -232,15 +254,11 @@ const bridgeOnControlledClock = Effect.fnUntraced(function* (path: string, setTi
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const clock = `{
     const net = require("node:net");
-    const connect = net.connect;
     const attempts = [];
     let now = 0;
     Date.now = () => now;
     globalThis.setTimeout = ${setTimeout};
-    net.connect = (path) => {
-      attempts.push(now);
-      return connect(path);
-    };
+    require("node:diagnostics_channel").subscribe("net.client.socket", () => attempts.push(now));
     process.on("exit", () =>
       require("node:fs").writeSync(1, JSON.stringify({ attempts, exitedAt: now })),
     );
@@ -729,27 +747,49 @@ describe("the relay main and bridge, run on this host", () => {
       const killed = yield* Deferred.make<void>();
       const unknown = Uint8Array.from(encodeFrame(FrameType.open, 1));
       unknown[0] = 9;
-      const spawner = ChildProcessSpawner.make(() =>
-        Effect.succeed(
-          ChildProcessSpawner.makeHandle({
-            pid: ChildProcessSpawner.ProcessId(1),
-            stdout: Stream.make(unknown).pipe(Stream.concat(Stream.never)),
-            stdin: Sink.drain,
-            stderr: Stream.empty,
-            all: Stream.empty,
-            getInputFd: () => Sink.drain,
-            getOutputFd: () => Stream.empty,
-            unref: Effect.succeed(Effect.void),
-            isRunning: Deferred.isDone(killed).pipe(Effect.map((done) => !done)),
-            kill: () => Deferred.succeed(killed, undefined).pipe(Effect.asVoid),
-            exitCode: Deferred.await(killed).pipe(Effect.as(ChildProcessSpawner.ExitCode(143))),
-          }),
-        ),
-      );
+      const spawner = spawnerOf({
+        stdout: Stream.make(unknown).pipe(Stream.concat(Stream.never)),
+        stderr: Stream.empty,
+        isRunning: Deferred.isDone(killed).pipe(Effect.map((done) => !done)),
+        kill: () => Deferred.succeed(killed, undefined).pipe(Effect.asVoid),
+        exitCode: Deferred.await(killed).pipe(Effect.as(ChildProcessSpawner.ExitCode(143))),
+      });
       const bridge = yield* startBridge(ChildProcess.make("bridge"), "test", "unused").pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       );
       assert.deepStrictEqual((yield* bridge.ended).exitCode, Option.some(143));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("logs one refusal when the bridge's stderr arrives in pieces", () =>
+    Effect.gen(function* () {
+      const cause = "connecting to relay.sock failed with ECONNREFUSED";
+      const spawner = spawnerOf({
+        stdout: Stream.empty,
+        stderr: Stream.make(
+          BRIDGE_RETRY_LINE.slice(0, 9),
+          `${BRIDGE_RETRY_LINE.slice(9)}\n`,
+          cause.slice(0, 9),
+          `${cause.slice(9)}\n`,
+        ).pipe(Stream.encodeText),
+        isRunning: Effect.succeed(false),
+        kill: () => Effect.void,
+        exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(2)),
+      });
+      let refusals = 0;
+      const ended = yield* startBridge(ChildProcess.make("bridge"), "test", "unused").pipe(
+        Effect.flatMap((bridge) => bridge.ended),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provide(
+          Logger.layer([
+            Logger.make(({ logLevel, message }) => {
+              if (logLevel === "Info" && String(message).includes("refused its bridge")) refusals++;
+            }),
+          ]),
+        ),
+      );
+      assert.strictEqual(refusals, 1);
+      assert.deepStrictEqual(ended, { exitCode: Option.some(2), stderr: cause });
     }).pipe(Effect.scoped),
   );
 
@@ -805,7 +845,10 @@ describe("the relay main and bridge, run on this host", () => {
       yield* refusingSocket(path);
       const ended = yield* bridgeOnControlledClock(path, TIMERS_ON_TIME);
       assert.strictEqual(ended.exitCode, 2);
-      assert.strictEqual(ended.stderr.at(-1), `connecting to ${path} failed with ECONNREFUSED`);
+      assert.deepStrictEqual(ended.stderr, [
+        BRIDGE_RETRY_LINE,
+        `connecting to ${path} failed with ECONNREFUSED`,
+      ]);
       assert.deepStrictEqual(
         ended.attempts,
         Array.from({ length: 501 }, (_, index) => index * 20),

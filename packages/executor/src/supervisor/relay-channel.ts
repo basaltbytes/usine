@@ -55,7 +55,7 @@ const BRIDGE_CONNECT_TIMEOUT_MILLIS = 10_000;
 const BRIDGE_RETRY_MILLIS = 20;
 
 /** The line that the bridge writes to its stderr when the socket first refuses its connection. */
-const BRIDGE_RETRY_LINE = `the relay's socket refused the connection; retrying every ${BRIDGE_RETRY_MILLIS} ms`;
+export const BRIDGE_RETRY_LINE = `the relay's socket refused the connection; retrying every ${BRIDGE_RETRY_MILLIS} ms`;
 
 /** The frame types of the relay channel. */
 export const FrameType = { open: 1, data: 2, end: 3, reset: 4 } as const;
