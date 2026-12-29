@@ -85,12 +85,6 @@ export type GatedCall = (
   toolCall: Option.Option<string>,
 ) => Effect.Effect<string, string>;
 
-/** Answers one tool call with the text that the model reads, or fails with it. */
-type ToolHandler = (
-  params: Tool.Parameters<OperatorToolDefinition>,
-  context: Toolkit.HandlerContext<OperatorToolDefinition>,
-) => Effect.Effect<string, string>;
-
 /** Decodes a tool call's parameters as arguments, or fails with what the model reads. */
 const argumentsOf = (tool: OperatorTool, params: Tool.Parameters<OperatorToolDefinition>) =>
   decodeArguments(params).pipe(
@@ -131,8 +125,8 @@ const readResult = (outcomes: ReadonlyArray<PermissionRequest>) =>
 
 /**
  * Returns the supervisor's operator toolkit over `tools`, with handlers that answer each call
- * through `call`, and over `gated`, whose calls go to `gate`. `admit` runs before each call. A
- * refused or failed operation reaches the model as an error result.
+ * through `call`, and over `gated`, whose calls go to `gate`. A refused or failed operation
+ * reaches the model as an error result.
  */
 export const operatorToolkit = (
   tools: ReadonlyArray<OperatorTool>,
@@ -140,35 +134,31 @@ export const operatorToolkit = (
   gated: ReadonlyArray<OperatorTool> = [],
   gate: GatedCall = () => Effect.fail("This tool needs a member's permission."),
   outcomes: ReadonlyArray<PermissionRequest> = [],
-  admit: Effect.Effect<void, string> = Effect.void,
 ) => {
   const toolkit = Toolkit.make(
     ...(outcomes.length === 0 ? [] : [resultTool]),
     ...tools.map((tool) => definition(tool)),
     ...gated.map((tool) => definition(tool, Option.some(GATED))),
   );
-  const admitted =
-    (handler: ToolHandler): ToolHandler =>
-    (params, context) =>
-      Effect.andThen(admit, handler(params, context));
   const handlers = toolkit.toLayer(
     Object.fromEntries([
-      ...(outcomes.length === 0 ? [] : [[READ_PERMISSION_RESULT, admitted(readResult(outcomes))]]),
+      ...(outcomes.length === 0 ? [] : [[READ_PERMISSION_RESULT, readResult(outcomes)]]),
       ...tools.map((tool) => [
         tool.name,
-        admitted((params) =>
+        (params: Tool.Parameters<OperatorToolDefinition>) =>
           argumentsOf(tool, params).pipe(
             Effect.flatMap((args) => callOperatorTool(tool, args, call)),
           ),
-        ),
       ]),
       ...gated.map((tool) => [
         tool.name,
-        admitted((params, context) =>
+        (
+          params: Tool.Parameters<OperatorToolDefinition>,
+          context: Toolkit.HandlerContext<OperatorToolDefinition>,
+        ) =>
           argumentsOf(tool, params).pipe(
             Effect.flatMap((args) => gate(tool, args, Option.fromUndefinedOr(context.toolCallId))),
           ),
-        ),
       ]),
     ]),
   );
@@ -223,7 +213,6 @@ export const memberOperatorToolkit = Effect.fn("Supervisor.memberToolkit")(funct
   outcomes: ReadonlyArray<PermissionRequest>,
   gated: ReadonlyArray<OperatorTool> = [],
   gate?: GatedCall,
-  admit?: Effect.Effect<void, string>,
 ) {
   const access = yield* authentication.authenticate(Redacted.value(secret));
   const visible = visibleTools(tools, access.permissions, access.operations).filter(
@@ -240,6 +229,5 @@ export const memberOperatorToolkit = Effect.fn("Supervisor.memberToolkit")(funct
     gated,
     gate,
     outcomes,
-    admit,
   );
 });

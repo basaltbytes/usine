@@ -24,7 +24,7 @@ To run your turns on your own computer with your Claude Code or Codex sign-in, s
 
 To stop an active turn, clear the input box and select the square **Stop** button. To cancel a queued turn, select **Cancel turn** on its row and confirm. To cancel a turn that waits for a computer, select **Cancel**.
 
-If an admin removes the member who posted a message, or the device token that posted it is revoked or expires, the running turn stops at its next usine tool call, or within about 30 seconds. The turn fails with the reason, such as "The token that posted this message was revoked or expired.", and stores no answer. If the member only loses some permissions, the turn goes on, and usine refuses the calls that need them.
+If an admin removes the member who posted a message, or the device token that posted it is revoked or expires, the running turn stops at its next usine tool call, or within about 30 seconds. usine also checks before it accepts the answer. The turn fails with the reason, such as "The token that posted this message was revoked or expired.", and stores no answer. If the member only loses some permissions, the turn goes on, and usine refuses the calls that need them.
 
 ## Continue after a new session
 

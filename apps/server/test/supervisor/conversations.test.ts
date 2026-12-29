@@ -44,6 +44,16 @@ import {
   TurnId,
   TurnMember,
 } from "@usine/core/conversation";
+import {
+  allow,
+  AllowedOnce,
+  CallTarget,
+  OperationCall,
+  OperationName,
+  PermissionRequestId,
+  requested,
+  settle,
+} from "@usine/core/permission-request";
 import { ProjectId } from "@usine/core/project";
 import { WorkerName } from "@usine/core/worker";
 import { TurnAccess } from "@usine/orchestrator/conversation/access";
@@ -63,9 +73,9 @@ import {
 import { OperatorApi } from "@usine/api/operator";
 import { ReadyOverview } from "@usine/api/overview";
 import {
+  Clock,
   Context,
   DateTime,
-  Deferred,
   type Duration,
   Effect,
   Fiber,
@@ -143,6 +153,7 @@ const fixture = (
     const token = Effect.fn(function* (
       scopes: ReadonlyArray<Grant>,
       operations: Option.Option<ReadonlyArray<OperationId>> = Option.none(),
+      expiresAt: Option.Option<number> = Option.none(),
     ) {
       issued += 1;
       const name = TokenName.make(`Client ${issued}`);
@@ -150,7 +161,7 @@ const fixture = (
         name,
         scopes,
         operations,
-        expiresAt: Option.none(),
+        expiresAt,
       });
       const tokens = yield* services.store.tokens(alice.id);
       const stored = tokens.find((candidate) => candidate.name === name);
@@ -708,120 +719,204 @@ describe("a supervisor turn's credential", () => {
     usage: Option.none(),
   };
 
+  /** The stored outcome of an earlier call, which the turn's `readPermissionResult` serves. */
+  const outcome = settle(
+    allow(
+      requested({
+        id: PermissionRequestId.make("r-1"),
+        conversation: conversation.id,
+        audience: alpha,
+        turn: TurnId.make("t-0"),
+        toolCall: Option.none(),
+        call: OperationCall.make({
+          operation: OperationName.make("approve"),
+          summary: "Approve a run",
+          target: CallTarget.make("run-1"),
+          scope: alpha,
+          permission: "operate",
+          arguments: { runId: "run-1" },
+        }),
+        requestedAt: at,
+      }),
+      AllowedOnce.make({ by: aliceMember, at }),
+    ),
+    at,
+    { _tag: "Succeeded", result: "Approved." },
+  );
+
   /**
    * Runs a turn that `credential` posted. Its session does `work`, which gets the turn's tools,
-   * and answers after `answersAfter`. Returns the turn's fiber and whether something stopped the
-   * session, once `work` is done.
+   * and then answers, after `answersAfter` if set. Returns the turn's fiber and whether something
+   * stopped the session.
    */
   const runningTurn = Effect.fn(function* (
     access: TurnAccess["Service"],
     credential: PostingCredential,
-    answersAfter: Duration.Input,
     work: (tools: HostToolSet) => Effect.Effect<unknown>,
+    answersAfter?: Duration.Input,
   ) {
-    const worked = yield* Deferred.make<void>();
     const stopped = yield* Ref.make(false);
     const run: RunSupervisorTurn = (_turn, tools) =>
       Effect.gen(function* () {
         yield* work(Effect.isEffect(tools) ? yield* hostToolSet(tools) : tools);
-        yield* Deferred.succeed(worked, undefined);
-        yield* Effect.sleep(answersAfter);
+        if (answersAfter !== undefined) yield* Effect.sleep(answersAfter);
         return answer;
       }).pipe(Effect.onInterrupt(() => Ref.set(stopped, true)));
     const member = yield* access.open(aliceMember, credential, alpha, {
-      outcomes: [],
+      outcomes: [outcome],
       call: () => Effect.die("The turn makes no gated call"),
     });
     const fiber = yield* member
       .run(run, turn, () => Effect.void)
       .pipe(Effect.provide(Layer.mock(Harnesses)({ catalog })), Effect.forkScoped);
-    return { fiber, worked: Deferred.await(worked), stopped: Ref.get(stopped) };
+    return { fiber, stopped: Ref.get(stopped) };
   });
-  const readOverview = ({ tools }: HostToolSet) =>
-    Effect.gen(function* () {
-      const tool = tools.find(({ name }) => name === "overview");
-      if (tool === undefined) return yield* Effect.die(new Error("The turn has no overview tool"));
-      return yield* tool.call({}, Option.none());
+  const callTool = ({ tools }: HostToolSet, name: string, input: Schema.Json) =>
+    Effect.suspend(() => {
+      const tool = tools.find((candidate) => candidate.name === name);
+      return tool === undefined
+        ? Effect.die(new Error(`The turn has no ${name} tool`))
+        : tool.call(input, Option.none());
     });
+  const tokenRefused = "The token that posted this message was revoked or expired.";
+  const memberRemoved = "The member who posted this message was removed.";
 
-  it.effect("stops the session at its next tool call once the posting token is revoked", () =>
+  const calls: ReadonlyArray<readonly [kind: string, tool: string, input: Schema.Json]> = [
+    ["read", "overview", {}],
+    ["gated", "approve", { runId: "run-1" }],
+    ["stored-result", "readPermissionResult", { request: "r-1" }],
+    ["malformed", "readPermissionResult", {}],
+  ];
+  for (const [kind, tool, input] of calls)
+    it.effect(`stops a session at its ${kind} call once the posting token is revoked`, () =>
+      Effect.gen(function* () {
+        const { services, token, turnAccess } = yield* fixture();
+        const access = yield* turnAccess;
+        const poster = yield* token([grant("read"), grant("operate")]);
+        const served: Array<HostToolResult> = [];
+        // The session answers as soon as the call returns.
+        const { fiber, stopped } = yield* runningTurn(
+          access,
+          PostedWithToken.make({ tokenId: poster.id }),
+          (tools) =>
+            services.store.revoke(alice.id, poster.id).pipe(
+              Effect.orDie,
+              Effect.andThen(callTool(tools, tool, input)),
+              Effect.tap((result) => Effect.sync(() => served.push(result))),
+            ),
+        );
+        const failed = yield* Fiber.join(fiber).pipe(Effect.flip);
+        assert.strictEqual(failed.message, tokenRefused);
+        const wasStopped = yield* stopped;
+        assert.isTrue(wasStopped);
+        assert.isEmpty(served);
+      }).pipe(Effect.scoped),
+    );
+
+  it.effect("stops a session whose token is revoked between a call's check and its request", () =>
     Effect.gen(function* () {
-      const { services, token, turnAccess } = yield* fixture();
+      let revokeAfterLookup = false;
+      const { token, turnAccess } = yield* fixture(undefined, (store) => ({
+        ...store,
+        tokens: (member) =>
+          store.tokens(member).pipe(
+            Effect.tap((found) => {
+              if (!revokeAfterLookup) return Effect.void;
+              revokeAfterLookup = false;
+              return Effect.forEach(found, ({ id }) => store.revoke(member, id));
+            }),
+          ),
+      }));
       const access = yield* turnAccess;
       const poster = yield* token([grant("read"), grant("operate")]);
       const { fiber, stopped } = yield* runningTurn(
         access,
         PostedWithToken.make({ tokenId: poster.id }),
-        // Before the first timed check.
-        "1 second",
-        (tools) =>
-          services.store
-            .revoke(alice.id, poster.id)
-            .pipe(Effect.orDie, Effect.andThen(readOverview(tools))),
+        (tools) => {
+          revokeAfterLookup = true;
+          return callTool(tools, "overview", {});
+        },
       );
-      yield* TestClock.adjust("1 second");
       const failed = yield* Fiber.join(fiber).pipe(Effect.flip);
-      assert.strictEqual(
-        failed.message,
-        "The token that posted this message was revoked or expired.",
-      );
+      assert.strictEqual(failed.message, tokenRefused);
       const wasStopped = yield* stopped;
       assert.isTrue(wasStopped);
     }).pipe(Effect.scoped),
   );
 
-  it.effect("stops a session that calls no tool once its member is removed", () =>
+  it.effect("returns no answer when the token is revoked after the session's last check", () =>
     Effect.gen(function* () {
-      const { services, turnAccess } = yield* fixture();
+      const { services, token, turnAccess } = yield* fixture();
       const access = yield* turnAccess;
-      const { fiber, stopped, worked } = yield* runningTurn(
+      const poster = yield* token([grant("read"), grant("operate")]);
+      const { fiber } = yield* runningTurn(
         access,
-        PostedWithSession.make({}),
-        "1 minute",
-        () => Effect.void,
+        PostedWithToken.make({ tokenId: poster.id }),
+        () => services.store.revoke(alice.id, poster.id).pipe(Effect.orDie),
       );
-      yield* worked;
-      yield* services.store.release(alice.id);
-      yield* TestClock.adjust("1 minute");
       const failed = yield* Fiber.join(fiber).pipe(Effect.flip);
-      assert.strictEqual(failed.message, "The member who posted this message was removed.");
-      const wasStopped = yield* stopped;
-      assert.isTrue(wasStopped);
+      assert.strictEqual(failed.message, tokenRefused);
     }).pipe(Effect.scoped),
   );
 
-  it.effect("keeps a session whose member's grants shrink, and refuses its calls", () =>
+  it.effect("stops a session that calls no tool 30 seconds in, once its token expired", () =>
+    Effect.gen(function* () {
+      const { token, turnAccess } = yield* fixture();
+      const access = yield* turnAccess;
+      const now = yield* Clock.currentTimeMillis;
+      const poster = yield* token([grant("read")], Option.none(), Option.some(now + 15_000));
+      const { fiber, stopped } = yield* runningTurn(
+        access,
+        PostedWithToken.make({ tokenId: poster.id }),
+        () => Effect.void,
+        "5 minutes",
+      );
+      yield* TestClock.adjust("29 seconds");
+      assert.isUndefined(fiber.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      const wasStopped = yield* stopped;
+      assert.isTrue(wasStopped);
+      const failed = yield* Fiber.join(fiber).pipe(Effect.flip);
+      assert.strictEqual(failed.message, tokenRefused);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses single calls while the member's grants shrink, until the member goes", () =>
     Effect.gen(function* () {
       const grants: MemberGrants = { current: [grant("read"), grant("operate")] };
-      const { turnAccess } = yield* fixture(grants);
+      const { services, turnAccess } = yield* fixture(grants);
       const access = yield* turnAccess;
-      const calls: Array<HostToolResult> = [];
-      const { fiber, worked } = yield* runningTurn(
+      const served: Array<HostToolResult> = [];
+      const { fiber, stopped } = yield* runningTurn(
         access,
         PostedWithSession.make({}),
-        "1 minute",
-        (tools) =>
-          Effect.gen(function* () {
-            grants.current = [];
-            const call = yield* readOverview(tools);
-            calls.push(call);
-          }),
+        (tools) => {
+          grants.current = [];
+          return callTool(tools, "overview", {}).pipe(
+            Effect.tap((result) => Effect.sync(() => served.push(result))),
+          );
+        },
+        "5 minutes",
       );
-      yield* worked;
-      yield* TestClock.adjust("1 minute");
-      const reply = yield* Fiber.join(fiber);
-      assert.deepStrictEqual(reply, answer);
+      yield* TestClock.adjust("30 seconds");
       assert.deepStrictEqual(
-        calls.map(({ isError }) => isError),
+        served.map(({ isError }) => isError),
         [true],
       );
+      assert.isUndefined(fiber.pollUnsafe());
+      yield* services.store.release(alice.id);
+      yield* TestClock.adjust("30 seconds");
+      const wasStopped = yield* stopped;
+      assert.isTrue(wasStopped);
+      const failed = yield* Fiber.join(fiber).pipe(Effect.flip);
+      assert.strictEqual(failed.message, memberRemoved);
     }).pipe(Effect.scoped),
   );
 
-  it.effect("keeps a session while the member store can't answer", () =>
+  it.effect("outlasts a member store that can't answer, and stops at the next refusal", () =>
     Effect.gen(function* () {
       let failing = false;
-      const { turnAccess } = yield* fixture(undefined, (store) => ({
+      const { services, turnAccess } = yield* fixture(undefined, (store) => ({
         ...store,
         members: Effect.suspend(() =>
           failing
@@ -830,19 +925,25 @@ describe("a supervisor turn's credential", () => {
         ),
       }));
       const access = yield* turnAccess;
-      const { fiber, worked } = yield* runningTurn(
+      const { fiber, stopped } = yield* runningTurn(
         access,
         PostedWithSession.make({}),
-        "1 minute",
         () =>
           Effect.sync(() => {
             failing = true;
           }),
+        "5 minutes",
       );
-      yield* worked;
-      yield* TestClock.adjust("1 minute");
-      const reply = yield* Fiber.join(fiber);
-      assert.deepStrictEqual(reply, answer);
+      yield* TestClock.adjust("30 seconds");
+      failing = false;
+      yield* services.store.release(alice.id);
+      yield* TestClock.adjust("29 seconds");
+      assert.isUndefined(fiber.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      const wasStopped = yield* stopped;
+      assert.isTrue(wasStopped);
+      const failed = yield* Fiber.join(fiber).pipe(Effect.flip);
+      assert.strictEqual(failed.message, memberRemoved);
     }).pipe(Effect.scoped),
   );
 

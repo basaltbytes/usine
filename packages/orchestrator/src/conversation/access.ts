@@ -53,8 +53,8 @@ export interface MemberTurns {
    * Runs `turn` through `run`, its placement's runner, with the read operator tools that the turn's grants and the posting token's
    * operation ceiling allow, and the operator tools that need more than `read`, whose calls go to
    * the turn's requests. It can run again after `SupervisorSessionMissing`. When the credential
-   * that posted the message is refused during the run, it stops the session and fails with
-   * `TurnAccessError`.
+   * that posted the message is refused during the run, or before the answer is accepted, it stops the
+   * session and fails with `TurnAccessError`.
    */
   readonly run: (
     run: RunSupervisorTurn,

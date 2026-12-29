@@ -1,3 +1,4 @@
+import { hostToolSet } from "@usine/agents/supervisor";
 import { permits, RequestPermissions } from "@usine/core/access";
 import type { OperationName as PluginOperationName } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
@@ -70,8 +71,6 @@ export interface TurnServices {
  * `callOperation` with every operation of the loaded plugins that needs more than `read`, or,
  * for a posting device token, with those of them that the token lists in `pluginOperations`. A
  * call of it is a request too, whose permission and scope come from the operation's descriptor.
- *
- * `admit` runs before each tool call, which fails with its message.
  */
 export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
   services: TurnServices,
@@ -79,7 +78,6 @@ export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
   ceiling: Option.Option<ReadonlyArray<OperationId>>,
   requests: TurnRequests,
   pluginOperations: Option.Option<ReadonlyArray<PluginOperationName>>,
-  admit: Effect.Effect<void, string>,
 ) {
   const { authentication, operator, editor } = services;
   const resolution = (
@@ -173,7 +171,6 @@ export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
     requests.outcomes,
     [...gatedTools(services.tools, ceiling), ...Option.toArray(callOperation)],
     gate,
-    admit,
   );
 });
 
@@ -228,18 +225,22 @@ export const turnAccessLayer = Layer.effect(
             message: `usine couldn't act as ${member.login}: ${message}`,
           });
         const posting = yield* postingAccess(member, credential);
-        const secret = yield* authentication.turnCredential(member.id, scope, credential);
+        const watch = yield* watchPosting(authentication.postingAccess(member.id, credential));
+        const secret = yield* authentication.turnCredential(
+          member.id,
+          scope,
+          credential,
+          watch.report,
+        );
         const access = yield* authentication
           .authenticate(Redacted.value(secret))
           .pipe(Effect.mapError(refused));
-        const watch = yield* watchPosting(authentication.postingAccess(member.id, credential));
         const toolkit = yield* turnToolkit(
           services,
           secret,
           posting.operations,
           requests,
           posting.pluginOperations,
-          watch.check.pipe(Effect.mapError(({ message }) => message)),
         ).pipe(Effect.mapError(refused));
         const handlers = yield* Layer.build(toolkit.handlers);
         const response = yield* routedOperatorCall(router, {
@@ -271,7 +272,10 @@ export const turnAccessLayer = Layer.effect(
           needsYou: listed,
           needsTotal: needsYou.length,
           run: (run, turn, observe) =>
-            run(turn, toolkit.toolkit, observe).pipe(
+            hostToolSet(toolkit.toolkit).pipe(
+              Effect.flatMap((tools) =>
+                run<typeof toolkit.toolkit.tools>(turn, watch.guard(tools), observe),
+              ),
               Effect.provideContext(handlers),
               watch.whileAdmitted,
               Effect.tapErrorTag("TurnAccessError", ({ message }) =>
