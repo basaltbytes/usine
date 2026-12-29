@@ -231,6 +231,8 @@ impl AppState {
                 let route = Route::Loops { project };
                 self.workspace.forget_list(&route);
                 self.show_page(route, open_in);
+                // The source of a loop covers the drawer.
+                self.loops_ui.source.reset_if_idle();
                 loops::show_loop_drawer(self, &name);
             }
             Destination::NewBinding { login } => {

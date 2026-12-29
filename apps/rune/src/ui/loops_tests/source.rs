@@ -392,7 +392,8 @@ fn a_late_save_updates_a_source_without_edits() {
 }
 
 /// Catches the result of an earlier deletion that erases a draft made since then, a deletion that
-/// erases text entered after its confirmation, and one that leaves the source of the loop open.
+/// erases text entered after its confirmation, one that leaves the source of the loop open, and a
+/// refusal that is lost because another loop opened.
 #[test]
 fn a_late_deletion_keeps_the_next_draft() {
     let delete = |rt: &mut Runtime<AppState>, rx: &mut UnboundedReceiver<AppCommand>| {
@@ -437,6 +438,19 @@ fn a_late_deletion_keeps_the_next_draft() {
     leave_and_reopen(&mut rt);
     apply(&mut rt, deleted(&old, false));
     assert!(is_closed(&rt.state.loops_ui.source));
+
+    // The drawer of another loop shows once the server has deleted this one. A refusal stays on screen.
+    for refused in [false, true] {
+        let (mut rt, mut rx) = build_loops_runtime("loops-source");
+        let own = delete(&mut rt, &mut rx);
+        rt.update(|s, _| run(s, "loop.open:core/review"));
+        rt.frame(0.1);
+        assert!(rt.find("loop-source-back").is_some());
+        apply(&mut rt, deleted(&own, refused));
+        assert_eq!(rt.find("loop-source-back").is_some(), refused);
+        assert_eq!(rt.find("flow-loop-drawer").is_some(), !refused);
+        assert_eq!(rt.state.loops_ui.source.write_error.is_some(), refused);
+    }
 
     // The source takes no text that the deletion would erase, until the server refuses it.
     let delete_then_paste = || {

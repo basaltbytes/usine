@@ -346,6 +346,13 @@ impl EntityEditorState {
     pub fn reset(&mut self) {
         *self = Self::default();
     }
+
+    /// Closes the editor, unless it has edits or waits for the server to answer a write.
+    pub fn reset_if_idle(&mut self) {
+        if !self.dirty && !self.is_writing() {
+            self.reset();
+        }
+    }
 }
 
 /// Interactive state for Project and Instance configuration revision history & revert flows.
