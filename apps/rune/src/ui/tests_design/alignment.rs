@@ -114,6 +114,8 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                 "conversations"
                     | "conversations-read-only"
                     | "conversations-chip-menu"
+                    | "conversations-context-low"
+                    | "conversations-context-high"
                     | "conversations-restarted"
                     | "conversations-waiting-computer"
                     | "conversations-turn-waiting"

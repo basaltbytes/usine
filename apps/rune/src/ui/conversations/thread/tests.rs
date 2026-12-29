@@ -12,7 +12,7 @@ use usine_rune_core::commands::{AppCommand, BackendEvent};
 use super::short_anchor_reference;
 use crate::state::{AppState, ConversationPanelView, Route};
 use crate::ui::tests_design::check_light;
-use crate::ui::tests_layout::mount_scene;
+use crate::ui::tests_layout::{accessibility_node, mount_scene};
 use crate::ui::view;
 
 #[test]
@@ -675,8 +675,6 @@ fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_coun
         "150 tokens",
         "$0.25",
         "Last turn +150",
-        "Context window",
-        "25%",
         "New line",
     ] {
         assert!(labels.contains(expected), "missing {expected} in {labels}");
@@ -755,6 +753,106 @@ fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_coun
     rt.frame(1.0 / 60.0);
     assert!(!rt.elements().iter().any(|e| e.text.as_deref() == Some("9")));
     assert_eq!(rt.paint_keep_mismatches(), 0);
+}
+
+fn report_context(rt: &mut Runtime<AppState>, context: serde_json::Value) {
+    rt.update(|s, _| {
+        let conversation = s.active_conversation.as_mut().unwrap();
+        conversation.turns[0].state["usage"]["context"] = context;
+    });
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+}
+
+/// The bounds of the only element that `is_it` finds, as left, top, width, and height.
+fn bounds(rt: &Runtime<AppState>, is_it: impl Fn(&rune::ElementInfo) -> bool) -> [f32; 4] {
+    let found: Vec<_> = rt.elements().into_iter().filter(|e| is_it(e)).collect();
+    assert_eq!(found.len(), 1);
+    found[0].rect
+}
+
+#[test]
+fn the_context_ring_joins_the_end_of_the_line_of_keys_without_moving_the_composer() {
+    for (size, in_panel) in [
+        ((1360.0, 860.0), false),
+        ((960.0, 620.0), false),
+        ((960.0, 620.0), true),
+    ] {
+        let (mut rt, _rx) = supervisor_runtime();
+        rt.set_viewport(size, 1.0);
+        if in_panel {
+            rt.update(|s, _| {
+                s.route = Route::Overview;
+                s.conversation_panel.open = true;
+                s.conversation_panel.view = ConversationPanelView::Thread("c".into());
+            });
+        }
+        report_context(&mut rt, json!(null));
+        assert!(rt.find("conversation-context").is_none());
+        let input = if in_panel {
+            "panel-conv-composer-input"
+        } else {
+            "conv-composer-input"
+        };
+        let layout = |rt: &Runtime<AppState>| {
+            let legend = |word: &str| {
+                bounds(rt, |e| {
+                    e.label.as_ref().is_some_and(|l| l.starts_with(word))
+                })
+            };
+            [
+                bounds(rt, |e| e.key.as_deref() == Some(input)),
+                legend("Send "),
+                legend("New line "),
+            ]
+        };
+        let before = layout(&rt);
+        report_context(&mut rt, json!({"used": 100, "window": 400}));
+        assert_eq!(layout(&rt), before, "{size:?}, panel: {in_panel}");
+
+        let [field, _, new_line] = before;
+        let ring = bounds(&rt, |e| e.key.as_deref() == Some("conversation-context"));
+        let middle = |[_, y, _, h]: [f32; 4]| y + h / 2.0;
+        assert_eq!(ring[3], 18.0, "the ring should be as high as a keycap");
+        assert!((middle(ring) - middle(new_line)).abs() < 1.0);
+        assert!((ring[0] + ring[2] - field[0] - field[2]).abs() < 1.0);
+        assert_eq!(rt.paint_keep_mismatches(), 0);
+    }
+}
+
+#[test]
+fn the_context_ring_has_a_name_and_says_its_tokens_on_hover_and_keyboard_focus() {
+    let (mut rt, _rx) = supervisor_runtime();
+    report_context(&mut rt, json!({"used": 12_345, "window": 200_000}));
+    let detail = "12,345 of 200,000 tokens in the context window";
+    let node = accessibility_node(&rt, "conversation-context");
+    assert_eq!(node["name"], "Context window");
+    assert_eq!(node["value"], detail);
+
+    let tooltip = |rt: &Runtime<AppState>| rt.help_tooltip().map(|(text, _)| text.to_owned());
+    let (x, y) = rt.find("conversation-context").unwrap();
+    rt.pointer_move(x, y);
+    rt.frame(1.0);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(tooltip(&rt).as_deref(), Some(detail));
+    rt.pointer_move(1.0, 1.0);
+    rt.frame(1.0);
+    assert_eq!(tooltip(&rt), None);
+
+    for _ in 0..100 {
+        if rt.presented_focus_key() != Some("conversation-context") {
+            rt.key(rune::KeyEvent::from(rune::Key::Tab));
+            rt.frame(1.0 / 60.0);
+        }
+    }
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.presented_focus_key(), Some("conversation-context"));
+    assert_eq!(tooltip(&rt).as_deref(), Some(detail));
+    rt.key(rune::KeyEvent::from(rune::Key::Tab));
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(tooltip(&rt), None);
 }
 
 #[test]

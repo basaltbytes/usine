@@ -61,6 +61,8 @@ pub struct ConversationUiState {
     pub reply_files: HashMap<String, super::DraftFiles>,
     pub previews: HashMap<String, Result<rune::Image, String>>,
     pub usage_open: Option<String>,
+    /// Whether the keyboard has the ring of the context window, which then shows its tooltip.
+    pub context_focused: bool,
     pub unread: Option<usize>,
     pub inbox_loading: bool,
     pub inbox_loaded: bool,
@@ -104,6 +106,7 @@ impl Default for ConversationUiState {
             reply_files: HashMap::new(),
             previews: HashMap::new(),
             usage_open: None,
+            context_focused: false,
             unread: None,
             inbox_loading: false,
             inbox_loaded: false,
