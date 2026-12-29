@@ -9,6 +9,8 @@ mod surfaces;
 mod switches;
 mod syntax;
 
+pub(super) use surfaces::check_light;
+
 use std::collections::BTreeMap;
 
 use rune::motion_gate::{Sampler, check::paint::S_BORDER};
