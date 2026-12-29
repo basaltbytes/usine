@@ -675,14 +675,43 @@ fn a_running_conversation_counts_once_and_shows_in_the_sidebar_and_the_inbox() {
     assert_eq!(running(json!({ "_tag": "Queued" }), false), (0, false));
 }
 
-/// Catches an app that offers this computer to a member whose agents are signed out.
+/// Catches an app that offers this computer to a member whose agents are signed out, or who has
+/// nothing to answer, and a key or a script that accepts an offer that isn't there.
 #[test]
-fn the_offer_needs_an_agent_that_is_signed_in() {
-    for (report, offers) in [(claude(), true), (signed_out(claude()), false)] {
-        let (rt, _rx) = mount_scene("conversations-new", SIZE, |state| {
-            on_remote(state, false, vec![report]);
+fn only_an_offer_that_shows_can_be_accepted() {
+    type Change = fn(&mut AppState);
+    let cases: [(&str, bool, Change); 5] = [
+        ("an offer", true, |state| {
+            on_remote(state, false, vec![claude()]);
+        }),
+        ("no agent signed in", false, |state| {
+            on_remote(state, false, vec![signed_out(claude())]);
+        }),
+        ("answered", false, |state| {
+            on_remote(state, false, vec![claude()]);
+            state.computers.this.settings.answered = true;
+        }),
+        ("an old instance", false, |state| {
+            on_remote(state, false, vec![claude()]);
+            state.computers.unsupported = true;
+        }),
+        ("on already", false, |state| {
+            on_remote(state, true, vec![claude()]);
+        }),
+    ];
+    for (case, offers, change) in cases {
+        let (mut rt, mut rx) = mount_scene("conversations-new", SIZE, change);
+        assert_eq!(rt.find("computer-offer").is_some(), offers, "{case}");
+        sent(&mut rx);
+        rt.update(|state, tx| {
+            state.run_command("computer.accept", tx);
         });
-        assert_eq!(rt.find("computer-offer").is_some(), offers);
-        assert_eq!(rt.state.offers_this_computer(), offers);
+        let accepted = sent(&mut rx).into_iter().filter(|command| {
+            matches!(
+                command,
+                AppCommand::Computer(ComputerCommand::SetEnabled(true))
+            )
+        });
+        assert_eq!(accepted.count(), usize::from(offers), "{case}");
     }
 }

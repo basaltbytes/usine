@@ -8,6 +8,7 @@ use super::{
 };
 use crate::commands::{CommandCall, CommandScope};
 use crate::slots::SettingSection;
+use crate::ui::app_settings::computer::is_shown;
 use crate::ui::loops::{self, LoopsViewMode};
 
 /// What the Conversations page opens on.
@@ -260,8 +261,13 @@ impl AppState {
             }
             Destination::Supervisor(part) => {
                 self.show_page(Route::AppSettings, open_in);
-                self.workspace.open_at(SettingSection::Supervisor.key());
-                self.show_supervisor_part(part);
+                // The section can have gone while the dialog about unsaved edits was open.
+                if is_shown(self) {
+                    self.workspace.open_at(SettingSection::Supervisor.key());
+                    self.show_supervisor_part(part);
+                } else {
+                    tracing::info!(?part, "App settings opened without Supervisor");
+                }
             }
             Destination::ConnectionSwitch(switch) => self.execute_connection_switch(switch),
             Destination::CloseTabs { tabs, next } => self.close_tabs(&tabs, next),

@@ -9,7 +9,7 @@ use rune_kit::{ScrollBar, TextInput, scrim};
 use usine_rune_core::api::types::{FactoryOverview, repository_project_slug};
 
 use crate::commands::{CommandCall, Entry, OpensPage, Section, ids, task_route, task_target};
-use crate::state::{AppState, Route};
+use crate::state::{AppState, OpenIn, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     compact_empty_state, key_legend, keycaps, keycaps_on, overlay_surface,
@@ -106,6 +106,10 @@ fn run(state: &mut AppState, item: &Entry, tx: &mut Tx) {
     match page {
         Some(call) => {
             state.run_command(ids::TAB_OPEN.on(call.to_string()), tx);
+        }
+        // Another command can open a page too, such as one on this computer.
+        None if item.page.is_none() && state.can_add_tabs() => {
+            state.opening_in(OpenIn::Normal, |state| state.run_entry(item, tx));
         }
         None => state.run_entry(item, tx),
     }

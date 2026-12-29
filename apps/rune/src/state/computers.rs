@@ -115,12 +115,14 @@ pub struct ComputersState {
 impl ComputersState {
     /// Forgets what belongs to the instance. This computer and its turns stay as they are.
     fn leave_instance(&mut self) {
-        *self = Self {
-            this: std::mem::take(&mut self.this),
-            name_input: std::mem::take(&mut self.name_input),
-            path_inputs: std::mem::take(&mut self.path_inputs),
-            ..Self::default()
-        };
+        self.follow_name(|computers| {
+            *computers = Self {
+                this: std::mem::take(&mut computers.this),
+                name_input: std::mem::take(&mut computers.name_input),
+                path_inputs: std::mem::take(&mut computers.path_inputs),
+                ..Self::default()
+            };
+        });
     }
 
     pub fn report(&self, harness: &str) -> Option<&HarnessReport> {
@@ -141,13 +143,30 @@ impl ComputersState {
         typed.is_some_and(|typed| typed.text.trim() != self.saved_path(harness))
     }
 
-    /// Shows the saved paths, except in a field that the member writes in.
-    fn sync_paths(&mut self) {
-        for harness in AGENTS {
+    /// The texts in the fields that aren't saved yet: the name of this computer, and a path for each
+    /// agent. A field follows a change that the member didn't type, so that is never one of them.
+    pub(super) fn unsaved_texts(&self) -> (Option<&str>, [Option<&str>; AGENTS.len()]) {
+        let name = &self.name_input.text;
+        let path = |harness| {
+            let typed = &self.path_inputs.get(harness)?.text;
+            (*typed != self.saved_path(harness)).then_some(typed.as_str())
+        };
+        ((name != self.name()).then_some(name), AGENTS.map(path))
+    }
+
+    /// Makes `change`, and shows the paths that are saved then, except in a field where the member
+    /// types another one.
+    fn follow_paths(&mut self, change: impl FnOnce(&mut Self)) {
+        let before = AGENTS.map(|harness| self.saved_path(harness));
+        change(self);
+        for (harness, before) in AGENTS.into_iter().zip(before) {
             let saved = self.saved_path(harness);
             let input = self.path_inputs.entry(harness.to_owned()).or_default();
-            if !input.focused && input.text != saved {
+            let untouched = input.text == before;
+            if (untouched || !input.focused) && input.text != saved {
+                let focused = input.focused;
                 *input = TextEdit::new(saved);
+                input.focused = focused;
             }
         }
     }
@@ -227,9 +246,9 @@ impl AppState {
     }
 
     pub(crate) fn on_this_computer_changed(&mut self, this: ThisComputer) {
-        self.computers
-            .follow_name(|computers| computers.this = this);
-        self.computers.sync_paths();
+        self.computers.follow_paths(|computers| {
+            computers.follow_name(|computers| computers.this = this);
+        });
         self.computers.drop_settled();
     }
 
@@ -239,7 +258,9 @@ impl AppState {
         computers.error = None;
         match result {
             Ok(listed) => computers.follow_name(|computers| computers.listed = listed),
-            Err(ReadError::NotFound) => computers.listed.clear(),
+            Err(ReadError::NotFound) => {
+                computers.follow_name(|computers| computers.listed.clear());
+            }
             // The list from the last read stays.
             Err(ReadError::Failed(error)) => computers.error = Some(error),
         }

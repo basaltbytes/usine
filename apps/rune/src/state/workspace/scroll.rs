@@ -334,7 +334,6 @@ impl AppState {
     /// a dialog that closes with Escape selects a tab, and a control of a task shows another diff.
     pub(super) fn positions_wait(&self) -> bool {
         self.workspace.restore_positions
-            || self.workspace.open_at.is_some()
             || self.leaves_drawn_page()
             || self
                 .diff_key_on_screen()

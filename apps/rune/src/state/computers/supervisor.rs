@@ -2,6 +2,7 @@
 
 use super::ComputersState;
 use crate::state::AppState;
+use crate::ui::app_settings::computer::is_shown;
 
 /// What a row of an agent shows below itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +45,15 @@ impl ComputersState {
 }
 
 impl AppState {
+    /// Drops the question whether to remove a computer once the section that asks it is gone, so
+    /// that no command confirms a question that nobody can see.
+    pub(in crate::state) fn drop_hidden_removal(&mut self) {
+        if self.computers.removing.is_some() && !is_shown(self) {
+            tracing::info!("Dropped the question about a computer: Supervisor no longer shows");
+            self.computers.removing = None;
+        }
+    }
+
     /// Shows what `part` asks for beside its row. The page can have waited for an answer about
     /// unsaved edits, so an agent or a computer can have changed since the command.
     pub(crate) fn show_supervisor_part(&mut self, part: SupervisorPart) {

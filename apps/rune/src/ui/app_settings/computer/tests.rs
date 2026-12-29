@@ -3,8 +3,10 @@ use usine_rune_core::api::types::{ComputerView, HarnessReport};
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, CommandFailure, ComputerCommand, LinkState, SignInError, ThisComputer,
 };
+use usine_rune_core::config::OperatorConfig;
 use usine_rune_core::server::LinkEndReason;
 
+use crate::commands::CommandCall;
 use crate::slots::SettingSection;
 use crate::state::{AGENTS, AppState, Composer, OpenIn, PlaceId, Route};
 use crate::ui::app_settings::SCROLL;
@@ -157,16 +159,17 @@ fn a_command_on_this_computer_shows_the_section() {
     assert_eq!(section_top(&rt), shown);
 }
 
-/// Catches instructions for another agent than the one that the command names, or out of sight, and
-/// instructions that still show when the member comes back.
+/// Catches a command that shows another agent than the one that it names, or leaves it out of sight,
+/// one that can't hide its instructions, and instructions that still show when the member comes back.
 #[test]
 fn the_instructions_for_an_agent_show_until_the_member_leaves() {
     type Change = fn(HarnessReport) -> HarnessReport;
-    let cases: [(&str, Change); 2] = [
-        ("computer.terminal-sign-in", signed_out),
-        ("computer.install", not_installed),
+    let cases: [(&str, Change, bool); 3] = [
+        ("computer.sign-in", signed_out, false),
+        ("computer.terminal-sign-in", signed_out, true),
+        ("computer.install", not_installed, true),
     ];
-    for (command, change) in cases {
+    for (command, change, instructs) in cases {
         let (mut rt, _rx) = mount_scene("computer-signed-in", SMALL, |state| {
             on_remote(state, true, vec![change(claude()), change(codex())]);
             state.open_destination(Route::Overview.into(), OpenIn::Temporary);
@@ -177,9 +180,12 @@ fn the_instructions_for_an_agent_show_until_the_member_leaves() {
         };
         for agent in AGENTS {
             let call = format!("{command}:{agent}");
+            let instructions: &[&str] = if instructs { &[agent] } else { &[] };
             run(&mut rt, &call);
             assert_eq!(rt.state.route, Route::AppSettings, "{call}");
-            assert_eq!(shown(&rt), [agent], "{call}");
+            assert_eq!(shown(&rt), instructions, "{call}");
+            run(&mut rt, &call);
+            assert_eq!(shown(&rt), [""; 0], "{call} hides them again");
 
             // From the top the page scrolls down to the card, and from the end it scrolls up.
             for from in [0.0, 9999.0] {
@@ -189,7 +195,7 @@ fn the_instructions_for_an_agent_show_until_the_member_leaves() {
                 rt.update(|_, tx| tx.scroll_to_instant(SCROLL, 0.0, from));
                 frame(&mut rt);
                 run(&mut rt, &call);
-                assert_eq!(shown(&rt), [agent], "{call}");
+                assert_eq!(shown(&rt), instructions, "{call}");
                 let card = super::agent_key(agent);
                 assert!(in_sight(&rt, &card), "{call} from {from}");
             }
@@ -198,26 +204,64 @@ fn the_instructions_for_an_agent_show_until_the_member_leaves() {
     }
 }
 
-/// Catches a member who discards their edits for a command and then doesn't get what it shows, and
-/// a command that still has an effect after the member kept the edits.
+/// Catches instructions that come back by themselves after the agent didn't need them for a while.
+#[test]
+fn the_instructions_for_an_agent_go_once_it_is_ready() {
+    type Change = fn(HarnessReport) -> HarnessReport;
+    let cases: [(&str, Change); 2] = [
+        ("computer.terminal-sign-in:codex", signed_out),
+        ("computer.install:codex", not_installed),
+    ];
+    for (call, broken) in cases {
+        let (mut rt, _rx) = mount_scene("computer-signed-in", SIZE, |state| {
+            on_remote(state, true, vec![claude(), broken(codex())]);
+        });
+        let shown = |rt: &Runtime<AppState>| rt.find("computer-command-codex").is_some();
+        run(&mut rt, call);
+        assert!(shown(&rt), "{call}");
+        for report in [codex(), broken(codex())] {
+            change(&mut rt, |this| {
+                this.check.reports = Some(vec![claude(), report]);
+            });
+            assert!(!shown(&rt), "{call}");
+        }
+        run(&mut rt, call);
+        assert!(shown(&rt), "{call}");
+    }
+}
+
+/// Catches a member who discards their edits for a command and then doesn't get what it shows, a
+/// page that still opens after the member kept the edits, and a switch or a sign-in that waits for
+/// the answer or that the answer repeats.
 #[test]
 fn a_command_goes_on_once_the_member_discards_their_edits() {
+    let sign_in = ComputerCommand::SignIn {
+        harness: "claude".to_owned(),
+    };
     let cases = [
-        ("computer.toggle", None),
-        ("computer.sign-in:claude", None),
+        (
+            "computer.toggle",
+            None,
+            Some(ComputerCommand::SetEnabled(false)),
+        ),
+        ("computer.sign-in:claude", None, Some(sign_in)),
         (
             "computer.terminal-sign-in:claude",
             Some("computer-command-claude"),
+            None,
         ),
-        ("computer.remove:studio", Some("computer-keep-studio")),
+        ("computer.remove:studio", Some("computer-keep-studio"), None),
     ];
-    for (call, part) in cases {
+    for (call, part, at_once) in cases {
         let (mut rt, mut rx) = mount_scene("computer-signed-in", SMALL, |state| {
             on_remote(state, true, vec![signed_out(claude()), codex()]);
             edit_agent(state);
         });
         let shows_part = |rt: &Runtime<AppState>| part.is_some_and(|key| rt.find(key).is_some());
+        let at_once = Vec::from_iter(at_once);
+        effects(&mut rx);
         run(&mut rt, call);
+        assert_eq!(effects(&mut rx), at_once, "{call}");
         click(&mut rt, "leave-guard-stay-btn");
         assert_eq!(rt.state.route, agent_page(), "{call}");
         rt.state.entity_editor.dirty = false;
@@ -227,14 +271,59 @@ fn a_command_goes_on_once_the_member_discards_their_edits() {
 
         edit_agent(&mut rt.state);
         frame(&mut rt);
+        assert_eq!(effects(&mut rx), [], "{call}");
         run(&mut rt, call);
         assert_eq!(rt.state.route, agent_page(), "{call}");
+        assert_eq!(effects(&mut rx), at_once, "{call}");
         click(&mut rt, "leave-guard-discard-btn");
         assert_eq!(rt.state.route, Route::AppSettings, "{call}");
         assert_eq!(section_top(&rt), 16.0, "{call}");
         assert_eq!(shows_part(&rt), part.is_some(), "{call}");
-        assert!(!removes(&mut rx, "studio"), "{call}");
+        assert_eq!(effects(&mut rx), [], "{call}");
     }
+}
+
+/// Catches a command that does nothing, or that opens a page without its effect, when the layout
+/// leaves the section out, and an offer to remove a computer where no question can show.
+#[test]
+fn a_command_acts_in_place_when_the_layout_has_no_section() {
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", SIZE, |state| {
+        on_remote(state, true, vec![signed_out(claude()), codex()]);
+        state.open_destination(Route::Overview.into(), OpenIn::Temporary);
+    });
+    arrange(&mut rt, serde_json::json!({ "app_settings": ["theme"] }));
+    effects(&mut rx);
+    run(&mut rt, "computer.toggle");
+    run(&mut rt, "computer.sign-in:claude");
+    let sign_in = ComputerCommand::SignIn {
+        harness: "claude".to_owned(),
+    };
+    assert_eq!(
+        effects(&mut rx),
+        [ComputerCommand::SetEnabled(false), sign_in]
+    );
+    assert_eq!(rt.state.route, Route::Overview);
+    let remove = CommandCall::from("computer.remove:studio");
+    assert!(!rt.state.commands.can_run(&remove, &rt.state));
+}
+
+/// What the app asked of this computer, other than to check its agents.
+fn effects(rx: &mut Sent) -> Vec<ComputerCommand> {
+    let mut asked = asked(rx);
+    asked.retain(|command| !matches!(command, ComputerCommand::Check { .. }));
+    asked
+}
+
+/// Reads `layout` from `config.json` again.
+fn arrange(rt: &mut Runtime<AppState>, layout: serde_json::Value) {
+    let config = OperatorConfig {
+        layout,
+        ..OperatorConfig::default()
+    };
+    rt.update(|state, tx| {
+        state.apply_backend_event(BackendEvent::OperatorConfigLoaded(Ok(config)), tx);
+    });
+    frame(rt);
 }
 
 /// Whether the app asked to remove the computer `id` since the last call.
@@ -243,7 +332,8 @@ fn removes(rx: &mut Sent, id: &str) -> bool {
 }
 
 /// Catches a removal that a second command confirms though no one saw the question, because unsaved
-/// edits or the layout kept the section away, or the member left it.
+/// edits or the layout kept the section away, or the member left it. The layout can also change
+/// while the member decides about their edits, or while the question shows.
 #[test]
 fn a_removal_asks_again_when_the_question_was_not_on_screen() {
     let remove = |rt: &mut Runtime<AppState>, rx: &mut Sent| {
@@ -272,10 +362,31 @@ fn a_removal_asks_again_when_the_question_was_not_on_screen() {
         assert!(!remove(&mut rt, &mut rx));
         assert!(rt.find("computer-keep-studio").is_none());
     }
+
+    let asks = |rt: &Runtime<AppState>| rt.find("computer-keep-studio").is_some();
+    let without = || serde_json::json!({ "app_settings": ["theme"] });
+    let tall = (SIZE.0, 1300.0);
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", tall, edit_agent);
+    assert!(!remove(&mut rt, &mut rx));
+    arrange(&mut rt, without());
+    click(&mut rt, "leave-guard-discard-btn");
+    assert_eq!(rt.state.route, Route::AppSettings);
+    assert!(!remove(&mut rt, &mut rx));
+    arrange(&mut rt, serde_json::json!({}));
+    assert!(!asks(&rt));
+
+    assert!(!remove(&mut rt, &mut rx));
+    assert!(asks(&rt));
+    arrange(&mut rt, without());
+    assert!(!remove(&mut rt, &mut rx));
+    arrange(&mut rt, serde_json::json!({}));
+    assert!(!asks(&rt));
+    assert!(!remove(&mut rt, &mut rx));
+    assert!(remove(&mut rt, &mut rx));
 }
 
 /// Catches a question about one computer that a command on another one confirms, one out of sight,
-/// and one that outlives its computer.
+/// one that outlives its computer, and an answer that counts for the next removal too.
 #[test]
 fn a_removal_is_confirmed_only_for_the_computer_in_the_question() {
     let (mut rt, mut rx) = mount_scene("computer-signed-in", SMALL, |_| {});
@@ -319,6 +430,10 @@ fn a_removal_is_confirmed_only_for_the_computer_in_the_question() {
     assert!(!removes(&mut rx, "laptop"));
     run(&mut rt, "computer.remove:laptop");
     assert!(removes(&mut rx, "laptop"));
+    // The list still has the computer until the next read.
+    run(&mut rt, "computer.remove:laptop");
+    assert!(!removes(&mut rx, "laptop"));
+    assert_eq!(asks(&rt), ["laptop"]);
 }
 
 /// Catches a row that keeps an old state of the sign-in, and one that hides why it failed.

@@ -48,6 +48,12 @@ pub(crate) fn is_available(state: &AppState) -> bool {
         && state.shows_conversations()
 }
 
+/// Whether **App settings** has the section with this computer in it. The operator's layout can
+/// leave the section out.
+pub(crate) fn is_shown(state: &AppState) -> bool {
+    state.can_use_this_computer() && state.slots.app_settings.shows("supervisor", state)
+}
+
 /// Returns the vendor's page about installing `harness`.
 pub(crate) fn install_page(harness: &str) -> Option<&'static str> {
     match harness {

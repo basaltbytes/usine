@@ -264,10 +264,7 @@ fn step(state: &mut AppState, side: Side, tx: &mut Tx) {
 /// Runs the command in its target, whose page opens in a tab.
 fn opens_in(id: CommandId, open_in: OpenIn, page_command: TargetForm) -> Command {
     let mut command = Command::on_target(id, move |s, call, tx| {
-        let before = s.workspace.open_in.replace(open_in);
-        let ran = s.run_command(call, tx);
-        s.workspace.open_in = before;
-        ran
+        s.opening_in(open_in, |s| s.run_command(call, tx))
     })
     .open_to_plugins()
     .available(opens_tabs)

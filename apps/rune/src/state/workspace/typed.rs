@@ -47,7 +47,7 @@ impl AppState {
     }
 
     /// Makes the tab on screen a normal one, after the operator changed a setting on its page.
-    pub(in crate::state) fn keep_tab_on_screen(&mut self) {
+    pub(crate) fn keep_tab_on_screen(&mut self) {
         self.workspace.keep(self.workspace.selected());
     }
 
@@ -91,10 +91,7 @@ impl AppState {
                 files.for_each(|file| file.name.hash(&mut edits));
             }
             TabKey::AppSettings => {
-                let computers = &self.computers;
-                computers.name_input.text.hash(&mut edits);
-                let paths = computers.path_inputs.values();
-                paths.for_each(|path| path.text.hash(&mut edits));
+                self.computers.unsaved_texts().hash(&mut edits);
             }
             TabKey::Settings => {
                 let (editor, tokens) = (&self.entity_editor, &self.tokens_ui);

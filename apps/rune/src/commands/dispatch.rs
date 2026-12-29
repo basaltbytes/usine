@@ -6,9 +6,23 @@ use usine_rune_core::config::{Experimental, TABS};
 
 use super::keys::Focus;
 use super::{CommandCall, CommandId, Entry, KeyContext, ids};
-use crate::state::AppState;
+use crate::state::{AppState, OpenIn, Route};
 use crate::ui::components::row_menu::close_without_row;
 use crate::ui::shell::PAGE;
+
+/// The commands that change a setting on the page **App settings**. While the page is on screen, its
+/// temporary tab then becomes a normal one. The switch of the tabs isn't here: turning them off makes
+/// every tab a normal one.
+const APP_SETTINGS: [CommandId; 8] = [
+    ids::LOGIN_ITEM_TOGGLE,
+    ids::MENU_BAR_TOGGLE,
+    ids::APP_BADGE_TOGGLE,
+    ids::THEME_SELECT,
+    ids::COMPUTER_TOGGLE,
+    ids::COMPUTER_SET_AGENT,
+    ids::COMPUTER_SET_MODEL,
+    ids::COMPUTER_SET_EFFORT,
+];
 
 impl AppState {
     /// Runs a command, for example `state.run_command(ids::PALETTE_OPEN, tx)`. Returns whether it
@@ -30,7 +44,11 @@ impl AppState {
             }
             return false;
         };
+        let sets_here = self.route == Route::AppSettings && APP_SETTINGS.contains(&call.id);
         let acted = run(self, tx);
+        if acted && sets_here {
+            self.keep_tab_on_screen();
+        }
         self.desktop_plugins.data_changed();
         if !acted {
             debug!(command = %call, "Command did nothing");
@@ -84,6 +102,14 @@ impl AppState {
             self.close_run_drawer();
         }
         self.follow_pressed(link, tx)
+    }
+
+    /// Runs `run`, whose commands open their pages where `open_in` says.
+    pub(crate) fn opening_in<R>(&mut self, open_in: OpenIn, run: impl FnOnce(&mut Self) -> R) -> R {
+        let before = self.workspace.open_in.replace(open_in);
+        let ran = run(self);
+        self.workspace.open_in = before;
+        ran
     }
 
     /// Runs a row of the palette. A page's row keeps the handler of its own control.

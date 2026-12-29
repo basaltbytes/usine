@@ -9,9 +9,9 @@ use usine_rune_core::conversations::computers::{
 
 use super::pages::open_supervisor_settings;
 use super::{Command, CommandId, Section, Target, ids};
-use crate::state::{AGENTS, AgentHelp, AppState, Composer, PlaceId, SupervisorPart};
+use crate::state::{AGENTS, AgentHelp, AppState, Composer, OpenIn, PlaceId, SupervisorPart};
 use crate::ui::app_settings;
-use crate::ui::app_settings::computer::{agent_command, install_page};
+use crate::ui::app_settings::computer::{agent_command, install_page, is_shown};
 use crate::ui::components::open_external_url;
 
 pub(super) fn commands() -> Vec<Command> {
@@ -32,6 +32,8 @@ fn shows_section(state: &AppState) -> bool {
 
 fn own_computer() -> Vec<Command> {
     vec![
+        // Like a sign-in, the switch moves at once. Unsaved edits hold only the page back, and
+        // without the section, no page opens.
         Command::new(ids::COMPUTER_TOGGLE, "", |s, tx| {
             let enabled = !s.computers.this.settings.enabled;
             s.send_computer(ComputerCommand::SetEnabled(enabled));
@@ -77,7 +79,8 @@ fn own_computer() -> Vec<Command> {
             }
         })
         .subtitle(Sentence::Computers.text())
-        .available(shows_section)
+        // The section asks the question that a second command confirms.
+        .available(is_shown)
         .targets(|s| {
             let computers = s.computers.listed.iter();
             let targets = computers.map(|computer| Target {
@@ -98,13 +101,16 @@ fn own_computer() -> Vec<Command> {
 /// `part` of the section. A page that is open already scrolls only as far as it takes to show `part`.
 /// Does nothing when the operator's layout leaves the section out.
 fn show_section(state: &mut AppState, part: SupervisorPart, tx: &mut Tx) {
-    if !state.slots.app_settings.shows("supervisor", state) {
+    if !is_shown(state) {
         return;
     }
     if app_settings::is_open(state) {
         let key = app_settings::computer::part_key(&part);
         tx.scroll_into_view_in(app_settings::SCROLL, key);
         state.show_supervisor_part(part);
+        if state.workspace.open_in == Some(OpenIn::Normal) {
+            state.keep_tab_on_screen();
+        }
     } else {
         open_supervisor_settings(state, part, tx);
     }

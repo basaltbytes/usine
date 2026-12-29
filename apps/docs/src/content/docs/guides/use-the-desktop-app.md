@@ -593,13 +593,13 @@ These commands work on any page where they apply:
 | `conversation.run-on:instance`, `conversation.run-on:computer:<computer ID>` | Choose [where the open conversation runs](#choose-where-a-conversation-runs) | None |
 | `conversation.set-agent:<agent>`, `conversation.set-model:<model>`, `conversation.set-effort:<effort>` | Choose the agent (`claude` or `codex`), model, or effort, such as `high`, of the open conversation on a computer | None |
 | `turn.run-on-instance[:<turn ID>]`, `turn.try-again[:<turn ID>]`, `turn.cancel[:<turn ID>]` | Run a message that waits or failed on the instance, send it again, or cancel one that waits. Without an ID, the command acts on the latest one. | None |
-| `computer.toggle` | Turn **Run my conversations on this computer** on or off, and show **Supervisor** in **App settings** | None |
+| `computer.toggle` | Turn **Run my conversations on this computer** on or off, and show **Supervisor** in **App settings**. If the page on screen has unsaved changes, the switch moves before the app asks about them. | None |
 | `computer.accept` | Answer **Use this computer** to the offer, which turns **Run my conversations on this computer** on | None |
 | `computer.decline` | Answer **Not now** to the offer to use this computer | None |
 | `computer.check` | Check the agents on this computer again | None |
 | `computer.set-agent:<agent>`, `computer.set-model:<model>`, `computer.set-effort:<effort>` | Choose the defaults for new conversations on this computer | None |
 | `computer.save-name`, `computer.save-path:<agent>` | Save the name of this computer, or the path of an agent, that you typed in **App settings** | None |
-| `computer.sign-in:<agent>`, `computer.cancel-sign-in` | Sign in to an agent on this computer and show **Supervisor** in **App settings**, or cancel the sign-in | None |
+| `computer.sign-in:<agent>`, `computer.cancel-sign-in` | Sign in to an agent on this computer and show **Supervisor** in **App settings**, or cancel the sign-in. If the page on screen has unsaved changes, the sign-in starts before the app asks about them. | None |
 | `computer.install:<agent>`, `computer.terminal-sign-in:<agent>` | In **App settings**, show or hide the command that installs an agent or signs in to it | None |
 | `computer.copy-command:<agent>`, `computer.open-install-page:<agent>` | Copy the command that installs, updates, or signs in to an agent, or open the page about its installation | None |
 | `computer.remove:<computer ID>` | Remove one of your computers from the instance, after a confirmation in **App settings** | None |
@@ -683,7 +683,7 @@ This table lists the entries in their default order:
 
 Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, `usage` shows while a run is running, `model-warning` shows while no connected worker offers the agent's model, `app-badge` shows on macOS and Windows, `login-item` shows where the system can open the app at login, `supervisor` shows while you're signed in and conversations are available, and `instance` shows only the pages that you can open.
 
-The `app_settings` key arranges the rows of [**App settings**](#change-app-settings). Each row stays in its section, and the first row of a section gives the section its place. If the list leaves no row to show, the app doesn't offer **Settings…**.
+The `app_settings` key arranges the rows of [**App settings**](#change-app-settings). Each row stays in its section, and the first row of a section gives the section its place. If the list leaves no row to show, the app doesn't offer **Settings…**. If the list leaves out `supervisor`, `computer.toggle` and `computer.sign-in` still work but don't open the page, and `computer.install`, `computer.terminal-sign-in`, and `computer.remove` do nothing.
 
 The status bar also has the entries of your [scripts](/guides/customize-the-desktop-app/). An entry of `init.js` has the ID `user.<entry>`, and an entry of a plugin has the ID `<plugin>.<entry>`, as in `["connection", "builds.failed", "..."]`. `plugins` shows while a script has an error.
 
