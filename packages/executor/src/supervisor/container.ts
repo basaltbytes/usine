@@ -284,7 +284,11 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
             ),
         }),
       );
-    yield* checkWorkspaceSize(fs, turn.paths.workspace, limits.conversationSizeMib);
+    yield* checkWorkspaceSize(fs, {
+      conversation: turn.conversation,
+      workspace: turn.paths.workspace,
+      limitMib: limits.conversationSizeMib,
+    });
     yield* Effect.logInfo("Saved a supervisor conversation", {
       conversation: turn.conversation,
       container: turn.container.name,
@@ -346,7 +350,11 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
       { discard: true },
     );
     yield* stageAttachments(fs, paths.workspace, request);
-    const written = yield* checkWorkspaceSize(fs, paths.workspace, limits.conversationSizeMib);
+    const written = yield* checkWorkspaceSize(fs, {
+      conversation: request.conversation,
+      workspace: paths.workspace,
+      limitMib: limits.conversationSizeMib,
+    });
     const wired = yield* Option.match(credentialOf(request.harness), {
       onNone: () =>
         Effect.logInfo(

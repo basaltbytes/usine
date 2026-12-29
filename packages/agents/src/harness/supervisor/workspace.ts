@@ -1,14 +1,24 @@
+import type { AgentSessionId } from "@usine/core/agent/session";
 import type { ContainerScratchMib } from "@usine/core/worker";
 import { Effect, type FileSystem } from "effect";
 import { attachmentDirectory, SupervisorUnavailable } from "./placement.ts";
 
 const MIB = 1024 ** 2;
 
+/** The working directory of a supervisor conversation and the limit on its saved files. */
+export interface ConversationWorkspace {
+  readonly conversation: AgentSessionId;
+  readonly workspace: string;
+  /** The instance's `conversation_size_mib`. */
+  readonly limitMib: ContainerScratchMib;
+}
+
 /** Counts persisted workspace files, excluding staged uploads and symbolic links. */
 const workspaceBytes = Effect.fn("SupervisorWorkspace.bytes")(function* (
   fs: FileSystem.FileSystem,
-  path: string,
+  { conversation, workspace: path }: ConversationWorkspace,
 ) {
+  yield* Effect.annotateCurrentSpan({ conversation, workspace: path });
   if (!(yield* fs.exists(path))) return 0;
   const staged = attachmentDirectory(path);
   let bytes = 0;
@@ -23,15 +33,15 @@ const workspaceBytes = Effect.fn("SupervisorWorkspace.bytes")(function* (
 
 /**
  * Returns the bytes of the files that the orchestrator's own harness process wrote in the
- * conversation's working directory. Fails when they exceed `limitMib`, the instance's
- * `conversation_size_mib`, or can't be measured.
+ * conversation's working directory. Fails when they exceed `limitMib` or can't be measured.
  */
 export const checkWorkspaceSize = Effect.fn("SupervisorWorkspace.checkSize")(function* (
   fs: FileSystem.FileSystem,
-  workspace: string,
-  limitMib: ContainerScratchMib,
+  checked: ConversationWorkspace,
 ) {
-  const bytes = yield* workspaceBytes(fs, workspace).pipe(
+  const { conversation, workspace, limitMib } = checked;
+  yield* Effect.annotateCurrentSpan({ conversation, workspace, limitMib });
+  const bytes = yield* workspaceBytes(fs, checked).pipe(
     Effect.mapError((error) =>
       SupervisorUnavailable.make({
         message: `Can't measure the conversation's saved sessions: ${error.message}`,
@@ -40,6 +50,7 @@ export const checkWorkspaceSize = Effect.fn("SupervisorWorkspace.checkSize")(fun
   );
   if (bytes <= limitMib * MIB) return bytes;
   yield* Effect.logWarning("A supervisor conversation's saved sessions exceed their limit", {
+    conversation,
     workspace,
     bytes,
     limitMib,

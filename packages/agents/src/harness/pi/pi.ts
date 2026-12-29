@@ -49,6 +49,7 @@ import {
   type PiRejection,
   PiSdk,
   type PiSession,
+  type PiSessionEvent,
   type PiSessionStorage,
   usePiStart,
 } from "./sdk.ts";
@@ -196,9 +197,19 @@ const hostCommand = Effect.fn("PiRuntime.hostCommand")(function* (spec: SessionS
 });
 
 /**
- * Fails the session of `channel` when a message that Pi stores takes the files under `spec`'s
+ * The Pi events that accompany a write to the session file: a message, the summary of a
+ * compaction, and any other entry.
+ */
+const storageEvents: ReadonlySet<PiSessionEvent["type"]> = new Set([
+  "message_end",
+  "compaction_end",
+  "entry_appended",
+]);
+
+/**
+ * Fails the session of `channel` when an entry that Pi stores takes the files under `spec`'s
  * working directory past its `conversationSizeMib`. A turn can end before the check of its last
- * message; the role that set the limit checks the files again after the turn.
+ * entry; the role that set the limit checks the files again after the turn.
  */
 const limitSavedFiles = Effect.fn("PiRuntime.limitSavedFiles")(function* (
   fs: FileSystem.FileSystem,
@@ -206,18 +217,23 @@ const limitSavedFiles = Effect.fn("PiRuntime.limitSavedFiles")(function* (
   sdk: PiSession,
   channel: SessionChannel,
 ) {
+  yield* Effect.annotateCurrentSpan({ sessionId: spec.session.id });
   if (Option.isNone(spec.conversationSizeMib)) return;
   const limitMib = spec.conversationSizeMib.value;
-  // One waiting check covers every message that Pi stores while another check runs.
+  yield* Effect.annotateCurrentSpan({ limitMib });
+  // One waiting check covers every entry that Pi stores while another check runs.
   const stored = yield* Queue.sliding<void>(1);
   // Pi appends a message to its file right after its listeners see `message_end`, before it
-  // yields, so the fiber that takes the signal measures the file with the message.
+  // yields, and any other entry before its event. So the fiber that takes the signal measures the
+  // file with the entry.
   const unsubscribe = sdk.subscribe((event) => {
-    if (event.type === "message_end") Queue.offerUnsafe(stored, undefined);
+    if (storageEvents.has(event.type)) Queue.offerUnsafe(stored, undefined);
   });
   yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
   yield* Stream.fromQueue(stored).pipe(
-    Stream.runForEach(() => checkWorkspaceSize(fs, spec.cwd, limitMib)),
+    Stream.runForEach(() =>
+      checkWorkspaceSize(fs, { conversation: spec.session.id, workspace: spec.cwd, limitMib }),
+    ),
     Effect.catch(({ message }) =>
       channel.fail(AgentResultError.make({ sessionId: Option.some(spec.session.id), message })),
     ),
@@ -276,6 +292,7 @@ const makePiSessions = Effect.gen(function* () {
             const started = acquired.result;
             if (started._tag !== "Started") return yield* rejected(spec, started);
             yield* Effect.logInfo("Pi child session started", {
+              sessionId: spec.session.id,
               model: started.model,
               pool: started.pool,
               tools: started.tools,
@@ -285,6 +302,15 @@ const makePiSessions = Effect.gen(function* () {
                   harnessSessionId: saved.id,
                   cwd: saved.cwd,
                   home: saved.home,
+                }),
+              }),
+              ...Option.match(spec.conversationSizeMib, {
+                onNone: () => ({
+                  savedFilesCheck: "skipped: the session has no conversation size limit",
+                }),
+                onSome: (conversationSizeMib) => ({
+                  savedFilesCheck: "after each stored entry",
+                  conversationSizeMib,
                 }),
               }),
             });
