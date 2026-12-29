@@ -11,7 +11,7 @@ import {
   renderExpectedEnv,
   renderStartupScript,
 } from "../../infra/ci-runner/webhook/gce.mjs";
-import { workflowSteps, workflowTexts } from "./workflow-steps.mjs";
+import { readWorkflow, workflowFiles, workflowSteps } from "./workflow-steps.mjs";
 
 const workflowText = readFileSync(
   new URL("../../.github/workflows/ci.yml", import.meta.url),
@@ -381,7 +381,9 @@ test("every test leg hashes its builds as the static job does, so the build cach
 test("the turbo cache carries builds only, and every job that runs checks or tests verifies it", () => {
   assert.equal(workflow.env.TURBO_RUN_SUMMARY, true);
   assert.equal(macos.env.TURBO_RUN_SUMMARY, true);
-  const turboSteps = workflowSteps.filter(({ step }) => step.with?.path === ".turbo");
+  const turboSteps = workflowSteps(workflowFiles()).filter(
+    ({ step }) => step.with?.path === ".turbo",
+  );
   const restores = turboSteps.filter(({ step }) => step.uses.startsWith("actions/cache/restore@"));
   assert.deepEqual(restores.map(({ file, job }) => `${file} ${job}`).sort(), [
     "ci.yml flake",
@@ -418,7 +420,7 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
 
 test("only the listed jobs save a cache, and the Turbo and Rust caches of CI only on main", () => {
   const saves = { main: [], anyRef: [] };
-  for (const { file, job, step } of workflowSteps) {
+  for (const { file, job, step } of workflowSteps(workflowFiles())) {
     const rust = step.uses?.startsWith("Swatinem/rust-cache@");
     if (!rust && !/^actions\/cache(?:\/save)?@/u.test(step.uses ?? "")) continue;
     const onMain = rust
@@ -482,7 +484,8 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
     ciSecrets.every((name) => name === "GITHUB_TOKEN"),
     `ci.yml must not reference custom secrets: ${ciSecrets.join(", ")}`,
   );
-  for (const [filename, content] of workflowTexts) {
+  for (const filename of workflowFiles()) {
+    const content = readWorkflow(filename);
     assert.doesNotMatch(
       content,
       /RUNNER_JIT_TOKEN/u,
