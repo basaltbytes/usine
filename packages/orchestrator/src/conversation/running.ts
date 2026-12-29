@@ -1,10 +1,11 @@
 import {
+  type EndedTurn,
   type RunningTurn,
   type SessionRestart,
   restartTurn,
   signInTurn,
 } from "@usine/core/conversation";
-import { Effect, Option, Ref } from "effect";
+import { Effect, Option, Ref, Schedule } from "effect";
 import type { TurnPlacement } from "./places.ts";
 import type { ConversationStore } from "./store.ts";
 
@@ -52,3 +53,31 @@ export const turnRecord = Effect.fnUntraced(function* (
   };
 });
 export type TurnRecord = Effect.Success<ReturnType<typeof turnRecord>>;
+
+/**
+ * Stores with `write` that a turn ended as `next`, and returns the stored end. Tries again a few
+ * times when the store fails.
+ */
+export const storeEnd = Effect.fn("Conversations.ended")(function* (
+  next: EndedTurn,
+  write: ReturnType<ConversationStore["Service"]["transition"]>,
+) {
+  const fields = { conversation: next.conversation, turn: next.id, end: next.state._tag };
+  yield* Effect.annotateCurrentSpan(fields);
+  const stored = yield* write.pipe(
+    Effect.tapErrorTag("ConversationStoreError", ({ operation }) =>
+      Effect.logWarning("The supervisor turn's end could not be stored", { ...fields, operation }),
+    ),
+    Effect.retry({
+      while: ({ _tag }) => _tag === "ConversationStoreError",
+      times: 3,
+      schedule: Schedule.spaced("1 second"),
+    }),
+  );
+  if (stored.state._tag === "Canceled" && next.state._tag !== "Canceled")
+    yield* Effect.logInfo("The supervisor turn ended after its cancellation; it is canceled", {
+      ...fields,
+      by: stored.state.by,
+    });
+  return stored;
+});

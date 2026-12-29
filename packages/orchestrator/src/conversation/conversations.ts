@@ -68,7 +68,7 @@ import { Computers, type Vacancy } from "../computers/computers.ts";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
 import { visibleRepository } from "../operator/access.ts";
 import { TurnAccess } from "./access.ts";
-import { turnRecord, type TurnRecord } from "./running.ts";
+import { storeEnd, turnRecord, type TurnRecord } from "./running.ts";
 import { type TurnInput, turnPrompt } from "./context.ts";
 import { earlierMessages, earlierPart } from "./earlier.ts";
 import { Conversations, SupervisorSourceTrees } from "./service.ts";
@@ -407,23 +407,12 @@ export const conversationsLayer = Layer.effect(
         Effect.catchTag("TurnConflict", () => Effect.succeed(false)),
       );
     /** Stores with `write` that `running` ended as `next`, and returns the stored end. */
-    const ended = Effect.fn("Conversations.ended")(function* (
+    const ended = (
       conversation: Conversation,
       running: RunningTurn,
       next: EndedTurn,
       write: ReturnType<typeof store.transition> = store.transition(running, next),
-    ) {
-      const stored = yield* write;
-      yield* notify(conversation);
-      if (stored.state._tag === "Canceled" && next.state._tag !== "Canceled")
-        yield* Effect.logInfo("The supervisor turn ended after its cancellation; it is canceled", {
-          conversation: conversation.id,
-          turn: next.id,
-          by: stored.state.by,
-          end: next.state._tag,
-        });
-      return stored;
-    });
+    ) => storeEnd(next, write).pipe(Effect.tap(notify(conversation)));
     const fail = (
       conversation: Conversation,
       running: RunningTurn,
@@ -489,7 +478,7 @@ export const conversationsLayer = Layer.effect(
               Effect.andThen(Ref.update(storedEvents, (count) => count + batch.length)),
             ),
         ),
-        // The turn goes on to its end, and fails there, when its events can't be stored.
+        // Nothing reads the queue after a failure, so a session that still offers events can't wait.
         Effect.ensuring(Queue.shutdown(events)),
         Effect.forkScoped,
       );
@@ -503,7 +492,7 @@ export const conversationsLayer = Layer.effect(
           yield* Ref.set(seen, Option.some(usage));
         });
       };
-      const outcome = yield* execute(record, started, place, turn, observe).pipe(
+      const ran = yield* execute(record, started, place, turn, observe).pipe(
         // A defect ends this turn as failed, and the worker goes on with the next queued turn.
         Effect.catchDefect((defect) => {
           const { error, ...fields } = causeFields(Cause.die(defect));
@@ -530,18 +519,20 @@ export const conversationsLayer = Layer.effect(
             Effect.map((by) => ({ _tag: "Canceled" as const, by })),
           ),
         ),
+        // An answer whose events can't be stored is lost, so the session ends at once.
+        Effect.raceFirst(Effect.andThen(Fiber.join(persister), Effect.never)),
+        Effect.tap(Effect.andThen(Queue.end(events), Fiber.join(persister))),
+        Effect.result,
       );
-      yield* Queue.end(events);
-      const stored = yield* Fiber.join(persister).pipe(Effect.result);
       const usage = yield* Ref.get(seen);
       const running = yield* turn.current;
       // A turn that reported no usage carries on the usage of an earlier turn, which ran elsewhere.
       const total = Option.map(Option.isSome(usage) ? ranAt(running) : Function.identity);
-      if (stored._tag === "Failure") {
+      if (ran._tag === "Failure") {
         yield* Effect.logError("Supervisor turn events could not be stored", {
           conversation: conversation.id,
           turn: running.id,
-          operation: stored.failure.operation,
+          operation: ran.failure.operation,
         });
         return yield* fail(
           conversation,
@@ -550,6 +541,7 @@ export const conversationsLayer = Layer.effect(
           usage,
         );
       }
+      const outcome = ran.success;
       if (outcome._tag === "Canceled") {
         yield* Effect.logInfo("Supervisor turn canceled", {
           conversation: conversation.id,
