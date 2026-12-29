@@ -1,6 +1,6 @@
 # Supervisor inbox
 
-The browser test `apps/web/src/features/conversations/screenshots.browser.test.tsx` captures these views at 390 × 844 pixels using the app's dark theme and reduced motion. The test writes a `-phone.png` file for each view.
+These screenshots show the views at 390 × 844 pixels using the app's dark theme and reduced motion. Each view has a `-phone.png` file.
 
 - `881-inbox`: the conversation list with two unread conversations.
 - `881-empty-list`: the conversations page with no conversations.
@@ -14,4 +14,4 @@ The browser test `apps/web/src/features/conversations/screenshots.browser.test.t
 - `881-setup-required`: a conversation while the supervisor isn't set up, without a prompt input.
 - `881-read-only`: a conversation seen by a member without operate access, without a prompt input.
 
-The conversations, members, events, read markers, and dates are test fixtures. The test runs no supervisor turn.
+The conversations, members, events, read markers, and dates are test fixtures. No supervisor turn ran.

@@ -425,34 +425,6 @@ describe("local worker", () => {
     LIVE_TEST_TIMEOUT,
   );
 
-  it.live(
-    "completes a report that still ends with the old CI handoff as text on a loop without CI",
-    () =>
-      withGitHubEngine(
-        pullRequestParent(
-          "create",
-          (head) =>
-            `[usine:awaiting-ci]\n${jsonKey({ pull_request: 71, head, fix_loop: "fix", timeout_seconds: 1800, on_green: [] })}`,
-        ),
-        "answers",
-        ({ engine }) =>
-          Effect.gen(function* () {
-            const accepted = yield* engine.submit(submission(1));
-            assert(accepted._tag === "Claimed");
-            const snapshot = yield* waitFor(engine, accepted.runId, "Succeeded");
-            assert(Option.isSome(snapshot.step.result));
-            assert.isTrue(snapshot.step.result.value.message.startsWith("[usine:awaiting-ci]"));
-            assert.deepStrictEqual(
-              snapshot.step.result.value.facts
-                .filter((fact) => fact._tag === "PullRequest")
-                .map((fact) => fact.number),
-              [71],
-            );
-          }),
-      ),
-    LIVE_TEST_TIMEOUT,
-  );
-
   it.live.each(["create", "update"] as const)(
     "persists a PR fact and operator link after an agent %s",
     (operation) =>

@@ -1,25 +1,12 @@
-import { HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
-import { instancePlace } from "@usine/core/computer";
-import {
-  defaultFormat,
-  followUpOf,
-  MessageBody,
-  MessageSequence,
-  OutcomesMessage,
-  Succeeded,
-  SupervisorMessage,
-  TurnId,
-} from "@usine/core/conversation";
+import { TurnId } from "@usine/core/conversation";
 import {
   AllowedAlways,
   AllowedOnce,
   CallTarget,
-  CoveredByGrant,
   GrantRevocation,
   OperationName,
   PermissionRequestId,
   RequestDenied,
-  RequestFailed,
   RequestRan,
   type RequestState,
   RequestWaiting,
@@ -33,7 +20,7 @@ import {
   StandingGrantView,
   SupervisorActionsView,
 } from "@usine/api/conversation";
-import { DateTime, Option, Schema } from "effect";
+import { DateTime, Schema } from "effect";
 import {
   ada,
   conversationId,
@@ -43,7 +30,7 @@ import {
   errorResponse,
   grace,
 } from "~/lib/conversations/fixture";
-import type { Conversation, PermissionRequest } from "~/lib/conversations/timeline";
+import type { PermissionRequest } from "~/lib/conversations/timeline";
 
 const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 10, 19, 9, minute));
 
@@ -157,18 +144,7 @@ const ranAlways = (minute: number) =>
     endedAt: at(minute),
     result: '{"ok":true}',
   });
-export const deniedBy = (minute: number) => RequestDenied.make({ by: grace, at: at(minute) });
-/** A call that ada's standing grant covered, refused because the run was running. */
-export const failedUnderGrant = (minute: number) =>
-  RequestFailed.make({
-    allowance: CoveredByGrant.make({
-      by: ada,
-      at: at(minute),
-      grant: StandingGrantId.make("r-1:grant"),
-    }),
-    endedAt: at(minute),
-    error: "HTTP 409\nCannot retry run run-7502 while it is running.",
-  });
+const deniedBy = (minute: number) => RequestDenied.make({ by: grace, at: at(minute) });
 
 type Grant = typeof StandingGrantView.Type;
 
@@ -187,68 +163,6 @@ export const retryGrant = (overrides: Partial<Grant> = {}): Grant => ({
   revocable: true,
   ...overrides,
 });
-
-/**
- * Returns `record` with the turn that reports the outcomes of turn `turn`: the outcomes message
- * with `outcomes` as its Markdown, and `reply` as that turn's answer.
- */
-export const withFollowUp = (
-  record: Conversation,
-  turn: string,
-  outcomes: string,
-  reply: string,
-): Conversation => {
-  const last = Math.max(0, ...record.messages.map(({ sequence }) => sequence));
-  const id = followUpOf(TurnId.make(turn));
-  return {
-    ...record,
-    messages: [
-      ...record.messages,
-      OutcomesMessage.make({
-        conversation: record.conversation.id,
-        sequence: MessageSequence.make(last + 1),
-        turn: id,
-        format: defaultFormat,
-        body: MessageBody.make(outcomes),
-        createdAt: at(5),
-        role: "usine",
-        reports: TurnId.make(turn),
-      }),
-      SupervisorMessage.make({
-        conversation: record.conversation.id,
-        sequence: MessageSequence.make(last + 2),
-        turn: id,
-        format: defaultFormat,
-        body: MessageBody.make(reply),
-        createdAt: at(6),
-        role: "supervisor",
-      }),
-    ],
-    turns: [
-      ...record.turns,
-      {
-        id,
-        conversation: record.conversation.id,
-        member: ada,
-        message: MessageSequence.make(last + 1),
-        reply: defaultFormat,
-        queuedAt: at(5),
-        place: instancePlace,
-        ranOn: null,
-        state: Succeeded.make({
-          startedAt: at(5),
-          endedAt: at(6),
-          session: HarnessSession.make({
-            id: HarnessSessionId.make("saved-conversation"),
-            cwd: "/conversation",
-          }),
-          usage: Option.none(),
-        }),
-        notice: null,
-      },
-    ],
-  };
-};
 
 /** What the fake server answers for supervisor permissions; tests change it between steps. */
 export interface PermissionServer {

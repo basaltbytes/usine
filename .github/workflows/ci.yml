@@ -310,18 +310,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: git --version
-      - name: Install GitHub CLI for credential renewal and jq for server test collection
+      # The cache action finds only the entries that its own compression tool can read, and main
+      # saves them with zstd.
+      - name: Install GitHub CLI for credential renewal, jq for server test collection, and zstd for the cache
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends gh jq
+          apt-get install -y --no-install-recommends gh jq zstd
       - *pnpm
+      - *turbo-restore
       - *install
-      # Vitest starts the web browser during collection. The oxlint tests use
-      # node:test, which ignores Vitest tags.
-      - run: >-
-          pnpm turbo run test --concurrency=1
-          --filter='!@usine/web' --filter='!@usine/oxlint'
-          -- --tags-filter=git --passWithNoTests
+      - name: Run the tests tagged git
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          node scripts/ci/git-tests.mjs
       - run: node scripts/ci/turbo-cache.mjs verify
 
   # Runs the test of an attempt container's /tmp on rootless Podman, set up as
@@ -534,11 +535,13 @@ jobs:
       - run: pnpm turbo run build --filter=@usine/server
       - run: pnpm --filter @usine/server exec vitest run --project=latency
 
-  windows-changes:
+  # Decides which desktop jobs a pull request needs. Every other event runs them all.
+  desktop-changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 5
     outputs:
-      changed: ${{ steps.paths.outputs.changed }}
+      rune: ${{ steps.paths.outputs.rune }}
+      windows: ${{ steps.paths.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -549,26 +552,47 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            paths=$(git diff --name-only --no-renames "$BASE...$HEAD" -- apps/rune .github/release .github/workflows/{desktop-release,ci}.yml)
-            [ -n "$paths" ] || exit 0
-          fi
-          echo "changed=true" >> "$GITHUB_OUTPUT"
-      # The debug installer has no resources. Supply the live smoke test's server separately.
-      - if: steps.paths.outputs.changed == 'true'
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - if: steps.paths.outputs.changed == 'true'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+          # The files outside apps/rune are the script that the rune job runs and the ones that
+          # the app or its tests read.
+          rune=(
+            apps/rune
+            .github/workflows/ci.yml
+            scripts/ci/rune-core-dependencies.mjs
+            apps/docs/src/content/docs/guides/customize-the-desktop-app.md
+            packages/api/src/computer/sentences.json
+            packages/api/src/needs/needs.ts
+            packages/api/test/fixtures/computer-sentences.json
+          )
+          windows=(apps/rune .github/release .github/workflows/{desktop-release,ci}.yml)
+          changed() {
+            [ "$GITHUB_EVENT_NAME" != pull_request ] && return
+            paths=$(git diff --name-only --no-renames "$BASE...$HEAD" -- "$@") || exit
+            [ -n "$paths" ]
+          }
+          if changed "${rune[@]}"; then echo "rune=true" >> "$GITHUB_OUTPUT"; fi
+          if changed "${windows[@]}"; then echo "windows=true" >> "$GITHUB_OUTPUT"; fi
+
+  # The debug installer has no resources, so its live smoke test, the last step of rune-windows,
+  # takes the server from this job.
+  windows-server:
+    needs: desktop-changes
+    if: needs.desktop-changes.outputs.windows == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: pnpm
-      - if: steps.paths.outputs.changed == 'true'
-        run: |
+      - run: |
           pnpm install --frozen-lockfile
           node apps/rune/scripts/stage-server.mjs --out-dir "$RUNNER_TEMP/server"
           tar -czf "$RUNNER_TEMP/server.tar.gz" -C "$RUNNER_TEMP/server" .
-      - if: steps.paths.outputs.changed == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: windows-smoke-server
           path: ${{ runner.temp }}/server.tar.gz
@@ -577,10 +601,13 @@ jobs:
 
   # Pull requests restore the Rust cache that main saved and save none, as in the rune job.
   rune-windows:
-    needs: windows-changes
-    if: needs.windows-changes.outputs.changed == 'true'
+    needs: desktop-changes
+    if: needs.desktop-changes.outputs.windows == 'true'
     runs-on: ${{ vars.CI_BLACKSMITH_DESKTOP == 'true' && 'blacksmith-16vcpu-windows-2025' || 'windows-2025' }}
     timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
     env:
       CARGO_INCREMENTAL: "0"
     steps:
@@ -607,10 +634,18 @@ jobs:
       - name: Test that a script can't end the app
         run: cargo test --profile dev --manifest-path apps/rune/Cargo.toml --locked -p usine-rune --test cli_try_script
       - run: cargo build --manifest-path apps/rune/Cargo.toml --locked -p usine-rune
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: windows-smoke-server
-          path: server
+      # The job doesn't need windows-server, so that both run at the same time. The server is
+      # normally staged long before this step.
+      - name: Download the server that windows-server stages
+        timeout-minutes: 10
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          until gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name windows-smoke-server --dir server; do
+            echo "Couldn't download the artifact windows-smoke-server of run $GITHUB_RUN_ID. Trying again in 15 seconds."
+            sleep 15
+          done
       - name: Test the per-user installer with the debug executable
         run: |
           tar -xzf server/server.tar.gz -C server
@@ -626,6 +661,8 @@ jobs:
   # time for one. Pull requests restore the cache that main saved and save none of their own:
   # their copies filled the repository's 10 GB and GitHub then evicted main's.
   rune:
+    needs: desktop-changes
+    if: needs.desktop-changes.outputs.rune == 'true'
     runs-on: ${{ vars.CI_BLACKSMITH_DESKTOP == 'true' && 'blacksmith-8vcpu-ubuntu-2404' || 'ubuntu-latest' }}
     timeout-minutes: 45
     env:
@@ -703,8 +740,9 @@ jobs:
         packed,
         mutation,
         latency,
+        desktop-changes,
         rune,
-        windows-changes,
+        windows-server,
         rune-windows,
       ]
     runs-on: ubuntu-latest

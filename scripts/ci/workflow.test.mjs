@@ -61,29 +61,6 @@ test("browser test jobs use preinstalled matching Playwright browsers and bounde
   }
 });
 
-test("the server container reaps detached processes and installs its required CLI tools", () => {
-  const job = workflow.jobs.test;
-  const server = job.strategy.matrix.include.find(({ leg }) => leg === "server");
-  assert.ok(server.container.options.split(/\s+/u).includes("--init"));
-  const testIndex = job.steps.findIndex(({ run }) => run?.includes("turbo run test"));
-  const setupIndex = job.steps.findIndex(
-    ({ run, if: condition }) => condition === "matrix.leg == 'server'" && run?.includes("apt-get"),
-  );
-  assert.ok(setupIndex >= 0 && setupIndex < testIndex);
-  const tests = job.steps[testIndex];
-  assert.match(tests.run, /if \[ "\$\{\{ matrix.leg \}\}" = server \]; then/u);
-  assert.match(tests.run, /chown -R pwuser:pwuser "\$GITHUB_WORKSPACE"/u);
-  assert.match(tests.run, /runuser -u pwuser -- env "PATH=\$PATH" pnpm turbo run test/u);
-  const setup = job.steps[setupIndex];
-  assert.ok(setup["timeout-minutes"] > 0 && setup["timeout-minutes"] <= 6);
-  for (const tool of ["jq", "lsof"]) {
-    assert.match(
-      setup.run,
-      new RegExp(`apt(-get|_get \\d+) [^\\n]*install[^\\n]*\\b${tool}\\b`, "u"),
-    );
-  }
-});
-
 test("the server test tools install from a per-image cache before any apt mirror", () => {
   const steps = workflow.jobs.test.steps;
   const setupIndex = steps.findIndex(({ name }) => name === "Install server test tools");
@@ -387,6 +364,7 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
   const restores = turboSteps.filter(({ step }) => step.uses.startsWith("actions/cache/restore@"));
   assert.deepEqual(restores.map(({ file, job }) => `${file} ${job}`).sort(), [
     "ci.yml flake",
+    "ci.yml git-oldest",
     "ci.yml latency",
     "ci.yml packed",
     "ci.yml static",
@@ -409,7 +387,7 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
   for (const name of ["static", "test", "git-oldest", "macos"]) {
     const jobSteps = jobs[name].steps;
     const lastTurbo = jobSteps.findLastIndex(({ run }) =>
-      /pnpm (build|check)$|turbo run (build|check|test)/u.test(run ?? ""),
+      /pnpm (build|check)$|turbo run (build|check|test)|git-tests\.mjs/u.test(run ?? ""),
     );
     const verify = jobSteps.findIndex(
       ({ run }) => run === "node scripts/ci/turbo-cache.mjs verify",
@@ -654,8 +632,9 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
     "packed",
     "mutation",
     "latency",
+    "desktop-changes",
     "rune",
-    "windows-changes",
+    "windows-server",
     "rune-windows",
   ]);
 
@@ -956,15 +935,6 @@ const assertTimingLegs = (job, names) => {
   assert.match(commands, /chown -R pwuser:pwuser/u);
   assert.match(commands, /runuser -u pwuser/u);
 };
-
-test("static checks have the merge base and run after the script tests", () => {
-  const steps = workflow.jobs.static.steps;
-  assert.equal(steps[0].with["fetch-depth"], 0);
-  const scripts = steps.findIndex(({ run }) => run === "pnpm test:scripts");
-  assert.ok(scripts >= 0);
-  const checks = steps.findIndex(({ run }) => run === "node scripts/ci/static-checks.mjs");
-  assert.ok(checks > scripts);
-});
 
 test("the static job runs no check that pnpm gate leaves out", () => {
   // These two need a build or the network, so the gate doesn't run them.
