@@ -1,12 +1,17 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
+import { SupervisorUnavailable } from "@usine/agents/supervisor";
 import { RequestPermissions } from "@usine/core/access";
 import { cancelTurn, type Turn } from "@usine/core/conversation";
-import { DateTime, Deferred, Effect, Fiber, Layer, Option, Ref, Schedule } from "effect";
+import { Clock, DateTime, Deferred, Effect, Fiber, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { Conversations } from "../../src/conversation/conversations.ts";
 import type { PermissionStore } from "../../src/conversation/permissions/store.ts";
-import { ConversationStore, ConversationStoreError } from "../../src/conversation/store.ts";
+import {
+  ConversationStore,
+  ConversationStoreError,
+  TurnConflict,
+} from "../../src/conversation/store.ts";
 import {
   ada,
   as,
@@ -18,7 +23,7 @@ import {
   request,
   until,
 } from "./fixture.ts";
-import { script } from "./harness.ts";
+import { available, script, seat } from "./harness.ts";
 
 type Store = ConversationStore["Service"];
 
@@ -41,68 +46,221 @@ const changing = (
     ),
   ).pipe(Layer.provideMerge(store));
 
-/** `store`, whose writes that end a turn fail while `failures` is above zero, which each lowers. */
-const refusingEnds = (
+type EndWrite = "answer" | "transition";
+
+/** `store`, whose writes that end a turn run `guard` first, which can refuse them. */
+const guardingEnds = (
   store: Layer.Layer<ConversationStore | PermissionStore>,
-  failures: Ref.Ref<number>,
-  refused: Effect.Effect<unknown> = Effect.void,
-) => {
-  const guard = <A, E>(write: Effect.Effect<A, E>) =>
-    Effect.gen(function* () {
-      const left = yield* Ref.getAndUpdate(failures, (count) => Math.max(0, count - 1));
-      if (left === 0) return yield* write;
-      yield* refused;
-      return yield* full;
-    });
-  return changing(store, (stored) => ({
-    answer: (from, to, reply) => guard(stored.answer(from, to, reply)),
+  guard: (
+    write: EndWrite,
+    turn: Turn,
+  ) => Effect.Effect<void, ConversationStoreError | TurnConflict>,
+) =>
+  changing(store, (stored) => ({
+    answer: (from, to, reply) =>
+      Effect.andThen(guard("answer", from), stored.answer(from, to, reply)),
     transition: (from, to) =>
       to.state._tag === "Succeeded" || to.state._tag === "Failed" || to.state._tag === "Canceled"
-        ? guard(stored.transition(from, to))
+        ? Effect.andThen(guard("transition", from), stored.transition(from, to))
         : stored.transition(from, to),
   }));
-};
 
-/** Runs `effect` while the test clock advances, however late a retry starts to wait. */
-const advancing = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.raceFirst(effect, Effect.forever(TestClock.adjust("1 second")));
+/** Records when each guarded write runs, and completes `first` at the first one. */
+const recordingEnds = Effect.gen(function* () {
+  const writes = yield* Ref.make<ReadonlyArray<readonly [EndWrite, number]>>([]);
+  const first = yield* Deferred.make<void>();
+  return {
+    writes: Ref.get(writes),
+    first: Deferred.await(first),
+    record: (write: EndWrite) =>
+      Effect.gen(function* () {
+        const at = yield* Clock.currentTimeMillis;
+        yield* Ref.update(writes, (all) => [...all, [write, at] as const]);
+        yield* Deferred.succeed(first, undefined);
+        return at;
+      }),
+  };
+});
+
+const failureMessage = (turn: Turn | undefined) =>
+  turn?.state._tag === "Failed" && turn.state.failure._tag === "TurnError"
+    ? turn.state.failure.message
+    : turn?.state._tag;
+
+const eventsLost = "usine couldn't store the turn's events.";
 
 describe("a conversation store that fails while a turn runs", () => {
   it.effect.each([
-    { end: "answers", dies: false, expected: "Succeeded" },
-    { end: "fails", dies: true, expected: "Failed" },
+    { end: "answers", dies: false, write: "answer" as const, expected: "Succeeded" },
+    { end: "fails", dies: true, write: "transition" as const, expected: "Failed" },
   ])(
-    "stores the end of a turn that $end while the store fails for a moment",
-    ({ dies, expected }) =>
+    "stores the end of a turn that $end once the store's lock clears before the last retry",
+    ({ dies, write, expected }) =>
       Effect.gen(function* () {
         const store = yield* memoryStore;
-        const failures = yield* Ref.make(2);
-        const { layer } = yield* conversations(refusingEnds(store, failures), {
-          scripts: [{ ...script("kept"), dies }],
-        });
+        const { writes, first, record } = yield* recordingEnds;
+        const { layer } = yield* conversations(
+          guardingEnds(store, (kind) =>
+            Effect.flatMap(record(kind), (at) => (at < 2500 ? full : Effect.void)),
+          ),
+          { scripts: [{ ...script("kept"), dies }] },
+        );
         yield* Effect.gen(function* () {
           const service = yield* Conversations;
           const { conversation } = yield* service.start(request("Question"), as(ada));
-          const { turns } = yield* service.read(conversation.id).pipe(
-            Effect.repeat({
-              until: ({ turns: [turn] }) =>
-                turn?.state._tag === "Succeeded" || turn?.state._tag === "Failed",
-              schedule: Schedule.spaced("1 second"),
-            }),
-            advancing,
-          );
+          yield* first;
+          yield* TestClock.adjust("1 minute");
+          const { turns } = yield* service.read(conversation.id);
           assert.deepStrictEqual(states(turns), [expected]);
+          const tried = yield* writes;
+          assert.deepStrictEqual(
+            tried,
+            [0, 1000, 2000, 3000].map((at) => [write, at]),
+          );
         }).pipe(asOperator, Effect.provide(layer));
       }).pipe(Effect.scoped),
   );
 
-  it.effect("returns the store's error to a waiting cancel, and cancels the turn afterwards", () =>
+  it.effect.each([
+    {
+      policy: "stops after three retries when the store keeps failing",
+      refusal: () => Effect.fail(full),
+      times: [0, 1000, 2000, 3000],
+    },
+    {
+      policy: "doesn't retry when the stored turn changed",
+      refusal: ({ id }: Turn) => Effect.fail(TurnConflict.make({ turn: id, expected: "Running" })),
+      times: [0],
+    },
+  ])("$policy", ({ refusal, times }) =>
     Effect.gen(function* () {
       const store = yield* memoryStore;
-      const failures = yield* Ref.make(Number.POSITIVE_INFINITY);
-      const refused = yield* Deferred.make<void>();
+      const { writes, first, record } = yield* recordingEnds;
       const { layer } = yield* conversations(
-        refusingEnds(store, failures, Deferred.succeed(refused, undefined)),
+        guardingEnds(store, (kind, turn) =>
+          Effect.gen(function* () {
+            yield* record(kind);
+            return yield* refusal(turn);
+          }),
+        ),
+        { scripts: [script("lost")] },
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation } = yield* service.start(request("Question"), as(ada));
+        yield* first;
+        yield* TestClock.adjust("1 minute");
+        const tried = yield* writes;
+        assert.deepStrictEqual(
+          tried,
+          times.map((at) => ["answer", at]),
+        );
+        const { turns } = yield* service.read(conversation.id);
+        assert.deepStrictEqual(states(turns), ["Running"]);
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("tries again to store that a running turn was canceled", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const never = yield* Deferred.make<void>();
+      const opened = yield* Deferred.make<void>();
+      const { writes, first, record } = yield* recordingEnds;
+      const { layer } = yield* conversations(
+        guardingEnds(store, (kind) =>
+          Effect.flatMap(record(kind), (at) => (at < 2500 ? full : Effect.void)),
+        ),
+        {
+          scripts: [script("never sent", Option.some(never))],
+          sandbox: {
+            ...available,
+            open: () => Effect.as(Deferred.succeed(opened, undefined), seat),
+          },
+        },
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation, turns } = yield* service.start(request("Question"), as(ada));
+        const [turn] = turns;
+        if (turn === undefined) return assert.fail("The conversation has no turn");
+        yield* Deferred.await(opened);
+        const waiting = yield* service
+          .cancel(conversation.id, turn.id, grace.login)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* first;
+        yield* TestClock.adjust("1 minute");
+        const canceled = yield* Fiber.join(waiting);
+        assert.strictEqual(canceled.state._tag, "Canceled");
+        const tried = yield* writes;
+        assert.deepStrictEqual(
+          tried,
+          [0, 1000, 2000, 3000].map((at) => ["transition", at]),
+        );
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("ends a turn as canceled when a member cancels it between two tries", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const { writes, first, record } = yield* recordingEnds;
+      const { layer } = yield* conversations(
+        guardingEnds(store, (kind) =>
+          Effect.flatMap(record(kind), (at) => (at < 1000 ? full : Effect.void)),
+        ),
+        { scripts: [script("too late")] },
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation, turns } = yield* service.start(request("Question"), as(ada));
+        const [turn] = turns;
+        if (turn === undefined) return assert.fail("The conversation has no turn");
+        yield* first;
+        const waiting = yield* service
+          .cancel(conversation.id, turn.id, grace.login)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* TestClock.adjust("1 minute");
+        const canceled = yield* Fiber.join(waiting);
+        assert.strictEqual(canceled.state._tag, "Canceled");
+        const tried = yield* writes;
+        assert.deepStrictEqual(tried, [
+          ["answer", 0],
+          ["answer", 1000],
+        ]);
+        const { messages } = yield* service.read(conversation.id);
+        assert.deepStrictEqual(
+          messages.map(({ role }) => role),
+          ["member"],
+          "the canceled turn stores no reply",
+        );
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    {
+      outcome: "cancels the turn itself for a waiting cancel when only the answer can't be stored",
+      refused: ["answer"],
+      expected: "Canceled",
+    },
+    {
+      outcome: "returns the store's error to a waiting cancel when no end can be stored",
+      refused: ["answer", "transition"],
+      expected: "ConversationStoreError",
+    },
+  ])("$outcome", ({ refused, expected }) =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const refusing = yield* Ref.make<ReadonlyArray<string>>(refused);
+      const { writes, first, record } = yield* recordingEnds;
+      const { layer } = yield* conversations(
+        guardingEnds(store, (kind) =>
+          Effect.gen(function* () {
+            yield* record(kind);
+            if ((yield* Ref.get(refusing)).includes(kind)) return yield* full;
+          }),
+        ),
         { scripts: [script("lost")] },
       );
       yield* Effect.gen(function* () {
@@ -110,38 +268,97 @@ describe("a conversation store that fails while a turn runs", () => {
         const { conversation, turns } = yield* service.start(request("Question"), as(ada));
         const [turn] = turns;
         if (turn === undefined) return assert.fail("The conversation has no turn");
-        yield* Deferred.await(refused);
+        yield* first;
         const waiting = yield* service
           .cancel(conversation.id, turn.id, grace.login)
-          .pipe(Effect.flip, Effect.forkChild({ startImmediately: true }));
-        const error = yield* Fiber.join(waiting).pipe(advancing);
-        assert.strictEqual(error._tag, "ConversationStoreError");
+          .pipe(
+            Effect.match({ onFailure: ({ _tag }) => _tag, onSuccess: ({ state }) => state._tag }),
+            Effect.forkChild({ startImmediately: true }),
+          );
+        yield* TestClock.adjust("1 minute");
+        const outcome = yield* Fiber.join(waiting);
+        assert.strictEqual(outcome, expected);
+        const tried = yield* writes;
+        assert.deepStrictEqual(
+          tried.map(([kind]) => kind),
+          ["answer", "answer", "answer", "answer", "transition"],
+          "the worker tries the answer, and then the cancel tries its own write once",
+        );
 
-        yield* Ref.set(failures, 0);
+        yield* Ref.set(refusing, []);
         const canceled = yield* service.cancel(conversation.id, turn.id, grace.login);
         assert.strictEqual(canceled.state._tag, "Canceled");
       }).pipe(asOperator, Effect.provide(layer));
     }).pipe(Effect.scoped),
   );
 
-  it.live("ends a session whose events can't be stored, before it answers", () =>
+  it.live("ends a session that waits to offer an event when its events can't be stored", () =>
     Effect.gen(function* () {
       const store = yield* memoryStore;
       const never = yield* Deferred.make<void>();
+      const released = yield* Deferred.make<void>();
       const { layer } = yield* conversations(
         changing(store, () => ({ append: () => Effect.fail(full) })),
-        { scripts: [script("never sent", Option.some(never)), script("unused")] },
+        {
+          scripts: [
+            {
+              ...script("never sent", Option.some(never)),
+              // More events than wait to be stored.
+              events: Array.from({ length: 180 }, (_, index) => `Step ${index}`),
+            },
+          ],
+          sandbox: {
+            ...available,
+            open: () =>
+              Effect.acquireRelease(Effect.succeed(seat), () =>
+                Deferred.succeed(released, undefined),
+              ),
+          },
+        },
       );
       yield* Effect.gen(function* () {
         const service = yield* Conversations;
         const { conversation } = yield* service.start(request("Question"), as(ada));
         const { turns } = yield* until(conversation.id, ([turn]) => turn?.state._tag === "Failed");
-        const state = turns[0]?.state;
-        assert.strictEqual(
-          state?._tag === "Failed" && state.failure._tag === "TurnError"
-            ? state.failure.message
-            : state?._tag,
-          "usine couldn't store the turn's events.",
+        const ended = yield* Deferred.isDone(released);
+        assert.isTrue(ended, "the session ended before its turn");
+        assert.strictEqual(failureMessage(turns[0]), eventsLost);
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("fails an answered turn whose last events can't be stored", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const answered = yield* Deferred.make<void>();
+      const { layer } = yield* conversations(
+        changing(store, () => ({
+          append: () =>
+            Deferred.await(answered).pipe(
+              // The session is over when the write fails.
+              Effect.andThen(Effect.sleep("20 millis")),
+              Effect.andThen(Effect.fail(full)),
+            ),
+        })),
+        {
+          scripts: [script("lost")],
+          sandbox: {
+            ...available,
+            save: () => Effect.asVoid(Deferred.succeed(answered, undefined)),
+          },
+        },
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation } = yield* service.start(request("Question"), as(ada));
+        const { turns, messages } = yield* until(
+          conversation.id,
+          ([turn]) => turn?.state._tag === "Failed" || turn?.state._tag === "Succeeded",
+        );
+        assert.strictEqual(failureMessage(turns[0]), eventsLost);
+        assert.deepStrictEqual(
+          messages.map(({ role }) => role),
+          ["member"],
         );
       }).pipe(asOperator, Effect.provide(layer));
     }).pipe(Effect.scoped),
@@ -179,5 +396,55 @@ describe("a conversation store that fails while a turn runs", () => {
         assert.lengthOf(observed, 2, "the canceled turn opens no session");
       }).pipe(asOperator, Effect.provide(layer));
     }).pipe(Effect.scoped),
+  );
+});
+
+describe("a conversation that can't be saved after its answer", () => {
+  const unsaved =
+    "The answer above is complete, but usine couldn't save the conversation, so the supervisor won't remember this turn. The disk is full";
+
+  it.live.each([
+    { session: "no text", events: [], answer: "Done", texts: ["Done"], failure: unsaved },
+    {
+      session: "its answer as a text",
+      events: ["Checking…", "Done\n"],
+      answer: "Done",
+      texts: ["Checking…", "Done\n"],
+      failure: unsaved,
+    },
+    {
+      session: "a blank answer",
+      events: ["Checking…"],
+      answer: "\n",
+      texts: ["Checking…"],
+      failure: "The disk is full",
+    },
+  ])(
+    "refers only to an answer that stays readable, once, after a session with $session",
+    ({ events, answer, texts, failure }) =>
+      Effect.gen(function* () {
+        const store = yield* memoryStore;
+        const { layer } = yield* conversations(store, {
+          scripts: [{ ...script(answer), events }],
+          sandbox: {
+            ...available,
+            save: () => Effect.fail(SupervisorUnavailable.make({ message: "The disk is full" })),
+          },
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* Conversations;
+          const { conversation } = yield* service.start(request("Question"), as(ada));
+          const { turns } = yield* until(
+            conversation.id,
+            ([turn]) => turn?.state._tag === "Failed",
+          );
+          assert.strictEqual(failureMessage(turns[0]), failure);
+          const stored = yield* service.events(conversation.id, 0, 100);
+          assert.deepStrictEqual(
+            stored.flatMap(({ event }) => (event._tag === "TextOutput" ? [event.text] : [])),
+            texts,
+          );
+        }).pipe(asOperator, Effect.provide(layer));
+      }).pipe(Effect.scoped),
   );
 });

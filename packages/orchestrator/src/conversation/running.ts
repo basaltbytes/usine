@@ -54,9 +54,12 @@ export const turnRecord = Effect.fnUntraced(function* (
 });
 export type TurnRecord = Effect.Success<ReturnType<typeof turnRecord>>;
 
+/** How often the write of a turn's end is tried again, one second apart. */
+const END_RETRIES = 3;
+
 /**
- * Stores with `write` that a turn ended as `next`, and returns the stored end. Tries again a few
- * times when the store fails.
+ * Stores with `write` that a turn ended as `next`, and returns the stored end. Tries again
+ * `END_RETRIES` times when the store fails.
  */
 export const storeEnd = Effect.fn("Conversations.ended")(function* (
   next: EndedTurn,
@@ -65,14 +68,28 @@ export const storeEnd = Effect.fn("Conversations.ended")(function* (
   const fields = { conversation: next.conversation, turn: next.id, end: next.state._tag };
   yield* Effect.annotateCurrentSpan(fields);
   const stored = yield* write.pipe(
-    Effect.tapErrorTag("ConversationStoreError", ({ operation }) =>
-      Effect.logWarning("The supervisor turn's end could not be stored", { ...fields, operation }),
+    Effect.retry(($) =>
+      $(Schedule.spaced("1 second")).pipe(
+        Schedule.while(({ input }) => input._tag === "ConversationStoreError"),
+        Schedule.upTo({ times: END_RETRIES }),
+        // `while` and `upTo` end the schedule before `tap` sees a failure that isn't retried.
+        Schedule.tap(({ input, attempt, duration }) =>
+          Effect.logInfo("The supervisor turn's end could not be stored; trying again", {
+            ...fields,
+            ...(input._tag === "ConversationStoreError" && { operation: input.operation }),
+            retry: attempt,
+            delay: duration,
+          }),
+        ),
+      ),
     ),
-    Effect.retry({
-      while: ({ _tag }) => _tag === "ConversationStoreError",
-      times: 3,
-      schedule: Schedule.spaced("1 second"),
-    }),
+    Effect.tapErrorTag("ConversationStoreError", ({ operation }) =>
+      Effect.logWarning("The supervisor turn's end could not be stored; not trying again", {
+        ...fields,
+        operation,
+        retries: END_RETRIES,
+      }),
+    ),
   );
   if (stored.state._tag === "Canceled" && next.state._tag !== "Canceled")
     yield* Effect.logInfo("The supervisor turn ended after its cancellation; it is canceled", {

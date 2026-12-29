@@ -614,7 +614,7 @@ describe("conversations with the supervisor", () => {
             events.flatMap(({ turn, event }) =>
               turn === done.turns[1]?.id && event._tag === "TextOutput" ? [event.text] : [],
             ),
-            ["Working on: unsaved answer"],
+            ["Working on: unsaved answer", "unsaved answer"],
             "the answer that the failure refers to stays readable",
           );
           assert.strictEqual(done.turns[1]?.restarted, "replayed");

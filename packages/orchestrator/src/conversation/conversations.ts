@@ -1,5 +1,6 @@
 import { posting, type QueuedMessage } from "./posting.ts";
 import { dispatchEvents } from "./events/dispatch.ts";
+import { supervisor, supervisorAgent } from "@usine/agents/harness";
 import type { Harnesses } from "@usine/agents/harness/registry";
 import {
   SeatRequest,
@@ -13,6 +14,7 @@ import type { RanOn } from "@usine/core/computer";
 import {
   AgentSessionId,
   type AgentSessionEvent,
+  RoleSession,
   SessionTokensUpdated,
 } from "@usine/core/agent/session";
 import { ChangeBus } from "@usine/core/changes";
@@ -74,7 +76,8 @@ import { earlierMessages, earlierPart } from "./earlier.ts";
 import { Conversations, SupervisorSourceTrees } from "./service.ts";
 import { Permissions } from "./permissions/permissions.ts";
 import type { PermissionStoreError } from "./permissions/store.ts";
-import { answerUnsaved, TurnStopped } from "./turn-stopped.ts";
+import { TurnStopped } from "./turn-stopped.ts";
+import { watchAnswer } from "./unsaved-answer.ts";
 import { resolvePlaces, type TurnPlacement } from "./places.ts";
 import { ConversationStore } from "./store.ts";
 import { causeFields } from "./cause-fields.ts";
@@ -201,7 +204,7 @@ export const conversationsLayer = Layer.effect(
 
     /**
      * Runs `running` at its placement with the member's access and passes each session event to
-     * `observe`. Records the turn's sign-in once the seat is open. A turn that starts a new harness
+     * `emit`. Records the turn's sign-in once the seat is open. A turn that starts a new harness
      * session after earlier messages, such as when the harness no longer has the saved one, sends
      * them again: it records the restart before the session opens, and again once the harness
      * reports the session.
@@ -213,7 +216,7 @@ export const conversationsLayer = Layer.effect(
       running: RunningTurn,
       { placement, brain }: TurnPlacement,
       turn: Pick<TurnRecord, "restart" | "signIn">,
-      observe: (event: AgentSessionEvent) => Effect.Effect<void>,
+      emit: (event: AgentSessionEvent) => Effect.Effect<void>,
     ) =>
       Effect.gen(function* () {
         const { conversation } = record;
@@ -222,6 +225,13 @@ export const conversationsLayer = Layer.effect(
         const unavailable = ({ message }: SupervisorUnavailable) => stopped(message);
         const { supervisorPersona } = yield* settings;
         const supervisorBrain = yield* brain.pipe(Effect.mapError(unavailable));
+        const session = RoleSession.make({
+          id: AgentSessionId.make(conversation.id),
+          role: supervisor.name,
+          agent: supervisorAgent,
+          brain: supervisorBrain,
+        });
+        const { observe, unsaved } = yield* watchAnswer(session, emit);
         const message = record.messages.find(({ sequence }) => sequence === running.message);
         if (message === undefined)
           return yield* Effect.die(new Error(`Turn ${running.id} has no stored message`));
@@ -280,7 +290,7 @@ export const conversationsLayer = Layer.effect(
         const seat = yield* placement
           .open(
             SeatRequest.make({
-              conversation: AgentSessionId.make(conversation.id),
+              conversation: session.id,
               harness: supervisorBrain.harness,
               model: supervisorBrain.model,
               sources: trees,
@@ -331,7 +341,7 @@ export const conversationsLayer = Layer.effect(
             .run(
               placement.run,
               SupervisorTurn.make({
-                session: AgentSessionId.make(conversation.id),
+                session: session.id,
                 brain: supervisorBrain,
                 seat,
                 saved: reopened,
@@ -391,7 +401,7 @@ export const conversationsLayer = Layer.effect(
         // The next turn reopens this turn's session only if its state was saved.
         yield* placement
           .save(seat)
-          .pipe(Effect.mapError(({ message }) => answerUnsaved(reply, message)));
+          .pipe(Effect.catchTag("SupervisorUnavailable", ({ message }) => unsaved(reply, message)));
         return {
           reply,
           sources: trees.map(({ repository, revision }) =>
@@ -478,8 +488,6 @@ export const conversationsLayer = Layer.effect(
               Effect.andThen(Ref.update(storedEvents, (count) => count + batch.length)),
             ),
         ),
-        // Nothing reads the queue after a failure, so a session that still offers events can't wait.
-        Effect.ensuring(Queue.shutdown(events)),
         Effect.forkScoped,
       );
       const turn = yield* turnRecord(store, started, place);
@@ -519,7 +527,8 @@ export const conversationsLayer = Layer.effect(
             Effect.map((by) => ({ _tag: "Canceled" as const, by })),
           ),
         ),
-        // An answer whose events can't be stored is lost, so the session ends at once.
+        // An answer whose events can't be stored is lost, so the session ends at once, also while it
+        // waits to offer an event.
         Effect.raceFirst(Effect.andThen(Fiber.join(persister), Effect.never)),
         Effect.tap(Effect.andThen(Queue.end(events), Fiber.join(persister))),
         Effect.result,
