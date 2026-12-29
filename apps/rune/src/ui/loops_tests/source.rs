@@ -315,7 +315,9 @@ fn leave_and_reopen(rt: &mut Runtime<AppState>) {
     if rt.state.workspace.len() > 1 {
         rt.update(|s, _| run(s, "tab.close:1"));
         rt.frame(0.1);
-        click_key(rt, DISCARD);
+        if rt.find(DISCARD).is_some() {
+            click_key(rt, DISCARD);
+        }
     }
     assert_eq!(rt.state.route, Route::Overview);
     rt.update(|s, _| open_page(s, loops));

@@ -122,16 +122,14 @@ fn a_pull_request_opens_the_tab_of_its_task() {
         run(&mut rt, &format!("tab.open:{open}"));
         assert_eq!(numbers(&rt), [142]);
     }
-    let rings = rt.state.workspace.tabs()[0].rings;
     run(&mut rt, &format!("tab.open-behind:{PULL}"));
     let commands = sent(&mut rx);
     assert!(commands.is_empty(), "{commands:?}");
-    assert_eq!(rt.state.workspace.tabs()[0].rings, rings + 1);
 
     run(&mut rt, "tab.open:nav.overview");
     run(&mut rt, &format!("tab.open-behind:{PULL}"));
     assert_eq!(rt.state.route, Route::Overview);
-    assert_eq!(rt.state.workspace.tabs()[0].rings, rings + 2);
+    assert_eq!(rt.state.workspace.tabs()[0].rings, 1);
     rt.state.hover_detail(&DetailKey::Task(key(188)), true);
     run(&mut rt, PULL);
     assert_eq!(rt.state.workspace.selected_position(), 0);
@@ -157,11 +155,6 @@ fn a_number_selects_its_own_tab_or_one_that_shows_its_task() {
     assert_eq!((number(&rt), numbers(&rt)), (188, vec![188]));
     let title = format!("#142 {}", task.title);
     assert_eq!(rt.state.tab_title(rt.state.workspace.selected()), title);
-    let path = breadcrumbs(&rt);
-    assert!(
-        path.iter().any(|(name, _)| name == "Issue #142"),
-        "{path:?}"
-    );
 
     run(&mut rt, "tab.reopen");
     assert_eq!((number(&rt), numbers(&rt)), (142, vec![142, 188]));

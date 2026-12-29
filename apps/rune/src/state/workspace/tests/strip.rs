@@ -210,24 +210,21 @@ fn the_menu_of_a_conversation_opens_it_beside_the_page() {
 fn a_background_click_leaves_the_repository_filter_of_the_open_tasks() {
     const SDK: &str = "tasks-repo-pill-acme/sdk";
     const ROW: &str = "task-row-acme/core#142";
-    let clicks: [fn(&mut Runtime<AppState>, &str); 2] = [primary_click, setup::middle_click];
-    for click_behind in clicks {
-        let (mut rt, _rx) = open("task-multi-repo", 860.0, |_| {});
-        run(&mut rt, "tab.open:nav.tasks:core");
-        click(&mut rt, "tasks-repo-pill-acme/core");
-        press(&mut rt, shortcut('1'));
-        click_behind(&mut rt, SDK);
-        assert_eq!(rt.state.workspace.tabs()[1].rings, 1);
-        press(&mut rt, shortcut('2'));
-        assert!(rt.find(ROW).is_some());
+    let (mut rt, _rx) = open("task-multi-repo", 860.0, |_| {});
+    run(&mut rt, "tab.open:nav.tasks:core");
+    click(&mut rt, "tasks-repo-pill-acme/core");
+    press(&mut rt, shortcut('1'));
+    primary_click(&mut rt, SDK);
+    assert_eq!(rt.state.workspace.tabs()[1].rings, 1);
+    press(&mut rt, shortcut('2'));
+    assert!(rt.find(ROW).is_some());
 
-        // Without such a tab, the new one shows the repository of the pill.
-        press(&mut rt, shortcut('w'));
-        click_behind(&mut rt, SDK);
-        assert_eq!(rt.state.workspace.len(), 2);
-        press(&mut rt, shortcut('2'));
-        assert!(rt.find(ROW).is_none());
-    }
+    // Without such a tab, the new one shows the repository of the pill.
+    press(&mut rt, shortcut('w'));
+    primary_click(&mut rt, SDK);
+    assert_eq!(rt.state.workspace.len(), 2);
+    press(&mut rt, shortcut('2'));
+    assert!(rt.find(ROW).is_none());
 }
 
 /// The key of the element with the focus.

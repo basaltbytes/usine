@@ -188,18 +188,36 @@ When you turn tabs off, the page of the selected tab stays and the other tabs cl
 
 While tabs are off, a click with **Command** or **Ctrl** and a click with the middle mouse button open a page as any click does. The [`tab` commands](#change-keyboard-shortcuts) don't run, and the app doesn't use their default shortcuts.
 
-The rest of this section describes the app with tabs on. The app opens pages in tabs at the top of the window, and the path moves to the first row of the page. A page you open replaces the page in the current tab. If a tab already shows that page, the app selects the tab instead. If a tab shows the task of a pull request, opening that pull request selects the tab. A pull request that you open before its task keeps its own tab, and the two tabs can then show the same task. **Loops**, **Conversations**, and the settings and administration pages use one tab each, whichever project, conversation, or entity you open in them.
+The rest of this section describes the app with tabs on. The app opens pages in tabs at the top of the window. The path moves to the first row of the page and has only the pages above it, such as **Core › Tasks** for a task. A page without a page above it, such as **Overview** or **Board**, has no path.
 
-- To open a page in a new tab and stay on the current page, hold **Command** on macOS or **Ctrl** on Windows and Linux while you select a link, or select it with the middle mouse button. A run you open this way opens on its own page, not in the drawer. If a tab already shows the page, that tab flashes.
-- You can also right-click a row, such as a task or a conversation, and select **Open in new tab**.
-- To open a new tab with a page of your choice, select **+** or press **Command+T** on macOS or **Ctrl+T** on Windows and Linux. Then choose the page in the command palette. In the open palette, **Command+Enter** or **Ctrl+Enter** opens the selected page in a new tab too.
-- To switch tabs, select one, or press **Command+1** to **Command+8** on macOS or **Ctrl+1** to **Ctrl+8** on Windows and Linux. **9** in place of the number selects the last tab. The command palette lists the open tabs under **Tabs**. When a tab has the keyboard focus, the arrow keys select the tab beside it, and the menu key or **Shift+F10** opens its menu.
+One tab at a time can be the _temporary tab_: the next page that you open with a click takes its place. Every other tab is a normal tab, which keeps its page until you close it.
+
+- To open an item in the temporary tab, select it with a click, or press **Space** while it has the keyboard focus. An item is a row, a card, an entry of the sidebar, or a link to a page. The temporary tab moves to the right of the current tab. If the item is on the page of the temporary tab, that page stays in a normal tab, and the item opens in a new temporary tab after it.
+- To open an item in a normal tab, double-click it, select it with the middle mouse button, or press **Enter** while it has the keyboard focus. You can also right-click it and select **Open in new tab**.
+- To open an item in a normal tab and stay on the current page, hold **Command** on macOS or **Ctrl** on Windows and Linux while you select it. If a tab already shows the page, that tab flashes.
+- To open a page of your choice in a normal tab, select **+**, or press **Command+T** on macOS or **Ctrl+T** on Windows and Linux. Then choose the page in the command palette. Every page that you open from the command palette gets a normal tab.
+- To make the temporary tab a normal one, double-click it, drag it, press **Enter** while it has the keyboard focus, or right-click it and select **Keep open**. The app also keeps it when you type on its page or change a setting there. A filter, a folded lane, or an action such as **Merge** doesn't keep it.
+
+If a tab already shows the page that you open, the app selects that tab. If a tab shows the task of a pull request, opening that pull request selects the tab. A pull request that you open before its task keeps its own tab, and the two tabs can then show the same task. **Loops**, **Conversations**, and the settings and administration pages use one tab each, whichever project, conversation, or entity you open in them.
+
+A run opens on its own page. To open it in the drawer over the current page, right-click the run and select **Open in drawer**. The menu has this entry while the page on screen isn't a run.
+
+To arrange, switch, and close tabs:
+
 - To change the order of the tabs, drag one.
-- To close a tab, select its close button, or press **Command+W** on macOS or **Ctrl+W** on Windows and Linux. Right-click a tab for **Close others** and **Close to the right**. With **Shift**, **Command+T** or **Ctrl+T** opens the last closed tab again. The app remembers 10 closed tabs for each connection.
+- To pin a tab, right-click it and select **Pin**, or drag it among the pinned tabs. Pinned tabs come first and show a pin in place of the close button. To unpin a tab, select its pin.
+- To switch tabs, select one, or press **Command+1** to **Command+8** on macOS or **Ctrl+1** to **Ctrl+8** on Windows and Linux. **9** in place of the number selects the last tab. When a tab has the keyboard focus, the arrow keys select the tab beside it, and the menu key or **Shift+F10** opens its menu.
+- To go back to the tab that you used before, press **Control+Tab**. If you hold **Control**, the app lists the tabs in the order of their last use. Press **Tab** to go down the list, or **Shift+Tab** to go up, and release **Control** to select a tab. **Esc** closes the list.
+- If the tabs don't fit, scroll them sideways, or select the button with the number of tabs to list all of them. The command palette also lists them under **Tabs**.
+- To close a tab, select its close button, select the tab with the middle mouse button, or press **Command+W** on macOS or **Ctrl+W** on Windows and Linux. The tab that you used last is then on screen. A pinned tab stays open: the shortcut selects the last used tab that isn't pinned. To close a pinned tab, right-click it and select **Close**.
+- To close several tabs, right-click a tab and select **Close others** or **Close to the right**. Pinned tabs stay open.
+- To open the last closed tab again, press **Shift+Command+T** on macOS or **Ctrl+Shift+T** on Windows and Linux. The app remembers 10 closed tabs for each connection.
 
-Each tab keeps its scroll position, filters, folded files and lanes, and messages you haven't sent. An edit icon marks a tab with unsaved changes. If you open another page from there, it opens in a new tab. The app asks before it discards the changes, for example when you close the tab, open another entity in it, or switch connections.
+To copy the address of a page in the web UI, right-click its tab and select **Copy link**. The menu leaves this entry out when the instance has no web UI.
 
-When you restart the app or return to a saved connection, its tabs come back with their scroll positions. Unsaved changes and messages you haven't sent don't come back after a restart.
+Each tab keeps its scroll position, filters, folded files and lanes, and messages you haven't sent. An edit icon marks a tab with unsaved changes. The app asks before it discards the changes, for example when you close the tab, open another entity in it, or switch connections.
+
+When you restart the app or return to a saved connection, its tabs come back with their scroll positions. The temporary tab is still temporary, and the pinned tabs are still pinned. Unsaved changes and messages you haven't sent don't come back after a restart.
 
 While an instance is not set up yet, the app shows only the tab of the setup, and **+** is hidden. If this happens to an instance you already work in, your tabs return in their order, with their unsaved changes, when the setup is complete. If the **Supervisor setup** form has unsaved changes then, save or discard them first.
 
@@ -209,7 +227,7 @@ Every task and run that has a tab stays in memory, in addition to the [recent on
 
 Every row for a page, project, conversation, task, or run has a menu. This includes the entries of the sidebar, the cards of the **Board**, and links to tasks, runs, and other pages in a text. To open the menu, right-click the row. If the row has the keyboard focus, you can also press the menu key or **Shift+F10**. A right click doesn't open the page.
 
-The menu lists only what you can do with that item now, such as **Approve**, **Move to**, or **Cancel run…** for a task. **Copy link** copies the address of the page in the web UI. The menu leaves it out when the instance has no web UI. With [tabs](#work-in-tabs) on, **Open in new tab** opens the page beside the current one.
+The menu lists only what you can do with that item now, such as **Approve**, **Move to**, or **Cancel run…** for a task. **Copy link** copies the address of the page in the web UI. The menu leaves it out when the instance has no web UI. With [tabs](#work-in-tabs) on, **Open in new tab** opens the page in a normal tab, and **Open in drawer** opens a run over the current page.
 
 While the menu is open, press the letter beside an entry to select it. If you [set a shortcut](#change-keyboard-shortcuts) for an entry of that item, the menu shows it before the letter, for example `Ctrl+J or O`. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry.
 
@@ -482,7 +500,7 @@ To apply your changes without restarting the app, open the command palette and r
 - To remove a shortcut, set it to `null`.
 - If several commands have the same shortcut, the one in `keymap` runs. Without one in `keymap`, the shortcut in your `init.js` runs. Without either, the first command that can run now does: those of the app come first, then those of the plugins in the order of their IDs.
 - A shortcut without `mod`, `ctrl`, `alt`, or `cmd` does nothing while you type in a field.
-- Holding a shortcut runs its command once. Only the zoom commands, `tab.next`, and `tab.previous` repeat while you hold the key.
+- Holding a shortcut runs its command once. Only the zoom commands, `tab.next`, `tab.previous`, `tab.recent`, and `tab.recent-back` repeat while you hold the key.
 - While a run drawer is open, shortcuts for the page beside it still work. The `run` and `session` commands act on the run in the drawer.
 
 If an entry has an unknown key or command ID, or a target that the command can't use, the app skips it, names it in an error message, and applies the others. It does the same with a `tab` command while [tabs](#work-in-tabs) are off, and names those shortcuts again when you turn tabs off. If another value in the file is wrong, such as an unknown `update_channel`, the app names it in the same way, uses the default, and keeps your value in the file. One wrong connection or folded lane doesn't affect the other entries. If two connections have the same `id`, the app uses the first one. If you change the `id` of a connection while the app runs, you stay signed in. An error message shows a wrong key or value only when it looks like a chord or an ID. Otherwise, the message gives its place in the file.
@@ -527,15 +545,18 @@ These commands work on any page where they apply:
 | `update-channel.toggle` | Start or stop [getting pre-release versions](#get-pre-release-versions) of the app | None |
 | `account.sign-out` | Sign out, after a confirmation | None |
 | `tab.new` | Experimental: choose a page to open in a new tab | `mod+t` |
-| `tab.open:<command>`, such as `tab.open:nav.board:core` | Experimental: open a page in a new tab. The command is one that opens a page. | None |
-| `tab.open-behind:<command>` | Experimental: open a page in a new tab and stay on the current page | None |
+| `tab.open:<command>`, such as `tab.open:nav.board:core` | Experimental: open a page in a normal tab. The command is one that opens a page. | None |
+| `tab.open-behind:<command>` | Experimental: open a page in a normal tab and stay on the current page | None |
 | `tab.select:1` to `tab.select:8` | Experimental: select a tab by its position | `mod+1` to `mod+8` |
 | `tab.select:last` | Experimental: select the last tab | `mod+9` |
 | `tab.next` | Experimental: select the next tab | `mod+shift+]`, `mod+alt+right` |
 | `tab.previous` | Experimental: select the previous tab | `mod+shift+[`, `mod+alt+left` |
-| `tab.close[:<position>]` | Experimental: close a tab. Without a position, this command and the next three act on the selected tab. | `mod+w` |
-| `tab.close-others[:<position>]` | Experimental: close every other tab | None |
-| `tab.close-right[:<position>]` | Experimental: close the tabs to the right of a tab | None |
+| `tab.recent`, `tab.recent-back` | Experimental: select the tab that you used before, or go the other way in the list of recent tabs | `ctrl+tab`, `ctrl+shift+tab` |
+| `tab.close[:<position>]` | Experimental: close a tab. Without a position, the command closes the selected tab. If that tab is pinned, it stays open and the command selects the last used tab that isn't pinned. | `mod+w` |
+| `tab.close-others[:<position>]` | Experimental: close every other tab that isn't pinned. Without a position, the commands of this row and the next four act on the selected tab. | None |
+| `tab.close-right[:<position>]` | Experimental: close the tabs to the right of a tab that aren't pinned | None |
+| `tab.keep[:<position>]` | Experimental: make the temporary tab a normal one | None |
+| `tab.pin[:<position>]`, `tab.unpin[:<position>]` | Experimental: pin or unpin a tab | None |
 | `tab.move-left[:<position>]`, `tab.move-right[:<position>]` | Experimental: move a tab by one position | None |
 | `tab.reopen` | Experimental: open the last closed tab again | `mod+shift+t` |
 | `nav.overview` | Open **Overview** | `mod+shift+o` |
@@ -543,8 +564,9 @@ These commands work on any page where they apply:
 | `nav.board:<project>`, `nav.tasks:<project>`, `nav.loops:<project>`, `nav.project-settings:<project>`, `nav.project-access:<project>`, `nav.project-history:<project>` | Open a page of a project | None |
 | `project.new` | Open **New project** | None |
 | `agent.open:<agent>`, `worker.open:<worker>` | Open the page of an agent or worker | None |
-| `task.open:<project>/<owner>/<repository>#<number>`, `run.open:<run ID>` | Open a task or run | None |
+| `task.open:<project>/<owner>/<repository>#<number>`, `run.open:<run ID>` | Open a task or run. While [tabs](#work-in-tabs) are off, a run opens in the drawer. | None |
 | `run.open-page[:<project>/<run ID>]` | Open a run on its own page. Without a run, the command opens the run in the drawer. The palette lists it as **Open run page**. | None |
+| `run.open-drawer:<project>/<run ID>` | Open a run in the drawer, unless the page on screen is a run | None |
 | `loop.open:<loop>`, such as `loop.open:core/implement` | Open a loop's drawer on its project's **Loops** page | None |
 | `repository.open:<project>/<owner>/<repository>`, `repository.open:<owner>/<repository>` | Open the settings of a repository, from its project or from the instance | None |
 | `binding.open:<project>/<binding>`, `binding.open:<binding>` | Open a role binding of a project or of the instance. If the name of an instance binding contains `/`, start the target with another `/`. | None |
@@ -672,7 +694,7 @@ The run page and the drawer have the same header. The heading is the number and 
 
 Pausing a loop holds new attempts and retries. An attempt already in progress keeps running.
 
-To copy the ID of a run, select it in the path above the run page or in the card of the state, or select **⋯** and then **Copy run ID**.
+To copy the ID of a run, select it in the card of the state, or select **⋯** and then **Copy run ID**. While [tabs](#work-in-tabs) are off, you can also select it in the path above the run page.
 
 ### Cancel a run
 

@@ -1,9 +1,10 @@
-//! The second press of a double click on a control that opens a page. The pages swap between the
-//! two presses, so without this the second one acts on whatever the new page has at that place.
+//! The second press of a double click on a control that opens a page. It keeps the tab of that page.
+//! The pages swap between the two presses, so without this the second one acts on whatever the new
+//! page has at that place.
 
 use std::cell::Cell;
 
-use rune::{Tx, WakeKey};
+use rune::{PointerButton, Tx, WakeKey};
 
 use super::{AppState, Route, TabId};
 
@@ -23,6 +24,14 @@ struct Press {
     /// The page that was on screen.
     tab: TabId,
     page: Route,
+    /// The tab that the press selected, or opened a page in.
+    opened: Option<TabId>,
+}
+
+impl Press {
+    fn is_near(&self, point: [f32; 2]) -> bool {
+        (self.point[0] - point[0]).abs() <= REACH && (self.point[1] - point[1]).abs() <= REACH
+    }
 }
 
 pub struct SecondPress {
@@ -60,21 +69,35 @@ impl AppState {
     /// Where a press does nothing now, because a press there just changed the page.
     pub(crate) fn dead_point(&self) -> Option<[f32; 2]> {
         let press = self.press_of_page_before()?;
-        (self.last_clock < self.second_press.ends(press)).then_some(press.point)
+        self.is_second_press().then_some(press.point)
     }
 
-    /// Notes a press at `point`, before the control there handles it.
-    pub(crate) fn note_press(&mut self, point: [f32; 2], tx: &mut Tx) {
-        let dead = self.dead_point();
-        let near = |dead: [f32; 2]| {
-            (dead[0] - point[0]).abs() <= REACH && (dead[1] - point[1]).abs() <= REACH
-        };
-        if self.press_of_page_before().is_none() {
+    /// Notes a press at `point`, before the control there handles it. The second press of a double
+    /// click keeps the tab that the first one selected or opened a page in.
+    pub(crate) fn note_press(&mut self, button: PointerButton, point: [f32; 2], tx: &mut Tx) {
+        let mods = tx.mods();
+        let plain = button == PointerButton::Primary && !mods.cmd && !mods.ctrl;
+        let kept = plain && self.keep_pressed_twice(point);
+        if kept {
+            self.sync_workspace(tx);
+        }
+        let page_changed = self.press_of_page_before().is_some();
+        let dead = page_changed
+            && self.is_second_press()
+            && self
+                .second_press
+                .last
+                .as_ref()
+                .is_some_and(|press| press.is_near(point));
+        if !kept && (dead || !page_changed) {
             // The window looks the same.
             tx.live_only();
-        } else if dead.is_some_and(near) {
-            tracing::info!("Ignored the second press of a double click that changed the page");
-            tx.live_only();
+        }
+        if dead {
+            tracing::info!(
+                kept,
+                "The page that a double click opened ignored its second press"
+            );
             return;
         }
         self.second_press.last = Some(Press {
@@ -82,7 +105,34 @@ impl AppState {
             point,
             tab: self.workspace.selected(),
             page: self.route.clone(),
+            opened: None,
         });
+    }
+
+    /// Whether a press now comes soon enough after the last one for a double click.
+    fn is_second_press(&self) -> bool {
+        let last = self.second_press.last.as_ref();
+        last.is_some_and(|press| self.last_clock < self.second_press.ends(press))
+    }
+
+    fn keep_pressed_twice(&mut self, point: [f32; 2]) -> bool {
+        let last = self.second_press.last.as_ref();
+        let last = last.filter(|press| self.is_second_press() && press.is_near(point));
+        last.and_then(|press| press.opened)
+            .is_some_and(|tab| self.workspace.keep(tab))
+    }
+
+    /// Notes that the last press selected the tab on screen, or opened a page in it.
+    pub(crate) fn note_opened(&mut self) {
+        if let Some(press) = &mut self.second_press.last {
+            press.opened = Some(self.workspace.selected());
+        }
+    }
+
+    /// Lets the next press be a first one: the last press closed a tab, and the close button of the
+    /// next tab is under the pointer.
+    pub(crate) fn forget_press(&mut self) {
+        self.second_press.last = None;
     }
 
     /// Ends the double-click time, because a key was pressed. The page on screen takes the next press

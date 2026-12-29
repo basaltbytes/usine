@@ -6,7 +6,7 @@ use usine_rune_core::config::Destination;
 
 use super::review::{BAND_H, GUTTER};
 use crate::commands::diff::row_button_key;
-use crate::commands::{CommandCall, ids};
+use crate::commands::{CommandCall, OpensPage, ids};
 use crate::state::AppState;
 use crate::state::review::comments::{CommentState, DiffComment};
 use crate::state::review::{COMMENT_ROW, DELETED_ROW, ReviewPlan, destination_name};
@@ -177,6 +177,7 @@ fn sent_row(comment: &DiffComment, theme: &UsineTheme) -> El {
         return col();
     };
     let open = ids::RUN_OPEN.on(id.as_str());
+    let page = open.clone();
     band(theme)
         .key(format!("{COMMENT_ROW}{}", comment.id))
         .center_y()
@@ -187,8 +188,9 @@ fn sent_row(comment: &DiffComment, theme: &UsineTheme) -> El {
         .press_on_return()
         .label(comment.first_line().to_owned())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            s.run_command(open.clone(), tx);
+            s.follow_link(open.clone(), tx);
         })
+        .opens_page(page)
         .child(icon(&icons::PLAY, 14.0).color(theme.colors.text_muted))
         .child(
             text(comment.first_line().to_owned())

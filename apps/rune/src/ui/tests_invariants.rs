@@ -500,11 +500,14 @@ fn route_switch_recording(tabs: TabsMode) -> motion_gate::Recording {
     let (mut rt, _rx) = build_invariant_runtime("overview", false);
     if tabs == TabsMode::On {
         rt.state.show_tabs();
+        // The pages after this one take its place in the temporary tab.
+        rt.update(|state, tx| assert!(state.run_command("nav.loops:core", tx)));
+        rt.settle_all();
     }
     let mut r = Run::new(rt, 120.0);
     r.idle(1.0);
     r.step();
-    r.act("navigate overview -> tasks", |rt| {
+    r.act("navigate to tasks", |rt| {
         Run::tap(rt, "nav-tasks-core");
     });
     r.play(0.6);

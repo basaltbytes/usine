@@ -298,6 +298,26 @@ fn open_in_new_tab(call: &CommandCall) -> Entry {
     Entry::command("Open in new tab", &icons::EXTERNAL_SQUARE, open).access('t')
 }
 
+/// **Open in drawer** for the page of a run that `call` opens. Without tabs, **Open** does it.
+fn open_in_drawer(state: &AppState, call: &CommandCall) -> Option<Entry> {
+    let opens_run = [ids::RUN_OPEN, ids::RUN_OPEN_PAGE].contains(&call.id);
+    let run = call
+        .target
+        .as_deref()
+        .filter(|_| opens_run && state.can_add_tabs())?;
+    let open = ids::RUN_OPEN_DRAWER.on(run);
+    Some(Entry::command("Open in drawer", &icons::INSPECTOR, open).access('d'))
+}
+
+/// How an entry opens a page as the row of its item does. The sidebar is outside the page.
+fn follow(from_sidebar: bool) -> RunCommand {
+    if from_sidebar {
+        |s, call, tx| s.follow_link_beside(call, tx)
+    } else {
+        |s, call, tx| s.follow_link(call, tx)
+    }
+}
+
 /// An entry that puts `text` on the clipboard and says so with `done`.
 fn copy_text(label: &str, letter: char, text: String, done: &'static str) -> Entry {
     Entry::act(label, &icons::COPY, move |s, tx| {
