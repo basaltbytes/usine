@@ -37,7 +37,7 @@ import {
   type AntigravityPrintRequest,
   operationError,
 } from "./connection.ts";
-import { ANTIGRAVITY_HOME, GEMINI_API_SETTINGS } from "./descriptor.ts";
+import { ANTIGRAVITY_HOME, ANTIGRAVITY_HOST_LOGIN_ENV, GEMINI_API_SETTINGS } from "./descriptor.ts";
 import { antigravityEffort } from "./model.ts";
 
 export {
@@ -143,6 +143,49 @@ const withStdinEnvironment = (
   return host._tag === "RemoteShell"
     ? RemoteShell.make({ ...host, stdinEnvironment })
     : ExecShell.make({ ...host, stdinEnvironment });
+};
+
+/**
+ * Adds file-backed token storage and auto-update opt-out defaults for `host-login` launches
+ * without overriding values already present in `environment`.
+ */
+export const antigravityHostLoginEnvironment = (environment: Readonly<Record<string, string>>) => ({
+  ...ANTIGRAVITY_HOST_LOGIN_ENV,
+  ...environment,
+});
+
+/** Resolved host and environment with Antigravity's `host-login` defaults applied. */
+export interface AntigravityHostLoginTarget {
+  readonly host: ChildHost;
+  readonly environment: Readonly<Record<string, string>>;
+}
+
+/**
+ * Applies {@link ANTIGRAVITY_HOST_LOGIN_ENV} without clobbering caller-provided values.
+ * On remote hosts without a process owner (preflight probes), variables travel through
+ * `stdinEnvironment` because remote command lines reject `environment` entries.
+ */
+export const withAntigravityHostLogin = (
+  host: ChildHost,
+  environment: Readonly<Record<string, string>>,
+): AntigravityHostLoginTarget => {
+  if (isRemoteHost(host)) {
+    const existing = host.stdinEnvironment ?? {};
+    const missing: Record<string, Redacted.Redacted<string>> = {};
+    for (const [key, value] of Object.entries(ANTIGRAVITY_HOST_LOGIN_ENV)) {
+      if (existing[key] === undefined && environment[key] === undefined) {
+        missing[key] = Redacted.make(value);
+      }
+    }
+    return {
+      host: Object.keys(missing).length > 0 ? withStdinEnvironment(host, missing) : host,
+      environment,
+    };
+  }
+  return {
+    host,
+    environment: antigravityHostLoginEnvironment(environment),
+  };
 };
 
 /**

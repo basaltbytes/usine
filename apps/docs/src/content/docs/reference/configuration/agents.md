@@ -58,7 +58,7 @@ If an active child cannot resume after an orchestrator restart (or loses its wor
 
 | Harness | Version requirement | Authentication | Workers |
 | --- | --- | --- | --- |
-| `antigravity` | Antigravity CLI `1.6.5` or later (`agy`), Node.js on remote hosts | Antigravity Google login (`agy login`) or `GEMINI_API_KEY` (attempt or gateway) | Local, SSH, Cloudflare |
+| `antigravity` | Antigravity CLI `1.6.5` or later (`agy`), Node.js on remote hosts | Antigravity Google login (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login --no-browser`) or `GEMINI_API_KEY` (attempt or gateway) | Local, SSH, Cloudflare |
 | `claude` | Claude Code with `auth status --json` | Claude subscription login, setup token, or API key | Local, SSH, Cloudflare |
 | `codex` | Codex CLI `0.177.1` (`0.164.0` also accepted) | ChatGPT login or API key | Local, SSH, Cloudflare |
 | `opencode` | OpenCode `2.3.2` (`@opencode/cli`), Node.js | OpenAI API key (attempt or gateway), or OpenCode Go or Google key (gateway) | SSH |
@@ -67,9 +67,10 @@ If an active child cannot resume after an orchestrator restart (or loses its wor
 For workers using host subscription logins, authenticate as the worker user:
 
 ```sh
-agy login --no-browser
+AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login --no-browser
 claude auth login
 codex login --device-auth
+AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login --status
 claude auth status
 codex login status
 ```
@@ -87,7 +88,7 @@ Local Codex launches use file credential storage (`~/.codex/auth.json` or `$CODE
 Antigravity runs the `agy` CLI (`1.6.5` or later) over ACP (`agy acp`), with read-only headless completions (`--mode plan`) for `decision` brains, on local workers, SSH workers (including attempt containers), and Cloudflare sandboxes:
 
 - **Models and effort**: Configure Google model IDs advertised by `agy` (such as `gemini-4-neon`). usine maps `effort` (`off` as `none`, `minimal` and `low` as `low`, `medium`, `high`, and `xhigh`/`max` as `xhigh`) to ACP `thought_level` and `--effort`.
-- **Authentication**: Use a host login (`agy login`, recorded under `antigravityPlan`), an attempt `GEMINI_API_KEY`, or a gateway with `google` in `llm_providers` (connect with `usine login google --api-key`, recorded under `apiKeys`). On local and SSH workers, API-key and gateway routes set `GEMINI_API_KEY`, `GOOGLE_GEMINI_BASE_URL`, and `USINE_ANTIGRAVITY_HOME`, and write `antigravity-cli/settings.json` (`{"modelProvider":"gemini"}`) inside the attempt home so `agy` calls the configured Gemini API endpoint; Cloudflare sandboxes bake `antigravity-cli/settings.json` into the sandbox image and inject `GEMINI_API_KEY` and `GOOGLE_GEMINI_BASE_URL`.
+- **Authentication**: Use a host login (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login --no-browser`, recorded under `antigravityPlan`), an attempt `GEMINI_API_KEY`, or a gateway with `google` in `llm_providers` (connect with `usine login google --api-key`, recorded under `apiKeys`). On `host-login` runs, usine sets `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, `AGY_ACP_FORCE_FILE_STORAGE=1`, and `AGY_CLI_DISABLE_AUTO_UPDATE=true`, bind-mounts `~/.gemini/antigravity-cli/antigravity-oauth-token` read-write into SSH attempt containers, serializes host-login startup per worker, and checks sign-in status with `agy login --status` during preflight. When running host logins behind a gateway without a `google` slot, add `daily-cloudcode-pa.googleapis.com`, `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com`, and `accounts.google.com` to the gateway's `egress-allowlist`. On local and SSH workers, API-key and gateway routes set `GEMINI_API_KEY`, `GOOGLE_GEMINI_BASE_URL`, and `USINE_ANTIGRAVITY_HOME`, and write `antigravity-cli/settings.json` (`{"modelProvider":"gemini"}`) inside the attempt home so `agy` calls the configured Gemini API endpoint; Cloudflare sandboxes bake `antigravity-cli/settings.json` into the sandbox image and inject `GEMINI_API_KEY` and `GOOGLE_GEMINI_BASE_URL`.
 - **Session handoff**: Host-login sessions using the default Antigravity home support manual handoff with `agy --resume`.
 
 ### OpenCode children

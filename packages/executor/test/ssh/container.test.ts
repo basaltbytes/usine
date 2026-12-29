@@ -123,26 +123,27 @@ const preflightRunOf = (machine: ReturnType<typeof fakeMachine>) => {
   return wordsOf(call.line);
 };
 
-/** Each harness with a login on the machine, the Gateway protocol of its provider, and its files. */
+const loginEntry = (harness: string, model: string, mounted: string, seeded: string) => ({
+  harness,
+  brain: BrainSpec.make({
+    harness: Harness.make(harness),
+    model: ModelId.make(model),
+    effort: Effort.make("low"),
+  }),
+  mounted,
+  seeded,
+});
+
+/** Each harness with a login on the machine and its login files. */
 const LOGINS = [
-  {
-    harness: "claude",
-    brain: TEST_AGENT.brain,
-    protocol: "anthropic-messages",
-    mounted: ".claude/.credentials.json",
-    seeded: ".claude.json",
-  },
-  {
-    harness: "codex",
-    brain: BrainSpec.make({
-      harness: Harness.make("codex"),
-      model: ModelId.make("gpt-5.6-sol"),
-      effort: Effort.make("low"),
-    }),
-    protocol: "openai-responses",
-    mounted: ".codex/auth.json",
-    seeded: ".codex/config.toml",
-  },
+  loginEntry("claude", TEST_AGENT.brain.model, ".claude/.credentials.json", ".claude.json"),
+  loginEntry("codex", "gpt-5.6-sol", ".codex/auth.json", ".codex/config.toml"),
+  loginEntry(
+    "antigravity",
+    "gemini-4-neon",
+    ".gemini/antigravity-cli/antigravity-oauth-token",
+    ".gemini/antigravity-cli/settings.json",
+  ),
 ] as const;
 
 /** A Gateway that holds an Anthropic API key and a ChatGPT login. */
@@ -1944,8 +1945,7 @@ describe("SSH Worker with Docker", () => {
   );
 
   it.effect("mounts each harness's login files by its own route", () => {
-    const order = ["claude", "codex"] as const;
-    const [claude, codex] = LOGINS;
+    const [claude, codex, antigravity] = LOGINS;
     const machine = dockerMachine();
     for (const login of LOGINS) machine.state.homeFiles.add(login.mounted).add(login.seeded);
     const gateway = fakeGateway(machine, BOTH_PROVIDERS);
@@ -1958,14 +1958,15 @@ describe("SSH Worker with Docker", () => {
       Effect.succeed(HarnessReady.make({ harness: spec.harness }));
     return Effect.gen(function* () {
       const executor = yield* Executor;
-      const brains = order.map((id) => (id === "claude" ? claude : codex).brain);
+      const brains = [claude.brain, codex.brain, antigravity.brain];
       yield* executor.preflight(WORKER, brains, 1);
       const mounts = mountsOf(preflightRunOf(machine));
       for (const mount of mountsFor(claude)) assert.notInclude(mounts, mount);
-      assert.includeMembers(mounts, mountsFor(codex));
+      assert.includeMembers(mounts, [...mountsFor(codex), ...mountsFor(antigravity)]);
       for (const [harness, route, mounted] of [
         ["claude", "gateway", ""],
         ["codex", "host-login", codex.mounted],
+        ["antigravity", "host-login", antigravity.mounted],
       ] as const) {
         const line = logs.infos.find(
           (line) =>

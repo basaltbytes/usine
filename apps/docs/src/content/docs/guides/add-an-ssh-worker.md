@@ -30,14 +30,16 @@ Pi child sessions require a local worker.
    ssh -i ~/.ssh/usine_worker usine@203.0.113.20 cloud-init status --wait
    ```
 
-3. Sign in as the worker user for each rostered harness using host logins (skip this step if a gateway or provisioner API key supplies those credentials; containerized SSH attempts for Antigravity use a gateway `google` slot or provisioner `GEMINI_API_KEY`):
+3. Sign in as the worker user for each rostered harness using host logins (skip this step if a gateway or provisioner API key supplies those credentials):
 
    ```sh
    ssh -t -i ~/.ssh/usine_worker usine@203.0.113.20
-   agy login --no-browser
+   AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login --no-browser
    claude auth login
    codex login --device-auth
    ```
+
+   Setting `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` stores the Antigravity OAuth token in `~/.gemini/antigravity-cli/antigravity-oauth-token` instead of an OS keyring, and usine bind-mounts that file read-write into attempt containers. When running Antigravity host logins behind a gateway without a `google` slot, add `daily-cloudcode-pa.googleapis.com`, `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com`, and `accounts.google.com` to the gateway's `egress-allowlist`.
 
 4. Open **Instance > Workers** and select **New worker**. Enter a name, select kind `ssh`, and set **SSH destination** (`usine@203.0.113.20`), **SSH identity file** (`~/.ssh/usine_worker`), **Working directory** (`/home/usine/.usine`), and **Concurrent attempts** (`1`). Save.
 5. Check the worker's preflight status. Saving checks whether the attempt image exists without blocking to pull it; if the machine does not have the image yet, preflight pulls it after saving and verifies UIDs, container limits, tools, and logins before admitting work.

@@ -41,6 +41,7 @@ import type {
 import {
   ANTIGRAVITY_CLI_VERSION,
   ANTIGRAVITY_HOME,
+  ANTIGRAVITY_HOST_LOGIN_ENV,
   antigravityPlan,
 } from "../../src/harness/antigravity/descriptor.ts";
 import {
@@ -60,12 +61,15 @@ import { hostToolSet } from "../../src/harness/tools.ts";
 import {
   AgentCapacityError,
   ChildSessionJournal,
+  HostLoginLock,
   PoolUnavailableError,
   RestartState,
   SessionOperationError,
   UnknownModelError,
   WorkingDirectory,
 } from "../../src/runtime.ts";
+
+const noLoginLock = Layer.succeed(HostLoginLock)({ withLock: () => (effect) => effect });
 
 const neonBrain = (effort = "high", model = "gemini-4-neon") =>
   BrainSpec.make({
@@ -551,7 +555,7 @@ describe("Antigravity harness", () => {
         });
 
         const runtime = yield* antigravityRuntime.pipe(
-          Effect.provide([fakeServer, NodeServices.layer]),
+          Effect.provide([fakeServer, noLoginLock, NodeServices.layer]),
         );
         const spec = makeSpec({ credential: "gateway-api-key" });
         const policy = yield* continuationPolicy(spec, "Run task", RestartState.make({})).pipe(
@@ -611,7 +615,7 @@ describe("Antigravity harness", () => {
           }),
       });
       const runtime = yield* antigravityRuntime.pipe(
-        Effect.provide([fakeServer, NodeServices.layer]),
+        Effect.provide([fakeServer, noLoginLock, NodeServices.layer]),
       );
       const role = RoleSpec.make({
         name: RoleName.make("structured-probe"),
@@ -654,6 +658,7 @@ describe("Antigravity harness", () => {
       assert.strictEqual(captured.model, ModelId.make("gemini-4-neon"));
       assert.strictEqual(captured.effort, Effort.make("medium"));
       assert.strictEqual(captured.modelProvider, "default");
+      assert.deepStrictEqual(captured.environment, ANTIGRAVITY_HOST_LOGIN_ENV);
     }),
   );
 
@@ -724,7 +729,7 @@ describe("Antigravity harness", () => {
               }),
           });
           const runtime = yield* antigravityRuntime.pipe(
-            Effect.provide([fakeServer, NodeServices.layer]),
+            Effect.provide([fakeServer, noLoginLock, NodeServices.layer]),
           );
           const spec = makeSpec({ remote: true, credential: "api-key" });
           const policy = yield* continuationPolicy(spec, "Run task", RestartState.make({})).pipe(

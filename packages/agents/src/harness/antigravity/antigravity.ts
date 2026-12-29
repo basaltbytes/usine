@@ -33,6 +33,7 @@ import {
   type AgentSessionError,
   ChildBackend,
   ChildSessionLifecycle,
+  HostLoginLock,
   type InterruptedTool,
   type RunningSession,
 } from "../../runtime.ts";
@@ -54,6 +55,7 @@ import { type HarnessRuntime, openWithTools } from "../runtime.ts";
 import { sessionChannel } from "../session.ts";
 import type { HostToolSet } from "../tools.ts";
 import type { UserTurnText } from "../user-turn.ts";
+import { antigravityHostLoginEnvironment } from "./acp-server.ts";
 import {
   AcpInitializeResult,
   AcpPromptResult,
@@ -80,7 +82,11 @@ import {
 } from "./connection.ts";
 import { antigravityCompletion } from "./completion.ts";
 import { ANTIGRAVITY_HOME, antigravity } from "./descriptor.ts";
-import { configureAntigravitySession, resolveAntigravityPool } from "./model.ts";
+import {
+  configureAntigravitySession,
+  isGeminiApiKeyRoute,
+  resolveAntigravityPool,
+} from "./model.ts";
 import { antigravityPreflight } from "./preflight.ts";
 import { serveAntigravityTools } from "./tools.ts";
 
@@ -149,6 +155,14 @@ const initializeAcp = Effect.fn("AntigravityRuntime.initialize")(function* (
 
 const makeAntigravitySessions = Effect.gen(function* () {
   const acpServer = yield* AntigravityAcpServer;
+  const logins = yield* HostLoginLock;
+
+  const withHostLoginLock =
+    (spec: SessionSpec) =>
+    <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+      isGeminiApiKeyRoute(spec)
+        ? effect
+        : logins.withLock(antigravity.id, spec.worker, spec.machine)(effect);
 
   const open = Effect.fn("AntigravityRuntime.open")(function* (
     spec: SessionSpec,
@@ -175,10 +189,13 @@ const makeAntigravitySessions = Effect.gen(function* () {
     yield* checkContinuationHome(spec, start, home, defaultHome);
     const tools = yield* serveAntigravityTools(hostTools, spec.session.id);
 
+    const launchEnvironment = isGeminiApiKeyRoute(spec)
+      ? spec.environment
+      : antigravityHostLoginEnvironment(spec.environment);
     const launch: AntigravityClient = {
       cwd: spec.cwd,
       sessionId: Option.some(spec.session.id),
-      environment: spec.environment,
+      environment: launchEnvironment,
       host: spec.host,
       protocolFrameMib: Option.getOrUndefined(spec.protocolFrameMib),
       mcpGroups: tools.mcpGroups,
@@ -188,46 +205,57 @@ const makeAntigravitySessions = Effect.gen(function* () {
     // start cleanly instead of hanging on a retained process whose `ready` line already passed.
     const client: AntigravityClient =
       start._tag === "StartResume" ? { ...launch, transport: "replace" } : launch;
-    const connection = yield* acpServer.open(client);
-    yield* initializeAcp(connection, client);
+    const { connection, acpSession, resolvedModel } = yield* withHostLoginLock(spec)(
+      Effect.gen(function* () {
+        const openedConn = yield* acpServer.open(client);
+        yield* initializeAcp(openedConn, client);
 
-    const acpSession = yield* Option.match(startReference(start), {
-      onNone: () =>
-        connection
-          .request("launch", "session/new", {
-            cwd: spec.cwd,
-            mcpServers: mcpServersJson(connection.mcpServers),
-          })
-          .pipe(
-            Effect.flatMap((response) =>
-              decodeResponse(AcpSessionResult, "launch", client, "session/new response", response),
-            ),
-          ),
-      onSome: (reference) =>
-        connection
-          .request("launch", "session/resume", {
-            sessionId: reference.id,
-            cwd: spec.cwd,
-            mcpServers: mcpServersJson(connection.mcpServers),
-          })
-          .pipe(
-            Effect.flatMap((response) =>
-              decodeResponse(
-                AcpSessionResult,
-                "launch",
-                client,
-                "session/resume response",
-                response,
+        const openedSession = yield* Option.match(startReference(start), {
+          onNone: () =>
+            openedConn
+              .request("launch", "session/new", {
+                cwd: spec.cwd,
+                mcpServers: mcpServersJson(openedConn.mcpServers),
+              })
+              .pipe(
+                Effect.flatMap((response) =>
+                  decodeResponse(
+                    AcpSessionResult,
+                    "launch",
+                    client,
+                    "session/new response",
+                    response,
+                  ),
+                ),
               ),
-            ),
-          ),
-    });
+          onSome: (reference) =>
+            openedConn
+              .request("launch", "session/resume", {
+                sessionId: reference.id,
+                cwd: spec.cwd,
+                mcpServers: mcpServersJson(openedConn.mcpServers),
+              })
+              .pipe(
+                Effect.flatMap((response) =>
+                  decodeResponse(
+                    AcpSessionResult,
+                    "launch",
+                    client,
+                    "session/resume response",
+                    response,
+                  ),
+                ),
+              ),
+        });
 
-    const resolvedModel = yield* configureAntigravitySession(
-      connection,
-      acpSession,
-      spec.session.brain,
-      spec.admitted.role.nativeTools,
+        const model = yield* configureAntigravitySession(
+          openedConn,
+          openedSession,
+          spec.session.brain,
+          spec.admitted.role.nativeTools,
+        );
+        return { connection: openedConn, acpSession: openedSession, resolvedModel: model };
+      }),
     );
     const pool = resolveAntigravityPool(spec);
     const session = resolvedSession(spec.session, {
@@ -696,41 +724,43 @@ const makeAntigravitySessions = Effect.gen(function* () {
       release: Effect.flatMap(Ref.get(state), ({ connection: conn }) =>
         FiberSet.clear(turns).pipe(Effect.andThen(conn.close)),
       ),
-      reopen: Effect.gen(function* () {
-        const currentSessionId = (yield* Ref.get(state)).sessionId;
-        const reopenedConn = yield* acpServer.open({ ...launch, transport: "replace" });
-        yield* initializeAcp(reopenedConn, client);
-        const resumedRaw = yield* reopenedConn.request("launch", "session/resume", {
-          sessionId: currentSessionId,
-          cwd: spec.cwd,
-          mcpServers: mcpServersJson(reopenedConn.mcpServers),
-        });
-        const resumed = yield* decodeResponse(
-          AcpSessionResult,
-          "launch",
-          client,
-          "session/resume response",
-          resumedRaw,
-        );
-        yield* configureAntigravitySession(
-          reopenedConn,
-          resumed,
-          spec.session.brain,
-          spec.admitted.role.nativeTools,
-        );
-        yield* Ref.update(state, (current) => ({
-          ...current,
-          connection: reopenedConn,
-          sessionId: resumed.sessionId,
-          turnActive: false,
-          interrupting: false,
-          pending: [],
-          textBuffer: "",
-          activeTools: new Map(),
-          answered: false,
-        }));
-        return resumed;
-      }),
+      reopen: withHostLoginLock(spec)(
+        Effect.gen(function* () {
+          const currentSessionId = (yield* Ref.get(state)).sessionId;
+          const reopenedConn = yield* acpServer.open({ ...launch, transport: "replace" });
+          yield* initializeAcp(reopenedConn, client);
+          const resumedRaw = yield* reopenedConn.request("launch", "session/resume", {
+            sessionId: currentSessionId,
+            cwd: spec.cwd,
+            mcpServers: mcpServersJson(reopenedConn.mcpServers),
+          });
+          const resumed = yield* decodeResponse(
+            AcpSessionResult,
+            "launch",
+            client,
+            "session/resume response",
+            resumedRaw,
+          );
+          yield* configureAntigravitySession(
+            reopenedConn,
+            resumed,
+            spec.session.brain,
+            spec.admitted.role.nativeTools,
+          );
+          yield* Ref.update(state, (current) => ({
+            ...current,
+            connection: reopenedConn,
+            sessionId: resumed.sessionId,
+            turnActive: false,
+            interrupting: false,
+            pending: [],
+            textBuffer: "",
+            activeTools: new Map(),
+            answered: false,
+          }));
+          return resumed;
+        }),
+      ),
       history: () => Effect.succeed(false),
       send: recoverInput,
       fail,
@@ -793,7 +823,7 @@ const makeAntigravitySessions = Effect.gen(function* () {
   return {
     open: openWithTools(open),
     stop,
-    complete: structuredCompletion(antigravityCompletion(acpServer)),
+    complete: structuredCompletion(antigravityCompletion(acpServer, logins)),
   } satisfies Pick<HarnessRuntime, "open" | "stop" | "complete">;
 });
 

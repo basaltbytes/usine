@@ -1,11 +1,14 @@
 import { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { EndpointName, SessionTokensUpdated, TokenCount } from "@usine/core/agent/session";
 import { Effect, Option, Schema } from "effect";
+import type { HostLoginLock } from "../../runtime.ts";
 import { parentFields, resolvedSession } from "../adapter.ts";
 import { CompletionReply, type CompletionRequest } from "../completion.ts";
 import { apiKeys } from "../pool.ts";
+import { antigravityHostLoginEnvironment } from "./acp-server.ts";
 import { AcpTokenUsage, extractUsage, failAntigravityTurn } from "./codec.ts";
 import type { AntigravityAcpServer } from "./connection.ts";
+import { antigravity } from "./descriptor.ts";
 import { isGeminiApiKeyRoute, resolveAntigravityPool } from "./model.ts";
 
 /** Structured JSON payload emitted by `agy --no-server -p --output-format json --json-schema`. */
@@ -34,7 +37,10 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
  * --json-schema`. Enforces the output schema directly on the Gemini response without granting
  * write or shell auto-approval.
  */
-export const antigravityCompletion = (server: AntigravityAcpServer["Service"]) =>
+export const antigravityCompletion = (
+  server: AntigravityAcpServer["Service"],
+  logins: HostLoginLock["Service"],
+) =>
   Effect.fn("AntigravityRuntime.complete")(function* ({
     spec,
     prompt,
@@ -50,7 +56,8 @@ export const antigravityCompletion = (server: AntigravityAcpServer["Service"]) =
       sessionId: spec.session.id,
     });
     yield* Effect.logInfo("Starting Antigravity structured completion");
-    const modelProvider = isGeminiApiKeyRoute(spec) ? ("gemini" as const) : ("default" as const);
+    const hostLogin = !isGeminiApiKeyRoute(spec);
+    const modelProvider = hostLogin ? ("default" as const) : ("gemini" as const);
     const pool = resolveAntigravityPool(spec);
     const session = resolvedSession(spec.session, {
       brain: BrainSpec.make({
@@ -62,10 +69,10 @@ export const antigravityCompletion = (server: AntigravityAcpServer["Service"]) =
       endpoint: pool === apiKeys.id ? Option.some(EndpointName.make("google")) : Option.none(),
     });
     const jsonSchema = yield* encodeJson(schema).pipe(Effect.orDie);
-    const output = yield* server.runPrint({
+    const runPrint = server.runPrint({
       cwd: spec.cwd,
       sessionId: Option.some(spec.session.id),
-      environment: spec.environment,
+      environment: hostLogin ? antigravityHostLoginEnvironment(spec.environment) : spec.environment,
       host: spec.host,
       model: spec.session.brain.model,
       effort: spec.session.brain.effort,
@@ -73,6 +80,9 @@ export const antigravityCompletion = (server: AntigravityAcpServer["Service"]) =
       jsonSchema,
       modelProvider,
     });
+    const output = yield* hostLogin
+      ? logins.withLock(antigravity.id, spec.worker, spec.machine)(runPrint)
+      : runPrint;
 
     const trimmed = output.stdout.trim();
     const parsed = decodePrintJson(trimmed);
