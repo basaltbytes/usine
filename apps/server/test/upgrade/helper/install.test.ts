@@ -83,6 +83,8 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper install (requires GNU tools an
       Number(line.slice(6)),
     );
     expect(retryDelays.reduce((total, delay) => total + delay, 0)).toBeGreaterThan(160);
+    expect(result.record.status).toBe("rolled-back");
+    expect(result.unaccepted, "a later start of the target is the operator's").toBeUndefined();
   });
 
   it(
@@ -101,6 +103,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper install (requires GNU tools an
         result.commands.match(/^start .*/gmu),
         "ExecStopPost doesn't start the server after a recorded result",
       ).toEqual(["start usine.service"]);
+      expect(result.unaccepted, "a later start of the target is the operator's").toBeUndefined();
     },
   );
 

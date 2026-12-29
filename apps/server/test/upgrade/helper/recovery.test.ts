@@ -101,6 +101,9 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper recovery (requires GNU tools a
       expect(result.record.reason).toContain(`restore the backup in ${result.current}`);
       expect(result.stopPost.output).toContain(`restore the backup in ${result.current}`);
       expect(result.unaccepted, "a start of the rejected version still waits").toBe("2.0.0");
+      // TimeoutStopSec is 300 seconds. Up to 30 seconds for the lock, and a minute each for the stop and
+      // the signal, leave time to restore.
+      expect(secondsWaited(result.stopPost.commands)).toBeLessThanOrEqual(130);
     },
   );
 
@@ -131,13 +134,5 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper recovery (requires GNU tools a
     expect(result.stopPost.output).toContain("reason=lock-failed exit_status=69");
     expect(result.commands).toBe("");
     expect(result.running).toBe("@usine/server@1.0.0");
-  });
-
-  it("records the manual steps before systemd ends a recovery that gets no answer", slowCli, () => {
-    const result = run("killed-rollback-unconfirmed-stop");
-    assert(result.record.status === "failed");
-    // TimeoutStopSec is 300 seconds. Up to 30 seconds for the lock, and a minute each for the stop and
-    // the signal, leave time to restore.
-    expect(secondsWaited(result.stopPost.commands)).toBeLessThanOrEqual(130);
   });
 });

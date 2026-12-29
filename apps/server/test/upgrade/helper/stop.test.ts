@@ -30,6 +30,10 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper stop (requires GNU tools and f
       expect(result.running).toBe("@usine/server@1.0.0");
       expect(result.commands.trimEnd().split("\n").at(-1)).toBe("start usine.service");
       expect(result.commands).not.toContain(`--prefix ${result.prefix} `);
+      if (scenario === "pid-fails") {
+        // 390 seconds of handover, then 60 seconds of questions.
+        expect(secondsWaited(result.commands)).toBeLessThanOrEqual(450);
+      }
     },
   );
 
@@ -53,11 +57,5 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper stop (requires GNU tools and f
     expect(result.failed).toBe(true);
     expect(result.record.status).toBe("failed");
     expect(result.commands).not.toContain(`--prefix ${result.prefix} `);
-  });
-
-  it("sends no further signal once systemd didn't name the process for a minute", slowCli, () => {
-    const result = run("pid-fails", "exit-term");
-    // 390 seconds of handover, then 60 seconds of questions.
-    expect(secondsWaited(result.commands)).toBeLessThanOrEqual(450);
   });
 });

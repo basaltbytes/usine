@@ -43,6 +43,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper rollback (requires GNU tools a
       expect(result.record.previous).toBe("1.0.0");
       expect(result.record.reason).not.toContain("reinstall the previous version");
       expect(result.running).toBe("");
+      expect(result.unaccepted, "a later start of the target is the operator's").toBeUndefined();
     },
   );
 
@@ -97,14 +98,4 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper rollback (requires GNU tools a
       expect(result.running).toBe("");
     },
   );
-
-  it.each([
-    { scenario: "good", status: "good" },
-    { scenario: "bad-api", status: "rolled-back" },
-    { scenario: "bad-rollback", status: "failed" },
-  ] as const)("removes the mark once it records $status", slowCli, ({ scenario, status }) => {
-    const result = run(scenario);
-    expect(result.record.status).toBe(status);
-    expect(result.unaccepted, "a later start of the target is the operator's").toBeUndefined();
-  });
 });
