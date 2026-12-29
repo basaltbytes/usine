@@ -1,5 +1,4 @@
 import { IssueNumber } from "@usine/core/item";
-import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
 import { LocalProcess } from "@usine/agents/child-host";
 import * as AttemptChannel from "@usine/core/attempt/channel";
@@ -11,7 +10,7 @@ import {
   isBranchUnpushed,
 } from "@usine/core/attempt/failure";
 import { BranchNotAtHead } from "@usine/core/ci";
-import { Issue, PullRequest } from "@usine/core/step/result";
+import { Issue } from "@usine/core/step/result";
 import { CommitSha } from "@usine/core/repository";
 import { AttemptRuntime } from "@usine/durable/attempt-runtime";
 import { memoryAttemptJournalLayer } from "@usine/durable/coordinator/memory";
@@ -198,37 +197,6 @@ describe("durable session settlement", () => {
       const stored = yield* session.outcome(request.attemptId);
       assert(Option.isSome(stored) && Result.isSuccess(stored.value));
     }).pipe(Effect.scoped, Effect.provide(layer())),
-  );
-
-  it.live("harvests the checkout of a report that ends with the old CI handoff as text", () =>
-    Effect.gen(function* () {
-      const head = CommitSha.make("b".repeat(40));
-      const message = `[usine:awaiting-ci]\n${jsonKey({ pull_request: 71, head, fix_loop: "fix", timeout_seconds: 1800, on_green: [] })}`;
-      yield* Effect.gen(function* () {
-        yield* Effect.forkChild(childReplies(message));
-        const session = yield* durableSessionFor({ interruptGrace: "1 second" });
-        const completed = yield* session.launch(workspace, recording().sink, {
-          ...checkout,
-          harvest: () =>
-            Effect.succeed({
-              facts: [
-                PullRequest.make({
-                  number: 71,
-                  url: new URL(`https://github.com/${workspace.spec.repository}/pull/71`),
-                  head: Option.some(head),
-                }),
-              ],
-              unverifiedIssues: [],
-              unverifiedHandoff: Option.none(),
-            }),
-        });
-        assert.strictEqual(completed.result.message, message);
-        const fact = completed.result.facts[0];
-        assert(fact?._tag === "PullRequest");
-        assert.strictEqual(fact.number, 71);
-        assert.deepStrictEqual(fact.head, Option.some(head));
-      }).pipe(Effect.scoped, Effect.provide(layer()));
-    }),
   );
 
   // A failed task's terminal append takes the same path as a completed one's.

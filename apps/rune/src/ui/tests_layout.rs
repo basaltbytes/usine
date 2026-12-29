@@ -545,12 +545,22 @@ fn all_debug_scenes_fit_without_overflow_at_standard_and_narrow_viewports() {
     for &(scene_name, _) in list {
         for &(vw, vh) in VIEWPORTS {
             let (rt, _rx) = mount_scene(scene_name, (vw, vh), |_| {});
+            let context = format!("{scene_name}@{vw}x{vh}");
+            for el in rt.elements() {
+                if let Some(style) = &el.text_style {
+                    assert!(
+                        style.size >= 11.5,
+                        "[{context}] text below 11.5 points: {style:?} in {}",
+                        el.path
+                    );
+                }
+            }
             // No pointer opens a menu on a row that is below the edge of the window.
             let menu = rt.state.row_menu.as_ref().map(|menu| &menu.at);
             if matches!(menu, Some(MenuAnchor::Row { at, .. }) if at.y > vh) {
                 continue;
             }
-            assert_layout_invariants(&rt, vw, vh, &format!("{scene_name}@{vw}x{vh}"));
+            assert_layout_invariants(&rt, vw, vh, &context);
         }
     }
 }

@@ -4,6 +4,7 @@ import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { repeat } from "./cpu-load.mjs";
 import { vitestPackages } from "./test-tags.mjs";
+import { workingFiles } from "./working-files.mjs";
 
 export const legPackages = (leg) => {
   if (!["web", "server", "node"].includes(leg)) throw new Error(`Unknown test leg: ${leg}`);
@@ -26,23 +27,27 @@ export const buildDependencies = (packages) => {
   });
 };
 
-// Vitest matches file arguments by substring, so "changed.test.ts" also selects
-// "unchanged.test.ts" unless the latter is explicitly excluded.
-const fileFilters = (path, changed) => {
-  const files = changed
-    .filter((file) => file.startsWith(`${path}/`))
-    .map((file) => relative(path, file));
-  if (!files.length) return [];
-  const tracked = execFileSync("git", ["ls-files", "-z", "--", "*.test.*"], {
-    cwd: path,
-    encoding: "utf8",
-  }).split("\0");
-  const collisions = tracked.filter(
-    (test) =>
-      !files.includes(test) &&
-      files.some((file) => test.toLowerCase().includes(file.toLowerCase())),
-  );
-  return [...files.map((file) => `./${file}`), ...collisions.map((file) => `--exclude=${file}`)];
+/** Whether Vitest's default `include` pattern matches `file`. */
+export const isTestFile = (file) => /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(file);
+
+/**
+ * Returns the Vitest arguments that select only `files` in the package at `path`. All paths are
+ * relative to the repository root.
+ *
+ * Vitest matches file arguments by substring, so "changed.test.ts" also selects
+ * "unchanged.test.ts" unless the latter is explicitly excluded.
+ */
+export const fileFilters = (path, files) => {
+  const selected = files.map((file) => relative(path, file));
+  const collisions = workingFiles(path)
+    .filter(isTestFile)
+    .map((file) => relative(path, file))
+    .filter(
+      (test) =>
+        !selected.includes(test) &&
+        selected.some((file) => test.toLowerCase().includes(file.toLowerCase())),
+    );
+  return [...selected.map((file) => `./${file}`), ...collisions.map((file) => `--exclude=${file}`)];
 };
 
 const budgetMs = 15 * 60 * 1000;
@@ -151,7 +156,7 @@ const gate = async (leg, share) => {
   const packages = legPackages(leg)
     .map((pkg) => ({
       ...pkg,
-      files: fileFilters(pkg.path, changed),
+      files: changed.filter((file) => file.startsWith(`${pkg.path}/`)),
     }))
     .filter(({ files }) => files.length > 0);
   if (packages.length === 0) {
@@ -163,7 +168,7 @@ const gate = async (leg, share) => {
     for (const { path, files } of packages) {
       const result = spawnSync(
         "pnpm",
-        ["run", "test", ...files, "--tags-filter=timing", "--passWithNoTests"],
+        ["run", "test", ...fileFilters(path, files), "--tags-filter=timing", "--passWithNoTests"],
         { cwd: path, stdio: "inherit" },
       );
       if (result.error) throw result.error;

@@ -33,6 +33,7 @@ const timingFields: readonly FieldDefinition[] = [
 export const ProvisionerFields = (fields: FormFieldsProps) => {
   const keyedProviders = useQuery(capabilitiesQuery()).data?.keyedProviders ?? [];
   const provider = fieldValue(fields.value, "provisioner.provider");
+  const isBoxdIsolated = fieldValue(fields.value, "provisioner.isolated") !== false;
   return (
     <div className="space-y-4">
       <Fields
@@ -89,18 +90,40 @@ export const ProvisionerFields = (fields: FormFieldsProps) => {
         <Pairs {...fields} path="provisioner.labels" label={copy.labels} />
       )}
       {provider === "boxd" && (
-        <ListField {...fields} path="provisioner.egress" label={copy.egress} optional />
-      )}
-      {provider === "boxd" && (
-        <Label>
-          <Checkbox
-            checked={fieldValue(fields.value, "provisioner.isolated") !== false}
-            onCheckedChange={(checked) =>
-              fields.onChange(withField(fields.value, "provisioner.isolated", checked === true))
-            }
-          />
-          {copy.isolated}
-        </Label>
+        <>
+          <ListField {...fields} path="provisioner.egress" label={copy.egress} optional />
+          <Label>
+            <Checkbox
+              checked={isBoxdIsolated}
+              onCheckedChange={(checked) => {
+                const nextIsolated = checked === true;
+                const withIsolated = withField(fields.value, "provisioner.isolated", nextIsolated);
+                fields.onChange(
+                  nextIsolated
+                    ? withField(withIsolated, "provisioner.managed_sign_ins", undefined)
+                    : withIsolated,
+                );
+              }}
+            />
+            {copy.isolated}
+          </Label>
+          <Label>
+            <Checkbox
+              checked={fieldValue(fields.value, "provisioner.managed_sign_ins") === true}
+              disabled={isBoxdIsolated}
+              onCheckedChange={(checked) =>
+                fields.onChange(
+                  withField(
+                    fields.value,
+                    "provisioner.managed_sign_ins",
+                    checked === true ? true : undefined,
+                  ),
+                )
+              }
+            />
+            {copy.managedSignIns}
+          </Label>
+        </>
       )}
       {(provider === "boat" || provider === "boxd") && (
         <>

@@ -39,6 +39,7 @@ it.effect("decodes real gRPC responses, exchanges a refused key once, and saniti
     };
     const selectors: Array<Array<string>> = [];
     const calls: Array<string> = [];
+    const isolation: Array<boolean | undefined> = [];
     let refused = false;
     let region = "fra";
     /** Refuses the API key as a bearer, as a boxd release from before raw keys does. */
@@ -83,7 +84,7 @@ it.effect("decodes real gRPC responses, exchanges a refused key once, and saniti
             createVmFromSnapshot: (request) => {
               assert.strictEqual(request.config?.network?.ssh, false);
               assert.strictEqual(request.spec?.version, 1);
-              assert.strictEqual(request.spec?.isolated, true);
+              isolation.push(request.spec?.isolated);
               assert.deepStrictEqual(request.spec?.labels, { "usine.worker": "worker" });
               if (refused) throw new ConnectError(`quota: ${key} ${jwt}`, Code.ResourceExhausted);
               machine.egressAllow = request.spec?.egress ?? [];
@@ -181,6 +182,8 @@ it.effect("decodes real gRPC responses, exchanges a refused key once, and saniti
         Option.some(["*.tailscale.com"]),
         "the create response reports the allowlist of the spec",
       );
+      yield* api.createFromSnapshot({ ...request, isolated: false });
+      assert.deepStrictEqual(isolation, [true, false]);
       const vm = yield* api.vm(created.id);
       assert.strictEqual(vm.createdAt, 1_700_000_000);
       yield* api.listVms(["usine.worker=worker"]);

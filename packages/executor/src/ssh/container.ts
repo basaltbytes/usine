@@ -3,7 +3,6 @@ import { reclaimOnceFor } from "../remote/reclaim.ts";
 import { detectRuntime, verifyPodmanLimits } from "./runtime.ts";
 import { type ContainerRuntime, runtimeOptions } from "../remote/runtime.ts";
 import type { ContainerStore, RuntimeStore } from "../remote/store.ts";
-import { tailnetOf } from "./model.ts";
 import { catalog, workerImageInputs } from "@usine/agents/harness";
 import type { Harness } from "@usine/core/agent/brain";
 import type { InstanceId } from "@usine/core/instance";
@@ -36,7 +35,12 @@ import {
   type ResolvedLimits,
   resourcesFromOutput,
 } from "./limits.ts";
-import type { SshMachine, SshWorkerAddress } from "./model.ts";
+import {
+  hasBoxdManagedSignIns,
+  type SshMachine,
+  type SshWorkerAddress,
+  tailnetOf,
+} from "./model.ts";
 
 /**
  * The first 12 hexadecimal digits of the SHA-256 digest of the files that build the attempt image.
@@ -366,18 +370,32 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
 
   /**
    * Records that the machine's Worker runs its Attempts as the SSH user, since the machine has no
-   * container runtime, and logs it.
+   * container runtime, and logs it. Fails on a Worker with boxd-managed sign-ins: the SSH user can
+   * read the sign-in of every connected integration, whichever credential an Attempt uses.
    */
-  const recordSharedUser = (machine: SshMachine) =>
-    record(machine, sharedUser).pipe(
-      Effect.andThen(
-        Effect.logWarning(
-          "SSH Worker has no Docker or Podman; its Attempts run as the SSH user and can read each other's credentials",
-          { worker: machine.address.name, host: machine.shell.destination },
-        ),
-      ),
-      Effect.as(sharedUser),
+  const recordSharedUser = Effect.fn("SshExecutor.recordSharedUser")(function* (
+    machine: SshMachine,
+  ) {
+    const fields = { worker: machine.address.name, host: machine.shell.destination };
+    yield* Effect.annotateCurrentSpan(fields);
+    if (hasBoxdManagedSignIns(machine.address)) {
+      yield* Effect.logWarning(
+        "Refused to run attempts as the SSH user, who can read every boxd-managed sign-in on the machine",
+        fields,
+      );
+      return yield* containerGap(
+        fields.worker,
+        `Worker "${fields.worker}" sets provisioner.managed_sign_ins: true, which requires a container for each attempt, and its machine has neither Podman nor Docker. Without a container, an attempt can read every boxd-managed sign-in on the machine. Restore from a snapshot that has rootless Podman or Docker.`,
+        new Error("no container runtime"),
+      );
+    }
+    yield* record(machine, sharedUser);
+    yield* Effect.logWarning(
+      "SSH Worker has no Docker or Podman; its Attempts run as the SSH user and can read each other's credentials",
+      fields,
     );
+    return sharedUser;
+  });
 
   /**
    * Records that each Attempt of the machine's Worker runs in its own container from the image,
@@ -486,8 +504,8 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
    * `pull`, checks the image with `verifyUser` and `verifyCaches`, and finds the limits of each container when
    * `slots` Attempts run on the machine at once. With `defer`, a machine without the image skips
    * these checks, and the result gives the image as `missing`. Only a machine without runtime
-   * runs attempts as the SSH user, which the result reports as degraded; with a runtime, any
-   * failure fails the preflight.
+   * runs attempts as the SSH user, which the result reports as degraded, or which fails the
+   * preflight with boxd-managed sign-ins; with a runtime, any failure fails the preflight.
    */
   const verify = Effect.fn("SshExecutor.verifyContainers")(function* (
     machine: SshMachine,

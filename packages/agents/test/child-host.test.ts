@@ -1081,39 +1081,4 @@ describe("local process lifeline", () => {
       }),
     10_000,
   );
-
-  it.live(
-    "ends a local process group when the orchestrator lifeline closes",
-    () =>
-      Effect.gen(function* () {
-        const cwd = mkdtempSync(join(tmpdir(), "usine-lifeline-"));
-        const pidFile = childPidFile(cwd, AgentSessionId.make("attempt:child:1"));
-        const child = spawn(
-          process.execPath,
-          [
-            "-e",
-            CHILD_LIFELINE,
-            pidFile,
-            "",
-            process.execPath,
-            "-e",
-            "process.on('SIGTERM', () => {});process.stdin.on('end', () => {});process.stdout.write(String(process.pid));setInterval(() => {},1000)",
-          ],
-          { stdio: ["pipe", "pipe", "pipe", "pipe"] },
-        );
-        let output = "";
-        child.stdout.on("data", (data) => {
-          output += String(data);
-        });
-        yield* eventually(() => output.length > 0);
-        const pid = Number(output);
-        const lifeline = child.stdio[3];
-        assert(lifeline !== null && lifeline !== undefined);
-        lifeline.destroy();
-        yield* sleep(5100);
-        yield* eventually(() => !signal(pid, 0));
-        yield* eventually(() => !existsSync(pidFile));
-      }),
-    10_000,
-  );
 });

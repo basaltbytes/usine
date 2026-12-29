@@ -325,7 +325,9 @@ pub fn settings_view(
 ) -> El {
     let is_admin = state.is_admin();
     let can_edit = state.can_edit_entity("project", Some(project));
-    let can_history = is_admin || state.can("maintain", Some(project));
+    let history = Route::ProjectHistory {
+        project: project.to_owned(),
+    };
 
     let display_title = state
         .configuration
@@ -349,9 +351,7 @@ pub fn settings_view(
         can_edit,
         can_delete: is_admin,
         direct_edit: true,
-        history_route: can_history.then(|| Route::ProjectHistory {
-            project: project.to_owned(),
-        }),
+        history_route: state.can_access_route(&history).then_some(history),
         references: project_loop_references(state, project),
         allow_text_toggle: true,
     };

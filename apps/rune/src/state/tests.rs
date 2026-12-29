@@ -975,7 +975,7 @@ fn a_page_that_the_member_cant_access_requests_no_data() {
             binding: "b1".to_owned(),
         },
         Route::ProjectHistory {
-            project: "core".to_owned(),
+            project: "other".to_owned(),
         },
     ] {
         assert!(!state.can_access_route(&blocked));

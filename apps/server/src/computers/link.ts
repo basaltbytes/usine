@@ -22,6 +22,10 @@ const HELLO_TIMEOUT = Duration.seconds(30);
 /** The WebSocket close codes of a link, from the range that applications define. */
 const CLOSE = { protocol: 4000, ended: 4001, unreadable: 4002, silent: 4003, credential: 4004 };
 
+/** The standard close code of a server that goes away, after which the computer connects again. */
+const GOING_AWAY = 1001;
+const STOPPING = "The instance stops";
+
 const NOT_ADMITTED = "The token didn't pass its check";
 
 /** Speaks the link protocol with the computer of `member` on `socket` until either side closes. */
@@ -87,6 +91,7 @@ const converse = Effect.fn("ComputerLink.converse")(
           close(CLOSE.ended, "Too many computers"),
         ),
       ),
+      Effect.tapErrorTag("InstanceStopping", () => close(GOING_AWAY, STOPPING)),
     );
     yield* send({ _tag: "Welcome", name: link.name });
 
@@ -135,12 +140,15 @@ const converse = Effect.fn("ComputerLink.converse")(
       const reason = yield* link.ended;
       // The computer asks why over HTTPS, as for a link that the instance refuses to open.
       if (reason === "unauthorized") return yield* close(CLOSE.credential, NOT_ADMITTED);
+      if (reason === "stopped") return yield* close(GOING_AWAY, STOPPING);
       yield* send({ _tag: "LinkEnded", reason });
       yield* close(CLOSE.ended, reason);
     });
     yield* Effect.raceFirst(Effect.raceFirst(incoming, ended), watch);
   },
   Effect.scoped,
+  // `Computers.connect` logged the refusal, and the link closed with its own code.
+  Effect.catchTag("InstanceStopping", () => Effect.void),
   Effect.catch((error) =>
     error._tag === "SocketError"
       ? Effect.logInfo("A computer's link closed", { reason: error.message })

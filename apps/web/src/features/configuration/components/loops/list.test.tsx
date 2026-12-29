@@ -367,6 +367,7 @@ describe("Workers page", () => {
       "Snapshot usine-attempt",
       "Size 2x8",
       "Isolation Isolated",
+      "Managed sign-ins Disabled",
       "API token Read from BOXD_API_KEY",
     ])
       assert.include(page, fact);
@@ -377,7 +378,13 @@ describe("Workers page", () => {
         worker.provisioner?._tag === "boxd"
           ? {
               ...worker,
-              provisioner: { ...worker.provisioner, region: null, size: null, isolated: false },
+              provisioner: {
+                ...worker.provisioner,
+                region: null,
+                size: null,
+                isolated: false,
+                managedSignIns: true,
+              },
             }
           : worker,
       ),
@@ -389,6 +396,7 @@ describe("Workers page", () => {
       "Region Where the endpoint runs machines",
       "Size The snapshot's",
       "Isolation The snapshot's",
+      "Managed sign-ins Enabled",
     ])
       assert.include(unset, fact);
   });

@@ -4,7 +4,7 @@ import type { GitHubUserId } from "@usine/core/access";
 import { changeBusLayer } from "@usine/core/changes";
 import { ComputerId, ComputerName } from "@usine/core/computer";
 import { CommitSha } from "@usine/core/repository";
-import { Deferred, Effect, Fiber, Layer, Option, Ref } from "effect";
+import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { Computers, computersLayer } from "../../src/computers/computers.ts";
 import { memoryComputerStoreLayer } from "../../src/computers/memory.ts";
@@ -22,6 +22,51 @@ import {
 } from "../conversation/fixture.ts";
 import { brain } from "../conversation/harness.ts";
 import { asOperator, connect, laptop, onLaptop, reportOf } from "./fixture.ts";
+
+/** A computer store in memory, whose next write of a sighting `during` can hold. */
+const gatedStore = Effect.gen(function* () {
+  const gate = yield* Ref.make(Option.none<Record<"reached" | "open", Deferred.Deferred<void>>>());
+  const layer = Layer.effect(
+    ComputerStore,
+    Effect.map(ComputerStore, (computers) => ({
+      ...computers,
+      see: (sighting: Sighting) =>
+        Effect.gen(function* () {
+          const held = yield* Ref.getAndSet(gate, Option.none());
+          if (Option.isSome(held)) {
+            yield* Deferred.succeed(held.value.reached, undefined);
+            yield* Deferred.await(held.value.open);
+          }
+          return yield* computers.see(sighting);
+        }),
+    })),
+  ).pipe(Layer.provide(memoryComputerStoreLayer));
+  /**
+   * Runs `change` while the store still writes a sighting of `write`, and returns the results of
+   * both. Two calls fit in the test timeout.
+   */
+  const during = Effect.fn(function* <A, E, R, B, E2, R2>(
+    write: Effect.Effect<A, E, R>,
+    change: Effect.Effect<B, E2, R2>,
+  ) {
+    const held = { reached: yield* Deferred.make<void>(), open: yield* Deferred.make<void>() };
+    yield* Ref.set(gate, Option.some(held));
+    return yield* Effect.gen(function* () {
+      const writing = yield* write.pipe(Effect.forkScoped);
+      yield* Deferred.await(held.reached);
+      const changing = yield* change.pipe(Effect.forkScoped);
+      // Long enough for a change that doesn't wait for the write to end before it.
+      yield* Effect.sleep("50 millis");
+      yield* Deferred.succeed(held.open, undefined);
+      return [yield* Fiber.join(writing), yield* Fiber.join(changing)] as const;
+    }).pipe(
+      Effect.timeout("10 seconds"),
+      // The computers disconnect when the test's scope closes, which writes a sighting too.
+      Effect.ensuring(Deferred.succeed(held.open, undefined)),
+    );
+  });
+  return { during, layer };
+});
 
 describe("a member's computers", () => {
   const expectComputers = (member: GitHubUserId, expected: Array<[string, boolean]>) =>
@@ -175,59 +220,70 @@ describe("a member's computers", () => {
 
   it.live("stores a late report before the removal or the newer link that follows it", () =>
     Effect.gen(function* () {
-      /** Holds the next write of a sighting back, once a test puts a gate here. */
-      const gate = yield* Ref.make(
-        Option.none<Record<"reached" | "open", Deferred.Deferred<void>>>(),
-      );
-      const store = Layer.effect(
-        ComputerStore,
-        Effect.map(ComputerStore, (computers) => ({
-          ...computers,
-          see: (sighting: Sighting) =>
-            Effect.gen(function* () {
-              const held = yield* Ref.getAndSet(gate, Option.none());
-              if (Option.isSome(held)) {
-                yield* Deferred.succeed(held.value.reached, undefined);
-                yield* Deferred.await(held.value.open);
-              }
-              return yield* computers.see(sighting);
-            }),
-        })),
-      ).pipe(Layer.provide(memoryComputerStoreLayer));
+      const { during, layer: store } = yield* gatedStore;
       yield* Effect.gen(function* () {
         const computers = yield* Computers;
-        /** Runs `change` while the store still writes a report of `computer`. */
-        const during = Effect.fn(function* <A, E, R>(
-          computer: Effect.Success<ReturnType<typeof connect>>,
-          change: Effect.Effect<A, E, R>,
-        ) {
-          const held = {
-            reached: yield* Deferred.make<void>(),
-            open: yield* Deferred.make<void>(),
-          };
-          yield* Ref.set(gate, Option.some(held));
-          const reporting = yield* computer
-            .say({ _tag: "HarnessesChecked", harnesses: [reportOf("API key")] })
-            .pipe(Effect.forkScoped);
-          yield* Deferred.await(held.reached);
-          const changing = yield* change.pipe(Effect.forkScoped);
-          // Long enough for a change that doesn't wait for the report to end before it.
-          yield* Effect.sleep("50 millis");
-          yield* Deferred.succeed(held.open, undefined);
-          yield* Fiber.join(reporting);
-          return yield* Fiber.join(changing);
-        });
+        const report = { _tag: "HarnessesChecked" as const, harnesses: [reportOf("API key")] };
         const older = yield* connect(ada);
-        yield* during(older, connect(ada));
+        yield* during(older.say(report), connect(ada));
         const { computer } = yield* computers.get(ada.id, laptop);
         assert.deepStrictEqual(computer.harnesses, [reportOf("Claude Max")]);
 
         const newest = yield* connect(ada);
-        yield* during(newest, computers.remove(ada.id, laptop));
+        yield* during(newest.say(report), computers.remove(ada.id, laptop));
         yield* expectComputers(ada.id, []);
       }).pipe(
         Effect.provide(computersLayer.pipe(Layer.provide(Layer.merge(store, changeBusLayer)))),
       );
+    }).pipe(Effect.scoped),
+  );
+
+  // Catches a stop that ends or stores only some of the links, and a link that opens after it, whose
+  // last connection nothing stores.
+  it.effect("ends every link when the instance stops, and refuses a later hello", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const context = yield* computersLayer.pipe(
+        Layer.provide(Layer.merge(memoryComputerStoreLayer, changeBusLayer)),
+        Layer.buildWithScope(scope),
+      );
+      yield* Effect.gen(function* () {
+        const computers = yield* Computers;
+        // Two members can have computers with the same ID.
+        const links = yield* Effect.forEach([ada, grace], (member) =>
+          Effect.map(connect(member), ({ ended }) => ({ member, ended })),
+        );
+        yield* TestClock.adjust("1 minute");
+        const stoppedAt = yield* DateTime.now;
+        yield* Scope.close(scope, Exit.void);
+        for (const { member, ended } of links) {
+          const reason = yield* ended.pipe(Effect.timeout("2 seconds"), TestClock.withLive);
+          assert.strictEqual(reason, "stopped");
+          const { computer, connected } = yield* computers.get(member.id, laptop);
+          assert.isFalse(connected);
+          assert.deepStrictEqual(computer.lastSeen, stoppedAt);
+        }
+        const refused = yield* connect(ada).pipe(Effect.flip);
+        assert.strictEqual(refused._tag, "InstanceStopping");
+      }).pipe(Effect.provide(context));
+    }).pipe(Effect.scoped),
+  );
+
+  // Catches a stop that doesn't wait for a computer that connects, whose link then stays open.
+  it.live("ends the link of a computer that still connects when the instance stops", () =>
+    Effect.gen(function* () {
+      const { during, layer: store } = yield* gatedStore;
+      const scope = yield* Scope.make();
+      const context = yield* computersLayer.pipe(
+        Layer.provide(Layer.merge(store, changeBusLayer)),
+        Layer.buildWithScope(scope),
+      );
+      yield* Effect.gen(function* () {
+        const [computer] = yield* during(connect(ada), Scope.close(scope, Exit.void));
+        const reason = yield* computer.ended.pipe(Effect.timeout("2 seconds"));
+        assert.strictEqual(reason, "stopped");
+        yield* expectComputers(ada.id, [["ada-laptop", false]]);
+      }).pipe(Effect.provide(context));
     }).pipe(Effect.scoped),
   );
 

@@ -6,7 +6,7 @@ use usine_rune_core::api::types::{ConfigFileError, ReloadPreflightCause};
 use usine_rune_core::commands::ConfigurationWriteError;
 
 use super::shell::{reload_entity_from_latest, source_language};
-use super::{EntityEditorConfig, format_agent_markdown, status_pill, unified_diff_view};
+use super::{DiffSide, EntityEditorConfig, format_agent_markdown, status_pill, unified_diff_view};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{Callout, Pill, surface_card};
@@ -208,15 +208,18 @@ pub fn render_write_error_banner(
                 );
             } else if let Some(latest) = &ed.conflict_latest {
                 let before_text = ed.entity.as_ref().map_or("", |e| e.text.as_str());
+                let side = |text| DiffSide {
+                    text,
+                    language: Some(source_language(kind)),
+                };
                 card = card.child(unified_diff_view(
                     &format!("entity-conflict-diff-{safe_id}"),
                     &format!(
                         "{kind}:{identifier} (rev #{expected} -> #{})",
                         latest.number
                     ),
-                    before_text,
-                    &latest.text,
-                    Some(source_language(kind)),
+                    side(before_text),
+                    side(&latest.text),
                     theme,
                 ));
             } else {

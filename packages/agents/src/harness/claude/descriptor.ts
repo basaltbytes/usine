@@ -64,6 +64,7 @@ export const claude = HarnessDescriptor.make({
       ],
       mounted: [".claude/.credentials.json"],
       seeded: [".claude.json"],
+      managed: true,
     },
     credential: Option.some(
       HarnessCredential.make({

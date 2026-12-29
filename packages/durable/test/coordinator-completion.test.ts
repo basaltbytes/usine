@@ -213,10 +213,6 @@ const wake = (
     return { decision, recorded, calls: harnesses.calls, logged, fellBack };
   });
 
-/** A child's final report that ends with the CI handoff that earlier versions asked for. */
-const handoff = `[usine:awaiting-ci]
-{"pull_request":12,"head":"${"a".repeat(40)}","fix_loop":"act-on-findings","timeout_seconds":1800,"on_green":[{"item":12,"add":["ready-for-review"],"remove":[]}]}`;
-
 const retry = {
   decision: { _tag: "RetryChild", assignment: "Push the branch you committed." },
   reason: "The report says the branch isn't pushed.",
@@ -635,22 +631,6 @@ describe("structured completion wake-up", () => {
           ({ level, entry }) => level === "Info" && entry.includes("has no decision brain"),
         ),
       );
-    }),
-  );
-
-  it.effect("decides a report that ends with the old CI handoff like any other report", () =>
-    Effect.gen(function* () {
-      const complete = {
-        decision: { _tag: "Complete", message: "Opened #12." },
-        reason: "The pull request is open.",
-      };
-      const { decision, calls } = yield* wake(
-        answering(complete),
-        requestFor("completion/handoff"),
-        reported(`\n${handoff}`),
-      );
-      assert.isTrue(Option.isSome(decision));
-      assert.strictEqual(calls.length, 1);
     }),
   );
 });

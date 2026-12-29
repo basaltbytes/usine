@@ -10,10 +10,10 @@ import {
   SshUser,
 } from "@usine/core/worker";
 import { Option, Redacted } from "effect";
-import type {
-  BoatProvisioner,
+import {
+  type BoatProvisioner,
   BoxdProvisioner,
-  HetznerProvisioner,
+  type HetznerProvisioner,
 } from "../../../src/ssh/model.ts";
 
 /** Returns the settings of a Hetzner provisioner that the fake Hetzner API accepts. */
@@ -49,21 +49,23 @@ export const boatSettings = (overrides: Partial<BoatProvisioner> = {}): BoatProv
   ...overrides,
 });
 
-export const boxdSettings = (overrides: Partial<BoxdProvisioner> = {}): BoxdProvisioner => ({
-  provider: "boxd",
-  token: Redacted.make("bxd_test_key"),
-  endpoint: Option.none(),
-  region: Option.some(BoxdRegion.make("fra")),
-  size: Option.none(),
-  snapshot: BoxdSnapshotName.make("usine-attempt"),
-  isolated: true,
-  egress: Option.none(),
-  tailnet: Option.none(),
-  apiKeys: { [anthropic.id]: Redacted.make("sk-ant-api-for-tests") },
-  timings: ProvisionerTimings.make({}),
-  ignoredReuse: Option.none(),
-  ...overrides,
-});
+export const boxdSettings = (overrides: Partial<BoxdProvisioner> = {}): BoxdProvisioner =>
+  BoxdProvisioner.make({
+    provider: "boxd",
+    token: Redacted.make("bxd_test_key"),
+    endpoint: Option.none(),
+    region: Option.some(BoxdRegion.make("fra")),
+    size: Option.none(),
+    snapshot: BoxdSnapshotName.make("usine-attempt"),
+    isolated: true,
+    managedSignIns: false,
+    egress: Option.none(),
+    tailnet: Option.none(),
+    apiKeys: { [anthropic.id]: Redacted.make("sk-ant-api-for-tests") },
+    timings: ProvisionerTimings.make({}),
+    ignoredReuse: Option.none(),
+    ...overrides,
+  });
 
 /**
  * An account endpoint over plain HTTP, where every call carries a session, without a region, so

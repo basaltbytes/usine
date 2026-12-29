@@ -276,7 +276,9 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
         .child(
             Button::new("Open loop")
                 .variant(ButtonVariant::Outline)
-                .on_press(move |s: &mut AppState| super::source::open(s, &name))
+                .on_press(move |s: &mut AppState| {
+                    super::source::open(s, &name, LoopsViewMode::List)
+                })
                 .build(&theme.kit)
                 .key(format!(
                     "open-quarantined-{}",

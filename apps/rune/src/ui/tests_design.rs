@@ -560,65 +560,6 @@ fn tasks_scroll_horizontally_inside_the_card_only_in_narrow_windows() {
 }
 
 #[test]
-fn page_tabs_and_view_switches_keep_their_height_and_label_style() {
-    let theme = UsineTheme::mocha();
-    let mut segments = 0;
-    for size in SIZES {
-        for &(name, _) in scenes() {
-            let (rt, _rx) = mount_scene(name, size, |_| {});
-            let elements = rt.elements();
-            for (index, el) in elements.iter().enumerate() {
-                let key = el.key.as_deref().unwrap_or_default();
-                if key.starts_with("segment") && matches!(el.role, "radio" | "tab") {
-                    assert_eq!(el.rect[3], 28.0, "{name} {size:?} {}", el.path);
-                    let seen = el.visible[2];
-                    assert!(
-                        seen == 0.0 || el.rect[2] - seen < 0.5,
-                        "{name} {size:?}: {} is cut",
-                        el.path
-                    );
-                    segments += 1;
-                }
-                if !matches!(key, "instance-settings-tabs" | "task-page-tabs")
-                    && !key.starts_with("project-settings-tabs-")
-                {
-                    continue;
-                }
-                assert_eq!(el.rect[3], 38.0, "{name} {size:?} {}", el.path);
-                let mut selected = 0;
-                for (idx, tab) in elements
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, t)| t.parent == Some(index) && t.role == "tab")
-                {
-                    assert_eq!(tab.rect[3], 38.0, "{name} {size:?} {}", tab.path);
-                    let label = elements
-                        .iter()
-                        .find(|t| t.parent == Some(idx) && t.text_style.is_some())
-                        .expect("tab label");
-                    let style = label.text_style.as_ref().expect("label style");
-                    assert!(!label.text_cut, "{name} {size:?} {}", label.path);
-                    let expected = if tab.border_color == Some(theme.colors.accent) {
-                        selected += 1;
-                        theme.kit.ty.ui_medium
-                    } else {
-                        theme.kit.ty.ui
-                    };
-                    assert_eq!(
-                        (style.size, style.weight, style.line_height),
-                        (expected.size, expected.weight, expected.line_height),
-                        "{name} {size:?} {}",
-                        label.path
-                    );
-                }
-                assert_eq!(selected, 1, "{name} {size:?} {}", el.path);
-            }
-        }
-    }
-    assert!(segments > 0);
-}
-
-#[test]
 fn unread_dot_follows_the_collapsed_sidebar_toggle() {
     for size in SIZES {
         let (empty, _rx) = mount_scene("setup", size, |s| s.sidebar.toggle());

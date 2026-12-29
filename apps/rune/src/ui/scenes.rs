@@ -324,6 +324,7 @@ static SCENES: &[SceneEntry] = &[
     ("access", scene_access),
     ("project-access", scene_project_access),
     ("history", scene_history),
+    ("history-read-only", full::scene_history_read_only),
     ("members", scene_members),
     ("tokens", scene_tokens),
     (

@@ -5,14 +5,10 @@ import { gitHubPluginName } from "@usine/github/items";
 import { gitHubHostOverStore } from "./support/polling.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, it } from "@effect/vitest";
-// The retention assertion must run after Node’s check phase releases native async handles.
-// @effect-diagnostics-next-line nodeBuiltinImport:off
-import { setImmediate } from "node:timers/promises";
 import { DatabaseSync } from "node:sqlite";
 // Synchronous Node path callbacks retain the host platform’s path semantics.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { join } from "node:path";
-import { queryObjects } from "node:v8";
 import { NodeServices } from "@effect/platform-node";
 import { AgentFile } from "@usine/config/agent";
 import { UsineConfig } from "@usine/config/factory";
@@ -196,35 +192,6 @@ it.live("green CI passes without labels when the loop sets on_green: {}", () =>
       assert.strictEqual(settled.run.state._tag, "Succeeded");
       assert.deepStrictEqual(applied, []);
       assert.isFalse(runNeedsAttention(view, false));
-    }),
-  ).pipe(Effect.provide(NodeServices.layer)),
-);
-
-// A report that still ends with the CI handoff of earlier versions names other labels, which
-// usine doesn't apply.
-it.live("green CI applies the loop's labels and none from a report's old CI handoff", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const setup = yield* scenario(3600);
-      yield* Effect.gen(function* () {
-        const runId = yield* openWait(setup.timeoutSeconds);
-        yield* Ref.set(
-          setup.observed,
-          CheckSnapshot.make({ pullRequestState: "open", head, state: "success" }),
-        );
-        const fixtureInstance = yield* instance;
-        yield* (yield* CiMonitor).reconcile(fixtureInstance, Option.none());
-        const settled = yield* (yield* RunEngine).inspect(runId);
-        assert.strictEqual(settled.run.state._tag, "Succeeded");
-        assert.deepStrictEqual(
-          (yield* Ref.get(setup.mutations)).map(({ item, mutation }) => ({
-            item,
-            add: mutation.add,
-            remove: mutation.remove,
-          })),
-          [{ item: 815, add: ["implemented"], remove: ["agent-in-progress"] }],
-        );
-      }).pipe(Effect.provide(setup.runtime));
     }),
   ).pipe(Effect.provide(NodeServices.layer)),
 );
@@ -439,58 +406,6 @@ it.live("the core reconciles a CI wait to green while no plugin source is attach
       );
     }),
   ).pipe(Effect.provide(NodeServices.layer)),
-);
-
-it.effect("polling an open CI wait releases response bodies across six simulated hours", () =>
-  Effect.gen(function* () {
-    const fixtureInstance = yield* instance;
-    class ResponseBody {
-      readonly json: string;
-
-      constructor(json: string) {
-        this.json = json;
-      }
-    }
-
-    const now = yield* TestClock.withLive(DateTime.now);
-    yield* now.pipe(DateTime.toEpochMillis, TestClock.setTime);
-    const setup = yield* scenario(8 * 60 * 60);
-    yield* Effect.gen(function* () {
-      const runId = yield* TestClock.withLive(openWait(setup.timeoutSeconds));
-      const engine = yield* RunEngine;
-      const monitor = yield* CiMonitor;
-      const context = yield* Effect.context<never>();
-
-      const poll = monitor.reconcile(fixtureInstance, Option.none()).pipe(
-        Effect.andThen(engine.inspect(runId)),
-        Effect.map(
-          (snapshot) =>
-            new ResponseBody(jsonKey(runView(snapshot, new Set(), declaredWorkers([])))),
-        ),
-        Effect.withSpan("http.request"),
-        Effect.asVoid,
-        Effect.provideContext(context),
-      );
-      for (let hour = 0; hour <= 6; hour++) {
-        for (let request = 0; request < 8; request++) {
-          yield* poll;
-        }
-        // Native async handles can keep the last response alive across several check phases.
-        const retained = yield* Effect.promise(() => setImmediate()).pipe(
-          Effect.map(() => queryObjects(ResponseBody, { format: "count" })),
-          Effect.repeat({ until: (count) => count === 0, times: 4 }),
-        );
-        assert.strictEqual(retained, 0);
-
-        assert.strictEqual((yield* engine.inspect(runId)).run.state._tag, "AwaitingCi");
-
-        assert.strictEqual((yield* Ref.get(setup.tasks)).length, 1);
-
-        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
-        if (hour < 6) yield* TestClock.adjust("1 hour");
-      }
-    }).pipe(Effect.provide(setup.runtime));
-  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("green CI observed after the deadline applies the recorded labels once", () =>

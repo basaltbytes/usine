@@ -44,6 +44,9 @@ export const CredentialRoute = Schema.Literals([
 ]);
 export type CredentialRoute = typeof CredentialRoute.Type;
 
+/** How a session authenticates on a worker's machine, before the gateway reports its kind. */
+export type MachineCredentialRoute = Extract<CredentialRoute, "host-login" | "gateway" | "api-key">;
+
 /**
  * Returns whether `route` reaches a provider through a slot at which usine adds the credential,
  * on a gateway or on the orchestrator host.

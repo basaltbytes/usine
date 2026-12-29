@@ -102,6 +102,7 @@ export {
   CapabilityProfile,
   CredentialRoute,
   Lacking,
+  type MachineCredentialRoute,
   Placement,
 } from "./capability.ts";
 
@@ -111,6 +112,7 @@ export {
   HarnessCatalog,
   HarnessDescriptor,
   HarnessPresentation,
+  type MachineCredentials,
   ModelChoice,
   ResumeCommand,
   WorkerRequirements,

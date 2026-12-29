@@ -131,6 +131,11 @@ export class BoxdProvisionerView extends Schema.TaggedClass<
   size: Schema.NullOr(BoxdSize),
   snapshot: BoxdSnapshotName,
   isolated: Schema.Boolean,
+  /** Whether attempts can use boxd-managed harness sign-ins on private, non-isolated machines. */
+  managedSignIns: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(false)),
+    Schema.withConstructorDefault(Effect.succeed(false)),
+  ),
   /** The egress allowlist each machine gets, or null when egress is unrestricted. */
   egress: BoxdEgressEntry.pipe(Schema.Array, Schema.NullOr),
   /** The variable with each provider's API key for each Attempt, by provider ID. */

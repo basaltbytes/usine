@@ -174,6 +174,7 @@ export const codex = HarnessDescriptor.make({
       environment: ["CODEX_HOME"],
       mounted: [".codex/auth.json"],
       seeded: [".codex/config.toml"],
+      managed: true,
     },
     credential: Option.some(
       HarnessCredential.make({

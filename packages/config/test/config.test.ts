@@ -591,6 +591,7 @@ workers:
       assert.deepStrictEqual(settings.endpoint, Option.none());
       assert.deepStrictEqual(settings.size, Option.none());
       assert.isTrue(settings.isolated);
+      assert.isFalse(settings.managedSignIns);
       const custom = yield* parser.parseUsineYaml(
         InstancePath.make("usine.yaml"),
         yaml +

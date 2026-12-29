@@ -6,6 +6,7 @@ import {
   catalog,
   codingAgent,
   type HarnessCatalog,
+  type MachineCredentials,
 } from "@usine/agents/harness";
 import { BrainSpec, Effort, type Harness, ModelId } from "@usine/core/agent/brain";
 import { Array as Arr, Option, Result } from "effect";
@@ -23,8 +24,24 @@ export interface BrainRefusal {
   readonly problem: ConfigFileError;
 }
 
+/** Returns the credentials that `worker` gives the sessions on its machines. */
+const machineCredentials = ({
+  gateway,
+  provisioner,
+}: Extract<Worker, { readonly kind: "ssh" }>): MachineCredentials => ({
+  llmProviders: Option.toArray(gateway).flatMap(({ llmProviders }) => llmProviders),
+  provisioned: Option.map(provisioner, (settings) => ({
+    apiKeys: settings.apiKeys,
+    managedSignIns: "managedSignIns" in settings && settings.managedSignIns,
+  })),
+});
+
 /** Returns the placement of `worker` and the credential route that `brain` has there. */
-const admissionContext = (brain: BrainSpec, worker: Worker): AdmissionContext => {
+const admissionContext = (
+  harnesses: HarnessCatalog,
+  brain: BrainSpec,
+  worker: Worker,
+): AdmissionContext => {
   switch (worker.kind) {
     case "local":
       return AdmissionContext.make({ placement: "local", credential: "host-login" });
@@ -32,37 +49,30 @@ const admissionContext = (brain: BrainSpec, worker: Worker): AdmissionContext =>
       return AdmissionContext.make({ placement: "sandbox", credential: "api-key" });
     case "exe.dev":
       return AdmissionContext.make({ placement: "ssh", credential: "host-login" });
-    case "ssh": {
-      const gateway = Option.exists(worker.gateway, ({ llmProviders }) =>
-        Option.isSome(catalog.modelGatewayProvider(brain, llmProviders)),
-      );
+    case "ssh":
       return AdmissionContext.make({
         placement: "container",
-        credential: gateway
-          ? "gateway"
-          : Option.isSome(worker.provisioner)
-            ? "api-key"
-            : "host-login",
+        credential: harnesses.machineRoute(brain, machineCredentials(worker)),
       });
-    }
   }
 };
 
-const admitOnWorker = (brain: BrainSpec, worker: Worker) =>
-  admitBrain(catalog, codingAgent, brain, admissionContext(brain, worker));
+const admitOnWorker = (harnesses: HarnessCatalog, brain: BrainSpec, worker: Worker) =>
+  admitBrain(harnesses, codingAgent, brain, admissionContext(harnesses, brain, worker));
 
 /** Returns whether `worker` can run `brain`, from the configuration alone. */
 export const admitsBrain = (brain: BrainSpec, worker: Worker): boolean =>
-  Result.isSuccess(admitOnWorker(brain, worker));
+  Result.isSuccess(admitOnWorker(catalog, brain, worker));
 
 const brainRefusals = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
   loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">>,
+  harnesses: HarnessCatalog,
 ): Array<BrainRefusal> =>
   agents.flatMap((file) =>
     eligibleWorkersForAgent(config.workers, file, loops).flatMap((worker) => {
-      const admitted = admitOnWorker(file.agent.brain, worker);
+      const admitted = admitOnWorker(harnesses, file.agent.brain, worker);
       return Result.isSuccess(admitted)
         ? []
         : [
@@ -89,7 +99,9 @@ export const brainAdmissionProblems = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
   loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">>,
-): Array<ConfigFileError> => brainRefusals(config, agents, loops).map(({ problem }) => problem);
+  harnesses: HarnessCatalog = catalog,
+): Array<ConfigFileError> =>
+  brainRefusals(config, agents, loops, harnesses).map(({ problem }) => problem);
 
 /**
  * Splits the refusals of the configured agents on their eligible workers into those that a stored
@@ -101,11 +113,14 @@ export const storedBrainRefusals = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
   loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">>,
+  harnesses: HarnessCatalog = catalog,
 ) => {
-  const [tolerated, rejected] = Arr.partition(brainRefusals(config, agents, loops), (refusal) =>
-    refusal.missing.every(({ capability }) => capability === "model-provider")
-      ? Result.succeed(refusal)
-      : Result.fail(refusal),
+  const [tolerated, rejected] = Arr.partition(
+    brainRefusals(config, agents, loops, harnesses),
+    (refusal) =>
+      refusal.missing.every(({ capability }) => capability === "model-provider")
+        ? Result.succeed(refusal)
+        : Result.fail(refusal),
   );
   return { tolerated, rejected };
 };

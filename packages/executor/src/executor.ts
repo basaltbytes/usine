@@ -31,19 +31,10 @@ import {
   WriterLogin,
 } from "@usine/core/worker";
 import { StepCompletion } from "@usine/core/step/result";
-import {
-  type Brand,
-  Context,
-  Effect,
-  Option,
-  Predicate,
-  Redacted,
-  type Result,
-  Schema,
-  Scope,
-} from "effect";
+import { type Brand, Context, Effect, Option, type Result, Schema, Scope } from "effect";
 import { EXE_DEV_BOT_LOGIN } from "./exe-dev/model.ts";
 import type { ReattachmentRetry } from "./reattachment.ts";
+import { RedactedString } from "./redacted-string.ts";
 
 export {
   ExecutorOperation,
@@ -413,16 +404,6 @@ export interface PreparedAttempt {
   readonly launch: (io: AttemptChannel.Sink) => Effect.Effect<StepCompletion, AttemptFailure>;
 }
 
-/**
- * A `Redacted` string, kept as the instance it was given, so wiping it wipes the token the
- * provider issued. `Schema.Redacted` stores a copy instead.
- */
-const IssuedToken = Schema.declare(
-  (input): input is Redacted.Redacted<string> =>
-    Redacted.isRedacted(input) && input.pipe(Redacted.value, Predicate.isString),
-  { expected: "Redacted<string>" },
-);
-
 export class WorkerCredential extends Schema.Class<
   WorkerCredential,
   Brand.Brand<"@usine/executor/executor/WorkerCredential">
@@ -432,7 +413,7 @@ export class WorkerCredential extends Schema.Class<
    * closes; `Redacted.value` then throws. Wiping revokes nothing on GitHub: an App token expires
    * within the hour, and a personal identity's token, the operator's own, stays valid.
    */
-  value: IssuedToken,
+  value: RedactedString,
   /** A new credential is requested when five minutes or less remain. */
   expiresAt: Schema.DateTimeUtc,
   /**

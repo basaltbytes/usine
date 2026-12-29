@@ -75,6 +75,12 @@ export class ComputerRemoved extends Schema.TaggedError<
   Brand.Brand<"@usine/orchestrator/computers/computers/ComputerRemoved">
 >("@usine/orchestrator/ComputerRemoved")("ComputerRemoved", { computer: ComputerId }) {}
 
+/** The instance stops, so it opens no link. The computer can connect again after the restart. */
+export class InstanceStopping extends Schema.TaggedError<
+  InstanceStopping,
+  Brand.Brand<"@usine/orchestrator/computers/computers/InstanceStopping">
+>("@usine/orchestrator/InstanceStopping")("InstanceStopping", { computer: ComputerId }) {}
+
 /** A stored computer, and whether its link is open. */
 export interface ComputerEntry {
   readonly computer: Computer;
@@ -133,9 +139,9 @@ export class Computers extends Context.Service<
     ) => Effect.Effect<ComputerEntry, ComputerNotFound | ComputerNotConnected | ComputerStoreError>;
     /**
      * Opens the link of the computer that said `hello`, which `channel` reaches, until the scope
-     * closes. It ends an older link of the same computer, and refuses one that the member removed
-     * and a new computer of a member who has `MAX_COMPUTERS`. Closing the scope fails the turns that
-     * run there.
+     * closes. It ends an older link of the same computer, and refuses one that the member removed,
+     * a new computer of a member who has `MAX_COMPUTERS`, and every computer once the instance stops.
+     * Closing the scope fails the turns that run there.
      */
     readonly connect: (
       member: GitHubUserId,
@@ -143,7 +149,7 @@ export class Computers extends Context.Service<
       channel: LinkChannel,
     ) => Effect.Effect<
       OpenedLink,
-      ComputerRemoved | ComputerStoreError | TooManyComputers,
+      ComputerRemoved | ComputerStoreError | InstanceStopping | TooManyComputers,
       Scope.Scope
     >;
     /**
@@ -177,7 +183,10 @@ export class Computers extends Context.Service<
   }
 >()("@usine/orchestrator/computers/computers") {}
 
-/** Keeps the links of this orchestrator process, and the computers in `ComputerStore`. */
+/**
+ * Keeps the links of this orchestrator process, and the computers in `ComputerStore`. When the layer
+ * closes, it ends the open links and stores each computer's last connection.
+ */
 export const computersLayer = Layer.effect(
   Computers,
   Effect.gen(function* () {
@@ -193,6 +202,8 @@ export const computersLayer = Layer.effect(
     >();
     /** Each change of a stored computer runs alone, with its look at the open link. */
     const changes = yield* Semaphore.make(1);
+    /** Whether the layer closes, which only `stop` sets, within `changes`. */
+    const stopping = yield* Ref.make(false);
 
     const linkOf = (member: GitHubUserId, id: ComputerId) =>
       Option.fromUndefinedOr(links.get(computerKey(member, id)));
@@ -369,6 +380,20 @@ export const computersLayer = Layer.effect(
       yield* Effect.logInfo("Ended a computer's link", { computer: link.id, reason });
     });
 
+    // The links belong to the HTTP listener, which closes after the store.
+    const stop = Effect.fn("Computers.stop")(function* () {
+      yield* Ref.set(stopping, true);
+      const open = [...links.values()];
+      yield* Effect.logInfo("Ending the computers' links: the instance stops", {
+        links: open.length,
+      });
+      for (const link of open) {
+        yield* end(link, "stopped");
+        yield* storeLastSeen(link);
+      }
+    }, changes.withPermit);
+    yield* Effect.addFinalizer(() => stop());
+
     return Computers.of({
       list: Effect.fn("Computers.list")(function* (member) {
         yield* Effect.annotateCurrentSpan({ member });
@@ -433,6 +458,13 @@ export const computersLayer = Layer.effect(
         yield* Effect.annotateCurrentSpan({ member, computer: id, version });
         const key = computerKey(member, id);
         const open = Effect.gen(function* () {
+          if (yield* Ref.get(stopping)) {
+            yield* Effect.logInfo("Refused a computer: the instance stops", {
+              member,
+              computer: id,
+            });
+            return yield* InstanceStopping.make({ computer: id });
+          }
           if (yield* store.isRemoved(member, id)) {
             yield* Effect.logInfo("Refused a computer that its member removed", {
               member,

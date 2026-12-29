@@ -19,7 +19,7 @@ pub fn item_state_icon(kind: &str, state: &str) -> &'static Icon {
     }
 }
 
-const MONO_CHIP_MAX_W: f32 = 340.0;
+pub const MONO_CHIP_MAX_W: f32 = 340.0;
 const ITEM_MARK_ICON: f32 = 14.0;
 const ITEM_MARK_GAP: f32 = 4.0;
 const ITEM_MARK_FONT: rune::TextStyle = rune::TextStyle::new(12.0, 400.0)

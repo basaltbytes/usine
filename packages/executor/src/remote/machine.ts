@@ -1,5 +1,5 @@
 import type { RemoteHost } from "@usine/agents/child-host";
-import type { CredentialRoute } from "@usine/agents/harness";
+import type { MachineCredentialRoute } from "@usine/agents/harness";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { AttemptId } from "@usine/core/attempt";
 import type { AttemptRecovery } from "@usine/core/attempt/salvage";
@@ -41,9 +41,6 @@ export interface RemoteMachine {
   /** The provider's ID of a machine created for one Attempt, or `None` for a long-lived machine. */
   readonly provisioned: Option.Option<MachineId>;
 }
-
-/** How an Attempt's harness authenticates on a Worker's machine. */
-export type MachineCredentialRoute = Extract<CredentialRoute, "host-login" | "gateway" | "api-key">;
 
 export interface RemoteAccess {
   /** The harnesses whose model API keys were installed with this access. */

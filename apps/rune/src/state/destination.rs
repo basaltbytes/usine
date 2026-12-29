@@ -97,8 +97,11 @@ impl From<Route> for Destination {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PendingLeave {
     To(Destination),
-    /// The source of a loop, in the place of the loops.
-    LoopSource(String),
+    /// The source of the loop `name`, in the place of the loops. `view` shows once it closes.
+    LoopSource {
+        name: String,
+        view: LoopsViewMode,
+    },
     /// The loops, in the place of the source.
     CloseSource,
     ViewMode(LoopsViewMode),
@@ -231,6 +234,8 @@ impl AppState {
                 let route = Route::Loops { project };
                 self.workspace.forget_list(&route);
                 self.show_page(route, open_in);
+                // The source of a loop covers the drawer.
+                self.loops_ui.source.reset_if_idle();
                 loops::show_loop_drawer(self, &name);
             }
             Destination::NewBinding { login } => {
@@ -269,11 +274,17 @@ impl AppState {
             Destination::ConnectionSwitch(_) => true,
             Destination::NewBinding { .. } if key == TabKey::Settings => !editor_kept,
             // The editor of a loop's source covers the drawer, and the drawer of another loop
-            // replaces the text in this one. The page keeps its other drafts.
-            Destination::Loop { project, name } if matches!(route, Route::Loops { project: open } if open == project) => {
-                self.loops_ui.source.dirty
-                    || self.loops_ui.is_yaml_dirty()
-                        && self.loops_ui.drawer_loop.as_ref() != Some(name)
+            // replaces the text in this one. The page keeps its other drafts, except for a loop
+            // that has only a source, which takes the place of the whole page.
+            Destination::Loop { project, name } if matches!(route, Route::Loops { project: open } if open == project) =>
+            {
+                let ui = &self.loops_ui;
+                let replaces = if ui.is_unloaded(name, self.configuration.as_ref()) {
+                    ui.has_unsaved_changes()
+                } else {
+                    ui.is_yaml_dirty() && ui.drawer_loop.as_ref() != Some(name)
+                };
+                ui.source.dirty || replaces
             }
             _ => destination.route().is_some_and(|next| {
                 let replaces = if next.tab_key() == key {
@@ -320,7 +331,17 @@ impl AppState {
 
     /// Closes the dialog and shows the edits that it asked about.
     pub fn keep_editing(&mut self) {
-        let Some(PendingLeave::To(destination)) = self.leave_guard.take() else {
+        let Some(pending) = self.leave_guard.take() else {
+            return;
+        };
+        if let PendingLeave::To(Destination::Loop { name, .. })
+        | PendingLeave::LoopSource { name, .. } = &pending
+        {
+            // An earlier link to the loop can still wait for a read, which would ask again.
+            self.loops_ui
+                .forget_unloaded_loop(name, self.configuration.as_ref());
+        }
+        let PendingLeave::To(destination) = pending else {
             return;
         };
         if let Destination::TabsOff(place) = destination {
@@ -345,9 +366,9 @@ impl AppState {
                 }
                 self.open_destination(destination, OpenIn::Temporary);
             }
-            Some(PendingLeave::LoopSource(name)) => {
+            Some(PendingLeave::LoopSource { name, view }) => {
                 loops::discard_flow_changes(self);
-                loops::open_source(self, &name);
+                loops::open_source(self, &name, view);
             }
             Some(PendingLeave::CloseSource) => self.loops_ui.source.reset(),
             Some(PendingLeave::ViewMode(mode)) => {
@@ -370,8 +391,11 @@ impl AppState {
     /// Drops the edits of the page in `tab` that `destination` would lose.
     fn discard_edits(&mut self, tab: TabId, destination: &Destination) {
         if let Some(Route::Loops { project: open }) = self.tab_route(tab) {
-            // Another loop of the project takes only the place of the open one.
-            if matches!(destination, Destination::Loop { project, .. } if project == open) {
+            // The drawer of another loop of the project takes only the place of the open one.
+            let config = self.configuration.as_ref();
+            if matches!(destination, Destination::Loop { project, name }
+                if project == open && !self.loops_ui.is_unloaded(name, config))
+            {
                 loops::discard_yaml(self);
             } else {
                 loops::discard_flow_changes(self);

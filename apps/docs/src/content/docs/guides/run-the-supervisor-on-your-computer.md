@@ -34,7 +34,7 @@ The desktop app sets this up for you: see [Run conversations on this computer](/
 
 The instance checks the token again every 15 seconds and before each turn. If you get more access than the token has, or a new plugin adds an operation that you can call, the instance closes the connection, the command ends, and your turns wait. Edit the token's scopes on **Tokens**, or sign in again, and restart the command. If the instance can't complete the check, it also closes the connection; the command connects again when the instance answers.
 
-Leave the command running. It connects again after a network failure or sleep. It ends when the instance refuses the token, when you removed the computer, when you already have 20 computers on the instance, or when the two sides need the same usine version. See [`usine computer`](/reference/cli/#usine-computer) for the options.
+Leave the command running. It connects again after a network failure, sleep, or a restart of the instance. It ends when the instance refuses the token, when you removed the computer, when you already have 20 computers on the instance, or when the two sides need the same usine version. See [`usine computer`](/reference/cli/#usine-computer) for the options.
 
 To check what the instance knows about your computers, list them:
 

@@ -1,6 +1,8 @@
-import { useInstanceCan } from "~/lib/permissions";
+import { useInstanceCan, usePermissions } from "~/lib/permissions";
 import type { InstanceCan } from "@usine/api/auth";
+import { permits, ProjectScope } from "@usine/core/access";
 import type { Can } from "@usine/core/can";
+import { ProjectId } from "@usine/core/project";
 import {
   ChatsCircleIcon,
   UsersIcon,
@@ -30,44 +32,41 @@ import { projectId, projectName, type ProjectIdentity } from "~/lib/overview";
 import { membersLabel } from "~/lib/strings";
 
 /**
- * The pages of one project after Board and Tasks. `open` is who gets the page: every member, or
- * a member whose session allows the instance read that the page loads. A page with a `tab` is a
- * tab of the project's Settings, which has one row in the sidebar.
+ * The pages of one project after Board and Tasks. Every member who can read the project gets them:
+ * the server lets them read its configuration and its revisions. A page with a `tab` is a tab of
+ * the project's Settings, which has one row in the sidebar.
  */
 export const PROJECT_PAGES = [
   {
     to: "/projects/$project/loops",
     label: navigationCopy.loops,
     icon: ArrowsClockwiseIcon,
-    open: "members",
     tab: null,
   },
   {
     to: "/projects/$project/settings",
     label: navigationCopy.settings,
     icon: GearSixIcon,
-    open: "members",
     tab: navigationCopy.general,
   },
   {
     to: "/projects/$project/access",
     label: navigationCopy.access,
     icon: ShieldCheckIcon,
-    open: "members",
     tab: navigationCopy.access,
   },
   {
     to: "/projects/$project/history",
     label: navigationCopy.history,
     icon: ClockCounterClockwiseIcon,
-    open: (can: InstanceCan) => can.createEntity.settings,
     tab: navigationCopy.history,
   },
 ] as const;
 
 /**
- * The pages of the whole instance. A page with `menu: false` has no row in the sidebar, and a page
- * with a `tab` is a tab of the instance's Settings, which has one row.
+ * The pages of the whole instance. `open` is who gets the page: every member, or a member whose
+ * session allows the instance read that the page loads. A page with `menu: false` has no row in the
+ * sidebar, and a page with a `tab` is a tab of the instance's Settings, which has one row.
  */
 const INSTANCE_PAGES = [
   {
@@ -145,10 +144,15 @@ const opens = (open: "members" | ((can: InstanceCan) => Can), can: InstanceCan) 
  * pages, that is Loops only.
  */
 export const useProjectPages = () => {
-  const can = useInstanceCan();
   const configuration = useShowsView("project-configuration");
-  return PROJECT_PAGES.filter(
-    ({ open, tab }) => opens(open, can) && (configuration || tab === null),
+  return PROJECT_PAGES.filter(({ tab }) => configuration || tab === null);
+};
+
+/** Returns whether the member can read `project`, an ID from the URL that may name no project. */
+const useReadsProject = (project: string | undefined): boolean => {
+  const permissions = usePermissions();
+  return (
+    Schema.is(ProjectId)(project) && permits(permissions, "read", ProjectScope.make({ project }))
   );
 };
 
@@ -207,7 +211,8 @@ const tabClass =
 
 /**
  * The tabs of a project's or the instance's Settings, above the page: General, Access, and
- * History, for the ones that the member gets. Renders nothing on other pages.
+ * History, for the ones that the member gets. Renders nothing on other pages, and nothing for a
+ * project that the member can't read.
  */
 export const SettingsTabs = () => {
   const matchRoute = useMatchRoute();
@@ -216,7 +221,8 @@ export const SettingsTabs = () => {
   const projectPages = useProjectPages().filter(({ tab }) => tab !== null);
   const on = (to: (typeof PROJECT_PAGES | typeof INSTANCE_PAGES)[number]["to"]) =>
     matchRoute({ to, fuzzy: true }) !== false;
-  const inProject = project !== undefined && projectPages.some(({ to }) => on(to));
+  const readable = useReadsProject(project);
+  const inProject = project !== undefined && readable && projectPages.some(({ to }) => on(to));
   if (!inProject && !instancePages.some(({ to }) => on(to))) return null;
   return (
     <nav

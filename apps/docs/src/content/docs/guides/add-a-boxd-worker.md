@@ -10,7 +10,7 @@ Add an SSH worker that restores a boxd machine from a snapshot for each attempt.
 - Instance admin access
 - A boxd account with a payment method, available machine slots, and the `boxd` CLI
 - An enabled region for both the snapshot and restored machines (run `boxd manage regions` to list enabled regions, or `boxd manage regions request <id>` to request another; hosted regions include `fra` and `nyc`)
-- A gateway for subscription credentials, or provider API keys for your rostered harnesses
+- A gateway for subscription credentials, provider API keys, or [boxd-managed sign-ins](#use-boxd-managed-sign-ins) for Claude Code and Codex on private non-isolated machines
 
 For a self-hosted or bring-your-own-cloud boxd cluster, see [Connect to another boxd cluster](#connect-to-another-boxd-cluster).
 
@@ -37,6 +37,7 @@ For a self-hosted or bring-your-own-cloud boxd cluster, see [Connect to another 
    - `--region <id>`: target region (defaults to `fra` on hosted boxd).
    - `--endpoint <url>`: custom cluster endpoint.
    - `--no-isolated`: omit snapshot-level isolation. (An isolated snapshot always restores isolated machines.)
+   - `--no-egress`: omit the gateway's checked-in egress allowlist so the snapshot leaves egress unrestricted. Use this for gateway-less workers that reach GitHub and provider hosts directly without setting `provisioner.egress`.
    - `USINE_CONTAINER_RUNTIME=podman`: install Podman instead of Docker.
    - `ATTEMPT_IMAGE=<image>`: bake a custom attempt image.
 
@@ -47,9 +48,61 @@ For a self-hosted or bring-your-own-cloud boxd cluster, see [Connect to another 
    - Leave **Size** empty to accept the snapshot's size, or set `<vcpu>x<GiB>` to require an exact match at preflight.
    - Set **Region** to the snapshot's region (or leave empty for `fra` on hosted boxd, or on single-region clusters that list no regions).
    - Leave **Endpoint** empty for hosted boxd.
-   - Keep **Isolated** checked to exclude the in-machine boxd CLI, integrations, and default private network (applies to `--no-isolated` snapshots).
-3. For subscription credentials, select your gateway (`usine-gateway`) and configure the tailnet gateway address and Tailscale OAuth client variables (`auth_keys` write scope for `tag:usine-attempt`; see [Connect Boat to a gateway](/guides/connect-boat-to-a-gateway/)). Without a gateway, configure your provider API-key variables instead.
+   - Keep **Isolated** checked to exclude the in-machine boxd CLI, integrations, and default private network (applies to `--no-isolated` snapshots). Clear **Isolated** and enable **Use boxd-managed sign-ins** only when using [boxd-managed harness sign-ins](#use-boxd-managed-sign-ins) with a `--no-isolated` snapshot.
+3. For subscription credentials, select your gateway (`usine-gateway`) and configure the tailnet gateway address and Tailscale OAuth client variables (`auth_keys` write scope for `tag:usine-attempt`; see [Connect Boat to a gateway](/guides/connect-boat-to-a-gateway/)). Without a gateway, configure your provider API-key variables or enable [boxd-managed sign-ins](#use-boxd-managed-sign-ins) instead.
 4. Optionally configure an egress allowlist (see [Restrict egress](#restrict-egress)), then save.
+
+## Use boxd-managed sign-ins
+
+boxd can sign harnesses in on your private, non-isolated machines, including machines restored from a snapshot. Claude Code and Codex attempts can use these sign-ins instead of a gateway slot or an API key. boxd places each sign-in in a file at the harness's usual path:
+
+| Harness | File | Contents | Used by attempts |
+| --- | --- | --- | --- |
+| Claude Code | `~/.claude/.credentials.json` | Access token, no refresh token | Yes |
+| Codex | `~/.codex/auth.json` | Access token valid for about 10 days, no refresh token | Yes |
+| Antigravity | `~/.gemini/antigravity-cli/antigravity-oauth-token` | Access token valid for about an hour, and a **long-lived Google refresh token** | No |
+
+usine doesn't mount the Antigravity file in attempt containers. Antigravity needs a gateway slot or a key in `provisioner.api_keys`, and so does any harness without a login of its own, such as OpenCode.
+
+To use boxd-managed sign-ins:
+
+1. Connect each harness integration once in boxd:
+
+   ```sh
+   boxd manage integrations connect claude
+   boxd manage integrations connect codex
+   ```
+
+   You can also connect integrations in the boxd console. Connect only the integrations that your attempts use: boxd places every connected sign-in on all your private machines.
+
+2. Build a non-isolated snapshot with `--no-isolated` (and `--no-egress` when running without a gateway):
+
+   ```sh
+   BOXD_API_KEY=bxd_... node infra/boxd/build-snapshot.mjs --no-isolated --no-egress --size 2x8 --region fra usine-attempt-private
+   ```
+
+   An isolated snapshot always restores isolated machines, which receive no boxd-managed sign-ins. Without `--no-egress`, `build-snapshot.mjs` bakes the gateway's egress allowlist into the snapshot, which omits `github.com` and `api.github.com`. When using a snapshot with a baked allowlist on a gateway-less worker, set `provisioner.egress` explicitly to include `github.com`, `api.github.com`, package registries, and the login and API hosts for your harnesses.
+
+3. Configure the worker with `isolated: false` and `managed_sign_ins: true`:
+
+   ```yaml
+   name: boxd-private
+   kind: ssh
+   root: /home/boxd/.usine
+   provisioner:
+     provider: boxd
+     token_env: BOXD_API_KEY
+     region: fra
+     snapshot: usine-attempt-private
+     isolated: false
+     managed_sign_ins: true
+   ```
+
+   A gateway slot for the model's provider comes first, then a key in `provisioner.api_keys`, and then the boxd-managed sign-in. An attempt container mounts only the login files of the harness that it runs, and only when that harness uses the sign-in.
+
+   Each attempt on this worker must run in a container, whichever credential it uses. If a restored machine has neither Podman nor Docker, usine refuses to run the attempt, because the machine's user can read every sign-in on it. The snapshot that `build-snapshot.mjs` saves has Docker.
+
+> **Security trade-off:** Unlike `isolated: true` paired with `usine-gateway`, a non-isolated private boxd machine is not cut off from the member's boxd account, and it holds the sign-in of every connected integration, including Antigravity's refresh token. An attempt's code can read the access token of the harness that it runs. Use `managed_sign_ins: true` only in an instance where you trust every repository and workload. By default, a new run takes the first available worker, so an `isolated: true` pool in the same instance doesn't keep untrusted work off this one. [Worker targeting](/reference/configuration/loops/#worker-targeting) can send the runs of an agent or a loop to that pool, but a project maintainer can change the `agent` and `workers` of a loop.
 
 ## Connect to another boxd cluster
 
@@ -88,7 +141,7 @@ When using a gateway, omit GitHub (`github.com`, `api.github.com`) and the direc
 
 - `*.tailscale.com` for Tailscale coordination and DERP relays (restricted boxd machines block UDP, so tailnet traffic tunnels through DERP over HTTPS).
 - Package registries and container registries (`ghcr.io`, `pkg-containers.githubusercontent.com`).
-- Direct provider API hosts (`api.anthropic.com`, `api.openai.com`, or `generativelanguage.googleapis.com`) only for providers not routed through the gateway.
+- Direct provider API and login hosts (such as `api.anthropic.com`, `platform.claude.com`, `api.openai.com`, `chatgpt.com`, `auth.openai.com`, `generativelanguage.googleapis.com`, `daily-cloudcode-pa.googleapis.com`, `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com`, or `accounts.google.com`) only for providers not routed through the gateway (including Claude Code and Codex with `managed_sign_ins: true`).
 
 ## Check the result
 

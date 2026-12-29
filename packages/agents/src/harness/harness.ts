@@ -25,6 +25,7 @@ import {
   CapabilityProfile,
   type CredentialRoute,
   isGatewayRoute,
+  type MachineCredentialRoute,
   type Placement,
 } from "./capability.ts";
 import { HarnessPool } from "./pool.ts";
@@ -203,6 +204,14 @@ export class WorkerRequirements extends Schema.Class<
     mounted: Schema.Array(Schema.NonEmptyString),
     /** Paths under the worker home copied when the container starts. */
     seeded: Schema.Array(Schema.NonEmptyString),
+    /**
+     * Whether containers can mount the login files that a machine provider's managed sign-in
+     * places. False if those files hold a refresh token, which the agent's code could read.
+     */
+    managed: Schema.Boolean.pipe(
+      Schema.withConstructorDefault(Effect.succeed(false)),
+      Schema.withDecodingDefaultKey(Effect.succeed(false)),
+    ),
   }),
   /** Session directory under the container home, persisted separately from login files. */
   sessionDirectory: Schema.Option(Schema.NonEmptyString).pipe(
@@ -488,6 +497,19 @@ const distinct = <A extends { readonly id: string }>(declared: ReadonlyArray<A>)
     ? Option.some(Arr.dedupeWith(declared, (left, right) => left.id === right.id))
     : Option.none();
 
+/** The credentials that a worker gives the sessions on its machines. */
+export interface MachineCredentials {
+  /** The provider slots that the worker's Gateway holds; empty without a Gateway. */
+  readonly llmProviders: ReadonlyArray<GatewaySlot>;
+  /** The provisioner's credentials, or `None` for a long-lived machine with the SSH user's login. */
+  readonly provisioned: Option.Option<{
+    /** The provisioner's API keys, or the names of their variables, by provider ID. */
+    readonly apiKeys: Readonly<Record<ModelProviderId, unknown>>;
+    /** Whether the provider signs harnesses in on the machine. */
+    readonly managedSignIns: boolean;
+  }>;
+}
+
 /**
  * A catalog rejects duplicate harness IDs, and a pool ID or a provider ID that two harnesses define
  * differently, and validates registered harnesses at configuration boundaries.
@@ -622,5 +644,58 @@ export class HarnessCatalog extends Schema.Class<
     llmProviders: ReadonlyArray<GatewaySlot>,
   ): Option.Option<ModelProvider> {
     return Option.filter(this.modelProvider(brain), ({ slot }) => llmProviders.includes(slot));
+  }
+
+  /**
+   * Returns the provider of `brain`'s model if a session of `brain` on a machine that `credentials`
+   * describes uses the provisioner's API key for it. `None` if the machine isn't provisioned, the
+   * provisioner sets no key for the provider, the provider is gateway-only, or the Gateway holds
+   * its slot.
+   */
+  provisionedKeyProvider(
+    brain: Pick<BrainSpec, "harness" | "model">,
+    { llmProviders, provisioned }: MachineCredentials,
+  ): Option.Option<ModelProvider> {
+    return Option.filter(
+      this.modelProvider(brain),
+      ({ id, slot }) =>
+        !llmProviders.includes(slot) &&
+        Option.exists(provisioned, ({ apiKeys }) => apiKeys[id] !== undefined) &&
+        Option.exists(this.get(brain.harness), ({ apiKeyProviders }) =>
+          apiKeyProviders.some((reached) => reached.id === id),
+        ),
+    );
+  }
+
+  /**
+   * Returns the credential route of a session of `brain` in a container on a machine that
+   * `credentials` describes. The Gateway comes first, then the provisioner's API key, and then a
+   * login on the machine: the SSH user's on a long-lived machine, or the provider's managed sign-in
+   * for a harness whose containers can use it. A provisioned machine without one of these
+   * gives `api-key`, so its containers never mount login files.
+   */
+  machineRoute(
+    brain: Pick<BrainSpec, "harness" | "model">,
+    credentials: MachineCredentials,
+  ): MachineCredentialRoute {
+    if (Option.isSome(this.modelGatewayProvider(brain, credentials.llmProviders))) return "gateway";
+    if (Option.isSome(this.provisionedKeyProvider(brain, credentials))) return "api-key";
+    return Option.match(credentials.provisioned, {
+      onNone: () => "host-login",
+      onSome: ({ managedSignIns }) =>
+        managedSignIns &&
+        Option.exists(
+          this.get(brain.harness),
+          ({ capabilities, worker }) =>
+            worker.login.managed &&
+            capabilities.some(
+              (profile) =>
+                profile.placements.includes("container") &&
+                profile.credentials.includes("host-login"),
+            ),
+        )
+          ? "host-login"
+          : "api-key",
+    });
   }
 }
