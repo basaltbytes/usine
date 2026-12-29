@@ -431,6 +431,19 @@ test("only the listed jobs save a cache, and the Turbo and Rust caches of CI onl
   ]);
 });
 
+test("a change of the desktop app's script folders runs their tests on macOS", () => {
+  const script = workflow.jobs["macos-changes"].steps.find(({ id }) => id === "paths").run;
+  const [, paths] = script.match(/ -- ([^)]+)\)\nif [^\n]+\n\s+echo "rune=true"/u) ?? [];
+  const folder = "apps/rune/crates/core/src/plugins";
+  assert.ok(paths?.split(" ").includes(folder), `${folder} starts the job rune-macos`);
+
+  const runs = workflow.jobs["rune-macos"].steps.map(({ run }) => run ?? "");
+  const build = runs.findIndex((run) => run.startsWith("cargo build "));
+  const tests = runs.findIndex((run) => run.endsWith(" -p usine-rune-core --lib plugins"));
+  assert.ok(build >= 0 && tests > build, "the tests reuse what the build compiled");
+  assert.match(runs[tests], /^cargo test --profile dev --locked /u);
+});
+
 test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and decoupled from workflow secrets", () => {
   assert.deepEqual(workflow.permissions, { contents: "read" });
   assert.equal(workflow.on.workflow_dispatch.inputs.hosted.type, "boolean");
@@ -867,6 +880,22 @@ test("only the watchdog's first cancellation retries failed CI jobs on hosted ru
   );
 });
 
+test("mutation testing checks the pull request diff before installing or building", () => {
+  const job = workflow.jobs.mutation;
+  assert.equal(job.if, "github.event_name == 'pull_request'");
+  assert.equal(job["timeout-minutes"], 30);
+  const [checkout, changes, ...steps] = job.steps;
+  assert.ok(checkout.uses.startsWith("actions/checkout@"));
+  assert.equal(checkout.with["fetch-depth"], 0);
+  assert.equal(changes.run, "node scripts/ci/mutation.mjs --check");
+  for (const step of steps) assert.equal(step.if, `steps.${changes.id}.outputs.changed == 'true'`);
+  assert.deepEqual(steps.at(-1).run.trim().split("\n"), [
+    "pnpm install --frozen-lockfile",
+    "pnpm turbo run build --filter='@usine/config^...' --filter='@usine/core^...'",
+    "node scripts/ci/mutation.mjs",
+  ]);
+});
+
 test("the CI aggregate fails for failed or cancelled dependencies, including matrix failures", () => {
   const gate = workflow.jobs.ci;
   for (const dependency of gate.needs) {
@@ -915,6 +944,17 @@ test("the static job runs no check that pnpm gate leaves out", () => {
   );
   const unlisted = scripts.filter((name) => name !== "static-checks" && !ciOnly.includes(name));
   assert.deepEqual(unlisted, [], "add the check to staticChecks in scripts/ci/static-checks.mjs");
+});
+
+test("CI requires the repeat gate on pull requests", () => {
+  const job = workflow.jobs.flake;
+  assert.equal(job.if, "github.event_name == 'pull_request'");
+  assert.equal(job["timeout-minutes"], 25);
+  assertTimingLegs(job, ["web 1/3", "web 2/3", "web 3/3", "server", "node"]);
+  assert.equal(job.steps[0].with["fetch-depth"], 0);
+  const gate = 'node scripts/ci/flake-gate.mjs "${{ matrix.leg }}" "${{ matrix.share }}"';
+  assert.ok(job.steps.some(({ run }) => run?.includes(gate)));
+  assert.ok(workflow.jobs.ci.needs.includes("flake"));
 });
 
 test("nightly timing tests run at 03:00 UTC on main and allow manual dispatch", () => {

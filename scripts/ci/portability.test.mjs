@@ -272,6 +272,22 @@ mkdir -p server && cp "${upload.with.path.replace("${{ runner.temp }}", cwd)}" s
   assert.equal(readFileSync(join(cwd, "server", entry), "utf8"), "staged\n");
 });
 
+test("a pull request that changes the desktop app's dependencies, updater, or script folders tests it on macOS", () => {
+  const job = workflow.jobs["rune-macos"];
+  assert.equal(job.needs, "macos-changes");
+  assert.equal(job.if, "needs.macos-changes.outputs.rune == 'true'");
+  assert.equal(job["runs-on"], "macos-15");
+  const toolchain = ({ steps }) =>
+    steps.find(({ uses }) => uses?.startsWith("dtolnay/rust-toolchain@")).with.toolchain;
+  assert.equal(toolchain(job), toolchain(workflow.jobs.rune));
+  const commands = job.steps.flatMap(({ run }) => run ?? []);
+  assert.deepEqual(commands, [
+    "cargo build --locked --manifest-path apps/rune/Cargo.toml -p usine-rune",
+    "cargo test --profile dev --locked --manifest-path apps/rune/Cargo.toml -p usine-rune --test macos_relaunch -- --nocapture",
+    "cargo test --profile dev --locked --manifest-path apps/rune/Cargo.toml -p usine-rune-core --lib plugins",
+  ]);
+});
+
 test("macOS runs the shell-out suites on matching pull requests and nightly on main", () => {
   const nightly = parse(readFileSync(new URL("macos-nightly.yml", root), "utf8"));
   assert.deepEqual(nightly.on.schedule, [{ cron: "17 4 * * *" }]);
