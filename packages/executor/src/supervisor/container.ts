@@ -439,6 +439,7 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
       ).pipe(Effect.mapError(unavailableBecause("construct the supervisor seat"))),
       worker: WorkerName.make("supervisor"),
       protocolFrameMib: limits.protocolFrameMib,
+      conversationSizeMib: Option.some(limits.conversationSizeMib),
       cwd: WorkingDirectory.make(paths.workspace),
       environment: Option.match(wiring, {
         onNone: () => ({}),

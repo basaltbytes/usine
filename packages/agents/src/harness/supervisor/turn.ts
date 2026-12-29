@@ -221,6 +221,7 @@ export const runSupervisorTurn = Effect.fn("Supervisor.turn")(function* <
     admitted: admitted.success,
     host,
     protocolFrameMib: Option.some(seat.protocolFrameMib),
+    conversationSizeMib: seat.conversationSizeMib,
     worker: seat.worker,
     machine: Option.none(),
     cwd: seat.cwd,

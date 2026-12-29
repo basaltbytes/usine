@@ -21,7 +21,18 @@ import {
   TokenCount,
   type UsdAmount,
 } from "@usine/core/agent/session";
-import { Clock, Deferred, Effect, FiberSet, Layer, Match, Option, Stream } from "effect";
+import {
+  Clock,
+  Deferred,
+  Effect,
+  FiberSet,
+  FileSystem,
+  Layer,
+  Match,
+  Option,
+  Queue,
+  Stream,
+} from "effect";
 
 import {
   ChildBackend,
@@ -31,11 +42,13 @@ import {
   SessionOperationError,
   UnknownModelError,
 } from "../../runtime.ts";
-import { sessionChannel, subscribePiSession } from "../session.ts";
+import { type SessionChannel, sessionChannel, subscribePiSession } from "../session.ts";
+import { checkWorkspaceSize } from "../supervisor/workspace.ts";
 import {
   PI_OUTPUT_TOOL,
   type PiRejection,
   PiSdk,
+  type PiSession,
   type PiSessionStorage,
   usePiStart,
 } from "./sdk.ts";
@@ -182,8 +195,39 @@ const hostCommand = Effect.fn("PiRuntime.hostCommand")(function* (spec: SessionS
   );
 });
 
+/**
+ * Fails the session of `channel` when a message that Pi stores takes the files under `spec`'s
+ * working directory past its `conversationSizeMib`. A turn can end before the check of its last
+ * message; the role that set the limit checks the files again after the turn.
+ */
+const limitSavedFiles = Effect.fn("PiRuntime.limitSavedFiles")(function* (
+  fs: FileSystem.FileSystem,
+  spec: SessionSpec,
+  sdk: PiSession,
+  channel: SessionChannel,
+) {
+  if (Option.isNone(spec.conversationSizeMib)) return;
+  const limitMib = spec.conversationSizeMib.value;
+  // One waiting check covers every message that Pi stores while another check runs.
+  const stored = yield* Queue.sliding<void>(1);
+  // Pi appends a message to its file right after its listeners see `message_end`, before it
+  // yields, so the fiber that takes the signal measures the file with the message.
+  const unsubscribe = sdk.subscribe((event) => {
+    if (event.type === "message_end") Queue.offerUnsafe(stored, undefined);
+  });
+  yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+  yield* Stream.fromQueue(stored).pipe(
+    Stream.runForEach(() => checkWorkspaceSize(fs, spec.cwd, limitMib)),
+    Effect.catch(({ message }) =>
+      channel.fail(AgentResultError.make({ sessionId: Option.some(spec.session.id), message })),
+    ),
+    Effect.forkScoped,
+  );
+});
+
 const makePiSessions = Effect.gen(function* () {
   const sdk = yield* PiSdk;
+  const fs = yield* FileSystem.FileSystem;
 
   const startSession = Effect.fn("PiRuntime.start")(
     function* (
@@ -266,6 +310,7 @@ const makePiSessions = Effect.gen(function* () {
                 Effect.andThen(Effect.sync(acquired.dispose)),
               ),
             );
+            yield* limitSavedFiles(fs, spec, started.session, channel);
             const controls = yield* piTurns({
               session,
               sdk: started.session,
@@ -399,7 +444,7 @@ const makePiSessions = Effect.gen(function* () {
   } satisfies Pick<HarnessRuntime, "open" | "stop" | "complete">;
 });
 
-/** Provides `ChildBackend` for local child sessions using API keys or a ChatGPT subscription. Requires `PiSdk`; remote hosts fail with `AgentResultError`. */
+/** Provides `ChildBackend` for local child sessions using API keys or a ChatGPT subscription. Requires `PiSdk` and `FileSystem`; remote hosts fail with `AgentResultError`. */
 export const piChildLayer = Layer.effect(
   ChildBackend,
   Effect.map(makePiSessions, (sessions) => childContinuation(piCatalog, sessions)),

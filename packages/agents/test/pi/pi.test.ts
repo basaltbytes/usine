@@ -6,7 +6,7 @@ import { jsonKey } from "@usine/core/json-key";
 // @effect-diagnostics newPromise:off
 // This Node boundary needs synchronous filesystem operations that FileSystem does not expose.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
-import { mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 // Synchronous Node path callbacks retain the host platform’s path semantics.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -33,8 +33,9 @@ import {
   sessionPool,
 } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { WorkerName } from "@usine/core/worker";
+import { ContainerScratchMib, WorkerName } from "@usine/core/worker";
 import { Effect, Fiber, Layer, Logger, Option, Queue, Stream, Schema } from "effect";
+import { Toolkit } from "effect/ai";
 import {
   AgentResultError,
   AgentCapacityError,
@@ -48,8 +49,8 @@ import {
   WorkingDirectory,
   type OnDelivery,
 } from "../../src/runtime.ts";
-import { LocalProcess, RemoteShell } from "../../src/child-host/child-host.ts";
-import { NodeServices } from "@effect/platform-node";
+import { ExecShell, LocalProcess, RemoteShell } from "../../src/child-host/child-host.ts";
+import { NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { attachmentStarts, sendAttachments } from "../contract/attachments.ts";
 import { piChildLayer, piRuntime } from "../../src/harness/pi/pi.ts";
 import {
@@ -62,11 +63,22 @@ import {
   type PiStartOptions,
   type PiStartResult,
 } from "../../src/harness/pi/sdk.ts";
+import { HarnessCatalog } from "../../src/harness/harness.ts";
+import { pi } from "../../src/harness/pi/descriptor.ts";
+import { Harnesses } from "../../src/harness/registry.ts";
+import {
+  runSupervisorTurn,
+  SupervisorSeat,
+  SupervisorTurn,
+} from "../../src/harness/supervisor/turn.ts";
 import { resolvePiPool } from "../../src/harness/pi/authentication.ts";
 import { taskTurn } from "../../src/harness/user-turn.ts";
 
 /** The Pi backend, whose children save nothing. */
-const piChild = piChildLayer.pipe(Layer.provideMerge(ChildSessionJournal.layerNoop));
+const piChild = piChildLayer.pipe(
+  Layer.provideMerge(ChildSessionJournal.layerNoop),
+  Layer.provide(NodeFileSystem.layer),
+);
 
 /** Fails a Pi completion that the test doesn't expect. */
 const noCompletion = () => Promise.reject(new Error("The test runs no completion"));
@@ -459,7 +471,9 @@ describe("Pi child backend", () => {
           received: () => Effect.void,
           delivered: () => Effect.void,
         }),
-        Effect.provide(piChildLayer.pipe(Layer.provideMerge(sdk))),
+        Effect.provide(
+          piChildLayer.pipe(Layer.provideMerge(sdk), Layer.provide(NodeFileSystem.layer)),
+        ),
       );
       for (let spin = 0; spin < 100; spin += 1) yield* Effect.yieldNow;
       assert.strictEqual(result.message, "Pi child done.");
@@ -1201,4 +1215,99 @@ describe("Pi child backend", () => {
       }).pipe(Effect.scoped),
     );
   }
+});
+
+describe("Pi supervisor turn", () => {
+  it.live("fails at the message that passes the conversation size limit", () =>
+    Effect.gen(function* () {
+      const directory = mkdtempSync(join(tmpdir(), "usine-pi-size-"));
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => rmSync(directory, { force: true, recursive: true })),
+      );
+      const sessions = join(directory, ".usine/pi/sessions");
+      mkdirSync(sessions, { recursive: true });
+      const brain = BrainSpec.make({
+        harness: Harness.make("pi"),
+        model: ModelId.make("openai/gpt-5.6-terra"),
+        effort: Effort.make("medium"),
+      });
+      const listeners = new Set<(event: PiSessionEvent) => void>();
+      let disposed = false;
+      // Pi's listeners see a message before Pi appends it to the session file.
+      const store = (text: string) => {
+        for (const listener of listeners)
+          listener({ type: "message_end", message: fauxAssistantMessage(text) });
+        appendFileSync(join(sessions, "session.jsonl"), new Uint8Array(600 * 1024));
+      };
+      const sdk = Layer.succeed(PiSdk)({
+        complete: noCompletion,
+        start: () =>
+          Promise.resolve({
+            _tag: "Started",
+            harnessSession: Option.some(
+              HarnessSession.make({ id: HarnessSessionId.make("pi-1"), cwd: directory }),
+            ),
+            model: brain.model,
+            pool: apiKeys.id,
+            tools: [],
+            session: {
+              messages: [],
+              dispose: () => {
+                disposed = true;
+              },
+              abort: () => Promise.resolve(),
+              steer: () => Promise.resolve(),
+              subscribe: (listener) => {
+                listeners.add(listener);
+                return () => void listeners.delete(listener);
+              },
+              // The turn never ends by itself, so only the limit can stop it.
+              prompt: () => {
+                store("first");
+                return new Promise<void>(() => {
+                  setImmediate(() => store("second"));
+                });
+              },
+            },
+          }),
+      });
+      const container = { runtime: "docker", name: "test-container" };
+      const harnesses = Layer.unwrap(
+        Effect.map(piRuntime, (runtime) =>
+          Harnesses.layerFrom(HarnessCatalog.make({ descriptors: [pi] }), [runtime]),
+        ),
+      ).pipe(Layer.provide([sdk, NodeServices.layer]));
+      const failure = yield* runSupervisorTurn(
+        SupervisorTurn.make({
+          session: AgentSessionId.make("supervisor:conversation"),
+          brain,
+          seat: SupervisorSeat.make({
+            host: Object.assign(
+              ExecShell.make({
+                destination: container.name,
+                container,
+                transport: { run: () => Effect.die("The scripted session runs no command") },
+              }),
+              { container },
+            ),
+            worker: WorkerName.make("supervisor"),
+            conversationSizeMib: Option.some(ContainerScratchMib.make(1)),
+            cwd: WorkingDirectory.make(directory),
+            environment: {},
+            credential: "host-login",
+            restored: false,
+          }),
+          saved: Option.none(),
+          usage: Option.none(),
+          message: "Read every log.",
+        }),
+        Toolkit.empty,
+      ).pipe(Effect.provide(harnesses), Effect.flip);
+      assert.strictEqual(
+        failure.message,
+        "The conversation's saved sessions use 2 MiB, more than supervisor_limits.conversation_size_mib (1 MiB). Start a new conversation, or raise the limit and restart usine.",
+      );
+      assert.isTrue(disposed, "the failed turn stops its Pi session");
+    }).pipe(Effect.scoped),
+  );
 });
