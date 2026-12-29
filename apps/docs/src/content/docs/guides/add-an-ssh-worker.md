@@ -30,10 +30,11 @@ Pi child sessions require a local worker.
    ssh -i ~/.ssh/usine_worker usine@203.0.113.20 cloud-init status --wait
    ```
 
-3. Sign in as the worker user for each rostered harness (skip this step if a gateway supplies those credentials):
+3. Sign in as the worker user for each rostered harness using host logins (skip this step if a gateway or provisioner API key supplies those credentials; containerized SSH attempts for Antigravity use a gateway `google` slot or provisioner `GEMINI_API_KEY`):
 
    ```sh
    ssh -t -i ~/.ssh/usine_worker usine@203.0.113.20
+   agy login --no-browser
    claude auth login
    codex login --device-auth
    ```
@@ -129,4 +130,4 @@ Run a test attempt to confirm that GitHub and model traffic route through the ga
 
 ## Connection recovery
 
-Remote Codex and Claude Code sessions continue running through transient SSH disconnects. usine reconnects, replays buffered output and unacknowledged input, and resumes saved threads (including after an unexpected app-server exit, once per session). If a second transport failure occurs, the attempt ends as an infrastructure failure and triggers an automatic retry within the run's attempt limit. Ensure Node.js is on `PATH` both on the worker host and inside the attempt container.
+Remote Antigravity, Codex, and Claude Code sessions continue running through transient SSH disconnects. usine reconnects, replays buffered output and unacknowledged input, and resumes saved threads (including after an unexpected app-server exit, once per session). If a second transport failure occurs, the attempt ends as an infrastructure failure and triggers an automatic retry within the run's attempt limit. Ensure Node.js is on `PATH` both on the worker host and inside the attempt container.

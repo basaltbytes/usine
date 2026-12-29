@@ -158,14 +158,25 @@ describe("brain admission", () => {
       Lacking.make({
         capability: "model-provider",
         reason:
-          'OpenCode has no provider "anthropic" for the model "anthropic/claude-x". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.',
+          'OpenCode has no provider "anthropic" for the model "anthropic/claude-x". Choose one of openai, opencode-go, google as <provider>/<model>; a model ID without a provider is openai\'s.',
       }),
     ]);
-    for (const harness of ["claude", "codex"])
+    for (const harness of ["claude", "codex", "antigravity"])
       admitBrain(catalog, codingAgent, brain(harness, "vendor/model"), context).pipe(
         Result.isSuccess,
         assert,
       );
+    // OpenCode reaches Google models through a gateway holding GEMINI_API_KEY, not an attempt API key.
+    admitBrain(
+      catalog,
+      codingAgent,
+      brain("opencode", "google/gemini-4-neon"),
+      AdmissionContext.make({ placement: "ssh", credential: "gateway-api-key" }),
+    ).pipe(Result.isSuccess, assert);
+    admitBrain(catalog, codingAgent, brain("opencode", "google/gemini-4-neon"), context).pipe(
+      Result.isFailure,
+      assert,
+    );
   });
 
   it("admits any model of a harness that lists no providers", () => {

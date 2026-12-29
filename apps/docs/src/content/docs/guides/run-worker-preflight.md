@@ -32,10 +32,11 @@ A startup check can end before the worker has pulled a large attempt image. The 
 
 Preflight verifies the harnesses used by saved agents and pulls missing SSH attempt images (saving a worker configuration checks whether the image exists in the registry without blocking to pull it; a follow-up preflight pulls it before admitting work). Preflight never installs harnesses automatically, and provisioned workers run host and harness checks once a machine is created. See [Workers](/reference/configuration/workers/) for all capability checks and limits.
 
-Preflight also reads the models that Claude Code, Codex, and OpenCode offer on the worker. If no worker offers an agent's model, the agent gets a [model warning](/reference/configuration/agents/#model-warnings), and the preflight still passes.
+Preflight also reads the models that Antigravity, Claude Code, Codex, and OpenCode offer on the worker. If no worker offers an agent's model, the agent gets a [model warning](/reference/configuration/agents/#model-warnings), and the preflight still passes.
 
-Version-pinned harnesses must match accepted releases before attempts can launch:
+Version-checked harnesses must meet their accepted releases before attempts can launch:
 
+- **Antigravity**: `1.6.5` or later (`agy`).
 - **Codex**: `0.177.1` (installed by worker images; `0.164.0` is also accepted). If a configured model is unavailable on the worker's Codex CLI, the launch error lists the offered model IDs and CLI version.
 - **OpenCode**: `2.3.2`.
 

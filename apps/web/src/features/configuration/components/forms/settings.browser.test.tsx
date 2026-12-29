@@ -129,7 +129,7 @@ it("offers, by label, only the supervisor harnesses that saving admits, and writ
         .getByRole("option")
         .elements()
         .map((option) => option.textContent),
-    ).toEqual(["Choose…", "Claude Code", "Codex", "Pi"]);
+    ).toEqual(["Choose…", "Claude Code", "Codex", "Pi", "Antigravity"]);
     await page.getByRole("option", { name: "Codex", exact: true }).click();
     expect(changes.at(-1)).toStrictEqual({
       settings: {

@@ -111,7 +111,7 @@ Fields belong to `gateway` on an SSH worker.
 | `destination` | SSH destination | required | Gateway host for forwarding the admin API. |
 | `admin_port` | integer, 1–65535 | `7070` | Admin API port on the gateway's loopback interface. |
 | `admin_token_env` | environment variable name | required | Orchestrator variable containing the gateway admin token. |
-| `llm_providers` | unique list of slots | `[]` | Provider slots injected by the gateway: `anthropic-messages`, `openai-responses`, `opencode-go`. |
+| `llm_providers` | unique list of slots | `[]` | Provider slots injected by the gateway: `anthropic-messages`, `openai-responses`, `google`, `opencode-go`. |
 
 ```yaml
 gateway:
@@ -125,6 +125,7 @@ Each catalog provider maps to one gateway slot served under `http://llm.<domain>
 
 - `anthropic-messages`: Anthropic Messages API (Claude subscription or API key)
 - `openai-responses`: OpenAI Responses API or ChatGPT backend. With a ChatGPT login, the gateway also accepts Pi's `POST /openai-responses/v1/codex/responses` and forwards it to `/responses`. With an API key, this path returns `404`.
+- `google`: Google Gemini API (`generativelanguage.googleapis.com`, API key via `GEMINI_API_KEY`, used by Antigravity and OpenCode)
 - `opencode-go`: OpenCode Go plan (routes OpenAI, Anthropic, and Google wire protocols with session headers preserved)
 
 Attempts receive short-lived caller tokens while real GitHub installation tokens and provider credentials remain on the gateway (and each harness gets an isolated attempt home under `<root>/workers/<worker>/<harness>/<attempt>` that persists across restarts while the checkout exists). Upgrade `@usine/gateway` before `@usine/server` so slot routes match; see [Upgrade the gateway](/guides/configure-a-gateway/#upgrade-the-gateway).
@@ -139,7 +140,7 @@ Fields belong to `provisioner` on an SSH worker.
 | --- | --- | --- | --- |
 | `provider` | `hetzner`, `boat`, or `boxd` | required | Machine provider. |
 | `token_env` | environment variable name | required | Orchestrator variable containing the provider API token. |
-| `api_keys.<provider>` | environment variable name | omitted | Attempt API key by provider ID (`anthropic` or `openai`) when not injected by a gateway. |
+| `api_keys.<provider>` | environment variable name | omitted | Attempt API key by provider ID (`anthropic`, `openai`, or `google`) when not injected by a gateway. |
 | `timings.ssh_wait` | integer seconds | `600` | Maximum wait for endpoint, SSH, and gateway readiness. |
 | `timings.creation_backoff_min` | integer seconds | `30` | Initial delay after a machine creation failure. |
 | `timings.creation_backoff_max` | integer seconds | `600` | Maximum creation retry delay. |
@@ -242,7 +243,7 @@ When `egress` is set with a gateway, it must include `*.tailscale.com` and must 
 | `access_client_secret_env` | environment variable name | required | Cloudflare Access service-token secret variable. |
 | `image` | image name | required | Container image name from `wrangler.jsonc`. |
 | `instance_type` | instance type | `standard-4` | `lite`, `basic`, or `standard-1` through `standard-4`. |
-| `llm_providers` | list of `{ provider, api_key_env }` | `[]` | Unique API-key provider mappings (such as `anthropic` or `openai`). |
+| `llm_providers` | list of `{ provider, api_key_env }` | `[]` | Unique API-key provider mappings (such as `anthropic`, `openai`, or `google`). |
 
 ```yaml
 name: cf-one
@@ -256,6 +257,6 @@ llm_providers:
     api_key_env: ANTHROPIC_API_KEY
 ```
 
-Containers receive placeholder credentials while the Worker's outbound handlers inject real GitHub tokens and provider keys. Pi children, OpenCode children, and interactive terminals are not supported. See [Run attempts in Cloudflare sandboxes](/guides/cloudflare-sandboxes/).
+Containers receive placeholder credentials while the Worker's outbound handlers inject real GitHub tokens and provider keys. Antigravity, Claude Code, and Codex are supported; Pi children, OpenCode children, and interactive terminals are not supported. See [Run attempts in Cloudflare sandboxes](/guides/cloudflare-sandboxes/).
 
 SSH and Cloudflare connection edits apply to new attempts, while retained attempts keep their original connection details through reattachment, salvage, and cleanup. See [Revision application](/reference/configuration/config/#revision-application).

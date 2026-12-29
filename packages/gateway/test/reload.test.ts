@@ -405,6 +405,7 @@ describe("reloading the gateway", () => {
             [
               ["anthropic-messages", "api-key"],
               ["openai-responses", undefined],
+              ["google", undefined],
               ["opencode-go", undefined],
               ["test-plan", "api-key"],
             ],

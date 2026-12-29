@@ -14,7 +14,7 @@ import {
   SubscriptionCredential,
   WireProtocol,
 } from "./provider.ts";
-import { claudeSpark, openaiBlossom, opencodeLogo } from "./marks.ts";
+import { claudeSpark, geminiSpark, openaiBlossom, opencodeLogo } from "./marks.ts";
 
 /** The Anthropic API, for Claude Code. Its slot keeps the name it had before providers were entries. */
 export const anthropic = ModelProvider.make({
@@ -151,11 +151,47 @@ export const opencodeGo = ModelProvider.make({
 });
 
 /**
+ * The Google Gemini API (`generativelanguage.googleapis.com`), for Antigravity, Pi, and OpenCode.
+ */
+export const google = ModelProvider.make({
+  id: ModelProviderId.make("google"),
+  slot: GatewaySlot.make("google"),
+  label: "Google",
+  protocols: [
+    ProviderProtocol.make({
+      protocol: WireProtocol.make("google-generate-content"),
+      upstream: CredentialUpstream.make("https://generativelanguage.googleapis.com"),
+      routes: Arr.map(
+        [
+          "/v1beta/models/{model}:streamGenerateContent",
+          "/v1beta/models/{model}:generateContent",
+          "/v1beta/models/{model}:countTokens",
+          "/v1beta/models",
+          "/v1beta/models/{model}",
+        ] as const,
+        (route) => RoutePattern.make(route),
+      ),
+      key: KeyHeader.make({ header: HeaderName.make("x-goog-api-key"), scheme: "none" }),
+      methods: Option.some({
+        [RoutePattern.make("/v1beta/models/{model}:streamGenerateContent")]: ["POST"],
+        [RoutePattern.make("/v1beta/models/{model}:generateContent")]: ["POST"],
+        [RoutePattern.make("/v1beta/models/{model}:countTokens")]: ["POST"],
+        [RoutePattern.make("/v1beta/models")]: ["GET"],
+        [RoutePattern.make("/v1beta/models/{model}")]: ["GET"],
+      }),
+    }),
+  ],
+  credentials: [ApiKeyCredential.make({ variable: GatewayVariable.make("GEMINI_API_KEY") })],
+  upstreamVariable: Option.some(GatewayVariable.make("USINE_GATEWAY_GOOGLE_UPSTREAM")),
+  mark: Option.some(geminiSpark),
+});
+
+/**
  * The model providers that the gateway serves. The harness catalog in `@usine/agents/harness`
  * declares the same entries.
  */
 export const modelProviders = ModelProviderCatalog.make({
-  providers: [anthropic, openai, opencodeGo],
+  providers: [anthropic, openai, google, opencodeGo],
 });
 
 export {

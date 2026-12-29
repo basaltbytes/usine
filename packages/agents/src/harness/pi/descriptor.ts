@@ -1,5 +1,5 @@
 import { Harness } from "@usine/core/agent/brain";
-import { anthropic, openai } from "@usine/core/agent/provider";
+import { anthropic, google, openai } from "@usine/core/agent/provider";
 import { jsonKey } from "@usine/core/json-key";
 import { GATEWAY_TOKEN_HEADER } from "@usine/core/worker";
 import { Option } from "effect";
@@ -79,7 +79,7 @@ export const pi = HarnessDescriptor.make({
       }),
     ),
   }),
-  providers: [openai, anthropic],
+  providers: [openai, anthropic, google],
   capabilities: [
     CapabilityProfile.make({
       placements: ["orchestrator"],

@@ -18,6 +18,7 @@ import {
   CredentialUpstream,
   GatewaySlot,
   GatewayVariable,
+  google,
   HeaderName,
   KeyHeader,
   ModelProvider,
@@ -188,6 +189,7 @@ describe("sandbox outbound handlers", () => {
       "GitHub:api.github.com",
       "Provider:anthropic.usine.internal",
       "Denied:openai.usine.internal",
+      "Denied:google.usine.internal",
       "Denied:opencode-go.usine.internal",
       "Allowed:registry.npmjs.org",
     ]);
@@ -212,6 +214,7 @@ describe("sandbox outbound handlers", () => {
       "GitHub:api.github.com",
       "Provider:anthropic.usine.internal",
       "Denied:http:openai.usine.internal",
+      "Denied:http:google.usine.internal",
       "Denied:http:opencode-go.usine.internal",
       "Denied:http:test-plan.usine.internal",
       "Allowed:test-plan.usine.internal",
@@ -334,6 +337,7 @@ describe("sandbox outbound handlers", () => {
         "Denied:api.github.com",
         "Denied:anthropic.usine.internal",
         "Provider:openai.usine.internal",
+        "Denied:google.usine.internal",
         "Denied:opencode-go.usine.internal",
       ]);
       const granted = interceptions.find(({ _tag }) => _tag === "Provider");
@@ -381,6 +385,16 @@ describe("sandbox outbound handlers", () => {
     expect(forward(openai, "POST", "/v1/responses/compact")).toEqual(
       Option.some("POST https://api.openai.com/v1/responses/compact"),
     );
+    expect(
+      forward(google, "POST", "/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse"),
+    ).toEqual(
+      Option.some(
+        "POST https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse",
+      ),
+    );
+    expect(forward(google, "GET", "/v1beta/models")).toEqual(
+      Option.some("GET https://generativelanguage.googleapis.com/v1beta/models"),
+    );
     const refused = [
       forward(openai, "GET", "/v1/files"),
       forward(openai, "DELETE", "/v1/files/file-abc123"),
@@ -426,6 +440,7 @@ describe("sandbox outbound handlers", () => {
           "Denied:api.github.com",
           "Denied:anthropic.usine.internal",
           "Denied:openai.usine.internal",
+          "Denied:google.usine.internal",
           "Denied:opencode-go.usine.internal",
           "Provider:test-plan.usine.internal",
         ]);
@@ -563,6 +578,7 @@ describe("sandbox outbound handlers", () => {
           "GitHubOutbound:https:api.github.com",
           "DeniedOutbound:http:anthropic.usine.internal",
           "DeniedOutbound:http:openai.usine.internal",
+          "DeniedOutbound:http:google.usine.internal",
           "DeniedOutbound:http:opencode-go.usine.internal",
           "ProviderOutbound:http:test-plan.usine.internal",
           "AllowedOutbound:https:registry.npmjs.org",

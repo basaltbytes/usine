@@ -73,3 +73,52 @@ export const opencodeLogo = BrandMark.make({
     ],
   },
 });
+
+/** The four-point Gemini spark path in a 24x24 view box. */
+const GEMINI_SPARK =
+  "M12 0C12 6.62742 6.62742 12 0 12C6.62742 12 12 17.3726 12 24C12 17.3726 17.3726 12 24 12C17.3726 12 12 6.62742 12 0Z";
+
+/**
+ * The Gemini spark mark for Google models, with deeper stops on light backgrounds for contrast
+ * and brighter blue-to-violet stops on dark backgrounds.
+ *
+ * Source: Google Gemini four-point spark geometry (`gemini.google.com`), copied on 2026-12-29.
+ */
+export const geminiSpark = BrandMark.make({
+  light: {
+    viewBox: [0, 0, 24, 24],
+    paths: [
+      MarkPath.make({
+        d: GEMINI_SPARK,
+        fill: {
+          x1: 0,
+          y1: 0,
+          x2: 24,
+          y2: 24,
+          stops: [
+            { offset: 0, color: "#1A73E8" },
+            { offset: 1, color: "#8430CE" },
+          ],
+        },
+      }),
+    ],
+  },
+  dark: {
+    viewBox: [0, 0, 24, 24],
+    paths: [
+      MarkPath.make({
+        d: GEMINI_SPARK,
+        fill: {
+          x1: 0,
+          y1: 0,
+          x2: 24,
+          y2: 24,
+          stops: [
+            { offset: 0, color: "#4285F4" },
+            { offset: 1, color: "#9B72CB" },
+          ],
+        },
+      }),
+    ],
+  },
+});

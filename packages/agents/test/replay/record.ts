@@ -52,6 +52,7 @@ export const recordContracts = (harness: RecordedHarness): void => {
     recordTools(harness);
     return;
   }
+  if (harness === "antigravity") return;
   recordProvider(harness);
 };
 

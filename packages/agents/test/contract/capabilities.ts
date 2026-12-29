@@ -6,6 +6,7 @@ import type { Capability } from "../../src/harness/capability.ts";
 import { catalog } from "../../src/harness/catalog.ts";
 import { completionScenarios } from "../replay/completion.ts";
 import { piScenarios, type RecordedHarness, scenarios } from "../replay/fixture.ts";
+import { antigravityScenarios } from "../replay/antigravity.ts";
 import { openCodeScenarios } from "../replay/opencode.ts";
 import type { Scenario } from "../replay/transcript.ts";
 import { toolProviders, toolScenariosOf } from "./host-tools.ts";
@@ -56,6 +57,7 @@ export const capabilityProofs = {
       codex: ["test/pi/codex/codex.test.ts"],
       pi: ["test/pi/pi.test.ts"],
       opencode: ["test/opencode/model.test.ts"],
+      antigravity: ["test/antigravity/antigravity.test.ts"],
     },
     reason: "An unknown model is a launch failure, which the recorded scenarios don't include",
   },
@@ -71,7 +73,11 @@ export const capabilityProofs = {
  * OpenCode replays its session scenarios in `opencode.test.ts`.
  */
 export const replayedScenarios = (harness: Harness): ReadonlyArray<Scenario> => [
-  ...(harness === "opencode" ? openCodeScenarios : providerScenarios(harness)),
+  ...(harness === "opencode"
+    ? openCodeScenarios
+    : harness === "antigravity"
+      ? antigravityScenarios
+      : providerScenarios(harness)),
   ...toolProviders.flatMap((provider) => (provider === harness ? toolScenariosOf(provider) : [])),
 ];
 

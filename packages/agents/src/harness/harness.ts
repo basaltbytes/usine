@@ -177,9 +177,10 @@ export class WorkerRequirements extends Schema.Class<
        * `global` installs the package with `npm install -g`. `launcher` installs it without its
        * optional dependencies into a prefix of its own and links its commands onto `PATH`, so
        * that its install script fetches only the binary of the worker's platform: npm installs
-       * every optional dependency of a global package.
+       * every optional dependency of a global package. `binary` installs a pinned standalone
+       * executable via its platform installer script.
        */
-      method: Schema.Literals(["global", "launcher"]).pipe(
+      method: Schema.Literals(["global", "launcher", "binary"]).pipe(
         Schema.withConstructorDefault(Effect.succeed("global" as const)),
         Schema.withDecodingDefaultKey(Effect.succeed("global" as const)),
       ),

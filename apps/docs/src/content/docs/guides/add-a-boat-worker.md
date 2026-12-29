@@ -26,7 +26,7 @@ Add an SSH worker that provisions on-demand Boat sandboxes for attempts.
    ssh-keygen -t ed25519 -f ~/.ssh/usine_boat -C usine-boat
    ```
 
-2. Add provider API keys (such as `USINE_ANTHROPIC_API_KEY` and `USINE_OPENAI_API_KEY`) to `.env` if you are not using a gateway, then restart usine to load the new variables.
+2. Add provider API keys (such as `USINE_ANTHROPIC_API_KEY`, `USINE_OPENAI_API_KEY`, and `GEMINI_API_KEY`) to `.env` if you are not using a gateway, then restart usine to load the new variables.
 3. Open **Instance > Workers** and select **New worker**. Choose kind `ssh`, set **Working directory** to `/home/user/.usine`, set **SSH identity file** to `~/.ssh/usine_boat`, set **Concurrent attempts**, and leave the fixed destination and port empty.
 4. Select **Machine provider** `boat`, set the token variable to `BOAT_API_KEY`, choose an account-supported size (such as `default`), set any required API-key variable names, and save.
 

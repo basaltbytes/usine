@@ -5,6 +5,7 @@ import {
   CredentialUpstream,
   GatewaySlot,
   GatewayVariable,
+  google,
   HeaderName,
   KeyHeader,
   ModelProvider,
@@ -383,11 +384,11 @@ it.live(
         const credentials = found.value;
         assert.deepEqual(
           (yield* credentials.status).map(({ credential }) => credential),
-          ["subscription", "subscription", null],
+          ["subscription", "subscription", null, null],
         );
         assert.deepEqual(
           (yield* credentials.status).map(({ refreshable }) => refreshable),
-          [false, true, false],
+          [false, true, false, false],
         );
         const beforeDisconnect = yield* SettingsInForce.pipe(
           Effect.provideContext(restarted),
@@ -398,7 +399,7 @@ it.live(
         yield* credentials.disconnect("openai");
         assert.deepEqual(
           (yield* credentials.status).map(({ credential }) => credential),
-          [null, null, null],
+          [null, null, null, null],
         );
         const next = yield* credentials.apply(
           beforeDisconnect.providers,
@@ -658,16 +659,8 @@ it.live(
               settingsLayer({ [openai.slot]: fromEnvironment }, undefined, undefined, catalog),
             ),
           );
-        const storeOf = (context: Context.Context<GatewayAddresses>) =>
-          Effect.flatMap(
-            Effect.serviceOption(ProviderCredentials).pipe(Effect.provideContext(context)),
-            Option.match({
-              onNone: () => Effect.die("The gateway has no provider credential store"),
-              onSome: Effect.succeed,
-            }),
-          );
         const kinds = (context: Context.Context<GatewayAddresses>) =>
-          Effect.flatMap(storeOf(context), ({ status }) =>
+          Effect.flatMap(credentialStoreOf(context), ({ status }) =>
             Effect.map(status, (providers) =>
               providers.map(({ provider, credential }) => [provider, credential]),
             ),
@@ -678,10 +671,11 @@ it.live(
         assert.deepStrictEqual(loaded, [
           [anthropic.slot, "api-key"],
           [openai.slot, null],
+          [google.slot, null],
           [opencodeGo.slot, null],
           [plan.slot, null],
         ]);
-        const store = yield* storeOf(first);
+        const store = yield* credentialStoreOf(first);
         yield* store.replace(
           StaticKey.make({ provider: plan.id, secret: Redacted.make(PLAN_KEY) }),
         );
@@ -706,6 +700,7 @@ it.live(
         assert.deepStrictEqual(reread, [
           [anthropic.slot, "api-key"],
           [openai.slot, "api-key"],
+          [google.slot, null],
           [opencodeGo.slot, null],
           [plan.slot, "api-key"],
         ]);

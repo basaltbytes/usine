@@ -17,7 +17,9 @@ import { capabilityProofs, type Proof, replayedScenarios } from "./capabilities.
 const packageFile = (file: string) => fileURLToPath(new URL(`../../${file}`, import.meta.url));
 const isScenario = Schema.is(Scenario);
 const isCapability = Schema.is(Capability);
-const isRecordedHarness = Schema.is(Schema.Literals(["claude", "codex", "pi", "opencode"]));
+const isRecordedHarness = Schema.is(
+  Schema.Literals(["claude", "codex", "pi", "opencode", "antigravity"]),
+);
 
 /** Why `descriptor` declares a capability that the contract suite doesn't prove for it. */
 const unproven = (descriptor: HarnessDescriptor) =>

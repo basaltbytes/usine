@@ -77,7 +77,7 @@ jobs:
         run: |
           docker run --rm usine-worker:smoke bash -euc '
             uname -m
-            for tool in node pnpm gh claude codex chromium; do
+            for tool in node pnpm gh claude codex agy chromium; do
               printf "%s: " "$tool"
               "$tool" --version
             done

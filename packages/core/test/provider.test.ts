@@ -6,6 +6,7 @@ import {
   CredentialUpstream,
   GatewaySlot,
   GatewayVariable,
+  google,
   HeaderName,
   KeyHeader,
   ModelProvider,
@@ -185,11 +186,13 @@ describe("model providers", () => {
   it("finds a provider by slot or by ID, and decodes either name to the slot", () => {
     assert.deepStrictEqual(modelProviders.find("anthropic-messages"), Option.some(anthropic));
     assert.deepStrictEqual(modelProviders.find("openai"), Option.some(openai));
-    modelProviders.find("google").pipe(Option.isNone, assert);
+    assert.deepStrictEqual(modelProviders.find("google"), Option.some(google));
+    modelProviders.find("mistral").pipe(Option.isNone, assert);
     const decode = Schema.decodeUnknownOption(modelProviders.slotFromName);
     assert.deepStrictEqual(decode("openai"), Option.some("openai-responses"));
     assert.deepStrictEqual(decode("anthropic-messages"), Option.some("anthropic-messages"));
-    decode("google").pipe(Option.isNone, assert);
+    assert.deepStrictEqual(decode("google"), Option.some("google"));
+    decode("mistral").pipe(Option.isNone, assert);
     assert.deepStrictEqual(
       Schema.encodeOption(modelProviders.slotFromName)(GatewaySlot.make("openai-responses")),
       Option.some("openai-responses"),
@@ -209,7 +212,15 @@ describe("model providers", () => {
       modelProviders.target("/openai-responses"),
       Option.some({ provider: openai, rest: "", legacy: false }),
     );
-    for (const path of ["/google/v1/models", "/", "anthropic/v1/messages", "/Anthropic/v1"])
+    assert.deepStrictEqual(
+      modelProviders.target("/google/v1beta/models/gemini-4-neon:streamGenerateContent"),
+      Option.some({
+        provider: google,
+        rest: "/v1beta/models/gemini-4-neon:streamGenerateContent",
+        legacy: false,
+      }),
+    );
+    for (const path of ["/mistral/v1/models", "/", "anthropic/v1/messages", "/Anthropic/v1"])
       assert(Option.isNone(modelProviders.target(path)), path);
   });
 
@@ -271,12 +282,13 @@ describe("model providers", () => {
         ({ slot }) => slot,
       );
     assert.deepStrictEqual(
-      ["anthropic-messages", "anthropic", "claude", "chatgpt", "google"].map(selected),
+      ["anthropic-messages", "anthropic", "claude", "chatgpt", "google", "mistral"].map(selected),
       [
         Option.some(anthropic.slot),
         Option.some(anthropic.slot),
         Option.some(anthropic.slot),
         Option.some(openai.slot),
+        Option.some(google.slot),
         Option.none(),
       ],
     );
@@ -511,8 +523,27 @@ describe("model providers", () => {
       assert.isFalse(opencodeGo.passes(header), header);
   });
 
+  it("declares Google with Gemini Developer API routes and x-goog-api-key", () => {
+    assert.strictEqual(google.id, "google");
+    assert.strictEqual(google.slot, "google");
+    assert.deepStrictEqual(google.hosts, ["generativelanguage.googleapis.com"]);
+    assert.deepStrictEqual(google.kinds, ["api-key"]);
+    assert.strictEqual(google.protocols.length, 1);
+    const [protocol] = google.protocols;
+    assert.strictEqual(protocol.key.header, "x-goog-api-key");
+    assert.strictEqual(protocol.key.value("gem-key"), "gem-key");
+    assert.isTrue(protocol.allows("POST", "/v1beta/models/gemini-4-neon:streamGenerateContent"));
+    assert.isTrue(protocol.allows("POST", "/v1beta/models/gemini-4-neon:generateContent"));
+    assert.isTrue(protocol.allows("POST", "/v1beta/models/gemini-4-neon:countTokens"));
+    assert.isTrue(protocol.allows("GET", "/v1beta/models"));
+    assert.isTrue(protocol.allows("GET", "/v1beta/models/gemini-4-neon"));
+    assert.isFalse(protocol.allows("GET", "/v1beta/models/gemini-4-neon:streamGenerateContent"));
+    assert.isFalse(protocol.allows("POST", "/v1beta/models"));
+    assert.isFalse(protocol.serves("/v1/models"));
+  });
+
   it("passes every header but cookie for a provider without a pass-through list", () => {
-    for (const provider of [anthropic, openai]) {
+    for (const provider of [anthropic, openai, google]) {
       assert.isTrue(provider.passes("anthropic-version"), provider.id);
       assert.isTrue(provider.passes("openai-organization"), provider.id);
       assert.isFalse(provider.passes("cookie"), provider.id);
