@@ -49,11 +49,14 @@ sleep() {
   waits=$((waits+1))
   if [ "$shutdown" != bootout-exceeded ] && [ "$waits" -eq 5 ]; then kill -KILL "$server_pid"; fi
   # The signal follows the 390 waits of the handover, and the process needs real time to exit.
-  if [ "$waits" -gt 390 ]; then command -p sleep 0.1; fi
+  if [ "$waits" -gt 390 ]; then wait "$server_pid" || true; fi
 }`;
 
 /** How long one run of the helper may take in real time. */
 export const helperTimeoutMs = 20_000;
+
+/** The options of a test that runs the helper once or twice. */
+export const slowCli = { timeout: 30_000 };
 
 export const run = (
   scenario:
@@ -273,7 +276,9 @@ case "$scenario:$5" in
     kill -KILL "$(cat "$folder/helper.pid")"
     if [ "$scenario" = killed-rollback-missing-copy ]; then rm -f "$folder"/backup.*/runtime.sqlite; fi
     # This process inherited the lock from the killed helper, and holds it until it exits.
-    if [ "$scenario" = killed-rollback-held-lock ]; then sleep 1; fi;;
+    if [ "$scenario" = killed-rollback-held-lock ]; then
+      while [ -d "$folder" ] && [ ! -f "$folder/lock-probe" ]; do sleep 0.05; done
+    fi;;
 esac
 if [ "$scenario" = previous-rollback ] && [ "$5" = @usine/server@1.0.0 ]; then exit 1; fi`,
     );
@@ -569,13 +574,30 @@ exec "$real_timeout" "$@"`,
       );
     }
     if (scenario === "locked") {
-      // Shortens a bounded wait for the lock. An unbounded one runs into the time limit of the helper.
+      // Records whether the request for the lock still waits after 0.2 seconds: `timeout` then exits with
+      // 124. The recovery runs last, so its status remains. The stub then shortens a bounded wait for the
+      // lock. An unbounded one runs into the time limit of the helper.
       environment.real_flock = realPath("flock");
       command(
         "flock",
-        `if [ "$1" = -w ]; then
+        `"$real_timeout" 0.2s "$real_flock" "$@"
+echo "$?" > "$folder/lock-request"
+if [ "$1" = -w ]; then
   shift 2
   set -- -w 0.2 "$@"
+fi
+exec "$real_flock" "$@"`,
+      );
+    }
+    if (scenario === "killed-rollback-held-lock") {
+      // Records the state of the lock just before the recovery requests it: status 1 means that another
+      // process holds it. The holder releases the lock after any status, so that the test reports it.
+      environment.real_flock = realPath("flock");
+      command(
+        "flock",
+        `if [ -f "$folder/killed" ]; then
+  "$real_flock" -n "$folder/helper.lock" true
+  echo "$?" > "$folder/lock-probe"
 fi
 exec "$real_flock" "$@"`,
       );
@@ -595,7 +617,7 @@ exec "$real_flock" "$@"`,
     const bash = (file: string, variables: NodeJS.ProcessEnv = {}) => {
       const [name, ...prefixed] =
         scenario === "locked"
-          ? ["flock", join(folder, "helper.lock"), "bash", file]
+          ? [realPath("flock"), join(folder, "helper.lock"), "bash", file]
           : ["bash", file];
       const result = spawnSync(name, prefixed, {
         cwd: root,
@@ -662,6 +684,14 @@ exec "$real_flock" "$@"`,
       operatorFiles: existsSync(join(backupRoot, "operator-files")),
       notes: existsSync(join(backupRoot, "backup.notes")),
       migrated: existsSync(join(folder, "migrated")),
+      /** The exit status of the probe before the recovery of `killed-rollback-held-lock` requests the lock. */
+      lockProbe: existsSync(join(folder, "lock-probe"))
+        ? readFileSync(join(folder, "lock-probe"), "utf8").trim()
+        : undefined,
+      /** The exit status of `timeout` around the recovery's own request for the lock in `locked`. */
+      lockRequest: existsSync(join(folder, "lock-request"))
+        ? readFileSync(join(folder, "lock-request"), "utf8").trim()
+        : undefined,
       configuration:
         scenario === "bad-backup" || Option.isSome(journal)
           ? []
