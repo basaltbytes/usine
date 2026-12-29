@@ -21,6 +21,6 @@ A review step checks the pushed diff against the coding standards and for code q
    - A literal set that two packages repeat is in its owner, usually `@usine/core`.
    - A divergence from a sibling package is aligned or written down.
 
-5. **Surface.** A README for each touched package. A changeset for each package whose published surface changed, siblings included. The docs page that `AGENTS.md` "Writing" requires for each behaviour visible to users. The PR body through `public-facing-copy`.
+5. **Surface.** Update a package's README only when its public install, usage, or exported subpaths change, following `AGENTS.md` "Writing". A changeset for each package whose published surface changed, siblings included. The docs page that `AGENTS.md` "Writing" requires for each behaviour visible to users. The PR body through `public-facing-copy`.
 
 6. **Ship.** Run the local checks in `AGENTS.md` "Checks", push, and open the PR. CI runs the full suite. Then follow the task's CI instruction; with none, wait until CI passes on the pushed head.

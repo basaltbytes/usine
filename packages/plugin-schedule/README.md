@@ -1,34 +1,57 @@
 # @usine/plugin-schedule
 
-The `schedule` plugin of [usine](https://github.com/basaltbytes/usine). It declares the `schedule` stream, whose loops open one run for each selected repository at each time of a cron expression. The usine server bundles it and loads it through its plugin registry, like any other plugin.
+The `schedule` plugin for [usine](https://github.com/basaltbytes/usine). It is bundled with `@usine/server` and provides the `schedule` trigger stream, opening one run per selected repository at each matching cron time.
 
-0.x APIs change without notice. The package depends on `@usine/plugin` and `@usine/core`, and on no other `@usine` package. It uses no optional host service. Supply the peer dependency `effect` at the pinned version.
+## Configuration
 
-## Exports
+- **Plugin name**: `schedule`
+- **Settings**: none
+- **Secrets**: none
 
-| Export             | What it is                                                                                         |
-| ------------------ | -------------------------------------------------------------------------------------------------- |
-| default            | The plugin, `schedulePlugin`                                                                       |
-| `schedulePlugin`   | The `schedule` plugin: its manifest and its layer                                                  |
-| `scheduleStream`   | The `schedule` stream's descriptor, with its settings fields and the CEL environment of `item.tick` |
-| `scheduleStreams`  | The plugin's streams                                                                               |
-| `ScheduleSettings` | The settings of a loop's trigger: `cron`, a five-field cron expression, and `tz`, `UTC` by default |
+Because `@usine/server` bundles this plugin and it defines no plugin-level settings, no `plugins.schedule` entry is needed in `usine.yaml`.
 
-## The schedule stream
+## Triggers
 
-A loop on `schedule` sets `cron` and `tz` in its trigger's settings, and requires `if:`. At each cron time, the source hands the core one tick for each repository that the loop selects. Its payload is `item.tick = { scheduledAt, scheduledAtLocal, cron, tz }`: `scheduledAt` is the UTC time of the tick, and `scheduledAtLocal` is the same instant in `tz`. The core evaluates `if:`, renders the prompt, applies the approval policy, and opens the run.
+- **`schedule`**: emits one tick per selected repository on a five-field cron schedule. Loops on this stream require an `if` expression and support the `ci` loop key (`backfill` is disabled). After server downtime, only the latest missed tick fires.
 
-A tick's fingerprint is the canonical repository name and `scheduledAt`, and its item is `["schedule", <repository>]`, so the dedup key of a run is `[loop, repository, scheduledAt]`. A local time that a DST change skips fires at the instant after the gap, and one that a DST change repeats fires at both of its instants.
+### Trigger settings
 
-The source evaluates its subscriptions at startup, then sleeps until the next cron time, at most one minute, or until `SourceContext.changed` completes because the configuration is loaded again. It remembers the ticks it handed in memory, for each loop's trigger: after a restart, or when a loop's trigger changes, only the latest missed tick fires, and the core's dedup ledger keeps a tick from opening a second run.
+| Field | Required | Default | Description |
+| --- | --- | --- | --- |
+| `cron` | Yes | None | Five-field cron expression, such as `0 9 * * 1-5` |
+| `tz` | No | `UTC` | IANA time zone for evaluating `cron` |
 
-## Failures
+Each tick provides `item.tick` in CEL expressions and prompt templates with `scheduledAt` (UTC ISO timestamp), `scheduledAtLocal`, `cron`, and `tz`.
 
-The source replaces its failures after each cycle, through `PluginFailures`:
+```markdown
+---
+trigger:
+  on: schedule
+  cron: "0 9 * * 1-5"
+  tz: Europe/Paris
+  if: "true"
+agent: maintainer
+---
 
-| Code                   | When                                                                            |
-| ---------------------- | ------------------------------------------------------------------------------- |
-| `schedule.cron_failed` | A cron expression has no time to compute, such as `0 0 30 2 *` (February 30)    |
-| `schedule.tick_failed` | The core couldn't take a repository's tick; the next cycle hands it again       |
+Run the scheduled maintenance check for {{ item.tick.scheduledAtLocal }}.
+```
 
-The core reports a loop that couldn't evaluate a tick, such as a prompt that didn't render, as its own failure of the plugin.
+## Documentation
+
+- [Install a plugin](https://docs.usine.dev/guides/install-a-plugin/)
+- [Plugins reference](https://docs.usine.dev/reference/configuration/plugins/)
+
+## Contributing
+
+From the [usine monorepo](https://github.com/basaltbytes/usine), run type checks and tests for this package with Turborepo:
+
+```sh
+pnpm exec turbo run check --filter=@usine/plugin-schedule
+pnpm exec turbo run test --filter=@usine/plugin-schedule
+```
+
+See [CONTRIBUTING.md](https://github.com/basaltbytes/usine/blob/main/CONTRIBUTING.md) and report issues in [GitHub Issues](https://github.com/basaltbytes/usine/issues).
+
+## License
+
+[AGPL-3.0-only](https://github.com/basaltbytes/usine/blob/main/LICENSE)

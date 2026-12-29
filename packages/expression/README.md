@@ -1,28 +1,86 @@
 # @usine/expression
 
-Typed CEL checking and evaluation for [usine](https://github.com/basaltbytes/usine). Describe types and root variables with `Environment`. `ExpressionEngine` then checks boolean trigger, integer priority, and scalar prompt expressions, and evaluates them over plain JSON.
+Typed Common Expression Language (CEL) checking and evaluation for [usine](https://github.com/basaltbytes/usine). Describe object types and root variables in an `Environment`, then type-check and evaluate boolean trigger conditions, integer priority rules, and scalar prompt interpolations against plain JSON.
 
-Import `ExpressionEngine`, `Source`, `Environment`, the environment descriptors, `Scalar`, and the typed errors from `@usine/expression/expression-engine`, which replaces `@usine/expression/model`. `Source`, `Environment`, and the environment descriptors are defined in `@usine/core/expression`, so a plugin can name them without this package; `@usine/expression/expression-engine` re-exports them. The CEL adapter layer is in `@usine/expression/marcbachmann-cel`. That subpath also exports `makeExpressionEngine()` for callers that supply the service explicitly without a layer.
+This package is on 0.x; APIs can change between minor releases.
 
-A `nullable` `ObjectField` can be `null`, and an absent key reads as `null`. Expressions compare it with `null` in either order, and paths below it stay type-checked. Unknown variables and paths fail checking, also inside macros such as `exists`.
+## Installation
 
-Typed `map<string,T>` fields accept JSON object values. Reads through a map keep
-`T`'s field checks, nullable-field handling, and integer normalization.
+Requires Node.js 22 or newer and `effect` as a peer dependency.
 
-Expressions can use CEL optional values: `.?` and `[?]` select a value that might be missing, and `optional` helpers such as `orValue` give a fallback. `item.?milestone.?title.orValue("none")` is `"none"` if `milestone` is null or absent. A null field counts as present, so `item.?milestone` holds `null`, not an empty optional.
+```sh
+npm install @usine/expression effect
+# or
+pnpm add @usine/expression effect
+```
 
-Errors: `ExpressionCheckError` (parse, type, or result type), `ExpressionEvaluationError`, and the union `ExpressionError`. JSON integers declared as CEL `int` or `uint` become `bigint` before evaluation, so GraphQL payloads keep CEL integer semantics.
+## Usage
 
-`relatedStringLiterals(source, memberPath)` returns string literals from the smallest subtrees that use a member path. It accepts the same syntax as the checks, including `.?`. Config validation uses it to report undeclared labels without depending on the CEL AST.
+Define a typed environment, then run `ExpressionEngine` with `MarcbachmannCelLayer`:
 
-`MarcbachmannCelLayer` uses `@marcbachmann/cel-js@8.0.0`. The contract uses CEL type names and usine descriptors, not library objects; an `@bufbuild/cel` adapter can provide the same tag.
+```ts
+import {
+  Environment,
+  ExpressionEngine,
+  ObjectField,
+  ObjectType,
+  Source,
+  TypeReference,
+  Variable,
+} from "@usine/expression/expression-engine";
+import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
+import { Effect } from "effect";
 
-The 0.x APIs can change between minor releases.
+const environment = Environment.make({
+  types: [
+    ObjectType.make({
+      name: "Issue",
+      fields: [
+        ObjectField.make({ name: "state", type: TypeReference.make("string") }),
+        ObjectField.make({ name: "title", type: TypeReference.make("string") }),
+      ],
+    }),
+  ],
+  variables: [Variable.make({ name: "item", type: TypeReference.make("Issue") })],
+});
 
-`checkInteger` requires a CEL `int` result. `evaluateInteger` checks and evaluates it as a `bigint`, preserving precision; consumers apply their own numeric range constraints.
+const program = Effect.gen(function* () {
+  const engine = yield* ExpressionEngine;
+  return yield* engine.evaluateBoolean(
+    Source.make('item.state == "OPEN"'),
+    environment,
+    { item: { state: "OPEN", title: "Fix login timeout" } },
+  );
+}).pipe(Effect.provide(MarcbachmannCelLayer));
+```
 
-## Schema contracts
+Nullable fields accept `null` or absent keys and support CEL optional syntax such as `item.?milestone.?title.orValue("none")`. JSON integers declared as `int` are converted to `bigint` before evaluation.
 
-Environment descriptors and expression errors use nominal Schema brands. Use the exported schema constructors for typed values and `Schema.decodeUnknownEffect` for untrusted input.
+## Exports
 
-Run `pnpm --filter @usine/expression check` after building dependencies to check TypeScript and Effect diagnostics with the patched compiler.
+| Subpath | Description |
+| --- | --- |
+| `@usine/expression/expression-engine` | `ExpressionEngine` service contract, `Scalar`, `ExpressionCheckError`, `ExpressionEvaluationError`, `ExpressionError`, and re-exported environment descriptors (`Environment`, `ObjectType`, `ObjectField`, `Variable`, `TypeReference`, `Source`). |
+| `@usine/expression/marcbachmann-cel` | `MarcbachmannCelLayer` and `makeExpressionEngine()`, backed by `@marcbachmann/cel-js`. |
+
+## Documentation
+
+- [Expressions reference](https://docs.usine.dev/reference/configuration/expressions/)
+- [Loops reference](https://docs.usine.dev/reference/configuration/loops/)
+- [Storage and configuration architecture](https://github.com/basaltbytes/usine/blob/main/docs/architecture/storage-and-config.mdx)
+
+## Contributing
+
+From the [usine](https://github.com/basaltbytes/usine) monorepo root:
+
+```sh
+pnpm install
+pnpm exec turbo run check --filter=@usine/expression
+pnpm exec turbo run test --filter=@usine/expression
+```
+
+See [CONTRIBUTING.md](https://github.com/basaltbytes/usine/blob/main/CONTRIBUTING.md) for guidelines and open issues at [basaltbytes/usine/issues](https://github.com/basaltbytes/usine/issues).
+
+## License
+
+[AGPL-3.0-only](https://github.com/basaltbytes/usine/blob/main/LICENSE)
