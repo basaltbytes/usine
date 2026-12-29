@@ -26,11 +26,13 @@ import {
   Option,
   Predicate,
   Ref,
+  Schedule,
   Schema,
   Scope,
   Semaphore,
   Stream,
 } from "effect";
+import { isOwnerUnreachable } from "../../child-host/process.ts";
 import {
   type AgentSessionError,
   ChildBackend,
@@ -166,7 +168,7 @@ const makeAntigravitySessions = Effect.gen(function* () {
    * logs a failed stop. When usine shuts down, it detaches from a remote process instead, which
    * keeps running until its owner's lease expires.
    */
-  const startAcpSession = Effect.fn("AntigravityRuntime.startAcpSession")(function* (
+  const tryAcpSession = Effect.fn("AntigravityRuntime.tryAcpSession")(function* (
     spec: SessionSpec,
     client: AntigravityClient,
     resumeSessionId: Option.Option<string>,
@@ -250,6 +252,40 @@ const makeAntigravitySessions = Effect.gen(function* () {
             onFailure: (cause) => (Cause.hasInterruptsOnly(cause) ? "interrupted" : "failed"),
           }),
         }),
+      ),
+    );
+  });
+
+  /**
+   * Starts an ACP session. A new session fails if usine can't reach the worker. A saved session,
+   * whose work would be lost, tries again until the worker answers: after 1 second, then after twice
+   * the last delay, up to 30 seconds. Each try takes and releases the login lock on its own.
+   */
+  const startAcpSession = Effect.fn("AntigravityRuntime.startAcpSession")(function* (
+    spec: SessionSpec,
+    client: AntigravityClient,
+    resumeSessionId: Option.Option<string>,
+  ) {
+    const fields = { sessionId: spec.session.id, worker: spec.worker };
+    yield* Effect.annotateCurrentSpan(fields);
+    const lifecycle = yield* ChildSessionLifecycle.current;
+    const start = tryAcpSession(spec, client, resumeSessionId);
+    if (Option.isNone(resumeSessionId)) return yield* start;
+    return yield* start.pipe(
+      Effect.retry(($) =>
+        $(Schedule.min([Schedule.exponential("1 second"), Schedule.spaced("30 seconds")])).pipe(
+          Schedule.while(({ input }) =>
+            input._tag === "SessionOperationError" && isOwnerUnreachable(input)
+              ? Effect.map(lifecycle.isStopping, (stopping) => !stopping)
+              : false,
+          ),
+          Schedule.tap(({ input, attempt, duration }) =>
+            Effect.logWarning(
+              "Could not reach the worker to reopen the Antigravity session; trying again",
+              { ...fields, message: input.message, retry: attempt, delay: duration },
+            ),
+          ),
+        ),
       ),
     );
   });

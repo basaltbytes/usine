@@ -3,7 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Agent } from "@usine/core/agent";
 import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessReady } from "@usine/core/agent/capability";
-import { anthropic, CredentialUpstream, openai } from "@usine/core/agent/provider";
+import { anthropic, CredentialUpstream, google, openai } from "@usine/core/agent/provider";
 import { completes, StubStorage } from "@usine/durable/testing";
 import { ApiKey, ChatGptLogin, HostFilePath, LlmProvider } from "@usine/gateway";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
@@ -47,18 +47,37 @@ const LOGINS = [
   ),
 ] as const;
 
-/** A Gateway that holds an Anthropic API key and a ChatGPT login. */
-const BOTH_PROVIDERS = {
+/** Returns the mounts of a login's files: the token file read-write, and the seed read-only. */
+const mountsFor = ({ mounted, seeded }: (typeof LOGINS)[number]) => [
+  `type=bind,"source=/home/usine/${mounted}","destination=/home/usine/${mounted}"`,
+  `type=bind,"source=/home/usine/${seeded}","destination=/usr/local/share/usine/seed/${seeded}",readonly`,
+];
+
+const ANTHROPIC_KEY = {
   [anthropic.slot]: LlmProvider.make({
     upstream: Option.some(CredentialUpstream.make("https://api.anthropic.com")),
     credential: ApiKey.make({ key: Redacted.make("sk-ant-api03-for-executor-tests") }),
   }),
+};
+
+/** A Gateway that holds an Anthropic API key and a ChatGPT login. */
+const ANTHROPIC_AND_OPENAI = {
+  ...ANTHROPIC_KEY,
   [openai.slot]: LlmProvider.make({
     upstream: Option.some(CredentialUpstream.make("https://chatgpt.com/backend-api/codex")),
     credential: ChatGptLogin.make({
       authFile: HostFilePath.make("/var/lib/usine-gateway/codex-auth.json"),
       tokenUrl: CredentialUpstream.make("https://auth.openai.com/oauth/token"),
     }),
+  }),
+};
+
+/** A Gateway that holds an Anthropic API key and a Google API key. */
+const ANTHROPIC_AND_GOOGLE = {
+  ...ANTHROPIC_KEY,
+  [google.slot]: LlmProvider.make({
+    upstream: Option.some(CredentialUpstream.make("https://generativelanguage.googleapis.com")),
+    credential: ApiKey.make({ key: Redacted.make("google-key-for-executor-tests") }),
   }),
 };
 
@@ -93,12 +112,8 @@ describe("Login files in SSH Worker containers", () => {
   it.effect("mounts each harness's login files by its own route", () => {
     const [claude, codex, antigravity] = LOGINS;
     const machine = signedInMachine();
-    const gateway = fakeGateway(machine, BOTH_PROVIDERS);
+    const gateway = fakeGateway(machine, ANTHROPIC_AND_OPENAI);
     const logs = capturedLogs();
-    const mountsFor = ({ mounted, seeded }: (typeof LOGINS)[number]) => [
-      `type=bind,"source=/home/usine/${mounted}","destination=/home/usine/${mounted}"`,
-      `type=bind,"source=/home/usine/${seeded}","destination=/usr/local/share/usine/seed/${seeded}",readonly`,
-    ];
     const ready = () => (spec: BrainSpec) =>
       Effect.succeed(HarnessReady.make({ harness: spec.harness }));
     return Effect.gen(function* () {
@@ -160,4 +175,48 @@ describe("Login files in SSH Worker containers", () => {
         ),
       );
     });
+
+  for (const { slot, providers, mounts } of [
+    { slot: "a", providers: ANTHROPIC_AND_GOOGLE, mounts: [] },
+    {
+      slot: "no",
+      providers: ANTHROPIC_AND_OPENAI,
+      mounts: mountsFor(LOGINS[2]),
+    },
+  ])
+    it.effect(
+      `mounts ${mounts.length === 0 ? "no login file" : "only its own login files"} in an Antigravity Attempt's container behind a Gateway with ${slot} Google slot`,
+      () => {
+        const machine = signedInMachine();
+        return Effect.gen(function* () {
+          const executor = yield* Executor;
+          const prepared = yield* executor.prepare(
+            CheckoutRequest.make({
+              ...request,
+              agent: Agent.make({ ...TEST_AGENT, brain: LOGINS[2].brain }),
+            }),
+          );
+          yield* prepared.launch(sink);
+
+          const files = LOGINS.flatMap((login) => [login.mounted, login.seeded]);
+          assert.deepStrictEqual(
+            mountsIn(machine, "usine-remote-run_execute_1").filter((mount) =>
+              files.some((file) => mount.includes(`"source=/home/usine/${file}"`)),
+            ),
+            mounts,
+          );
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            gatewayRuntime(machine, mintingProvider(), fakeGateway(machine, providers), {
+              address: gatewayAddress({ llmProviders: Object.keys(providers) }),
+              probes: {
+                harnessReadiness: () => (spec) =>
+                  Effect.succeed(HarnessReady.make({ harness: spec.harness })),
+              },
+            }),
+          ),
+        );
+      },
+    );
 });

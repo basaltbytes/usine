@@ -24,7 +24,7 @@ import {
 } from "../../child-host/child-host.ts";
 import { boundedLines, previewLine } from "../../child-host/lines.ts";
 import { startChildProcess } from "../../child-host/node.ts";
-import { ChildProcessLost, stopChildProcess } from "../../child-host/process.ts";
+import { ChildProcessLost, OwnerTimedOut, stopChildProcess } from "../../child-host/process.ts";
 import { pendingRequests } from "../../child-host/requests.ts";
 import { ChildSessionLifecycle, SessionOperationError } from "../../runtime.ts";
 import { ANTIGRAVITY_BRIDGE } from "./bridge/bundle.ts";
@@ -720,6 +720,23 @@ const makeAntigravityAcpServer = Effect.gen(function* () {
         }),
       );
 
+      // Known from the first connection to the remote process owner on, so later reconnections have
+      // no time limit.
+      const generation = yield* handle.generation.pipe(
+        Effect.timeoutOrElse({
+          duration: OWNER_READY_TIMEOUT,
+          orElse: () =>
+            Effect.fail(
+              operationError(
+                "launch",
+                request,
+                `usine could not start the Antigravity ACP server on the worker within ${OWNER_READY_TIMEOUT}`,
+                OwnerTimedOut.make({ timeout: OWNER_READY_TIMEOUT }),
+              ),
+            ),
+        }),
+      );
+
       const emptyServers: ReadonlyArray<AcpMcpServer> = [];
       const mcpServers = useBridge
         ? yield* Deferred.await(bridgeReady).pipe(
@@ -750,22 +767,6 @@ const makeAntigravityAcpServer = Effect.gen(function* () {
               new Error("connection closing"),
             );
           }
-          // Known from the first connection to the remote process owner on, so later reconnections
-          // never wait here.
-          const generation = yield* handle.generation.pipe(
-            Effect.timeoutOrElse({
-              duration: OWNER_READY_TIMEOUT,
-              orElse: () =>
-                Effect.fail(
-                  operationError(
-                    operation,
-                    request,
-                    `usine could not start the Antigravity ACP server on the worker within ${OWNER_READY_TIMEOUT}`,
-                    new Error("process owner ready timeout"),
-                  ),
-                ),
-            }),
-          );
           if (options?.timeout === "none") {
             const seq = yield* Ref.getAndUpdate(nextLongId, (n) => n + 1);
             const id: number | string = Option.match(generation, {
