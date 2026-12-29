@@ -6,7 +6,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::{
     ConfigProblem, ConfigurationDraft, ConfigurationDraftView, ConfigurationEntityKey,
     ConfigurationEntityView, ConfigurationReplacement, EntityConfigProblem, FactoryOverview,
-    PermissionGrant, PermissionScope,
+    PermissionGrant, PermissionScope, QuarantinedLoopView,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigurationWriteError};
 
@@ -470,6 +470,160 @@ fn a_late_deletion_keeps_the_next_draft() {
     assert_eq!(rt.state.loops_ui.source.source_input.text, LOOP_EDIT);
     paste(&mut rt, TEXTAREA, NEXT_EDIT);
     assert_eq!(rt.state.loops_ui.source.source_input.text, NEXT_EDIT);
+}
+
+const BROKEN: &str = "core/broken";
+const BROKEN_TEXTAREA: &str = "entity-source-textarea-loop-core_broken";
+
+/// Returns a runtime on **Loops** with two loops that aren't loaded, `core/broken` and
+/// `core/second`.
+fn two_unloaded() -> (Runtime<AppState>, UnboundedReceiver<AppCommand>) {
+    let (mut rt, rx) = build_loops_runtime("loops");
+    let config = rt.state.configuration.as_mut().expect("configuration");
+    config.quarantined_loops = [BROKEN, "core/second"]
+        .map(|name| QuarantinedLoopView {
+            name: name.into(),
+            file: format!("loops/{name}.md"),
+            ..Default::default()
+        })
+        .into();
+    rt.invalidate();
+    rt.frame(0.1);
+    (rt, rx)
+}
+
+/// Opens the source of `core/broken` from the list.
+fn open_broken(rt: &mut Runtime<AppState>) {
+    click_key(rt, "loops-view-switch/segment1");
+    rt.settle_all();
+    click_key(rt, "open-quarantined-core_broken");
+    apply(rt, loaded("loop", BROKEN));
+    rt.settle_all();
+    assert!(rt.find(BROKEN_TEXTAREA).is_some());
+}
+
+/// Delivers a read of the project that has none of the loops that aren't loaded.
+fn read_project(rt: &mut Runtime<AppState>) {
+    let read = BackendEvent::FlowProjectLoaded {
+        project: "core".into(),
+        error: None,
+        head_number: 43,
+        project_entity: Some(super::project_entity(&rt.state)),
+        loop_entities: Vec::new(),
+    };
+    apply(rt, read);
+    rt.settle_all();
+}
+
+/// Catches a read of the project that arrives after the operator opened the source of another loop,
+/// and replaces it with the source that an earlier link asked for.
+#[test]
+fn a_late_project_read_keeps_a_newer_source() {
+    let (mut rt, _rx) = two_unloaded();
+    rt.update(|s, _| run(s, "loop.open:core/second"));
+    rt.frame(0.1);
+    open_broken(&mut rt);
+    paste(&mut rt, BROKEN_TEXTAREA, NEXT_EDIT);
+    read_project(&mut rt);
+    assert!(rt.find(BROKEN_TEXTAREA).is_some());
+    let source = &rt.state.loops_ui.source;
+    assert_eq!(source.identifier, BROKEN);
+    assert_eq!(source.source_input.text, NEXT_EDIT);
+    assert!(source.dirty);
+
+    // The link is forgotten, also when the newer source closes before the read arrives.
+    let (mut rt, _rx) = two_unloaded();
+    rt.update(|s, _| run(s, "loop.open:core/second"));
+    rt.frame(0.1);
+    open_broken(&mut rt);
+    click_key(&mut rt, "loop-source-back");
+    read_project(&mut rt);
+    assert!(is_closed(&rt.state.loops_ui.source));
+
+    // A loop can stop being loaded while its drawer is open under the source of another loop.
+    let (mut rt, _rx) = two_unloaded();
+    rt.update(|s, _| run(s, "loop.open:core/implement"));
+    rt.frame(0.1);
+    open_broken(&mut rt);
+    paste(&mut rt, BROKEN_TEXTAREA, NEXT_EDIT);
+    rt.update(|s, _| {
+        s.loops_ui.stored_loops.remove(LOOP);
+        let config = s.configuration.as_mut().expect("configuration");
+        config.loops.retain(|entry| entry.name != LOOP);
+    });
+    read_project(&mut rt);
+    assert_eq!(rt.state.loops_ui.source.identifier, BROKEN);
+    assert_eq!(rt.state.loops_ui.source.source_input.text, NEXT_EDIT);
+}
+
+/// Catches a link to a loop that isn't loaded that takes the place of a source whose deletion is
+/// pending, so that a refusal is lost, and one that opens nothing after the deletion.
+#[test]
+fn a_link_to_an_unloaded_loop_waits_for_a_pending_deletion() {
+    let delete_then_follow = || {
+        let (mut rt, mut rx) = two_unloaded();
+        open_broken(&mut rt);
+        while rx.try_recv().is_ok() {}
+        click_key(&mut rt, "entity-delete-arm-loop-core_broken");
+        rt.settle_all();
+        click_key(&mut rt, "entity-delete-confirm-loop-core_broken");
+        let Ok(AppCommand::DeleteConfigurationEntity { write, .. }) = rx.try_recv() else {
+            panic!("expected the deletion of the loop");
+        };
+        rt.update(|s, _| run(s, "loop.open:core/second"));
+        rt.frame(0.1);
+        (rt, write.save)
+    };
+    let answer = |rt: &mut Runtime<AppState>, save: &Option<String>, refused: bool| {
+        let result = if refused {
+            Err(ConfigurationWriteError::offline("Connection reset"))
+        } else {
+            Ok(serde_json::from_value(json!({ "number": 43 })).unwrap())
+        };
+        let deleted = BackendEvent::ConfigurationEntityDeleted {
+            kind: "loop".into(),
+            identifier: BROKEN.into(),
+            save: save.clone(),
+            result,
+        };
+        apply(rt, deleted);
+        rt.settle_all();
+    };
+
+    for read_first in [false, true] {
+        let (mut rt, save) = delete_then_follow();
+        if read_first {
+            read_project(&mut rt);
+            assert_eq!(rt.state.loops_ui.source.save_id, save);
+        }
+        answer(&mut rt, &save, true);
+        assert!(rt.state.loops_ui.source.write_error.is_some());
+        paste(&mut rt, BROKEN_TEXTAREA, NEXT_EDIT);
+        read_project(&mut rt);
+        assert_eq!(rt.state.loops_ui.source.identifier, BROKEN);
+        assert_eq!(rt.state.loops_ui.source.source_input.text, NEXT_EDIT);
+        assert!(rt.state.loops_ui.source.write_error.is_some());
+
+        // The refusal ends the link: no later read opens its loop.
+        let (mut rt, save) = delete_then_follow();
+        if read_first {
+            read_project(&mut rt);
+        }
+        answer(&mut rt, &save, true);
+        click_key(&mut rt, "loop-source-back");
+        read_project(&mut rt);
+        assert!(is_closed(&rt.state.loops_ui.source));
+
+        let (mut rt, save) = delete_then_follow();
+        if read_first {
+            read_project(&mut rt);
+        }
+        answer(&mut rt, &save, false);
+        assert!(is_closed(&rt.state.loops_ui.source));
+        read_project(&mut rt);
+        assert_eq!(rt.state.loops_ui.source.identifier, "core/second");
+        assert!(rt.find("loop-source-back").is_some());
+    }
 }
 
 /// Catches a way out of an edited source that doesn't ask, and an answer that loses the text.

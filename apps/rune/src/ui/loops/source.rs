@@ -1,18 +1,23 @@
 use rune::{El, row, text};
 use rune_kit::Button;
+use tracing::info;
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, EditorSlot, PendingLeave, Route};
 use crate::theme::{UsineTheme, icons};
 
-use super::{DrawerEditorMode, LoopsViewMode, set_view_mode};
+use super::{DrawerEditorMode, LoopsViewMode, set_view_mode, shows_source};
 
 pub(crate) fn open(state: &mut AppState, identifier: &str) {
     if state.loops_ui.has_unsaved_changes() {
         state.hold(PendingLeave::LoopSource(identifier.into()));
         return;
     }
+    // This source takes the place of the one that a link still waits for.
+    state
+        .loops_ui
+        .forget_unloaded_drawer(state.configuration.as_ref());
     state.loops_ui.drawer_mode = DrawerEditorMode::Form;
     let ed = &mut state.loops_ui.source;
     ed.open_for("loop", identifier, true);
@@ -23,8 +28,19 @@ pub(crate) fn open(state: &mut AppState, identifier: &str) {
     });
 }
 
-/// Opens the source of a loop that the running configuration doesn't load, and so has no form.
+/// Opens the source of a loop that the running configuration doesn't load, and so has no form. A
+/// source that is open already stays. While that one waits for the server to answer a write, the
+/// loop stays the next to open: a write that succeeds closes the source and reads the loops again.
 pub(crate) fn open_unloaded(state: &mut AppState, identifier: &str) {
+    if shows_source(state) {
+        let ui = &mut state.loops_ui;
+        let waits = ui.source.is_writing();
+        info!(loop_id = %identifier, open = %ui.source.identifier, waits, "Kept the open source");
+        if waits {
+            ui.drawer_loop = Some(identifier.into());
+        }
+        return;
+    }
     set_view_mode(state, LoopsViewMode::List);
     open(state, identifier);
 }

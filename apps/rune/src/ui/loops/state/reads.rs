@@ -79,6 +79,14 @@ impl LoopsUiState {
         (!loaded && !self.stored_loops.contains_key(id)).then(|| id.clone())
     }
 
+    /// Forgets the loop whose source the next read of the project would open.
+    pub(crate) fn forget_unloaded_drawer(&mut self, config: Option<&ConfigurationView>) {
+        if let Some(id) = self.unloaded_drawer(config) {
+            info!(loop_id = %id, "Forgot the loop that waited for a read to open its source");
+            self.close_drawer();
+        }
+    }
+
     /// Returns whether the drawer shows the loop or its form has a draft.
     fn holds_open(&self, id: &str) -> bool {
         self.drawer_loop.as_deref() == Some(id) || self.drafts.loops.contains_key(id)
