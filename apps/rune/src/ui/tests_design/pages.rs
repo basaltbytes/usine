@@ -1,8 +1,11 @@
 //! Margins, lines, cards, and left edges that pages of one kind share.
 
+use chrono::DateTime;
 use rune::ElementInfo;
+use rune::render::KIND_GLYPH;
 
-use super::{SIZES, ancestors, edges, keyed, mount_scene};
+use super::{SIZES, ancestors, drawn_edges, edges, keyed, mount_scene};
+use crate::state::full_time_label;
 use crate::theme::UsineTheme;
 
 fn with_text<'a>(elements: &'a [ElementInfo], text: &str) -> &'a ElementInfo {
@@ -34,7 +37,7 @@ fn lists_start_at_one_distance_from_the_header_line() {
 }
 
 /// Catches a line under the tabs that stops after the last tab, or before the size of the change
-/// beside the tabs of a walkthrough.
+/// beside the tabs of a walkthrough, and a line on another side of the tabs.
 #[test]
 fn the_line_under_the_tabs_spans_the_page() {
     let theme = UsineTheme::mocha();
@@ -65,13 +68,27 @@ fn the_line_under_the_tabs_spans_the_page() {
             let [start, _, end, _] = edges(header.rect);
             assert_eq!([left, right], [start, end], "{context}");
             assert_eq!(bottom, edges(tab.rect)[3], "{context}");
+            let drawn = drawn_edges(&rt, line);
+            assert_eq!(drawn, [false, false, false, true], "{context}");
         }
     }
 }
 
-/// Catches a supervisor form that lies on the page while the GitHub identity above it is a card.
+fn save_bar(elements: &[ElementInfo]) -> &ElementInfo {
+    elements
+        .iter()
+        .find(|e| {
+            let key = e.key.as_deref();
+            key.is_some_and(|key| key.starts_with("entity-save-bar-"))
+        })
+        .expect("save bar")
+}
+
+/// Catches a supervisor form that lies on the page while the GitHub identity above it is a card,
+/// and a save bar with the look of a nested card on a page where no card holds it.
 #[test]
 fn the_supervisor_form_is_a_card_like_the_github_identity() {
+    let theme = UsineTheme::mocha();
     for size in SIZES {
         for scene in ["setup-supervisor-ready", "setup-supervisor-not-ready"] {
             let (rt, _rx) = mount_scene(scene, size, |_| {});
@@ -99,40 +116,54 @@ fn the_supervisor_form_is_a_card_like_the_github_identity() {
                 "{context}"
             );
             // The save bar is a card in this card, which the fill of the page sets apart.
-            let theme = UsineTheme::mocha();
-            let save = elements
-                .iter()
-                .find(|e| {
-                    let key = e.key.as_deref();
-                    key.is_some_and(|key| key.starts_with("entity-save-bar-"))
-                })
-                .expect("save bar");
+            let save = save_bar(&elements);
             assert!(save.path.starts_with(&card.path), "{context}");
             assert_eq!(save.fill, theme.colors.canvas, "{context}");
         }
+        let (rt, _rx) = mount_scene("instance-settings", size, |_| {});
+        let elements = rt.elements();
+        let save = save_bar(&elements);
+        assert_eq!(
+            (save.fill, save.radius),
+            (theme.colors.panel, theme.kit.radius.md),
+            "instance-settings {size:?}"
+        );
     }
 }
 
-/// Catches a refresh icon beside the time of the last check, which looks like a button and does
-/// nothing.
+/// Catches a header without the time of the last check or without the times of the repositories in
+/// its tooltip, and a refresh icon beside it, which looks like a button and does nothing.
 #[test]
 fn the_time_of_the_last_check_is_only_text() {
+    let checked = "2026-12-08T21:45:55Z";
+    let tooltip = format!("acme/core: {}", full_time_label(checked));
+    let checked = DateTime::parse_from_rfc3339(checked).expect("time");
+    let now = checked.timestamp_millis() + 2 * 60 * 1000;
     for scene in ["overview", "needs-attention", "overview-stats"] {
-        let (rt, _rx) = mount_scene(scene, SIZES[0], |_| {});
+        let (mut rt, _rx) = mount_scene(scene, SIZES[0], |s| s.deterministic_now_ms = Some(now));
         let elements = rt.elements();
-        let actions = elements
-            .iter()
-            .position(|e| e.key.as_deref() == Some("page-actions"))
+        let time = with_text(&elements, "Checked 2m ago");
+        let around = || ancestors(&elements, time).map(|i| &elements[i]);
+        let help = std::iter::once(time)
+            .chain(around())
+            .find_map(|e| e.help.as_deref());
+        assert_eq!(help, Some(tooltip.as_str()), "{scene}");
+
+        let end = around()
+            .find(|e| e.key.as_deref() == Some("page-actions"))
             .expect("the end of the header");
-        let mut inside = elements
-            .iter()
-            .filter(|e| ancestors(&elements, e).any(|i| i == actions));
-        assert!(
-            inside.all(|e| e.text.is_some() && !e.focusable),
-            "{scene} shows more than the time"
-        );
-        let checked = keyed(&elements, "overview-last-checked");
-        assert!(checked.help.is_some(), "{scene}");
+        let paint = rt.paint_subtree_at_scale(&end.path, 1.0).expect("paint");
+        let left = time.rect[0] - end.rect[0];
+        let right = left + time.rect[2];
+        assert!(!paint.instances.is_empty(), "{scene} shows no time");
+        for drawn in &paint.instances {
+            let [x, _, width, _] = drawn.rect;
+            let middle = x + width / 2.0;
+            assert!(
+                drawn.params[1] == KIND_GLYPH && (left..right).contains(&middle),
+                "{scene} shows more than the time: {drawn:?}"
+            );
+        }
     }
 }
 
@@ -166,8 +197,10 @@ fn empty_sections_of_overview_look_alike() {
 fn the_parts_of_the_tray_share_one_left_edge() {
     let (rt, _rx) = mount_scene("notification-tray", SIZES[0], |s| {
         let overview = s.overview.as_mut().expect("overview");
-        let needs = overview.needs_you().to_vec();
-        overview.set_attention(needs.clone(), needs[..1].to_vec());
+        let mut needs = overview.needs_you().to_vec();
+        // An entry is either active or dismissed. The approval stays active.
+        let dismissed = needs.split_off(2);
+        overview.set_attention(needs, dismissed);
         s.tray_dismissed_expanded = true;
     });
     let elements = rt.elements();
