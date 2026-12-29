@@ -1,11 +1,10 @@
 // @module-tag timing
 import { playwright, PlaywrightBrowserProvider } from "@vitest/browser-playwright";
+import { Config, Effect, Option } from "effect";
 import { fileURLToPath } from "node:url";
 import { expect, it, onTestFinished } from "vitest";
 import { createVitest, type Vitest } from "vitest/node";
 import type { Page } from "playwright";
-
-const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
 
 /** Returns, once it listens, a promise that settles when a tester has started to handle an event. */
 const firstAcknowledgement = async (page: Page, sessionId: string) => {
@@ -37,6 +36,9 @@ const runWithHeldHandshake = async (
     return provider.getPage(sessionId);
   };
 
+  const chromiumPath = await Effect.runPromise(
+    Config.String("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH").pipe(Config.option),
+  );
   vitest = await createVitest(
     {
       config: false,
@@ -50,7 +52,10 @@ const runWithHeldHandshake = async (
         headless: true,
         screenshotFailures: false,
         provider: playwright(
-          executablePath === undefined ? {} : { launchOptions: { executablePath } },
+          Option.match(chromiumPath, {
+            onSome: (executablePath) => ({ launchOptions: { executablePath } }),
+            onNone: () => ({}),
+          }),
         ),
         instances: [{ browser: "chromium" }],
       },
