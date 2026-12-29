@@ -855,6 +855,13 @@ fn ring_is_filled_at(rt: &mut Runtime<AppState>, turn: f32) -> bool {
     distance(accent) < distance(track)
 }
 
+/// The value, the least, the most, and the step of the context ring, as a screen reader gets them.
+fn ring_range(rt: &Runtime<AppState>) -> Vec<Option<f64>> {
+    let node = accessibility_node(rt, "conversation-context");
+    let range = node["range"].as_array().expect("a range");
+    range.iter().map(|part| part.as_f64()).collect()
+}
+
 #[test]
 fn the_context_ring_fills_clockwise_with_the_used_share_up_to_the_whole_ring() {
     let (mut rt, _rx) = supervisor_runtime();
@@ -871,16 +878,16 @@ fn the_context_ring_fills_clockwise_with_the_used_share_up_to_the_whole_ring() {
             std::array::from_fn(|eighth| ring_is_filled_at(&mut rt, (eighth as f32 + 0.5) / 8.0));
         let expected = std::array::from_fn(|eighth| eighth < eighths);
         assert_eq!(filled, expected, "{used} of 512");
-        let range = &accessibility_node(&rt, "conversation-context")["range"];
-        assert_eq!(*range, json!([share, 0.0, 1.0, null]), "{used} of 512");
+        let range = [Some(share), Some(0.0), Some(1.0), None];
+        assert_eq!(ring_range(&rt), range, "{used} of 512");
     }
 
     // The ring draws at least 2% of a used window, and says the share as it is.
     report_context(&mut rt, json!({"used": 1, "window": 512}));
     assert!(ring_is_filled_at(&mut rt, 0.01));
     assert!(!ring_is_filled_at(&mut rt, 0.04));
-    let range = &accessibility_node(&rt, "conversation-context")["range"];
-    assert_eq!(*range, json!([1.0 / 512.0, 0.0, 1.0, null]));
+    let range = [Some(1.0 / 512.0), Some(0.0), Some(1.0), None];
+    assert_eq!(ring_range(&rt), range);
 
     report_context(&mut rt, json!({"used": 10, "window": 0}));
     assert!(rt.find("conversation-context").is_none());
