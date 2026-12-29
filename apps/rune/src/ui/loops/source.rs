@@ -9,11 +9,15 @@ use crate::theme::{UsineTheme, icons};
 
 use super::{DrawerEditorMode, LoopsViewMode, set_view_mode, shows_source};
 
-pub(crate) fn open(state: &mut AppState, identifier: &str) {
+/// Opens the source of a loop over `view`, which shows again once the source closes. Asks first when
+/// that would lose unsaved edits, and changes nothing until then.
+pub(crate) fn open(state: &mut AppState, identifier: &str, view: LoopsViewMode) {
     if state.loops_ui.has_unsaved_changes() {
-        state.hold(PendingLeave::LoopSource(identifier.into()));
+        let name = identifier.into();
+        state.hold(PendingLeave::LoopSource { name, view });
         return;
     }
+    set_view_mode(state, view);
     // This source takes the place of the one that a link still waits for.
     state
         .loops_ui
@@ -28,21 +32,27 @@ pub(crate) fn open(state: &mut AppState, identifier: &str) {
     });
 }
 
-/// Opens the source of a loop that the running configuration doesn't load, and so has no form. A
-/// source that is open already stays. While that one waits for the server to answer a write, the
-/// loop stays the next to open: a write that succeeds closes the source and reads the loops again.
+/// Opens the source of a loop that the running configuration doesn't load, and so has no form, once
+/// a read of the project lacks it. A source that is open already stays, and so does a question about
+/// unsaved edits. The loop stays the next to open in two cases:
+///
+/// - The open source waits for the server to answer a write. A write that succeeds closes the source
+///   and reads the loops again.
+/// - Another page covers unsaved edits. **Loops** reads the project again when it's back on screen.
 pub(crate) fn open_unloaded(state: &mut AppState, identifier: &str) {
-    if shows_source(state) {
+    let on_screen = matches!(state.route, Route::Loops { .. });
+    let unsaved = state.loops_ui.has_unsaved_changes();
+    let asks = unsaved && state.leave_guard.is_some();
+    let waits = state.loops_ui.source.is_writing() || unsaved && !on_screen;
+    if shows_source(state) || asks || waits {
         let ui = &mut state.loops_ui;
-        let waits = ui.source.is_writing();
-        info!(loop_id = %identifier, open = %ui.source.identifier, waits, "Kept the open source");
+        info!(loop_id = %identifier, open = %ui.source.identifier, asks, waits, "Kept the page");
         if waits {
             ui.drawer_loop = Some(identifier.into());
         }
         return;
     }
-    set_view_mode(state, LoopsViewMode::List);
-    open(state, identifier);
+    open(state, identifier, LoopsViewMode::List);
 }
 
 pub(super) fn view(state: &AppState, project: &str, theme: &UsineTheme) -> El {

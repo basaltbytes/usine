@@ -11,7 +11,7 @@ use crate::commands::history_target;
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{MenuItemExt, mount_with_pages};
-use crate::ui::loops::{source, state::DrawerOverlay};
+use crate::ui::loops::{LoopsViewMode, source, state::DrawerOverlay};
 
 const MENU: &str = "drawer-actions";
 const HISTORY: &str = "drawer-actions-menu-item-history";
@@ -73,7 +73,7 @@ pub(super) fn actions(
                 .icon(&icons::CODE)
                 .on_select(move |s: &mut AppState| {
                     dismiss(s);
-                    source::open(s, &id);
+                    source::open(s, &id, LoopsViewMode::Flow);
                 }),
         )
         .item(

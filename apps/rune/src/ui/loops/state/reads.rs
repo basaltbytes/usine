@@ -75,8 +75,14 @@ impl LoopsUiState {
     /// doesn't load it: it's quarantined, or waits for a restart.
     pub(crate) fn unloaded_drawer(&self, config: Option<&ConfigurationView>) -> Option<String> {
         let id = self.drawer_loop.as_ref()?;
-        let loaded = config?.loops.iter().any(|entry| entry.name == *id);
-        (!loaded && !self.stored_loops.contains_key(id)).then(|| id.clone())
+        self.is_unloaded(id, config).then(|| id.clone())
+    }
+
+    /// Returns whether the loop has no drawer, only a source: the running configuration doesn't load
+    /// it, and no read has it.
+    pub(crate) fn is_unloaded(&self, id: &str, config: Option<&ConfigurationView>) -> bool {
+        config.is_some_and(|config| config.loops.iter().all(|entry| entry.name != id))
+            && !self.stored_loops.contains_key(id)
     }
 
     /// Forgets the loop whose source the next read of the project would open.
