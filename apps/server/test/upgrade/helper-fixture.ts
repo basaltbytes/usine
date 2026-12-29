@@ -277,7 +277,7 @@ case "$scenario:$5" in
     if [ "$scenario" = killed-rollback-missing-copy ]; then rm -f "$folder"/backup.*/runtime.sqlite; fi
     # This process inherited the lock from the killed helper, and holds it until it exits.
     if [ "$scenario" = killed-rollback-held-lock ]; then
-      while [ -d "$folder" ] && [ ! -f "$folder/lock-refused" ]; do sleep 0.05; done
+      while [ -d "$folder" ] && [ ! -f "$folder/lock-probe" ]; do sleep 0.05; done
     fi;;
 esac
 if [ "$scenario" = previous-rollback ] && [ "$5" = @usine/server@1.0.0 ]; then exit 1; fi`,
@@ -574,11 +574,15 @@ exec "$real_timeout" "$@"`,
       );
     }
     if (scenario === "locked") {
-      // Shortens a bounded wait for the lock. An unbounded one runs into the time limit of the helper.
+      // Records whether the request for the lock still waits after 0.2 seconds: `timeout` then exits with
+      // 124. The recovery runs last, so its status remains. The stub then shortens a bounded wait for the
+      // lock. An unbounded one runs into the time limit of the helper.
       environment.real_flock = realPath("flock");
       command(
         "flock",
-        `if [ "$1" = -w ]; then
+        `"$real_timeout" 0.2s "$real_flock" "$@"
+echo "$?" > "$folder/lock-request"
+if [ "$1" = -w ]; then
   shift 2
   set -- -w 0.2 "$@"
 fi
@@ -586,14 +590,14 @@ exec "$real_flock" "$@"`,
       );
     }
     if (scenario === "killed-rollback-held-lock") {
-      // Reports that the recovery found the lock held, just before it waits for the lock.
+      // Records the state of the lock just before the recovery requests it: status 1 means that another
+      // process holds it. The holder releases the lock after any status, so that the test reports it.
       environment.real_flock = realPath("flock");
       command(
         "flock",
         `if [ -f "$folder/killed" ]; then
   "$real_flock" -n "$folder/helper.lock" true
-  # Status 1 means that another process holds the lock. Any other failure is an error of the probe.
-  if [ "$?" -eq 1 ]; then touch "$folder/lock-refused"; fi
+  echo "$?" > "$folder/lock-probe"
 fi
 exec "$real_flock" "$@"`,
       );
@@ -613,7 +617,7 @@ exec "$real_flock" "$@"`,
     const bash = (file: string, variables: NodeJS.ProcessEnv = {}) => {
       const [name, ...prefixed] =
         scenario === "locked"
-          ? ["flock", join(folder, "helper.lock"), "bash", file]
+          ? [realPath("flock"), join(folder, "helper.lock"), "bash", file]
           : ["bash", file];
       const result = spawnSync(name, prefixed, {
         cwd: root,
@@ -680,8 +684,14 @@ exec "$real_flock" "$@"`,
       operatorFiles: existsSync(join(backupRoot, "operator-files")),
       notes: existsSync(join(backupRoot, "backup.notes")),
       migrated: existsSync(join(folder, "migrated")),
-      /** Whether the recovery of `killed-rollback-held-lock` found the lock held. */
-      lockRefused: existsSync(join(folder, "lock-refused")),
+      /** The exit status of the probe before the recovery of `killed-rollback-held-lock` requests the lock. */
+      lockProbe: existsSync(join(folder, "lock-probe"))
+        ? readFileSync(join(folder, "lock-probe"), "utf8").trim()
+        : undefined,
+      /** The exit status of `timeout` around the recovery's own request for the lock in `locked`. */
+      lockRequest: existsSync(join(folder, "lock-request"))
+        ? readFileSync(join(folder, "lock-request"), "utf8").trim()
+        : undefined,
       configuration:
         scenario === "bad-backup" || Option.isSome(journal)
           ? []
