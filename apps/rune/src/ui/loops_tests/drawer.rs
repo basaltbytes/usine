@@ -7,6 +7,7 @@ use super::yaml::sent_in;
 use super::{build_loops_runtime, click_key};
 use crate::state::{AppState, Route};
 use crate::ui::tests::shortcut;
+use crate::ui::tests_layout::mount_scene;
 
 #[test]
 fn clicking_loop_header_opens_drawer_and_close_or_escape_dismisses_it() {
@@ -693,4 +694,35 @@ fn a_half_typed_outcome_comes_back_from_the_yaml_and_the_list() {
             .any(|e| e.text.as_deref() == Some("half-typed"));
         assert!(typed, "{control}");
     }
+}
+
+/// Catches a drawer over the schedule loops, and zoom buttons over a label, in the smallest window.
+#[test]
+fn an_open_drawer_covers_no_schedule_loop_and_the_zoom_buttons_cover_no_label() {
+    let bottom = |[_, y, _, h]: [f32; 4]| y + h;
+    let (mut rt, _rx) = mount_scene("loops-drawer", (960.0, 620.0), |_| {});
+    for fitted in [false, true] {
+        if fitted {
+            click_key(&mut rt, "flow-zoom-fit");
+            rt.settle_all();
+        }
+        let elements = rt.elements();
+        let rect = |key: &str| rt.presented(key).expect(key).0;
+        assert!(bottom(rect("flow-loop-drawer")) <= rect("flow-bottom-strips")[1]);
+
+        let zoom_buttons = rect("flow-hud");
+        let mut nodes = elements
+            .iter()
+            .filter(|e| e.path.contains("flow-world/") && e.text.is_some());
+        let covered = nodes.find(|e| {
+            e.rect[0] < zoom_buttons[0] + zoom_buttons[2] && e.rect[1] < bottom(zoom_buttons)
+        });
+        assert!(covered.is_none(), "{:?}", covered.map(|e| &e.text));
+    }
+
+    click_key(&mut rt, "schedule-strip-core/nightly-audit");
+    assert_eq!(
+        rt.state.loops_ui.drawer_loop.as_deref(),
+        Some("core/nightly-audit")
+    );
 }

@@ -552,14 +552,29 @@ fn flow_workspace(
         pane
     };
 
-    let mut left_col = col()
+    // The drawer covers the canvas only, so that the strips below it stay in reach.
+    let mut stage = col()
+        .key("flow-stage")
         .w_full()
-        .h_full()
         .grow(1.0)
         .shrink()
         .min_w(0.0)
         .min_h(0.0)
         .child(canvas_area);
+    if let Some(loop_id) = &state.loops_ui.drawer_loop {
+        stage = stage.children(drawer::loop_drawer(
+            state, project_id, loop_id, scene, theme, overlays,
+        ));
+    }
+
+    let mut workspace = col()
+        .key("flow-workspace-split")
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .min_h(0.0)
+        .child(stage);
 
     if !schedule_loops.is_empty() || !quarantined.is_empty() {
         let mut strips = col()
@@ -576,26 +591,10 @@ fn flow_workspace(
         if !quarantined.is_empty() {
             strips = strips.child(quarantined_strip(&quarantined, theme));
         }
-        left_col = left_col.child(strips);
+        workspace = workspace.child(strips);
     }
 
-    let mut stage = el()
-        .key("flow-workspace-split")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .min_h(0.0)
-        .child(left_col);
-
-    if let Some(loop_id) = &state.loops_ui.drawer_loop
-        && let Some(drawer_el) =
-            drawer::loop_drawer(state, project_id, loop_id, scene, theme, overlays)
-    {
-        stage = stage.child(drawer_el);
-    }
-
-    stage
+    workspace
 }
 
 fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
