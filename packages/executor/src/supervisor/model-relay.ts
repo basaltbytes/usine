@@ -126,7 +126,11 @@ export const relayModelRequest = Effect.fn("SupervisorModelRelay.request")(
     const headers = Object.fromEntries(
       Object.entries(request.headers).filter(([name]) => !requestOnlyHeaders.has(name)),
     );
-    const search = upstreamSearch(parsedUrl.search);
+    const protocol = forward.value.provider.protocolFor(forward.value.rest);
+    const search =
+      Option.isSome(protocol) && protocol.value.protocol === "google-generate-content"
+        ? upstreamSearch(parsedUrl.search)
+        : "";
     const response = yield* route.request(
       forward.value.provider.slot,
       `${forward.value.rest}${search}`,
