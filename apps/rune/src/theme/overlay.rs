@@ -36,7 +36,7 @@ impl ThemedOverlay for Dialog {
     /// order in `ui::shell`.
     fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>) {
         let mut layers = Vec::new();
-        // The close button reads its radius from the medium one, and is as small as a small button.
+        // The kit gives the close button the size of a small button, and the medium radius.
         let mut kit = theme.overlay_kit();
         kit.radius.md = kit.radius.sm;
         self.width(theme.layout.modal_md_w)

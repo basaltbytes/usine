@@ -100,27 +100,33 @@ fn control_tab(rt: &mut Runtime<AppState>, shift: bool) {
     rt.frame(FRAME);
 }
 
-/// Whether the strip draws the title of each tab in italics.
-fn in_italics(rt: &Runtime<AppState>) -> Vec<bool> {
+/// Whether the strip draws the title of each tab in italics, and whether it calls the tab temporary
+/// for a screen reader.
+fn shown_as_temporary(rt: &Runtime<AppState>) -> Vec<(bool, bool)> {
     let elements = rt.elements();
     let tabs = rt.state.workspace.tabs().iter();
-    let italic = |tab: &Tab| {
+    let shown = |tab: &Tab| {
         let inside = format!("/{}/", tab_key(tab.id));
-        let mut parts = elements.iter().filter(|e| e.path.contains(&inside));
-        let title = parts.find_map(|e| e.text_style.as_ref());
-        title.expect("a title in the tab").italic
+        let parts = || elements.iter().filter(|e| e.path.contains(&inside));
+        let title = parts().find_map(|e| e.text_style.as_ref());
+        let name = parts().find(|e| e.role == "tab");
+        let name = name.and_then(|e| e.label.as_deref());
+        (
+            title.expect("a title in the tab").italic,
+            name.expect("the name of the tab").ends_with(", temporary"),
+        )
     };
-    tabs.map(italic).collect()
+    tabs.map(shown).collect()
 }
 
 /// Catches a temporary tab that looks like a normal one, and one that you keep and that still looks
 /// temporary.
 #[test]
-fn only_the_title_of_the_temporary_tab_is_in_italics() {
+fn only_the_temporary_tab_is_in_italics_and_called_temporary() {
     let (mut rt, _rx) = board_in_temporary();
-    assert_eq!(in_italics(&rt), [false, true]);
+    assert_eq!(shown_as_temporary(&rt), [(false, false), (true, true)]);
     run(&mut rt, "tab.keep");
-    assert_eq!(in_italics(&rt), [false, false]);
+    assert_eq!(shown_as_temporary(&rt), [(false, false); 2]);
 }
 
 /// Catches a click that replaces the page of a normal tab, one that opens a tab each time, and a

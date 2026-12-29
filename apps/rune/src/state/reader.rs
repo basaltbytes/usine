@@ -20,7 +20,7 @@ pub struct Reader {
     pub viewport: Live<[f32; 4]>,
     pub row: Live<[f32; 4]>,
     pub first: Option<(String, u64)>,
-    /// Whether the transcript said once where it is.
+    /// Whether the first layout of the transcript has reported whether it is at the bottom.
     placed: bool,
     restore: Restore,
 }
