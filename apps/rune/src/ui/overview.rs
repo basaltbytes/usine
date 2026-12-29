@@ -10,7 +10,7 @@ mod workers;
 pub(crate) use entries::entries;
 
 use chrono::{DateTime, Utc};
-use rune::{Align, Cursor, El, Tx, col, icon, row, text};
+use rune::{Align, Cursor, El, Tx, col, row, text};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -20,7 +20,7 @@ use usine_rune_core::api::types::{
 
 use crate::commands::{OpensPage, task_target};
 use crate::state::{AppState, Route, full_time_label};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::UsineTheme;
 use crate::ui::components::{item_mark_el, page_header, page_scroll};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::short_prefix;
@@ -154,15 +154,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
                 .font(theme.tabular_xs())
                 .color(theme.colors.text_muted)
         };
-        Some(
-            row()
-                .key("overview-last-checked")
-                .gap(6.0)
-                .center_y()
-                .help(checked_tip)
-                .child(icon(&icons::REFRESH, 12.0).color(theme.colors.text_faint))
-                .child(label_el),
-        )
+        Some(label_el.key("overview-last-checked").help(checked_tip))
     };
 
     let counts = text(counts)
