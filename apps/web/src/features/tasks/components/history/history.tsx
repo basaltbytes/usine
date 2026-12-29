@@ -61,7 +61,7 @@ export const TaskHistory = ({ task, openRun }: TaskHistoryProps) => {
         <ol className="space-y-8">
           {stages.map((stage) => (
             <li key={stage.runs.at(-1)?.id}>
-              <h3 className="pb-3 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              <h3 className="pb-3 text-xs font-medium text-muted-foreground">
                 {stageHeading(stage.name, stage.pass)}
               </h3>
               <ol className="ml-1 border-l border-border">

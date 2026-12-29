@@ -167,8 +167,8 @@ fn render_nav_node(
                 .pt(6.0)
                 .gap(2.0)
                 .child(
-                    text(label.to_ascii_uppercase())
-                        .font(theme.mono_sm())
+                    text(label.clone())
+                        .font(theme.kit.ty.small_medium)
                         .color(theme.detail_ink)
                         .px(8.0)
                         .pb(2.0),

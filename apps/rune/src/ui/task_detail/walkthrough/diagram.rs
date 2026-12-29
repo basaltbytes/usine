@@ -301,7 +301,7 @@ fn estimate_node_height(node: &DiagramNode) -> f32 {
         h += 18.0;
     }
     for comp in &node.compartments {
-        // Compartment padding (12) + border (1) + uppercase label (16) + gap (4).
+        // Compartment padding (12) + border (1) + label (16) + gap (4).
         h += 33.0;
         for row_inlines in &comp.rows {
             let plain = inline_plain_text(row_inlines);
@@ -678,8 +678,8 @@ fn render_node_card(
             .gap(2.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
             .child(
-                text(comp.label.to_ascii_uppercase())
-                    .font(theme.mono_sm())
+                text(comp.label.clone())
+                    .font(theme.kit.ty.small_medium)
                     .color(theme.detail_ink),
             );
         for row_inlines in &comp.rows {
