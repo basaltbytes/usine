@@ -456,6 +456,28 @@ fn every_control_has_one_look_for_each_size() {
     }
 }
 
+/// Catches a button that is taller or shorter than the control beside it.
+#[test]
+fn controls_of_one_group_have_one_height() {
+    let groups = [
+        (
+            "setup-access-problems",
+            ["setup-problem-0-action-0", "setup-replace"],
+        ),
+        (
+            "desktop-updates",
+            ["updates-restart-btn", "updates-release-notes-btn"],
+        ),
+        ("members", ["members-add-login-input", "members-add-submit"]),
+    ];
+    for (scene, keys) in groups {
+        let (rt, _rx) = mount_scene(scene, SIZES[0], |_| {});
+        let elements = rt.elements();
+        let [one, other] = keys.map(|key| keyed(&elements, key).rect[3]);
+        assert_eq!(one, other, "{scene}: the heights of {keys:?}");
+    }
+}
+
 /// Controls that `every_control_has_one_look_for_each_size` must report, and `flow-zoom-out`, which
 /// it must not.
 fn changed_controls(state: &AppState) -> El {

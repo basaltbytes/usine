@@ -640,7 +640,7 @@ fn release_notes_button(url: &str, theme: &UsineTheme) -> El {
     Button::new("Release notes")
         .icon(&icons::EXTERNAL)
         .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             open_external_url(s, &owned, tx);
         })
