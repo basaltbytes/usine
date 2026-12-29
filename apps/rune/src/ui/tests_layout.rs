@@ -19,6 +19,7 @@ use usine_rune_core::version_gate::{UpdateChannel, VersionGateState};
 
 use crate::state::{AppState, MenuAnchor, scenes};
 use crate::ui::live_clock::poll_live_timers;
+use crate::ui::tests_design::keyed;
 use crate::ui::{on_key, view};
 
 const VIEWPORTS: &[(f32, f32)] = &[(1360.0, 860.0), (960.0, 620.0), (900.0, 620.0)];
@@ -82,21 +83,25 @@ pub(crate) fn accessibility_node(rt: &Runtime<AppState>, key: &str) -> Value {
     node.clone()
 }
 
+/// The texts right above the field `key` that start at its left edge, on screen or not.
+pub(crate) fn texts_above<'a>(
+    elements: &'a [ElementInfo],
+    key: &str,
+) -> impl Iterator<Item = &'a ElementInfo> {
+    let [x, y, ..] = keyed(elements, key).rect;
+    elements.iter().filter(move |e| {
+        let gap = y - (e.rect[1] + e.rect[3]);
+        e.text.is_some() && (0.0..=8.0).contains(&gap) && (e.rect[0] - x).abs() < 1.0
+    })
+}
+
 /// Checks that the text `label` is on screen right above the field `key`.
 pub(crate) fn assert_label_above(rt: &Runtime<AppState>, key: &str, label: &str) {
     let elements = rt.elements();
-    let mut fields = elements.iter().filter(|e| e.key.as_deref() == Some(key));
-    let [x, y, ..] = fields
-        .next()
-        .unwrap_or_else(|| panic!("missing {key}"))
-        .rect;
-    let mut texts = elements
-        .iter()
-        .filter(|e| e.text.as_deref() == Some(label) && e.visible[2] > 0.0 && e.visible[3] > 0.0);
+    let mut texts = texts_above(&elements, key);
     assert!(
         texts.any(|e| {
-            let gap = y - (e.rect[1] + e.rect[3]);
-            (0.0..=8.0).contains(&gap) && (e.rect[0] - x).abs() < 1.0
+            e.text.as_deref() == Some(label) && e.visible[2] > 0.0 && e.visible[3] > 0.0
         }),
         "no label {label:?} above {key}"
     );

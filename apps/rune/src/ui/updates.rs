@@ -719,6 +719,7 @@ mod tests {
     use usine_rune_core::version_gate::{UpdateChannel, VersionGateState};
 
     use crate::state::{AppState, scenes};
+    use crate::ui::tests_design::keyed;
     use crate::ui::tests_layout::accessibility_node;
     use crate::ui::{on_key, view};
 
@@ -819,18 +820,13 @@ mod tests {
         }
     }
 
-    fn height(rt: &Runtime<AppState>, key: &str) -> Option<f32> {
-        let mut elements = rt.elements().into_iter();
-        let el = elements.find(|e| e.key.as_deref() == Some(key))?;
-        Some(el.rect[3])
-    }
-
     #[test]
     fn updates_modal_renders_all_primary_states_with_zero_paint_keep_mismatches() {
         let (mut rt, mut rx) = overview_runtime();
         while rx.try_recv().is_ok() {}
 
-        let cases: Vec<(&str, UpdaterSnapshot, &str)> = vec![
+        // The last value of a case is the button beside **Release notes**.
+        let cases: Vec<(&str, UpdaterSnapshot, &str, Option<&str>)> = vec![
             (
                 "ready-to-restart",
                 sample_snapshot(
@@ -841,7 +837,22 @@ mod tests {
                         is_channel_switch: false,
                     },
                 ),
-                "updates-restart-btn",
+                "updates-status-ready",
+                Some("updates-restart-btn"),
+            ),
+            (
+                "update-available",
+                sample_snapshot(
+                    InstallSource::DirectAutoUpdate,
+                    UpdaterStatus::UpdateAvailable {
+                        version: "0.11.0".to_owned(),
+                        notes_url: Some("https://github.com/basaltbytes/usine/releases/tag/v0.11.0".to_owned()),
+                        required: false,
+                        is_channel_switch: false,
+                    },
+                ),
+                "updates-status-available",
+                Some("updates-download-btn"),
             ),
             (
                 "download-required",
@@ -856,7 +867,8 @@ mod tests {
                         reason: "Move Usine.app to Applications to enable automatic updates.".to_owned(),
                     },
                 ),
-                "updates-download-release-btn",
+                "updates-status-download-required",
+                Some("updates-download-release-btn"),
             ),
             (
                 "package-managed",
@@ -874,11 +886,13 @@ mod tests {
                     },
                 ),
                 "updates-package-command",
+                Some("updates-copy-command-btn"),
             ),
             (
                 "source-checkout",
                 sample_snapshot(InstallSource::SourceCheckout, UpdaterStatus::SourceCheckout),
                 "updates-status-source-checkout",
+                None,
             ),
             (
                 "downloading",
@@ -891,11 +905,12 @@ mod tests {
                     },
                 ),
                 "updates-download-progress",
+                None,
             ),
         ];
 
         rt.state.updates_modal_open = true;
-        for (label, snapshot, expected_key) in cases {
+        for (label, snapshot, expected_key, beside_notes) in cases {
             rt.state.updater = snapshot;
             rt.invalidate();
             rt.settle_all();
@@ -907,14 +922,11 @@ mod tests {
             );
             assert_a11y_clean(&rt, label);
             // Catches a button that is taller or shorter than **Release notes** beside it.
-            if let Some(notes) = height(&rt, "updates-release-notes-btn") {
-                let beside = [
-                    "updates-restart-btn",
-                    "updates-download-release-btn",
-                    "updates-copy-command-btn",
-                ];
-                let beside = beside.map(|key| height(&rt, key)).into_iter().flatten();
-                assert_eq!(beside.collect::<Vec<_>>(), [notes], "[{label}]");
+            if let Some(key) = beside_notes {
+                let elements = rt.elements();
+                let height = |key| keyed(&elements, key).rect[3];
+                let notes = height("updates-release-notes-btn");
+                assert_eq!(height(key), notes, "[{label}] {key}");
             }
         }
 

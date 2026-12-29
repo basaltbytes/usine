@@ -1,11 +1,10 @@
 use std::collections::BTreeMap;
 
-use rune::ElementInfo;
 use serde_json::{Value, json};
 
-use super::{SIZES, keyed, mount_scene};
+use super::{SIZES, mount_scene};
 use crate::state::{AppState, TokenOperationsEditMode};
-use crate::ui::tests_layout::accessibility_node;
+use crate::ui::tests_layout::{accessibility_node, texts_above};
 
 /// The name of each text field in the tree under `node`, by the key of the field. `field` is the
 /// key of the nearest element around `node`.
@@ -20,16 +19,6 @@ fn field_names(node: &Value, field: &str, names: &mut BTreeMap<String, String>) 
     for child in node["children"].as_array().into_iter().flatten() {
         field_names(child, key.unwrap_or(field), names);
     }
-}
-
-/// The text right above the field `key`, which starts at the same edge.
-fn label_above<'a>(elements: &'a [ElementInfo], key: &str) -> Option<&'a str> {
-    let [x, y, ..] = keyed(elements, key).rect;
-    let mut texts = elements.iter().filter(|e| {
-        let gap = y - (e.rect[1] + e.rect[3]);
-        e.text.is_some() && (0.0..=8.0).contains(&gap) && (e.rect[0] - x).abs() < 1.0
-    });
-    texts.next()?.text.as_deref()
 }
 
 fn edit_token(state: &mut AppState) {
@@ -109,7 +98,7 @@ fn token_and_worker_fields_have_the_name_that_they_show() {
         for (field, name) in &names {
             let entry = unlabeled.iter().find(|(key, _)| field.starts_with(key));
             let label = entry.map(|(_, name)| *name);
-            let label = label.or_else(|| label_above(&elements, field));
+            let label = label.or_else(|| texts_above(&elements, field).next()?.text.as_deref());
             assert_eq!(Some(name.as_str()), label, "{scene}: the name of {field}");
         }
     }

@@ -184,6 +184,28 @@ fn check_lit_inks(rt: &mut Runtime<AppState>, context: &str, seen: &mut HashSet<
     rt.pointer_leave();
 }
 
+/// Catches a zoom button of the flow that takes another light under the pointer, or none.
+#[test]
+fn a_zoom_button_takes_the_light_of_the_theme() {
+    let (mut rt, _rx) = mount_scene("loops", SIZES[0], |_| {});
+    let zoom_ground = |rt: &Runtime<AppState>| {
+        let elements = rt.elements();
+        ground(rt, &elements, keyed(&elements, "flow-zoom-in"))
+    };
+    let expected = painted(rt.state.theme.colors.hover_subtle, zoom_ground(&rt));
+    let (x, y) = rt.find("flow-zoom-in").expect("a zoom button");
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    let lit = zoom_ground(&rt);
+    let channels = lit.premul_srgb(1.0).into_iter();
+    let mut channels = channels.zip(expected.premul_srgb(1.0));
+    assert!(
+        channels.all(|(a, b)| (a - b).abs() < 0.002),
+        "{lit:?} under the pointer, not {expected:?}"
+    );
+}
+
 #[test]
 fn scene_surfaces_and_text_use_the_desktop_theme() {
     let theme = UsineTheme::mocha();
