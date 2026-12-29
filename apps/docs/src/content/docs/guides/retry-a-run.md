@@ -22,7 +22,10 @@ Inspect the failure message and worker preflight before retrying.
    - **Retry**: runs another attempt with the existing prompt and agent definition. Hover over the button to see the harness and model that it uses. The run's entry in **Needs attention** also has this button.
    - **Retry with current agent** (shown when the agent definition changed after the run opened): keeps the prompt and uses the agent's current saved definition.
    - **Edit and retry**: lets you modify the prompt or select another agent before selecting **Save and retry**. In the run drawer, it is in the **More actions** menu (`⋯`).
-4. If **Cycle budget exhausted** blocks new work on the item, inspect the completed rounds in **Needs attention** and select **Reset cycle budget**.
+4. If **Cycle budget exhausted** blocks new work on the item, inspect the completed rounds in **Needs attention** and select **Reset cycle budget**. For a pull request, the entry also shows:
+   - The added and removed lines at the first run of the cycle and now, such as `+412 −30 → +1,303 −116`. usine records the size when each run opens, so the sizes appear once the first run of a cycle has one.
+   - How many times the added lines grew, such as `3.2×`, if they grew by more than half.
+   - **Latest review**, a link to the newest review on GitHub.
 
 ## Check the result
 
