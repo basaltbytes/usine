@@ -13,6 +13,7 @@ import {
 } from "~/components/ui/dialog";
 import { needDetailsLabel, needOpenItemLabel } from "~/lib/needs-you/strings";
 import { NeedItem } from "~/components/needs-you/need-item";
+import { PullRequestProgress } from "~/components/needs-you/pull-request-progress";
 
 type CycleBudgetAskProps = {
   readonly need: CycleBudgetNeed;
@@ -35,6 +36,7 @@ export const CycleBudgetAsk = ({ need, dismiss }: CycleBudgetAskProps) => {
         need={need}
         item={Option.getOrUndefined(item)}
         dismiss={dismiss}
+        facts={<PullRequestProgress need={need} />}
         menu={
           <>
             <DropdownMenuItem onClick={() => setShowDetails(true)}>
@@ -64,6 +66,7 @@ export const CycleBudgetAsk = ({ need, dismiss }: CycleBudgetAskProps) => {
             <DialogTitle>{notice.title}</DialogTitle>
             <DialogDescription>{notice.message}</DialogDescription>
           </DialogHeader>
+          <PullRequestProgress need={need} />
         </DialogContent>
       </Dialog>
     </>

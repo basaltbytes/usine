@@ -32,6 +32,8 @@ type NeedItemProps = {
   readonly actions?: ReactNode;
   readonly dismiss?: ReactNode;
   readonly menu?: ReactNode;
+  /** More facts of the need, below the line with its loop and times. */
+  readonly facts?: ReactNode;
   readonly error?: string | null;
 };
 
@@ -42,6 +44,7 @@ export const NeedItem = ({
   actions,
   dismiss,
   menu,
+  facts,
   error,
   description = "truncate",
 }: NeedItemProps) => {
@@ -50,7 +53,6 @@ export const NeedItem = ({
   const { repository, runId } = needContext(need);
   const row = needRow(need);
   const copy = { title: need.notice.title, detail: row.detail ?? messageText(need.notice.message) };
-  const facts = row.description;
   const run = overview?.projects.flatMap(({ runs }) => runs ?? []).find(({ id }) => id === runId);
   const subject =
     item ??
@@ -133,10 +135,10 @@ export const NeedItem = ({
             <span>{lead}</span>
           </TextTooltip>
         )}
-        {facts != null && (
+        {row.description != null && (
           <>
             {" · "}
-            <span>{facts}</span>
+            <span>{row.description}</span>
           </>
         )}
         {at !== undefined && (
@@ -150,6 +152,7 @@ export const NeedItem = ({
           </>
         )}
       </p>
+      {facts}
       {error !== undefined && error !== null && (
         <p role="alert" className="text-xs text-destructive wrap-anywhere">
           {error}
