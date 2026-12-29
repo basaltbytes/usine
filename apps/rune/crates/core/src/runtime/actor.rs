@@ -30,6 +30,7 @@ use crate::runtime::fetch::{
 };
 use crate::runtime::invalidation::{RefreshPlan, plan_invalidation};
 use crate::runtime::mutations::run_action_label;
+use crate::runtime::reconnect::{Reconnect, ReconnectSchedule};
 use crate::runtime::refresh::{RefreshCoordinator, RefreshSlot, RefreshSource, SlotOptions};
 use crate::runtime::setup_flow::PendingSetupManifest;
 use crate::runtime::updates::UpdaterHandle;
@@ -186,6 +187,8 @@ pub(super) struct RuntimeActor {
     pub(super) client: Option<Arc<UsineClient>>,
     pub(super) snapshot: ServerSnapshot,
     pub(super) crash_window: CrashWindow,
+    pub(super) reconnect_schedule: ReconnectSchedule,
+    pub(super) reconnect: Option<Reconnect>,
     pub(super) sse_shutdown: Option<watch::Sender<bool>>,
     pub(super) sse_task: Option<JoinHandle<()>>,
     pub(super) seen_initial_sse_reset: bool,
@@ -293,6 +296,8 @@ pub(crate) async fn run_actor(
         client: None,
         snapshot: ServerSnapshot::idle(instance_dir),
         crash_window: CrashWindow::default(),
+        reconnect_schedule: config.reconnect_schedule,
+        reconnect: None,
         sse_shutdown: None,
         sse_task: None,
         seen_initial_sse_reset: false,

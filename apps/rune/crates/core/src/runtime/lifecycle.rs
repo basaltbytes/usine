@@ -19,6 +19,7 @@ use crate::config::{
 use crate::runtime::actor::{BootOutcome, InitialReads, RuntimeActor};
 use crate::runtime::connections::ActiveTarget;
 use crate::runtime::fetch::InternalEvent;
+use crate::runtime::reconnect::Reconnect;
 use crate::runtime::refresh::{RefreshSlot, SlotOptions};
 use crate::runtime::setup_flow::PreflightError;
 use crate::server::{CrashDecision, ManagedServer, ServerLaunchSpec};
@@ -239,7 +240,7 @@ impl RuntimeActor {
                     }
                     Err(PreflightError::Error(err)) => {
                         self.stopping(server.stop()).await;
-                        self.enter_terminal_error(err, restart_attempt);
+                        self.enter_terminal_error(err.to_string(), restart_attempt);
                         return BootOutcome::Failed;
                     }
                     Err(PreflightError::Interrupted(outcome)) => {
@@ -309,10 +310,14 @@ impl RuntimeActor {
         self.bootstrap_member_absent = true;
         self.provider_login_polling = false;
         self.verified_version = None;
+        let resumed = self.reconnect.take().filter(|_| restart_attempt > 0);
 
         let host_label = display_origin_host(&origin);
         self.snapshot = ServerSnapshot {
-            phase: ServerPhase::Starting,
+            phase: match resumed {
+                Some(_) => ServerPhase::Reconnecting,
+                None => ServerPhase::Starting,
+            },
             instance_dir: self.instance_dir.clone(),
             remote_origin: Some(host_label.clone()),
             url: Some(origin.clone()),
@@ -331,12 +336,22 @@ impl RuntimeActor {
             return BootOutcome::Failed;
         }
 
-        let saved_token = connection_id
-            .filter(|_| cli_token.is_none())
-            .and_then(|id| self.saved_remote_token(&id, &origin));
-        let from_keychain = saved_token.is_some();
+        let reconnect = match resumed {
+            Some(reconnect) => reconnect,
+            None => {
+                let saved_token = connection_id
+                    .filter(|_| cli_token.is_none())
+                    .and_then(|id| self.saved_remote_token(&id, &origin));
+                // The user can take a while to answer the keychain.
+                Reconnect {
+                    since: Instant::now(),
+                    saved_token,
+                }
+            }
+        };
+        let from_keychain = reconnect.saved_token.is_some();
         let preflight = match self
-            .preflight_remote(&origin, saved_token, cli_token, cmd_rx)
+            .preflight_remote(&origin, reconnect.saved_token.clone(), cli_token, cmd_rx)
             .await
         {
             Ok(preflight) => preflight,
@@ -358,10 +373,7 @@ impl RuntimeActor {
                 return BootOutcome::Failed;
             }
             Err(PreflightError::Error(err)) => {
-                self.enter_terminal_error(
-                    format!("Could not connect to {origin}: {err}"),
-                    restart_attempt,
-                );
+                self.on_remote_unreachable(&origin, &err, reconnect, restart_attempt, gen_id);
                 return BootOutcome::Failed;
             }
             Err(PreflightError::Interrupted(outcome)) => return outcome,
@@ -433,11 +445,7 @@ impl RuntimeActor {
                 BootOutcome::Failed
             }
             Err(err) => {
-                warn!(origin = %origin, error = %err, "Failed to verify remote usine session");
-                self.enter_terminal_error(
-                    format!("Could not connect to {origin}: {err}"),
-                    restart_attempt,
-                );
+                self.on_remote_unreachable(&origin, &err, reconnect, restart_attempt, gen_id);
                 BootOutcome::Failed
             }
         }
@@ -706,17 +714,7 @@ impl RuntimeActor {
                 self.snapshot.restart_attempt = attempt;
                 self.snapshot.error = Some(message);
                 self.emit_snapshot();
-
-                let tx = self.internal_tx.clone();
-                tokio::spawn(async move {
-                    tokio::time::sleep(backoff).await;
-                    if tx
-                        .send(InternalEvent::RestartDue { generation: gen_id })
-                        .is_err()
-                    {
-                        debug!("Actor closed before scheduled restart fired");
-                    }
-                });
+                self.schedule_boot(backoff, gen_id);
             }
             CrashDecision::Exhausted { recent_crashes } => {
                 warn!(

@@ -10,6 +10,7 @@ mod invalidation;
 mod lifecycle;
 mod mutations;
 mod reads;
+mod reconnect;
 mod refresh;
 mod setup_flow;
 mod smoke;
@@ -57,6 +58,7 @@ pub(crate) struct ActorStartConfig {
     pub client_contract: Option<&'static str>,
     pub supported_api_major: Option<u64>,
     pub setup_poll_interval: Duration,
+    reconnect_schedule: reconnect::ReconnectSchedule,
     pub headless: bool,
     #[cfg(test)]
     pub preconnected_local: Option<(String, String)>,
@@ -81,6 +83,7 @@ impl ActorStartConfig {
             client_contract: API_CONTRACT,
             supported_api_major: None,
             setup_poll_interval: DEFAULT_SETUP_POLL_INTERVAL,
+            reconnect_schedule: Default::default(),
             headless: false,
             #[cfg(test)]
             preconnected_local: None,

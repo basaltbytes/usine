@@ -10,7 +10,7 @@ fn bottom(el: &ElementInfo) -> f32 {
 
 fn gate_key(scene: &str) -> Option<&'static str> {
     match scene {
-        "boot" | "boot-error" => Some("boot-card"),
+        "boot" | "boot-error" | "boot-reconnecting" => Some("boot-card"),
         "browser-sign-in" => Some("signed-out-card"),
         "first-launch" => Some("first-launch-card"),
         name if name.starts_with("version-mismatch") => Some("version-gate-screen"),

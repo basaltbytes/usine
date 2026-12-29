@@ -89,6 +89,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         ServerPhase::Bootstrapping
             | ServerPhase::Starting
             | ServerPhase::CheckingSavedSignIn
+            | ServerPhase::Reconnecting
             | ServerPhase::Restarting
             | ServerPhase::Ready
     );
@@ -96,11 +97,12 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
 
     let heading = match (is_remote, phase) {
         (true, ServerPhase::Error) => "Could not connect to instance",
+        (true, ServerPhase::Reconnecting) => "Reconnecting to remote instance",
         (true, _) => "Connecting to remote instance",
         (false, ServerPhase::Idle) => "Local server stopped",
         (false, ServerPhase::Bootstrapping) => "Preparing workspace",
         (false, ServerPhase::Starting) => "Starting local server",
-        (false, ServerPhase::CheckingSavedSignIn) => phase.label(),
+        (false, ServerPhase::CheckingSavedSignIn | ServerPhase::Reconnecting) => phase.label(),
         (false, ServerPhase::Restarting) => "Restarting local server",
         (false, ServerPhase::Error) => "Local server failed to start",
         (false, ServerPhase::Stopping) => "Stopping local server",

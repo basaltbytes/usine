@@ -836,7 +836,20 @@ fn boot_remote_and_missing_local_server_use_accurate_primary_actions() {
         "remote boot screen must never say Retry server or Start server"
     );
 
-    // 2. Remote idle uses "Connect".
+    // 2. A remote instance that restarts offers only another connection: the app tries by itself.
+    let (rt, _rx) = mount_scene("boot-reconnecting", (960.0, 620.0), |_| {});
+    assert_layout_invariants(&rt, 960.0, 620.0, "boot-reconnecting@960x620");
+    let texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+    for expected in [
+        "Reconnecting to remote instance",
+        "https://usine.example.com",
+        "Connections…",
+    ] {
+        assert!(texts.iter().any(|t| t == expected), "{expected}: {texts:?}");
+    }
+    assert!(rt.find("boot-retry").is_none(), "{texts:?}");
+
+    // 3. Remote idle uses "Connect".
     let (rt, _rx) = mount_scene("boot-error", (960.0, 620.0), |s| {
         s.server.phase = ServerPhase::Idle;
         s.server.remote_origin = Some("prod.usine.example.com".to_owned());
@@ -849,7 +862,7 @@ fn boot_remote_and_missing_local_server_use_accurate_primary_actions() {
         "remote idle boot screen must label button Connect; got {texts:?}"
     );
 
-    // 3. Missing local @usine/server promotes Connections… ahead of Retry server.
+    // 4. Missing local @usine/server promotes Connections… ahead of Retry server.
     let (rt, _rx) = mount_scene("boot-error", (960.0, 620.0), |s| {
         s.server.remote_origin = None;
         s.server.error = Some(
