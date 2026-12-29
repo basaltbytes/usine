@@ -514,6 +514,15 @@ fn assert_layout_invariants(rt: &Runtime<AppState>, vw: f32, vh: f32, context: &
         "[{context}] layout overflow violation(s) at viewport {vw}x{vh}:\n{}",
         violations.join("\n")
     );
+    for el in &elements {
+        if let Some(style) = &el.text_style {
+            assert!(
+                style.size >= 11.5,
+                "[{context}] text below 11.5 points: {style:?} in {}",
+                el.path
+            );
+        }
+    }
 }
 
 /// Checks that nothing in the table row `key` runs into the cell beside it. The scenes don't check

@@ -264,7 +264,6 @@ fn conversation_panel_uses_the_floating_surface() {
 /// Also catches text that is hard to read on its page, pill, or row, also under the pointer: a state
 /// in the color of its dot, a time in the color of a separator, or a row whose light is too strong.
 /// The pointer moves only in the two themes of `lit`.
-/// Also catches text that is smaller than 11.5 points.
 /// Also catches a switch whose knob doesn't show on its track, and a disabled checkbox that keeps
 /// the fill of the kit.
 #[test]
@@ -289,9 +288,6 @@ fn all_scenes_take_every_theme() {
             }
             for el in &elements {
                 check_ink(&rt, &elements, el, &context);
-                if let Some(style) = &el.text_style {
-                    assert!(style.size >= 11.5, "{context}: {style:?} in {}", el.path);
-                }
             }
             if let Some((_, seen)) = lit.iter_mut().find(|(lit, _)| lit == id) {
                 check_lit_inks(&mut rt, &context, seen);
