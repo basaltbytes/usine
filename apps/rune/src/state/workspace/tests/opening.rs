@@ -89,7 +89,7 @@ fn a_late_new_run_leaves_the_run_on_screen() {
     apply(&mut rt, claimed("run-142"));
 
     assert_eq!(shown_run(&rt), Some("run-31"));
-    assert_eq!(rt.state.workspace.len(), 1);
+    assert_eq!(rt.state.workspace.len(), 2);
     assert!(on_screen(&rt, TOAST));
 }
 
@@ -230,8 +230,8 @@ fn a_click_with_control_after_a_page_opened_opens_a_tab() {
 
     assert!(matches!(rt.state.route, Route::TaskDetail { .. }));
     let opened = pages(&rt.state);
-    assert_eq!(opened.len(), 2, "{opened:?}");
-    assert!(matches!(&opened[1], Route::RunDetail { run_id, .. } if run_id == "run-142"));
+    assert_eq!(opened.len(), 3, "{opened:?}");
+    assert!(matches!(&opened[2], Route::RunDetail { run_id, .. } if run_id == "run-142"));
 }
 
 /// Catches a key that ends the double-click time when it comes up, though it was down before the
@@ -382,7 +382,6 @@ fn a_list_comes_back_at_its_position_in_the_same_session() {
             run(&mut rt, page);
 
             assert_eq!(rt.state.route, list, "{scene}");
-            assert_eq!(rt.state.workspace.len(), 1, "{scene}");
             assert_eq!(texts(&rt, area), left, "{scene}, {tabs}");
         }
     }

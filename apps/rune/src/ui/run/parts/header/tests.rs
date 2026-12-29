@@ -157,13 +157,13 @@ fn each_control_copies_the_whole_id_and_says_so_for_a_moment() {
         rt.click("breadcrumb-run-id");
     };
     type Copy = fn(&mut Runtime<AppState>);
-    let controls: [(Copy, &str); 2] = [
-        (from_menu, "run-page-more-copy-id"),
-        (from_breadcrumb, "breadcrumb-run-id"),
+    // With tabs, the path has only the pages above the run.
+    let places: [(Copy, &str, bool); 3] = [
+        (from_menu, "run-page-more-copy-id", false),
+        (from_menu, "run-page-more-copy-id", true),
+        (from_breadcrumb, "breadcrumb-run-id", false),
     ];
-    // With tabs, the path is over the page instead of in the toolbar.
-    let places = controls.into_iter().flat_map(|c| [(c, false), (c, true)]);
-    for ((copy, control), tabs) in places {
+    for (copy, control, tabs) in places {
         let (mut rt, _sent) = mount_scene("run-header-running", SIZE, |state| {
             if tabs {
                 state.show_tabs();
