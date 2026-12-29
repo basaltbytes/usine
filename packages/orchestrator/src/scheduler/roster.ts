@@ -51,7 +51,7 @@ export const rosterFor = (
   worker: WorkerName,
   config: Pick<UsineConfig, "workers">,
   agents: ReadonlyArray<RosterAgent>,
-  loops: ReadonlyArray<RosterLoop> = [],
+  loops: ReadonlyArray<RosterLoop>,
 ): PreflightRoster =>
   rosterOf(
     agents.filter((agent) =>
@@ -63,7 +63,7 @@ export const rosterFor = (
 export const rostersOf = (
   config: Pick<UsineConfig, "workers">,
   agents: ReadonlyArray<RosterAgent>,
-  loops: ReadonlyArray<RosterLoop> = [],
+  loops: ReadonlyArray<RosterLoop>,
 ): WorkerRosters =>
   new Map(config.workers.map(({ name }) => [name, rosterFor(name, config, agents, loops)]));
 

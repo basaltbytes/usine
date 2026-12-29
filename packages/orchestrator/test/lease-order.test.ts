@@ -139,6 +139,21 @@ describe("Runs ahead", () => {
     assert.strictEqual(aheadCount([earlierOnLocal], waitingAny, [local, spare]), 0);
     // When all targeted workers are closed, counts only overlapping earlier reservations.
     assert.strictEqual(aheadCount([earlierOnLocal, earlierAny], waitingOnSpare, [local]), 1);
+    // When multiple targeted workers are all closed, takes the fewest earlier reservations eligible
+    // for any one of those targeted workers rather than summing across targets.
+    const earlierOnSpare = candidate(6, lane(1), Option.none(), targetSpare);
+    const waitingOnBoth = candidate(
+      7,
+      lane(1),
+      Option.none(),
+      Option.some<ReadonlySet<WorkerName>>(new Set([local, spare])),
+    );
+    assert.strictEqual(aheadCount([earlierOnLocal, earlierOnSpare], waitingOnBoth, []), 1);
+    const secondOnLocal = candidate(8, lane(1), Option.none(), targetLocal);
+    assert.strictEqual(
+      aheadCount([earlierOnLocal, secondOnLocal, earlierOnSpare], waitingOnBoth, []),
+      1,
+    );
   });
 });
 

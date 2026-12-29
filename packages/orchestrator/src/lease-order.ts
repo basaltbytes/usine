@@ -96,27 +96,14 @@ const canUseWorker = (candidate: LeaseCandidate, worker: WorkerName): boolean =>
       }),
   });
 
-const overlaps = (candidate: LeaseCandidate, waiting: LeaseCandidate): boolean =>
-  Option.match(waiting.targetWorkers, {
-    onNone: () => Option.isNone(candidate.worker) && Option.isNone(candidate.targetWorkers),
-    onSome: (targets) =>
-      Option.match(candidate.worker, {
-        onSome: (worker) => targets.has(worker),
-        onNone: () =>
-          Option.match(candidate.targetWorkers, {
-            onNone: () => true,
-            onSome: (other) => [...targets].some((worker) => other.has(worker)),
-          }),
-      }),
-  });
-
 /**
  * Returns the fewest reservations in `earlier`, the reservations ranked before `waiting` in lease
  * order, that take a Worker slot before `waiting`. `open` lists the Workers that take new Attempts.
  *
  * A reservation that names a Worker (reattachment) takes that Worker's next free slot. Any other
- * reservation takes the next free slot of its eligible Workers in `open`, so it comes after the
- * fewest earlier reservations eligible for any one of those Workers.
+ * reservation takes the next free slot of its eligible Workers in `open` (or of its configured
+ * `targetWorkers` when none of them is open), so it comes after the fewest earlier reservations
+ * eligible for any one of those Workers.
  */
 export const aheadCount = (
   earlier: ReadonlyArray<LeaseCandidate>,
@@ -130,11 +117,21 @@ export const aheadCount = (
         onNone: () => open,
         onSome: (targets) => open.filter((worker) => targets.has(worker)),
       });
-      const counts = eligible.map(
+      const workers =
+        eligible.length > 0
+          ? eligible
+          : Option.match(waiting.targetWorkers, {
+              onNone: (): ReadonlyArray<WorkerName> => [],
+              onSome: (targets) => [...targets],
+            });
+      const counts = workers.map(
         (worker) => earlier.filter((candidate) => canUseWorker(candidate, worker)).length,
       );
       return EffectArray.isReadonlyArrayNonEmpty(counts)
         ? EffectArray.min(counts, Order.Number)
-        : earlier.filter((candidate) => overlaps(candidate, waiting)).length;
+        : earlier.filter(
+            (candidate) =>
+              Option.isNone(candidate.worker) && Option.isNone(candidate.targetWorkers),
+          ).length;
     },
   });

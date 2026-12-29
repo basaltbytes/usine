@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { WarningIcon } from "@phosphor-icons/react";
 import type { ConfigurationView, LoopFileView } from "@usine/api/configuration";
 import { RepositoryLink } from "~/features/configuration/components/loops/repository-link";
-import { Fact, Facts, Unset } from "~/features/configuration/components/section";
+import { Fact, Facts, Unset, WorkersFact } from "~/features/configuration/components/section";
 import { approvalLabel, permissionsLabel } from "~/features/configuration/strings";
 import { BrainLine } from "~/components/brain-line";
 import { useShowsView } from "~/hooks/use-web-pages";
@@ -90,19 +90,7 @@ export const LoopFacts = ({ loop, configuration }: LoopFactsProps) => {
           </p>
         )}
       </Fact>
-      <Fact label="Workers">
-        {loop.workers === null ? (
-          <Unset>Any worker</Unset>
-        ) : (
-          <ul className="flex flex-col gap-0.5">
-            {loop.workers.map((worker) => (
-              <li key={worker}>
-                <code className="font-mono text-xs">{worker}</code>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Fact>
+      <WorkersFact workers={loop.workers} />
       <Fact label="Repositories">
         {loop.repositories.length === 0 ? (
           <Unset>No registered repository matches the selector</Unset>

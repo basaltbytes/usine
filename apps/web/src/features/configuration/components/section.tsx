@@ -192,6 +192,24 @@ export const Unset = ({ children }: UnsetProps) => (
   <span className="text-muted-foreground">{children}</span>
 );
 
+type WorkersFactProps = { readonly workers: readonly string[] | null };
+
+export const WorkersFact = ({ workers }: WorkersFactProps) => (
+  <Fact label="Workers">
+    {workers === null ? (
+      <Unset>Any worker</Unset>
+    ) : (
+      <ul className="flex flex-col gap-0.5">
+        {workers.map((worker) => (
+          <li key={worker}>
+            <code className="font-mono text-xs">{worker}</code>
+          </li>
+        ))}
+      </ul>
+    )}
+  </Fact>
+);
+
 type FrontmatterProps = {
   readonly entries: ReadonlyArray<readonly [string, string]>;
   readonly className?: string;

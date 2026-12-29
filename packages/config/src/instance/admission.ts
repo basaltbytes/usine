@@ -26,7 +26,7 @@ export interface BrainRefusal {
 const brainRefusals = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
-  loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">> = [],
+  loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">>,
 ): Array<BrainRefusal> =>
   agents.flatMap((file) =>
     eligibleWorkersForAgent(config.workers, file, loops).flatMap((worker) => {
@@ -78,7 +78,7 @@ const brainRefusals = (
 export const brainAdmissionProblems = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
-  loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">> = [],
+  loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">>,
 ): Array<ConfigFileError> => brainRefusals(config, agents, loops).map(({ problem }) => problem);
 
 /**
@@ -90,7 +90,7 @@ export const brainAdmissionProblems = (
 export const storedBrainRefusals = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
-  loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">> = [],
+  loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">>,
 ) => {
   const [tolerated, rejected] = Arr.partition(brainRefusals(config, agents, loops), (refusal) =>
     refusal.missing.every(({ capability }) => capability === "model-provider")

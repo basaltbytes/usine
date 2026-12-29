@@ -102,6 +102,27 @@ fn execution_facts(
     let harness = stored_field(state, summary, |a| &a.harness, "harness");
     let model = stored_field(state, summary, |a| &a.model, "model").to_owned();
     let effort = stored_field(state, summary, |a| &a.effort, "effort");
+    let workers = summary
+        .and_then(|agent| agent.workers.as_deref())
+        .filter(|list| !list.is_empty())
+        .map(|list| list.join(", "))
+        .or_else(|| {
+            state
+                .entity_editor
+                .entity
+                .as_ref()
+                .and_then(|entity| entity.value.get("workers"))
+                .and_then(serde_json::Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(serde_json::Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .filter(|joined| !joined.is_empty())
+        })
+        .unwrap_or_else(|| "Any worker".to_owned());
     let facts = col()
         .w_full()
         .gap(4.0)
@@ -124,6 +145,17 @@ fn execution_facts(
         .child(fact_row(
             "Reasoning effort",
             effort_pill(effort, INSPECTOR_PILL_MAX_W, theme),
+            theme,
+        ))
+        .child(fact_row(
+            "Workers",
+            text(workers.clone())
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.text)
+                .truncate()
+                .shrink()
+                .min_w(0.0)
+                .help(workers),
             theme,
         ));
     InspectorSection::new(facts).title("Model & execution")

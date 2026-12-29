@@ -18,7 +18,7 @@ export const agentModelWarnings = (
   agent: Pick<AgentFile, "name" | "harness" | "model" | "decision" | "workers">,
   workers: ReadonlyArray<Pick<Worker, "name" | "paused">>,
   preflights: ReadonlyArray<WorkerPreflight>,
-  loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">> = [],
+  loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">>,
 ): ReadonlyArray<Message> => {
   const lists = eligibleWorkersForAgent(workers, agent, loops)
     .filter(({ paused }) => !paused)

@@ -1,12 +1,88 @@
+import type { AgentFile } from "@usine/config/agent";
 import type { Worker as ConfigWorker } from "@usine/config/factory";
+import { targetedWorkerNames } from "@usine/config/instance";
+import type { LoopFile } from "@usine/config/loop";
 import type { ItemKey } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
 import type { RunId } from "@usine/core/run";
 import type { WorkerName } from "@usine/core/worker";
+import type { Submission } from "@usine/engine/engine";
 import { Option } from "effect";
 import { type LeaseCandidate, aheadCount } from "../lease-order.ts";
 import type { QueuedRun } from "../worker-status.ts";
 import type { WorkerPause } from "./provisioning.ts";
+
+/** Resolved target workers for a submission, along with fallback and empty-intersection flags. */
+export interface ResolvedTargetWorkers {
+  readonly targetWorkers: Option.Option<ReadonlySet<WorkerName>>;
+  readonly usedFallbackAgent: boolean;
+  readonly emptyIntersection: boolean;
+}
+
+/** Resolves effective worker targets for `submission` from the current `agents` and `loops`. */
+export const resolveTargetWorkers = (
+  agents: ReadonlyArray<Pick<AgentFile, "name" | "workers">>,
+  loops: ReadonlyArray<Pick<LoopFile, "name" | "agent" | "workers">>,
+  submission: Pick<Submission, "loop" | "agent">,
+): ResolvedTargetWorkers => {
+  const loop = loops.find(({ name }) => name === submission.loop);
+  const agent = agents.find(({ name }) => name === (loop?.agent ?? submission.agent.name));
+  const loopWorkers = loop?.workers ?? Option.none();
+  const agentWorkers = agent?.workers ?? submission.agent.workers;
+  const resolved = targetedWorkerNames(loopWorkers, agentWorkers);
+  return {
+    targetWorkers: Option.map(resolved, (targets): ReadonlySet<WorkerName> => new Set(targets)),
+    usedFallbackAgent: agent === undefined && Option.isSome(submission.agent.workers),
+    emptyIntersection: Option.exists(resolved, (targets) => targets.length === 0),
+  };
+};
+
+/** Returns whether two optional worker target sets contain the exact same worker names. */
+const sameTargetWorkers = (
+  left: Option.Option<ReadonlySet<WorkerName>>,
+  right: Option.Option<ReadonlySet<WorkerName>>,
+): boolean =>
+  Option.match(left, {
+    onNone: () => Option.isNone(right),
+    onSome: (leftSet) =>
+      Option.exists(
+        right,
+        (rightSet) =>
+          leftSet.size === rightSet.size && [...leftSet].every((worker) => rightSet.has(worker)),
+      ),
+  });
+
+/** A queued reservation whose resolved worker targets changed after a reload. */
+export interface RefreshedReservation<R extends Pick<LeaseCandidate, "worker" | "targetWorkers">> {
+  readonly previous: R;
+  readonly updated: R;
+  readonly emptyIntersection: boolean;
+}
+
+/**
+ * Recomputes `targetWorkers` for each non-reattach reservation in `waiting` against the reloaded
+ * `agents` and `loops`, returning only the reservations whose target set changed.
+ */
+export const refreshTargetWorkers = <
+  R extends Pick<LeaseCandidate, "worker" | "targetWorkers"> & { readonly submission: Submission },
+>(
+  waiting: ReadonlyArray<R>,
+  agents: ReadonlyArray<Pick<AgentFile, "name" | "workers">>,
+  loops: ReadonlyArray<Pick<LoopFile, "name" | "agent" | "workers">>,
+): ReadonlyArray<RefreshedReservation<R>> => {
+  const refreshed: Array<RefreshedReservation<R>> = [];
+  for (const reservation of waiting) {
+    if (Option.isSome(reservation.worker)) continue;
+    const resolved = resolveTargetWorkers(agents, loops, reservation.submission);
+    if (sameTargetWorkers(reservation.targetWorkers, resolved.targetWorkers)) continue;
+    refreshed.push({
+      previous: reservation,
+      updated: { ...reservation, targetWorkers: resolved.targetWorkers },
+      emptyIntersection: resolved.emptyIntersection,
+    });
+  }
+  return refreshed;
+};
 
 interface WorkerSlots {
   /** The maximum concurrent Attempts on the Worker, or zero after a reload removed it. */

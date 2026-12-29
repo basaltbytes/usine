@@ -22,7 +22,17 @@ import { LoopControl } from "@usine/engine/loop-control";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { Executor, WorkerCapabilityError, fullPreflight } from "@usine/executor";
-import { Context, DateTime, Effect, Fiber, FileSystem, Layer, Logger, Option } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Logger,
+  Option,
+  Schedule,
+} from "effect";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { OperatorConfiguration } from "../src/operator/configuration/configuration.ts";
 import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
@@ -282,8 +292,13 @@ describe("per-worker preflight rosters and reloads", () => {
               ["agents/alpha.md", agentMd("claude", "claude-sonnet-4-6", ["worker-a"])],
             ]);
             yield* instances.reload;
-            yield* Effect.sleep("50 millis");
-            const unblockedUnavailable = yield* status.unavailable;
+            const unblockedUnavailable = yield* status.unavailable.pipe(
+              Effect.repeat({
+                schedule: Schedule.spaced("10 millis"),
+                until: (list) => list.length === 0,
+              }),
+              Effect.timeout("5 seconds"),
+            );
             assert.deepStrictEqual(unblockedUnavailable, []);
             assert.include(checks, "worker-b: codex/gpt-5");
 
@@ -439,6 +454,96 @@ describe("scheduler worker targeting", () => {
             assert.strictEqual(reattached.worker, workerA);
             yield* reattached.release;
             yield* Fiber.interrupt(targeted);
+          }),
+      ),
+  );
+
+  it.live(
+    "refreshes queued reservations' targetWorkers on live reload when retargeted or narrowed",
+    () =>
+      withFixture(
+        [
+          ["usine.yaml", instanceYaml([{ name: "worker-a", paused: true }, { name: "worker-b" }])],
+          ["agents/mover.md", agentMd("codex", "gpt-5", ["worker-a"])],
+          ["agents/narrow.md", agentMd("codex", "gpt-5")],
+          ["projects/app/loops/move.md", loopMd("mover")],
+          ["projects/app/loops/narrow.md", loopMd("narrow")],
+        ],
+        {},
+        ({ steps, instances, root }) =>
+          Effect.gen(function* () {
+            const { agents } = yield* instances.get;
+            const agentOf = (name: string) => {
+              const found = agents.find((entry) => entry.name === name);
+              assert(found !== undefined);
+              return found.agent;
+            };
+
+            // Case 1: queued run waiting on paused worker-a is retargeted to worker-b on reload ->
+            // dispatches immediately onto worker-b instead of stalling.
+            const retargeted = yield* Effect.forkChild(
+              steps.reserve(
+                RunId.make("run-retarget"),
+                submissionOf(agentOf("mover"), 1, "app/move"),
+                Option.none(),
+              ),
+            );
+            yield* assertWaiting(retargeted, "worker-a is paused and mover targets worker-a");
+
+            yield* writeInstanceFiles(root, [
+              ["agents/mover.md", agentMd("codex", "gpt-5", ["worker-b"])],
+            ]);
+            yield* instances.reload;
+            const movedLease = yield* leaseOf(retargeted);
+            assert.strictEqual(movedLease.worker, workerB);
+            yield* movedLease.release;
+
+            // Case 2: queued untargeted run waiting while both workers are busy is narrowed to
+            // [worker-a] on reload -> freeing worker-b must NOT dispatch it onto worker-b; freeing
+            // worker-a dispatches it onto worker-a.
+            yield* writeInstanceFiles(root, [
+              ["usine.yaml", instanceYaml([{ name: "worker-a" }, { name: "worker-b" }])],
+            ]);
+            yield* instances.reload;
+
+            const busyA = yield* steps.reserve(
+              RunId.make("run-busy-a"),
+              submissionOf(agentOf("narrow"), 2, "app/narrow"),
+              Option.none(),
+            );
+            const busyB = yield* steps.reserve(
+              RunId.make("run-busy-b"),
+              submissionOf(agentOf("narrow"), 3, "app/narrow"),
+              Option.none(),
+            );
+            assert.sameMembers([busyA.worker, busyB.worker], [workerA, workerB]);
+            const leaseA = busyA.worker === workerA ? busyA : busyB;
+            const leaseB = busyA.worker === workerB ? busyA : busyB;
+
+            const narrowed = yield* Effect.forkChild(
+              steps.reserve(
+                RunId.make("run-narrow"),
+                submissionOf(agentOf("narrow"), 4, "app/narrow"),
+                Option.none(),
+              ),
+            );
+            yield* assertWaiting(narrowed, "both workers are busy");
+
+            yield* writeInstanceFiles(root, [
+              ["projects/app/loops/narrow.md", loopMd("narrow", ["worker-a"])],
+            ]);
+            yield* instances.reload;
+
+            yield* leaseB.release;
+            yield* assertWaiting(
+              narrowed,
+              "reload narrowed app/narrow to worker-a, so freeing worker-b must not dispatch it there",
+            );
+
+            yield* leaseA.release;
+            const narrowedLease = yield* leaseOf(narrowed);
+            assert.strictEqual(narrowedLease.worker, workerA);
+            yield* narrowedLease.release;
           }),
       ),
   );

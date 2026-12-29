@@ -5,7 +5,8 @@ use super::{
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    INSPECTOR_PILL_MAX_W, Pill, SegmentedControl, brand_mark_el, compact_empty_state, surface_card,
+    Checkbox, INSPECTOR_PILL_MAX_W, Pill, SegmentedControl, brand_mark_el, compact_empty_state,
+    surface_card,
 };
 use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
 use crate::ui::settings::editor::{FormSection, field_block, field_problem, settings_card};
@@ -53,6 +54,79 @@ fn harness_selector(
             s.entity_editor.changed();
         })
         .build(theme)
+}
+
+fn selected_workers(value: &Value) -> Vec<String> {
+    value
+        .get("workers")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|name| !name.is_empty())
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn workers_control(
+    state: &AppState,
+    agent_name: &str,
+    busy: bool,
+    theme: &UsineTheme,
+) -> Option<El> {
+    let selected = selected_workers(&state.entity_editor.form_value);
+    let mut choices: Vec<String> = state
+        .configuration
+        .as_ref()
+        .map(|cfg| cfg.workers.iter().map(|w| w.name.clone()).collect())
+        .unwrap_or_default();
+    for worker in &selected {
+        if !choices.iter().any(|existing| existing == worker) {
+            choices.push(worker.clone());
+        }
+    }
+    if choices.is_empty() {
+        return None;
+    }
+
+    let safe_agent = sanitize_key_segment(agent_name);
+    let mut list = col().w_full().gap(6.0);
+    for worker in choices {
+        let checked = selected.iter().any(|entry| entry == &worker);
+        let name = agent_name.to_owned();
+        let worker_c = worker.clone();
+        list = list.child(
+            Checkbox::new(worker.clone(), checked)
+                .disabled(busy)
+                .on_toggle(move |s: &mut AppState| {
+                    let mut next = selected_workers(&s.entity_editor.form_value);
+                    if let Some(pos) = next.iter().position(|entry| entry == &worker_c) {
+                        next.remove(pos);
+                    } else {
+                        next.push(worker_c.clone());
+                    }
+                    let obj = ensure_agent_object(s, &name);
+                    if next.is_empty() {
+                        obj.remove("workers");
+                    } else {
+                        obj.insert(
+                            "workers".to_owned(),
+                            Value::Array(next.into_iter().map(Value::String).collect()),
+                        );
+                    }
+                    s.entity_editor.changed();
+                })
+                .build(theme)
+                .key(format!(
+                    "agent-worker-{safe_agent}-{}",
+                    sanitize_key_segment(&worker)
+                )),
+        );
+    }
+    Some(list)
 }
 
 pub(super) fn execution_section(
@@ -155,32 +229,40 @@ pub(super) fn execution_section(
         theme,
     );
 
-    FormSection::new(
-        "Model & execution",
-        vec![
-            field_block(
-                "Harness",
-                None,
-                field_problem(state, "harness"),
-                harness_selector(state, agent_name, &current_harness, busy, theme),
-                theme,
-            ),
-            field_block(
-                "Model",
-                None,
-                field_problem(state, "model"),
-                model_control,
-                theme,
-            ),
-            field_block(
-                "Reasoning effort",
-                Some(EFFORT_HINT),
-                field_problem(state, "effort"),
-                effort,
-                theme,
-            ),
-        ],
-    )
+    let mut fields = vec![
+        field_block(
+            "Harness",
+            None,
+            field_problem(state, "harness"),
+            harness_selector(state, agent_name, &current_harness, busy, theme),
+            theme,
+        ),
+        field_block(
+            "Model",
+            None,
+            field_problem(state, "model"),
+            model_control,
+            theme,
+        ),
+        field_block(
+            "Reasoning effort",
+            Some(EFFORT_HINT),
+            field_problem(state, "effort"),
+            effort,
+            theme,
+        ),
+    ];
+    if let Some(workers) = workers_control(state, agent_name, busy, theme) {
+        fields.push(field_block(
+            "Workers",
+            Some("Unchecked = any worker."),
+            field_problem(state, "workers"),
+            workers,
+            theme,
+        ));
+    }
+
+    FormSection::new("Model & execution", fields)
 }
 
 fn persona_draft(state: &AppState) -> TextEdit {

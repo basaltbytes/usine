@@ -7,7 +7,7 @@ import { positionFor, positionFields } from "./position.ts";
 import { repositioner } from "./reposition.ts";
 import { TriggerSources } from "../plugins/supervisor.ts";
 import type { UsineConfig, Worker as ConfigWorker } from "@usine/config/factory";
-import { type LoadedInstance, targetedWorkerNames } from "@usine/config/instance";
+import type { LoadedInstance } from "@usine/config/instance";
 import type { BrainSpec } from "@usine/core/agent/brain";
 import { salvageRefFor } from "@usine/core/attempt/salvage";
 import type { ItemKey } from "@usine/core/item";
@@ -68,7 +68,9 @@ import { reattachmentsFor, withinLimitOf } from "./reattachments.ts";
 import {
   openWorkers,
   queuedRuns,
+  refreshTargetWorkers,
   releasedFrom,
+  resolveTargetWorkers,
   type SlotPool,
   slotPoolOf,
   withLeased,
@@ -354,26 +356,59 @@ export const stepExecutorLayer = (
 
       const applyWorkers = Effect.fn("WorkerScheduler.applyWorkers")(function* (
         change: WorkersChange,
-        declared: ReadonlyArray<ConfigWorker>,
+        loaded: LoadedInstance,
         rosters: WorkerRosters,
         passed: ReadonlyArray<PassedCheck>,
       ) {
+        const declared = loaded.config.workers;
         yield* preflight.accept(declared, rosters, passed);
         yield* preflight.refresh(change.updated);
         yield* Ref.set(declaredWorkers, declared);
         for (const worker of change.updated) {
           if (!(yield* provisions(worker.name))) yield* provisioning.clear(worker.name);
         }
-        const before = yield* TxRef.modify(pool, (current) => [
-          current,
-          slotPoolOf(declared, current),
-        ]);
-        yield* bus.publish(
-          [...new Set([...before.keys(), ...declared.map(({ name }) => name)])].map((worker) => ({
-            audience: InstanceScope.make(),
-            target: { kind: "worker", id: worker },
-          })),
+        const { before, refreshed } = yield* Effect.tx(
+          Effect.gen(function* () {
+            const current = yield* TxRef.get(pool);
+            yield* TxRef.set(pool, slotPoolOf(declared, current));
+            const waiting = yield* TxPriorityQueue.toArray(pending);
+            const updated = refreshTargetWorkers(waiting, loaded.agents, loaded.loops);
+            for (const entry of updated) {
+              yield* TxPriorityQueue.removeIf(pending, (queued) => queued === entry.previous);
+              yield* TxPriorityQueue.offer(pending, entry.updated);
+            }
+            return { before: current, refreshed: updated };
+          }),
         );
+        yield* bus.publish([
+          ...[...new Set([...before.keys(), ...declared.map(({ name }) => name)])].map(
+            (worker): ScopedChange => ({
+              audience: InstanceScope.make(),
+              target: { kind: "worker", id: worker },
+            }),
+          ),
+          ...refreshed.map(({ updated }): ScopedChange => ({
+            audience: { _tag: "Loop", loop: updated.loop },
+            target: { kind: "run", id: updated.runId },
+          })),
+        ]);
+        yield* Effect.forEach(refreshed, ({ updated, emptyIntersection }) => {
+          const fields = {
+            runId: updated.runId,
+            loop: updated.loop,
+            agent: updated.submission.agent.name,
+            targetWorkers: Option.match(updated.targetWorkers, {
+              onNone: () => "any",
+              onSome: (targets) => [...targets],
+            }),
+          };
+          return emptyIntersection
+            ? Effect.logWarning(
+                "A reload left a queued Run with no overlapping target Workers; it waits until a reload restores a shared Worker or the Run is canceled",
+                fields,
+              )
+            : Effect.logInfo("Updated the target Workers of a queued Run after a reload", fields);
+        });
         const running = (worker: WorkerName) => before.get(worker)?.leased ?? 0;
         yield* Effect.forEach(change.resized, ({ worker, from }) =>
           Effect.logInfo("Worker slots resized by a reload; running Attempts continue", {
@@ -455,11 +490,10 @@ export const stepExecutorLayer = (
             updated: new Set(change.updated.map(({ name }) => name)),
             blocked: yield* preflight.blocked,
           });
+          const checkedWorkers = checks.map(({ worker }) => worker.name);
           const apply = (passed: ReadonlyArray<PassedCheck>) =>
-            preflight.exclusive.withPermit(
-              applyWorkers(change, loaded.config.workers, rosters, passed),
-            );
-          yield* Effect.annotateCurrentSpan({ agents: agentNames, workers: [...wholeRoster] });
+            preflight.exclusive.withPermit(applyWorkers(change, loaded, rosters, passed));
+          yield* Effect.annotateCurrentSpan({ agents: agentNames, workers: checkedWorkers });
           if (checks.length === 0) {
             yield* Effect.logInfo("The reload runs no worker preflight", {
               reason:
@@ -485,7 +519,7 @@ export const stepExecutorLayer = (
             agents: agentNames,
             brains: newBrains.map(brainLabel),
             decisions: newDecisions.map(brainLabel),
-            workers: [...wholeRoster],
+            workers: checkedWorkers,
           });
           // The Worker is in the executor by now, so its preflight can connect to its machine.
           const passed = yield* preflight.probeReload(checks).pipe(
@@ -699,17 +733,38 @@ export const stepExecutorLayer = (
       );
 
       const targetWorkersFor = Effect.fn("WorkerScheduler.targetWorkers")(function* (
+        runId: RunId,
         submission: Submission,
       ) {
+        yield* Effect.annotateCurrentSpan({
+          runId,
+          loop: submission.loop,
+          agent: submission.agent.name,
+        });
         const { agents, loops } = yield* instances.get;
-        const loop = loops.find(({ name }) => name === submission.loop);
-        const agent = agents.find(({ name }) => name === (loop?.agent ?? submission.agent.name));
-        const loopWorkers = loop?.workers ?? Option.none();
-        const agentWorkers = agent?.workers ?? submission.agent.workers;
-        return Option.map(
-          targetedWorkerNames(loopWorkers, agentWorkers),
-          (targets): ReadonlySet<WorkerName> => new Set(targets),
-        );
+        const resolved = resolveTargetWorkers(agents, loops, submission);
+        const targetField = Option.match(resolved.targetWorkers, {
+          onNone: () => "any",
+          onSome: (targets) => [...targets],
+        });
+        if (resolved.usedFallbackAgent) {
+          yield* Effect.logDebug(
+            "Agent not found in the loaded instance; using the submission's worker targets",
+            {
+              runId,
+              loop: submission.loop,
+              agent: submission.agent.name,
+              targetWorkers: targetField,
+            },
+          );
+        }
+        if (resolved.emptyIntersection) {
+          yield* Effect.logWarning(
+            "Loop and agent worker targets do not overlap; the Run has no eligible Workers",
+            { runId, loop: submission.loop, agent: submission.agent.name },
+          );
+        }
+        return resolved.targetWorkers;
       });
 
       const reserve: StepExecutor["Service"]["reserve"] = Effect.fn("WorkerScheduler.reserve")(
@@ -721,7 +776,7 @@ export const stepExecutorLayer = (
           const state = yield* Ref.make<ReservationState>({ _tag: "Pending" });
           const targetWorkers = Option.isSome(worker)
             ? Option.none<ReadonlySet<WorkerName>>()
-            : yield* targetWorkersFor(submission);
+            : yield* targetWorkersFor(runId, submission);
           const reservation: Reservation = {
             ...run,
             submission,

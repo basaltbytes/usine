@@ -435,6 +435,9 @@ pub struct AgentConfigSummary {
     pub persona: String,
     #[serde(default)]
     pub loops: Vec<String>,
+    /// Configured worker names this agent targets, or `None` when any worker is eligible.
+    #[serde(default)]
+    pub workers: Option<Vec<String>>,
     /// One warning for each of the agent's models that no connected worker offers.
     #[serde(default)]
     pub model_warnings: Vec<Message>,
@@ -568,6 +571,9 @@ pub struct LoopFileView {
     pub check: Option<String>,
     pub step: String,
     pub agent: String,
+    /// Configured worker names this loop targets, or `None` when any worker is eligible.
+    #[serde(default)]
+    pub workers: Option<Vec<String>>,
     pub prompt: String,
     pub paused: bool,
     #[serde(default)]

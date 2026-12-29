@@ -31,6 +31,7 @@ import {
   Missing,
   NotLoaded,
   Unset,
+  WorkersFact,
 } from "~/features/configuration/components/section";
 import { OpeningRow, rowLinkClass } from "~/components/opening-row";
 import { TextTooltip } from "~/components/text-tooltip";
@@ -163,21 +164,9 @@ const AgentFacts = ({ agent, fallback, brain }: AgentFactsProps) => (
           <code className="font-mono text-xs">{agent.model}</code>
         </Fact>
         <Fact label="Effort">{agent.effort}</Fact>
+        <WorkersFact workers={agent.workers} />
       </>
     )}
-    <Fact label="Workers">
-      {agent.workers === null ? (
-        <Unset>Any worker</Unset>
-      ) : (
-        <ul className="flex flex-col gap-0.5">
-          {agent.workers.map((worker) => (
-            <li key={worker}>
-              <code className="font-mono text-xs">{worker}</code>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Fact>
     <Fact label="Loops">
       {agent.loops.length === 0 ? (
         <Unset>No loop uses this agent</Unset>

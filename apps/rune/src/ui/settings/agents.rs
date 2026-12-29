@@ -423,6 +423,7 @@ mod tests {
                 effort: "high".to_owned(),
                 persona: "Build things.".to_owned(),
                 loops: vec!["core/implement".to_owned()],
+                workers: None,
                 model_warnings: Vec::new(),
             }],
             invalid_agents: vec![InvalidAgentView {
@@ -479,6 +480,7 @@ mod tests {
                     effort: "medium".to_owned(),
                     persona: "# Builder\nWrite tests.".to_owned(),
                     loops: vec!["core/work".to_owned()],
+                    workers: None,
                     model_warnings: Vec::new(),
                 },
                 AgentConfigSummary {
@@ -489,6 +491,7 @@ mod tests {
                     effort: "high".to_owned(),
                     persona: "Specialized.".to_owned(),
                     loops: Vec::new(),
+                    workers: None,
                     model_warnings: Vec::new(),
                 },
             ],
@@ -861,5 +864,76 @@ mod tests {
         apply(&mut rt, probed("agent", "beta", Ok(exists)));
         assert!(rt.state.entity_editor.saving);
         assert!(rt.state.entity_editor.write_error.is_none());
+    }
+
+    #[test]
+    fn agent_form_toggles_optional_worker_targets() {
+        use usine_rune_core::api::types::WorkerConfigurationView;
+
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-agent-workers"), None);
+        state.route = Route::AgentDetail {
+            agent: "builder".to_owned(),
+        };
+        state.capabilities = sample_capabilities();
+        state.configuration = Some(ConfigurationView {
+            agents: vec![AgentConfigSummary {
+                name: "builder".to_owned(),
+                file: "agents/builder.md".to_owned(),
+                harness: "harness-alpha".to_owned(),
+                model: "alpha-1".to_owned(),
+                effort: "medium".to_owned(),
+                persona: "Work.".to_owned(),
+                loops: Vec::new(),
+                workers: None,
+                model_warnings: Vec::new(),
+            }],
+            workers: vec![
+                WorkerConfigurationView {
+                    name: "worker-a".to_owned(),
+                    kind: "local".to_owned(),
+                    ..WorkerConfigurationView::default()
+                },
+                WorkerConfigurationView {
+                    name: "worker-b".to_owned(),
+                    kind: "local".to_owned(),
+                    ..WorkerConfigurationView::default()
+                },
+            ],
+            ..ConfigurationView::default()
+        });
+        state.entity_editor.kind = "agent".to_owned();
+        state.entity_editor.identifier = "builder".to_owned();
+        state.entity_editor.form_value = json!({
+            "name": "builder",
+            "harness": "harness-alpha",
+            "model": "alpha-1",
+            "effort": "medium",
+            "persona": "Work."
+        });
+
+        let mut rt = Runtime::new(
+            state,
+            |s, _| {
+                col()
+                    .w(420.0)
+                    .h(900.0)
+                    .child(super::form::execution_section(s, "builder", &s.theme).card(&s.theme))
+            },
+            (440.0, 900.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+
+        rt.click("agent-worker-builder-worker-a");
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.entity_editor.form_value["workers"],
+            json!(["worker-a"])
+        );
+
+        rt.click("agent-worker-builder-worker-a");
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.entity_editor.form_value.get("workers").is_none());
     }
 }

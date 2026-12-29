@@ -174,7 +174,7 @@ Check the build.
           InstancePath.make("agents/go.md"),
           "---\nharness: opencode\nmodel: opencode-go/glm-5.3\neffort: low\n---\nWork.\n",
         );
-        const problems = brainAdmissionProblems(config, [agent]);
+        const problems = brainAdmissionProblems(config, [agent], []);
         expect(problems.map(({ message }) => message)).toEqual([
           'Agent "go" on worker "openai-responses-worker": opencode cannot run as coding-agent at container: lacks credential-route (OpenCode uses an OpenAI API key, from the attempt or held by the gateway, or an OpenCode Go or Google key held by the gateway; it uses no login of its own)',
         ]);

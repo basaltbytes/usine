@@ -32,7 +32,7 @@ export const targetedWorkerNames = (
 export const eligibleWorkersForAgent = <W extends Pick<Worker, "name">>(
   workers: ReadonlyArray<W>,
   agent: Pick<AgentFile, "name" | "workers">,
-  loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">> = [],
+  loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">>,
 ): ReadonlyArray<W> => {
   const referencing = loops.filter((loop) => loop.agent === agent.name);
   if (referencing.length === 0) {
@@ -93,6 +93,20 @@ export const referenceIndex = (
 const quoted = (names: ReadonlyArray<string>): string =>
   names.map((name) => `"${name}"`).join(", ");
 
+const unknownWorkerProblem = (
+  targets: TargetWorkers,
+  workerNames: ReadonlySet<WorkerName>,
+  subject: "agent" | "loop",
+): Option.Option<{ readonly path: ReadonlyArray<string>; readonly message: string }> => {
+  const missing = targets.filter((name) => !workerNames.has(name));
+  return missing.length === 0
+    ? Option.none()
+    : Option.some({
+        path: ["workers"],
+        message: `Unknown workers in workers: ${quoted(missing)}. Add them under workers in usine.yaml, or remove them from the ${subject}.`,
+      });
+};
+
 /**
  * Returns the error for an agent that targets a worker the instance doesn't declare, or `None` if
  * every referenced worker exists.
@@ -101,21 +115,18 @@ export const agentReferenceFailure = (
   file: InstancePath,
   agent: Pick<AgentFile, "workers">,
   references: Pick<ReferenceIndex, "workerNames">,
-): Option.Option<ConfigFileError> => {
-  if (Option.isNone(agent.workers)) return Option.none();
-  const missing = agent.workers.value.filter((name) => !references.workerNames.has(name));
-  if (missing.length === 0) return Option.none();
-  const message = `Unknown workers in workers: ${quoted(missing)}. Add them under workers in usine.yaml, or remove them from the agent.`;
-  return Option.some(
-    ConfigFileError.make({
-      file,
-      stage: "reference",
-      expression: Option.none(),
-      message,
-      details: [{ path: ["workers"], message }],
-    }),
+): Option.Option<ConfigFileError> =>
+  Option.flatMap(agent.workers, (targets) =>
+    Option.map(unknownWorkerProblem(targets, references.workerNames, "agent"), (detail) =>
+      ConfigFileError.make({
+        file,
+        stage: "reference",
+        expression: Option.none(),
+        message: detail.message,
+        details: [detail],
+      }),
+    ),
   );
-};
 
 /**
  * Returns the error for a loop that references an agent, worker, or selector entry the instance
@@ -128,7 +139,7 @@ export const loopReferenceFailure = (
     readonly trigger?: LoopFile["trigger"] | undefined;
     readonly agent: AgentName | undefined;
     readonly selector: LoopFile["selector"];
-    readonly workers?: LoopFile["workers"];
+    readonly workers: LoopFile["workers"];
   },
   references: ReferenceIndex,
 ): Option.Option<ConfigFileError> => {
@@ -161,23 +172,24 @@ export const loopReferenceFailure = (
     });
   }
 
-  const loopWorkers = loop.workers ?? Option.none();
-  if (Option.isSome(loopWorkers)) {
-    const missing = loopWorkers.value.filter((name) => !references.workerNames.has(name));
-    if (missing.length > 0) {
-      problems.push({
-        path: ["workers"],
-        message: `Unknown workers in workers: ${quoted(missing)}. Add them under workers in usine.yaml, or remove them from the loop.`,
-      });
-    } else if (loop.agent !== undefined) {
-      const agentTarget = references.agentWorkers.get(loop.agent);
+  if (Option.isSome(loop.workers)) {
+    const unknown = unknownWorkerProblem(loop.workers.value, references.workerNames, "loop");
+    if (Option.isSome(unknown)) {
+      problems.push(unknown.value);
+    } else {
+      const agentTarget = Option.flatMap(Option.fromUndefinedOr(loop.agent), (agent) =>
+        Option.fromUndefinedOr(references.agentWorkers.get(agent)),
+      );
       if (
-        agentTarget !== undefined &&
-        !loopWorkers.value.some((name) => agentTarget.includes(name))
+        Option.isSome(agentTarget) &&
+        Option.exists(
+          targetedWorkerNames(loop.workers, agentTarget),
+          (overlap) => overlap.length === 0,
+        )
       ) {
         problems.push({
           path: ["workers"],
-          message: `Loop workers (${quoted(loopWorkers.value)}) do not overlap with agent "${loop.agent}" workers (${quoted(agentTarget)}). Choose at least one worker shared with the agent, or clear workers.`,
+          message: `Loop workers (${quoted(loop.workers.value)}) do not overlap with agent "${loop.agent}" workers (${quoted(agentTarget.value)}). Choose at least one worker shared with the agent, or clear workers.`,
         });
       }
     }
