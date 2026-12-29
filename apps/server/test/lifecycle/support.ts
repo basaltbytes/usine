@@ -23,6 +23,7 @@ import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 import { afterEach, assert } from "@effect/vitest";
+import { appPrivateKey } from "../support/app-key.ts";
 import { freePort } from "../support/port.ts";
 import { type ServerOrigin } from "../../src/deployment.ts";
 import { LifecycleOptions, type UpLogLevel } from "../../src/cli.ts";
@@ -103,6 +104,14 @@ export const startFixture = (
     pids.add(pid);
     return { pid, launch };
   });
+
+/** The environment of an instance with a GitHub App, whose requests to GitHub can't leave. */
+export const appEnvironment = () => ({
+  ...process.env,
+  USINE_GITHUB_APP_ID: "4242",
+  USINE_GITHUB_PRIVATE_KEY: appPrivateKey(),
+  HTTPS_PROXY: "http://127.0.0.1:1",
+});
 
 class CliCommandFailed extends Schema.TaggedError<
   CliCommandFailed,
