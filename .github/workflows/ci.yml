@@ -309,18 +309,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: git --version
-      - name: Install GitHub CLI for credential renewal and jq for server test collection
+      # The cache action finds only the entries that its own compression tool can read, and main
+      # saves them with zstd.
+      - name: Install GitHub CLI for credential renewal, jq for server test collection, and zstd for the cache
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends gh jq
+          apt-get install -y --no-install-recommends gh jq zstd
       - *pnpm
+      - *turbo-restore
       - *install
-      # Vitest starts the web browser during collection. The oxlint tests use
-      # node:test, which ignores Vitest tags.
-      - run: >-
-          pnpm turbo run test --concurrency=1
-          --filter='!@usine/web' --filter='!@usine/oxlint'
-          -- --tags-filter=git --passWithNoTests
+      - name: Run the tests tagged git
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          node scripts/ci/git-tests.mjs
       - run: node scripts/ci/turbo-cache.mjs verify
 
   # Runs the test of an attempt container's /tmp on rootless Podman, set up as

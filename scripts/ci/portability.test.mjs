@@ -18,11 +18,16 @@ test("pull requests and main pushes run Git-tagged tests on Debian Bookworm", ()
   assert.equal(job["runs-on"], "ubuntu-latest");
   assert.equal(job.container, "node:22-bookworm");
   const commands = job.steps.map((step) => step.run).join("\n");
-  assert.match(commands, /apt-get install .*\bgh\b[\s\S]*pnpm turbo run test/u);
-  assert.match(commands, /apt-get install .*\bjq\b[\s\S]*pnpm turbo run test/u);
+  for (const tool of ["gh", "jq", "zstd"])
+    assert.match(
+      commands,
+      new RegExp(`apt-get install .*\\b${tool}\\b[\\s\\S]*git-tests\\.mjs`, "u"),
+    );
   assert.match(commands, /git --version/u);
-  assert.match(commands, /pnpm install --frozen-lockfile[\s\S]*pnpm turbo run test/u);
-  assert.match(commands, /-- --tags-filter=git --passWithNoTests/u);
+  assert.match(commands, /pnpm install --frozen-lockfile[\s\S]*node scripts\/ci\/git-tests\.mjs/u);
+  const zstd = job.steps.findIndex(({ run }) => run?.includes("zstd"));
+  const restore = job.steps.findIndex(({ uses }) => uses?.startsWith("actions/cache/restore@"));
+  assert.ok(zstd < restore, "without zstd, the cache action doesn't find the cache of main");
 });
 
 test("the macOS path check ignores changes made only on the base branch", (t) => {
