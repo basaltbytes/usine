@@ -196,10 +196,8 @@ fn a_result_that_did_not_arrive_can_be_read_again() {
     assert!(shows(&rt, ONE_LINE));
 }
 
-/// Catches a page that waits forever for an answer that the actor dropped with the connection, or
-/// keeps an error of it, and one that reads results while another tab is open.
-#[test]
-fn a_reconnect_reads_the_missing_results_once_the_history_is_open() {
+/// A page with the result of run-3, an error for run-2, and no answer yet for run-1.
+fn partly_read_history() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
     let (mut rt, mut rx) = build_task_runtime();
     let runs = [
         ("run-3", "Succeeded"),
@@ -210,7 +208,23 @@ fn a_reconnect_reads_the_missing_results_once_the_history_is_open() {
     let [arrived, failed, _outstanding] = asked(&mut rx, ["run-3", "run-2", "run-1"]);
     answer(&mut rt, arrived, Ok(ONE_LINE));
     answer(&mut rt, failed, Err("The database is locked"));
+    (rt, rx)
+}
 
+/// Catches an open history that waits forever for an answer that the actor dropped with the
+/// connection, or keeps an error of it, until the operator changes tabs.
+#[test]
+fn a_reconnect_reads_the_missing_results_of_the_open_history() {
+    let (mut rt, mut rx) = partly_read_history();
+    reconnect(&mut rt);
+    asked(&mut rx, ["run-2", "run-1"]);
+}
+
+/// Catches a reconnect that reads results while another tab is open, and a history that doesn't
+/// read the missing ones when the operator comes back to it.
+#[test]
+fn a_reconnect_on_another_tab_leaves_the_missing_results_until_the_history_opens() {
+    let (mut rt, mut rx) = partly_read_history();
     click_key(&mut rt, "task-tab-files");
     reconnect(&mut rt);
     asked(&mut rx, []);

@@ -31,6 +31,11 @@ impl PluginOperationsRead {
     /// Goes back to the error when no answer to the retry can come anymore.
     pub(super) fn interrupt(&mut self) {
         if let Self::Retrying(error) = self {
+            tracing::info!(
+                operation = "LoadPluginOperations",
+                reason = "The server disconnected",
+                "Interrupted the retry of the read of the plugins' operations"
+            );
             *self = Self::Failed(std::mem::take(error));
         }
     }

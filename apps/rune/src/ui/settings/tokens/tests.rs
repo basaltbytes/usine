@@ -14,6 +14,8 @@ use super::{
     parse_operations_list, view,
 };
 use crate::state::{AppState, Route, TokenOperationsEditMode};
+use crate::ui::tests::traced;
+use crate::ui::tests_design::is_disabled;
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -84,17 +86,26 @@ fn shows(rt: &Runtime<AppState>, words: &str) -> bool {
     collect_texts(rt).iter().any(|text| text.contains(words))
 }
 
-/// Presses **Try again**, and counts the reads of the operations that it starts.
+/// The forms that show the error of the read, by the prefix of their keys.
+const FORMS: [&str; 2] = ["create", "edit-tok-1"];
+
+/// Presses **Try again** in `form`, and counts the reads of the operations that it starts.
 fn reads_after_retry(
     rt: &mut Runtime<AppState>,
     rx: &mut mpsc::UnboundedReceiver<AppCommand>,
+    form: &str,
 ) -> usize {
     while rx.try_recv().is_ok() {}
-    rt.click("create-plugin-ops-retry");
+    rt.click(&format!("{form}-plugin-ops-retry"));
     rt.frame(1.0 / 60.0);
     std::iter::from_fn(|| rx.try_recv().ok())
         .filter(|command| matches!(command, AppCommand::LoadPluginOperations))
         .count()
+}
+
+/// Whether **Try again** is disabled, in each of `FORMS`.
+fn retries_disabled(rt: &Runtime<AppState>) -> [bool; 2] {
+    FORMS.map(|form| is_disabled(rt, &format!("{form}-plugin-ops-retry")))
 }
 
 #[test]
@@ -447,38 +458,51 @@ fn a_failed_read_of_plugin_operations_shows_its_error_in_both_forms() {
     answer(&mut rt, Ok(()));
     assert!(!shows(&rt, LOCKED));
     answer(&mut rt, Err(LOCKED));
-    for form in ["create", "edit-tok-1"] {
+    for form in FORMS {
         assert!(rt.find(&format!("{form}-plugin-ops-error")).is_some());
         assert!(rt.find(&format!("{form}-plugin-op-source.poll")).is_some());
     }
 }
 
-/// Catches a **Try again** that starts several reads, or that stays disabled after its read failed
-/// or was lost with the connection.
+/// Catches a **Try again** that does nothing in one of the forms, that starts several reads or looks
+/// ready during one, or that stays disabled after its read failed or was lost with the connection.
 #[test]
 fn a_failed_read_of_plugin_operations_can_be_tried_again() {
     let (mut rt, mut rx) = unread_operations_runtime();
     answer(&mut rt, Err(LOCKED));
+    rt.click("token-edit-btn-tok-1");
+    rt.frame(1.0 / 60.0);
 
-    assert_eq!(reads_after_retry(&mut rt, &mut rx), 1);
-    assert_eq!(reads_after_retry(&mut rt, &mut rx), 0, "one read at a time");
-    assert!(shows(&rt, LOCKED));
-
-    answer(&mut rt, Err(LOCKED));
-    assert_eq!(reads_after_retry(&mut rt, &mut rx), 1);
+    for form in FORMS {
+        assert_eq!(retries_disabled(&rt), [false; 2]);
+        assert_eq!(reads_after_retry(&mut rt, &mut rx, form), 1, "{form}");
+        assert_eq!(retries_disabled(&rt), [true; 2], "after {form}");
+        for other in FORMS {
+            let again = reads_after_retry(&mut rt, &mut rx, other);
+            assert_eq!(again, 0, "one read at a time: {form}, then {other}");
+        }
+        assert!(shows(&rt, LOCKED));
+        answer(&mut rt, Err(LOCKED));
+    }
+    assert_eq!(reads_after_retry(&mut rt, &mut rx, "create"), 1);
 
     let mut server = rt.state.server.clone();
-    for phase in [ServerPhase::Idle, ServerPhase::Ready] {
-        server.phase = phase;
-        apply(&mut rt, BackendEvent::ServerStatusChanged(server.clone()));
-    }
-    assert_eq!(reads_after_retry(&mut rt, &mut rx), 1);
+    let ((), log) = traced(|| {
+        for phase in [ServerPhase::Idle, ServerPhase::Ready] {
+            server.phase = phase;
+            apply(&mut rt, BackendEvent::ServerStatusChanged(server.clone()));
+        }
+    });
+    assert_eq!(log.matches("LoadPluginOperations").count(), 1, "{log}");
+    assert!(!log.contains(LOCKED), "{log}");
+    assert_eq!(retries_disabled(&rt), [false; 2]);
+    assert_eq!(reads_after_retry(&mut rt, &mut rx, "create"), 1);
 
     server.instance_dir = PathBuf::from("/tmp/usine-tokens-other-instance");
     apply(&mut rt, BackendEvent::ServerStatusChanged(server));
     assert!(!shows(&rt, LOCKED), "the error of another instance");
     answer(&mut rt, Err(LOCKED));
-    assert_eq!(reads_after_retry(&mut rt, &mut rx), 1);
+    assert_eq!(reads_after_retry(&mut rt, &mut rx, "create"), 1);
 }
 
 #[test]
