@@ -223,7 +223,7 @@ fn delete_waits_for_confirmation_and_closes_the_drawer_on_success() {
 }
 
 #[test]
-fn restricted_loop_actions_hide_delete_and_disable_history() {
+fn restricted_loop_actions_hide_delete_and_essential_pages_disable_history() {
     for read_only in [true, false] {
         let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
         let Some(FactoryOverview::Ready { web_pages, .. }) = rt.state.overview.as_mut() else {
@@ -255,10 +255,16 @@ fn restricted_loop_actions_hide_delete_and_disable_history() {
         click_key(&mut rt, "drawer-actions-btn");
         assert!(rt.find("drawer-actions-menu-item-delete").is_none());
         click_key(&mut rt, "drawer-actions-menu-item-history");
-        assert!(matches!(rt.state.route, Route::Loops { ref project } if project == "core"));
-        assert!(
-            !std::iter::from_fn(|| rx.try_recv().ok())
-                .any(|cmd| matches!(cmd, AppCommand::EnterConfigSection { .. }))
-        );
+        // The server lets a reader of the project read its revisions.
+        let project = "core".to_owned();
+        let page = if read_only {
+            Route::ProjectHistory { project }
+        } else {
+            Route::Loops { project }
+        };
+        assert_eq!(rt.state.route, page);
+        let opened = std::iter::from_fn(|| rx.try_recv().ok())
+            .any(|cmd| matches!(cmd, AppCommand::EnterConfigSection { .. }));
+        assert_eq!(opened, read_only);
     }
 }

@@ -30,44 +30,41 @@ import { projectId, projectName, type ProjectIdentity } from "~/lib/overview";
 import { membersLabel } from "~/lib/strings";
 
 /**
- * The pages of one project after Board and Tasks. `open` is who gets the page: every member, or
- * a member whose session allows the instance read that the page loads. A page with a `tab` is a
- * tab of the project's Settings, which has one row in the sidebar.
+ * The pages of one project after Board and Tasks. Every member who can read the project gets them:
+ * the server lets them read its configuration and its revisions. A page with a `tab` is a tab of
+ * the project's Settings, which has one row in the sidebar.
  */
 export const PROJECT_PAGES = [
   {
     to: "/projects/$project/loops",
     label: navigationCopy.loops,
     icon: ArrowsClockwiseIcon,
-    open: "members",
     tab: null,
   },
   {
     to: "/projects/$project/settings",
     label: navigationCopy.settings,
     icon: GearSixIcon,
-    open: "members",
     tab: navigationCopy.general,
   },
   {
     to: "/projects/$project/access",
     label: navigationCopy.access,
     icon: ShieldCheckIcon,
-    open: "members",
     tab: navigationCopy.access,
   },
   {
     to: "/projects/$project/history",
     label: navigationCopy.history,
     icon: ClockCounterClockwiseIcon,
-    open: (can: InstanceCan) => can.createEntity.settings,
     tab: navigationCopy.history,
   },
 ] as const;
 
 /**
- * The pages of the whole instance. A page with `menu: false` has no row in the sidebar, and a page
- * with a `tab` is a tab of the instance's Settings, which has one row.
+ * The pages of the whole instance. `open` is who gets the page: every member, or a member whose
+ * session allows the instance read that the page loads. A page with `menu: false` has no row in the
+ * sidebar, and a page with a `tab` is a tab of the instance's Settings, which has one row.
  */
 const INSTANCE_PAGES = [
   {
@@ -145,11 +142,8 @@ const opens = (open: "members" | ((can: InstanceCan) => Can), can: InstanceCan) 
  * pages, that is Loops only.
  */
 export const useProjectPages = () => {
-  const can = useInstanceCan();
   const configuration = useShowsView("project-configuration");
-  return PROJECT_PAGES.filter(
-    ({ open, tab }) => opens(open, can) && (configuration || tab === null),
-  );
+  return PROJECT_PAGES.filter(({ tab }) => configuration || tab === null);
 };
 
 /** Returns the instance pages that the member gets a link to, in menu order. */

@@ -278,6 +278,14 @@ const maintainer = RoleBinding.make({
   scope: ProjectScope.make({ project: ProjectId.make("usine") }),
 }).permissions;
 
+it("shows the History tab to a project maintainer", async () => {
+  const router = await mount("/projects/usine/settings", maintainer, projectRevision("project"));
+  const tabs = page.getByRole("navigation", { name: "Settings", exact: true });
+  await tabs.getByRole("link", { name: "History", exact: true }).click();
+  expect(router.state.location.pathname).toBe("/projects/usine/history");
+  await expect.element(revision(2)).toBeVisible();
+});
+
 it("allows a project maintainer to revert a single-entity revision from the project's filtered History", async () => {
   await mount(
     "/projects/usine/history?kind=project&identifier=usine",

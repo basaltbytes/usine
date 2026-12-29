@@ -216,7 +216,10 @@ fn destinations() -> Vec<Command> {
             "Configuration revisions",
             |project| Route::ProjectHistory { project },
             |s, project| {
-                configures_project(s, project) && (s.is_admin() || s.can("maintain", Some(project)))
+                let history = Route::ProjectHistory {
+                    project: project.to_owned(),
+                };
+                configures_project(s, project) && s.can_access_route(&history)
             },
         ),
         destination(
