@@ -88,19 +88,19 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 const RELAY_URL = `http://127.0.0.1:${MODEL_RELAY_PORT}/anthropic-messages/v1/messages`;
 
 /**
- * Prints the process ID of the bridge, seen from inside the sandbox: each process whose arguments
- * end with the bridge socket, except the relay main and this script.
+ * Prints the process ID of the bridge, seen from inside the sandbox: each process other than this
+ * one that runs a `node -e` script with the bridge socket as its first argument. The relay main's
+ * first argument is its port.
  */
 const FIND_BRIDGE = String.raw`
 const fs = require("node:fs");
-const main = Number(fs.readFileSync("/proc/1/task/1/children", "utf8").trim().split(" ")[0]);
 for (const pid of fs.readdirSync("/proc").filter((entry) => /^\d+$/.test(entry)).map(Number)) {
-  if (pid === main || pid === process.pid) continue;
+  if (pid === process.pid) continue;
   let args = [];
   try {
     args = fs.readFileSync("/proc/" + pid + "/cmdline", "utf8").split("\0").filter(Boolean);
   } catch {}
-  if (args[1] === "-e" && args.at(-1) === process.argv[1]) console.log(pid);
+  if (args[1] === "-e" && args[3] === process.argv[1]) console.log(pid);
 }
 `;
 const REVISION = CommitSha.make("0123456789abcdef0123456789abcdef01234567");

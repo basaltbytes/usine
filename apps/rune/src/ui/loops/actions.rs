@@ -13,9 +13,15 @@ use usine_rune_core::flow::{
 use crate::state::{AppState, PendingLeave, Route};
 use crate::ui::loops::fields::priority_text;
 use crate::ui::loops::state::{
-    ApprovalMode, DRAWER_WIDTH, DrawerEditorMode, LabelFormState, LoopsUiState, LoopsViewMode,
-    NewLoopModalState, PreviewModalState, REVEAL_MARGIN, YamlEditor, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP,
+    ApprovalMode, DRAWER_WIDTH, DrawerEditorMode, HUD_BUTTON, HUD_GAP, HUD_ORIGIN, LabelFormState,
+    LoopsUiState, LoopsViewMode, NewLoopModalState, PreviewModalState, REVEAL_MARGIN, YamlEditor,
+    ZOOM_MAX, ZOOM_MIN, ZOOM_STEP,
 };
+
+const HUD_RIGHT: f32 = HUD_ORIGIN[0] + 3.0 * HUD_BUTTON + 2.0 * HUD_GAP;
+const HUD_BOTTOM: f32 = HUD_ORIGIN[1] + HUD_BUTTON;
+/// The top margin of a flow that starts below the zoom buttons.
+const BELOW_HUD: f32 = HUD_BOTTOM + 12.0;
 
 /// What a press of **Save** writes.
 enum NextSave {
@@ -159,12 +165,8 @@ impl LoopsUiState {
     }
 
     pub fn opening_viewport(&mut self, layout: &FlowLayout, drawer_open: bool) {
-        let avail_w = self.available_width(drawer_open);
-        let content_w = layout.width.max(FLOW_SIZES.column);
-        let zoom = ((avail_w - 2.0 * REVEAL_MARGIN) / content_w).clamp(ZOOM_MIN, 1.0);
-        let x = REVEAL_MARGIN.max(((avail_w - content_w * zoom) * 0.5).round());
-        let y = REVEAL_MARGIN;
-        self.set_camera([x, y], zoom);
+        let (pan, zoom) = opening_camera(layout, self.viewport_size[0], drawer_open);
+        self.set_camera(pan, zoom);
     }
 
     pub fn fit_to_layout(&mut self, layout: &FlowLayout, drawer_open: bool) {
@@ -174,15 +176,17 @@ impl LoopsUiState {
         let content_w = layout.width.max(slot[0] + slot[2]).max(FLOW_SIZES.column);
         let content_h = (slot[1] + slot[3]).max(layout.height).max(160.0);
         let zx = (avail_w - 2.0 * REVEAL_MARGIN) / content_w;
-        let zy = (avail_h - 2.0 * REVEAL_MARGIN) / content_h;
-        let zoom = zx.min(zy).clamp(ZOOM_MIN, ZOOM_MAX);
-        let x = ((avail_w - content_w * zoom) * 0.5)
-            .round()
-            .max(REVEAL_MARGIN);
-        let y = ((avail_h - content_h * zoom) * 0.5)
-            .round()
-            .max(REVEAL_MARGIN);
-        self.set_camera([x, y], zoom);
+        let fit_below = |top: f32| {
+            let zy = (avail_h - top - REVEAL_MARGIN) / content_h;
+            let zoom = zx.min(zy).clamp(ZOOM_MIN, ZOOM_MAX);
+            let x = ((avail_w - content_w * zoom) * 0.5)
+                .round()
+                .max(REVEAL_MARGIN);
+            let y = ((avail_h - content_h * zoom) * 0.5).round().max(top);
+            ([x, y], zoom)
+        };
+        let (pan, zoom) = clear_of_hud(layout, fit_below);
+        self.set_camera(pan, zoom);
     }
 
     /// Pans the camera minimally so `(x, y, w, h)` sits clear of viewport margins and the
@@ -200,12 +204,43 @@ impl LoopsUiState {
     }
 
     fn available_width(&self, drawer_open: bool) -> f32 {
-        let right_inset = if drawer_open {
-            DRAWER_WIDTH + 24.0
-        } else {
-            0.0
-        };
-        (self.viewport_size[0] - right_inset).max(200.0)
+        width_beside_drawer(self.viewport_size[0], drawer_open)
+    }
+}
+
+fn width_beside_drawer(canvas_width: f32, drawer_open: bool) -> f32 {
+    let right_inset = if drawer_open {
+        DRAWER_WIDTH + 24.0
+    } else {
+        0.0
+    };
+    (canvas_width - right_inset).max(200.0)
+}
+
+/// The pan and the zoom that a flow opens with on a canvas `canvas_width` points wide.
+pub(super) fn opening_camera(
+    layout: &FlowLayout,
+    canvas_width: f32,
+    drawer_open: bool,
+) -> ([f32; 2], f32) {
+    let avail_w = width_beside_drawer(canvas_width, drawer_open);
+    let content_w = layout.width.max(FLOW_SIZES.column);
+    let zoom = ((avail_w - 2.0 * REVEAL_MARGIN) / content_w).clamp(ZOOM_MIN, 1.0);
+    let x = REVEAL_MARGIN.max(((avail_w - content_w * zoom) * 0.5).round());
+    clear_of_hud(layout, |top| ([x, top], zoom))
+}
+
+/// Places the flow with `place`, which takes the least top margin. The margin grows when a node
+/// would be under the zoom buttons.
+fn clear_of_hud(layout: &FlowLayout, place: impl Fn(f32) -> ([f32; 2], f32)) -> ([f32; 2], f32) {
+    let (pan, zoom) = place(REVEAL_MARGIN);
+    let mut nodes = layout.nodes.iter().map(LayoutNode::rect);
+    let covered =
+        nodes.any(|[x, y, ..]| x * zoom + pan[0] < HUD_RIGHT && y * zoom + pan[1] < HUD_BOTTOM);
+    if covered {
+        place(BELOW_HUD)
+    } else {
+        (pan, zoom)
     }
 }
 

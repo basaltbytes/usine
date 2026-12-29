@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import {
   connect,
   createServer as createNetServer,
+  type Server,
   type Socket,
   type NetConnectOpts,
 } from "node:net";
@@ -29,6 +30,7 @@ import {
   Queue,
   Result,
   Schedule,
+  Schema,
   Sink,
   Stream,
 } from "effect";
@@ -38,6 +40,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { freePort } from "../../../../tooling/test/port.mts";
 import { modelRelayServer, relayModelRequest } from "../../src/supervisor/model-relay.ts";
 import {
+  BRIDGE_RETRY_LINE,
   bridgeMain,
   demultiplex,
   encodeFrame,
@@ -181,6 +184,99 @@ const post = (port: number, body: string) =>
 /** Waits for one turn of Node's event loop, in which stream events run. */
 const nextTurn = Effect.callback<void>((resume) => {
   setImmediate(() => resume(Effect.void));
+});
+
+/** Listens on `path`, and returns once the server accepts connections. */
+const listen = (server: Server, path: string) =>
+  Effect.callback<void, Error>((resume) => {
+    server.once("error", (error) => resume(Effect.fail(error)));
+    server.listen(path, () => resume(Effect.void));
+  });
+
+/**
+ * Creates a socket file at `path` that no process listens on. It refuses connections, as the relay
+ * main's does between `bind` and `listen`.
+ */
+const refusingSocket = Effect.fnUntraced(function* (path: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const server = createNetServer();
+  // Closing a server removes only the path that it listened on.
+  yield* listen(server, `${path}.bound`);
+  yield* fs.rename(`${path}.bound`, path);
+  yield* Effect.callback<void>((resume) => {
+    server.close(() => resume(Effect.void));
+  });
+});
+
+/** Runs each timer of the bridge at once and moves its clock by the timer's delay. */
+const TIMERS_ON_TIME = `(retry, delay) => {
+  now += delay;
+  setImmediate(retry);
+}`;
+
+/** Runs the bridge's first timer after its default deadline, with a relay that listens by then. */
+const TIMER_AFTER_DEADLINE = `(retry) => {
+  now = 10_001;
+  require("node:fs").rmSync(process.argv[1], { force: true });
+  net.createServer((socket) => socket.end()).listen(process.argv[1], retry);
+}`;
+
+/** A spawner whose only process is `process`, which ignores its stdin. */
+const spawnerOf = (
+  process: Pick<
+    ChildProcessSpawner.ChildProcessHandle,
+    "stdout" | "stderr" | "isRunning" | "kill" | "exitCode"
+  >,
+) =>
+  ChildProcessSpawner.make(() =>
+    Effect.succeed(
+      ChildProcessSpawner.makeHandle({
+        ...process,
+        pid: ChildProcessSpawner.ProcessId(1),
+        stdin: Sink.drain,
+        all: Stream.empty,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+        unref: Effect.succeed(Effect.void),
+      }),
+    ),
+  );
+
+const ClockReport = Schema.fromJsonString(
+  Schema.Struct({ attempts: Schema.Array(Schema.Finite), exitedAt: Schema.Finite }),
+);
+
+/**
+ * Runs the bridge for `path` with its default connect timeout, on a clock that only its timers
+ * move. Returns how it ended, and the times in milliseconds at which it connected and exited.
+ */
+const bridgeOnControlledClock = Effect.fnUntraced(function* (path: string, setTimeout: string) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const clock = `{
+    const net = require("node:net");
+    const attempts = [];
+    let now = 0;
+    Date.now = () => now;
+    globalThis.setTimeout = ${setTimeout};
+    require("node:diagnostics_channel").subscribe("net.client.socket", () => attempts.push(now));
+    process.on("exit", () =>
+      require("node:fs").writeSync(1, JSON.stringify({ attempts, exitedAt: now })),
+    );
+  }`;
+  const [flag = "", script = "", ...argv] = bridgeMain(path);
+  const handle = yield* spawner.spawn(
+    ChildProcess.make("node", [flag, clock + script, ...argv], { stderr: "pipe" }),
+  );
+  const [stdout, stderr, exitCode] = yield* Effect.all(
+    [
+      handle.stdout.pipe(Stream.decodeText(), Stream.mkString),
+      handle.stderr.pipe(Stream.decodeText(), Stream.mkString),
+      handle.exitCode,
+    ],
+    { concurrency: "unbounded" },
+  ).pipe(Effect.timeout("10 seconds"));
+  const { attempts, exitedAt } = yield* Schema.decodeEffect(ClockReport)(stdout);
+  return { attempts, exitedAt, exitCode: Number(exitCode), stderr: stderr.trim().split("\n") };
 });
 
 const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
@@ -651,28 +747,165 @@ describe("the relay main and bridge, run on this host", () => {
       const killed = yield* Deferred.make<void>();
       const unknown = Uint8Array.from(encodeFrame(FrameType.open, 1));
       unknown[0] = 9;
-      const spawner = ChildProcessSpawner.make(() =>
-        Effect.succeed(
-          ChildProcessSpawner.makeHandle({
-            pid: ChildProcessSpawner.ProcessId(1),
-            stdout: Stream.make(unknown).pipe(Stream.concat(Stream.never)),
-            stdin: Sink.drain,
-            stderr: Stream.empty,
-            all: Stream.empty,
-            getInputFd: () => Sink.drain,
-            getOutputFd: () => Stream.empty,
-            unref: Effect.succeed(Effect.void),
-            isRunning: Deferred.isDone(killed).pipe(Effect.map((done) => !done)),
-            kill: () => Deferred.succeed(killed, undefined).pipe(Effect.asVoid),
-            exitCode: Deferred.await(killed).pipe(Effect.as(ChildProcessSpawner.ExitCode(143))),
-          }),
-        ),
-      );
+      const spawner = spawnerOf({
+        stdout: Stream.make(unknown).pipe(Stream.concat(Stream.never)),
+        stderr: Stream.empty,
+        isRunning: Deferred.isDone(killed).pipe(Effect.map((done) => !done)),
+        kill: () => Deferred.succeed(killed, undefined).pipe(Effect.asVoid),
+        exitCode: Deferred.await(killed).pipe(Effect.as(ChildProcessSpawner.ExitCode(143))),
+      });
       const bridge = yield* startBridge(ChildProcess.make("bridge"), "test", "unused").pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       );
       assert.deepStrictEqual((yield* bridge.ended).exitCode, Option.some(143));
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("logs one refusal when the bridge's stderr arrives in pieces", () =>
+    Effect.gen(function* () {
+      const cause = "connecting to relay.sock failed with ECONNREFUSED";
+      const spawner = spawnerOf({
+        stdout: Stream.empty,
+        stderr: Stream.make(
+          BRIDGE_RETRY_LINE.slice(0, 9),
+          `${BRIDGE_RETRY_LINE.slice(9)}\n`,
+          cause.slice(0, 9),
+          `${cause.slice(9)}\n`,
+        ).pipe(Stream.encodeText),
+        isRunning: Effect.succeed(false),
+        kill: () => Effect.void,
+        exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(2)),
+      });
+      let refusals = 0;
+      const ended = yield* startBridge(ChildProcess.make("bridge"), "test", "unused").pipe(
+        Effect.flatMap((bridge) => bridge.ended),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provide(
+          Logger.layer([
+            Logger.make(({ logLevel, message }) => {
+              if (logLevel === "Info" && String(message).includes("refused its bridge")) refusals++;
+            }),
+          ]),
+        ),
+      );
+      assert.strictEqual(refusals, 1);
+      assert.deepStrictEqual(ended, { exitCode: Option.some(2), stderr: cause });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("connects the bridge once the relay listens on a socket that refused it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-main-" });
+      const path = `${directory}/relay.sock`;
+      yield* refusingSocket(path);
+      const refused = yield* Deferred.make<unknown>();
+      const bridge = yield* startBridge(
+        ChildProcess.make("node", bridgeMain(path), { stderr: "pipe" }),
+        "host-test",
+        `${directory}/model.sock`,
+      ).pipe(
+        Effect.provide(
+          Logger.layer([
+            Logger.make(({ logLevel, message }) => {
+              if (logLevel === "Info" && String(message).includes("refused its bridge"))
+                Deferred.doneUnsafe(refused, Effect.succeed(message));
+            }),
+          ]),
+        ),
+      );
+      const logged = yield* Deferred.await(refused).pipe(Effect.timeout("10 seconds"));
+      assert.deepStrictEqual(logged, [
+        "The supervisor sandbox's model relay refused its bridge, which tries again",
+        { container: "host-test", retryMillis: 20 },
+      ]);
+      const connected = yield* Deferred.make<void>();
+      const relay = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          createNetServer((socket) => {
+            socket.on("error", () => undefined);
+            Deferred.doneUnsafe(connected, Effect.void);
+          }),
+        ),
+        (server) => Effect.sync(() => server.close()),
+      );
+      yield* fs.remove(path);
+      yield* listen(relay, path);
+      yield* Deferred.await(connected).pipe(Effect.timeout("10 seconds"));
+      const exit = yield* bridge.exit;
+      assert.deepStrictEqual(exit, Option.none());
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
+  it.live("retries a refused connection every 20 milliseconds for 10 seconds", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-main-" });
+      const path = `${directory}/relay.sock`;
+      yield* refusingSocket(path);
+      const ended = yield* bridgeOnControlledClock(path, TIMERS_ON_TIME);
+      assert.strictEqual(ended.exitCode, 2);
+      assert.deepStrictEqual(ended.stderr, [
+        BRIDGE_RETRY_LINE,
+        `connecting to ${path} failed with ECONNREFUSED`,
+      ]);
+      assert.deepStrictEqual(
+        ended.attempts,
+        Array.from({ length: 501 }, (_, index) => index * 20),
+      );
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
+  it.live("doesn't retry a connection that fails with another error than a refusal", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-main-" });
+      // A file can have this path, but it's too long for a socket's address.
+      const path = `${directory}/${"x".repeat(150)}`;
+      yield* fs.writeFileString(path, "");
+      const ended = yield* bridgeOnControlledClock(path, TIMERS_ON_TIME);
+      assert.strictEqual(ended.exitCode, 2);
+      assert.lengthOf(ended.stderr, 1);
+      assert.notInclude(ended.stderr[0], "ECONNREFUSED");
+      assert.deepStrictEqual(ended.attempts, [0]);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
+  it.live("gives up on a socket that doesn't appear within 10 seconds", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-main-" });
+      const path = `${directory}/relay.sock`;
+      const ended = yield* bridgeOnControlledClock(path, TIMERS_ON_TIME);
+      assert.deepStrictEqual(ended, {
+        attempts: [],
+        exitedAt: 10_020,
+        exitCode: 3,
+        stderr: [`the relay's socket ${path} didn't appear within 10000 ms`],
+      });
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
+  it.live("doesn't connect to a relay that listens after the deadline", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-main-" });
+      const refusing = `${directory}/refusing.sock`;
+      yield* refusingSocket(refusing);
+      const refused = yield* bridgeOnControlledClock(refusing, TIMER_AFTER_DEADLINE);
+      assert.strictEqual(refused.exitCode, 2);
+      assert.strictEqual(
+        refused.stderr.at(-1),
+        `connecting to ${refusing} failed with ECONNREFUSED`,
+      );
+      assert.deepStrictEqual(refused.attempts, [0]);
+      const missing = yield* bridgeOnControlledClock(
+        `${directory}/missing.sock`,
+        TIMER_AFTER_DEADLINE,
+      );
+      assert.strictEqual(missing.exitCode, 3);
+      assert.deepStrictEqual(missing.attempts, []);
+    }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
   it.live("reports a bridge that can't reach the relay main", () =>
@@ -681,7 +914,7 @@ describe("the relay main and bridge, run on this host", () => {
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-main-" });
       yield* fs.writeFileString(`${directory}/relay.sock`, "not a socket");
       const bridge = yield* startBridge(
-        ChildProcess.make("node", bridgeMain(`${directory}/relay.sock`), { stderr: "pipe" }),
+        ChildProcess.make("node", bridgeMain(`${directory}/relay.sock`, 100), { stderr: "pipe" }),
         "host-test",
         `${directory}/model.sock`,
       );

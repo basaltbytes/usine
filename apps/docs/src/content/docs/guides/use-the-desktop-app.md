@@ -371,7 +371,7 @@ Open a task from **Board** or **Tasks**. If the project has several repositories
 - On **Result**, select **Download JSON** beside a step output and choose where to save `<name>.json`. The app marks outputs removed by the retention policy as **Pruned**.
 - If the server returned only part of an issue or pull request description, select **The rest is on GitHub** to read the full text.
 - On **Walkthrough**, code excerpts and file diffs use syntax highlighting for recognized file types. In **Unified** and **Split** views, a stronger background marks the words that changed. Text in tables wraps. Scroll sideways to see the rest of a table or diagram that is wider than its card.
-- On **Files**, compare the whole pull request or select an attempt that pushed commits. If only the whole pull request is available, the page tells you whether usine recorded any attempts for that pull request and whether they pushed new commits.
+- On **Files**, compare the whole pull request or select an attempt that pushed commits. If only the whole pull request is available, the page tells you whether usine recorded any attempts for that pull request and whether they pushed new commits. The checks of the pull request have the color of their state here and on **Result**: green for passed, red for failed.
 
 ### Comment on lines of a diff
 
@@ -416,6 +416,10 @@ Look to the right of the page heading for actions such as **New loop**, **Merge*
 If your permissions prevent all actions on a run, the run page and drawer show the server's explanation in place of the action buttons. The palette shows the same explanation under **Run actions**. When you can intervene in a live session, you can message the agent from the run page or the **Transcript** tab in the drawer.
 
 On **Board** and **Loops**, a divider separates the fixed heading and actions from the content you can scroll.
+
+If a table is wider than the window, a scroll bar at its lower edge stays visible. Drag the bar or scroll sideways to reach the other columns and their buttons.
+
+In **Loops > Flow**, the loops that start on a schedule are listed below the canvas. They stay in view while a loop's drawer is open.
 
 When you move a card on the **Board**, it appears in the destination lane immediately. You can move another card in the same project as soon as the server confirms the move, even while the board syncs. If the move fails, the card returns to its original lane. If you can't move a card, you can't drag it, and its menu has no **Move to**.
 
@@ -683,7 +687,7 @@ The run page shows one attempt at a time. As you scroll, the outline highlights 
 
 If the run is waiting for CI, select **Waiting for CI** in the task summary to open the pull request's checks on GitHub. The link stays available while an earlier attempt stops.
 
-If you see **Personal token**, attempts use the named account's GitHub token. The token has access to every repository that account can access and has no expiry. With `permissions: read`, only the pre-push hook stops pushes. The token still allows writes through the GitHub API.
+If you see **Personal token**, attempts use the named account's GitHub token. The token has access to every repository that account can access and has no expiry. With `permissions: read`, only the pre-push hook stops pushes. The token still allows writes through the GitHub API. On the run page, a warning at the top of the transcript, **Task**, and **Trigger** says so. In a live run, scroll up to see it.
 
 - Expand a file edit in the transcript to see the diff. The app uses the file path to choose syntax colors for added, removed, and unchanged lines.
 - In the transcript, tool output shows the first 16,000 characters. Select **Show all** to read the full output in the same block. **Copy** copies the full output even before you expand it.

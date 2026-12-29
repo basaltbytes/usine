@@ -218,8 +218,8 @@ const MEMBERS: DataTable<3> = data_table(
     "members",
     [
         Column::Flex("Member", 160.0),
-        Column::Left("Bindings", 220.0),
-        Column::Right("Actions", 248.0),
+        Column::Left("Bindings", 208.0),
+        Column::Right("Actions", 184.0),
     ],
 )
 .nested();
