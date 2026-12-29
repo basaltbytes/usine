@@ -29,13 +29,12 @@ jobs:
           node-version: 24
           check-latest: true
           cache: pnpm
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo
-          key: turbo-${{ runner.os }}-preview-${{ github.sha }}
+          key: turbo-builds-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
-            turbo-${{ runner.os }}-preview-
-            turbo-${{ runner.os }}-
+            turbo-builds-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - name: Publish to pkg.pr.new
