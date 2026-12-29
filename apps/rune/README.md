@@ -174,7 +174,7 @@ For custom layouts, use `panel_card` for cards, `surface_card` for nested surfac
 
 Keep the default `note` role of a `Callout` for existing failures, so that screen readers can read them without interrupting on mount. Set `.role("alert")` only when the current read or action fails.
 
-In a table, give the name or title column a minimum width with `Column::Flex`. It takes the remaining space after the fixed columns. The header and rows scroll together horizontally inside the card. For a virtualized list, use `sticky` to keep the header above the vertical scroll area.
+In a table, give the name or title column a minimum width with `Column::Flex`. It takes the remaining space after the fixed columns. The header and rows scroll together horizontally inside the card, with a scroll bar that shows while the columns are wider than the card. For a virtualized list, use `sticky` to keep the header above the vertical scroll area.
 
 Rune paints borders inside the element. Use `.border_layout()` when a child has a background that reaches the border. Use `inset_header_corners` for a filled header inside a one-point border. Choose `border_subtle` for dividers, `border_input` for fields, `border_strong` for emphasis, and `border_overlay` for floating panels. Use `tone_border` for state colors and accents.
 

@@ -14,8 +14,8 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{keep_scroll, loading_skeleton_panel};
 use crate::ui::run::outline;
 use crate::ui::run::parts::{
-    RunTarget, edit_and_retry_el, event_document_for_target, personal_token_els, result_message_el,
-    run_header_el, run_markdown_el, run_summary_el,
+    RunTarget, edit_and_retry_el, event_document_for_target, personal_token_row,
+    personal_token_warning, result_message_el, run_header_el, run_markdown_el, run_summary_el,
 };
 use crate::ui::transcript::{
     ConversationParams, conversation_view, reader_document_for, session_composer_view,
@@ -150,7 +150,7 @@ fn workspace_header(
             None,
             overlays,
         ))
-        .children(personal_token_els(detail, RunTarget::Page, theme));
+        .children(personal_token_row(detail, RunTarget::Page, theme));
 
     if let Some(form) = &run_state.editing
         && let Some(editor) = edit_and_retry_el(
@@ -266,6 +266,7 @@ fn task_document_pane(
     }
 
     inner = inner
+        .children(personal_token_warning(detail, theme))
         .child(
             text("Task")
                 .font(theme.heading_lg())
@@ -344,6 +345,7 @@ fn event_document_pane(
     }
 
     inner = inner
+        .children(personal_token_warning(detail, theme))
         .child(
             text("Trigger")
                 .font(theme.heading_lg())
@@ -411,6 +413,15 @@ fn transcript_reader_pane(
     .px(24.0)
     .py(20.0);
 
+    let token_warning = personal_token_warning(detail, theme).map(|warning| {
+        col()
+            .w_full()
+            .max_w(theme.layout.reader_max_w)
+            .px(24.0)
+            .pt(20.0)
+            .child(warning)
+    });
+
     let scroll = col()
         .key("run-detail-scroll")
         .w_full()
@@ -424,6 +435,7 @@ fn transcript_reader_pane(
         .scroll_anchor()
         .drawn_rect_into(&run_state.reader.viewport)
         .on_at_bottom_if(|s: &mut AppState, at_bottom| s.transcript_bottom(at_bottom))
+        .children(token_warning)
         .child(reader_column)
         .scroll_bar_styled(theme.scroll_bar());
 

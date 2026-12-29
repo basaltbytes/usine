@@ -13,9 +13,9 @@ use crate::ui::components::{
     SegmentedControl, loading_skeleton_panel, overlay_surface, with_shortcut_help,
 };
 use crate::ui::run::parts::{
-    RunTarget, edit_and_retry_el, event_document_el, latest_run_message_el, personal_token_els,
-    provider_retry_banner_el, resolve_run_task_heading, result_message_el, run_header_el,
-    run_markdown_el, run_summary_el, run_title, wait_line,
+    RunTarget, edit_and_retry_el, event_document_el, latest_run_message_el, personal_token_row,
+    personal_token_warning, provider_retry_banner_el, resolve_run_task_heading, result_message_el,
+    run_header_el, run_markdown_el, run_summary_el, run_title, wait_line,
 };
 use crate::ui::shell::STATUS_BAR_HEIGHT;
 use crate::ui::transcript::{
@@ -114,7 +114,8 @@ fn loaded_drawer_card(
             Some(drawer_window_controls(state, theme)),
             drawer_overlays,
         ))
-        .children(personal_token_els(detail, RunTarget::Drawer, theme));
+        .children(personal_token_row(detail, RunTarget::Drawer, theme))
+        .children(personal_token_warning(detail, theme));
 
     let tabs_bar = drawer_tabs_bar(drawer.tab, theme);
     let tab_body = match drawer.tab {

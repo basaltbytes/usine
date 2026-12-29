@@ -417,6 +417,10 @@ If your permissions prevent all actions on a run, the run page and drawer show t
 
 On **Board** and **Loops**, a divider separates the fixed heading and actions from the content you can scroll.
 
+If a table is wider than the window, a scroll bar at its lower edge stays visible. Drag the bar or scroll sideways to reach the other columns and their buttons.
+
+In **Loops > Flow**, the loops that start on a schedule are listed below the canvas. They stay in view while a loop's drawer is open.
+
 When you move a card on the **Board**, it appears in the destination lane immediately. You can move another card in the same project as soon as the server confirms the move, even while the board syncs. If the move fails, the card returns to its original lane. If you can't move a card, you can't drag it, and its menu has no **Move to**.
 
 In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists and editors use the full available width. The tabs stay in place when you switch views.
@@ -683,7 +687,7 @@ The run page shows one attempt at a time. As you scroll, the outline highlights 
 
 If the run is waiting for CI, select **Waiting for CI** in the task summary to open the pull request's checks on GitHub. The link stays available while an earlier attempt stops.
 
-If you see **Personal token**, attempts use the named account's GitHub token. The token has access to every repository that account can access and has no expiry. With `permissions: read`, only the pre-push hook stops pushes. The token still allows writes through the GitHub API.
+If you see **Personal token**, attempts use the named account's GitHub token. The token has access to every repository that account can access and has no expiry. With `permissions: read`, only the pre-push hook stops pushes. The token still allows writes through the GitHub API. On the run page, a warning at the top of the transcript, **Task**, and **Trigger** says so. In a live run, scroll up to see it.
 
 - Expand a file edit in the transcript to see the diff. The app uses the file path to choose syntax colors for added, removed, and unchanged lines.
 - In the transcript, tool output shows the first 16,000 characters. Select **Show all** to read the full output in the same block. **Copy** copies the full output even before you expand it.

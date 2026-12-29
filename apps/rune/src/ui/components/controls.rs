@@ -34,6 +34,8 @@ pub fn two_step_danger_button(
 
     row()
         .key(format!("{safe_key}-confirm-group"))
+        .shrink()
+        .min_w(0.0)
         .gap(6.0)
         .center_y()
         .flex_wrap()

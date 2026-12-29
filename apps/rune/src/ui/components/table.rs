@@ -1,4 +1,5 @@
 use rune::{Align, El, col, row, text};
+use rune_kit::ScrollBar;
 
 use super::inset_header_corners;
 use crate::state::AppState;
@@ -171,6 +172,8 @@ impl<const N: usize> DataTable<'_, N> {
             viewport = viewport.grow(1.0).min_h(0.0);
             card = card.grow(1.0).min_h(0.0);
         }
-        card.child(viewport.child(content))
+        // The bar shows at rest too, because nothing else says that a table has more columns.
+        let bar = theme.scroll_bar().horizontal().always_visible();
+        card.child(viewport.child(content).scroll_bar_styled(bar))
     }
 }

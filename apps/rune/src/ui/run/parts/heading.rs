@@ -364,20 +364,22 @@ pub fn run_item_ref_el(item: &ItemRef, key: &str, theme: &UsineTheme) -> Option<
     )
 }
 
-/// Says whose GitHub token the attempts of a run use, and what follows from it.
-pub fn personal_token_els(
+/// Says whose GitHub token the attempts of a run use.
+pub fn personal_token_row(
     detail: &RunDetailView,
     target: RunTarget,
     theme: &UsineTheme,
-) -> Vec<El> {
-    let Some(token) = &detail.personal_token else {
-        return Vec::new();
-    };
+) -> Option<El> {
+    let token = detail.personal_token.as_ref()?;
     let key = format!("{}-personal-token", target.key_prefix());
-    let badge = row()
-        .w_full()
-        .child(personal_token_badge_el(token, &key, theme));
-    vec![badge, personal_token_warning_el(token, theme)]
+    let badge = personal_token_badge_el(token, &key, theme);
+    Some(row().w_full().child(badge))
+}
+
+/// Says what follows from the personal GitHub token that the attempts of a run use.
+pub fn personal_token_warning(detail: &RunDetailView, theme: &UsineTheme) -> Option<El> {
+    let token = detail.personal_token.as_ref()?;
+    Some(personal_token_warning_el(token, theme))
 }
 
 /// Renders a compact muted badge identifying the operator's personal GitHub token used by a run.
