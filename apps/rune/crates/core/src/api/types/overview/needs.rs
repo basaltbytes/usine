@@ -4,6 +4,23 @@ use super::{
 };
 use crate::api::types::{AgentBrain, ApprovalDecision, InterventionTarget, OutOfMemoryKillsView};
 
+/// The lines that a pull request changed, at one moment.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub struct PullRequestSize {
+    pub additions: u64,
+    pub deletions: u64,
+}
+
+/// The size of a pull request at the first run of its cycle and now.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct PullRequestGrowth {
+    pub first: PullRequestSize,
+    pub current: PullRequestSize,
+    /// How many times the added lines grew, or `None` when they grew by half or less.
+    #[serde(default)]
+    pub factor: Option<f64>,
+}
+
 /// One refused inline or delivered loop effect failure reported on a need.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -245,6 +262,16 @@ impl NeedView {
             .iter()
             .find(|count| count.get("loop").and_then(Value::as_str) == Some(asked))?;
         Some((count.get("admitted")?.as_u64()?, limit))
+    }
+
+    /// Returns how the pull request of a `CycleBudgetNeed` grew, if its source reports sizes.
+    pub fn growth(&self) -> Option<PullRequestGrowth> {
+        self.typed("growth")
+    }
+
+    /// Returns the page of the newest review of a `CycleBudgetNeed`'s pull request.
+    pub fn latest_review_url(&self) -> Option<&str> {
+        self.str_field("latestReviewUrl")
     }
 
     fn typed<T: serde::de::DeserializeOwned>(&self, key: &str) -> Option<T> {

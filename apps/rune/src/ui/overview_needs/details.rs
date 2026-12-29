@@ -5,6 +5,7 @@ use usine_rune_core::api::types::NeedView;
 use super::{
     actions::{asks_to_cancel_run_of, notice_buttons},
     need_accent_color,
+    progress::pull_request_progress,
 };
 use crate::state::{AppState, NeedStatus};
 use crate::theme::{ThemedOverlay, UsineTheme};
@@ -127,7 +128,8 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
             false,
             false,
             theme,
-        ));
+        ))
+        .children(pull_request_progress(need, "need-details", theme));
     let held = state.need_status(need).busy() || asks_to_cancel_run_of(state, need);
     let mut actions = notice_buttons(
         need,
