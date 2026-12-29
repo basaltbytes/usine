@@ -27,6 +27,7 @@ import { restart } from "../../src/restart.ts";
 import { stop } from "../../src/stop.ts";
 import {
   alive,
+  appEnvironment,
   FIXTURE,
   fixtureLaunch,
   instanceFolder,
@@ -40,7 +41,6 @@ import {
   services,
   startFixture,
 } from "./support.ts";
-import { appPrivateKey } from "../support/app-key.ts";
 import { freePort } from "../support/port.ts";
 
 registerLifecycleCleanup();
@@ -67,14 +67,6 @@ const WorkersUnavailable = Schema.Struct({
       prerequisites: Schema.Struct({ message: Schema.String }),
     }),
   ),
-});
-
-/** The environment of an instance with a GitHub App, whose requests to GitHub can't leave. */
-const appEnvironment = () => ({
-  ...process.env,
-  USINE_GITHUB_APP_ID: "4242",
-  USINE_GITHUB_PRIVATE_KEY: appPrivateKey(),
-  HTTPS_PROXY: "http://127.0.0.1:1",
 });
 
 describe("instance startup lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {

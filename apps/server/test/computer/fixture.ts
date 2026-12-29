@@ -227,7 +227,9 @@ export const serveWith = Effect.fn("test.serve")(function* ({
   const listener = yield* startupListener("0.0.0-test").pipe(
     Effect.provideService(HttpServer.HttpServer, server),
   );
-  yield* Layer.build(
+  const parent = yield* Effect.scope;
+  const routes = yield* Scope.fork(parent);
+  yield* Layer.buildWithScope(
     serverLayer(
       operator,
       undefined,
@@ -238,6 +240,7 @@ export const serveWith = Effect.fn("test.serve")(function* ({
       undefined,
       conversations,
     ).pipe(Layer.provide(apiCatalogs)),
+    routes,
   );
   yield* listener.started;
 
@@ -255,7 +258,9 @@ export const serveWith = Effect.fn("test.serve")(function* ({
     const client = yield* clientWith(issued.secret);
     return { token: issued.secret, client };
   });
-  return { origin, clientWith, signIn, opened, approvals, requested, services, sources };
+  /** Closes the instance's services, but not its HTTP listener, which a stop closes last. */
+  const stop = Scope.close(routes, Exit.void);
+  return { origin, clientWith, signIn, opened, approvals, requested, services, sources, stop };
 });
 
 export const serve = serveWith({});
