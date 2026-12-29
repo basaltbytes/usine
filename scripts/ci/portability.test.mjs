@@ -82,6 +82,8 @@ test("git-oldest can use Git in the workspace, which another user owns in the co
     PATH: `${cwd}:${process.env.PATH}`,
     GITHUB_WORKSPACE: cwd,
     GIT_CONFIG_GLOBAL: join(cwd, "gitconfig"),
+    // The system configuration of a machine can trust every folder. The container has none.
+    GIT_CONFIG_NOSYSTEM: "1",
     // Git's own tests use this variable to simulate a repository of another user.
     GIT_TEST_ASSUME_DIFFERENT_OWNER: "1",
   };
