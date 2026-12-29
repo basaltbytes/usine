@@ -35,6 +35,7 @@ import {
 } from "../mcp/tools.ts";
 import { pluginOperationViews } from "../operator/operations.ts";
 import { operationCall, pluginOperationCall } from "./calls.ts";
+import { watchPosting } from "./posting-watch.ts";
 import { type GatedCall, gatedResult, gatedTools, memberOperatorToolkit } from "./toolkit.ts";
 
 /** The most characters of one needs-you entry that a turn's context keeps. */
@@ -69,6 +70,8 @@ export interface TurnServices {
  * `callOperation` with every operation of the loaded plugins that needs more than `read`, or,
  * for a posting device token, with those of them that the token lists in `pluginOperations`. A
  * call of it is a request too, whose permission and scope come from the operation's descriptor.
+ *
+ * `admit` runs before each tool call, which fails with its message.
  */
 export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
   services: TurnServices,
@@ -76,6 +79,7 @@ export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
   ceiling: Option.Option<ReadonlyArray<OperationId>>,
   requests: TurnRequests,
   pluginOperations: Option.Option<ReadonlyArray<PluginOperationName>>,
+  admit: Effect.Effect<void, string>,
 ) {
   const { authentication, operator, editor } = services;
   const resolution = (
@@ -169,6 +173,7 @@ export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
     requests.outcomes,
     [...gatedTools(services.tools, ceiling), ...Option.toArray(callOperation)],
     gate,
+    admit,
   );
 });
 
@@ -176,7 +181,8 @@ export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
  * Gives each supervisor turn read access as its member: a read-only credential that is issued
  * when the turn opens, lives only in memory, and ends with the turn; the operator tools of
  * `turnToolkit`; and the needs-you entries that it reads. Every read goes through the router with
- * that credential, so the route policy and audit apply as to the member's own requests.
+ * that credential, so the route policy and audit apply as to the member's own requests. A turn
+ * stops when the credential that posted its message is refused.
  */
 export const turnAccessLayer = Layer.effect(
   TurnAccess,
@@ -226,12 +232,14 @@ export const turnAccessLayer = Layer.effect(
         const access = yield* authentication
           .authenticate(Redacted.value(secret))
           .pipe(Effect.mapError(refused));
+        const watch = yield* watchPosting(authentication.postingAccess(member.id, credential));
         const toolkit = yield* turnToolkit(
           services,
           secret,
           posting.operations,
           requests,
           posting.pluginOperations,
+          watch.check.pipe(Effect.mapError(({ message }) => message)),
         ).pipe(Effect.mapError(refused));
         const handlers = yield* Layer.build(toolkit.handlers);
         const response = yield* routedOperatorCall(router, {
@@ -263,7 +271,17 @@ export const turnAccessLayer = Layer.effect(
           needsYou: listed,
           needsTotal: needsYou.length,
           run: (run, turn, observe) =>
-            run(turn, toolkit.toolkit, observe).pipe(Effect.provideContext(handlers)),
+            run(turn, toolkit.toolkit, observe).pipe(
+              Effect.provideContext(handlers),
+              watch.whileAdmitted,
+              Effect.tapErrorTag("TurnAccessError", ({ message }) =>
+                Effect.logWarning("Stopped a supervisor session: its posting access was refused", {
+                  member: member.login,
+                  session: turn.session,
+                  reason: message,
+                }),
+              ),
+            ),
         };
       }),
     });

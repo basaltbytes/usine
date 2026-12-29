@@ -315,6 +315,7 @@ const fixture = (
               }),
           },
           posting.pluginOperations,
+          Effect.void,
         );
         // Calls the tool `name` as the model does and returns the text that the model reads.
         const handle = (name: string, params: Schema.Json) =>

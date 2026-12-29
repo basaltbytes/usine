@@ -160,6 +160,7 @@ describe("the supervisor's operator toolkit", () => {
             }),
         },
         Option.none(),
+        Effect.void,
       );
       const move = (item: number, toLane: string) =>
         call(toolkit, "moveBoardItem", {
