@@ -100,6 +100,8 @@ To use boxd-managed sign-ins:
 
    A gateway slot for the model's provider comes first, then a key in `provisioner.api_keys`, and then the boxd-managed sign-in. An attempt container mounts only the login files of the harness that it runs, and only when that harness uses the sign-in.
 
+   Each attempt on this worker must run in a container, whichever credential it uses. If a restored machine has neither Podman nor Docker, usine refuses to run the attempt, because the machine's user can read every sign-in on it. The snapshot that `build-snapshot.mjs` saves has Docker.
+
 > **Security trade-off:** Unlike `isolated: true` paired with `usine-gateway`, a non-isolated private boxd machine is not cut off from the member's boxd account, and it holds the sign-in of every connected integration, including Antigravity's refresh token. An attempt's code can read the access token of the harness that it runs. Use `managed_sign_ins: true` only in an instance where you trust every repository and workload: you can't restrict an agent or a loop to a worker, and a new run takes the first available worker, so an `isolated: true` pool in the same instance doesn't keep untrusted work off this one.
 
 ## Connect to another boxd cluster

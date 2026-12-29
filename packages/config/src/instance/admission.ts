@@ -27,13 +27,10 @@ const machineCredentials = ({
   gateway,
   provisioner,
 }: Extract<UsineConfig["workers"][number], { readonly kind: "ssh" }>): MachineCredentials => ({
-  llmProviders: Option.match(gateway, {
-    onNone: () => [],
-    onSome: ({ llmProviders }) => llmProviders,
-  }),
+  llmProviders: Option.toArray(gateway).flatMap(({ llmProviders }) => llmProviders),
   provisioned: Option.map(provisioner, (settings) => ({
     apiKeys: settings.apiKeys,
-    managedSignIns: settings.provider === "boxd" && settings.managedSignIns,
+    managedSignIns: "managedSignIns" in settings && settings.managedSignIns,
   })),
 });
 

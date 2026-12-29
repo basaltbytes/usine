@@ -177,7 +177,7 @@ A request that fails twice fails as without the forward: an attach fails the att
 
 ### ssh with Docker
 
-`sshContainersFor` ([ssh/container.ts](https://github.com/basaltbytes/usine/blob/main/packages/executor/src/ssh/container.ts)) decides at preflight how the worker runs attempts. With Docker, each attempt gets a container `usine-<attempt id>` from the worker's image, started when its checkout is prepared and removed after the checkout's release ([Checkout in an attempt container](./execution.mdx#checkout-in-an-attempt-container)). Without Docker, attempts run as the SSH user, and the preflight report is degraded.
+`sshContainersFor` ([ssh/container.ts](https://github.com/basaltbytes/usine/blob/main/packages/executor/src/ssh/container.ts)) decides at preflight how the worker runs attempts. With Docker, each attempt gets a container `usine-<attempt id>` from the worker's image, started when its checkout is prepared and removed after the checkout's release ([Checkout in an attempt container](./execution.mdx#checkout-in-an-attempt-container)). Without Docker, attempts run as the SSH user, and the preflight report is degraded. A boxd worker with `managed_sign_ins: true` refuses such a machine instead, because its user can read every sign-in that boxd places on it.
 
 | `docker run` option                  | Value                                                                                                                                                                |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

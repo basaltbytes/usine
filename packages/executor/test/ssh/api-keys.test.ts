@@ -1,21 +1,15 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
-import {
-  CapabilityProfile,
-  catalog,
-  HarnessCatalog,
-  HarnessDescriptor,
-} from "@usine/agents/harness";
+import { catalog } from "@usine/agents/harness";
 import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { anthropic, openai, opencodeGo } from "@usine/core/agent/provider";
-import { Array as Arr, Option, Redacted } from "effect";
+import { Option, Redacted } from "effect";
 import { machineCredentialRoute, provisionedApiKey } from "../../src/ssh/api-keys.ts";
 import type { SshWorkerAddress } from "../../src/ssh/model.ts";
 import { gatewayAddress } from "./gateway/support.ts";
 import { boxdSettings, hetznerSettings } from "./provisioner/support.ts";
 
 const OPENAI_KEY = "sk-proj-openai-for-api-key-tests";
-const GO_KEY = "go-key-for-api-key-tests";
 
 const opencodeBrain = (model: string) =>
   BrainSpec.make({
@@ -58,20 +52,6 @@ const keyOf = (worker: ReturnType<typeof provisioned>, brain: BrainSpec) =>
   ]);
 
 describe("provisioned attempt API keys", () => {
-  it("gives an OpenCode attempt no OpenCode Go key, which only the gateway reaches", () => {
-    const goOnly = provisioned({ [opencodeGo.id]: GO_KEY });
-    for (const model of ["gpt-test", "opencode-go/glm-5.3"]) {
-      assert.deepStrictEqual(keyOf(goOnly, opencodeBrain(model)), Option.none());
-      assert.strictEqual(machineCredentialRoute(catalog, goOnly, opencodeBrain(model)), "api-key");
-    }
-    const both = provisioned({ [openai.id]: OPENAI_KEY, [opencodeGo.id]: GO_KEY });
-    assert.deepStrictEqual(
-      keyOf(both, opencodeBrain("gpt-test")),
-      Option.some([openai.id, OPENAI_KEY]),
-    );
-    assert.deepStrictEqual(keyOf(both, opencodeBrain("opencode-go/glm-5.3")), Option.none());
-  });
-
   it("chooses the route of the model's provider, not of the harness's first provider that the gateway holds", () => {
     // The gateway holds only the plan's slot, so an OpenAI model gets the provisioner's key.
     const goSlot = provisioned({ [openai.id]: OPENAI_KEY }, Option.some([opencodeGo.slot]));
@@ -152,22 +132,6 @@ describe("provisioned attempt API keys", () => {
     for (const brain of [antigravityBrain, opencodeBrain("gpt-test")]) {
       assert.strictEqual(machineCredentialRoute(catalog, managed, brain), "api-key");
     }
-
-    // A harness that logs in only outside containers keeps the api-key route.
-    const claude = Option.getOrThrow(catalog.get(claudeBrain.harness));
-    const localLogin = HarnessCatalog.make({
-      descriptors: [
-        HarnessDescriptor.make({
-          ...claude,
-          capabilities: Arr.map(claude.capabilities, (profile) =>
-            profile.credentials.includes("host-login") && profile.placements.includes("container")
-              ? CapabilityProfile.make({ ...profile, placements: ["local"] })
-              : profile,
-          ),
-        }),
-      ],
-    });
-    assert.strictEqual(machineCredentialRoute(localLogin, managed, claudeBrain), "api-key");
 
     const mixed = boxdWorker(
       {

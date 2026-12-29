@@ -369,6 +369,22 @@ workers:
         ).toEqual([
           'Agent "claude" on worker "boxd-keyed": claude cannot run as coding-agent at container: lacks credential-route (Requires host-login in containers)',
         ]);
+
+        // A harness that logs in only outside containers uses an API key on a managed worker.
+        const localLogin = HarnessCatalog.make({
+          descriptors: [
+            HarnessDescriptor.make({
+              ...baseClaude,
+              capabilities: Arr.map(baseClaude.capabilities, (profile) =>
+                profile.credentials.includes("host-login") &&
+                profile.placements.includes("container")
+                  ? CapabilityProfile.make({ ...profile, placements: ["local"] })
+                  : profile,
+              ),
+            }),
+          ],
+        });
+        expect(brainAdmissionProblems(boxdOnlyConfig, [claude], localLogin)).toEqual([]);
       }),
   );
 

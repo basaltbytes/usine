@@ -8,14 +8,19 @@ import {
 } from "@usine/core/agent/provider";
 import { Agent } from "@usine/core/agent";
 import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
-import { HarnessReady } from "@usine/core/agent/capability";
 import { AnthropicSubscriptionToken, LlmProvider } from "@usine/gateway";
 import { Effect, type Layer, Option, Redacted } from "effect";
 import type { HttpClient } from "effect/http";
-import { harnessesLive } from "@usine/agents/harness/node";
-import { completes } from "@usine/durable/testing";
-import { CheckoutRequest, Executor, WorkerMachines } from "../../../../src/executor.ts";
+import { TestClock } from "effect/testing";
+import {
+  CheckoutRequest,
+  Executor,
+  type ExecutorError,
+  type MachineUnavailableError,
+  WorkerMachines,
+} from "../../../../src/executor.ts";
 import type { BoxdProvisioner, SshWorkerAddress } from "../../../../src/ssh/model.ts";
+import { failureAtLimit, reattaching } from "../../../checkout/support.ts";
 import { fakeGateway, gatewayAddress } from "../../gateway/support.ts";
 import { fakeMachine, request, TEST_AGENT, WORKER } from "../../support.ts";
 import { fakeProviders } from "../fake-providers.ts";
@@ -72,15 +77,11 @@ const boxdWorker = (
   },
 });
 
-const readiness = {
-  harnessReadiness: () => (spec: BrainSpec) =>
-    Effect.succeed(HarnessReady.make({ harness: spec.harness })),
-};
-
-/** Returns a machine that has the login files of every connected integration. */
+/** Returns a machine that has the login files of every connected integration, and Docker. */
 const signedInMachine = () => {
   const machine = fakeMachine();
   machine.state.docker = "running";
+  machine.state.models = { claude: [claudeBrain.model], codex: [codexBrain.model] };
   for (const file of LOGINS) machine.state.homeFiles.add(file);
   return machine;
 };
@@ -114,6 +115,12 @@ const assertLogin = (line: string, mounted: ReadonlyArray<string>) => {
   for (const file of LOGINS)
     if (mounted.includes(file)) assert.include(line, file);
     else assert.notInclude(line, file);
+};
+
+const assertContainerRequired = (refused: ExecutorError | MachineUnavailableError) => {
+  assert(refused._tag === "WorkerCapabilityError");
+  assert.strictEqual(refused.capability, "container");
+  assert.include(refused.message, "provisioner.managed_sign_ins: true");
 };
 
 describe("boxd managed sign-ins", () => {
@@ -171,12 +178,64 @@ describe("boxd managed sign-ins", () => {
             providers.boxd.creates.map(({ isolated }) => isolated),
             [false],
           );
-        }).pipe(
-          Effect.scoped,
-          Effect.provide(runtimeOf(machine, providers, boxdWorker({}), readiness)),
-        );
+        }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, boxdWorker({}))));
       },
     );
+
+  it.live("refuses a new machine on which the harness isn't signed in", () => {
+    const machine = signedInMachine();
+    machine.state.claudeLoggedIn = false;
+    return Effect.gen(function* () {
+      const machines = yield* WorkerMachines;
+      const refused = yield* machines
+        .create(WORKER, MACHINE_RUN, request.attemptId, [claudeBrain])
+        .pipe(Effect.flip);
+      assert(refused._tag === "WorkerCapabilityError");
+      assert.strictEqual(refused.capability, "harness-login");
+    }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), boxdWorker({}))));
+  });
+
+  // The machine's user can read every sign-in, including Antigravity's refresh token.
+  it.live("refuses a new machine without a container runtime, even for a harness with a key", () =>
+    Effect.forEach(
+      [{}, { [anthropic.id]: Redacted.make(ANTHROPIC_KEY) }],
+      (apiKeys) => {
+        const machine = signedInMachine();
+        machine.state.docker = "absent";
+        return Effect.gen(function* () {
+          const machines = yield* WorkerMachines;
+          const refused = yield* machines
+            .create(WORKER, MACHINE_RUN, request.attemptId, [claudeBrain])
+            .pipe(Effect.flip);
+          assertContainerRequired(refused);
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(runtimeOf(machine, fakeProviders(), boxdWorker({ apiKeys }))),
+        );
+      },
+      { discard: true },
+    ),
+  );
+
+  it.live("after a restart, refuses an attempt whose machine has no container runtime", () => {
+    const machine = signedInMachine();
+    const providers = fakeProviders();
+    return Effect.gen(function* () {
+      yield* Effect.gen(function* () {
+        const machines = yield* WorkerMachines;
+        yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, [claudeBrain]);
+      }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, boxdWorker({}))));
+      machine.state.docker = "absent";
+      const refused = yield* Executor.pipe(
+        Effect.flatMap((executor) =>
+          failureAtLimit((retry) => executor.prepare(reattaching(request), retry)),
+        ),
+        Effect.scoped,
+        Effect.provide([runtimeOf(machine, providers, boxdWorker({})), TestClock.layer()]),
+      );
+      assertContainerRequired(refused);
+    });
+  });
 
   it.live("gives a harness its API key instead of the login on the machine", () => {
     const machine = signedInMachine();
@@ -192,7 +251,6 @@ describe("boxd managed sign-ins", () => {
           machine,
           fakeProviders(),
           boxdWorker({ apiKeys: { [anthropic.id]: Redacted.make(ANTHROPIC_KEY) } }),
-          readiness,
         ),
       ),
     );
@@ -241,9 +299,6 @@ describe("boxd managed sign-ins", () => {
                 },
                 gateway,
                 address,
-                completes,
-                harnessesLive,
-                readiness,
               ),
             ),
           );
