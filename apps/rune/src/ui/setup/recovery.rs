@@ -6,7 +6,7 @@ use usine_rune_core::commands::AppCommand;
 use super::{muted_small, title_text};
 use crate::state::{AppState, EditorSlot};
 use crate::theme::UsineTheme;
-use crate::ui::components::{nested_standard_card, status_badge};
+use crate::ui::components::{nested_standard_card, standard_card, status_badge};
 use crate::ui::settings::{editor, instance};
 
 pub(super) fn restore(state: &AppState, theme: &UsineTheme) -> El {
@@ -107,10 +107,10 @@ pub(super) fn supervisor(state: &AppState, theme: &UsineTheme) -> El {
             ed.saving || ed.entity.is_none(),
             theme,
         ));
-    editor::entity_editor_shell(
+    let shell = editor::entity_editor_shell(
         state,
         &cfg,
-        editor::EditorLayout::Embedded(vec![]),
+        editor::EditorLayout::InCard(vec![]),
         None,
         form,
         |s| {
@@ -119,7 +119,10 @@ pub(super) fn supervisor(state: &AppState, theme: &UsineTheme) -> El {
             editor::dispatch_entity_save(s, value);
         },
         theme,
-    )
+    );
+    standard_card(theme)
+        .key("setup-supervisor-card")
+        .child(shell)
 }
 
 fn supervisor_status(state: &AppState, theme: &UsineTheme) -> Option<El> {

@@ -4,7 +4,8 @@ use crate::state::{AppState, RowItem, RunList, Subject, clock_label, full_time_l
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{
-    Column, DataTable, HasRowMenu, data_table, lit_row, section_heading, usine_mark_running_el,
+    Column, DataTable, HasRowMenu, compact_empty_state, data_table, lit_row, section_heading,
+    usine_mark_running_el,
 };
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::{reconnection_line, run_who_el, short_loop_name, upgrade_wait_line};
@@ -43,11 +44,7 @@ pub(super) fn running_section(state: &AppState, theme: &UsineTheme) -> El {
     }
 
     if running.is_empty() {
-        return section.child(
-            text(nothing_running_copy(workers))
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.text_muted),
-        );
+        return section.child(compact_empty_state(nothing_running_copy(workers), theme));
     }
 
     let lookup = &state.overview_origins.get(state);

@@ -46,6 +46,8 @@ pub fn settings_page_header(
 pub enum EditorLayout {
     Page(Vec<El>),
     Embedded(Vec<El>),
+    /// Embedded in a card of the host page, so the save bar is a nested card.
+    InCard(Vec<El>),
 }
 
 impl EditorLayout {
@@ -63,7 +65,7 @@ impl EditorLayout {
                 settings_page_header(state, title, subtitle, actions, theme),
                 below,
             ),
-            Self::Embedded(below) => (
+            Self::Embedded(below) | Self::InCard(below) => (
                 col()
                     .w_full()
                     .gap(4.0)

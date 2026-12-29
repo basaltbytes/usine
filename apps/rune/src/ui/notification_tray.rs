@@ -7,7 +7,7 @@ use crate::commands::{OpensPage, ids};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{compact_empty_state, with_shortcut_help};
-use crate::ui::overview_needs::{DismissedList, need_groups, render_dismissed_card};
+use crate::ui::overview_needs::{DismissedList, TRAY_PAD_X, need_groups, render_dismissed_card};
 
 /// Renders the topbar Attention Bell button with a peach count badge when needs are present.
 pub fn bell_button(state: &AppState, theme: &UsineTheme) -> El {
@@ -80,7 +80,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
     let header = row()
         .key("notification-tray-header")
         .w_full()
-        .px(16.0)
+        .px(TRAY_PAD_X)
         .py(12.0)
         .gap(8.0)
         .center_y()
@@ -96,34 +96,39 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .color(theme.ink(theme.colors.needs_you)),
         );
 
-    let mut body_content = if needs.is_empty() {
+    let entries = if needs.is_empty() {
         col()
             .key("notification-tray-empty")
             .w_full()
-            .px(16.0)
+            .px(TRAY_PAD_X)
             .py(24.0)
             .child(compact_empty_state("Nothing needs attention", theme))
     } else {
         need_groups(state, needs, true, theme)
     };
 
+    let mut body_content = col().w_full().child(entries);
     if let Some(overview) = &state.overview
         && !overview.dismissed_needs().is_empty()
     {
         let dismissed = overview.dismissed_needs();
-        body_content =
-            body_content.child(DismissedList::Tray.toggle_button(dismissed.len(), state, theme));
+        // The label of the button, not its padding, starts at the inset.
+        let toggle = DismissedList::Tray
+            .toggle_button(dismissed.len(), state, theme)
+            .ml(-10.0);
+        let mut list = col()
+            .key("notification-tray-dismissed")
+            .w_full()
+            .px(TRAY_PAD_X)
+            .pb(12.0)
+            .gap(8.0)
+            .child(row().child(toggle));
         if DismissedList::Tray.expanded(state) {
             for need in dismissed {
-                body_content = body_content.child(render_dismissed_card(
-                    need,
-                    state,
-                    "tray-need",
-                    true,
-                    theme,
-                ));
+                list = list.child(render_dismissed_card(need, state, "tray-need", true, theme));
             }
         }
+        body_content = body_content.child(list);
     }
 
     let scrollable_body = col()
@@ -142,7 +147,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         .corners([0.0, 0.0, theme.kit.radius.lg, theme.kit.radius.lg])
         .fill(theme.colors.panel)
         .w_full()
-        .px(16.0)
+        .px(TRAY_PAD_X)
         .py(8.0)
         .center_y()
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
@@ -150,6 +155,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
             row()
                 .key("notification-tray-view-all")
                 .px(4.0)
+                .mx(-4.0)
                 .py(2.0)
                 .radius(theme.kit.radius.xs)
                 .hover(theme.colors.hover_subtle)
@@ -179,7 +185,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         .anchor_key("toolbar-notifications")
         .placement(Placement::BottomEnd)
         .gutter(8.0)
-        .width(400.0)
+        .width(408.0)
         .padding(1.0)
         .open(true)
         .on_close(|s: &mut AppState| {

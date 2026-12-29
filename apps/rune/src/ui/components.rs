@@ -71,7 +71,7 @@ pub(crate) use row_menu::{HasRowMenu, item_subject, lit_row, menu_button};
 pub use segmented::SegmentedControl;
 pub use switch::Switch;
 pub(crate) use table::{Column, DataTable, data_table, table_content};
-pub(crate) use tabs::{page_tab, page_tabs};
+pub(crate) use tabs::{page_tab, page_tabs, page_tabs_beside};
 pub use toasts::mount_toasts;
 
 pub use link_routing::{InAppPage, open_external_url, open_markdown_link, resolve_in_app_route};
