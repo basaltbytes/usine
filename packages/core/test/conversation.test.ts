@@ -57,6 +57,7 @@ import {
   moveToInstance,
   placed,
   posted,
+  canReplace,
   keepCancel,
   requestCancel,
   requeueTurn,
@@ -429,6 +430,28 @@ it("keeps the member, time, and usage of a canceled end when another member aske
   const canceled = cancelTurn(running("t1", 1), at(4), grace, usage(10));
   const kept = keepCancel(requestCancel(running("t1", 1), ada), canceled);
   assert.deepStrictEqual(kept, canceled);
+});
+
+it("replaces a turn only from the state and the run that the writer read", () => {
+  const ada = OperatorLogin.make("ada");
+  const first = running("t1", 1);
+  const again = requeueTurn(first);
+  const ranOn = Option.getOrThrow(first.ranOn);
+  const second = startTurn(again, at(1), ranOn);
+  const end = cancelTurn(first, at(2), ada, Option.none());
+  const canceling = requestCancel(first, ada);
+  assert.deepStrictEqual(
+    [
+      canReplace(queued("t1", 1), queued("t1", 1), first),
+      canReplace(first, first, again),
+      canReplace(second, second, requeueTurn(second)),
+      canReplace(canceling, first, end),
+    ],
+    [true, true, true, true],
+  );
+  assert.isFalse(canReplace(first, queued("t1", 1), first), "the turn already started");
+  assert.isFalse(canReplace(second, first, end), "the turn runs again");
+  assert.isFalse(canReplace(canceling, first, again), "the canceled run would start again");
 });
 
 it("starts a queued turn without a cancellation", () => {

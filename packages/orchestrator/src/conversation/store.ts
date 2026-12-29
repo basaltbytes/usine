@@ -53,7 +53,10 @@ export class ConversationNotFound extends Schema.TaggedError<
   conversation: ConversationId,
 }) {}
 
-/** The stored turn is no longer in the state that a transition starts from. */
+/**
+ * The stored turn is no longer in the state or the run that a write starts from, or a member
+ * canceled the run that the write would queue again.
+ */
 export class TurnConflict extends Schema.TaggedError<
   TurnConflict,
   Brand.Brand<"@usine/orchestrator/conversation/store/TurnConflict">
@@ -143,19 +146,20 @@ export class ConversationStore extends Context.Service<
     ) => Effect.Effect<void, ConversationStoreError>;
     /**
      * Replaces the stored `from` with `to`, which must have the same ID, and returns the turn as
-     * stored. A cancellation that is stored holds: a turn that stays running keeps it, and one that
-     * succeeded or failed is stored as canceled.
+     * stored. A cancellation that is stored holds: a turn that stays running keeps it, one that
+     * succeeded or failed is stored as canceled, and one that would run again is refused with
+     * `TurnConflict`. So is a write of a run after which the turn ran again.
      */
     readonly transition: (
       from: PendingTurn | RunningTurn,
       to: PendingTurn | RunningTurn | EndedTurn,
     ) => Effect.Effect<Turn, ConversationStoreError | TurnConflict>;
     /**
-     * Records that `by` canceled the running `turn`, unless another member did first, and returns
+     * Records that `by` canceled this run of `turn`, unless another member did first, and returns
      * the stored turn, which still runs.
      */
     readonly cancel: (
-      turn: Pick<Turn, "conversation" | "id">,
+      turn: RunningTurn,
       by: OperatorLogin,
     ) => Effect.Effect<RunningTurn, ConversationStoreError | TurnConflict>;
     /**

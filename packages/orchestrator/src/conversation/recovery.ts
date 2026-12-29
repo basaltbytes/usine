@@ -1,7 +1,6 @@
 import {
   cancelTurn,
   type Conversation,
-  type ConversationId,
   isRunning,
   requeueTurn,
   type RunningTurn,
@@ -13,23 +12,26 @@ import { storedUsage } from "./usage.ts";
 import type { Active } from "./workers.ts";
 
 /**
- * Stores that `by` canceled the turn of `active`, and then stops its run. A stop of the
- * orchestrator at any moment after that leaves the turn canceled. Changes nothing when the run
- * already ended the turn.
+ * Stores that `by` canceled `turn`, and then stops its run, `active`. A stop of the orchestrator at
+ * any moment after that leaves the turn canceled. Returns false, and changes nothing, when the
+ * stored turn is no longer in the run that `turn` was read from.
  */
 export const cancelRun = Effect.fn("Conversations.cancelRun")(function* (
   store: ConversationStore["Service"],
-  conversation: ConversationId,
+  turn: RunningTurn,
   active: Active,
   by: OperatorLogin,
 ) {
-  const fields = { conversation, turn: active.turn, by };
+  const fields = { conversation: turn.conversation, turn: turn.id, by };
   yield* Effect.annotateCurrentSpan(fields);
-  yield* store.cancel({ conversation, id: active.turn }, by).pipe(
+  return yield* store.cancel(turn, by).pipe(
     Effect.tap(({ state }) => Deferred.succeed(active.cancel, state.canceledBy ?? by)),
     Effect.andThen(Effect.logInfo("Stopping a supervisor turn that a member canceled", fields)),
+    Effect.as(true),
     Effect.catchTag("TurnConflict", () =>
-      Effect.logInfo("The supervisor turn ended before its cancellation", fields),
+      Effect.logInfo("The supervisor turn's run ended before its cancellation", fields).pipe(
+        Effect.as(false),
+      ),
     ),
     // The run must stop once the store says that it does.
     Effect.uninterruptible,
@@ -92,33 +94,43 @@ const requeueLeft = Effect.fn("Conversations.requeueLeft")(function* (
  */
 export const recoverTurn = Effect.fn("Conversations.recoverTurn")(function* (
   store: ConversationStore["Service"],
-  notify: (conversation: Conversation) => Effect.Effect<void>,
   turn: RunningTurn,
 ) {
   yield* Effect.annotateCurrentSpan({ conversation: turn.conversation, turn: turn.id });
   const { canceledBy } = turn.state;
   const at = yield* DateTime.now;
-  const ended =
-    canceledBy === undefined
-      ? yield* Effect.as(requeueLeft(store, turn), Option.none())
-      : yield* cancelLeftTurn(store, turn, at, canceledBy);
-  const record = yield* store.get(turn.conversation);
-  if (Option.isSome(record)) yield* notify(record.value.conversation);
-  return ended;
+  return canceledBy === undefined
+    ? yield* Effect.as(requeueLeft(store, turn), Option.none())
+    : yield* cancelLeftTurn(store, turn, at, canceledBy);
 });
 
 /**
- * Recovers the turns that ran when the orchestrator stopped. Returns how many run again and how
- * many ended as canceled.
+ * Recovers the turns that ran when the orchestrator stopped. Returns how many run again, how many
+ * ended as canceled, and how many the store failed for. Those don't hold up the others: the worker
+ * of their conversation tries again.
  */
 export const recoverTurns = Effect.fn("Conversations.recoverTurns")(function* (
   store: ConversationStore["Service"],
   notify: (conversation: Conversation) => Effect.Effect<void>,
 ) {
-  const counts = { cut: 0, canceled: 0 };
+  const counts = { cut: 0, canceled: 0, failed: 0 };
   for (const turn of (yield* store.open).filter(isRunning)) {
-    yield* recoverTurn(store, notify, turn);
-    counts[turn.state.canceledBy === undefined ? "cut" : "canceled"] += 1;
+    const outcome = yield* Effect.gen(function* () {
+      const ended = yield* recoverTurn(store, turn);
+      if (Option.isNone(ended)) return "cut";
+      const record = yield* store.get(turn.conversation);
+      if (Option.isSome(record)) yield* notify(record.value.conversation);
+      return "canceled";
+    }).pipe(
+      Effect.catchTag("ConversationStoreError", ({ operation }) =>
+        Effect.logError("The store failed while a supervisor turn was recovered", {
+          conversation: turn.conversation,
+          turn: turn.id,
+          operation,
+        }).pipe(Effect.as("failed" as const)),
+      ),
+    );
+    counts[outcome] += 1;
   }
   return counts;
 });

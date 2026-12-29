@@ -1,4 +1,5 @@
 ---
+"@usine/core": patch
 "@usine/orchestrator": patch
 "@usine/server": patch
 ---

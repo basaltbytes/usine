@@ -411,6 +411,95 @@ describe("a conversation store that fails while a turn runs", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("stops the run that recovers a turn while a member cancels its earlier run", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const never = yield* Deferred.make<void>();
+      const scanning = yield* Deferred.make<void>();
+      const scan = yield* Deferred.make<void>();
+      const reopened = yield* Deferred.make<void>();
+      const live = yield* Ref.make(0);
+      const opened = yield* Ref.make(0);
+      const { writes, first, record } = yield* recordingEnds;
+      const refusing = yield* Ref.make(true);
+      const holding = yield* Ref.make(false);
+      const guarded = guardingEnds(store, (kind) =>
+        Effect.gen(function* () {
+          yield* record(kind);
+          if (yield* Ref.get(refusing)) return yield* full;
+        }),
+      );
+      const { layer } = yield* conversations(
+        Layer.effect(
+          ConversationStore,
+          Effect.map(ConversationStore, (stored) =>
+            ConversationStore.of({
+              ...stored,
+              // Holds the usage scan of the cancel, and no later one.
+              events: (...page) =>
+                Effect.gen(function* () {
+                  if (yield* Ref.getAndSet(holding, false)) {
+                    yield* Deferred.succeed(scanning, undefined);
+                    yield* Deferred.await(scan);
+                  }
+                  return yield* stored.events(...page);
+                }),
+            }),
+          ),
+        ).pipe(Layer.provideMerge(guarded)),
+        {
+          scripts: [script("lost"), script("never sent", Option.some(never)), script("second")],
+          sandbox: {
+            ...available,
+            open: () =>
+              Effect.acquireRelease(
+                Effect.gen(function* () {
+                  yield* Ref.update(live, (count) => count + 1);
+                  const count = yield* Ref.updateAndGet(opened, (all) => all + 1);
+                  if (count === 2) yield* Deferred.succeed(reopened, undefined);
+                  return seat;
+                }),
+                () => Ref.update(live, (count) => count - 1),
+              ),
+          },
+        },
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation, turns } = yield* service.start(request("First"), as(ada));
+        const [turn] = turns;
+        if (turn === undefined) return assert.fail("The conversation has no turn");
+        yield* first;
+        yield* TestClock.adjust("1 minute");
+        const tried = yield* writes;
+        assert.lengthOf(tried, 4, "no worker runs the turn any more");
+        yield* Ref.set(refusing, false);
+        yield* Ref.set(holding, true);
+        const canceling = yield* service.cancel(conversation.id, turn.id, grace.login).pipe(
+          Effect.andThen((canceled) =>
+            Effect.all({
+              canceled: Effect.succeed(canceled),
+              live: Ref.get(live),
+              opened: Ref.get(opened),
+            }),
+          ),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Deferred.await(scanning);
+        yield* service.post(conversation.id, message("Second"), as(ada));
+        yield* Deferred.await(reopened);
+        yield* Deferred.succeed(scan, undefined);
+        const stopped = yield* Fiber.join(canceling);
+        assert.strictEqual(stopped.canceled.state._tag, "Canceled");
+        assert.isAtMost(stopped.live, stopped.opened - 2, "the second run ended its session");
+        const after = yield* TestClock.withLive(
+          until(conversation.id, (all) => all[1]?.state._tag === "Succeeded"),
+        );
+        assert.deepStrictEqual(states(after.turns), ["Canceled", "Succeeded"]);
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
   it.live("ends a session that waits to offer an event when its events can't be stored", () =>
     Effect.gen(function* () {
       const store = yield* memoryStore;

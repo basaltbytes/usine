@@ -602,8 +602,9 @@ export const conversationsLayer = Layer.effect(
         const left = Option.flatMap(record, ({ turns }) =>
           Option.fromUndefinedOr(turns.find(isRunning)),
         );
-        if (Option.isSome(left)) {
-          const ended = yield* recoverTurn(store, notify, left.value);
+        if (Option.isSome(record) && Option.isSome(left)) {
+          const ended = yield* recoverTurn(store, left.value);
+          yield* notify(record.value.conversation);
           if (Option.isSome(ended)) yield* followUp(ended.value);
           continue;
         }
@@ -730,7 +731,7 @@ export const conversationsLayer = Layer.effect(
     );
 
     const recover = Effect.gen(function* () {
-      const { cut, canceled } = yield* recoverTurns(store, notify);
+      const { cut, canceled, failed } = yield* recoverTurns(store, notify);
       // Before reading the queued turns, so that the follow-ups that a stop left out run too.
       yield* permissions.recover;
       const open = yield* store.open;
@@ -739,6 +740,7 @@ export const conversationsLayer = Layer.effect(
       yield* Effect.logInfo("Conversations recovered", {
         cut,
         canceled,
+        failed,
         conversations: waiting.size,
       });
     }).pipe(
@@ -779,27 +781,26 @@ export const conversationsLayer = Layer.effect(
     yield* dispatchEvents(instances, status, postEvent, announce);
 
     /**
-     * Cancels a turn that was read as running. When its run left it as running, or no worker runs
-     * it, stores the cancellation itself, so that the next start doesn't run the turn again.
-     * Returns `None` when the turn's state changed first.
+     * Cancels `turn`, which was read as running. Stops its run, or stores the canceled end itself
+     * when no worker runs the turn, so that nothing runs it again. Returns `None` when the turn must
+     * be read again: its run stopped, or the turn changed first.
      */
     const cancelRunning = Effect.fn("Conversations.cancelRunning")(function* (
       conversation: Conversation,
-      id: TurnId,
+      turn: RunningTurn,
       by: OperatorLogin,
     ) {
-      yield* Effect.annotateCurrentSpan({ conversation: conversation.id, turn: id });
+      yield* Effect.annotateCurrentSpan({ conversation: conversation.id, turn: turn.id });
       const running = yield* SynchronizedRef.get(workers);
-      const active = activeOn(running, conversation.id, id);
-      if (Option.isSome(active)) {
-        yield* cancelRun(store, conversation.id, active.value, by);
-        yield* Deferred.await(active.value.ended);
+      const active = activeOn(running, conversation.id, turn.id);
+      if (Option.isSome(active) && !(yield* Deferred.isDone(active.value.ended))) {
+        // After a conflict, `active` can be a later run, which this cancellation doesn't stop.
+        if (yield* cancelRun(store, turn, active.value, by))
+          yield* Deferred.await(active.value.ended);
+        return Option.none<Turn>();
       }
-      const { turns } = yield* readable(conversation.id);
-      const left = turns.find((turn) => turn.id === id);
-      if (left === undefined || !isRunning(left)) return Option.none<Turn>();
       const at = yield* now;
-      const canceled = yield* cancelLeftTurn(store, left, at, by);
+      const canceled = yield* cancelLeftTurn(store, turn, at, by);
       if (Option.isNone(canceled)) return Option.none<Turn>();
       yield* notify(conversation);
       yield* followUp(canceled.value);
@@ -822,7 +823,7 @@ export const conversationsLayer = Layer.effect(
         const turn = turns.find(({ id: candidate }) => candidate === turnId);
         if (turn === undefined) return yield* TurnNotFound.make({ conversation: id, turn: turnId });
         if (isRunning(turn)) {
-          const canceled = yield* cancelRunning(conversation, turnId, by);
+          const canceled = yield* cancelRunning(conversation, turn, by);
           if (Option.isSome(canceled)) return canceled.value;
           continue;
         }

@@ -40,6 +40,7 @@ import {
   posted,
   Reply,
   restartTurn,
+  requeueTurn,
   startTurn,
   succeedTurn,
   type RunningTurn,
@@ -435,9 +436,9 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             [],
           );
           const queued = yield* queuedOf(created.turns[0]);
-          const early = yield* store.cancel(queued, member.login).pipe(Effect.flip);
-          assert.strictEqual(early._tag, "TurnConflict", "a queued turn has no run to stop");
           const running = startTurn(queued, at(2), onInstance);
+          const early = yield* store.cancel(running, member.login).pipe(Effect.flip);
+          assert.strictEqual(early._tag, "TurnConflict", "a queued turn has no run to stop");
           yield* store.transition(queued, running);
           yield* store.transition(running, restartTurn(running, "starting"));
           yield* store.cancel(running, member.login);
@@ -449,6 +450,63 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           assert(turn?.state._tag === "Running");
           assert.strictEqual(turn.state.canceledBy, member.login);
           assert.strictEqual(turn.restarted, "replayed");
+        }),
+      ),
+    );
+
+    it.effect("queues no run again that a member canceled", () =>
+      withStore((store) =>
+        Effect.gen(function* () {
+          const conversation = conversationOf("c1", 1);
+          const created = yield* store.create(
+            conversation,
+            postTo(conversation, "t1", 1, "first"),
+            [],
+          );
+          const queued = yield* queuedOf(created.turns[0]);
+          const running = startTurn(queued, at(2), onInstance);
+          yield* store.transition(queued, running);
+          const canceling = yield* store.cancel(running, member.login);
+          const refused = yield* store.transition(running, requeueTurn(running)).pipe(Effect.flip);
+          assert.strictEqual(refused._tag, "TurnConflict");
+          const open = yield* store.open;
+          assert.deepStrictEqual(open, [canceling], "the cancellation stays stored");
+        }),
+      ),
+    );
+
+    it.effect("refuses the writes of a run after which the turn ran again", () =>
+      withStore((store) =>
+        Effect.gen(function* () {
+          const conversation = conversationOf("c1", 1);
+          const created = yield* store.create(
+            conversation,
+            postTo(conversation, "t1", 1, "first"),
+            [],
+          );
+          const queued = yield* queuedOf(created.turns[0]);
+          const first = startTurn(queued, at(2), onInstance);
+          yield* store.transition(queued, first);
+          const again = requeueTurn(first);
+          yield* store.transition(first, again);
+          // Both runs can start in the same millisecond.
+          const second = startTurn(again, at(2), onInstance);
+          yield* store.transition(again, second);
+          const late = yield* Effect.all([
+            Effect.flip(store.cancel(first, member.login)),
+            Effect.flip(
+              store.transition(first, cancelTurn(first, at(3), member.login, Option.none())),
+            ),
+            Effect.flip(endLate(store, first, "answer")),
+          ]);
+          assert.deepStrictEqual(
+            late.map(({ _tag }) => _tag),
+            ["TurnConflict", "TurnConflict", "TurnConflict"],
+          );
+          const open = yield* store.open;
+          assert.deepStrictEqual(open, [second]);
+          const stopped = yield* store.cancel(second, member.login);
+          assert.strictEqual(stopped.state.canceledBy, member.login);
         }),
       ),
     );
