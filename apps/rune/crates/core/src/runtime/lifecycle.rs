@@ -344,14 +344,14 @@ impl RuntimeActor {
                     .and_then(|id| self.saved_remote_token(&id, &origin));
                 // The user can take a while to answer the keychain.
                 Reconnect {
-                    since: Instant::now(),
+                    since: tokio::time::Instant::now(),
                     saved_token,
                 }
             }
         };
         let from_keychain = reconnect.saved_token.is_some();
         let preflight = match self
-            .preflight_remote(&origin, reconnect.saved_token.clone(), cli_token, cmd_rx)
+            .preflight_remote(&origin, reconnect.saved_token.as_ref(), cli_token, cmd_rx)
             .await
         {
             Ok(preflight) => preflight,

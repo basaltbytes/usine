@@ -3,39 +3,43 @@ use tokio::sync::mpsc;
 
 use super::*;
 use crate::api::client::tests::transport::serve;
-use crate::commands::ServerSnapshot;
 use crate::config::PersistedConfig;
 use crate::runtime::RuntimeHandle;
-use crate::runtime::reconnect::ReconnectSchedule;
 
-struct Reconnect {
-    handle: RuntimeHandle,
-    sink: Arc<EventRecorder>,
+pub(super) struct Reconnect {
+    pub(super) handle: RuntimeHandle,
+    pub(super) sink: Arc<EventRecorder>,
     store: Arc<MemorySecretStore>,
     _tmp: TempDir,
 }
 
-fn reconnect(origin: String) -> Reconnect {
-    reconnect_within(origin, Duration::from_secs(300))
-}
-
-fn reconnect_within(origin: String, period: Duration) -> Reconnect {
+pub(super) fn reconnect(origin: String) -> Reconnect {
     let mut config = PersistedConfig::default();
     config.upsert_remote_connection(origin, None);
-    launch_within(config, LaunchOptions::default(), Some("saved"), period)
+    launch(config, LaunchOptions::default(), Some("saved"))
 }
 
 fn launch(config: PersistedConfig, options: LaunchOptions, token: Option<&str>) -> Reconnect {
-    launch_within(config, options, token, Duration::from_secs(300))
+    let (cfg, sink, store, tmp) = configure(&config, options, token);
+    Reconnect {
+        handle: start_runtime_with_config(cfg),
+        sink,
+        store,
+        _tmp: tmp,
+    }
 }
 
-/// Launches the app, which tries for `period` to reach a remote instance that restarts.
-fn launch_within(
-    config: PersistedConfig,
+/// Saves `config`, with `token` as the sign-in of each connection, for an app that hasn't started.
+pub(super) fn configure(
+    config: &PersistedConfig,
     options: LaunchOptions,
     token: Option<&str>,
-    period: Duration,
-) -> Reconnect {
+) -> (
+    ActorStartConfig,
+    Arc<EventRecorder>,
+    Arc<MemorySecretStore>,
+    TempDir,
+) {
     let tmp = TempDir::new().unwrap();
     let paths = temp_paths(&tmp);
     config.save(&paths.config_file).unwrap();
@@ -53,18 +57,7 @@ fn launch_within(
     cfg.paths_override = Some(paths);
     cfg.client_version = "0.14.0".to_owned();
     cfg.client_contract = Some("0123456789abcdef");
-    cfg.reconnect_schedule = ReconnectSchedule {
-        first: Duration::from_millis(10),
-        longest: Duration::from_millis(40),
-        period,
-    };
-    let handle = start_runtime_with_config(cfg);
-    Reconnect {
-        handle,
-        sink,
-        store,
-        _tmp: tmp,
-    }
+    (cfg, sink, store, tmp)
 }
 
 async fn expect_reads(requests: &mut mpsc::UnboundedReceiver<String>, paths: &[&str]) {
@@ -210,7 +203,7 @@ async fn connected_operations_return_their_request_ids_on_success_and_refusal() 
     app.handle.shutdown_and_wait();
 }
 
-async fn loopback() -> (String, TcpListener) {
+pub(super) async fn loopback() -> (String, TcpListener) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     (
         format!("http://{}", listener.local_addr().unwrap()),
@@ -462,190 +455,4 @@ async fn release_only_server_can_reject_the_initial_fingerprint_and_still_connec
         })
         .await;
     app.handle.shutdown_and_wait();
-}
-
-impl Reconnect {
-    async fn wait_for_phase(&self, from: usize, phase: ServerPhase) -> ServerSnapshot {
-        self.sink
-            .wait_for(from, |event| match event {
-                BackendEvent::ServerStatusChanged(snap) if snap.phase == phase => {
-                    Some(snap.clone())
-                }
-                _ => None,
-            })
-            .await
-    }
-
-    fn phases(&self) -> Vec<ServerPhase> {
-        let events = self.sink.snapshot().into_iter();
-        events
-            .filter_map(|event| match event {
-                BackendEvent::ServerStatusChanged(snap) => Some(snap.phase),
-                _ => None,
-            })
-            .collect()
-    }
-}
-
-fn bad_gateway() -> MockReply {
-    MockReply::json(502, json!("Bad Gateway"))
-}
-
-/// Catches a launch that stops at the first 502 of a restart, from the version check or from the
-/// session check, and one that reads the keychain, which can ask the user, on each attempt.
-#[tokio::test]
-async fn launch_reaches_an_instance_that_answers_502_twice() {
-    let state = default_remote_state("0.14.0", "saved");
-    let failing = Mutex::new(vec!["/api/auth/session", "/api/versions"]);
-    let (origin, _) = spawn_mock_server(move |req| {
-        let mut failing = failing.lock().unwrap();
-        if failing.last() == Some(&req.target.as_str()) {
-            failing.pop();
-            return bad_gateway();
-        }
-        handle_remote_request(&state, req)
-    })
-    .await;
-
-    let app = reconnect(origin.clone());
-    let waiting = app.wait_for_phase(0, ServerPhase::Reconnecting).await;
-    assert_eq!(waiting.url, Some(origin));
-    assert_eq!(waiting.error, None);
-    let ready = app.wait_for_phase(0, ServerPhase::Ready).await;
-    assert_eq!(ready.restart_attempt, 0);
-    app.handle.shutdown_and_wait();
-
-    let phases = app.phases();
-    assert!(!phases.contains(&ServerPhase::Error), "{phases:?}");
-    let keychain_reads = phases
-        .iter()
-        .filter(|phase| **phase == ServerPhase::CheckingSavedSignIn);
-    assert_eq!(keychain_reads.count(), 1, "{phases:?}");
-}
-
-/// Catches a launch that keeps the user waiting on an answer that no restart gives.
-#[tokio::test]
-async fn launch_shows_at_once_an_error_that_a_restart_cannot_explain() {
-    let mut origins = Vec::new();
-    for status in [401, 404] {
-        let (origin, _) = spawn_mock_server(move |_| MockReply::json(status, json!("No"))).await;
-        origins.push((origin, format!("HTTP {status}")));
-    }
-    // The address answers, but the TLS handshake fails, as it does for a bad certificate.
-    let (plain, listener) = loopback().await;
-    tokio::spawn(async move {
-        let mut sockets = Vec::new();
-        while let Ok((mut socket, _)) = listener.accept().await {
-            drop(socket.read(&mut [0; 4096]).await);
-            drop(socket.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n").await);
-            sockets.push(socket);
-        }
-    });
-    origins.push((plain.replace("http:", "https:"), "HTTP request".to_owned()));
-
-    for (origin, expected) in origins {
-        let app = reconnect(origin);
-        let failed = app.wait_for_phase(0, ServerPhase::Error).await;
-        app.handle.shutdown_and_wait();
-        let error = failed.error.unwrap();
-        assert!(error.contains(&expected), "{error}");
-        let phases = app.phases();
-        assert!(!phases.contains(&ServerPhase::Reconnecting), "{phases:?}");
-    }
-}
-
-/// Catches a launch that stops when nothing listens on the address yet.
-#[tokio::test]
-async fn launch_tries_again_after_a_refused_connection() {
-    let (origin, listener) = loopback().await;
-    drop(listener);
-    let app = reconnect(origin);
-    app.wait_for_phase(0, ServerPhase::Reconnecting).await;
-    app.handle.shutdown_and_wait();
-    let phases = app.phases();
-    assert!(!phases.contains(&ServerPhase::Error), "{phases:?}");
-}
-
-/// Catches attempts that never end, and a **Retry connection** that gets no time of its own.
-///
-/// The server answers each attempt, because Windows takes about two seconds to refuse a
-/// connection, which can use up the whole period.
-#[tokio::test]
-async fn attempts_end_in_the_error_and_retry_starts_over() {
-    let (origin, _) = spawn_mock_server(|_| bad_gateway()).await;
-    let app = reconnect_within(origin.clone(), Duration::from_secs(2));
-    app.wait_for_phase(0, ServerPhase::Reconnecting).await;
-    let failed = app.wait_for_phase(0, ServerPhase::Error).await;
-    assert!(failed.error.unwrap().contains(&origin));
-
-    let retried = app.sink.len();
-    assert!(app.handle.send(AppCommand::RetryServer));
-    app.wait_for_phase(retried, ServerPhase::Reconnecting).await;
-    app.wait_for_phase(retried, ServerPhase::Error).await;
-    app.handle.shutdown_and_wait();
-}
-
-/// Catches an attempt that connects again after the user signed out.
-#[tokio::test]
-async fn sign_out_stops_the_attempts_to_connect_again() {
-    let (origin, requests) = spawn_mock_server(|_| bad_gateway()).await;
-    let app = reconnect(origin);
-    app.wait_for_phase(0, ServerPhase::Reconnecting).await;
-    assert!(app.handle.send(AppCommand::SignOut {
-        revoke_remote: false
-    }));
-    app.sink
-        .wait_for(0, |event| {
-            matches!(event, BackendEvent::SignedOut { .. }).then_some(())
-        })
-        .await;
-    let sent = requests.lock().unwrap().len();
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    app.handle.shutdown_and_wait();
-    assert_eq!(requests.lock().unwrap().len(), sent);
-}
-
-/// Catches an open app that a restart sends back to the boot screen, or that keeps showing what it
-/// read before the restart.
-#[tokio::test]
-async fn an_open_app_stays_open_through_a_restart_and_reads_its_page_again() {
-    let state = default_remote_state("0.14.0", "saved");
-    let streams = Mutex::new(0);
-    let (origin, _) = spawn_mock_server(move |req| {
-        let reply = handle_remote_request(&state, req);
-        let MockReply::Sse { body, .. } = reply else {
-            return reply;
-        };
-        let mut streams = streams.lock().unwrap();
-        *streams += 1;
-        match *streams {
-            1 => MockReply::Sse {
-                body,
-                keep_open: false,
-            },
-            2 => bad_gateway(),
-            _ => MockReply::Sse {
-                body,
-                keep_open: true,
-            },
-        }
-    })
-    .await;
-
-    let app = reconnect(origin);
-    let mut reset = false;
-    app.sink
-        .wait_for(0, |event| {
-            reset |= matches!(event, BackendEvent::DetailsReset);
-            (reset && matches!(event, BackendEvent::OverviewLoaded(_))).then_some(())
-        })
-        .await;
-    let phases = app.phases();
-    app.handle.shutdown_and_wait();
-    let opened = phases.iter().position(|phase| *phase == ServerPhase::Ready);
-    let rest = &phases[opened.unwrap()..];
-    assert!(
-        rest.iter().all(|phase| *phase == ServerPhase::Ready),
-        "{phases:?}"
-    );
 }

@@ -12,7 +12,7 @@ use crate::auth_flow::{
 };
 use crate::commands::{AppCommand, BackendEvent, SetupManifestState};
 use crate::runtime::actor::{BootOutcome, RuntimeActor};
-use crate::runtime::browser_auth::RedactedUrl;
+use crate::runtime::browser_auth::{RedactedToken, RedactedUrl};
 use crate::runtime::fetch::InternalEvent;
 use crate::runtime::refresh::{RefreshSlot, SlotOptions};
 use crate::version_gate::{VersionGateState, evaluate_versions};
@@ -56,7 +56,7 @@ impl RuntimeActor {
     pub(super) async fn preflight_remote(
         &mut self,
         origin: &str,
-        saved_token: Option<String>,
+        saved_token: Option<&RedactedToken>,
         cli_token: Option<String>,
         cmd_rx: &mut mpsc::UnboundedReceiver<AppCommand>,
     ) -> Result<RemotePreflight, PreflightError> {
@@ -97,7 +97,7 @@ impl RuntimeActor {
         &mut self,
         origin: &str,
         public: UsineClient,
-        token: String,
+        token: &RedactedToken,
         cmd_rx: &mut mpsc::UnboundedReceiver<AppCommand>,
     ) -> Result<RemotePreflight, PreflightError> {
         // Use the embedded fingerprint until /versions identifies a release-only server.
@@ -107,7 +107,7 @@ impl RuntimeActor {
                 .to_owned()
         });
         let client = public
-            .with_device_token(token)
+            .with_device_token(token.as_str())
             .map_err(PreflightError::Error)?
             .with_client_version(header.clone());
         let info_client = self

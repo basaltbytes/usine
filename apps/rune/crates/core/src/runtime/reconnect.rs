@@ -1,39 +1,26 @@
 //! Connects again to a remote instance that a restart keeps from answering.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use tokio::time::Instant;
 use tracing::{debug, info, warn};
 
 use crate::api::client::ApiError;
 use crate::commands::ServerPhase;
 use crate::runtime::actor::RuntimeActor;
+use crate::runtime::browser_auth::RedactedToken;
 use crate::runtime::fetch::InternalEvent;
 
-/// When the app tries again. The delay doubles from `first` to `longest`.
-#[derive(Clone, Copy)]
-pub(super) struct ReconnectSchedule {
-    pub first: Duration,
-    pub longest: Duration,
-    /// How long after the first attempt the app stops: an upgrade takes up to five minutes.
-    pub period: Duration,
-}
+const FIRST_DELAY: Duration = Duration::from_secs(1);
+const LONGEST_DELAY: Duration = Duration::from_secs(10);
 
-impl Default for ReconnectSchedule {
-    fn default() -> Self {
-        Self {
-            first: Duration::from_secs(1),
-            longest: Duration::from_secs(10),
-            period: Duration::from_secs(5 * 60),
-        }
-    }
-}
+/// How long after the first attempt the app stops: an upgrade takes up to five minutes.
+const PERIOD: Duration = Duration::from_secs(5 * 60);
 
-impl ReconnectSchedule {
-    /// The delay before `attempt`, which is 1 for the first one after a failure.
-    fn delay(&self, attempt: u32) -> Duration {
-        let factor = 2u32.saturating_pow(attempt.saturating_sub(1));
-        self.first.saturating_mul(factor).min(self.longest)
-    }
+/// The delay before `attempt`, which is 1 for the first one after a failure.
+fn delay_before(attempt: u32) -> Duration {
+    let factor = 2u32.saturating_pow(attempt.saturating_sub(1));
+    FIRST_DELAY.saturating_mul(factor).min(LONGEST_DELAY)
 }
 
 /// The attempts to reach a remote instance, kept between two of them.
@@ -41,12 +28,12 @@ pub(super) struct Reconnect {
     /// When the first attempt started.
     pub since: Instant,
     /// What the secret store had at the first attempt. Each read of it can ask the user.
-    pub saved_token: Option<String>,
+    pub saved_token: Option<RedactedToken>,
 }
 
 impl RuntimeActor {
-    /// Schedules another attempt to connect to `origin` when a restart can explain `err` and the
-    /// schedule has time left. Shows the error otherwise.
+    /// Schedules another attempt to connect to `origin` when a restart can explain `err` and
+    /// `PERIOD` isn't over. Shows the error otherwise.
     pub(super) fn on_remote_unreachable(
         &mut self,
         origin: &str,
@@ -57,7 +44,7 @@ impl RuntimeActor {
     ) {
         let elapsed = reconnect.since.elapsed();
         let restart = err.restart_explains();
-        if !restart || elapsed >= self.reconnect_schedule.period {
+        if !restart || elapsed >= PERIOD {
             warn!(
                 %origin, error = %err, restart, failed_attempt,
                 elapsed_ms = elapsed.as_millis() as u64,
@@ -71,7 +58,7 @@ impl RuntimeActor {
         }
 
         let attempt = failed_attempt + 1;
-        let delay = self.reconnect_schedule.delay(attempt);
+        let delay = delay_before(attempt);
         info!(
             %origin, error = %err, attempt,
             delay_ms = delay.as_millis() as u64,
@@ -84,7 +71,8 @@ impl RuntimeActor {
         self.schedule_boot(delay, gen_id);
     }
 
-    /// Stops the attempts to connect again, such as when the user signs out.
+    /// Stops the attempts to connect again, as when the user signs out or chooses another
+    /// connection, and forgets the saved token.
     pub(super) fn cancel_reconnect(&mut self) {
         if self.reconnect.take().is_none() {
             return;
@@ -98,8 +86,9 @@ impl RuntimeActor {
     /// Boots the active target after `delay`, unless generation `gen_id` has ended by then.
     pub(super) fn schedule_boot(&self, delay: Duration, gen_id: u64) {
         let tx = self.internal_tx.clone();
+        let due = Instant::now() + delay;
         tokio::spawn(async move {
-            tokio::time::sleep(delay).await;
+            tokio::time::sleep_until(due).await;
             if tx
                 .send(InternalEvent::RestartDue { generation: gen_id })
                 .is_err()

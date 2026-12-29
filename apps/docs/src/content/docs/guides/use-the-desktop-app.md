@@ -102,7 +102,7 @@ Select your account at the bottom of the sidebar and choose **Connections…**, 
 
 The app uses HTTP/2 when the remote server offers it and also supports HTTP/1.1. It requests Brotli or gzip compression for API responses. The live event stream stays uncompressed.
 
-If a remote instance doesn't answer when the app connects, for example because it restarts for an upgrade, the app shows **Reconnecting to remote instance** and keeps trying for five minutes. It does this when the address refuses the connection, times out, or answers with HTTP 502, 503, or 504. You can open **Connections…** in the meantime. After five minutes, or at once for any other error, the app shows the error and **Retry connection**. If an open app loses its connection, the page stays open, and the app reconnects and updates it when the instance is back.
+If a remote instance doesn't answer when the app connects, for example because it restarts for an upgrade, the app shows **Reconnecting to remote instance** and keeps trying for five minutes. It does this when the address refuses the connection, times out, or answers with HTTP 502, 503, or 504. You can open **Connections…** in the meantime. After five minutes, or at once for most other errors, the app shows the error and **Retry connection**. If the instance rejects the saved token, the app opens sign-in instead. If the app and the instance use incompatible APIs, the app shows which side to update. If an open app loses its connection, the page stays open, and the app reconnects and updates it when the instance is back.
 
 Connection names, folder paths, and remote origins are saved in `usine-rune/config.json` under your platform's configuration directory. Bearer tokens are never written to `config.json`.
 
