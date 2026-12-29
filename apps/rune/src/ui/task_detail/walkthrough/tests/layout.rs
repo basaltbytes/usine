@@ -1,10 +1,10 @@
 //! What fits, wraps, and scrolls in the blocks of a walkthrough.
 
-use rune::{ElementInfo, Runtime};
-use serde_json::json;
+use rune::render::{KIND_GLYPH, KIND_RECT};
+use rune::{ElementInfo, Runtime, ScrollBars};
+use serde_json::{Value, json};
 
-use super::build_with_payload;
-use crate::state::AppState;
+use crate::state::{AppState, StepOutputCache};
 use crate::ui::markdown::plain_markdown_el;
 use crate::ui::tests_design::keyed;
 use crate::ui::tests_layout::mount_scene;
@@ -16,6 +16,26 @@ fn scene(size: (f32, f32)) -> Runtime<AppState> {
     mount_scene("task-walkthrough", size, |_| {}).0
 }
 
+/// A walkthrough at [`NARROW`] with one section of `blocks`, about `files`.
+fn page(files: Value, blocks: Value) -> Runtime<AppState> {
+    let payload = json!({
+        "format": 2, "walkthrough": 1, "title": "Page", "commit": "a91f4c82d1b20e31",
+        "headDistance": 0, "lang": "en", "meta": {}, "files": files,
+        "nav": [{"kind": "section", "label": "Page", "ref": "page"}],
+        "sections": [{"id": "page", "title": "Page", "hash": "s", "blocks": blocks}],
+        "errors": [], "sourcePath": "walkthroughs/page.md"
+    });
+    let show = |state: &mut AppState| {
+        let task = state.active_task.as_mut().expect("a task");
+        task.walkthrough.active_section = Some("page".to_owned());
+        task.outputs_cache.insert(
+            ("run-142".to_owned(), "walkthrough".to_owned()),
+            StepOutputCache::from_walkthrough_json(payload),
+        );
+    };
+    mount_scene("task-walkthrough", NARROW, show).0
+}
+
 fn right(e: &ElementInfo) -> f32 {
     e.rect[0] + e.rect[2]
 }
@@ -24,108 +44,238 @@ fn bottom(e: &ElementInfo) -> f32 {
     e.rect[1] + e.rect[3]
 }
 
-fn with_text<'a>(elements: &'a [ElementInfo], text: &str) -> &'a ElementInfo {
-    let mut found = elements.iter().filter(|e| e.text.as_deref() == Some(text));
-    found.next().unwrap_or_else(|| panic!("no text {text}"))
+fn middle(e: &ElementInfo) -> f32 {
+    e.rect[1] + e.rect[3] / 2.0
+}
+
+/// The texts inside the element `key`.
+fn texts_in<'a>(elements: &'a [ElementInfo], key: &str) -> Vec<&'a ElementInfo> {
+    let within = format!("{}/", keyed(elements, key).path);
+    let texts = elements.iter().filter(|e| e.text.is_some());
+    texts.filter(|e| e.path.starts_with(&within)).collect()
+}
+
+/// The first text that contains `text` inside the element `key`.
+fn text_in<'a>(elements: &'a [ElementInfo], key: &str, text: &str) -> &'a ElementInfo {
+    let mut found = texts_in(elements, key).into_iter();
+    found
+        .find(|e| e.text.as_deref().is_some_and(|t| t.contains(text)))
+        .unwrap_or_else(|| panic!("no text {text} in {key}"))
+}
+
+/// Checks that no line of the text `e` is wider than its box.
+#[track_caller]
+fn assert_fits(e: &ElementInfo) {
+    let [width, _] = e.text_size.expect("a text");
+    assert!(width <= e.rect[2] + 0.5, "{width} in {:?}", e.rect);
+}
+
+/// Checks that a cut path still shows its file name to the last letter.
+#[track_caller]
+fn assert_shows_file_name(rt: &Runtime<AppState>, e: &ElementInfo) {
+    let path = e.text.as_deref().expect("a path");
+    let name = path.rfind('/').map_or(0, |slash| slash + 1);
+    // One letter in from each edge, so that neither point is on the ellipsis.
+    let at = |x: f32| rt.text_offset_at(&e.path, x, middle(e)).expect("a byte");
+    let shown = [at(e.rect[0] + 10.0), at(right(e) - 10.0)];
+    assert!(e.text_cut, "{path} is cut");
+    assert!(
+        shown[0] <= name && shown[1] + 2 >= path.len(),
+        "{path} shows {shown:?}"
+    );
 }
 
 /// Catches a table that grows to its longest line instead of wrapping it.
 #[test]
 fn a_table_that_fits_wraps_its_text() {
     let elements = scene(DEFAULT).elements();
-    let table = keyed(&elements, "wt-block-1-3");
-    let note = with_text(
-        &elements,
-        "Kept intact when live tail responses return an empty cursor list.",
-    );
-    assert!(right(note) <= right(table), "{note:?}");
+    let block = "wt-block-1-3";
+    let note = text_in(&elements, block, "Kept intact when live tail responses");
+    assert!(right(note) <= right(keyed(&elements, block)), "{note:?}");
     assert!(note.rect[3] > 30.0, "two lines: {note:?}");
 }
 
-/// Catches a narrow column whose heading or long word runs into the next column.
+const HEADS: [&str; 3] = ["Authentication", "Backward compatible", "Rate"];
+const LONG_PATH: &str = "packages/orchestrator/src/internal/reconciliation/supervisors.ts";
+const LONG_NOTE: &str =
+    "settings.authentication.providers.github.appPrivateKeyDescription.helpText";
+
+/// Tables with long words and too many columns, one block for each kind.
+fn wide_tables() -> Runtime<AppState> {
+    let heads = [HEADS; 4].concat();
+    let code = json!({"c": LONG_PATH});
+    let translated = |path: &str, lang: &str| {
+        json!({"path": path, "status": "M", "lang": lang, "additions": 1, "deletions": 1,
+            "entries": {"new": 1, "updated": 1, "removed": 1}, "note": LONG_NOTE})
+    };
+    page(
+        json!([]),
+        json!([
+            {"b": "matrix", "head": heads,
+                "rows": [{"label": "row", "cells": vec![true; 12]}]},
+            {"b": "table", "head": [], "rows": [vec![[&code]; 8]]},
+            {"b": "i18n", "rows": [translated("i18n/fr.po", "fr"), translated("i18n/en.po", "en")]},
+            {"b": "fields", "rows": [{"name": "field", "kind": "u64", "badges": [], "tags": [],
+                "note": [&code]}]},
+        ]),
+    )
+}
+
+/// Catches a heading or a long word that runs into the next column.
 #[test]
 fn the_words_of_a_table_stay_in_their_columns() {
-    let heads = ["Authentication", "Backward compatible", "Rate"];
-    let path = "packages/orchestrator/src/internal/reconciliation/supervisors.ts";
-    let twelve = [heads; 4].concat();
-    let code = json!({"c": path});
-    let blocks = json!([
-        {"b": "matrix", "head": twelve,
-            "rows": [{"label": "row", "cells": vec![true; 12]}]},
-        {"b": "table", "head": vec![["Head"]; 8], "rows": [vec![[&code]; 8]]},
-    ]);
-    let (rt, _rx) = build_with_payload(
-        json!({
-            "format": 2, "walkthrough": 1, "title": "Words", "commit": "a91f4c82d1b20e31",
-            "headDistance": 0, "lang": "en", "meta": {}, "files": [],
-            "nav": [{"kind": "section", "label": "Words", "ref": "words"}],
-            "sections": [{"id": "words", "title": "Words", "hash": "s", "blocks": blocks}],
-            "errors": [], "sourcePath": "walkthroughs/words.md"
-        }),
-        true,
-    );
-    let elements = rt.elements();
-    let starting = |text: &str| -> Vec<&ElementInfo> {
-        let found = elements.iter();
-        found
-            .filter(|e| e.text.as_ref().is_some_and(|t| t.contains(text)))
-            .collect()
-    };
-    let mut titles: Vec<_> = heads.iter().flat_map(|head| starting(head)).collect();
-    titles.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
-    let paths = starting(path);
-    assert_eq!((titles.len(), paths.len()), (12, 8));
-    for row in [titles, paths] {
+    let elements = wide_tables().elements();
+    let heads = texts_in(&elements, "wt-block-0-0");
+    let heads: Vec<_> = heads
+        .into_iter()
+        .filter(|e| HEADS.contains(&e.text.as_deref().unwrap_or_default()))
+        .collect();
+    let paths = texts_in(&elements, "wt-block-0-1");
+    assert_eq!((heads.len(), paths.len()), (12, 8));
+    for row in [&heads, &paths] {
         for pair in row.windows(2) {
             assert!(right(pair[0]) <= pair[1].rect[0], "{pair:?}");
         }
     }
+    let note = text_in(&elements, "wt-block-0-2", LONG_NOTE);
+    let language = text_in(&elements, "wt-block-0-2", "Language");
+    assert!(right(note) <= language.rect[0], "{note:?}");
+    for text in heads.into_iter().chain(paths.iter().copied()).chain([note]) {
+        assert_fits(text);
+    }
+    for text in paths.into_iter().chain([note]) {
+        assert!(text.rect[3] > 30.0, "more than one line: {text:?}");
+    }
 }
 
-/// Catches the switch that covers the link to GitHub, and a file name cut to nothing.
+/// Catches a table whose last column stays out of reach, also in a table without headings.
+#[test]
+fn a_wide_table_scrolls_to_its_last_column() {
+    let mut rt = wide_tables();
+    for area in [
+        "wt-block-0-0-scroll",
+        "wt-block-0-1-scroll",
+        "wt-block-0-2-table-scroll",
+        "wt-block-0-3-scroll",
+    ] {
+        let end = |rt: &Runtime<AppState>| {
+            let elements = rt.elements();
+            let texts = texts_in(&elements, area).into_iter();
+            texts.map(right).fold(0.0, f32::max) - right(keyed(&elements, area))
+        };
+        assert!(end(&rt) > 0.0, "{area} has to scroll");
+        scroll_to_end(&mut rt, area);
+        assert!(end(&rt) <= 0.0, "{area} ends {} too far", end(&rt));
+    }
+}
+
+fn scroll_to_end(rt: &mut Runtime<AppState>, area: &str) {
+    let at = area.to_owned();
+    rt.update(move |_, tx| tx.scroll_to_instant(at, 10_000.0, 0.0));
+    rt.frame(1.0 / 60.0);
+}
+
+/// Catches a file name that is cut to nothing beside the view switch.
 #[test]
 fn a_narrow_code_header_keeps_the_file_name_and_the_link() {
-    let elements = scene(NARROW).elements();
+    let rt = scene(NARROW);
+    let elements = rt.elements();
     let block = "wt-block-1-2";
-    let file = with_text(&elements, "src/state/transcript_reducer.rs");
+    let toggle = format!("{block}-toggle");
+    assert_shows_file_name(&rt, text_in(&elements, &toggle, "transcript_reducer.rs"));
+    assert_fits(text_in(&elements, &toggle, "lines 114"));
     let link = keyed(&elements, &format!("{block}-github"));
     let switch = keyed(&elements, &format!("{block}-view"));
-    assert!(file.rect[2] > 140.0, "{file:?}");
     assert!(right(link) <= right(keyed(&elements, block)), "{link:?}");
     assert!(bottom(link) <= switch.rect[1], "{link:?} {switch:?}");
 }
 
-/// Catches the path of a changed file that drops below its status.
+/// Catches the path of a changed file that drops below its status, or that the counts leave no
+/// room for.
 #[test]
 fn a_narrow_file_row_keeps_the_path_beside_its_status() {
-    let elements = scene(NARROW).elements();
-    let toggle = keyed(
-        &elements,
-        "wt-block-2-0:p1:src/state/transcript_reducer_test.rs-toggle",
+    let path = "packages/orchestrator/src/state/transcript_reducer_test.rs";
+    let rt = page(
+        json!([{"path": path, "status": "A", "additions": 16, "deletions": 0, "hash": "h",
+            "lang": "rust"}]),
+        json!([{"b": "files", "paths": [path]}]),
     );
-    let path = with_text(&elements, "src/state/transcript_reducer_test.rs");
-    let [status, path] = [toggle, path].map(|e| e.rect[1] + e.rect[3] / 2.0);
-    assert!((status - path).abs() < 2.0, "{status} {path}");
-    assert!(toggle.rect[3] < 30.0, "one line: {toggle:?}");
-}
-
-/// Whether the diagram in `area` starts inside it, and where its end is after a scroll to it.
-fn diagram_ends(rt: &mut Runtime<AppState>, area: &str) -> (bool, f32) {
-    let start = keyed(&rt.elements(), "diagram").rect[0];
-    let at = area.to_owned();
-    rt.update(move |_, tx| tx.scroll_to_instant(at, 10_000.0, 0.0));
-    rt.frame(1.0 / 60.0);
     let elements = rt.elements();
-    let area = keyed(&elements, area);
-    let beyond = right(keyed(&elements, "diagram")) - right(area);
-    (start >= area.rect[0], beyond)
+    let row = format!("wt-block-0-0:p0:{path}");
+    let toggle = format!("{row}-toggle");
+    let name = text_in(&elements, &toggle, path);
+    assert_shows_file_name(&rt, name);
+    let status = text_in(&elements, &toggle, "A");
+    assert!((middle(status) - middle(name)).abs() < 2.0, "{status:?}");
+    assert!(right(status) <= name.rect[0], "{status:?} {name:?}");
+    let below = bottom(keyed(&elements, &toggle));
+    let counts = text_in(&elements, &row, "+16");
+    let viewed = keyed(&elements, &format!("{row}-viewed"));
+    for e in [counts, viewed] {
+        assert!(e.rect[1] >= below, "{e:?} is not below {below}");
+    }
 }
 
-/// Catches a diagram that is cut on both sides of its card.
+/// Catches the former path of a renamed file that is cut at the edge of its row.
+#[test]
+fn a_narrow_file_row_shows_the_whole_former_path() {
+    let old = "src/state/core/transcript_reducer.rs";
+    let rt = page(
+        json!([{"path": "short.rs", "oldPath": old, "status": "R", "additions": 2,
+            "deletions": 3, "hash": "h", "lang": "rust"}]),
+        json!([{"b": "files", "paths": ["short.rs"]}]),
+    );
+    let elements = rt.elements();
+    let former = text_in(&elements, "wt-block-0-0:p0:short.rs-toggle", old);
+    assert_fits(former);
+    assert_eq!(former.visible, former.rect);
+}
+
+/// Catches a diagram that needs scrolling although it could shrink to the default window.
+#[test]
+fn the_diagram_of_the_scene_fits_the_default_window() {
+    let elements = scene(DEFAULT).elements();
+    let area = keyed(&elements, "wt-block-1-1-diagram-scroll");
+    let diagram = keyed(&elements, "diagram");
+    assert!(diagram.rect[0] >= area.rect[0], "{diagram:?} {area:?}");
+    assert!(right(diagram) <= right(area), "{diagram:?} {area:?}");
+}
+
+/// Checks that the diagram in `area` starts inside it, and that it scrolls to its end with a bar.
+#[track_caller]
+fn assert_scrolls_whole_diagram(rt: &mut Runtime<AppState>, area: &str) {
+    // The system setting that keeps scroll bars on screen while nothing scrolls.
+    rt.set_system_scroll_bars(ScrollBars::Always);
+    rt.invalidate();
+    rt.settle_all();
+    let elements = rt.elements();
+    let ends = |elements: &[ElementInfo]| {
+        let [area, diagram] = [area, "diagram"].map(|key| keyed(elements, key));
+        [diagram.rect[0] - area.rect[0], right(diagram) - right(area)]
+    };
+    let [start, end] = ends(&elements);
+    assert!(start >= 0.0 && end > 0.0, "{start} {end}");
+    scroll_to_end(rt, area);
+    let elements = rt.elements();
+    let [_, end] = ends(&elements);
+    assert!(end <= 0.0, "{end}");
+
+    let viewport = keyed(&elements, area);
+    let around = viewport.path.rsplit_once('/').expect("a parent").0;
+    let mut thumbs = elements
+        .iter()
+        .filter(|e| e.key.as_deref() == Some("thumb") && e.path.starts_with(around));
+    let thumb = thumbs.next().expect("a scroll bar");
+    assert!(thumb.opacity > 0.0, "{thumb:?}");
+    assert!(thumb.rect[2] > thumb.rect[3], "sideways: {thumb:?}");
+    assert_eq!(thumb.visible, thumb.rect);
+    assert_eq!(thumb.fill, rt.state.theme.kit.c.border_base);
+}
+
+/// Catches a diagram that is cut on both sides of its card, or that scrolls without a bar.
 #[test]
 fn a_wide_diagram_scrolls_from_its_start_to_its_end() {
-    let (starts, beyond) = diagram_ends(&mut scene(NARROW), "wt-block-1-1-diagram-scroll");
-    assert!(starts && beyond <= 0.0, "{starts} {beyond}");
+    assert_scrolls_whole_diagram(&mut scene(NARROW), "wt-block-1-1-diagram-scroll");
 }
 
 /// Catches the same in Markdown, which draws its diagrams through Rune Kit.
@@ -143,6 +293,43 @@ fn a_wide_diagram_in_markdown_scrolls_from_its_start_to_its_end() {
     );
     rt.frame(0.0);
     rt.settle_all();
-    let (starts, beyond) = diagram_ends(&mut rt, "md-diagram-scroll-0");
-    assert!(starts && beyond <= 0.0, "{starts} {beyond}");
+    assert_scrolls_whole_diagram(&mut rt, "md-diagram-scroll-0");
+}
+
+/// Catches labels of the outline and of diagrams in capitals.
+#[test]
+fn section_labels_are_shown_as_written() {
+    let elements = scene(DEFAULT).elements();
+    text_in(&elements, "walkthrough-nav-scroll", "Implementation");
+    let (tables, _rx) = mount_scene("walkthrough-tables", DEFAULT, |_| {});
+    text_in(&tables.elements(), "wt-block-1-2", "Fields");
+}
+
+/// Catches the background of inline code that touches the words around it.
+#[test]
+fn inline_code_leaves_space_around_its_background() {
+    // The edges of glyphs are whole pixels, so a larger scale measures the space between them.
+    const SCALE: f32 = 4.0;
+    let mut rt = scene(DEFAULT);
+    let elements = rt.elements();
+    let text = text_in(&elements, "walkthrough-sections-scroll", "?after=<seq>");
+    let paint = rt.paint_subtree_at_scale(&text.path, SCALE).expect("paint");
+    let mut rects = paint.instances.iter().filter(|i| i.params[1] == KIND_RECT);
+    let code = rects.find(|i| i.fill[3] > 0.0).expect("a background").rect;
+    let glyphs = paint.instances.iter().filter(|i| i.params[1] == KIND_GLYPH);
+    let words = glyphs.map(|i| i.rect).filter(|glyph| {
+        let y = glyph[1] + glyph[3] / 2.0;
+        (code[1]..=code[1] + code[3]).contains(&y)
+    });
+    let code_end = code[0] + code[2];
+    let (mut before, mut after) = (f32::MAX, f32::MAX);
+    for [x, _, width, _] in words {
+        let center = x + width / 2.0;
+        if center < code[0] {
+            before = before.min(code[0] - x - width);
+        } else if center > code_end {
+            after = after.min(x - code_end);
+        }
+    }
+    assert!(before.min(after) >= 3.0 * SCALE, "{before} {after}");
 }

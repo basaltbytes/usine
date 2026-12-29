@@ -230,7 +230,7 @@ pub(super) fn render_i18n(
                 text(row_note.clone())
                     .font(theme.kit.ty.small)
                     .color(theme.colors.text_muted)
-                    .wrap(),
+                    .wrap_anywhere(),
             );
         }
 

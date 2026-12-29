@@ -365,7 +365,9 @@ fn render_entry_row(
         name_group = name_group.child(
             text(ctx.strings.renamed_from(old_path))
                 .font(theme.kit.ty.small)
-                .color(theme.detail_ink),
+                .color(theme.detail_ink)
+                .wrap_anywhere()
+                .shrink(),
         );
     }
 
