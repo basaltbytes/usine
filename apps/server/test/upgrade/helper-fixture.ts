@@ -55,6 +55,9 @@ sleep() {
 /** How long one run of the helper may take in real time. */
 export const helperTimeoutMs = 20_000;
 
+/** The options of a test that runs the helper once or twice. */
+export const slowCli = { timeout: 30_000 };
+
 export const run = (
   scenario:
     | "good"
