@@ -226,7 +226,8 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
     let details_expanded = task_state.expanded_step_details.contains(&run.id);
     let summary = result_summary(run, task_state, parsed_result.as_ref(), theme);
     let details = details_button(run, parsed_result.as_ref(), details_expanded, theme);
-    if summary.is_some() || details.is_some() {
+    // A succeeded run keeps its line when its result turns out to have nothing to show.
+    if run.state == "Succeeded" || summary.is_some() || details.is_some() {
         // The button is beside the paragraph, so that neither moves the runs below when it comes.
         card = card.child(
             row()

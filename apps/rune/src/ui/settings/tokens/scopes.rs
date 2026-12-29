@@ -5,7 +5,6 @@ use crate::ui::markdown::sanitize_key_segment;
 use rune::{El, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{PermissionGrant, PermissionScope, PluginOperationView};
-use usine_rune_core::commands::AppCommand;
 
 pub(super) fn scope_label(grant: &PermissionGrant) -> String {
     if grant.permission == "admin" {
@@ -305,11 +304,8 @@ fn unread_operations_el(
                 Button::new("Try again")
                     .variant(ButtonVariant::Outline)
                     .control_size(ControlSize::Regular)
-                    .disabled(state.plugin_operations_retrying)
-                    .on_press(|s: &mut AppState| {
-                        s.plugin_operations_retrying = true;
-                        s.send(AppCommand::LoadPluginOperations);
-                    })
+                    .disabled(state.plugin_operations_read.retrying())
+                    .on_press(AppState::retry_plugin_operations)
                     .build(&theme.kit)
                     .key(format!("{safe_prefix}-plugin-ops-retry")),
             ),
@@ -328,7 +324,7 @@ pub(super) fn plugin_operations_selector_el(
         .iter()
         .filter(|name| !state.plugin_operations.iter().any(|op| &op.name == *name))
         .collect();
-    let error = state.plugin_operations_error.as_deref();
+    let error = state.plugin_operations_read.error();
     if state.plugin_operations.is_empty() && unloaded.is_empty() && error.is_none() {
         return None;
     }

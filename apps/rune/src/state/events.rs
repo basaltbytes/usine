@@ -59,7 +59,7 @@ impl AppState {
                     self.interrupt_reviews();
                     self.interrupt_run_message();
                     self.setup_read = SetupRead::Idle;
-                    self.plugin_operations_retrying = false;
+                    self.plugin_operations_read.interrupt();
                     for lane in self.folded_lanes.values_mut() {
                         if matches!(lane.page, LanePage::Loading(_) | LanePage::Retry(_)) {
                             lane.page = LanePage::Next(0);

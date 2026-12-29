@@ -2,6 +2,7 @@
 
 use super::*;
 use usine_rune_core::api::types::TaskRunsPageView;
+use usine_rune_core::commands::ServerPhase;
 
 const ONE_LINE: &str = "Merged the two reducers.";
 const LONG: &str = "Rewrote the reducer.\n\nThe tests pass.";
@@ -27,25 +28,48 @@ fn load_runs(rt: &mut Runtime<AppState>, runs: &[(&str, &str)]) {
     apply_event(rt, event);
 }
 
-fn answer(rt: &mut Runtime<AppState>, run: &str, result: Result<&str, &str>) {
+/// A read of a result that the page asked for.
+struct Asked {
+    task: TaskKey,
+    run_id: String,
+    part: String,
+}
+
+/// Answers `read` at the address that it carries.
+fn answer(rt: &mut Runtime<AppState>, read: Asked, result: Result<&str, &str>) {
     let event = BackendEvent::RunTextLoaded {
-        task: page_key(142),
-        run_id: run.to_owned(),
-        part: "result".to_owned(),
+        task: read.task,
+        run_id: read.run_id,
+        part: read.part,
         result: result.map(str::to_owned).map_err(str::to_owned),
     };
     apply_event(rt, event);
 }
 
-/// The runs whose results the page asked for since the last call.
-fn asked(rx: &mut mpsc::UnboundedReceiver<AppCommand>) -> Vec<String> {
-    drain_commands(rx)
+/// The reads of `runs`, in that order: all that the page asked for since the last call.
+fn asked<const N: usize>(
+    rx: &mut mpsc::UnboundedReceiver<AppCommand>,
+    runs: [&str; N],
+) -> [Asked; N] {
+    let reads: Vec<Asked> = drain_commands(rx)
         .into_iter()
         .filter_map(|command| match command {
-            AppCommand::LoadRunText { run_id, part, .. } if part == "result" => Some(run_id),
+            AppCommand::LoadRunText { task, run_id, part } => Some(Asked { task, run_id, part }),
             _ => None,
         })
-        .collect()
+        .collect();
+    let ids: Vec<&str> = reads.iter().map(|read| read.run_id.as_str()).collect();
+    assert_eq!(ids, runs);
+    reads.try_into().ok().expect("as many reads as runs")
+}
+
+/// Loses the connection to the server, and finds it again.
+fn reconnect(rt: &mut Runtime<AppState>) {
+    let mut server = rt.state.server.clone();
+    for phase in [ServerPhase::Idle, ServerPhase::Ready] {
+        server.phase = phase;
+        apply_event(rt, BackendEvent::ServerStatusChanged(server.clone()));
+    }
 }
 
 fn shows(rt: &Runtime<AppState>, words: &str) -> bool {
@@ -69,9 +93,9 @@ fn each_succeeded_run_shows_its_first_paragraph_without_a_press() {
         ("run-1", "Succeeded"),
     ];
     load_runs(&mut rt, &runs);
-    assert_eq!(asked(&mut rx), ["run-3", "run-1"]);
+    let [latest, _] = asked(&mut rx, ["run-3", "run-1"]);
 
-    answer(&mut rt, "run-3", Ok(LONG));
+    answer(&mut rt, latest, Ok(LONG));
     assert!(shows(&rt, "Rewrote the reducer."));
     assert!(!shows(&rt, "The tests pass."), "the rest waits for Details");
     click_key(&mut rt, "task-step-details-btn-run-3");
@@ -86,7 +110,7 @@ fn each_succeeded_run_shows_its_first_paragraph_without_a_press() {
         etag: None,
     };
     apply_event(&mut rt, refreshed);
-    assert!(asked(&mut rx).is_empty(), "a refresh asked again");
+    asked(&mut rx, []);
 
     let older = BackendEvent::TaskRunsPageLoaded {
         key: page_key(142),
@@ -99,35 +123,43 @@ fn each_succeeded_run_shows_its_first_paragraph_without_a_press() {
     };
     click_key(&mut rt, "task-load-more-runs");
     apply_event(&mut rt, older);
-    assert_eq!(asked(&mut rx), ["run-0"]);
+    asked(&mut rx, ["run-0"]);
 }
 
-/// Catches a paragraph, or the **Details** button that comes with it, that pushes the runs below
-/// it down when it arrives.
+/// Catches a paragraph, the **Details** button that comes with it, or a result with nothing to
+/// show, that moves the runs below it when it arrives.
 #[test]
 fn a_result_fills_the_line_that_its_run_kept_for_it() {
-    let (mut rt, _rx) = build_task_runtime();
+    let (mut rt, mut rx) = build_task_runtime();
     let runs = [
+        ("run-5", "Succeeded"),
+        ("run-4", "Succeeded"),
         ("run-3", "Succeeded"),
         ("run-2", "Succeeded"),
         ("run-1", "Failed"),
     ];
     load_runs(&mut rt, &runs);
-    let before = (top(&rt, "task-step-run-2"), top(&rt, "task-step-run-1"));
-    answer(&mut rt, "run-3", Ok(LONG));
-    answer(&mut rt, "run-2", Ok(ONE_LINE));
+    let tops = |rt: &Runtime<AppState>| runs.map(|(id, _)| top(rt, &format!("task-step-{id}")));
+    let before = tops(&rt);
+    let reads = asked(&mut rx, ["run-5", "run-4", "run-3", "run-2"]);
+    for (read, result) in reads
+        .into_iter()
+        .zip([LONG, ONE_LINE, "[usine:outcome passed]", ""])
+    {
+        answer(&mut rt, read, Ok(result));
+        assert_eq!(before, tops(&rt), "after the result {result:?}");
+    }
     assert!(shows(&rt, ONE_LINE));
-    let after = (top(&rt, "task-step-run-2"), top(&rt, "task-step-run-1"));
-    assert_eq!(before, after);
 }
 
 /// Catches a paragraph of several lines above the view that moves the run that the operator reads.
 #[test]
 fn a_long_result_above_the_view_leaves_the_runs_in_view_in_place() {
-    let (mut rt, _rx) = build_task_runtime();
-    let ids: Vec<String> = (0..30).map(|at| format!("run-{at}")).collect();
+    let (mut rt, mut rx) = build_task_runtime();
+    let ids: [String; 30] = std::array::from_fn(|at| format!("run-{at}"));
     let runs: Vec<(&str, &str)> = ids.iter().map(|id| (id.as_str(), "Succeeded")).collect();
     load_runs(&mut rt, &runs);
+    let [first, ..] = asked(&mut rx, ids.each_ref().map(String::as_str));
     rt.pointer_move(700.0, 1000.0);
     rt.wheel(700.0, 1000.0, -1400.0);
     rt.frame(1.0 / 60.0);
@@ -143,28 +175,62 @@ fn a_long_result_above_the_view_leaves_the_runs_in_view_in_place() {
         .find(|key| top(&rt, key) > 400.0)
         .expect("a run in view");
     let before = top(&rt, &read);
-    answer(&mut rt, "run-0", Ok(&"Rewrote the reducer. ".repeat(60)));
+    let next = top(&rt, "task-step-run-1") - top(&rt, "task-step-run-0");
+    answer(&mut rt, first, Ok(&"Rewrote the reducer. ".repeat(60)));
+    let grown = top(&rt, "task-step-run-1") - top(&rt, "task-step-run-0");
+    assert!(grown > next + 1.0, "the paragraph takes several lines");
     assert!((top(&rt, &read) - before).abs() < 1.0);
 }
 
-/// Catches a failed read that leaves the line of the run loading or empty, and a page that waits
-/// forever for an answer that the actor dropped with the connection.
+/// Catches a failed read that leaves the line of the run loading or empty.
 #[test]
 fn a_result_that_did_not_arrive_can_be_read_again() {
-    use usine_rune_core::commands::ServerPhase;
     let (mut rt, mut rx) = build_task_runtime();
-    load_runs(&mut rt, &[("run-3", "Succeeded"), ("run-2", "Succeeded")]);
-    asked(&mut rx);
-    answer(&mut rt, "run-3", Err("The database is locked"));
+    load_runs(&mut rt, &[("run-3", "Succeeded")]);
+    let [read] = asked(&mut rx, ["run-3"]);
+    answer(&mut rt, read, Err("The database is locked"));
     assert!(shows(&rt, "Could not load result: The database is locked"));
     click_key(&mut rt, "task-step-details-retry-run-3");
-    assert_eq!(asked(&mut rx), ["run-3"]);
-    answer(&mut rt, "run-3", Ok(ONE_LINE));
+    let [read] = asked(&mut rx, ["run-3"]);
+    answer(&mut rt, read, Ok(ONE_LINE));
+    assert!(shows(&rt, ONE_LINE));
+}
 
-    let mut server = rt.state.server.clone();
-    for phase in [ServerPhase::Idle, ServerPhase::Ready] {
-        server.phase = phase;
-        apply_event(&mut rt, BackendEvent::ServerStatusChanged(server.clone()));
-    }
-    assert_eq!(asked(&mut rx), ["run-2"]);
+/// Catches a page that waits forever for an answer that the actor dropped with the connection, or
+/// keeps an error of it, and one that reads results while another tab is open.
+#[test]
+fn a_reconnect_reads_the_missing_results_once_the_history_is_open() {
+    let (mut rt, mut rx) = build_task_runtime();
+    let runs = [
+        ("run-3", "Succeeded"),
+        ("run-2", "Succeeded"),
+        ("run-1", "Succeeded"),
+    ];
+    load_runs(&mut rt, &runs);
+    let [arrived, failed, _outstanding] = asked(&mut rx, ["run-3", "run-2", "run-1"]);
+    answer(&mut rt, arrived, Ok(ONE_LINE));
+    answer(&mut rt, failed, Err("The database is locked"));
+
+    click_key(&mut rt, "task-tab-files");
+    reconnect(&mut rt);
+    asked(&mut rx, []);
+    click_key(&mut rt, "task-tab-result");
+    asked(&mut rx, ["run-2", "run-1"]);
+}
+
+/// Catches a run that was handed off without a way to its result, and one that reads it again when
+/// the operator closes and opens **Details** before it arrives.
+#[test]
+fn a_run_that_was_handed_off_reads_its_result_once_on_details() {
+    let (mut rt, mut rx) = build_task_runtime();
+    load_runs(&mut rt, &[("run-3", "HandedOff")]);
+    asked(&mut rx, []);
+    click_key(&mut rt, "task-step-details-btn-run-3");
+    let [read] = asked(&mut rx, ["run-3"]);
+    click_key(&mut rt, "task-step-details-btn-run-3");
+    click_key(&mut rt, "task-step-details-btn-run-3");
+    asked(&mut rx, []);
+    answer(&mut rt, read, Ok(LONG));
+    assert!(shows(&rt, "Rewrote the reducer."));
+    assert!(shows(&rt, "The tests pass."));
 }

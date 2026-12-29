@@ -17,6 +17,7 @@ pub(crate) mod login_item;
 mod merge;
 mod operations;
 mod operator_config;
+mod plugin_operations;
 pub(crate) mod preview;
 mod reader;
 mod recent;
@@ -92,6 +93,7 @@ pub(crate) use formatting::{ago_label, group_digits, relative_time_at};
 pub use hover_card::{CardKind, HoverCards};
 pub use merge::{MergeCheck, MergeConfirmation, NO_HEAD, NO_METHOD, merge_refusal};
 pub use operations::{OperationCall, OperationStatus};
+pub use plugin_operations::PluginOperationsRead;
 pub use preview::TaskPreview;
 pub use route::{Route, TabKey};
 pub use row_menu::{
@@ -252,10 +254,7 @@ pub struct AppState {
     pub plugins_error: Option<String>,
     pub plugin_preflight_busy: HashSet<String>,
     pub plugin_operations: Vec<PluginOperationView>,
-    /// Why the last read of [`Self::plugin_operations`] failed.
-    pub plugin_operations_error: Option<String>,
-    /// Whether the operator asked to read [`Self::plugin_operations`] again after a failure.
-    pub plugin_operations_retrying: bool,
+    pub plugin_operations_read: PluginOperationsRead,
     pub pending_operation_confirm: Option<OperationCall>,
     /// Whether [`Self::pending_operation_confirm`] is a button of an entry that needs attention.
     /// Then it closes with the entry.
