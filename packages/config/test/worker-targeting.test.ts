@@ -23,7 +23,7 @@ import { StreamCatalog } from "../src/stream/catalog.ts";
 import { ConfigurationFolder } from "../src/configuration/folder.ts";
 import { InstancePath } from "../src/file.ts";
 import { InstanceFolder } from "../src/instance-folder.ts";
-import { brainAdmissionProblems } from "../src/instance/admission.ts";
+import { admitsBrain, brainAdmissionProblems } from "../src/instance/admission.ts";
 import {
   eligibleWorkersForAgent,
   LoadedInstance,
@@ -296,11 +296,11 @@ describe("worker targeting", () => {
           ["usine.yaml", twoWorkerYaml],
           [
             "agents/dev.md",
-            "---\nharness: codex\nmodel: gpt-5\neffort: medium\nworkers: [worker-a, worker-b]\n---\nWork.\n",
+            "---\nharness: codex\nmodel: gpt-5\neffort: medium\nworkers: [worker-a]\n---\nWork.\n",
           ],
           [
             "projects/app/loops/run.md",
-            "---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: dev\nworkers: [worker-b]\n---\nWork.\n",
+            "---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: dev\nworkers: [worker-a, worker-b]\n---\nWork.\n",
           ],
         ]);
         const loadedOverlap = yield* folder.load(overlappingRoot);
@@ -337,7 +337,7 @@ describe("worker targeting", () => {
           ["agents/dev.md", "---\nharness: codex\nmodel: gpt-5\neffort: medium\n---\nWork.\n"],
           [
             "projects/app/loops/run.md",
-            "---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: dev\nworkers: [ghost]\n---\nWork.\n",
+            "---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: dev\nworkers: [ghost]\nselector:\n  repos: [acme/missing]\n---\nWork.\n",
           ],
         ]);
         const unknownLoopErr = yield* folder.load(unknownLoopRoot).pipe(Effect.flip);
@@ -348,9 +348,11 @@ describe("worker targeting", () => {
             message: expect.stringContaining('"ghost"'),
           }),
         );
-        expect(
-          unknownLoopErr.problems.some(({ message }) => message.includes("from the loop.")),
-        ).toBe(true);
+        // The loop's message has one line for each reference that doesn't resolve.
+        expect(unknownLoopErr.problems.flatMap(({ message }) => message.split("\n"))).toEqual([
+          expect.stringContaining("from the loop."),
+          expect.stringContaining('Unknown repositories in selector.repos: "acme/missing"'),
+        ]);
       }).pipe(Effect.scoped, Effect.provide(configLayer)),
   );
 
@@ -569,6 +571,9 @@ describe("worker targeting", () => {
         expect(
           brainAdmissionProblems(config, [untargetedAgent], []).map(({ message }) => message),
         ).toEqual([expect.stringContaining('on worker "pool-worker"')]);
+        expect(
+          config.workers.map((worker) => admitsBrain(untargetedAgent.agent.brain, worker)),
+        ).toEqual([true, false]);
 
         // A single loop narrowing the untargeted agent to dedicated-host admits it.
         const narrowedLoop = yield* parser.parseLoopFile(
@@ -600,6 +605,39 @@ describe("worker targeting", () => {
           ),
         ).toEqual([expect.stringContaining('on worker "pool-worker"')]);
       }).pipe(Effect.provide(configLayer)),
+  );
+
+  it.effect("names the placement of each worker that refuses an agent", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      const config = yield* parser.parseUsineYaml(
+        InstancePath.make("usine.yaml"),
+        `version: 2
+repos: []
+workers:
+  - name: laptop
+    kind: local
+  - name: sandboxes
+    kind: cloudflare
+    worker_url: https://usine-sandboxes.acme.workers.dev
+    access_client_id_env: USINE_CF_ACCESS_CLIENT_ID
+    access_client_secret_env: USINE_CF_ACCESS_CLIENT_SECRET
+    image: usine
+  - name: machine
+    kind: exe.dev
+`,
+      );
+      // OpenCode has no login of its own and doesn't run in a sandbox, so no worker admits it.
+      const agent = yield* parser.parseAgentFile(
+        InstancePath.make("agents/go-any.md"),
+        "---\nharness: opencode\nmodel: opencode-go/glm-5.3\neffort: low\n---\nWork.\n",
+      );
+      expect(brainAdmissionProblems(config, [agent], []).map(({ message }) => message)).toEqual([
+        expect.stringMatching(/on worker "laptop": .* at local:/),
+        expect.stringMatching(/on worker "sandboxes": .* at sandbox:/),
+        expect.stringMatching(/on worker "machine": .* at ssh:/),
+      ]);
+    }).pipe(Effect.provide(configLayer)),
   );
 
   it.effect(

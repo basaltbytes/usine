@@ -424,6 +424,27 @@ const earlierStore = (stored: LoadedInstance, labels: ReadonlyArray<Schema.JsonO
     return { open, keys, sql };
   });
 
+/**
+ * Writes `fields` into the stored loop `identifier`. Include a key that only earlier versions
+ * accept, such as `outcomeLabels`, so that the store quarantines the loop.
+ */
+const quarantineLoop = (sql: SqlClient.SqlClient, identifier: string, fields: Schema.JsonObject) =>
+  Effect.gen(function* () {
+    const LoopRow = Schema.fromJsonString(
+      Schema.Struct({ key: Schema.Json, value: Schema.JsonObject }),
+    );
+    const key = `loop:${identifier}`;
+    const rows = yield* sql<{
+      readonly value: string;
+    }>`SELECT value FROM usine_configuration_entities WHERE key = ${key}`;
+    const row = yield* Schema.decodeUnknownEffect(LoopRow)(rows[0]?.value);
+    const value = yield* Schema.encodeEffect(LoopRow)({
+      ...row,
+      value: { ...row.value, ...fields },
+    });
+    yield* sql`UPDATE usine_configuration_entities SET value = ${value} WHERE key = ${key}`;
+  });
+
 it.live("moves the labels of an earlier version into the projects that use them", () =>
   Effect.gen(function* () {
     const stored = yield* instance({ alpha: "[]", beta: "[]" });
@@ -609,23 +630,10 @@ it.live("adds the project of a quarantined loop to a used label, and narrows no 
     );
     // An earlier version stored beta's loop with outcome labels, so the store quarantines it,
     // and validation doesn't read the labels that it uses.
-    const rows = yield* sql<{
-      readonly value: string;
-    }>`SELECT value FROM usine_configuration_entities WHERE key = 'loop:beta/triage'`;
-    const row = yield* Schema.decodeUnknownEffect(
-      Schema.fromJsonString(Schema.Struct({ key: Schema.Json, value: Schema.JsonObject })),
-    )(rows[0]?.value);
-    const quarantined = yield* Schema.encodeEffect(
-      Schema.fromJsonString(Schema.Struct({ key: Schema.Json, value: Schema.JsonObject })),
-    )({
-      ...row,
-      value: {
-        ...row.value,
-        outcomeLabels: ["shipped"],
-        trigger: { on: "github.issue", if: "item.labels.nodes.exists(l, l.name == 'bug')" },
-      },
+    yield* quarantineLoop(sql, "beta/triage", {
+      outcomeLabels: ["shipped"],
+      trigger: { on: "github.issue", if: "item.labels.nodes.exists(l, l.name == 'bug')" },
     });
-    yield* sql`UPDATE usine_configuration_entities SET value = ${quarantined} WHERE key = 'loop:beta/triage'`;
 
     const store = yield* open;
     const moved = yield* keys;
@@ -737,6 +745,31 @@ it.live("moves the labels of a version 1 store in the commit that converts it to
       replayed = (yield* replay(parser, replayed, replayed.number, entry.changes, entry))
         .configuration;
     expect(replayed.number).toBe(3);
+  }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
+);
+
+it.live("counts a quarantined loop when the conversion of a version 1 store moves its labels", () =>
+  Effect.gen(function* () {
+    const stored = yield* versionOne("{ repos: [acme/two] }");
+    const { open, keys, sql } = yield* earlierStore(stored, [{ name: "ready" }]);
+    yield* quarantineLoop(sql, "fix", { outcomeLabels: ["ready"] });
+    const store = yield* open;
+    const opened = yield* store.read;
+    assert(Option.isSome(opened.instance));
+    const migrated = yield* Effect.fromResult(migrateProjects(opened.instance.value));
+    yield* store.commit({
+      expected: opened.number,
+      changes: configurationDiff(
+        configurationEntities(opened.instance.value),
+        configurationEntities(migrated),
+      ),
+      actor: metadata.actor,
+      message: metadata.message,
+    });
+    // Only the lanes of acme/one use `ready`. The quarantined loop names no project, so its label
+    // is also in acme-two.
+    const moved = yield* keys;
+    expect([...moved].sort()).toEqual(["label:acme-one/ready", "label:acme-two/ready"]);
   }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
 );
 

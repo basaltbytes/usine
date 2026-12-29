@@ -318,6 +318,7 @@ export const validateStoredConfiguration = (
 export const validateConfiguration = (
   parser: ConfigParser["Service"],
   entities: ReadonlyArray<ConfigurationEntity>,
+  // Stryker disable next-line ArrayDeclaration: Validation ignores an entry without loop targets.
   quarantined: ReadonlyArray<ConfigurationEntity> = [],
 ): Effect.Effect<LoadedInstance, ConfigurationInvalid> =>
   validateStoredConfiguration(parser, entities, quarantined).pipe(

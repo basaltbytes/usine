@@ -23,30 +23,33 @@ export interface BrainRefusal {
   readonly problem: ConfigFileError;
 }
 
-/** Admits `brain` as a coding agent on `worker`, with the worker's placement and credential route. */
-const admitOnWorker = (brain: BrainSpec, worker: Worker) => {
-  const gateway =
-    worker.kind === "ssh" &&
-    Option.exists(worker.gateway, ({ llmProviders }) =>
-      Option.isSome(catalog.modelGatewayProvider(brain, llmProviders)),
-    );
-  const context = AdmissionContext.make({
-    placement:
-      worker.kind === "local"
-        ? "local"
-        : worker.kind === "cloudflare"
-          ? "sandbox"
-          : worker.kind === "ssh"
-            ? "container"
-            : "ssh",
-    credential: gateway
-      ? "gateway"
-      : worker.kind === "cloudflare" || (worker.kind === "ssh" && Option.isSome(worker.provisioner))
-        ? "api-key"
-        : "host-login",
-  });
-  return admitBrain(catalog, codingAgent, brain, context);
+/** Returns the placement of `worker` and the credential route that `brain` has there. */
+const admissionContext = (brain: BrainSpec, worker: Worker): AdmissionContext => {
+  switch (worker.kind) {
+    case "local":
+      return AdmissionContext.make({ placement: "local", credential: "host-login" });
+    case "cloudflare":
+      return AdmissionContext.make({ placement: "sandbox", credential: "api-key" });
+    case "exe.dev":
+      return AdmissionContext.make({ placement: "ssh", credential: "host-login" });
+    case "ssh": {
+      const gateway = Option.exists(worker.gateway, ({ llmProviders }) =>
+        Option.isSome(catalog.modelGatewayProvider(brain, llmProviders)),
+      );
+      return AdmissionContext.make({
+        placement: "container",
+        credential: gateway
+          ? "gateway"
+          : Option.isSome(worker.provisioner)
+            ? "api-key"
+            : "host-login",
+      });
+    }
+  }
 };
+
+const admitOnWorker = (brain: BrainSpec, worker: Worker) =>
+  admitBrain(catalog, codingAgent, brain, admissionContext(brain, worker));
 
 /** Returns whether `worker` can run `brain`, from the configuration alone. */
 export const admitsBrain = (brain: BrainSpec, worker: Worker): boolean =>
