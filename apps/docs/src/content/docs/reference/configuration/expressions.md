@@ -89,7 +89,7 @@ Fields marked nullable can be `null` on a given item; see [Nullable fields](#nul
 | `reviewRequests.totalCount` | int | | Number of review requests. |
 | `reviewRequests.nodes[].requestedReviewer.login` | string | see below | First 10 review requests (`requestedReviewer` is null for deleted accounts; team requests have `login == null`). |
 | `reviews.totalCount` | int | | Number of reviews. |
-| `reviews.nodes[]` | list | | Last 20 reviews: `author.login` (`author` nullable), `state`, `body`, `submittedAt` (nullable), `commit.oid` (`commit` nullable). |
+| `reviews.nodes[]` | list | | Last 20 reviews: `author.login` (`author` nullable), `state`, `body`, `submittedAt` (nullable), `url` (nullable), `commit.oid` (`commit` nullable). |
 | `reviewThreads.totalCount` | int | | Number of review threads. |
 | `reviewThreads.nodes[]` | list | | First 50 threads: `isResolved`, `isOutdated`, `path`, and `comments` (`totalCount` and first 10 `nodes` with `author.login` and `body`). |
 | `comments.totalCount` | int | | Number of comments. |

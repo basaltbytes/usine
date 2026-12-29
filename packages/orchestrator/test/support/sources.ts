@@ -14,7 +14,7 @@ import { GitHubTokenRecord, type TokenUnavailability } from "../../src/github-cl
 import { RunningSources, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { gitHubApproval } from "@usine/plugin-github";
 import { gitHubCurrent } from "@usine/plugin-github";
-import { payloadLabels as gitHubLabels } from "@usine/github/items";
+import { gitHubPullRequest, payloadLabels as gitHubLabels } from "@usine/github/items";
 import { gitHubSourceStreams } from "@usine/plugin-github";
 import type { AnyPlugin } from "../../src/plugins/registry.ts";
 import { bundledRegistry } from "./registry.ts";
@@ -115,6 +115,7 @@ const sourcesWith = (
   refresh: TriggerSources["Service"]["refreshStream"],
 ): TriggerSources["Service"] => ({
   describe: () => Option.none(),
+  pullRequest: (_source, stream, payload) => gitHubPullRequest(stream, payload),
   owner: () => Option.none(),
   refresh: () => Effect.die("unused"),
   refreshStream: refresh,
@@ -142,8 +143,8 @@ const sourcesWith = (
 });
 
 /**
- * Provides sources whose `refreshStream` runs `refresh`, and whose `labels` and `approval` are the
- * GitHub source's for the GitHub streams, with an App identity, and no source attached; every
+ * Provides sources whose `refreshStream` runs `refresh`, and whose `labels`, `approval`, and
+ * `pullRequest` are the GitHub source's for the GitHub streams, with an App identity, and no source attached; every
  * other call is a test bug.
  */
 export const refreshingSourcesLayer = (
@@ -228,6 +229,7 @@ export const gitHubTestSource = (
     current: Option.some(gitHubCurrent(github)),
     labels: Option.some(gitHubLabels),
     approval: Option.some(gitHubApproval(identity)),
+    pullRequest: gitHubPullRequest,
     refresh: () => Effect.void,
     delivered: Option.none(),
   },

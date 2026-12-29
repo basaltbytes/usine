@@ -4,7 +4,12 @@ import { ItemRef } from "@usine/core/item";
 import { GitHubItemKey } from "@usine/github/item";
 import { HostServiceName } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
-import { gitHubPluginName, payloadLabels, pullRequestStreamName } from "@usine/github/items";
+import {
+  gitHubPluginName,
+  gitHubPullRequest,
+  payloadLabels,
+  pullRequestStreamName,
+} from "@usine/github/items";
 import { type GitHubFacts, PluginGitHub } from "@usine/github/plugin";
 import { ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
 import { definePlugin } from "@usine/plugin";
@@ -137,6 +142,7 @@ const gitHubSource = Layer.effect(
         current: Option.some(gitHubCurrent(github.polling)),
         labels: Option.some(payloadLabels),
         approval: Option.some(gitHubApproval(github.kind)),
+        pullRequest: gitHubPullRequest,
         refresh,
         // Only the endpoint mode takes deliveries; in the others, the server answers 404 before
         // it reads the body.
