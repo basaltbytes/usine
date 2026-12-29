@@ -22,7 +22,7 @@ mod tests;
 pub use self::create::{create_entity_panel, entity_editor_placeholder};
 use self::diagnostics::render_write_error_banner;
 pub use self::diff::{
-    DiffLine, DiffLineKind, compute_line_diff, format_revision_value, unified_diff_view,
+    DiffLine, DiffLineKind, DiffSide, compute_line_diff, format_revision_value, unified_diff_view,
 };
 pub(crate) use self::document::{
     EntityDocument, can_replace_open, document_editable, entity_document, entity_entries,
@@ -33,6 +33,7 @@ pub use self::primitives::{
     settings_page_header, status_pill, two_step_danger_button,
 };
 pub(crate) use self::section::FormSection;
+pub(super) use self::shell::source_language;
 pub use self::shell::{
     EntityEditorConfig, dispatch_entity_save, entity_editor_shell, field_problem,
 };

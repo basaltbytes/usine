@@ -71,6 +71,35 @@ impl LoopsUiState {
         self.newer_yaml.retain(|id, _| stored.contains_key(id));
     }
 
+    /// Returns the loop that was asked for and that no read has, because the running configuration
+    /// doesn't load it: it's quarantined, or waits for a restart.
+    pub(crate) fn unloaded_drawer(&self, config: Option<&ConfigurationView>) -> Option<String> {
+        let id = self.drawer_loop.as_ref()?;
+        self.is_unloaded(id, config).then(|| id.clone())
+    }
+
+    /// Returns whether the loop has no drawer, only a source: the running configuration doesn't load
+    /// it, and no read has it.
+    pub(crate) fn is_unloaded(&self, id: &str, config: Option<&ConfigurationView>) -> bool {
+        config.is_some_and(|config| config.loops.iter().all(|entry| entry.name != id))
+            && !self.stored_loops.contains_key(id)
+    }
+
+    /// Forgets the loop whose source the next read of the project would open.
+    pub(crate) fn forget_unloaded_drawer(&mut self, config: Option<&ConfigurationView>) {
+        if let Some(id) = self.unloaded_drawer(config) {
+            info!(loop_id = %id, "Forgot the loop that waited for a read to open its source");
+            self.close_drawer();
+        }
+    }
+
+    /// Like [`Self::forget_unloaded_drawer`], if that loop is `id`.
+    pub(crate) fn forget_unloaded_loop(&mut self, id: &str, config: Option<&ConfigurationView>) {
+        if self.drawer_loop.as_deref() == Some(id) {
+            self.forget_unloaded_drawer(config);
+        }
+    }
+
     /// Returns whether the drawer shows the loop or its form has a draft.
     fn holds_open(&self, id: &str) -> bool {
         self.drawer_loop.as_deref() == Some(id) || self.drafts.loops.contains_key(id)

@@ -2132,6 +2132,7 @@ fn full_mode_backend_events_update_stores_and_reset_clears_them() {
                         time: "2026-12-08T21:40:00Z".to_owned(),
                         message: Some("Update agent".to_owned()),
                         entities: vec![ConfigurationEntityKey::new("agent", "coding-agent")],
+                        existing: Vec::new(),
                     }],
                     next_before: Some(4),
                 }),
@@ -2568,7 +2569,10 @@ fn c5_non_admin_route_guards_palette_visibility_and_hidden_admin_links() {
         "non-admin viewing ProjectSettings/ProjectRepository must not fire 403 LoadConfigurationEntity"
     );
 
-    // Command palette hides ProjectHistory for read-only viewer, shows it for project maintainer.
+    // The server lets a reader read the revisions of their own project only.
+    assert!(!rt.state.can_access_route(&Route::ProjectHistory {
+        project: "other".to_owned()
+    }));
     rt.state.route = Route::Overview;
     rt.state.palette_open = true;
     rt.state.palette_query = TextEdit::new("History");
@@ -2576,27 +2580,8 @@ fn c5_non_admin_route_guards_palette_visibility_and_hidden_admin_links() {
     rt.frame(1.0 / 60.0);
     let viewer_texts = collect_visible_text(&rt);
     assert!(
-        !viewer_texts.iter().any(|t| t.contains("Core · History")),
-        "read-only viewer must not see ProjectHistory in command palette"
-    );
-
-    rt.state.session_permissions.push(PermissionGrant {
-        permission: "maintain".to_owned(),
-        scope: PermissionScope::Project {
-            project: "core".to_owned(),
-        },
-    });
-    assert!(rt.state.can_access_route(&Route::ProjectHistory {
-        project: "core".to_owned()
-    }));
-    rt.invalidate();
-    rt.frame(1.0 / 60.0);
-    let maintainer_texts = collect_visible_text(&rt);
-    assert!(
-        maintainer_texts
-            .iter()
-            .any(|t| t.contains("Core · History")),
-        "project maintainer must see ProjectHistory in command palette"
+        viewer_texts.iter().any(|t| t.contains("Core · History")),
+        "project reader must see ProjectHistory in command palette"
     );
 }
 

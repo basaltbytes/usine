@@ -364,6 +364,7 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
   const restores = turboSteps.filter(({ step }) => step.uses.startsWith("actions/cache/restore@"));
   assert.deepEqual(restores.map(({ file, job }) => `${file} ${job}`).sort(), [
     "ci.yml flake",
+    "ci.yml git-oldest",
     "ci.yml latency",
     "ci.yml packed",
     "ci.yml static",
@@ -386,7 +387,7 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
   for (const name of ["static", "test", "git-oldest", "macos"]) {
     const jobSteps = jobs[name].steps;
     const lastTurbo = jobSteps.findLastIndex(({ run }) =>
-      /pnpm (build|check)$|turbo run (build|check|test)/u.test(run ?? ""),
+      /pnpm (build|check)$|turbo run (build|check|test)|git-tests\.mjs/u.test(run ?? ""),
     );
     const verify = jobSteps.findIndex(
       ({ run }) => run === "node scripts/ci/turbo-cache.mjs verify",
@@ -618,8 +619,9 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
     "packed",
     "mutation",
     "latency",
+    "desktop-changes",
     "rune",
-    "windows-changes",
+    "windows-server",
     "rune-windows",
   ]);
 

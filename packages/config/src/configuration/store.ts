@@ -97,5 +97,10 @@ export {
   qualifyLoopValue,
 } from "./entities.ts";
 
-export { projectChanges, projectHistory } from "./project.ts";
+export {
+  type ExistingEntity,
+  existingEntities,
+  projectChanges,
+  projectHistory,
+} from "./project.ts";
 export { revertConfiguration } from "./revert.ts";

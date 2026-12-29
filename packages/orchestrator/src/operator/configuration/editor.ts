@@ -50,6 +50,7 @@ import {
   resolveConfigurationEntityKey,
   qualifyLoopValue,
   projectHistory,
+  existingEntities,
   ConfigurationInvalid,
   type ConfigurationRevision,
   type ConfigurationRevisionNumber,
@@ -77,10 +78,10 @@ import {
   ConfigurationEntityRequest,
   ConfigurationEntityView,
   ConfigurationRevisionDetailView,
+  ConfigurationRevisionEntry,
   ConfigurationReplacement,
   ConfigurationRevisionPage,
   ConfigurationRevisionQuery,
-  ConfigurationRevisionSummary,
   ConfigurationWrite,
 } from "@usine/api/configuration";
 import { ConfigurationNotFound } from "../errors.ts";
@@ -217,7 +218,8 @@ export class ConfigurationEditor extends Context.Service<
     ) => Effect.Effect<LoopPreview, ConfigurationEditorError>;
     /**
      * Lists revisions newest first using the project and entity filters, exclusive `before` cursor,
-     * and page limit in `query`. Lists only the revisions whose every change the caller can read.
+     * and page limit in `query`. Lists only the revisions whose every change the caller can read,
+     * each with the changed entities that the stored configuration still has.
      */
     readonly list: (
       query: ConfigurationRevisionQuery,
@@ -433,13 +435,21 @@ export class ConfigurationEditor extends Context.Service<
             })
             .sort((a, b) => b.number - a.number);
           const page = filtered.slice(0, query.limit);
+          // Not from the running instance, which misses the changes that wait for a restart.
+          const existing = existingEntities(history);
           return ConfigurationRevisionPage.make({
             revisions: page.map((entry) =>
-              ConfigurationRevisionSummary.make({
+              ConfigurationRevisionEntry.make({
                 ...entry,
                 actor: Option.getOrNull(entry.actor),
                 message: Option.getOrNull(entry.message),
                 entities: entry.changes.map(({ key }) => key),
+                existing: entry.changes.flatMap(({ key }) => {
+                  const entity = existing.get(key.key);
+                  return entity === undefined
+                    ? []
+                    : [{ key, project: Option.getOrNull(entity.project) }];
+                }),
               }),
             ),
             nextBefore: filtered.length > query.limit ? (page.at(-1)?.number ?? null) : null,

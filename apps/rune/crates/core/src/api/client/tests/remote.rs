@@ -463,9 +463,9 @@ fn decodes_restart_required_reload_preflight_and_factory_config_refusals() {
 #[tokio::test]
 async fn full_mode_endpoints_match_exact_wire_paths_queries_and_payloads() {
     use crate::api::types::{
-        AddMemberRequest, ConfigurationWrite, CreateTokenRequest, GitHubIdentityView,
-        PermissionGrant, PermissionScope, SetTokenScopesRequest, StatisticsWindow,
-        TokenOperationsUpdate, UpgradeRequest,
+        AddMemberRequest, ConfigurationEntityKey, ConfigurationWrite, CreateTokenRequest,
+        GitHubIdentityView, PermissionGrant, PermissionScope, SetTokenScopesRequest,
+        StatisticsWindow, TokenOperationsUpdate, UpgradeRequest,
     };
     use crate::commands::PermissionAnswer;
 
@@ -519,7 +519,11 @@ async fn full_mode_endpoints_match_exact_wire_paths_queries_and_payloads() {
                         "actor": "ada",
                         "time": "2026-12-10T09:00:00Z",
                         "message": "Update",
-                        "entities": [{ "kind": "loop", "identifier": "core/work" }]
+                        "entities": [{ "kind": "loop", "identifier": "core/work" }],
+                        "existing": [{
+                            "key": { "kind": "loop", "identifier": "core/work" },
+                            "project": "core"
+                        }]
                     }],
                     "nextBefore": null
                 }),
@@ -697,6 +701,12 @@ async fn full_mode_endpoints_match_exact_wire_paths_queries_and_payloads() {
         .await
         .expect("revisions");
     assert_eq!(revs.revisions[0].number, 9);
+    let existing = &revs.revisions[0].existing[0];
+    assert_eq!(
+        existing.key,
+        ConfigurationEntityKey::new("loop", "core/work")
+    );
+    assert_eq!(existing.project.as_deref(), Some("core"));
     let rev = client
         .configuration_revision(9, Some("core"))
         .await

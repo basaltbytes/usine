@@ -36,7 +36,6 @@ pub fn project_settings_tabs(state: &AppState, project: &str, theme: &UsineTheme
         Route::ProjectAccess { project: p } | Route::ProjectBinding { project: p, .. }
             if p == project
     );
-    let on_history = matches!(&state.route, Route::ProjectHistory { project: p } if p == project);
 
     let mut bar = page_tabs(format!("project-settings-tabs-{safe_project}"), theme)
         .child(settings_tab_button(
@@ -54,11 +53,14 @@ pub fn project_settings_tabs(state: &AppState, project: &str, theme: &UsineTheme
             theme,
         ));
 
-    if state.is_admin() || state.can("maintain", Some(project)) {
+    let history = Route::ProjectHistory {
+        project: project.to_owned(),
+    };
+    if state.can_access_route(&history) {
         bar = bar.child(settings_tab_button(
             format!("project-tab-history-{safe_project}"),
             "History",
-            on_history,
+            state.route == history,
             ids::NAV_PROJECT_HISTORY.on(project),
             theme,
         ));

@@ -2,6 +2,7 @@
 //! LeaveGuard, and New loop dialog.
 
 mod drawer;
+mod leave;
 mod menu;
 mod read_only;
 mod source;
