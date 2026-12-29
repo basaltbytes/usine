@@ -31,7 +31,10 @@ import { hasStarted } from "../../src/instance/operator-api.ts";
 import { InstanceLaunch, ProcessId } from "../../src/instance/record.ts";
 import { probeInstance } from "../../src/instance/state.ts";
 
-export const SCENARIO_TIMEOUT_MS = 60_000;
+/** Limits one CLI command. */
+const COMMAND_TIMEOUT = Duration.seconds(60);
+/** Limits a test that runs several commands in turn, each with its own `COMMAND_TIMEOUT`. */
+export const SCENARIO_TIMEOUT_MS = 180_000;
 export const FIXTURE = fileURLToPath(new URL("../fixtures/instance.mjs", import.meta.url));
 export const CLI = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
 
@@ -101,10 +104,6 @@ export const startFixture = (
     return { pid, launch };
   });
 
-/**
- * Runs the `usine` CLI in `directory` and returns its standard output, or rejects with its standard
- * error if it fails. Asynchronous, so this process reaps the instance processes it started.
- */
 class CliCommandFailed extends Schema.TaggedError<
   CliCommandFailed,
   Brand.Brand<"CliCommandFailed">
@@ -112,22 +111,43 @@ class CliCommandFailed extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-export const runCli = (
+/**
+ * Runs the `usine` CLI in `directory` and returns its standard output, or fails with its standard
+ * error if it fails or runs longer than `COMMAND_TIMEOUT` on the test's clock. Asynchronous, so this
+ * process reaps the instance processes it started.
+ */
+export const runCli = Effect.fn("test.runCli")(function* (
   directory: InstanceDirectory,
   args: ReadonlyArray<string>,
   environment: NodeJS.ProcessEnv = process.env,
-) =>
-  Effect.callback<string, CliCommandFailed>((resume) => {
-    const resolve = (value: string) => resume(Effect.succeed(value));
-    const reject = (error: CliCommandFailed) => resume(Effect.fail(error));
-    execFile(
-      process.execPath,
-      ["--experimental-strip-types", "--no-warnings", CLI, ...args],
-      { cwd: directory, timeout: SCENARIO_TIMEOUT_MS, env: environment },
-      (error, stdout, stderr) =>
-        error === null ? resolve(stdout) : reject(CliCommandFailed.make({ message: stderr })),
-    );
-  });
+) {
+  const ended = yield* Deferred.make<string, CliCommandFailed>();
+  const reject = (message: string) =>
+    Deferred.doneUnsafe(ended, Effect.fail(CliCommandFailed.make({ message })));
+  const command = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      execFile(
+        process.execPath,
+        ["--experimental-strip-types", "--no-warnings", CLI, ...args],
+        { cwd: directory, env: environment },
+        (error, stdout, stderr) => {
+          if (error === null) Deferred.doneUnsafe(ended, Effect.succeed(stdout));
+          else if (error.killed === true)
+            reject(
+              `usine ${args[0]} didn't end within ${Duration.toSeconds(COMMAND_TIMEOUT)} seconds\n${stderr}`,
+            );
+          else reject(stderr);
+        },
+      ),
+    ),
+    (child) => Effect.sync(() => child.kill()),
+  );
+  yield* Effect.sleep(COMMAND_TIMEOUT).pipe(
+    Effect.andThen(Effect.sync(() => command.kill())),
+    Effect.forkScoped,
+  );
+  return yield* Deferred.await(ended);
+}, Effect.scoped);
 
 /**
  * Waits until the instance answers requests, and so listens for a stop. It writes its record before

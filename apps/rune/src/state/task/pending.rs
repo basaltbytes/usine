@@ -33,6 +33,12 @@ impl TaskState {
         self.pending.remove(asked)
     }
 
+    pub(in crate::state) fn forget_unread_results(&mut self) {
+        self.pending
+            .retain(|asked| !matches!(asked, Pending::RunText(_)));
+        self.run_texts.retain(|_, result| result.text.is_some());
+    }
+
     pub fn waits_for_runs(&self) -> bool {
         let mut pending = self.pending.iter();
         pending.any(|asked| matches!(asked, Pending::Runs(_)))

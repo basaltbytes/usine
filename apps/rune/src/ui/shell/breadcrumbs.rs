@@ -12,16 +12,8 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{HasRowMenu, repository_mark_with_pixels};
 use crate::ui::{run::parts, task_detail};
 
-const LINK_PADDING: f32 = 4.0;
-
-/// How far the trail draws its first entry from its own left edge. A project is a link.
-pub(super) fn inset(route: &Route) -> f32 {
-    if route.active_project().is_some() || matches!(route, Route::RunDetail { .. }) {
-        LINK_PADDING
-    } else {
-        0.0
-    }
-}
+/// How far a link in the trail draws its label from its own left edge.
+pub(super) const LINK_PADDING: f32 = 4.0;
 
 /// Whether the trail links to `page`. While its command can't run, a crumb is plain text.
 pub(crate) fn links_to(state: &AppState, page: &CommandCall) -> bool {
@@ -53,7 +45,7 @@ fn breadcrumb_parent(page: CommandCall, state: &AppState) -> El {
         .cursor(Cursor::Pointer)
         .opens_page(page.clone())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            s.run_command(page.clone(), tx);
+            s.follow_link_at_once(page.clone(), tx);
         })
 }
 
@@ -366,18 +358,66 @@ fn resolve_run_crumb_task(state: &AppState, run_id: &str) -> Option<RunCrumbTask
     None
 }
 
-/// Whether the page shows its path under the tabs. The path of the others is one entry without a
-/// link, which the title below says too. The kind of page decides, so that the row doesn't come and go while a
+/// Whether the page shows its path under the tabs: only when there are pages above it, because the
+/// tab names the page itself. The kind of page decides, so that the row doesn't come and go while a
 /// title loads.
-pub(super) fn shows_path(route: &Route) -> bool {
-    !matches!(
-        route,
-        Route::Overview | Route::Board { .. } | Route::Setup | Route::NewProject | Route::Tokens
-    )
+pub(super) fn shows_path(state: &AppState) -> bool {
+    match &state.route {
+        Route::TaskDetail { .. }
+        | Route::RunDetail { .. }
+        | Route::ProjectSettings { .. }
+        | Route::ProjectRepository { .. }
+        | Route::ProjectAccess { .. }
+        | Route::ProjectBinding { .. }
+        | Route::ProjectHistory { .. }
+        | Route::AgentDetail { .. }
+        | Route::WorkerDetail { .. }
+        | Route::PluginDetail { .. }
+        | Route::NewInstanceRule
+        | Route::InstanceRule { .. }
+        | Route::InstanceRepository { .. }
+        | Route::InstanceBinding { .. } => true,
+        Route::InstanceHistory => !history::subject(state, None).is_empty(),
+        Route::Overview
+        | Route::Board { .. }
+        | Route::Tasks { .. }
+        | Route::Loops { .. }
+        | Route::Conversations
+        | Route::Setup
+        | Route::NewProject
+        | Route::Agents
+        | Route::Workers
+        | Route::Plugins
+        | Route::Members
+        | Route::InstanceSettings
+        | Route::InstanceAccess
+        | Route::Tokens => false,
+    }
 }
 
+/// The path to the page on screen.
+struct Trail {
+    /// The section of the sidebar with the page. It isn't a page.
+    section: Option<&'static str>,
+    /// The pages above the one on screen, the farthest first.
+    above: Vec<El>,
+    here: El,
+}
+
+/// The path to the page on screen. Under the tabs, it has only the pages above that one.
 pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
-    let mut lead = row()
+    let Trail {
+        section,
+        above,
+        here,
+    } = trail(state, theme);
+    let crumbs: Vec<El> = if state.tabs_on() {
+        above
+    } else {
+        let section = section.map(|label| breadcrumb_section_label(label, theme));
+        section.into_iter().chain(above).chain([here]).collect()
+    };
+    let mut path = row()
         .key(format!("breadcrumbs-{:?}", state.route))
         .h(24.0)
         .gap(6.0)
@@ -385,18 +425,45 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
         .shrink()
         .min_w(0.0)
         .motion_intent(MotionIntent::CUT);
+    for (at, crumb) in crumbs.into_iter().enumerate() {
+        if at > 0 {
+            path = path.child(breadcrumb_sep(theme));
+        }
+        path = path.child(crumb);
+    }
+    path
+}
 
-    let current_crumb: El = match &state.route {
-        Route::Overview => text("Overview")
+fn trail(state: &AppState, theme: &UsineTheme) -> Trail {
+    let named = |label: &str| {
+        text(label.to_owned())
             .font(theme.kit.ty.ui_medium)
             .color(theme.colors.text)
             .truncate()
-            .shrink(),
+            .shrink()
+    };
+    let project_link = |project: &str| breadcrumb_project_link(project, state, theme);
+    let link = |label: &str, page: CommandCall| breadcrumb_link(label.to_owned(), page, state);
+    let top = |here: El| Trail {
+        section: None,
+        above: Vec::new(),
+        here,
+    };
+    let under = |above: Vec<El>, here: El| Trail {
+        section: None,
+        above,
+        here,
+    };
+    let of_instance = |above: Vec<El>, here: El| Trail {
+        section: Some("Instance"),
+        above,
+        here,
+    };
+    match &state.route {
+        Route::Overview => top(named("Overview")),
         Route::Board { project } => {
             let proj = state.project_by_id(project);
-            let label = proj
-                .map(|p| p.display_name().to_owned())
-                .unwrap_or_else(|| project.clone());
+            let label = proj.map_or(project.as_str(), |p| p.display_name());
             let repo_mark = proj.map(|p| {
                 repository_mark_with_pixels(
                     &p.repository,
@@ -405,51 +472,26 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                     theme,
                 )
             });
-            row()
+            top(row()
                 .gap(6.0)
                 .center_y()
                 .shrink()
                 .min_w(0.0)
                 .children(repo_mark)
-                .child(
-                    text(label)
-                        .font(theme.kit.ty.ui_medium)
-                        .color(theme.colors.text)
-                        .truncate()
-                        .shrink(),
-                )
+                .child(named(label)))
         }
-        Route::Tasks { project } => {
-            lead = lead
-                .child(breadcrumb_project_link(project, state, theme))
-                .child(breadcrumb_sep(theme));
-            text("Tasks")
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-        }
+        Route::Tasks { project } => under(vec![project_link(project)], named("Tasks")),
         Route::TaskDetail {
             project,
             repository,
             number,
-        } => {
-            lead = lead
-                .child(breadcrumb_project_link(project, state, theme))
-                .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link(
-                    "Tasks".to_owned(),
-                    ids::NAV_TASKS.on(project),
-                    state,
-                ))
-                .child(breadcrumb_sep(theme));
-            let label = resolve_task_crumb_label(state, repository, *number);
-            text(label)
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-        }
+        } => under(
+            vec![
+                project_link(project),
+                link("Tasks", ids::NAV_TASKS.on(project)),
+            ],
+            named(&resolve_task_crumb_label(state, repository, *number)),
+        ),
         Route::RunDetail { project, run_id } => {
             let resolved_task = resolve_run_crumb_task(state, run_id);
             let effective_project = project.clone().or_else(|| {
@@ -457,294 +499,92 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                     .as_ref()
                     .and_then(|t| state.project_for_repository(&t.repository))
             });
-            if let Some(pid) = &effective_project {
-                lead = lead
-                    .child(breadcrumb_project_link(pid, state, theme))
-                    .child(breadcrumb_sep(theme));
-            }
+            let mut above: Vec<El> = effective_project
+                .as_deref()
+                .map(project_link)
+                .into_iter()
+                .collect();
             if let Some(task) = resolved_task {
                 let target_project =
                     effective_project.unwrap_or_else(|| repository_project_slug(&task.repository));
                 let task_label = format_item_crumb_label(&task.kind, task.number);
-                lead = lead
-                    .child(
-                        breadcrumb_link(
-                            task_label,
-                            task_target(&target_project, &task.repository, task.number),
-                            state,
-                        )
-                        .key("breadcrumb-run-task"),
-                    )
-                    .child(breadcrumb_sep(theme));
+                let page = task_target(&target_project, &task.repository, task.number);
+                above.push(link(&task_label, page).key("breadcrumb-run-task"));
             }
-            run_crumb(run_id, state)
+            under(above, run_crumb(run_id, state))
         }
-        Route::Loops { project } => {
-            lead = lead
-                .child(breadcrumb_project_link(project, state, theme))
-                .child(breadcrumb_sep(theme));
-            text("Loops")
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-        }
+        Route::Loops { project } => under(vec![project_link(project)], named("Loops")),
         Route::Conversations => {
             let title = match state.page_conversation() {
                 Some(id) => state.conversation_title(id),
                 None => Some("New conversation"),
             };
-            if title.is_some() {
-                lead = lead
-                    .child(breadcrumb_section_label("Conversations", theme))
-                    .child(breadcrumb_sep(theme));
+            Trail {
+                section: title.is_some().then_some("Conversations"),
+                above: Vec::new(),
+                here: named(title.unwrap_or("Conversations")),
             }
-            text(title.unwrap_or("Conversations").to_owned())
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
         }
-        Route::Setup => text("Setup")
-            .font(theme.kit.ty.ui_medium)
-            .color(theme.colors.text)
-            .truncate()
-            .shrink(),
-        Route::NewProject => text("New project")
-            .font(theme.kit.ty.ui_medium)
-            .color(theme.colors.text)
-            .truncate()
-            .shrink(),
-        Route::ProjectSettings { project } => {
-            lead = lead
-                .child(breadcrumb_project_link(project, state, theme))
-                .child(breadcrumb_sep(theme));
-            text("Settings")
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-        }
+        Route::Setup => top(named("Setup")),
+        Route::NewProject => top(named("New project")),
+        Route::ProjectSettings { project } => under(vec![project_link(project)], named("Settings")),
         Route::ProjectRepository {
             project,
             repository,
-        } => {
-            lead = lead
-                .child(breadcrumb_project_link(project, state, theme))
-                .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link(
-                    "Settings".to_owned(),
-                    ids::NAV_PROJECT_SETTINGS.on(project),
-                    state,
-                ))
-                .child(breadcrumb_sep(theme));
-            breadcrumb_repository_current(repository, state, theme)
-        }
-        Route::ProjectAccess { project } => {
-            lead = lead
-                .child(breadcrumb_project_link(project, state, theme))
-                .child(breadcrumb_sep(theme));
-            text("Access")
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-        }
-        Route::ProjectBinding { project, binding } => {
-            lead = lead
-                .child(breadcrumb_project_link(project, state, theme))
-                .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link(
-                    "Access".to_owned(),
-                    ids::NAV_PROJECT_ACCESS.on(project),
-                    state,
-                ))
-                .child(breadcrumb_sep(theme));
-            text(binding.clone())
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-        }
+        } => under(
+            vec![
+                project_link(project),
+                link("Settings", ids::NAV_PROJECT_SETTINGS.on(project)),
+            ],
+            breadcrumb_repository_current(repository, state, theme),
+        ),
+        Route::ProjectAccess { project } => under(vec![project_link(project)], named("Access")),
+        Route::ProjectBinding { project, binding } => under(
+            vec![
+                project_link(project),
+                link("Access", ids::NAV_PROJECT_ACCESS.on(project)),
+            ],
+            named(binding),
+        ),
         Route::ProjectHistory { project } => {
-            lead = lead
-                .child(breadcrumb_project_link(project, state, theme))
-                .child(breadcrumb_sep(theme))
-                .children(history::subject(state, Some(project)));
-            text("History")
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
+            let mut above = vec![project_link(project)];
+            above.extend(history::subject(state, Some(project)));
+            under(above, named("History"))
         }
-        Route::Agents => {
-            lead = lead
-                .child(breadcrumb_section_label("Instance", theme))
-                .child(breadcrumb_sep(theme));
-            text("Agents")
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-        }
+        Route::Agents => of_instance(Vec::new(), named("Agents")),
         Route::AgentDetail { agent } => {
-            lead = lead
-                .child(breadcrumb_section_label("Instance", theme))
-                .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link("Agents".to_owned(), ids::NAV_AGENTS, state))
-                .child(breadcrumb_sep(theme));
-            text(agent.clone())
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
+            of_instance(vec![link("Agents", ids::NAV_AGENTS.into())], named(agent))
         }
-        Route::Workers => {
-            lead = lead
-                .child(breadcrumb_section_label("Instance", theme))
-                .child(breadcrumb_sep(theme));
-            text("Workers")
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-        }
-        Route::WorkerDetail { worker } => {
-            lead = lead
-                .child(breadcrumb_section_label("Instance", theme))
-                .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link(
-                    "Workers".to_owned(),
-                    ids::NAV_WORKERS,
-                    state,
-                ))
-                .child(breadcrumb_sep(theme));
-            text(worker.clone())
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-        }
-        Route::Plugins => {
-            lead = lead
-                .child(breadcrumb_section_label("Instance", theme))
-                .child(breadcrumb_sep(theme));
-            text("Plugins")
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-        }
+        Route::Workers => of_instance(Vec::new(), named("Workers")),
+        Route::WorkerDetail { worker } => of_instance(
+            vec![link("Workers", ids::NAV_WORKERS.into())],
+            named(worker),
+        ),
+        Route::Plugins => of_instance(Vec::new(), named("Plugins")),
         Route::PluginDetail { name } => {
-            lead = lead
-                .child(breadcrumb_section_label("Instance", theme))
-                .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link(
-                    "Plugins".to_owned(),
-                    ids::NAV_PLUGINS,
-                    state,
-                ))
-                .child(breadcrumb_sep(theme));
-            text(name.clone())
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
+            of_instance(vec![link("Plugins", ids::NAV_PLUGINS.into())], named(name))
         }
-        Route::Members => {
-            lead = lead
-                .child(breadcrumb_section_label("Instance", theme))
-                .child(breadcrumb_sep(theme));
-            text("Members")
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-        }
-        Route::InstanceSettings => {
-            lead = lead
-                .child(breadcrumb_section_label("Instance", theme))
-                .child(breadcrumb_sep(theme));
-            text("Settings")
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-        }
-        Route::NewInstanceRule | Route::InstanceRule { .. } => {
-            lead = lead
-                .child(breadcrumb_section_label("Instance", theme))
-                .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link(
-                    "Settings".to_owned(),
-                    ids::NAV_SETTINGS,
-                    state,
-                ))
-                .child(breadcrumb_sep(theme));
-            let label = if let Route::InstanceRule { rule } = &state.route {
-                rule.as_str()
-            } else {
-                "New supervisor rule"
-            };
-            text(label.to_owned())
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-        }
-        Route::InstanceRepository { repository } => {
-            lead = lead
-                .child(breadcrumb_section_label("Instance", theme))
-                .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link(
-                    "Settings".to_owned(),
-                    ids::NAV_SETTINGS,
-                    state,
-                ))
-                .child(breadcrumb_sep(theme));
-            breadcrumb_repository_current(repository, state, theme)
-        }
-        Route::InstanceAccess => {
-            lead = lead
-                .child(breadcrumb_section_label("Instance", theme))
-                .child(breadcrumb_sep(theme));
-            text("Access")
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-        }
+        Route::Members => of_instance(Vec::new(), named("Members")),
+        Route::InstanceSettings => of_instance(Vec::new(), named("Settings")),
+        Route::NewInstanceRule => of_instance(
+            vec![link("Settings", ids::NAV_SETTINGS.into())],
+            named("New supervisor rule"),
+        ),
+        Route::InstanceRule { rule } => of_instance(
+            vec![link("Settings", ids::NAV_SETTINGS.into())],
+            named(rule),
+        ),
+        Route::InstanceRepository { repository } => of_instance(
+            vec![link("Settings", ids::NAV_SETTINGS.into())],
+            breadcrumb_repository_current(repository, state, theme),
+        ),
+        Route::InstanceAccess => of_instance(Vec::new(), named("Access")),
         Route::InstanceBinding { binding } => {
-            lead = lead
-                .child(breadcrumb_section_label("Instance", theme))
-                .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link("Access".to_owned(), ids::NAV_ACCESS, state))
-                .child(breadcrumb_sep(theme));
-            text(binding.clone())
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
+            of_instance(vec![link("Access", ids::NAV_ACCESS.into())], named(binding))
         }
-        Route::InstanceHistory => {
-            lead = lead
-                .child(breadcrumb_section_label("Instance", theme))
-                .child(breadcrumb_sep(theme))
-                .children(history::subject(state, None));
-            text("History")
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-        }
-        Route::Tokens => text("Tokens")
-            .font(theme.kit.ty.ui_medium)
-            .color(theme.colors.text)
-            .truncate()
-            .shrink(),
-    };
-
-    lead.child(current_crumb)
+        Route::InstanceHistory => of_instance(history::subject(state, None), named("History")),
+        Route::Tokens => top(named("Tokens")),
+    }
 }
 
 fn breadcrumb_section_label(label: &str, theme: &UsineTheme) -> El {

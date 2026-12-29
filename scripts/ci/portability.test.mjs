@@ -86,7 +86,7 @@ test("the macOS path check ignores changes made only on the base branch", (t) =>
   }
 });
 
-test("a pull request that changes the desktop app's dependencies or updater tests it on macOS", () => {
+test("a pull request that changes the desktop app's dependencies, updater, or script folders tests it on macOS", () => {
   const job = workflow.jobs["rune-macos"];
   assert.equal(job.needs, "macos-changes");
   assert.equal(job.if, "needs.macos-changes.outputs.rune == 'true'");
@@ -98,6 +98,7 @@ test("a pull request that changes the desktop app's dependencies or updater test
   assert.deepEqual(commands, [
     "cargo build --locked --manifest-path apps/rune/Cargo.toml -p usine-rune",
     "cargo test --profile dev --locked --manifest-path apps/rune/Cargo.toml -p usine-rune --test macos_relaunch -- --nocapture",
+    "cargo test --profile dev --locked --manifest-path apps/rune/Cargo.toml -p usine-rune-core --lib plugins",
   ]);
 });
 

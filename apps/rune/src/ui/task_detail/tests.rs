@@ -1,8 +1,9 @@
 //! Unit and headless `rune::Runtime` tests for `TaskDetail`:
 //! tab visibility, `Move to` popover, auto-checked `Merge` + confirmation modal,
 //! `Files` tab compare picker + native GPU unified diff viewer, `TaskHistory` lane grouping +
-//! lazy `Details` + `Load more runs`, and `Outputs` / `Walkthrough`.
+//! `Load more runs`, and `Outputs` / `Walkthrough`.
 
+mod history;
 mod merge;
 mod moves;
 
@@ -20,7 +21,8 @@ use usine_rune_core::commands::{AppCommand, BackendEvent, FileComparison, ReadEr
 
 use crate::state::{AppState, PrCompareChoice, TaskTab, scenes};
 use crate::ui::scenes::sample_run_summary;
-use crate::ui::task_detail::{available_tabs, history, resolve_active_tab};
+use crate::ui::task_detail::history::{history_stages, stage_heading};
+use crate::ui::task_detail::{available_tabs, resolve_active_tab};
 use crate::ui::tests::open_page;
 use crate::ui::tests_design::keyed;
 use crate::ui::{on_key, view as app_view};
@@ -548,7 +550,7 @@ fn files_tab_compare_picker_and_unified_diff_viewer() {
 }
 
 #[test]
-fn history_lane_grouping_load_more_runs_details_and_push_jump() {
+fn history_lane_grouping_load_more_runs_and_push_jump() {
     let (mut rt, mut rx) = build_task_runtime();
 
     let r1 = sample_run_summary("run-3", "core/implement", "Succeeded");
@@ -604,20 +606,14 @@ fn history_lane_grouping_load_more_runs_details_and_push_jump() {
             .as_ref()
             .unwrap();
         let proj = rt.state.project_by_id("core");
-        let stages = history::history_stages(&task.runs, &task.run_lanes, proj);
+        let stages = history_stages(&task.runs, &task.run_lanes, proj);
         assert_eq!(stages.len(), 3);
         assert_eq!(
-            history::stage_heading(&stages[0].name, stages[0].pass),
+            stage_heading(&stages[0].name, stages[0].pass),
             "Working · 2nd pass"
         );
-        assert_eq!(
-            history::stage_heading(&stages[1].name, stages[1].pass),
-            "Reviewing"
-        );
-        assert_eq!(
-            history::stage_heading(&stages[2].name, stages[2].pass),
-            "Working"
-        );
+        assert_eq!(stage_heading(&stages[1].name, stages[1].pass), "Reviewing");
+        assert_eq!(stage_heading(&stages[2].name, stages[2].pass), "Working");
     }
 
     let texts = collect_text(&rt);
@@ -638,42 +634,6 @@ fn history_lane_grouping_load_more_runs_details_and_push_jump() {
             } if repository == "acme/core"
         )),
         "Load more runs must dispatch LoadMoreTaskRuns, got: {more_cmds:?}"
-    );
-
-    // Expand "Details" on run-3 -> dispatches LoadRunText { part: "result" }.
-    click_key(&mut rt, "task-step-details-btn-run-3");
-    let text_cmds = drain_commands(&mut rx);
-    assert!(
-        text_cmds.iter().any(|c| matches!(
-            c,
-            AppCommand::LoadRunText { task, run_id, part }
-                if *task == page_key(142) && run_id == "run-3" && part == "result"
-        )),
-        "expanding Details must dispatch LoadRunText, got: {text_cmds:?}"
-    );
-
-    apply_event(
-        &mut rt,
-        BackendEvent::RunTextLoaded {
-            task: page_key(142),
-            run_id: "run-3".to_owned(),
-            part: "result".to_owned(),
-            result: Ok(
-                "[usine:outcome ready-to-merge]\nImplemented delta tailing.\n\nAll tests verified."
-                    .to_owned(),
-            ),
-        },
-    );
-    let after_texts = collect_text(&rt);
-    assert!(
-        after_texts
-            .iter()
-            .any(|t| t.contains("Implemented delta tailing."))
-    );
-    assert!(
-        after_texts
-            .iter()
-            .any(|t| t.contains("All tests verified."))
     );
 
     // Clicking attempt push pill jumps directly to Files tab with attempt selected.

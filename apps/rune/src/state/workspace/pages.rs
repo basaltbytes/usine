@@ -2,7 +2,7 @@
 
 use usine_rune_core::commands::TaskKey;
 
-use super::{ClosedTab, OpenIn, Tab, TabId, TabPage};
+use super::{ClosedTab, OpenIn, Tab, TabId, TabKind, TabPage};
 use crate::state::{AppState, ConversationTarget, Destination, EditorSlot, Route, TabKey};
 
 impl AppState {
@@ -82,27 +82,28 @@ impl AppState {
         }
     }
 
-    /// Opens a page in a tab after the current one, which stays selected. A tab that shows the
-    /// page already rings instead.
+    /// Opens a page in a normal tab after the current one, which stays selected. A tab that shows
+    /// the page already rings instead, and stays.
     pub(crate) fn open_behind(&mut self, destination: Destination) {
         let Some(route) = destination.route().map(|route| self.page_for(route)) else {
             return;
         };
         if let Some(shown) = self.tab_showing(&route.tab_key()) {
-            if let Some(tab) = self.workspace.tab_mut(shown) {
+            self.workspace.keep(shown);
+            let behind = shown != self.workspace.selected();
+            if let Some(tab) = self.workspace.tab_mut(shown).filter(|_| behind) {
                 tab.rings = tab.rings.wrapping_add(1);
             }
             return;
         }
         let opens = (!matches!(destination, Destination::Route(_))).then_some(destination);
-        self.workspace.insert_next(route, opens);
+        self.workspace.insert_behind(route, opens);
     }
 
     /// Shows `route` in the tab that has the page, or the task of that page. Without one, the page
-    /// takes the place of the page on screen, or gets a tab after it when that page has unsaved
-    /// edits. Without tabs, and in the only tab of the setup, it always takes that place, so the
-    /// caller asks about the edits first. A pull request of the task on screen only
-    /// closes what floats over the page, and reads nothing.
+    /// opens where `open_in` says. Without tabs, and in the only tab of the setup, it takes the
+    /// place of the page on screen, so the caller asks about unsaved edits first. A pull request of
+    /// the task on screen only closes what floats over the page, and reads nothing.
     pub(in crate::state) fn show_page(&mut self, route: Route, open_in: OpenIn) {
         let asked = route.tab_key();
         let route = self.page_for(route);
@@ -116,13 +117,46 @@ impl AppState {
             self.show_here(route);
         } else if let Some(id) = shown {
             self.show_tab(id, route);
-        } else if !self.can_add_tabs() || open_in == OpenIn::Current && !self.tab_unsaved(selected)
-        {
+        } else if !self.can_add_tabs() {
             self.show_here(route);
+        } else if open_in == OpenIn::Temporary {
+            self.show_in_temporary(route);
         } else {
-            let id = self.workspace.insert_next(route.clone(), None);
+            let id = self.workspace.insert_next(route.clone(), TabKind::Normal);
             self.show_tab(id, route);
         }
+        if open_in == OpenIn::Normal {
+            self.workspace.keep(self.workspace.selected());
+        }
+    }
+
+    /// Shows `route` in the temporary tab, right of the selected one, in place of the page there. A
+    /// link on the page of the temporary tab keeps that page, and so does text that the operator
+    /// typed on it: `route` then gets a new temporary tab.
+    fn show_in_temporary(&mut self, route: Route) {
+        let selected = self.workspace.selected();
+        self.keep_edited_tab();
+        if self.workspace.from_page {
+            self.workspace.keep(selected);
+        }
+        let Some(temporary) = self.workspace.temporary() else {
+            let id = self
+                .workspace
+                .insert_next(route.clone(), TabKind::Temporary);
+            self.show_tab(id, route);
+            return;
+        };
+        if temporary == selected {
+            self.show_here(route);
+            return;
+        }
+        let slot = self.editor_slot(temporary);
+        let left = self.workspace.replace_parked(temporary, route.clone());
+        if let Some(left) = left {
+            self.forget_editor_of(&left, slot);
+        }
+        self.workspace.move_after_selected(temporary);
+        self.show_tab(temporary, route);
     }
 
     /// Puts `route` in the place of the page on screen.
@@ -188,7 +222,7 @@ impl AppState {
         let opens = self.workspace.tab_mut(id).and_then(|tab| tab.opens.take());
         let page = opens.or_else(|| self.tab_route(id).cloned().map(Destination::Route));
         if let Some(page) = page {
-            self.open_destination(page, OpenIn::Current);
+            self.open_destination(page, OpenIn::Temporary);
         }
     }
 
@@ -257,14 +291,17 @@ impl AppState {
         })
     }
 
-    /// Closes tabs, after a confirmation when one of them has unsaved edits.
-    pub(crate) fn request_close(&mut self, tabs: Vec<TabId>) {
-        self.request_destination(Destination::CloseTabs(tabs), OpenIn::Current);
+    /// Closes tabs, after a confirmation when one of them has unsaved edits. `next` is then on
+    /// screen if the selected tab closes, or else the tab used last before it.
+    pub(crate) fn request_close(&mut self, tabs: Vec<TabId>, next: Option<TabId>) {
+        let close = Destination::CloseTabs { tabs, next };
+        self.request_destination(close, OpenIn::Temporary);
     }
 
-    /// Closes tabs, but never the last one. The tab used last before them is then on screen.
-    pub(in crate::state) fn close_tabs(&mut self, closing: &[TabId]) {
-        let Some(next) = self.workspace.used_before(closing) else {
+    /// Closes tabs, but never the last one.
+    pub(in crate::state) fn close_tabs(&mut self, closing: &[TabId], next: Option<TabId>) {
+        let used_last = self.workspace.used_last(|tab| !closing.contains(&tab.id));
+        let Some(next) = next.or(used_last) else {
             return;
         };
         let pages: Vec<_> = closing
@@ -334,7 +371,7 @@ impl AppState {
         };
         if self.tab_showing(&route.tab_key()).is_some() {
             let page = tab.opens.unwrap_or(Destination::Route(route.clone()));
-            self.request_destination(page, OpenIn::Current);
+            self.request_destination(page, OpenIn::Temporary);
             return;
         }
         let id = tab.id;

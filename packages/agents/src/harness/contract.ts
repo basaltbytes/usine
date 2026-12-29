@@ -4,7 +4,7 @@ import {
   HarnessSession,
   SessionTokensUpdated,
 } from "@usine/core/agent/session";
-import { MachineId, MessageSizeMib, WorkerName } from "@usine/core/worker";
+import { ContainerScratchMib, MachineId, MessageSizeMib, WorkerName } from "@usine/core/worker";
 import { type Brand, Effect, Option, Schema } from "effect";
 import { ChildHost } from "../child-host/child-host.ts";
 import {
@@ -33,6 +33,13 @@ export class SessionSpec extends Schema.Class<
   host: ChildHost,
   /** Bounds incoming protocol messages when the role protects the orchestrator host. */
   protocolFrameMib: Schema.OptionFromOptionalKey(MessageSizeMib).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
+  /**
+   * Bounds, in MiB, the files that a harness running in the orchestrator's process saves under
+   * `cwd`. The session fails once they pass it. `None` sets no limit.
+   */
+  conversationSizeMib: Schema.OptionFromOptionalKey(ContainerScratchMib).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
   /** The worker that `host` runs on. */

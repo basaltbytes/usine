@@ -6,11 +6,13 @@ use usine_rune_core::config::TABS;
 use super::first_party::{no_surface_over_page, primary, shows_toolbar};
 use super::links::calls_one_of;
 use super::{Command, CommandId, Outcome, Section, Target, TargetForm, ids};
-use crate::state::{AppState, OpenIn, Side, TabId};
+use crate::state::{AppState, OpenIn, Side, Tab, TabId};
 use crate::ui::{palette, shell};
 
 /// The target of the last tab.
 const LAST: &str = "last";
+/// The target of the key that closes a tab, which leaves a pinned tab open.
+const SELECTED: &str = "selected";
 
 /// Why the commands are refused while tabs are off.
 const OFF: &str = "Tabs are off";
@@ -22,32 +24,35 @@ pub(super) fn commands(others: &[Command]) -> Vec<Command> {
             .with(ChordMod::Shift)
     };
     let arrow = |key| Chord::new(key).with(ChordMod::Primary).with(ChordMod::Alt);
+    let control_tab = Chord::new(ChordKey::Tab).with(ChordMod::Ctrl);
     let page_command = calls_one_of(others, |command| command.opens_page);
     let commands = vec![
         selects(),
         tab_command(ids::TAB_NEW, "New tab", |s, _| {
-            palette::toggle_for_new_tab(s);
+            palette::toggle(s);
         })
         .open_to_plugins()
         .chord(primary('t'))
         .available(opens_tabs)
         .when(|s, keys| s.palette_open || !keys.held_by(shell::dialog_blocks_palette(s))),
-        on_tab(ids::TAB_CLOSE, "Close tab", |s, tab, _| close(s, vec![tab]))
+        closes()
             .available(|s| shows_toolbar(s) && s.workspace.len() > 1)
             .chord(primary('w'))
             // The window has the same key. It has to survive a press that finds a dialog open.
             .keeps_key(|s| shows_toolbar(s) && s.workspace.len() > 1),
         on_tab(ids::TAB_CLOSE_OTHERS, "Close other tabs", |s, tab, _| {
-            close(s, others_of(s, tab))
+            close(s, s.workspace.others(tab), Some(tab))
         })
-        .available(|s| shows_toolbar(s) && s.workspace.len() > 1),
+        .default_target(|s| {
+            selected(s).filter(|_| !s.workspace.others(s.workspace.selected()).is_empty())
+        }),
         on_tab(
             ids::TAB_CLOSE_RIGHT,
             "Close tabs to the right",
-            |s, tab, _| close(s, right_of(s, tab)),
+            |s, tab, _| close(s, s.workspace.right_of(tab), Some(tab)),
         )
         .default_target(|s| {
-            selected(s).filter(|_| !right_of(s, s.workspace.selected()).is_empty())
+            selected(s).filter(|_| !s.workspace.right_of(s.workspace.selected()).is_empty())
         }),
         tab_command(ids::TAB_REOPEN, "Reopen closed tab", |s, tx| {
             s.reopen_tab();
@@ -56,6 +61,38 @@ pub(super) fn commands(others: &[Command]) -> Vec<Command> {
         .open_to_plugins()
         .chord(shifted(ChordKey::Char('t')))
         .available(|s| opens_tabs(s) && s.workspace.has_closed()),
+        tab_command(ids::TAB_RECENT, "Last used tab", |s, tx| {
+            s.choose_recent_tab(Side::Right, tx);
+        })
+        .open_to_plugins()
+        .chord(control_tab)
+        .available(|s| shows_toolbar(s) && s.workspace.len() > 1)
+        .repeats(),
+        tab_command(ids::TAB_RECENT_BACK, "", |s, tx| {
+            s.choose_recent_tab(Side::Left, tx);
+        })
+        .open_to_plugins()
+        .unlisted()
+        .chord(control_tab.with(ChordMod::Shift))
+        .available(|s| shows_toolbar(s) && s.workspace.len() > 1)
+        .repeats(),
+        on_tab(ids::TAB_KEEP, "Keep tab open", |s, tab, _| {
+            s.workspace.keep(tab)
+        })
+        .open_to_plugins()
+        .default_target(|s| selected(s).filter(|_| selected_tab(s).is_some_and(Tab::is_temporary))),
+        on_tab(ids::TAB_PIN, "Pin tab", |s, tab, _| {
+            s.workspace.set_pinned(tab, true)
+        })
+        .open_to_plugins()
+        .default_target(|s| {
+            selected(s).filter(|_| selected_tab(s).is_some_and(|tab| !tab.is_pinned()))
+        }),
+        on_tab(ids::TAB_UNPIN, "Unpin tab", |s, tab, _| {
+            s.workspace.set_pinned(tab, false)
+        })
+        .open_to_plugins()
+        .default_target(|s| selected(s).filter(|_| selected_tab(s).is_some_and(Tab::is_pinned))),
         tab_command(ids::TAB_NEXT, "Next tab", |s, tx| step(s, Side::Right, tx))
             .open_to_plugins()
             .chord(shifted(ChordKey::Char(']')))
@@ -84,7 +121,7 @@ pub(super) fn commands(others: &[Command]) -> Vec<Command> {
         .default_target(|s| {
             selected(s).filter(|_| s.workspace.selected_position() + 1 < s.workspace.len())
         }),
-        opens_in(ids::TAB_OPEN, OpenIn::NewTab, page_command.clone()),
+        opens_in(ids::TAB_OPEN, OpenIn::Normal, page_command.clone()),
         opens_in(ids::TAB_OPEN_BEHIND, OpenIn::Behind, page_command),
     ];
     let commands = commands.into_iter();
@@ -134,6 +171,7 @@ fn selects() -> Command {
             return false;
         };
         s.select_tab(tab);
+        s.note_opened();
         tx.instant();
         true
     })
@@ -156,6 +194,31 @@ fn selects() -> Command {
     })
 }
 
+/// Closes the tab at the place that the target names. Without one, closes the selected tab, or
+/// selects the last used tab that isn't pinned in place of a pinned one.
+fn closes() -> Command {
+    Command::on_target(ids::TAB_CLOSE, |s, target, tx| {
+        if target != SELECTED {
+            let tab = place(target).and_then(|at| s.workspace.tab_at(at));
+            return tab.is_some_and(|tab| close(s, vec![tab], None));
+        }
+        if !selected_tab(s).is_some_and(Tab::is_pinned) {
+            return close(s, vec![s.workspace.selected()], None);
+        }
+        let Some(other) = s.workspace.last_unpinned() else {
+            return false;
+        };
+        s.select_tab(other);
+        tx.instant();
+        true
+    })
+    .target_form(|target| target == SELECTED || place(target).is_some())
+    .default_target(|_| Some(SELECTED.to_owned()))
+    .titled(|_| "Close tab".into())
+    .section(Section::Tabs)
+    .when(no_surface_over_page)
+}
+
 /// Reads a place from 1. The first tab is at 0 in the strip.
 fn place(target: &str) -> Option<usize> {
     target.parse::<usize>().ok()?.checked_sub(1)
@@ -165,26 +228,24 @@ fn selected(state: &AppState) -> Option<String> {
     Some(tab_target(state.workspace.selected_position()))
 }
 
+fn selected_tab(state: &AppState) -> Option<&Tab> {
+    state
+        .workspace
+        .tabs()
+        .get(state.workspace.selected_position())
+}
+
 /// Names the tab at `at`, from 0, for a command on a tab.
 pub(crate) fn tab_target(at: usize) -> String {
     (at + 1).to_string()
 }
 
-fn others_of(state: &AppState, tab: TabId) -> Vec<TabId> {
-    let tabs = state.workspace.tabs().iter().map(|tab| tab.id);
-    tabs.filter(|id| *id != tab).collect()
-}
-
-fn right_of(state: &AppState, tab: TabId) -> Vec<TabId> {
-    let tabs = state.workspace.tabs().iter().map(|tab| tab.id);
-    tabs.skip_while(|id| *id != tab).skip(1).collect()
-}
-
-fn close(state: &mut AppState, tabs: Vec<TabId>) -> bool {
+/// Closes `tabs`. `next` is on screen then if the selected one was among them.
+fn close(state: &mut AppState, tabs: Vec<TabId>, next: Option<TabId>) -> bool {
     if tabs.is_empty() || tabs.len() >= state.workspace.len() {
         return false;
     }
-    state.request_close(tabs);
+    state.request_close(tabs, next);
     true
 }
 

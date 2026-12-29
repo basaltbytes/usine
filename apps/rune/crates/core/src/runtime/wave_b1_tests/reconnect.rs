@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use tokio::sync::mpsc;
 
 use super::*;
+use crate::api::client::tests::transport::serve;
 use crate::config::PersistedConfig;
 use crate::runtime::RuntimeHandle;
 
@@ -219,39 +220,51 @@ async fn reply(socket: &mut TcpStream, status: u16, body: Value) {
     socket.write_all(response.as_bytes()).await.unwrap();
 }
 
+/// Catches a client that `RetryServer` builds again: its request never arrives on a connection
+/// that the launch opened before sign-in.
+///
+/// One launch can't tell. The client also opens a connection when a request starts before the
+/// previous one returns to the pool, and uses the one that is ready first.
 #[tokio::test]
 async fn retry_reuses_the_connection_opened_before_sign_in() {
-    let (origin, listener) = loopback().await;
-    let mut config = PersistedConfig::default();
-    config.upsert_remote_connection(origin, None);
-    let app = launch(config, LaunchOptions::default(), None);
-    tokio::time::timeout(Duration::from_secs(30), async {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        assert_eq!(
-            read_request(&mut socket).await.unwrap().target,
-            "/api/versions"
-        );
-        reply(&mut socket, 200, json!({"release":"0.14.0","api":"0.14.0"})).await;
-        assert_eq!(
-            read_request(&mut socket).await.unwrap().target,
-            "/api/auth/info"
-        );
-        reply(&mut socket, 200, json!({"github":true})).await;
-        app.sink
-            .wait_for(0, |event| {
-                matches!(event, BackendEvent::SignedOut { .. }).then_some(())
-            })
-            .await;
+    for _ in 0..10 {
+        let (origin, mut requests) = serve(|request| {
+            let body = match request.target.as_str() {
+                "/api/versions" => json!({"release":"0.14.0","api":"0.14.0"}),
+                _ => json!({"github":true}),
+            };
+            ("", body.to_string().into_bytes())
+        })
+        .await;
+        let mut config = PersistedConfig::default();
+        config.upsert_remote_connection(origin, None);
+        let app = launch(config, LaunchOptions::default(), None);
+        let reused = tokio::time::timeout(Duration::from_secs(30), async {
+            let mut opened = HashSet::new();
+            for path in ["/api/versions", "/api/auth/info"] {
+                let (connection, request) = requests.recv().await.unwrap();
+                assert_eq!(request.target, path);
+                opened.insert(connection);
+            }
+            app.sink
+                .wait_for(0, |event| {
+                    matches!(event, BackendEvent::SignedOut { .. }).then_some(())
+                })
+                .await;
 
-        assert!(app.handle.send(AppCommand::RetryServer));
-        assert_eq!(
-            read_request(&mut socket).await.unwrap().target,
-            "/api/versions"
-        );
-    })
-    .await
-    .unwrap();
-    app.handle.shutdown_and_wait();
+            assert!(app.handle.send(AppCommand::RetryServer));
+            let (connection, request) = requests.recv().await.unwrap();
+            assert_eq!(request.target, "/api/versions");
+            opened.contains(&connection)
+        })
+        .await
+        .unwrap();
+        app.handle.shutdown_and_wait();
+        if reused {
+            return;
+        }
+    }
+    panic!("no retry reused a connection");
 }
 
 #[tokio::test]

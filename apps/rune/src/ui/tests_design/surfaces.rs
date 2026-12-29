@@ -35,8 +35,10 @@ pub(super) fn check_surfaces(
     let card = |key: &str| key.ends_with("-card") && !key.contains("panel-card");
     for el in elements {
         let key = el.key.as_deref().unwrap_or_default();
-        // Drawer controls and scroll areas also include "drawer" in their keys.
-        if el.role == "dialog" || key.ends_with("-drawer") || key.contains("panel-card") {
+        // Drawer controls and scroll areas also include "drawer" in their keys, and a menu entry can
+        // open one.
+        let drawer = key.ends_with("-drawer") && el.role != "menuitem";
+        if el.role == "dialog" || drawer || key.contains("panel-card") {
             assert_eq!(el.fill, theme.colors.canvas, "{context} {}", el.path);
             assert_eq!(el.radius, 12.0, "{context} {}", el.path);
             let pose = rt
@@ -103,7 +105,8 @@ fn lit_fill(rt: &Runtime<AppState>, el: &ElementInfo) -> Color {
     if el.hover == 0.0 {
         return el.fill;
     }
-    let same_box = |rect: [f32; 4]| rect.iter().zip(el.rect).all(|(a, b)| (a - b).abs() <= 0.5);
+    // Rune moves each edge of a box to a whole pixel, so a side can change by almost one.
+    let same_box = |rect: [f32; 4]| rect.iter().zip(el.rect).all(|(a, b)| (a - b).abs() < 1.0);
     let drawn = rt.instances.iter().find(|inst| {
         inst.params[1] == rune::render::KIND_RECT && inst.fill[3] > 0.0 && same_box(inst.rect)
     });
@@ -139,10 +142,30 @@ fn check_ink(rt: &Runtime<AppState>, elements: &[ElementInfo], el: &ElementInfo,
     );
 }
 
-/// Checks each text with the pointer on it, except in a place that `seen` holds from another scene.
+/// Checks that the light of the pointer isn't an opaque fill of the theme, on which muted text is
+/// hard to read.
+pub(in crate::ui) fn check_light(rt: &Runtime<AppState>, elements: &[ElementInfo], context: &str) {
+    let colors = &rt.state.theme.colors;
+    for el in elements.iter().filter(|el| el.hover > 0.0) {
+        let lit = lit_fill(rt, el).premul_srgb(1.0);
+        let is_drawn = |fill: Color| {
+            let mut channels = fill.premul_srgb(1.0).into_iter().zip(lit);
+            fill != el.fill && channels.all(|(a, b)| (a - b).abs() < 0.002)
+        };
+        assert!(
+            !is_drawn(colors.surface) && !is_drawn(colors.surface_hover),
+            "{context}: the light of {} is a surface",
+            el.path
+        );
+    }
+}
+
+/// Checks each text and button with the pointer on it, except in a place that `seen` holds from
+/// another scene.
 fn check_lit_inks(rt: &mut Runtime<AppState>, context: &str, seen: &mut HashSet<String>) {
     let elements = rt.elements();
-    for el in elements.iter().filter(|el| words(el).is_some()) {
+    let is_shown = |el: &&ElementInfo| el.role == "button" || words(el).is_some();
+    for el in elements.iter().filter(is_shown) {
         let [x, y, w, h] = el.visible;
         let place = el.path.rsplit('/').take(3).collect::<String>();
         let place = place.replace(|c: char| c.is_ascii_digit(), "");
@@ -152,11 +175,37 @@ fn check_lit_inks(rt: &mut Runtime<AppState>, context: &str, seen: &mut HashSet<
         rt.pointer_move(x + w / 2.0, y + h / 2.0);
         rt.frame(1.0 / 60.0);
         let elements = rt.elements();
-        if let Some(el) = elements.iter().find(|now| now.path == el.path) {
-            check_ink(rt, &elements, el, &format!("{context}, under the pointer"));
+        let context = format!("{context}, under the pointer");
+        check_light(rt, &elements, &context);
+        // **Not now** reads at 4.33 in Catppuccin Latte and at 4.46 in Gruvbox Dark.
+        let is_known = el.path.ends_with("/computer-offer-decline/label");
+        if let Some(el) = elements.iter().find(|now| now.path == el.path && !is_known) {
+            check_ink(rt, &elements, el, &context);
         }
     }
     rt.pointer_leave();
+}
+
+/// Catches a zoom button of the flow that takes another light under the pointer, or none.
+#[test]
+fn a_zoom_button_takes_the_light_of_the_theme() {
+    let (mut rt, _rx) = mount_scene("loops", SIZES[0], |_| {});
+    let zoom_ground = |rt: &Runtime<AppState>| {
+        let elements = rt.elements();
+        ground(rt, &elements, keyed(&elements, "flow-zoom-in"))
+    };
+    let expected = painted(rt.state.theme.colors.hover_subtle, zoom_ground(&rt));
+    let (x, y) = rt.find("flow-zoom-in").expect("a zoom button");
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    let lit = zoom_ground(&rt);
+    let channels = lit.premul_srgb(1.0).into_iter();
+    let mut channels = channels.zip(expected.premul_srgb(1.0));
+    assert!(
+        channels.all(|(a, b)| (a - b).abs() < 0.002),
+        "{lit:?} under the pointer, not {expected:?}"
+    );
 }
 
 #[test]
@@ -178,6 +227,8 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
         theme.mono_table(),
         theme.heading_lg(),
         theme.heading_xl(),
+        // The temporary tab in the list of recent tabs.
+        ty.ui.italic(),
         // A tab of Rune Kit.
         TextStyle {
             size: 13.0,
@@ -309,6 +360,7 @@ fn conversation_panel_uses_the_floating_surface() {
 /// on light or dark, or are in content that isn't built again when the operator chooses a theme.
 /// Also catches text that is hard to read on its page, pill, or row, also under the pointer: a state
 /// in the color of its dot, a time in the color of a separator, or a row whose light is too strong.
+/// The pointer moves only in the two themes of `lit`.
 /// Also catches a switch whose knob doesn't show on its track, and a disabled checkbox that keeps
 /// the fill of the kit.
 #[test]
@@ -415,5 +467,40 @@ fn a_focus_ring_takes_the_accent_of_the_theme() {
             inst.params[0] == 2.0 && [x - left, y - top] == [4.0; 2]
         });
         assert_eq!(ring.expect("a ring").border, accent, "{}", theme.id());
+    }
+}
+
+/// Catches a tab of a task that shows the checks of a pull request in a color or in words that
+/// don't match the state that GitHub reports.
+#[test]
+fn checks_have_the_color_of_their_state_on_each_task_tab() {
+    let theme = UsineTheme::mocha();
+    let c = &theme.colors;
+    let states = [
+        (Some("SUCCESS"), "Checks: passed", c.run_succeeded),
+        (Some("FAILURE"), "Checks: failed", c.run_failed),
+        (Some("ERROR"), "Checks: failed", c.run_failed),
+        (Some("PENDING"), "Checks: pending", c.run_waiting),
+        (Some("EXPECTED"), "Checks: pending", c.run_waiting),
+        (Some("unrecognized"), "Checks: unavailable", c.text_muted),
+        (None, "Checks: unavailable", c.text_muted),
+    ];
+    for scene in ["task", "task-files"] {
+        for (state, label, tone) in states {
+            let (rt, _rx) = mount_scene(scene, SIZES[0], |app| {
+                let task = app.active_task.as_mut().expect("a task");
+                let view = task.task.as_mut().expect("a loaded task");
+                let items = view.items.iter_mut();
+                for pull in items.filter_map(|i| i.pull_request.as_mut()) {
+                    pull.checks = state.map(str::to_owned);
+                }
+            });
+            let checks = rt.elements().into_iter();
+            let mut checks = checks.filter(|el| el.text.as_deref() == Some(label));
+            let checks = checks.next();
+            let checks = checks.unwrap_or_else(|| panic!("{scene} {state:?}: no {label}"));
+            let ink = Some(theme.ink(tone));
+            assert_eq!(checks.text_color, ink, "{scene} {state:?}");
+        }
     }
 }

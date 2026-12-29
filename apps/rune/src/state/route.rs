@@ -296,7 +296,7 @@ impl AppState {
     /// Opens `route` without asking about unsaved edits. The Conversations page resumes the
     /// conversation it last showed.
     pub(in crate::state) fn navigate(&mut self, route: Route) {
-        self.open_destination(Destination::Route(route), OpenIn::Current);
+        self.open_destination(Destination::Route(route), OpenIn::Temporary);
     }
 
     /// Requests what the open **Details** of the statistics show.

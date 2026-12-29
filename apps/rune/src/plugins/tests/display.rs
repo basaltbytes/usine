@@ -30,7 +30,7 @@ fn ran_by(id: &str, key: &str) -> ScriptFiles {
 
 /// What the details in **Desktop plugins** show beside a command.
 #[derive(Debug, PartialEq)]
-enum Shown {
+pub(super) enum Shown {
     NoKey,
     Key,
     /// The key with a line through it, and its tooltip.
@@ -42,7 +42,7 @@ fn used_by(title: &str) -> Shown {
 }
 
 /// Opens the details of the script `id`, reads what they show beside `command`, and closes them.
-fn in_details(rt: &mut Runtime<AppState>, id: &str, command: &str) -> Shown {
+pub(super) fn in_details(rt: &mut Runtime<AppState>, id: &str, command: &str) -> Shown {
     rt.update(|state, tx| {
         state.run_command(ids::DESKTOP_PLUGINS_OPEN.on(id), tx);
     });

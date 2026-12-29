@@ -120,7 +120,7 @@ fn a_retry_on_a_task_page_leaves_the_prompt_on_the_run_page() {
 fn the_form_of_the_drawer_ends_alone() {
     let (mut rt, mut rx) = typed_on_the_run_page("Failed", "edit-retry");
     press(&mut rt, shortcut('1'));
-    step_menu(&mut rt, "open");
+    step_menu(&mut rt, "open-in-drawer");
     type_in_form(&mut rt, "run-drawer", "edit-retry", "The drawer's");
     let prompt = |rt: &Runtime<AppState>| {
         let drawer = rt.state.run_drawer.as_ref().expect("the drawer");

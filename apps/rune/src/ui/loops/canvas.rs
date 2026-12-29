@@ -13,8 +13,9 @@ use crate::commands::{CommandId, OpensPage, ids};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::with_shortcut_help;
+use crate::ui::loops::actions::opening_camera;
 use crate::ui::loops::nodes::{LoopNodeProps, label_node, loop_node, new_label_node};
-use crate::ui::loops::state::{DRAWER_WIDTH, FlowSceneData, close_loop_drawer};
+use crate::ui::loops::state::{FlowSceneData, HUD_BUTTON, HUD_GAP, HUD_ORIGIN, close_loop_drawer};
 
 /// Renders the interactive Flow canvas viewport with edges, nodes, and top-left outline controls.
 pub fn view(
@@ -37,16 +38,8 @@ pub fn view(
         && w > 0.0
         && h > 0.0
     {
-        let right_inset = if drawer_open {
-            DRAWER_WIDTH + 24.0
-        } else {
-            0.0
-        };
-        let avail_w = (w - right_inset).max(200.0);
-        let content_w = scene.layout.width.max(FLOW_SIZES.column);
-        let zoom = ((avail_w - 48.0) / content_w).clamp(0.4, 1.0);
-        let x = 24.0_f32.max(((avail_w - content_w * zoom) * 0.5).round());
-        ui.live_pan.set([x, 24.0]);
+        let (pan, zoom) = opening_camera(&scene.layout, w, drawer_open);
+        ui.live_pan.set(pan);
         ui.live_zoom.set(zoom);
         ui.live_zoom_label
             .set(format!("{}%", (zoom * 100.0).round() as i32));
@@ -424,13 +417,14 @@ fn hud_outline_btn(
     let chord = state.chord(command.clone());
     let button = row()
         .key(key)
-        .size(28.0, 28.0)
+        .size(HUD_BUTTON, HUD_BUTTON)
         .center()
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.canvas.alpha(0.88))
         .border(1.0, theme.colors.border_input)
-        .hover(theme.colors.surface)
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
+        .label(tip)
         .help(tip)
         .opens_page(command.clone())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -443,8 +437,8 @@ fn hud_outline_btn(
 fn hud_controls(state: &AppState) -> El {
     row()
         .key("flow-hud")
-        .pin(Some(16.0), Some(12.0), None, None)
-        .gap(4.0)
+        .pin(Some(HUD_ORIGIN[0]), Some(HUD_ORIGIN[1]), None, None)
+        .gap(HUD_GAP)
         .center_y()
         .wheel_passes_below()
         .child(hud_outline_btn(

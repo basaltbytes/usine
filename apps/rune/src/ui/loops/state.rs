@@ -33,6 +33,10 @@ pub const ZOOM_MAX: f32 = 1.5;
 pub const ZOOM_STEP: f32 = 1.2;
 pub const REVEAL_MARGIN: f32 = 24.0;
 pub const DRAWER_WIDTH: f32 = 448.0;
+/// The top left corner of the zoom buttons on the canvas, their size, and the gap between them.
+pub const HUD_ORIGIN: [f32; 2] = [16.0, 12.0];
+pub const HUD_BUTTON: f32 = 28.0;
+pub const HUD_GAP: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LoopsViewMode {

@@ -145,7 +145,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
     let submit_btn = Button::new(if ui.adding { "Adding…" } else { "Add member" })
         .icon(&icons::PLUS)
         .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::Regular)
+        .control_size(ControlSize::Large)
         .page_action(ids::MEMBER_NEW, "Add member", takes, dispatch_add_member)
         .build(&theme.kit)
         .key("members-add-submit");
@@ -218,8 +218,8 @@ const MEMBERS: DataTable<3> = data_table(
     "members",
     [
         Column::Flex("Member", 160.0),
-        Column::Left("Bindings", 220.0),
-        Column::Right("Actions", 248.0),
+        Column::Left("Bindings", 208.0),
+        Column::Right("Actions", 184.0),
     ],
 )
 .nested();

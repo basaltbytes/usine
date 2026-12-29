@@ -307,11 +307,20 @@ describe("supervisor conversation storage", () => {
         const limits = SupervisorLimits.make({ conversationSizeMib: ContainerScratchMib.make(1) });
         yield* Effect.gen(function* () {
           const sandbox = yield* sandboxAt(root, { limits });
+          const outside = yield* fs.makeTempDirectoryScoped({ prefix: "usine-outside-" });
+          yield* fs.writeFile(`${outside}/large`, new Uint8Array(2 * 1024 ** 2));
+          yield* Effect.gen(function* () {
+            const seat = yield* sandbox.open(turn);
+            // The turn's harness process writes exactly the limit on the orchestrator.
+            yield* fs.makeDirectory(`${sessions}/older`, { recursive: true });
+            yield* fs.writeFile(`${sessions}/older/session.jsonl`, new Uint8Array(1024 ** 2 / 2));
+            yield* fs.writeFile(`${sessions}/session.jsonl`, new Uint8Array(1024 ** 2 / 2));
+            yield* fs.symlink(`${outside}/large`, `${sessions}/linked.jsonl`);
+            yield* sandbox.save(seat);
+          }).pipe(Effect.scoped);
           const saved = yield* Effect.gen(function* () {
             const seat = yield* sandbox.open(turn);
-            // The turn's harness process writes past the limit on the orchestrator.
-            yield* fs.makeDirectory(sessions, { recursive: true });
-            yield* fs.writeFile(`${sessions}/session.jsonl`, new Uint8Array(1024 ** 2 + 1));
+            yield* fs.writeFile(`${sessions}/session.jsonl`, new Uint8Array(1), { flag: "a" });
             return yield* sandbox.save(seat).pipe(Effect.flip);
           }).pipe(Effect.scoped);
           assert.include(saved.message, "The conversation's saved sessions use 2 MiB");

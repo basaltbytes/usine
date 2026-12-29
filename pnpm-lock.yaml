@@ -79,6 +79,9 @@ overrides:
   '@types/node': 26.6.11
   cn@^0.2.4: 0.4.0
 
+patchedDependencies:
+  '@vitest/browser@5.1.2': 37e5a767bd3aa921e3be18dfb9e08f76f2bf8fdf27356f92918bab5aae926a30
+
 importers:
 
   .:
@@ -12071,7 +12074,7 @@ snapshots:
 
   '@vitest/browser-playwright@5.1.2(playwright@1.65.2)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vitest@5.1.2)':
     dependencies:
-      '@vitest/browser': 5.1.2(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vitest@5.1.2)
+      '@vitest/browser': 5.1.2(patch_hash=37e5a767bd3aa921e3be18dfb9e08f76f2bf8fdf27356f92918bab5aae926a30)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vitest@5.1.2)
       '@vitest/mocker': 5.1.2(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       playwright: 1.65.2
       tinyrainbow: 3.2.0
@@ -12082,7 +12085,7 @@ snapshots:
       - utf-8-validate
       - vite
 
-  '@vitest/browser@5.1.2(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vitest@5.1.2)':
+  '@vitest/browser@5.1.2(patch_hash=37e5a767bd3aa921e3be18dfb9e08f76f2bf8fdf27356f92918bab5aae926a30)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vitest@5.1.2)':
     dependencies:
       '@blazediff/core': 1.10.0
       '@vitest/mocker': 5.1.2(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))

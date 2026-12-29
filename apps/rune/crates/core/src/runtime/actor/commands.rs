@@ -662,8 +662,13 @@ impl RuntimeActor {
                         SlotOptions::default(),
                     );
                 } else {
+                    let reason = "Local server is not running";
+                    info!(
+                        operation = "LoadPluginOperations",
+                        reason, "Skipped the read of the plugins' operations"
+                    );
                     self.sink
-                        .emit(BackendEvent::PluginOperationsLoaded(Vec::new()));
+                        .emit(BackendEvent::PluginOperationsLoaded(Err(reason.to_owned())));
                 }
             }
             AppCommand::SetUrlSchemeRegistered(registered) => {

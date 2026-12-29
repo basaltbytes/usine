@@ -2,7 +2,7 @@
 
 use rune::El;
 
-use super::{breadcrumb_link, breadcrumb_section_label, breadcrumb_sep};
+use super::{breadcrumb_link, breadcrumb_section_label};
 use crate::commands::ids;
 use crate::state::AppState;
 
@@ -79,9 +79,5 @@ pub(super) fn subject(state: &AppState, project: Option<&str>) -> Vec<El> {
         ),
         _ => return Vec::new(),
     };
-    let mut trail = vec![list, breadcrumb_sep(theme)];
-    if let Some(entity) = entity {
-        trail.extend([entity, breadcrumb_sep(theme)]);
-    }
-    trail
+    [list].into_iter().chain(entity).collect()
 }

@@ -28,8 +28,8 @@ pub use edit_form::{edit_and_retry_el, edit_applies};
 pub(crate) use header::{copy_icon, harness_brand_mark, harness_mark, model_label};
 pub use header::{run_header_el, run_title};
 pub use heading::{
-    EventItemSnapshot, ResolvedTaskHeading, decode_event_item, personal_token_els,
-    resolve_run_task_heading, run_item_ref_el, run_verdict_el, run_who_el,
+    EventItemSnapshot, ResolvedTaskHeading, decode_event_item, personal_token_row,
+    personal_token_warning, resolve_run_task_heading, run_item_ref_el, run_verdict_el, run_who_el,
 };
 pub use result::{out_of_memory_el, out_of_memory_line, result_message_el, salvage_line_el};
 pub use state_line::wait_line;

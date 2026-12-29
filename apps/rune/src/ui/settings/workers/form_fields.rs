@@ -47,6 +47,7 @@ pub(super) fn nested_text_field(
 
     let input = TextInput::new(&edit)
         .placeholder(placeholder.to_owned())
+        .label(label)
         .width(None)
         .invalid(active_err.is_some())
         .read_only(busy)
@@ -205,6 +206,7 @@ pub(super) fn provisioner_api_keys_editor(
                 col().grow(1.0).shrink().min_w(140.0).child(
                     TextInput::new(&pid_edit)
                         .placeholder("Provider ID")
+                        .label("Provider ID")
                         .width(None)
                         .read_only(busy)
                         .on_edit(move |s: &mut AppState| {
@@ -218,6 +220,7 @@ pub(super) fn provisioner_api_keys_editor(
                 col().grow(1.2).shrink().min_w(160.0).child(
                     TextInput::new(&env_edit)
                         .placeholder("ENV_VAR_NAME")
+                        .label("Environment variable name")
                         .width(None)
                         .read_only(busy)
                         .on_edit(move |s: &mut AppState| {
@@ -294,7 +297,8 @@ pub(super) fn provisioner_timings_section(
         .child(
             text("Provisioner timings (optional, seconds)")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.text_secondary),
+                .color(theme.colors.text_secondary)
+                .wrap(),
         )
         .child(
             row()

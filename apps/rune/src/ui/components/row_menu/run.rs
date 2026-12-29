@@ -6,7 +6,9 @@ use rune::Tx;
 use usine_rune_core::api::types::{AttemptOutcomeView, FailureView, RunSummaryView, is_pr_kind};
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
-use super::{Act, Does, Entry, Groups, copy_link, copy_text, open_in_new_tab};
+use super::{
+    Act, Does, Entry, Groups, copy_link, copy_text, follow, open_in_drawer, open_in_new_tab,
+};
 use crate::commands::{CommandId, ids, page, run_page_target};
 use crate::state::{
     AppState, CancelRunConfirm, Route, RowItem, RunEditFormState, RunEditIntent, RunList,
@@ -364,13 +366,14 @@ pub(super) fn entries(state: &AppState, id: &str, list: &RunList) -> Option<Grou
         false => ids::RUN_OPEN.on(id),
     };
     let mut opens = vec![Entry::command("Open", &icons::PLAY, open.clone()).access('o')];
-    if !on_sidebar {
+    if !on_sidebar && !state.can_add_tabs() {
         opens.push(Entry::command("Open run page", &icons::EXPAND, open_page).access('p'));
     }
     opens.push(open_in_new_tab(&open));
+    opens.extend(open_in_drawer(state, &open));
     opens = opens
         .into_iter()
-        .map(|entry| entry.run_with(|s, call, tx| s.follow_link(call, tx)))
+        .map(|entry| entry.run_with(follow(on_sidebar)))
         .collect();
 
     let history = *list == RunList::History;

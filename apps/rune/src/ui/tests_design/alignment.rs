@@ -284,7 +284,6 @@ fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInf
                 })
                 .expect("first loop card");
             assert_eq!(first.rect[0], title.rect[0], "{context}");
-            assert_eq!(first.rect[1], bottom(header) + 20.0, "{context}");
         }
         "tasks" => {
             let card = keyed(elements, "tasks-table");

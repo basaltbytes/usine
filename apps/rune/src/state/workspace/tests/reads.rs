@@ -120,7 +120,7 @@ fn a_read_of_a_parked_run_leaves_the_drawer_of_another_run() {
     let mut detail = sample_run_detail();
     let parked = loaded(rt.state.loaded_run("run-142").cloned().expect("the run"));
 
-    run(&mut rt, "run.open:run-31");
+    run(&mut rt, "run.open-drawer:run-31");
     let drawer = |rt: &Runtime<AppState>| {
         let drawer = rt.state.run_drawer.as_ref().expect("a drawer");
         (drawer.run_id.clone(), drawer.at_bottom, drawer.unread_count)
@@ -150,7 +150,7 @@ fn new_activity_of_a_parked_run_is_not_unread_in_the_drawer_of_another() {
     parked.run.id = "run-111".to_owned();
     apply(&mut rt, loaded(parked.clone()));
 
-    run(&mut rt, "run.open:run-31");
+    run(&mut rt, "run.open-drawer:run-31");
     apply(&mut rt, loaded(shown));
     click(&mut rt, "run-drawer-tabs/segment1");
     wheel_over(&mut rt, "run-drawer-transcript-scroll", -200.0);

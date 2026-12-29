@@ -27,7 +27,7 @@ import { AgentSessionId } from "@usine/core/agent/session";
 import { jsonKey } from "@usine/core/json-key";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import type { GatewaySlot } from "@usine/core/agent/provider";
-import { ContainerImage } from "@usine/core/worker";
+import { ContainerImage, ContainerScratchMib, SupervisorLimits } from "@usine/core/worker";
 import {
   Context,
   type Duration,
@@ -46,7 +46,11 @@ import { HttpServerRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 import type { ModelRoute, SupervisorRoute } from "../../src/supervisor/route.ts";
 import { hostSupervisorRoute } from "../../src/supervisor/host-route.ts";
-import { containerSandboxLayer, sandboxRunArguments } from "../../src/supervisor/container.ts";
+import {
+  containerSandboxLayer,
+  type ContainerSandboxOptions,
+  sandboxRunArguments,
+} from "../../src/supervisor/container.ts";
 import { detectSandboxRuntime } from "../../src/supervisor/detect.ts";
 import { relayModelRequest } from "../../src/supervisor/model-relay.ts";
 import { MODEL_RELAY_PORT } from "../../src/supervisor/relay-channel.ts";
@@ -715,8 +719,13 @@ describe("the supervisor model relay", () => {
 
 describe("a supervisor sandbox on the orchestrator host's model route", () => {
   const image = ContainerImage.make("docker.io/library/node:22-slim");
-  const sandboxWith = (root: string, route: SupervisorRoute) =>
+  const sandboxWith = (
+    root: string,
+    route: SupervisorRoute,
+    options: Partial<Pick<ContainerSandboxOptions, "limits">> = {},
+  ) =>
     containerSandboxLayer({
+      ...options,
       root,
       image,
       configured: Stream.make(true),
@@ -779,21 +788,28 @@ describe("a supervisor sandbox on the orchestrator host's model route", () => {
     }).pipe(Effect.scoped, Effect.provide([hostServices, podman([])])),
   );
 
-  it.live("opens a Pi seat on its host login without the instance's route", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-supervisor-" });
-      const sandbox = yield* sandboxWith(root, {
-        kind: "host",
-        open: Effect.die("a Pi turn opens no model route"),
-        missing: () => Effect.die("a Pi turn checks no model route"),
-      });
-      const seat = yield* sandbox.open(turn("pi", "p1")).pipe(Effect.scoped);
-      assert.strictEqual(seat.credential, "host-login");
-      assert.deepStrictEqual(seat.environment, {});
-      const missing = yield* sandbox.brainUnavailable(brain("pi"));
-      assert.deepStrictEqual(missing, Option.none());
-    }).pipe(Effect.scoped, Effect.provide([NodeFileSystem.layer, podman([])])),
+  it.live(
+    "opens a Pi seat on its host login with the size limit, without the instance's route",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-supervisor-" });
+        const sandbox = yield* sandboxWith(
+          root,
+          {
+            kind: "host",
+            open: Effect.die("a Pi turn opens no model route"),
+            missing: () => Effect.die("a Pi turn checks no model route"),
+          },
+          { limits: SupervisorLimits.make({ conversationSizeMib: ContainerScratchMib.make(73) }) },
+        );
+        const seat = yield* sandbox.open(turn("pi", "p1")).pipe(Effect.scoped);
+        assert.strictEqual(seat.credential, "host-login");
+        assert.deepStrictEqual(seat.conversationSizeMib, Option.some(73));
+        assert.deepStrictEqual(seat.environment, {});
+        const missing = yield* sandbox.brainUnavailable(brain("pi"));
+        assert.deepStrictEqual(missing, Option.none());
+      }).pipe(Effect.scoped, Effect.provide([NodeFileSystem.layer, podman([])])),
   );
 
   it.live("refuses a turn without a host credential, with the provider and the fix", () =>

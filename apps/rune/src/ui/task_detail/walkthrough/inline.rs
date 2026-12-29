@@ -14,9 +14,51 @@ struct ActiveStyle {
     italic: bool,
 }
 
+/// No-break spaces on each side of inline code. They make room for its background, which would
+/// otherwise cover most of the space between the code and the words around it.
+const CODE_PAD: &str = "\u{202f}\u{202f}";
+/// The size of [`CODE_PAD`] relative to the text around the code, as in other Markdown.
+const CODE_PAD_SCALE: f32 = 0.45;
+
+/// Appends code in `(ink, background)`.
+fn push_code(
+    code: &str,
+    (ink, background): (Color, Color),
+    pad_size: f32,
+    active: ActiveStyle,
+    out: &mut String,
+    spans: &mut Vec<Span>,
+) {
+    if code.is_empty() {
+        return;
+    }
+    let pad = |out: &mut String, spans: &mut Vec<Span>| {
+        let start = out.len();
+        out.push_str(CODE_PAD);
+        spans.push(Span::new(start, out.len()).size(pad_size));
+    };
+    pad(out, spans);
+    let start = out.len();
+    out.push_str(code);
+    let mut span = Span::new(start, out.len())
+        .mono()
+        .size(12.0)
+        .color(ink)
+        .bg(background, 3.0);
+    if active.bold {
+        span = span.bold();
+    }
+    if active.italic {
+        span = span.italic();
+    }
+    spans.push(span);
+    pad(out, spans);
+}
+
 fn push_inline_into_rich(
     inline: &Inline,
     active: ActiveStyle,
+    pad_size: f32,
     theme: &UsineTheme,
     out: &mut String,
     spans: &mut Vec<Span>,
@@ -41,44 +83,15 @@ fn push_inline_into_rich(
             }
         }
         Inline::Code(s) => {
-            if s.is_empty() {
-                return;
-            }
-            let start = out.len();
-            out.push_str(s);
-            let end = out.len();
-            let mut sp = Span::new(start, end)
-                .mono()
-                .size(12.0)
-                .color(theme.ink(theme.colors.accent))
-                .bg(theme.colors.surface.alpha(0.85), 3.0);
-            if active.bold {
-                sp = sp.bold();
-            }
-            if active.italic {
-                sp = sp.italic();
-            }
-            spans.push(sp);
+            let paint = (
+                theme.ink(theme.colors.accent),
+                theme.colors.surface.alpha(0.85),
+            );
+            push_code(s, paint, pad_size, active, out, spans);
         }
         Inline::Model(s) => {
-            if s.is_empty() {
-                return;
-            }
-            let start = out.len();
-            out.push_str(s);
-            let end = out.len();
-            let mut sp = Span::new(start, end)
-                .mono()
-                .size(12.0)
-                .color(theme.ink(theme.colors.info))
-                .bg(theme.colors.info.alpha(0.11), 3.0);
-            if active.bold {
-                sp = sp.bold();
-            }
-            if active.italic {
-                sp = sp.italic();
-            }
-            spans.push(sp);
+            let paint = (theme.ink(theme.colors.info), theme.colors.info.alpha(0.11));
+            push_code(s, paint, pad_size, active, out, spans);
         }
         Inline::Tag(s) => {
             if s.is_empty() {
@@ -104,7 +117,7 @@ fn push_inline_into_rich(
         }
         Inline::Fragment(items) => {
             for item in items {
-                push_inline_into_rich(item, active, theme, out, spans);
+                push_inline_into_rich(item, active, pad_size, theme, out, spans);
             }
         }
         Inline::Bold(items) => {
@@ -113,7 +126,7 @@ fn push_inline_into_rich(
                 ..active
             };
             for item in items {
-                push_inline_into_rich(item, next, theme, out, spans);
+                push_inline_into_rich(item, next, pad_size, theme, out, spans);
             }
         }
         Inline::Italic(items) => {
@@ -122,7 +135,7 @@ fn push_inline_into_rich(
                 ..active
             };
             for item in items {
-                push_inline_into_rich(item, next, theme, out, spans);
+                push_inline_into_rich(item, next, pad_size, theme, out, spans);
             }
         }
     }
@@ -150,18 +163,23 @@ pub fn render_inlines_styled(
         push_inline_into_rich(
             item,
             ActiveStyle::default(),
+            font.size * CODE_PAD_SCALE,
             theme,
             &mut content,
             &mut spans,
         );
     }
     if spans.is_empty() {
-        text(content).font(font).color(base_color).wrap().shrink()
+        text(content)
+            .font(font)
+            .color(base_color)
+            .wrap_anywhere()
+            .shrink()
     } else {
         rich(content, spans)
             .font(font)
             .color(base_color)
-            .wrap()
+            .wrap_anywhere()
             .shrink()
     }
 }

@@ -454,6 +454,15 @@ fn surface_commands() -> Vec<Command> {
         })
         .titled(|_| "Open run page".into())
         .section(Section::Page),
+        on_item(ids::RUN_OPEN_DRAWER, |s, target, _| {
+            let (project, run) = run_and_project(s, target);
+            s.open_run_drawer(SCOPE, project, run);
+        })
+        // The page of a run and the drawer show one run.
+        .available(|s| s.can_read_overview() && !matches!(s.route, Route::RunDetail { .. }))
+        .target_form(names_run)
+        .full_target(full_run)
+        .open_to_plugins(),
         on_item(ids::SUPERVISOR_OPEN, |s, conversation, _| {
             s.open_supervisor(SCOPE, conversation);
         }),

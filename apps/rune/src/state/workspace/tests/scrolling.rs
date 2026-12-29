@@ -151,7 +151,7 @@ fn every_scrolling_area_of_a_page_comes_back_in_place() {
             "run-token-read",
             "run-header-scroll",
             [0.0, 40.0],
-            (960.0, 620.0),
+            (960.0, 480.0),
             as_seeded,
         ),
         (
@@ -245,6 +245,8 @@ fn on_wide_walkthrough(state: &mut AppState) {
         {"b": "mermaid", "source": format!("kanban\n  todo[{}]", wide.trim())},
         {"b": "files", "paths": [PATH]},
         {"b": "files", "paths": [PATH]},
+        {"b": "mermaid", "source": "sequenceDiagram\n  One->>Two: a\n  Two->>Three: b\n  \
+            Three->>Four: c\n  Four->>Five: d\n  Five->>Six: e"},
     ]);
     let diff = format!("@@ -1,2 +1,2 @@ {wide}\n-old {wide}\n+new {wide}\n\\ {wide}");
     let payload = json!({
@@ -287,8 +289,8 @@ fn the_wide_blocks_of_a_walkthrough_come_back_in_place() {
         .filter(|e| !e.exiting && e.scroll_axes[0] && e.path.contains(&within))
         .map(|e| e.key.unwrap_or_else(|| panic!("no key at {}", e.path)))
         .collect();
-    // Nine blocks, the unified diff, and the header, both sides, and the note of the split one.
-    assert_eq!(areas.len(), 14, "{areas:?}");
+    // Ten blocks, the unified diff, and the header, both sides, and the note of the split one.
+    assert_eq!(areas.len(), 15, "{areas:?}");
     for area in &areas {
         let start = texts(&rt, area);
         wheel_both(&mut rt, area, [60.0, 0.0]);
@@ -466,13 +468,16 @@ fn follow_a_message(forget_bookmark: bool) {
 /// Catches the position of a page that is saved with the page that took its place in the tab.
 #[test]
 fn a_page_that_takes_the_tab_of_another_is_saved_without_a_position() {
-    let (mut rt, mut rx) = open("board", 420.0, |_| {});
+    let (mut rt, mut rx) = open("board", 420.0, |state| {
+        state.route = Route::Overview;
+    });
     start(&mut rt, "one", WorkspaceMemory::default());
+    click(&mut rt, "nav-board-core");
     let start = texts(&rt, "lane-scroll-ready");
     wheel_over(&mut rt, "lane-scroll-ready", 40.0);
     assert_ne!(texts(&rt, "lane-scroll-ready"), start);
     saves(&mut rx);
-    click(&mut rt, "nav-overview");
-    assert_eq!(rt.state.workspace.len(), 1);
-    assert_eq!(saving::positions(saves(&mut rx)), [json!({})]);
+    run(&mut rt, "nav.tasks:core");
+    assert_eq!(rt.state.workspace.len(), 2);
+    assert_eq!(saving::positions(saves(&mut rx)), [json!({}), json!({})]);
 }

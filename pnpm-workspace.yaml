@@ -74,3 +74,9 @@ minimumReleaseAgeExclude:
   - "@earendil-works/pi-mcp@1.2.0"
   - '@balade/core@0.22.0'
   - '@balade/viewer@0.22.0'
+
+# In @vitest/browser 5.1.2, a test file whose first WebSocket drops doesn't notice the reconnect and fails after 60 seconds (#2069).
+# The patch is the fix that 5.2.0-beta.3 ships (vitest-dev/vitest#12304). Remove it with the update to 5.2.0.
+# apps/web/src/lib/testing/reconnect.test.ts covers it.
+patchedDependencies:
+  "@vitest/browser@5.1.2": patches/@vitest__browser@5.1.2.patch

@@ -1,5 +1,6 @@
 use crate::state::{
-    AppState, PrFilesCache, Route, StepOutputCache, TaskState, TaskTab, WalkthroughMarks,
+    AppState, PrFilesCache, Route, RunTextCache, StepOutputCache, TaskState, TaskTab,
+    WalkthroughMarks,
 };
 use crate::ui::scenes::{sample_run_summary, seed_ready_base};
 use serde_json::json;
@@ -160,6 +161,24 @@ pub(crate) fn scene_task(state: &mut AppState) {
         }),
     ));
     if let Some(ts) = state.active_task.as_mut() {
+        for (run, result) in [
+            (
+                "run-142",
+                "The transcript now asks for the events after its last `sequence` and adds them to the ones on screen, so an update no longer replaces the list.\n\nThe reducer drops an event that it has. Tool calls that you expanded stay open.",
+            ),
+            (
+                "run-143",
+                "No findings. I replayed a stream of 200 events with duplicates against the reducer.",
+            ),
+        ] {
+            ts.run_texts.insert(
+                run.to_owned(),
+                RunTextCache {
+                    text: Some(result.to_owned()),
+                    error: None,
+                },
+            );
+        }
         ts.pr_item = Some(ItemView {
             item_key: "acme/core#188".to_owned(),
             repository: "acme/core".to_owned(),
@@ -185,6 +204,14 @@ pub(crate) fn scene_task(state: &mut AppState) {
             omitted: 0,
             next: None,
         });
+    }
+}
+
+/// The history before the results of its runs arrive.
+pub(crate) fn scene_task_results_loading(state: &mut AppState) {
+    scene_task(state);
+    if let Some(ts) = state.active_task.as_mut() {
+        ts.run_texts.clear();
     }
 }
 

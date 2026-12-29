@@ -41,7 +41,11 @@ pub enum Destination {
     },
     Conversation(ConversationTarget),
     ConnectionSwitch(PendingConnectionSwitch),
-    CloseTabs(Vec<TabId>),
+    CloseTabs {
+        tabs: Vec<TabId>,
+        /// The tab to select if the selected one closes, in place of the one used last.
+        next: Option<TabId>,
+    },
     /// The window without tabs, on the page of one of them.
     TabsOff(SwitchedIn),
 }
@@ -76,7 +80,9 @@ impl Destination {
                 None => Route::InstanceHistory,
             },
             Self::Conversation(_) => Route::Conversations,
-            Self::ConnectionSwitch(_) | Self::CloseTabs(_) | Self::TabsOff(_) => return None,
+            Self::ConnectionSwitch(_) | Self::CloseTabs { .. } | Self::TabsOff(_) => {
+                return None;
+            }
         })
     }
 }
@@ -102,8 +108,9 @@ pub enum PendingLeave {
 
 /// How commands open pages. A control runs a command instead: see [`AppState::follow_link`].
 impl AppState {
-    /// Opens `destination` in the tab that shows it already, or else where the command says. Asks
-    /// first when that would lose unsaved edits. The pages swap at once.
+    /// Opens `destination` in the tab that shows it already, or else where the command says, which
+    /// is the temporary tab by default. Asks first when that would lose unsaved edits. The pages
+    /// swap at once.
     pub(crate) fn open_page(
         &mut self,
         _: CommandScope,
@@ -111,17 +118,20 @@ impl AppState {
         tx: &mut Tx,
     ) {
         let destination = destination.into();
-        let open_in = self.workspace.open_in.unwrap_or(OpenIn::Current);
+        let open_in = self.workspace.open_in.unwrap_or(OpenIn::Temporary);
         let on_conversation = matches!(destination, Destination::Conversation(_));
         let before = self.page_on_screen();
         let opened = self.request_destination(destination, open_in);
+        if opened {
+            self.note_opened();
+        }
         if opened && (on_conversation || self.page_on_screen() != before) {
             tx.instant();
         }
     }
 
-    /// Opens a run in the drawer, or on its page when the page of a run is open or the command
-    /// asks for a tab.
+    /// Opens the page of a run. Without tabs, it opens the run in the drawer instead, unless the page
+    /// of a run is on screen.
     pub(crate) fn open_run(
         &mut self,
         scope: CommandScope,
@@ -129,11 +139,9 @@ impl AppState {
         run: String,
         tx: &mut Tx,
     ) {
-        let here = self
-            .workspace
-            .open_in
-            .is_none_or(|to| to == OpenIn::Current);
-        if here && !matches!(self.route, Route::RunDetail { .. }) {
+        let here = self.workspace.open_in.is_none();
+        let on_run = matches!(self.route, Route::RunDetail { .. });
+        if here && !on_run && !self.can_add_tabs() {
             self.open_project_run(run, project);
         } else {
             if here {
@@ -145,6 +153,16 @@ impl AppState {
             };
             self.open_page(scope, page, tx);
         }
+    }
+
+    /// Opens a run in the drawer over the page on screen.
+    pub(crate) fn open_run_drawer(
+        &mut self,
+        _: CommandScope,
+        project: Option<String>,
+        run: String,
+    ) {
+        self.open_project_run(run, project);
     }
 
     /// Opens the history of one entity, in `project` or in the whole instance.
@@ -231,7 +249,7 @@ impl AppState {
                 self.open_conversation(target);
             }
             Destination::ConnectionSwitch(switch) => self.execute_connection_switch(switch),
-            Destination::CloseTabs(tabs) => self.close_tabs(&tabs),
+            Destination::CloseTabs { tabs, next } => self.close_tabs(&tabs, next),
             Destination::TabsOff(place) => self.turn_tabs_off(place),
         }
     }
@@ -246,7 +264,7 @@ impl AppState {
         // Every settings page that is set aside has an editor of its own.
         let editor_kept = aside && key == TabKey::Settings;
         match destination {
-            Destination::CloseTabs(closing) => closing.contains(&id),
+            Destination::CloseTabs { tabs, .. } => tabs.contains(&id),
             Destination::TabsOff(_) => !self.stays_without_tabs(id),
             Destination::ConnectionSwitch(_) => true,
             Destination::NewBinding { .. } if key == TabKey::Settings => !editor_kept,
@@ -325,7 +343,7 @@ impl AppState {
                 for tab in self.tabs_at_risk(&destination).collect::<Vec<_>>() {
                     self.discard_edits(tab, &destination);
                 }
-                self.open_destination(destination, OpenIn::Current);
+                self.open_destination(destination, OpenIn::Temporary);
             }
             Some(PendingLeave::LoopSource(name)) => {
                 loops::discard_flow_changes(self);
@@ -379,13 +397,22 @@ impl AppState {
 
     /// Navigates to `route`, after a confirmation when that loses unsaved edits.
     pub(in crate::state) fn request_navigate(&mut self, route: Route) {
-        self.request_destination(Destination::Route(route), OpenIn::Current);
+        self.request_destination(Destination::Route(route), OpenIn::Temporary);
     }
 
     /// Runs the command of a link in a page's content. The next page fades in, where the same
-    /// command from the sidebar, the palette, or a key swaps the pages at once. Returns whether
-    /// the command was available.
+    /// command from the sidebar, the palette, or a key swaps the pages at once. The page with the
+    /// link keeps its tab. Returns whether the command was available.
     pub fn follow_link(&mut self, link: impl Into<CommandCall>, tx: &mut Tx) -> bool {
+        let before = std::mem::replace(&mut self.workspace.from_page, true);
+        let ran = self.follow_link_beside(link, tx);
+        self.workspace.from_page = before;
+        ran
+    }
+
+    /// Like [`Self::follow_link`], for a link outside the page, as in the notification tray. The next
+    /// page can take the place of the one on screen.
+    pub fn follow_link_beside(&mut self, link: impl Into<CommandCall>, tx: &mut Tx) -> bool {
         let ran = self.run_command(link, tx);
         if ran {
             tx.animated();

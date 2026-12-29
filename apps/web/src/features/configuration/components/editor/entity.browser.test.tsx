@@ -1507,20 +1507,21 @@ it("opens the palette on both shortcuts and offers only the current editor's ava
   await expect.element(button("Edit")).toBeEnabled();
   await userEvent.keyboard("{Control>}k{/Control}");
   const dialog = page.getByRole("dialog", { name: "Commands", exact: true });
+  const option = (name: string) => dialog.getByRole("option", { name, exact: true });
   await expect.element(dialog).toBeVisible();
   const input = dialog.getByRole("combobox");
   await expect.element(input).toHaveFocus();
   await input.fill("Edit");
+  await expect.element(option("Edit")).toHaveAttribute("aria-selected", "true");
   await userEvent.keyboard("{Enter}");
   await expect.element(dialog).not.toBeInTheDocument();
   await expect.element(button("Save")).toBeVisible();
   await userEvent.keyboard("{Meta>}k{/Meta}");
   await expect.element(dialog).toBeVisible();
-  await expect
-    .element(dialog.getByRole("option", { name: "Edit", exact: true }))
-    .not.toBeInTheDocument();
-  await expect.element(dialog.getByRole("option", { name: "Save", exact: true })).toBeVisible();
+  await expect.element(option("Edit")).not.toBeInTheDocument();
+  await expect.element(option("Save")).toBeVisible();
   await dialog.getByRole("combobox").fill("Cancel");
+  await expect.element(option("Cancel")).toHaveAttribute("aria-selected", "true");
   await userEvent.keyboard("{Enter}");
   await expect.element(button("Edit")).toBeEnabled();
   await expect.element(button("Save")).not.toBeInTheDocument();

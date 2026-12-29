@@ -3,6 +3,8 @@
 //! (`-next.*` versions, long repo/branch/loop names, long file paths, armed confirmations, and
 //! minimum sidebar widths) (`#1769`).
 
+mod smallest_window;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -10,13 +12,14 @@ use rune::render::KIND_GLYPH;
 use rune::{Cx, El, ElementInfo, Env, Runtime, ScrollSpec, col, el, text};
 use serde_json::Value;
 use tokio::sync::mpsc;
-use usine_rune_core::api::types::{BoardLaneView, ItemEntryView};
+use usine_rune_core::api::types::{BoardLaneView, ItemEntryView, PermissionScope};
 use usine_rune_core::commands::{AppCommand, ServerPhase, TokenView};
 use usine_rune_core::updater::{InstallSource, UpdaterStatus};
 use usine_rune_core::version_gate::{UpdateChannel, VersionGateState};
 
 use crate::state::{AppState, MenuAnchor, scenes};
 use crate::ui::live_clock::poll_live_timers;
+use crate::ui::tests_design::keyed;
 use crate::ui::{on_key, view};
 
 const VIEWPORTS: &[(f32, f32)] = &[(1360.0, 860.0), (960.0, 620.0), (900.0, 620.0)];
@@ -80,21 +83,25 @@ pub(crate) fn accessibility_node(rt: &Runtime<AppState>, key: &str) -> Value {
     node.clone()
 }
 
+/// The texts right above the field `key` that start at its left edge, on screen or not.
+pub(crate) fn texts_above<'a>(
+    elements: &'a [ElementInfo],
+    key: &str,
+) -> impl Iterator<Item = &'a ElementInfo> {
+    let [x, y, ..] = keyed(elements, key).rect;
+    elements.iter().filter(move |e| {
+        let gap = y - (e.rect[1] + e.rect[3]);
+        e.text.is_some() && (0.0..=8.0).contains(&gap) && (e.rect[0] - x).abs() < 1.0
+    })
+}
+
 /// Checks that the text `label` is on screen right above the field `key`.
 pub(crate) fn assert_label_above(rt: &Runtime<AppState>, key: &str, label: &str) {
     let elements = rt.elements();
-    let mut fields = elements.iter().filter(|e| e.key.as_deref() == Some(key));
-    let [x, y, ..] = fields
-        .next()
-        .unwrap_or_else(|| panic!("missing {key}"))
-        .rect;
-    let mut texts = elements
-        .iter()
-        .filter(|e| e.text.as_deref() == Some(label) && e.visible[2] > 0.0 && e.visible[3] > 0.0);
+    let mut texts = texts_above(&elements, key);
     assert!(
         texts.any(|e| {
-            let gap = y - (e.rect[1] + e.rect[3]);
-            (0.0..=8.0).contains(&gap) && (e.rect[0] - x).abs() < 1.0
+            e.text.as_deref() == Some(label) && e.visible[2] > 0.0 && e.visible[3] > 0.0
         }),
         "no label {label:?} above {key}"
     );
@@ -509,6 +516,28 @@ fn assert_layout_invariants(rt: &Runtime<AppState>, vw: f32, vh: f32, context: &
     );
 }
 
+/// Checks that nothing in the table row `key` runs into the cell beside it. The scenes don't check
+/// this, because a table scrolls sideways.
+fn assert_cells_hold_their_content(rt: &Runtime<AppState>, key: &str) {
+    let elements = rt.elements();
+    let row = elements.iter().position(|e| e.key.as_deref() == Some(key));
+    let row = Some(row.unwrap_or_else(|| panic!("missing {key}")));
+    for cell in elements.iter().filter(|e| e.parent == row) {
+        let [left, _, width, _] = cell.rect;
+        let inside = format!("{}/", cell.path);
+        for el in elements.iter().filter(|e| e.path.starts_with(&inside)) {
+            let [x, _, w, _] = el.rect;
+            assert!(
+                x >= left - 0.5 && x + w <= left + width + 0.5,
+                "{:?} {:?} runs out of its cell {:?} in {key}",
+                el.key.as_ref().or(el.text.as_ref()),
+                el.rect,
+                cell.rect
+            );
+        }
+    }
+}
+
 #[test]
 fn all_debug_scenes_fit_without_overflow_at_standard_and_narrow_viewports() {
     let list = scenes();
@@ -526,20 +555,15 @@ fn all_debug_scenes_fit_without_overflow_at_standard_and_narrow_viewports() {
     }
 }
 
-/// Catches a run whose header and message box leave no height for its transcript in the smallest
-/// window, where a wide sidebar wraps the header.
+/// Catches an empty board whose card runs into the right margin of the page, or fills its height.
 #[test]
-fn a_run_with_a_tall_header_shows_its_transcript_in_the_smallest_window() {
-    for sidebar in [262.0, 322.0, 340.0] {
-        let (rt, _rx) = mount_scene("run-token-read", (960.0, 620.0), |s| {
-            s.sidebar.set_width(sidebar);
-        });
-        let rect = |key: &str| rt.presented(key).expect(key).0;
-        let [_, _, _, height] = rect("run-detail-scroll");
-        assert!(height >= 120.0, "{height} points beside {sidebar}");
-        let [_, top, _, height] = rect("session-composer");
-        assert!(top + height <= 620.0, "the message box beside {sidebar}");
-    }
+fn the_card_of_an_empty_board_fits_its_contents_and_the_page_margins() {
+    let (rt, _rx) = mount_scene("board-empty", (1360.0, 860.0), |_| {});
+    let page = rt.presented("board-page").expect("board page").0;
+    let card = rt.presented("empty-state").expect("empty state").0;
+    assert_eq!(card[0] - page[0], 24.0);
+    assert_eq!(page[0] + page[2] - card[0] - card[2], 24.0);
+    assert!(card[3] < 200.0, "{card:?}");
 }
 
 /// Catches a running clock that loses characters when its text outgrows the width that the clock had
@@ -708,26 +732,44 @@ fn stress_narrow_tables_long_names_paths_and_armed_confirmations() {
     });
     assert_layout_invariants(&rt, 900.0, 620.0, "stress-loops-list@900x620");
 
-    // 5. Members armed remove confirmation + long binding chip at 900x620.
-    let (rt, _rx) = mount_scene("members", (900.0, 620.0), |s| {
-        if let Some(first) = s.members_ui.members.first() {
-            s.members_ui.confirm_remove = Some(first.id);
-        }
-        if let Some(cfg) = s.configuration.as_mut()
-            && let Some(b) = cfg.bindings.first_mut()
-        {
-            b.name = "very-long-role-binding-identifier-across-projects".to_owned();
-        }
-    });
-    assert_layout_invariants(&rt, 900.0, 620.0, "stress-members-armed@900x620");
+    // 5. Members armed remove confirmation beside one wide binding chip.
+    for &(vw, vh) in VIEWPORTS {
+        let (rt, _rx) = mount_scene("members", (vw, vh), |s| {
+            s.members_ui.confirm_remove = Some(1002);
+            let bindings = &mut s.configuration.as_mut().expect("configuration").bindings;
+            let kept = bindings.iter().position(|b| b.member == 1002);
+            let mut binding = bindings.remove(kept.expect("binding"));
+            binding.role = "maintainer".to_owned();
+            binding.scope = PermissionScope::Project {
+                project: "platform-services".to_owned(),
+            };
+            bindings.retain(|b| b.member != 1002);
+            bindings.push(binding);
+        });
+        assert_layout_invariants(&rt, vw, vh, &format!("stress-members-armed@{vw}x{vh}"));
+        assert!(rt.find("member-remove-1002-confirm").is_some());
+        assert_cells_hold_their_content(&rt, "member-row-1002");
+    }
 
-    // 6. Project access armed standing grant revoke at 900x620.
-    let (rt, _rx) = mount_scene("project-access", (900.0, 620.0), |s| {
-        if let Some(first) = s.access_ui.grants.first() {
-            s.access_ui.confirm_revoke_grant = Some(first.id.clone());
+    // 6. Project access armed standing grant revoke, by a member whose login doesn't fit.
+    for &(vw, vh) in VIEWPORTS {
+        let (rt, _rx) = mount_scene("project-access", (vw, vh), |s| {
+            let grant = &mut s.access_ui.grants[0];
+            grant.member.login = "release-bot-east".to_owned();
+            s.access_ui.confirm_revoke_grant = Some(grant.id.clone());
+        });
+        let context = format!("stress-project-access-armed@{vw}x{vh}");
+        assert_layout_invariants(&rt, vw, vh, &context);
+        assert!(rt.find("grant-revoke-grant-core-approve-confirm").is_some());
+        for row in ["grant-core-approve", "grant-core-retry"] {
+            assert_cells_hold_their_content(&rt, &format!("access-grant-row-{row}"));
         }
-    });
-    assert_layout_invariants(&rt, 900.0, 620.0, "stress-project-access-armed@900x620");
+        let elements = rt.elements();
+        let mut texts = elements.iter();
+        let login = texts.find(|e| e.text.as_deref() == Some("release-bot-east"));
+        let login = login.expect("login");
+        assert!(!login.text_cut || login.help == login.text, "{context}");
+    }
 
     // 7. Remote sign-out confirmation dialog: all 3 buttons fit cleanly inside dialog without clipping or overlap.
     let (rt, _rx) = mount_scene("overview", (900.0, 620.0), |s| {

@@ -1,6 +1,6 @@
 import { Array as Arr, Effect, Option, Predicate, Schema } from "effect";
-// The runtimes have no `FileSystem`, and a confined Codex runs on this host.
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- the runtimes have no FileSystem.
+// The Codex runtime has no `FileSystem`, and a confined Codex runs on this host.
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- the Codex runtime has no FileSystem.
 import { readdir } from "node:fs/promises";
 import {
   ConfigReadParams,

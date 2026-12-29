@@ -27,28 +27,25 @@ pub(super) fn notice_buttons(
     })
 }
 
-pub(super) fn open_run_button(button: Button, run_id: &str, busy: bool, theme: &UsineTheme) -> El {
-    let button = button
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small);
+pub(super) fn open_run_button(
+    button: Button,
+    run_id: &str,
+    busy: bool,
+    compact: bool,
+    theme: &UsineTheme,
+) -> El {
     if busy {
-        return button.disabled(true).build(&theme.kit);
+        return button
+            .variant(ButtonVariant::Neutral)
+            .control_size(ControlSize::Small)
+            .disabled(true)
+            .build(&theme.kit);
     }
-    let open = ids::RUN_OPEN.on(run_id);
-    button
-        .on_press_tx({
-            let open = open.clone();
-            move |s: &mut AppState, tx: &mut Tx| {
-                s.run_command(open.clone(), tx);
-            }
-        })
-        .build(&theme.kit)
-        .opens_page(open)
-        .prefetch_run(run_id)
+    open_page_button(button, ids::RUN_OPEN.on(run_id), compact, theme).prefetch_run(run_id)
 }
 
 /// A button that opens a page. In the tray, which is `compact`, it closes the tray too, unless the
-/// page opens in a tab behind.
+/// page opens in a normal tab.
 fn open_page_button(
     button: Button,
     page: impl Into<CommandCall>,
@@ -62,10 +59,14 @@ fn open_page_button(
         .on_press_tx({
             let page = page.clone();
             move |s: &mut AppState, tx: &mut Tx| {
-                if compact && !s.asks_for_tab(tx) {
+                if !compact {
+                    s.follow_link(page.clone(), tx);
+                    return;
+                }
+                if !s.asks_for_tab(tx) {
                     s.notification_tray_open = false;
                 }
-                s.follow_link(page.clone(), tx);
+                s.follow_link_beside(page.clone(), tx);
             }
         })
         .build(&theme.kit)
@@ -263,7 +264,7 @@ fn need_actions(
                 }
                 actions = actions
                     .child(
-                        open_run_button(Button::new("Open run"), run_id, held, theme)
+                        open_run_button(Button::new("Open run"), run_id, held, compact, theme)
                             .key(format!("{prefix}-open-run-{need_id}")),
                     )
                     .child(
@@ -276,14 +277,20 @@ fn need_actions(
         "RunFailureNeed" => {
             if let Some(run_id) = need.run_id() {
                 actions = actions.child(
-                    open_run_button(Button::new("Open run"), run_id, held, theme)
+                    open_run_button(Button::new("Open run"), run_id, held, compact, theme)
                         .key(format!("{prefix}-open-run-{need_id}")),
                 );
 
                 if let Some((fix_run_id, _)) = need.fix_run() {
                     actions = actions.child(
-                        open_run_button(Button::new("Open fix run"), fix_run_id, held, theme)
-                            .key(format!("{prefix}-open-fix-run-{need_id}")),
+                        open_run_button(
+                            Button::new("Open fix run"),
+                            fix_run_id,
+                            held,
+                            compact,
+                            theme,
+                        )
+                        .key(format!("{prefix}-open-fix-run-{need_id}")),
                     );
                 }
             }
@@ -329,9 +336,14 @@ fn need_actions(
                     short_loop_name(&att.loop_name),
                     att.attempt_number
                 );
-                let button =
-                    open_run_button(Button::new(label).help(full_tip), &att.run_id, held, theme)
-                        .key(format!("{prefix}-attempt-{need_id}-{}", att.attempt_id));
+                let button = open_run_button(
+                    Button::new(label).help(full_tip),
+                    &att.run_id,
+                    held,
+                    compact,
+                    theme,
+                )
+                .key(format!("{prefix}-attempt-{need_id}-{}", att.attempt_id));
                 let chord = state.chord(ids::RUN_OPEN.on(att.run_id.as_str()));
                 actions = actions.child(with_shortcut_help(button, chord));
             }
@@ -347,7 +359,7 @@ fn need_actions(
         _ => {
             if let Some(run_id) = need.run_id() {
                 actions = actions.child(
-                    open_run_button(Button::new("Open run"), run_id, held, theme)
+                    open_run_button(Button::new("Open run"), run_id, held, compact, theme)
                         .key(format!("{prefix}-open-run-{need_id}")),
                 );
             }

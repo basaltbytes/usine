@@ -1,6 +1,12 @@
 # create-usine
 
-Create an instance folder with an exact-pinned `@usine/server` installation. Requires Node.js 22 or later.
+Scaffolds a local [usine](https://github.com/basaltbytes/usine) instance folder with an exact-pinned `@usine/server` dependency.
+
+Requires Node.js 22 or later.
+
+## Usage
+
+Create an instance folder with the starter essential-mode template using npm:
 
 ```sh
 npm create usine@latest my-factory -- --template essential
@@ -9,7 +15,7 @@ cd my-factory
 npm run usine -- up
 ```
 
-With pnpm:
+Or with pnpm:
 
 ```sh
 pnpm create usine my-factory --template essential
@@ -18,24 +24,42 @@ cd my-factory
 pnpm usine up
 ```
 
-Pass `--template essential` (or `-t essential`) to include the starter `usine.yaml` (essential mode), `agents/developer.md` (Claude Code), and `projects/main/loops/implement-issue.md` files from `examples/essential/`. Omit `--template` (or pass `--template empty`) for an empty instance folder configured from the web UI.
+### Templates
 
-The destination must be new or empty. The command writes `package.json`, `.gitignore`, and a mode-0600 `.env` template (plus the starter files when `--template essential` is selected), then runs the invoking package manager's install command to create its lockfile and `node_modules/`. Both installers run independently of any enclosing workspace. Direct invocation defaults to npm. If installation fails, run `npm install --workspaces=false` or `pnpm install --ignore-workspace` in the destination to retry.
+- `--template empty` (default): creates an empty instance folder that you configure in the web UI on first start.
+- `--template essential` (`-t essential`): copies starter `usine.yaml` (essential mode), `agents/developer.md`, and `projects/main/loops/implement-issue.md` files into the folder. Update `YOUR_ORG/YOUR_REPO` in `usine.yaml` before running `usine up`.
 
-With `--template essential`, the first `usine up` imports the starter files into `.usine/runtime.sqlite` and opens GitHub App setup; without a template (or with `--template empty`), it creates an empty configuration revision. Configuration and credentials are saved under `.usine/`. `.gitignore` excludes that directory, `.env`, and `node_modules/`. Keep the instance folder on persistent storage and include its runtime data in backups.
+### Generated files
 
-Use `npm run usine -- up --detach` or `pnpm usine up --detach` to run in the background. Run the local CLI with the same package manager for `status`, `stop`, `restart`, and `sign-in-link`. See [Quickstart](https://docs.usine.dev/get-started/quickstart/) for setup and [the CLI reference](https://docs.usine.dev/reference/cli/) for lifecycle commands.
+The destination folder must be new or empty. `create-usine` writes:
 
-## Releases
+- `package.json` with `@usine/server` pinned to the matching release and a `usine` script
+- `.gitignore` excluding `.usine/`, `node_modules/`, and `.env`
+- `.env` with mode `0600` for instance environment variables
+- starter configuration files when `--template essential` is selected
 
-Changesets releases `create-usine` and `@usine/server` together. The build copies the server's release version into the published artifact; the scaffold uses that exact version, including the prerelease suffix for `create-usine@next`. The release workflow publishes this public package with npm provenance, using the same trusted-publisher configuration as the other packages.
+It then installs dependencies into an isolated lockfile (`npm install --workspaces=false` or `pnpm install --ignore-workspace`), independent of any parent workspace. If installation fails, rerun that install command inside the created folder.
 
-## Validation
+On the first start, `usine up` imports any starter files into `.usine/runtime.sqlite` (or initializes an empty configuration revision for the `empty` template) and opens GitHub App setup. Store the instance folder on persistent storage and include `.usine/` in backups. Pass `--detach` to run in the background, and use the local script for `status`, `stop`, `restart`, and `sign-in-link`.
 
-After `pnpm build`, `pnpm --filter create-usine test` runs the compiled CLI in temporary folders. A process fixture substitutes the registry install and links the built server; the startup test runs that server, checks setup mode and the stored revision, then stops it. npm and pnpm integration tests install a fixture package from a local registry inside an enclosing workspace and check that the lockfile and dependencies stay in the destination. `pnpm check:packed-install` checks installation of the published package contents with npm.
+## Documentation
 
-## Schema contracts
+- [Quickstart](https://docs.usine.dev/get-started/quickstart/)
+- [CLI reference](https://docs.usine.dev/reference/cli/)
+- [Run usine locally](https://docs.usine.dev/guides/run-usine-locally/)
 
-Scaffold operations decode configuration inside Effects and report failures through the scaffold error channel.
+## Contributing
 
-Run `pnpm --filter create-usine check` after building dependencies to check TypeScript and Effect diagnostics with the patched compiler.
+Inside the [usine monorepo](https://github.com/basaltbytes/usine), build, type-check, and test `create-usine` from the repository root:
+
+```sh
+pnpm exec turbo run build --filter=create-usine
+pnpm exec turbo run check --filter=create-usine
+pnpm --filter create-usine test
+```
+
+See [CONTRIBUTING.md](https://github.com/basaltbytes/usine/blob/main/CONTRIBUTING.md) for contributor guidelines and open bugs or feature requests on [GitHub Issues](https://github.com/basaltbytes/usine/issues).
+
+## License
+
+[AGPL-3.0-only](https://github.com/basaltbytes/usine/blob/main/LICENSE)

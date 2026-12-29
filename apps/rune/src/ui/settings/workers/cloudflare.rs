@@ -131,6 +131,7 @@ fn llm_providers_section(state: &AppState, worker_name: &str, theme: &UsineTheme
                 col().grow(1.0).shrink().min_w(140.0).child(
                     TextInput::new(&pid_edit)
                         .placeholder("Provider ID")
+                        .label("Provider ID")
                         .width(None)
                         .read_only(busy)
                         .on_edit(move |s: &mut AppState| {
@@ -144,6 +145,7 @@ fn llm_providers_section(state: &AppState, worker_name: &str, theme: &UsineTheme
                 col().grow(1.2).shrink().min_w(160.0).child(
                     TextInput::new(&env_edit)
                         .placeholder("ENV_VAR_NAME")
+                        .label("Environment variable name")
                         .width(None)
                         .read_only(busy)
                         .on_edit(move |s: &mut AppState| {

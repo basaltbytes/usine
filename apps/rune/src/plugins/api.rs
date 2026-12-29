@@ -1,4 +1,5 @@
-//! The functions that a script can call. `host.js` builds the modules of the contract from them.
+//! The functions that a script can call. `host.js` builds the modules of the contract from them, and
+//! `console.js` the console.
 //!
 //! A script calls these while the app waits for it, so none of them can reach
 //! [`AppState`](crate::state::AppState). They read [`Snapshots`] and put what the script asks for
@@ -224,7 +225,11 @@ pub(super) fn install(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) 
     let functions = functions(host, shared, is_users)?;
     let ctx = host.ctx();
     let made = ctx
-        .eval_module(include_str!("host.js"), HOST_FILE)
+        .eval_module(include_str!("console.js"), HOST_FILE)
+        .and_then(|make| {
+            ctx.obj_set_str(functions, "makeConsole", make);
+            ctx.eval_module(include_str!("host.js"), HOST_FILE)
+        })
         .and_then(|make| ctx.call_fn_val(make, Val::UNDEFINED, &[functions]))
         .map_err(|error| JsError::runtime(ctx.format_val(error)))?;
 
@@ -268,7 +273,7 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
     })?;
 
     let ctx = host.ctx();
-    let object = ctx.new_object(14);
+    let object = ctx.new_object(16);
     ctx.obj_set_str(object, "run", run);
     ctx.obj_set_str(object, "isUsers", Val::bool(is_users));
 
@@ -302,6 +307,10 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
     let prints = ctx.new_local_fn("prints", move |_, args| {
         printing.prints.set(args.get(0).as_bool() == Some(true));
         Ok(Val::UNDEFINED)
+    });
+    let shown = ctx.new_local_fn("shown", |ctx, args| {
+        let shown = ctx.format_val(args.get(0));
+        Ok(ctx.new_str(&shown))
     });
     let added = Rc::clone(shared);
     let listens = ctx.new_local_fn("listens", move |ctx, args| {
@@ -357,6 +366,7 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         ("draws", draws),
         ("changed", changed),
         ("prints", prints),
+        ("shown", shown),
         ("listens", listens),
         ("ignores", ignores),
         ("view", view),

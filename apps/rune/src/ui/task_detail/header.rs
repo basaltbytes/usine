@@ -506,7 +506,7 @@ pub fn opened_issues_section(state: &AppState, task: &TaskView, theme: &UsineThe
                 .px(4.0)
                 .py(2.0)
                 .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface)
+                .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .help(format!("Open {issue_label}"))
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {

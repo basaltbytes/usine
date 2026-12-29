@@ -316,6 +316,25 @@ export const canceledBy = (minute: number, by: TurnMember) =>
     usage: Option.none(),
   });
 
+/** Returns a conversation with one answered turn. */
+export const answeredConversation = (fields?: { readonly id: string; readonly title: string }) =>
+  conversationOf(
+    [
+      {
+        turn: "t-1",
+        member: ada,
+        text: "Why is run 7431 waiting?",
+        minute: 1,
+        state: answered(1),
+        answer: "It waits for approval.",
+      },
+    ],
+    fields,
+  );
+/** Returns another answered conversation, to list beside the first one. */
+export const secondConversation = () =>
+  answeredConversation({ id: "c-2", title: "Which loops are paused?" });
+
 /** The events of one turn: some text, then a tool call that `finished` decides whether ended. */
 export const turnEvents = (turn: string, first: number, finished: boolean) => {
   const id = TurnId.make(turn);

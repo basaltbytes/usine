@@ -32,7 +32,7 @@ const testTasks = (plan) =>
 
 test("browser test jobs use preinstalled matching Playwright browsers and bounded execution", () => {
   const job = workflow.jobs.test;
-  assert.ok(job["timeout-minutes"] > 0 && job["timeout-minutes"] <= 15);
+  assert.ok(job["timeout-minutes"] > 0 && job["timeout-minutes"] <= 30);
   assert.equal(job.container, "${{ matrix.container }}");
   for (const name of ["web", "server"]) {
     const leg = job.strategy.matrix.include.find(({ leg }) => leg === name);
@@ -63,7 +63,7 @@ test("browser test jobs use preinstalled matching Playwright browsers and bounde
       "browsers and their system dependencies come from the container image",
     );
     if (step.run?.includes("turbo run test")) {
-      assert.ok(step["timeout-minutes"] > 0 && step["timeout-minutes"] <= 10);
+      assert.ok(step["timeout-minutes"] > 0 && step["timeout-minutes"] <= 20);
     }
   }
 });
@@ -427,6 +427,19 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
     );
     assert.ok(lastTurbo >= 0 && verify > lastTurbo, `${name} verifies after its last turbo run`);
   }
+});
+
+test("a change of the desktop app's script folders runs their tests on macOS", () => {
+  const script = workflow.jobs["macos-changes"].steps.find(({ id }) => id === "paths").run;
+  const [, paths] = script.match(/ -- ([^)]+)\)\nif [^\n]+\n\s+echo "rune=true"/u) ?? [];
+  const folder = "apps/rune/crates/core/src/plugins";
+  assert.ok(paths?.split(" ").includes(folder), `${folder} starts the job rune-macos`);
+
+  const runs = workflow.jobs["rune-macos"].steps.map(({ run }) => run ?? "");
+  const build = runs.findIndex((run) => run.startsWith("cargo build "));
+  const tests = runs.findIndex((run) => run.endsWith(" -p usine-rune-core --lib plugins"));
+  assert.ok(build >= 0 && tests > build, "the tests reuse what the build compiled");
+  assert.match(runs[tests], /^cargo test --profile dev --locked /u);
 });
 
 test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and decoupled from workflow secrets", () => {

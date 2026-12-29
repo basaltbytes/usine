@@ -37,6 +37,10 @@ import { webSecurityHeaders } from "./security.ts";
 
 // Set on Workers from infra/hetzner/cloud-init.yaml, which use Debian's Chromium, not Playwright's.
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+const browserOptions = executablePath === undefined ? {} : { launchOptions: { executablePath } };
+// These tests get their own touch context. Turning touch emulation off again in a page that test
+// files share leaves it without a mouse on a machine that has none, so `hover: hover` stops matching.
+const touchTests = "src/**/*.touch.browser.test.tsx";
 const boardMoveRequests = new WeakMap<Page, Array<{ url: string; body: unknown }>>();
 /** Stops the request recording that `recordRequests` started, and returns the recorded URLs. */
 const requestRecorders = new WeakMap<Page, () => Promise<Array<string>>>();
@@ -169,9 +173,7 @@ export default mergeConfig(
               enabled: true,
               headless: true,
               screenshotDirectory: "./node_modules/.cache/vitest/screenshots",
-              provider: playwright(
-                executablePath === undefined ? {} : { launchOptions: { executablePath } },
-              ),
+              provider: playwright(browserOptions),
               commands: {
                 contentSecurityPolicy: async () => webSecurityHeaders()["content-security-policy"],
                 // Records every request of the page until `recordedRequests`, and fails those that
@@ -684,7 +686,15 @@ export default mergeConfig(
                   });
                 },
               },
-              instances: [{ browser: "chromium" }],
+              instances: [
+                { browser: "chromium", exclude: [...configDefaults.exclude, touchTests] },
+                {
+                  browser: "chromium",
+                  name: "browser (touch)",
+                  include: [touchTests],
+                  provider: playwright({ ...browserOptions, contextOptions: { hasTouch: true } }),
+                },
+              ],
             },
           },
         },

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { Markdown } from "~/components/markdown";
 import { routeTree } from "~/route-tree.gen";
+import "~/index.css";
 
 let host: HTMLDivElement;
 let root: Root;
@@ -34,6 +35,15 @@ it("formats unfinished Markdown while streaming and preserves literal text once 
   );
   render(draft);
   expect(host.textContent).toContain("**Still working");
+});
+
+it("shows the smallest heading as written", () => {
+  render("###### API Status");
+  // `innerText` is the text on screen, after a `text-transform`.
+  expect(page.getByRole("heading", { level: 6 }).element()).toHaveProperty(
+    "innerText",
+    "API Status",
+  );
 });
 
 it("renders images as links to their URL, and as text inside a link", () => {

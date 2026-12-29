@@ -59,7 +59,9 @@ pub use labels::{described_label_chip, github_label_chip, label_pill, project_la
 pub(crate) use menu::menu_surface;
 pub use menu::{MenuItemExt, MenuRow, mount_with_pages};
 pub use option_list::OptionList;
-pub use page::{keep_scroll, page_frame, page_header, page_scroll, section_heading};
+pub use page::{
+    keep_scroll, page_frame, page_header, page_scroll, page_scroll_with, section_heading,
+};
 pub use pill::{
     INSPECTOR_PILL_MAX_W, PILL_GAP, Pill, PillSize, dot_mark, external_pill, floating_pill,
     jump_pill, state_mark,
@@ -68,8 +70,8 @@ pub use progress::ProgressBar;
 pub(crate) use row_menu::{HasRowMenu, item_subject, lit_row, menu_button};
 pub use segmented::SegmentedControl;
 pub use switch::Switch;
-pub(crate) use table::{Column, DataTable, data_table};
-pub(crate) use tabs::{page_tab, page_tabs};
+pub(crate) use table::{Column, DataTable, data_table, table_content};
+pub(crate) use tabs::{page_tab, page_tabs, page_tabs_beside};
 pub use toasts::mount_toasts;
 
 pub use link_routing::{InAppPage, open_external_url, open_markdown_link, resolve_in_app_route};

@@ -9,22 +9,33 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use crate::state::AppState;
 use crate::theme::icons;
 use crate::ui::components::{Pill, panel_card};
-use crate::ui::markdown::diagram_style;
+use crate::ui::markdown::{diagram_frame, diagram_style};
 use crate::ui::task_detail::walkthrough::WalkthroughCtx;
+
+/// The width that the sections have in a window of the default size. A diagram that can shrink to
+/// it needs no scrolling there.
+const MAX_WIDTH: f32 = 731.0;
 
 /// Renders a `Block::Mermaid` diagram natively on the GPU via `rune-mermaid`, falling back
 /// cleanly to a labeled, copyable monospace source card when `source` is unsupported, empty,
 /// or exceeds layout/item bounds.
 pub fn render_mermaid_block(ctx: &WalkthroughCtx<'_>, source: &str, block_key: &str) -> El {
     let theme = ctx.theme;
-    let style = diagram_style(theme);
+    let mut style = diagram_style(theme);
+    style.max_width = MAX_WIDTH;
 
     match try_render_with_hover(source, &style, Hover::Edges, theme.ink(theme.colors.accent)) {
-        Ok(card) => col().key(block_key).w_full().min_w(0.0).child(
-            card.role("figure")
+        Ok(card) => {
+            let viewport = ctx.keep_scroll(
+                row().w_full().scroll_x(),
+                &format!("{block_key}-diagram-scroll"),
+            );
+            let card = card
+                .role("figure")
                 .label(diagram_kind_label(source))
-                .description(source.trim()),
-        ),
+                .description(source.trim());
+            diagram_frame(viewport, card, theme).key(block_key)
+        }
         Err(err) => render_fallback(source, &err, block_key, ctx),
     }
 }

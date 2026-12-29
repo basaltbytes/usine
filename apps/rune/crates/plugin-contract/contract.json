@@ -108,8 +108,8 @@
       "doc": "Tasks on the app's frame clock. Times are in seconds."
     },
     {
-      "declaration": "const console: { log(...values: any[]): void; info(...values: any[]): void; warn(...values: any[]): void; error(...values: any[]): void; debug(...values: any[]): void };",
-      "doc": "Writes to the log in **Desktop plugins**."
+      "declaration": "const console: { log(...values: any[]): void; info(...values: any[]): void; warn(...values: any[]): void; error(...values: any[]): void; debug(...values: any[]): void; dir(value?: any): void; table(data?: any, columns?: string[]): void; trace(...values: any[]): void; assert(condition?: any, ...values: any[]): void; count(label?: string): void; time(label?: string): void; timeEnd(label?: string): void; group(...values: any[]): void; groupEnd(): void };",
+      "doc": "Writes to the log in **Desktop plugins**. The values after a first text replace its `%s`, `%d`, and `%o`."
     }
   ],
   "shapes": [

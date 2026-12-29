@@ -101,6 +101,7 @@ ids! {
     TASK_OPEN = "task.open";
     RUN_OPEN = "run.open";
     RUN_OPEN_PAGE = "run.open-page";
+    RUN_OPEN_DRAWER = "run.open-drawer";
     LOOP_OPEN = "loop.open";
     REPOSITORY_OPEN = "repository.open";
     BINDING_OPEN = "binding.open";
@@ -120,6 +121,11 @@ ids! {
     TAB_CLOSE_RIGHT = "tab.close-right";
     TAB_REOPEN = "tab.reopen";
     TAB_SELECT = "tab.select";
+    TAB_RECENT = "tab.recent";
+    TAB_RECENT_BACK = "tab.recent-back";
+    TAB_KEEP = "tab.keep";
+    TAB_PIN = "tab.pin";
+    TAB_UNPIN = "tab.unpin";
     TAB_NEXT = "tab.next";
     TAB_PREVIOUS = "tab.previous";
     TAB_MOVE_LEFT = "tab.move-left";

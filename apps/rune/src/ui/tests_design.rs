@@ -3,10 +3,14 @@
 mod alignment;
 mod controls;
 mod menus;
+mod names;
+mod pages;
 mod settings_tabs;
 mod surfaces;
 mod switches;
 mod syntax;
+
+pub(super) use surfaces::check_light;
 
 use std::collections::BTreeMap;
 

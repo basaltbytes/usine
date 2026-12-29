@@ -4,7 +4,7 @@ import { type AgentSessionEvent, AgentSessionId, HarnessSession } from "@usine/c
 import { ComputerName } from "@usine/core/computer";
 import { type Attachment, StoredAttachment } from "@usine/core/conversation";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
-import { MessageSizeMib, WorkerName } from "@usine/core/worker";
+import { ContainerScratchMib, MessageSizeMib, WorkerName } from "@usine/core/worker";
 import { type Brand, Context, Effect, Option, Schema, type Scope, Stream } from "effect";
 import type { Tool, Toolkit } from "effect/ai";
 import { ExecShell, LocalProcess, type ShellContainer } from "../../child-host/child-host.ts";
@@ -58,6 +58,13 @@ export class SupervisorSeat extends Schema.Class<
   /** Maximum incoming harness protocol frame size in MiB. */
   protocolFrameMib: MessageSizeMib.pipe(
     Schema.withConstructorDefault(Effect.succeed(MessageSizeMib.make(4))),
+  ),
+  /**
+   * The most that a harness process on this host may save under `cwd`, in MiB, or `None` for no
+   * limit.
+   */
+  conversationSizeMib: Schema.OptionFromOptionalKey(ContainerScratchMib).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
   ),
   /** The directory that the conversation's harness process starts in. */
   cwd: WorkingDirectory,

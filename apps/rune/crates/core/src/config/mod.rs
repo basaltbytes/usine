@@ -668,25 +668,18 @@ pub fn normalize_path(path: &Path, cwd: &Path) -> PathBuf {
         return canonical;
     }
 
-    let cleaned = lexical_normalize(&abs);
-    let mut existing = cleaned.clone();
-    let mut suffix = Vec::new();
-    while !existing.exists() {
-        let Some(name) = existing.file_name() else {
-            return cleaned;
-        };
-        suffix.push(name.to_os_string());
-        let Some(parent) = existing.parent() else {
-            return cleaned;
-        };
-        existing = parent.to_path_buf();
-    }
+    canonicalize_existing(&lexical_normalize(&abs))
+}
 
-    let mut base = fs::canonicalize(&existing).unwrap_or(existing);
-    for segment in suffix.into_iter().rev() {
-        base.push(segment);
-    }
-    base
+/// Canonicalizes the part of `path` that exists, and keeps the rest as it is.
+pub(crate) fn canonicalize_existing(path: &Path) -> PathBuf {
+    let mut ancestors = path.ancestors();
+    let existing = ancestors.find_map(|above| Some((above.canonicalize().ok()?, above)));
+    let Some((mut resolved, above)) = existing else {
+        return path.to_path_buf();
+    };
+    resolved.extend(path.strip_prefix(above).into_iter().flatten());
+    resolved
 }
 
 fn expand_tilde(path: &Path) -> PathBuf {

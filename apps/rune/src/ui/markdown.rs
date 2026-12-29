@@ -14,8 +14,10 @@ use crate::ui::components::row_menu::link_item;
 use crate::ui::components::{inset_header_corners, open_markdown_link};
 use blocks::render_blocks;
 use rune::{Color, El, TextStyle, Tx, col, row, text};
-use rune_kit::markdown::{Block, CodeFrame, Inline, MarkdownStyle, Style, parse_cached};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, Markdown};
+use rune_kit::markdown::{
+    Block, CodeFrame, DiagramFrame, Inline, MarkdownStyle, Style, parse_cached,
+};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Markdown, ScrollBar};
 use structure::scan_markdown_structure;
 use usine_rune_core::references::{
     ReferenceCatalog, ReferenceScope, ResolvedReference, has_reference_candidate,
@@ -78,6 +80,30 @@ pub fn diagram_style(theme: &UsineTheme) -> rune_kit::mermaid::DiagramStyle {
     style
 }
 
+/// Frames a diagram's `card` from the kit. The card fills `viewport`, a `row()` with
+/// [`El::scroll_x`], and scrolls sideways from its start when it is wider.
+pub fn diagram_frame(viewport: El, card: El, theme: &UsineTheme) -> El {
+    let radius = theme.kit.radius.sm;
+    // The kit centres a drawing in its card and clips what doesn't fit, so the card has to be at
+    // least as wide as the drawing. `min_w` stays automatic to make it so.
+    let content = col()
+        .grow(1.0)
+        .child(card.border(0.0, theme.colors.border_subtle));
+    col()
+        .w_full()
+        .min_w(0.0)
+        .radius(radius)
+        .clip_rounded(radius)
+        .fill(theme.colors.panel)
+        .border_layout()
+        .border(1.0, theme.colors.border_subtle)
+        .child(
+            viewport
+                .child(content)
+                .scroll_bar_styled(theme.scroll_bar().horizontal()),
+        )
+}
+
 /// Shared Markdown and Mermaid styles for the active theme.
 pub fn markdown_style(theme: &UsineTheme, muted: bool) -> MarkdownStyle {
     let c = &theme.colors;
@@ -117,6 +143,7 @@ pub fn plain_markdown_el(
     theme: &UsineTheme,
 ) -> El {
     let kit = theme.kit.clone();
+    let diagram_theme = theme.clone();
     let mono_sm = theme.mono_sm();
     let panel = theme.colors.panel;
     let sunken = theme.colors.sunken;
@@ -182,6 +209,14 @@ pub fn plain_markdown_el(
                 )
         })
         .code_frame_key((muted, theme.colors))
+        .diagram_frame(move |card: El, frame: &DiagramFrame<'_>| {
+            let viewport = row()
+                .key(format!("md-diagram-scroll-{}", frame.index))
+                .w_full()
+                .scroll_x();
+            diagram_frame(viewport, card, &diagram_theme)
+        })
+        .diagram_frame_key(theme.colors)
         .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_markdown_link(s, url, tx))
         .on_link_secondary(|s: &mut AppState, url, at, _: &mut Tx| {
             let of = link_item(s, url);
