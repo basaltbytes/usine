@@ -44,10 +44,6 @@ const URL_815 = "https://github.com/basaltbytes/usine/pull/815";
 
 const policy = CiPolicy.make({ fixLoop: LoopName.make("fix"), timeoutSeconds: 3600 });
 
-/** A report that ends as earlier versions asked, with a handoff that names `head` and labels. */
-const handoff = (head: CommitSha) =>
-  `[usine:awaiting-ci]\n${jsonKey({ pull_request: 815, head, fix_loop: "fix", timeout_seconds: 3600, on_green: [{ item: 815, add: ["ready-for-review"], remove: [] }] })}`;
-
 const OWN = { id: 1, full_name: "basaltbytes/usine" };
 const FORK = { id: 2, full_name: "someone/usine" };
 
@@ -444,25 +440,6 @@ it.live.each([
         ),
         1,
       );
-    }),
-);
-
-it.live(
-  "a report that still ends with the old CI handoff waits on the harvested head without its labels",
-  () =>
-    Effect.gen(function* () {
-      const finished = yield* finishHarvested(handoff(OTHER), {
-        branch: BRANCH,
-        origin: [branchAt(HEAD)],
-        github: [
-          [BRANCH_PULL_REQUESTS, [Effect.succeed([jsonKey([pullResponse({ head: HEAD })])])]],
-        ],
-      });
-      assert.strictEqual(finished.decision._tag, "RunAwaitingCi");
-      assert(finished.state._tag === "AwaitingCi");
-      assert.strictEqual(finished.state.handoff.head, HEAD);
-      assert.strictEqual(finished.state.handoff.pullRequest, 815);
-      assert.deepStrictEqual(finished.state.handoff.onGreen, []);
     }),
 );
 

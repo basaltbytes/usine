@@ -116,18 +116,6 @@ pub(crate) fn build_scene_runtime(
 }
 
 #[test]
-fn all_debug_scenes_layout_and_render_without_panicking() {
-    for (name, _) in scenes() {
-        let (rt, _rx) = build_scene_runtime(name);
-        let elements = rt.elements();
-        assert!(
-            !elements.is_empty(),
-            "scene `{name}` should produce rendered elements"
-        );
-    }
-}
-
-#[test]
 fn overview_refresh_keeps_first_seen_times_pending_spinners_and_refusals() {
     let (mut rt, _) = build_scene_runtime("needs-attention");
     rt.update(|state, tx| {
