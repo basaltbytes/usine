@@ -22,6 +22,9 @@ use crate::ui::components::{empty_state, panel_card, section_heading};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::short_loop_name;
 
+/// The space beside the content of the header, the entries, and the footer of `NotificationTray`.
+pub(super) const TRAY_PAD_X: f32 = 16.0;
+
 /// Returns the operator-facing group heading for a [`NeedView`] tag, matching
 /// `apps/web/src/lib/needs-you/strings.ts::needKindLabel`.
 pub fn need_kind_label(tag: &str) -> &'static str {
@@ -151,7 +154,7 @@ pub(super) fn need_groups(
             .w_full()
             .gap(gap)
             .child(if compact {
-                heading.px(12.0).pt(8.0).pb(4.0)
+                heading.px(TRAY_PAD_X).pt(8.0).pb(4.0)
             } else {
                 heading
             });
@@ -212,7 +215,7 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
         col()
             .key(format!("{prefix}-row-{need_id}"))
             .w_full()
-            .px(12.0)
+            .px(TRAY_PAD_X)
             .py(8.0)
             .gap(8.0)
             .hover(theme.colors.hover_subtle)
