@@ -1,11 +1,14 @@
 //! Margins, lines, cards, and left edges that pages of one kind share.
 
 use chrono::DateTime;
-use rune::ElementInfo;
 use rune::render::KIND_GLYPH;
+use rune::{ElementInfo, Tx};
+use serde_json::json;
+use usine_rune_core::api::types::{ConfigurationDraftView, ConfigurationEntityKey};
+use usine_rune_core::commands::{BackendEvent, ConfigurationEntityProbe};
 
 use super::{SIZES, ancestors, drawn_edges, edges, keyed, mount_scene};
-use crate::state::full_time_label;
+use crate::state::{AppState, full_time_label};
 use crate::theme::UsineTheme;
 
 fn with_text<'a>(elements: &'a [ElementInfo], text: &str) -> &'a ElementInfo {
@@ -84,8 +87,31 @@ fn save_bar(elements: &[ElementInfo]) -> &ElementInfo {
         .expect("save bar")
 }
 
+/// Opens the form of a new role binding, after the server answers that its name is free.
+fn open_new_binding(state: &mut AppState) {
+    let (kind, name) = ("binding", "review-binding");
+    state.entity_editor.start_create(kind, None, None);
+    state.probe_entity_name(kind.to_owned(), name.to_owned());
+    let template = ConfigurationDraftView {
+        key: ConfigurationEntityKey::new(kind, name),
+        value: json!({ "name": name, "role": "viewer" }),
+        text: format!("name: {name}\nrole: viewer\n"),
+        problems: Vec::new(),
+    };
+    let free = BackendEvent::ConfigurationEntityProbed {
+        kind: kind.to_owned(),
+        identifier: name.to_owned(),
+        result: Ok(ConfigurationEntityProbe::Available {
+            head: 1,
+            template: Box::new(template),
+        }),
+    };
+    state.apply_backend_event(free, &mut Tx::at(0.0));
+}
+
 /// Catches a supervisor form that lies on the page while the GitHub identity above it is a card,
-/// and a save bar with the look of a nested card on a page where no card holds it.
+/// and a save bar with the look of a nested card where no card holds it: on a page of its own, or
+/// in a form that opens within a page.
 #[test]
 fn the_supervisor_form_is_a_card_like_the_github_identity() {
     let theme = UsineTheme::mocha();
@@ -120,14 +146,20 @@ fn the_supervisor_form_is_a_card_like_the_github_identity() {
             assert!(save.path.starts_with(&card.path), "{context}");
             assert_eq!(save.fill, theme.colors.canvas, "{context}");
         }
-        let (rt, _rx) = mount_scene("instance-settings", size, |_| {});
-        let elements = rt.elements();
-        let save = save_bar(&elements);
-        assert_eq!(
-            (save.fill, save.radius),
-            (theme.colors.panel, theme.kit.radius.md),
-            "instance-settings {size:?}"
-        );
+        for scene in ["instance-settings", "access"] {
+            let (rt, _rx) = mount_scene(scene, size, |s| {
+                if scene == "access" {
+                    open_new_binding(s);
+                }
+            });
+            let elements = rt.elements();
+            let save = save_bar(&elements);
+            assert_eq!(
+                (save.fill, save.radius),
+                (theme.colors.panel, theme.kit.radius.md),
+                "{scene} {size:?}"
+            );
+        }
     }
 }
 
