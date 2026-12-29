@@ -632,8 +632,9 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
     "packed",
     "mutation",
     "latency",
+    "desktop-changes",
     "rune",
-    "windows-changes",
+    "windows-server",
     "rune-windows",
   ]);
 
