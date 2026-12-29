@@ -3,6 +3,7 @@ import { assert, describe, expect, it } from "@effect/vitest";
 import {
   Configuration,
   ConfigurationChange,
+  ConfigurationEntity,
   ConfigurationEntityId,
   ConfigurationEntityKey,
   ConfigurationRevisionNumber,
@@ -458,6 +459,46 @@ describe("worker targeting", () => {
             ({ message }) => message,
           ),
         ).toEqual([expect.stringContaining('on worker "pool-worker"')]);
+      }).pipe(Effect.provide(configLayer)),
+  );
+
+  it.effect(
+    "skips agent worker-reference checks in a mixed draft when usine.yaml fails schema validation",
+    () =>
+      Effect.gen(function* () {
+        const parser = yield* ConfigParser;
+        const config = yield* parser.parseUsineYaml(
+          InstancePath.make("usine.yaml"),
+          heterogeneousSshYaml,
+        );
+        const targetedAgent = yield* parser.parseAgentFile(
+          InstancePath.make("agents/worker-agent.md"),
+          "---\nharness: claude\nmodel: claude-sonnet-4-6\neffort: medium\nworkers: [dedicated-host]\n---\nWork.\n",
+        );
+        const [agentEntity] = configurationEntities(
+          LoadedInstance.make({
+            config,
+            agents: [targetedAgent],
+            invalidAgents: [],
+            loops: [],
+            quarantinedLoops: [],
+            warnings: [],
+          }),
+        ).filter(({ key }) => key.kind === "agent");
+        assert(agentEntity !== undefined);
+        const failure = yield* validateConfiguration(parser, [
+          ConfigurationEntity.make({
+            key: ConfigurationEntityKey.make({
+              kind: "settings",
+              identifier: ConfigurationEntityId.make("instance"),
+            }),
+            value: { version: 3 },
+          }),
+          agentEntity,
+        ]).pipe(Effect.flip);
+        assert(failure._tag === "ConfigurationInvalid");
+        expect(failure.problems.some(({ file }) => file === "agents/worker-agent.md")).toBe(false);
+        expect(failure.problems.some(({ file }) => file === "settings:instance")).toBe(true);
       }).pipe(Effect.provide(configLayer)),
   );
 });
