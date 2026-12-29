@@ -6,6 +6,7 @@ import {
   catalog,
   codingAgent,
   type HarnessCatalog,
+  type MachineCredentials,
 } from "@usine/agents/harness";
 import { BrainSpec, Effort, type Harness, ModelId } from "@usine/core/agent/brain";
 import { Array as Arr, Option, Result } from "effect";
@@ -21,18 +22,26 @@ export interface BrainRefusal {
   readonly problem: ConfigFileError;
 }
 
+/** Returns the credentials that `worker` gives the sessions on its machines. */
+const machineCredentials = ({
+  gateway,
+  provisioner,
+}: Extract<UsineConfig["workers"][number], { readonly kind: "ssh" }>): MachineCredentials => ({
+  llmProviders: Option.toArray(gateway).flatMap(({ llmProviders }) => llmProviders),
+  provisioned: Option.map(provisioner, (settings) => ({
+    apiKeys: settings.apiKeys,
+    managedSignIns: "managedSignIns" in settings && settings.managedSignIns,
+  })),
+});
+
 const brainRefusals = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
+  harnesses: HarnessCatalog = catalog,
 ): Array<BrainRefusal> =>
   agents.flatMap((file) =>
     config.workers.flatMap((worker) => {
       const brain = file.agent.brain;
-      const gateway =
-        worker.kind === "ssh" &&
-        Option.exists(worker.gateway, ({ llmProviders }) =>
-          Option.isSome(catalog.modelGatewayProvider(brain, llmProviders)),
-        );
       const context = AdmissionContext.make({
         placement:
           worker.kind === "local"
@@ -42,14 +51,14 @@ const brainRefusals = (
               : worker.kind === "ssh"
                 ? "container"
                 : "ssh",
-        credential: gateway
-          ? "gateway"
-          : worker.kind === "cloudflare" ||
-              (worker.kind === "ssh" && Option.isSome(worker.provisioner))
-            ? "api-key"
-            : "host-login",
+        credential:
+          worker.kind === "ssh"
+            ? harnesses.machineRoute(brain, machineCredentials(worker))
+            : worker.kind === "cloudflare"
+              ? "api-key"
+              : "host-login",
       });
-      const admitted = admitBrain(catalog, codingAgent, brain, context);
+      const admitted = admitBrain(harnesses, codingAgent, brain, context);
       return Result.isSuccess(admitted)
         ? []
         : [
@@ -75,7 +84,8 @@ const brainRefusals = (
 export const brainAdmissionProblems = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
-): Array<ConfigFileError> => brainRefusals(config, agents).map(({ problem }) => problem);
+  harnesses: HarnessCatalog = catalog,
+): Array<ConfigFileError> => brainRefusals(config, agents, harnesses).map(({ problem }) => problem);
 
 /**
  * Splits the refusals of the configured agents on every worker into those that a stored
@@ -83,8 +93,12 @@ export const brainAdmissionProblems = (
  * tolerated: earlier versions stored such agents, so the configuration still loads, and the agent
  * fails worker preflight.
  */
-export const storedBrainRefusals = (config: UsineConfig, agents: ReadonlyArray<AgentFile>) => {
-  const [tolerated, rejected] = Arr.partition(brainRefusals(config, agents), (refusal) =>
+export const storedBrainRefusals = (
+  config: UsineConfig,
+  agents: ReadonlyArray<AgentFile>,
+  harnesses: HarnessCatalog = catalog,
+) => {
+  const [tolerated, rejected] = Arr.partition(brainRefusals(config, agents, harnesses), (refusal) =>
     refusal.missing.every(({ capability }) => capability === "model-provider")
       ? Result.succeed(refusal)
       : Result.fail(refusal),

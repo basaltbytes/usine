@@ -11,6 +11,7 @@ import {
 } from "@usine/agents/harness";
 import {
   brainAdmissionProblems,
+  storedBrainRefusals,
   supervisorAdmissionProblems,
   supervisorHarnesses,
 } from "../../src/instance/admission.ts";
@@ -178,6 +179,212 @@ Check the build.
         expect(problems.map(({ message }) => message)).toEqual([
           'Agent "go" on worker "openai-responses-worker": opencode cannot run as coding-agent at container: lacks credential-route (OpenCode uses an OpenAI API key, from the attempt or held by the gateway, or an OpenCode Go or Google key held by the gateway; it uses no login of its own)',
         ]);
+      }),
+  );
+
+  it.effect(
+    "admits host-login harnesses on a private boxd worker with managed_sign_ins: true while keeping api-key admission for non-host-login and legacy agents",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* parser.parseUsineYaml(
+          InstancePath.make("usine.yaml"),
+          `version: 1
+repos: []
+workers:
+  - name: boxd-private
+    kind: ssh
+    root: /home/boxd/.usine
+    provisioner:
+      provider: boxd
+      token_env: BOXD_API_KEY
+      snapshot: usine-attempt
+      isolated: false
+      managed_sign_ins: true
+  - name: boxd-isolated
+    kind: ssh
+    root: /home/boxd/.usine
+    provisioner:
+      provider: boxd
+      token_env: BOXD_API_KEY
+      snapshot: usine-attempt
+  - name: hetzner-pool
+    kind: ssh
+    root: /home/usine/.usine
+    provisioner:
+      provider: hetzner
+      token_env: HCLOUD_TOKEN
+      server_type: cx33
+      location: fsn1
+      image: usine-worker
+      ssh_key: usine-worker
+  - name: boat-pool
+    kind: ssh
+    identity_file: ~/.ssh/usine_boat
+    root: /home/user/.usine
+    provisioner:
+      provider: boat
+      token_env: BOAT_API_KEY
+  - name: fixed-ssh
+    kind: ssh
+    destination: usine@worker.example
+    root: /home/usine/.usine
+  - name: cf-sandbox
+    kind: cloudflare
+    worker_url: https://sandbox.example
+    access_client_id_env: CF_ACCESS_CLIENT_ID
+    access_client_secret_env: CF_ACCESS_CLIENT_SECRET
+    image: usine_worker
+`,
+        );
+        const claude = yield* parser.parseAgentFile(
+          InstancePath.make("agents/claude.md"),
+          "---\nharness: claude\nmodel: claude-sonnet-4-6\neffort: medium\n---\nWork.\n",
+        );
+        const codex = yield* parser.parseAgentFile(
+          InstancePath.make("agents/codex.md"),
+          "---\nharness: codex\nmodel: gpt-5.4\neffort: medium\n---\nWork.\n",
+        );
+        const antigravity = yield* parser.parseAgentFile(
+          InstancePath.make("agents/antigravity.md"),
+          "---\nharness: antigravity\nmodel: gemini-3.1-pro\neffort: medium\n---\nWork.\n",
+        );
+        const opencode = yield* parser.parseAgentFile(
+          InstancePath.make("agents/opencode.md"),
+          "---\nharness: opencode\nmodel: gpt-5.4\neffort: low\n---\nWork.\n",
+        );
+        // OpenCode stays on api-key on managed_sign_ins: true workers (mixed-pool instances and
+        // per-worker targeting pass admission; preflight enforces api_keys / gateway).
+        expect(
+          brainAdmissionProblems(config, [claude, codex, antigravity, opencode]).map(
+            ({ message }) => message,
+          ),
+        ).toEqual([
+          'Agent "opencode" on worker "fixed-ssh": opencode cannot run as coding-agent at container: lacks credential-route (OpenCode uses an OpenAI API key, from the attempt or held by the gateway, or an OpenCode Go or Google key held by the gateway; it uses no login of its own)',
+          `Agent "opencode" on worker "cf-sandbox": opencode cannot run as coding-agent at sandbox: lacks sandbox (OpenCode runs on a worker behind its bridge, which the sandbox image doesn't install)`,
+        ]);
+
+        // Legacy stored OpenCode agent with an unlisted model provider is still tolerated (only
+        // model-provider missing) on a managed_sign_ins: true boxd worker.
+        const boxdOnlyConfig = yield* parser.parseUsineYaml(
+          InstancePath.make("usine.yaml"),
+          `version: 1
+repos: []
+workers:
+  - name: boxd-private
+    kind: ssh
+    root: /home/boxd/.usine
+    provisioner:
+      provider: boxd
+      token_env: BOXD_API_KEY
+      snapshot: usine-attempt
+      isolated: false
+      managed_sign_ins: true
+`,
+        );
+        const legacyOpencode = AgentFile.make({
+          ...opencode,
+          model: ModelId.make("anthropic/claude-x"),
+        });
+        const stored = storedBrainRefusals(boxdOnlyConfig, [legacyOpencode]);
+        expect(stored.rejected).toEqual([]);
+        expect(stored.tolerated).toHaveLength(1);
+
+        // A host-login-only container harness is admitted on boxd with managed_sign_ins: true and
+        // fixed SSH, and refused on managed_sign_ins: false boxd and Hetzner workers.
+        const baseClaude = Option.getOrThrow(catalog.get(Harness.make("claude")));
+        const hostLoginOnly = HarnessDescriptor.make({
+          ...baseClaude,
+          capabilities: [
+            CapabilityProfile.make({
+              placements: ["local"],
+              credentials: ["api-key"],
+              supported: [
+                "resume-session",
+                "steer",
+                "interrupt",
+                "token-usage",
+                "usine-tools",
+                "closed-tools",
+                "cost-usd",
+                "model-check",
+                "plan-windows",
+                "structured-output",
+                "ephemeral",
+              ],
+              lacking: [],
+            }),
+            CapabilityProfile.make({
+              placements: ["container", "sandbox"],
+              credentials: ["host-login"],
+              supported: [
+                "resume-session",
+                "steer",
+                "interrupt",
+                "token-usage",
+                "usine-tools",
+                "closed-tools",
+                "cost-usd",
+                "model-check",
+                "plan-windows",
+                "structured-output",
+                "ephemeral",
+              ],
+              lacking: [],
+            }),
+          ],
+          credentialReason: "Requires host-login in containers",
+        });
+        const customCatalog = HarnessCatalog.make({ descriptors: [hostLoginOnly] });
+        const hostLoginProblems = brainAdmissionProblems(config, [claude], customCatalog);
+        expect(hostLoginProblems.map(({ message }) => message)).toEqual([
+          'Agent "claude" on worker "boxd-isolated": claude cannot run as coding-agent at container: lacks credential-route (Requires host-login in containers)',
+          'Agent "claude" on worker "hetzner-pool": claude cannot run as coding-agent at container: lacks credential-route (Requires host-login in containers)',
+          'Agent "claude" on worker "boat-pool": claude cannot run as coding-agent at container: lacks credential-route (Requires host-login in containers)',
+          'Agent "claude" on worker "cf-sandbox": claude cannot run as coding-agent at sandbox: lacks credential-route (Requires host-login in containers)',
+        ]);
+
+        // An API key for the model's provider comes before the managed sign-in, as in the executor,
+        // so saving refuses the harness that can't use the key.
+        const keyedConfig = yield* parser.parseUsineYaml(
+          InstancePath.make("usine.yaml"),
+          `version: 1
+repos: []
+workers:
+  - name: boxd-keyed
+    kind: ssh
+    root: /home/boxd/.usine
+    provisioner:
+      provider: boxd
+      token_env: BOXD_API_KEY
+      snapshot: usine-attempt
+      isolated: false
+      managed_sign_ins: true
+      api_keys: { anthropic: ANTHROPIC_KEY }
+`,
+        );
+        expect(
+          brainAdmissionProblems(keyedConfig, [claude], customCatalog).map(
+            ({ message }) => message,
+          ),
+        ).toEqual([
+          'Agent "claude" on worker "boxd-keyed": claude cannot run as coding-agent at container: lacks credential-route (Requires host-login in containers)',
+        ]);
+
+        // A harness that logs in only outside containers uses an API key on a managed worker.
+        const localLogin = HarnessCatalog.make({
+          descriptors: [
+            HarnessDescriptor.make({
+              ...baseClaude,
+              capabilities: Arr.map(baseClaude.capabilities, (profile) =>
+                profile.credentials.includes("host-login") &&
+                profile.placements.includes("container")
+                  ? CapabilityProfile.make({ ...profile, placements: ["local"] })
+                  : profile,
+              ),
+            }),
+          ],
+        });
+        expect(brainAdmissionProblems(boxdOnlyConfig, [claude], localLogin)).toEqual([]);
       }),
   );
 

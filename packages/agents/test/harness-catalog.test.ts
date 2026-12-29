@@ -459,6 +459,32 @@ describe("harness catalog", () => {
     assert.isTrue(opencode.reaches(openai, "ssh", "api-key"));
   });
 
+  it("gives a machine's session no provisioner key of a provider that only the Gateway reaches", () => {
+    const brain = (model: string) =>
+      BrainSpec.make({
+        harness: Harness.make("opencode"),
+        model: ModelId.make(model),
+        effort: Effort.make("low"),
+      });
+    const goModel = brain("opencode-go/glm-5.3");
+    const keyed = {
+      llmProviders: [],
+      provisioned: Option.some({
+        apiKeys: { [openai.id]: "OPENAI_KEY", [opencodeGo.id]: "GO_KEY" },
+        managedSignIns: false,
+      }),
+    };
+    assert.deepStrictEqual(catalog.provisionedKeyProvider(goModel, keyed), Option.none());
+    assert.deepStrictEqual(
+      catalog.provisionedKeyProvider(brain("gpt-test"), keyed),
+      Option.some(openai),
+    );
+    assert.strictEqual(
+      catalog.machineRoute(goModel, { ...keyed, llmProviders: [opencodeGo.slot] }),
+      "gateway",
+    );
+  });
+
   it("declares the providers that the gateway serves, once each, and refuses two definitions of one", () => {
     assert.deepStrictEqual(catalog.providers, modelProviders);
     const keyOnly = ModelProvider.make({

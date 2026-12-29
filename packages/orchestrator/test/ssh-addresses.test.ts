@@ -57,9 +57,21 @@ it.effect(
               endpoint: "https://boxd.example.com:9443",
               region: "nyc",
               isolated: false,
+              managed_sign_ins: true,
               egress: ["*.tailscale.com", "registry.npmjs.org"],
               // Stored before boxd ignored reuse: it loads and reaches preflight's warning.
               reuse: { attempts: 5, max_age: "2h" },
+            },
+          },
+          {
+            name: "boxd-unmanaged",
+            kind: "ssh",
+            root: "/home/boxd/.usine",
+            provisioner: {
+              provider: "boxd",
+              token_env: "BOAT_TOKEN",
+              snapshot: "usine-attempt",
+              isolated: false,
             },
           },
         ],
@@ -72,7 +84,7 @@ it.effect(
       const missing = yield* resolve(env).pipe(Effect.flip);
       assert.include(missing.message, "TS_SECRET");
       assert.strictEqual(missing.capability, "gateway");
-      const [worker] = yield* resolve({ ...env, TS_SECRET: "client-secret" });
+      const [worker, unmanaged] = yield* resolve({ ...env, TS_SECRET: "client-secret" });
       assert(
         worker?.machine._tag === "Provisioned" && worker.machine.provisioner.provider === "boxd",
       );
@@ -81,6 +93,7 @@ it.effect(
       assert.deepStrictEqual(provisioner.region, Option.some("nyc"));
       assert.deepStrictEqual(provisioner.endpoint, Option.some("https://boxd.example.com:9443"));
       assert.isFalse(provisioner.isolated);
+      assert.isTrue(provisioner.managedSignIns);
       const egress: ReadonlyArray<string> | null = Option.getOrNull(provisioner.egress);
       assert.deepStrictEqual(egress, ["*.tailscale.com", "registry.npmjs.org"]);
       assert.strictEqual(Redacted.value(provisioner.token), "boat");
@@ -93,6 +106,7 @@ it.effect(
       assert(view?._tag === "boxd");
       assert.strictEqual(view.endpoint, "https://boxd.example.com:9443");
       assert.strictEqual(view.region, "nyc");
+      assert.isTrue(view.managedSignIns);
       const size: string | null = view.size;
       assert.strictEqual(size, null, "a worker without provisioner.size has no size");
       const viewed: ReadonlyArray<string> | null = view.egress;
@@ -100,6 +114,18 @@ it.effect(
       assert.deepStrictEqual(provisioner.apiKeys, {});
       assert(Option.isSome(provisioner.tailnet));
       assert.strictEqual(Redacted.value(provisioner.tailnet.value.clientSecret), "client-secret");
+      // Clearing isolation alone doesn't opt a worker in to the sign-ins.
+      assert(
+        unmanaged?.machine._tag === "Provisioned" &&
+          unmanaged.machine.provisioner.provider === "boxd",
+      );
+      assert.isFalse(unmanaged.machine.provisioner.isolated);
+      assert.isFalse(unmanaged.machine.provisioner.managedSignIns);
+      const unmanagedEntry = config.workers[1];
+      assert(unmanagedEntry?.kind === "ssh");
+      const unmanagedView = provisionerView(unmanagedEntry);
+      assert(unmanagedView?._tag === "boxd");
+      assert.isFalse(unmanagedView.managedSignIns);
       const decodedValue1 = jsonKey(worker);
       assert.notInclude(decodedValue1, "client-secret");
     }),

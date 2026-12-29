@@ -438,12 +438,6 @@ test("passes each size to the spec, including one that only a self-hosted cluste
   }
 });
 
-test("builds without isolation with --no-isolated", async () => {
-  const boxd = fakeBoxd();
-  await run(boxd, parseOptions(["--no-isolated", "usine-attempt"], env)).result;
-  assert.equal(boxd.events[0][1].spec.resolve().isolated, undefined);
-});
-
 test("waits for the version that the save captures", async () => {
   const boxd = fakeBoxd({ previous: 3 });
   await run(boxd, parseOptions(["usine-attempt"], env)).result;
@@ -881,4 +875,27 @@ test("the command line exits 2 with its usage before it calls boxd", async () =>
       return true;
     },
   );
+});
+
+test("applies --no-isolated and --no-egress independently to the created and saved machine", async () => {
+  const allowlist = boxdEgress();
+  for (const [flags, isolated, egress] of [
+    [[], true, allowlist],
+    [["--no-isolated"], undefined, allowlist],
+    [["--no-egress"], true, undefined],
+    [["--no-isolated", "--no-egress"], undefined, undefined],
+  ]) {
+    const boxd = fakeBoxd();
+    const { result, logged } = run(boxd, parseOptions([...flags, "usine-attempt"], env));
+    assert.equal(await result, "usine-attempt");
+    const created = boxd.events.find(([name]) => name === "create")[1].spec.resolve();
+    assert.equal(created.isolated, isolated);
+    assert.deepEqual(created.egress, egress);
+    const saved = boxd.events.find(([name]) => name === "save");
+    assert.deepEqual(saved.slice(3), [egress, egress]);
+    assert.equal(
+      logged.some((line) => line.includes("the snapshot gets no egress allowlist")),
+      egress === undefined,
+    );
+  }
 });

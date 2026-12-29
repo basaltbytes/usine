@@ -211,6 +211,7 @@ Additional fields under `provisioner` when `provider` is `boxd`:
 | `size` | `<vcpu>x<GiB>` | omitted | Optional assertion checked against the snapshot's CPU and memory at preflight. |
 | `snapshot` | lowercase name (1–63 chars) | required | Ready local snapshot containing the attempt image. |
 | `isolated` | boolean | `true` | Excludes in-machine boxd CLI, integrations, and default private network (applies to `--no-isolated` snapshots). |
+| `managed_sign_ins` | boolean | `false` | Allows Claude Code and Codex to use boxd-managed sign-ins on private machines when neither `gateway.llm_providers` nor `api_keys` serves the model's provider. Requires `isolated: false`. |
 | `egress` | list of 1–256 hosts, `*.` wildcards, public IPv4/CIDR (`/8`+), or `[none]` | snapshot allowlist | Replaces the restored machine's egress allowlist. |
 | `tailnet.gateway_address` | IPv4 in `100.64.0.0/10` | required with `gateway` | Gateway tailnet address. |
 | `tailnet.client_id_env` | environment variable name | required with `gateway` | Tailscale OAuth client ID variable. |
@@ -226,7 +227,7 @@ provisioner:
   api_keys: { anthropic: USINE_ANTHROPIC_API_KEY }
 ```
 
-boxd workers run commands over gRPC `Exec` with SSH disabled (ignoring `identity_file` and `reuse`; each attempt restores a fresh machine and deletes it afterward). See [Add a boxd worker](/guides/add-a-boxd-worker/).
+boxd workers run commands over gRPC `Exec` with SSH disabled (ignoring `identity_file` and `reuse`; each attempt restores a fresh machine and deletes it afterward). Setting `managed_sign_ins: true` requires `isolated: false` and a snapshot that was built with `--no-isolated` and has Podman or Docker; unlike isolated pools behind `usine-gateway`, non-isolated private machines retain access to the member's boxd account and connected integrations, so use them only in an instance where you trust every repository and workload. See [Add a boxd worker](/guides/add-a-boxd-worker/).
 
 ### boxd endpoints and authentication
 

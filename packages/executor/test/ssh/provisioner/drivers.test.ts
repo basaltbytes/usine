@@ -13,9 +13,13 @@ import {
   MachineId,
   WorkerName,
 } from "@usine/core/worker";
-import { Clock, Effect, Fiber, Option, Redacted, Schema, Stream } from "effect";
+import { Clock, Effect, Fiber, Option, Redacted, Schema, SchemaIssue, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import type { BoatProvisioner, HetznerProvisioner } from "../../../src/ssh/model.ts";
+import {
+  BoxdProvisioner,
+  type BoatProvisioner,
+  type HetznerProvisioner,
+} from "../../../src/ssh/model.ts";
 import { fakeMachine } from "../support.ts";
 import { boatSettings, boxdSettings, hetznerSettings } from "./support.ts";
 import { fakeBoxd } from "./boxd/fake.ts";
@@ -764,6 +768,22 @@ describe("boxd driver", () => {
           [],
           "a snapshot without a reported storage state passes",
         );
+
+        const invalidBoxd = yield* BoxdProvisioner.makeEffect({
+          ...boxdSettings(),
+          isolated: true,
+          managedSignIns: true,
+        }).pipe(Effect.flip);
+        assert.include(
+          SchemaIssue.makeFormatterDefault()(invalidBoxd),
+          "boxd isolated machines receive no sign-ins",
+        );
+
+        const validManaged = yield* boxdDriverFor(
+          WORKER,
+          boxdSettings({ isolated: false, managedSignIns: true }),
+        );
+        assert.deepStrictEqual((yield* validManaged.verify(WORKER, 1)).warnings, []);
       }).pipe(Effect.provide([boxd.layer, host.layer]));
     },
   );
