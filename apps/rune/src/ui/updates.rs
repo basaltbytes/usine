@@ -468,7 +468,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
                 let copy_btn = Button::new("Copy command")
                     .icon(&icons::COPY)
                     .variant(ButtonVariant::Neutral)
-                    .control_size(ControlSize::Small)
+                    .control_size(ControlSize::Regular)
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         tx.copy(copy_value.clone());
                         s.push_toast_tx("Copied upgrade command", false, tx);
@@ -819,6 +819,12 @@ mod tests {
         }
     }
 
+    fn height(rt: &Runtime<AppState>, key: &str) -> Option<f32> {
+        let mut elements = rt.elements().into_iter();
+        let el = elements.find(|e| e.key.as_deref() == Some(key))?;
+        Some(el.rect[3])
+    }
+
     #[test]
     fn updates_modal_renders_all_primary_states_with_zero_paint_keep_mismatches() {
         let (mut rt, mut rx) = overview_runtime();
@@ -864,7 +870,7 @@ mod tests {
                         available_version: Some("0.11.0".to_owned()),
                         manager: "Homebrew".to_owned(),
                         command: Some("brew upgrade --cask basaltbytes/tap/usine".to_owned()),
-                        notes_url: None,
+                        notes_url: Some("https://github.com/basaltbytes/usine/releases/tag/v0.11.0".to_owned()),
                     },
                 ),
                 "updates-package-command",
@@ -900,6 +906,16 @@ mod tests {
                 "[{label}] expected element `{expected_key}` in updates modal"
             );
             assert_a11y_clean(&rt, label);
+            // Catches a button that is taller or shorter than **Release notes** beside it.
+            if let Some(notes) = height(&rt, "updates-release-notes-btn") {
+                let beside = [
+                    "updates-restart-btn",
+                    "updates-download-release-btn",
+                    "updates-copy-command-btn",
+                ];
+                let beside = beside.map(|key| height(&rt, key)).into_iter().flatten();
+                assert_eq!(beside.collect::<Vec<_>>(), [notes], "[{label}]");
+            }
         }
 
         // Trigger restart from ReadyToRestart state and verify RestartToUpdate command.
