@@ -46,8 +46,10 @@ const withoutComments = (source) => source.replace(/\/\/.*|\/\*[\s\S]*?\*\//gu, 
 const gitCommand =
   /(?:\b(?:(?:Command|ChildProcess)\.make|(?:spawn|execFile)(?:Sync)?|run|output)\s*\(|(?<![\w$])\[)\s*["']git["']\s*[,\])]/u;
 
+export const hasGitTag = (source) => /^\s*\/\/\s*@module-tag\s+git\s*$/mu.test(source);
+
 export const missingGitTag = (source) =>
-  !/^\s*\/\/\s*@module-tag\s+git\s*$/mu.test(source) && gitCommand.test(withoutComments(source));
+  !hasGitTag(source) && gitCommand.test(withoutComments(source));
 
 export const missingTimingTag = (file, source, helpers = new Set()) =>
   !/^\s*\/\/\s*@module-tag\s+timing\s*$/mu.test(source) &&
