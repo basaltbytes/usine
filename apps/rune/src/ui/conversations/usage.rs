@@ -32,7 +32,7 @@ pub(super) fn trigger(
         .gap(6.0)
         .flex_wrap()
         .cursor(Cursor::Pointer)
-        .hover(theme.colors.surface)
+        .hover(theme.colors.hover_subtle)
         .role("button")
         .label("Show token usage")
         .help(format!(

@@ -256,7 +256,7 @@ fn render_nav_leaf(
         let out_name = ctx.output_name.to_owned();
         let sec_id = ref_id.to_owned();
         toggle = toggle
-            .hover(theme.colors.surface_hover.alpha(0.65))
+            .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| {
                 toggle_section_reviewed(s, rid.clone(), out_name.clone(), sec_id.clone());

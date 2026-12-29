@@ -222,7 +222,7 @@ pub(super) fn picker(
                             .role("button")
                             .label(path.clone())
                             .radius(theme.kit.radius.xs)
-                            .hover(theme.colors.surface)
+                            .hover(theme.colors.hover_subtle)
                             .cursor(Cursor::Pointer)
                             .on_press_tx(move |s, tx| choose(s, tx, &field))
                             .child(

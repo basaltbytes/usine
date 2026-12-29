@@ -72,7 +72,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         .px(4.0)
         .py(2.0)
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface)
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .help(format!("Open {} run", run.loop_name))
         .prefetch_run(&rid_loop)
