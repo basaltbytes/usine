@@ -70,6 +70,10 @@ fn answer_read(rt: &mut Runtime<AppState>, rx: &mut Sent) -> Vec<String> {
 
 /// Opens the project's history in a tab beside **Loops**, and clicks the link to `core/pending`.
 fn follow_history_link(rt: &mut Runtime<AppState>) {
+    let Some(FactoryOverview::Ready { web_pages, .. }) = rt.state.overview.as_mut() else {
+        panic!("expected a ready factory");
+    };
+    *web_pages = "all".into();
     rt.update(|s, _| run(s, "nav.project-history:core"));
     let history = &rt.state.history_ui;
     let key = ConfigurationEntityKey::new("loop", PENDING);
@@ -116,10 +120,6 @@ fn a_history_link_to_an_unloaded_loop_leaves_the_edited_drawer_only_after_discar
     for edits_yaml in [false, true] {
         let follow = || {
             let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
-            let Some(FactoryOverview::Ready { web_pages, .. }) = rt.state.overview.as_mut() else {
-                panic!("expected a ready factory");
-            };
-            *web_pages = "all".into();
             rt.state.show_tabs();
             press(&mut rt, BLOCKED);
             if edits_yaml {
@@ -154,16 +154,21 @@ fn a_history_link_to_an_unloaded_loop_leaves_the_edited_drawer_only_after_discar
     }
 }
 
+/// Changes the color of the label `ready` in the Flow, without a save.
+fn recolor_ready(rt: &mut Runtime<AppState>) {
+    press(rt, "flow-label-ready");
+    press(rt, "label-swatch-b60205");
+    press(rt, "label-form-apply");
+    assert!(rt.state.loops_ui.has_unsaved_changes());
+}
+
 /// Follows a link to `core/pending`, and changes the color of a label before the project is read.
 fn edit_before_the_read() -> (Runtime<AppState>, Sent) {
     let (mut rt, rx) = build_loops_runtime("loops");
     rt.state.show_tabs();
     rt.update(|s, _| run(s, "loop.open:core/pending"));
     rt.frame(0.1);
-    press(&mut rt, "flow-label-ready");
-    press(&mut rt, "label-swatch-b60205");
-    press(&mut rt, "label-form-apply");
-    assert!(rt.state.loops_ui.has_unsaved_changes());
+    recolor_ready(&mut rt);
     (rt, rx)
 }
 
@@ -214,4 +219,30 @@ fn a_late_read_asks_once_the_flow_is_on_screen_again() {
     press(&mut rt, DISCARD);
     assert_eq!(answer_read(&mut rt, &mut rx), [PENDING]);
     shows_pending_source(&rt);
+}
+
+/// Catches a first click on a link that still waits for a read, and asks again after **Keep editing**
+/// refused the second click.
+#[test]
+fn keep_editing_refuses_a_repeated_link_whenever_the_read_arrives() {
+    for read_arrives in ["over the history", "under the question", "after the answer"] {
+        let (mut rt, mut rx) = build_loops_runtime("loops");
+        rt.state.show_tabs();
+        follow_history_link(&mut rt);
+        recolor_ready(&mut rt);
+        if read_arrives == "over the history" {
+            rt.update(|s, _| run(s, "nav.project-history:core"));
+            assert!(answer_read(&mut rt, &mut rx).is_empty());
+        }
+        follow_history_link(&mut rt);
+        assert!(rt.find(STAY).is_some(), "{read_arrives}");
+        if read_arrives == "under the question" {
+            assert!(answer_read(&mut rt, &mut rx).is_empty());
+        }
+        press(&mut rt, STAY);
+        assert!(answer_read(&mut rt, &mut rx).is_empty());
+        assert!(rt.find(STAY).is_none(), "{read_arrives}");
+        assert!(rt.find(NODE).is_some(), "{read_arrives}");
+        assert!(rt.state.loops_ui.has_unsaved_changes(), "{read_arrives}");
+    }
 }

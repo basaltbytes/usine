@@ -93,6 +93,13 @@ impl LoopsUiState {
         }
     }
 
+    /// Like [`Self::forget_unloaded_drawer`], if that loop is `id`.
+    pub(crate) fn forget_unloaded_loop(&mut self, id: &str, config: Option<&ConfigurationView>) {
+        if self.drawer_loop.as_deref() == Some(id) {
+            self.forget_unloaded_drawer(config);
+        }
+    }
+
     /// Returns whether the drawer shows the loop or its form has a draft.
     fn holds_open(&self, id: &str) -> bool {
         self.drawer_loop.as_deref() == Some(id) || self.drafts.loops.contains_key(id)

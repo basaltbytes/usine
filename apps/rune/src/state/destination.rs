@@ -331,7 +331,17 @@ impl AppState {
 
     /// Closes the dialog and shows the edits that it asked about.
     pub fn keep_editing(&mut self) {
-        let Some(PendingLeave::To(destination)) = self.leave_guard.take() else {
+        let Some(pending) = self.leave_guard.take() else {
+            return;
+        };
+        if let PendingLeave::To(Destination::Loop { name, .. })
+        | PendingLeave::LoopSource { name, .. } = &pending
+        {
+            // An earlier link to the loop can still wait for a read, which would ask again.
+            self.loops_ui
+                .forget_unloaded_loop(name, self.configuration.as_ref());
+        }
+        let PendingLeave::To(destination) = pending else {
             return;
         };
         if let Destination::TabsOff(place) = destination {
