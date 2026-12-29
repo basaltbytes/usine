@@ -59,6 +59,8 @@ test("the macOS path check ignores changes made only on the base branch", (t) =>
   const base = commitFile("apps/rune", "Cargo.lock");
   const output = join(cwd, "output");
   for (const [dir, filename, expected] of [
+    [".github/workflows", "macos.yml", "changed=true"],
+    [".github/workflows", "ci.yml", ""],
     ["packages/agents", "pr-only", "changed=true"],
     ["packages/executor", "pr-only", "changed=true"],
     ["apps/server", "pr-only", "changed=true"],
@@ -113,15 +115,44 @@ test("macOS runs the shell-out suites on matching pull requests and nightly on m
   assert.equal(macos.on.workflow_call, null);
   const job = macos.jobs.macos;
   assert.equal(job["runs-on"], "macos-latest");
-  const commands = job.steps.map((step) => step.run);
-  const chromium = commands.indexOf("pnpm --filter @usine/server exec playwright install chromium");
-  const tests = commands.findIndex((run) => run?.startsWith("pnpm turbo run test"));
-  const install = commands.indexOf("pnpm install --frozen-lockfile");
-  assert.ok(install >= 0 && install < chromium && chromium < tests);
-  assert.deepEqual(commands[tests].match(/--filter=\S+/gu).sort(), [
-    "--filter=@usine/agents",
-    "--filter=@usine/executor",
-    "--filter=@usine/server",
-  ]);
+  assert.equal(job.name, "macos (${{ matrix.leg }})");
+  assert.equal(job.strategy["fail-fast"], false);
+  const legs = job.strategy.matrix.include;
+  assert.deepEqual(
+    legs.map(({ leg, filters }) => [leg, filters.match(/--filter=\S+/gu)]),
+    [
+      ["server", ["--filter=@usine/server"]],
+      ["executor-agents", ["--filter=@usine/executor", "--filter=@usine/agents"]],
+    ],
+  );
   assert.doesNotMatch(JSON.stringify(job), /USINE_SANDBOX_TEST_RUNTIME/u);
+
+  const install = "pnpm install --frozen-lockfile";
+  const suites = "pnpm turbo run test --concurrency=1 ${{ matrix.filters }}";
+  const verify = "node scripts/ci/turbo-cache.mjs verify";
+  const commands = (leg) =>
+    job.steps
+      .filter(({ if: condition }) => !condition || condition === `matrix.leg == '${leg}'`)
+      .flatMap(({ run }) => run ?? []);
+  // Tests of the server suite start Chromium.
+  assert.deepEqual(commands("server"), [
+    install,
+    "pnpm --filter @usine/server exec playwright install chromium",
+    suites,
+    verify,
+  ]);
+  const [first, second, clis, scripted, last, ...rest] = commands("executor-agents");
+  assert.deepEqual([first, second, last, rest], [install, suites, verify, []]);
+  assert.match(clis, /^npm install --prefix "\$RUNNER_TEMP\/clis" /u);
+  // The scripted tests import the builds that the suites' run made.
+  assert.match(scripted, /pnpm --filter @usine\/agents test:integration:scripted$/u);
+});
+
+test("a CI run starts at most 3 of the organization's 5 concurrent macOS jobs", () => {
+  const count = (jobs) =>
+    Object.values(jobs)
+      .filter((job) => String(job["runs-on"]).startsWith("macos"))
+      .reduce((sum, job) => sum + (job.strategy?.matrix.include.length ?? 1), 0);
+  assert.equal(workflow.jobs.macos.uses, "./.github/workflows/macos.yml");
+  assert.ok(count(workflow.jobs) + count(macos.jobs) <= 3);
 });

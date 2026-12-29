@@ -374,7 +374,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          paths=$(git diff --name-only --no-renames "$BASE...$HEAD" -- packages/agents packages/executor apps/server)
+          paths=$(git diff --name-only --no-renames "$BASE...$HEAD" -- .github/workflows/macos.yml packages/agents packages/executor apps/server)
           if [ -n "$paths" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
