@@ -47,40 +47,60 @@ const fileFilters = (path, changed) => {
 
 const budgetMs = 15 * 60 * 1000;
 
-export const runBudget = (start) => {
-  const deadline = start + budgetMs;
+const wholeGate = { index: 1, count: 1 };
+
+/** Parses `<index>/<count>`, such as `1/3`. Without a value, one job runs every repeat. */
+export const parseShare = (value) => {
+  if (!value) return wholeGate;
+  const [, index, count] = (/^([1-9]\d*)\/([1-9]\d*)$/u.exec(value) ?? []).map(Number);
+  if (!index || index > count) throw new Error(`Invalid share: ${value}`);
+  return { index, count };
+};
+
+// A share takes every `count`th repeat, from its index: share 2/3 takes 2, 5, 8, and so on.
+const shareOf = (repeats, { index, count }) => Math.floor((repeats + count - index) / count);
+
+// The budget covers the repeats of all shares, which use it up at the same time.
+export const runBudget = (start, shares = 1) => {
   let previous = start;
   let slowest = 1;
   return (now) => {
     slowest = Math.max(slowest, now - previous);
     previous = now;
-    return Math.max(0, Math.floor((deadline - now) / slowest));
+    return Math.max(0, Math.floor((budgetMs - shares * (now - start)) / slowest));
   };
 };
 
 export const repeatGate = async (
   leg,
   run,
-  summary = process.env.GITHUB_STEP_SUMMARY,
-  now = () => performance.now(),
+  {
+    share = wholeGate,
+    summary = process.env.GITHUB_STEP_SUMMARY,
+    now = () => performance.now(),
+  } = {},
 ) => {
-  const remainingRuns = runBudget(now());
-  const adjust = (number, idle, loaded) => {
-    const remaining = remainingRuns(now());
-    const total = Math.min(idle + loaded, Math.max(3, number + remaining));
+  const remainingRuns = runBudget(now(), share.count);
+  // Every share estimates the total of the whole gate, then takes its part.
+  let total = 20;
+  const planned = shareOf(total, share);
+  const plannedIdle = shareOf(total / 2, share);
+  const adjust = (number, idle) => {
+    total = Math.min(total, Math.max(3, number * share.count + remainingRuns(now())));
     // Keep completed idle runs and reserve at least one run under load.
-    const nextIdle = Math.min(idle, Math.max(number, Math.ceil(total / 2)));
-    return { idle: nextIdle, loaded: Math.max(1, total - nextIdle) };
+    const nextIdle = Math.min(idle, Math.max(number, shareOf(Math.ceil(total / 2), share)));
+    return { idle: nextIdle, loaded: Math.max(1, shareOf(total, share) - nextIdle) };
   };
-  const { idle, loaded } = await repeat(10, 10, run, adjust);
-  if (idle + loaded < 20) {
-    const message = `Flake (${leg}) ran ${idle + loaded} of 20 times (${idle} idle, ${loaded} under load) to fit the 15-minute budget.`;
+  const { idle, loaded } = await repeat(plannedIdle, planned - plannedIdle, run, adjust);
+  if (idle + loaded < planned) {
+    const name = share.count === 1 ? leg : `${leg} ${share.index}/${share.count}`;
+    const message = `Flake (${name}) ran ${idle + loaded} of ${planned} times (${idle} idle, ${loaded} under load) to fit the 15-minute budget.`;
     console.log(message);
     if (summary) appendFileSync(summary, `${message}\n`);
   }
 };
 
-const gate = async (leg) => {
+const gate = async (leg, share) => {
   const changed = execFileSync(
     "git",
     [
@@ -109,7 +129,7 @@ const gate = async (leg) => {
     return;
   }
   buildDependencies(packages);
-  await repeatGate(leg, (number) => {
+  const run = (number) => {
     for (const { path, files } of packages) {
       const result = spawnSync(
         "pnpm",
@@ -119,7 +139,10 @@ const gate = async (leg) => {
       if (result.error) throw result.error;
       if (result.status !== 0) throw new Error(`Timing tests failed in ${path} on run ${number}`);
     }
-  });
+  };
+  await repeatGate(leg, run, { share });
 };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await gate(process.argv[2]);
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  await gate(process.argv[2], parseShare(process.argv[3]));
+}
