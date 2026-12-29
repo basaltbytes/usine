@@ -51,6 +51,12 @@ const RELAY_START_TIMEOUT_MILLIS = 30_000;
 /** How long the bridge has to connect to the relay main's socket, in milliseconds. */
 const BRIDGE_CONNECT_TIMEOUT_MILLIS = 10_000;
 
+/** How long the bridge waits before it looks for the socket or connects again, in milliseconds. */
+const BRIDGE_RETRY_MILLIS = 20;
+
+/** The line that the bridge writes to its stderr when the socket first refuses its connection. */
+const BRIDGE_RETRY_LINE = `the relay's socket refused the connection; retrying every ${BRIDGE_RETRY_MILLIS} ms`;
+
 /** The frame types of the relay channel. */
 export const FrameType = { open: 1, data: 2, end: 3, reset: 4 } as const;
 export type FrameType = (typeof FrameType)[keyof typeof FrameType];
@@ -163,9 +169,9 @@ bridgeServer.listen(bridgePath);
  * The bridge, which the orchestrator runs with `<runtime> exec --interactive`. Waits for the relay
  * main's socket, connects to it, and pipes its stdin to the socket and the socket to its stdout.
  * The relay main's `bind` creates the socket file before its `listen` accepts connections, so the
- * bridge tries again when its connection is refused, until the connect timeout in milliseconds.
- * Exits when its stdin ends or the socket closes, with 2 when it can't connect and with 3 when the
- * socket doesn't appear.
+ * bridge tries again when its connection is refused, until the connect timeout in milliseconds,
+ * and writes `BRIDGE_RETRY_LINE` to its stderr on the first refusal. Exits when its stdin ends or
+ * the socket closes, with 2 when it can't connect and with 3 when the socket doesn't appear.
  */
 const BRIDGE_SCRIPT = String.raw`
 const net = require("node:net");
@@ -176,11 +182,15 @@ const fail = (code, message) => {
   process.stderr.write(message + "\n");
   process.exit(code);
 };
+const failConnect = (error) =>
+  fail(2, "connecting to " + path + " failed with " + (error.code ?? error.message));
+let refusal = null;
 const start = () => {
-  if (!fs.existsSync(path)) {
-    if (Date.now() > deadline) fail(3, "the relay's socket " + path + " didn't appear within " + connectTimeout + " ms");
-    return setTimeout(start, 20);
+  if (Date.now() > deadline) {
+    if (refusal !== null) failConnect(refusal);
+    fail(3, "the relay's socket " + path + " didn't appear within " + connectTimeout + " ms");
   }
+  if (!fs.existsSync(path)) return setTimeout(start, ${BRIDGE_RETRY_MILLIS});
   const socket = net.connect(path);
   socket.on("connect", () => {
     process.stdin.pipe(socket);
@@ -188,8 +198,10 @@ const start = () => {
     socket.on("close", () => process.exit(0));
   });
   socket.on("error", (error) => {
-    if (error.code === "ECONNREFUSED" && Date.now() <= deadline) return setTimeout(start, 20);
-    fail(2, "connecting to " + path + " failed with " + (error.code ?? error.message));
+    if (error.code !== "ECONNREFUSED") failConnect(error);
+    if (refusal === null) process.stderr.write("${BRIDGE_RETRY_LINE}\n");
+    refusal = error;
+    setTimeout(start, ${BRIDGE_RETRY_MILLIS});
   });
 };
 process.stdin.on("end", () => process.exit(0));
@@ -526,7 +538,10 @@ export const demultiplex = Effect.fn("SupervisorRelayChannel.demultiplex")(funct
   return ended;
 });
 
-/** How a bridge's process ended: its exit code, if it had one, and its first line of stderr. */
+/**
+ * How a bridge's process ended: its exit code, if it had one, and its first line of stderr other
+ * than `BRIDGE_RETRY_LINE`.
+ */
 export interface BridgeExit {
   readonly exitCode: Option.Option<number>;
   readonly stderr: string;
@@ -550,12 +565,14 @@ export interface RelayBridge {
 /** The most stderr that the orchestrator keeps of a bridge, in bytes. */
 const BRIDGE_STDERR_BYTES = 4096;
 
+const reportsRetry = (stderr: string) => stderr.split("\n").includes(BRIDGE_RETRY_LINE);
+
 /**
  * Starts the bridge of `container` with `command`, such as `<runtime> exec` with
  * `bridgeArguments`, and carries its channel to the relay server's socket at `target` for the
  * scope. When the bridge ends before the scope closes, destroys every open stream's connection
  * and logs a warning with its exit code and the first line of its stderr; usine doesn't restart
- * it. Closing the scope kills it.
+ * it. Logs when the relay's socket first refuses the bridge. Closing the scope kills the bridge.
  */
 export const startBridge = Effect.fn("SupervisorRelayChannel.startBridge")(function* (
   command: ChildProcess.Command,
@@ -569,9 +586,18 @@ export const startBridge = Effect.fn("SupervisorRelayChannel.startBridge")(funct
   let exit = Option.none<BridgeExit>();
   const stderr = yield* handle.stderr.pipe(
     Stream.decodeText(),
-    Stream.runFold(
+    Stream.runFoldEffect(
       () => "",
-      (kept, text) => (kept.length >= BRIDGE_STDERR_BYTES ? kept : kept + text),
+      Effect.fnUntraced(function* (kept, text) {
+        if (kept.length >= BRIDGE_STDERR_BYTES) return kept;
+        const next = kept + text;
+        if (!reportsRetry(kept) && reportsRetry(next))
+          yield* Effect.logInfo(
+            "The supervisor sandbox's model relay refused its bridge, which tries again",
+            { container, retryMillis: BRIDGE_RETRY_MILLIS },
+          );
+        return next;
+      }),
     ),
     Effect.orElseSucceed(() => ""),
     Effect.forkScoped,
@@ -585,7 +611,8 @@ export const startBridge = Effect.fn("SupervisorRelayChannel.startBridge")(funct
     const text = yield* Fiber.join(stderr);
     const ended: BridgeExit = {
       exitCode,
-      stderr: text.split("\n").find((line) => line.trim() !== "") ?? "",
+      stderr:
+        text.split("\n").find((line) => line.trim() !== "" && line !== BRIDGE_RETRY_LINE) ?? "",
     };
     exit = Option.some(ended);
     yield* Effect.logWarning("The supervisor sandbox's model relay bridge ended", {
