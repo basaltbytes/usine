@@ -74,7 +74,7 @@ import { earlierMessages, earlierPart } from "./earlier.ts";
 import { Conversations, SupervisorSourceTrees } from "./service.ts";
 import { Permissions } from "./permissions/permissions.ts";
 import type { PermissionStoreError } from "./permissions/store.ts";
-import { TurnStopped } from "./turn-stopped.ts";
+import { answerUnsaved, TurnStopped } from "./turn-stopped.ts";
 import { resolvePlaces, type TurnPlacement } from "./places.ts";
 import { ConversationStore } from "./store.ts";
 import { causeFields } from "./cause-fields.ts";
@@ -391,11 +391,7 @@ export const conversationsLayer = Layer.effect(
         // The next turn reopens this turn's session only if its state was saved.
         yield* placement
           .save(seat)
-          .pipe(
-            Effect.mapError(({ message }) =>
-              TurnStopped.make({ failure: TurnError.make({ message }), usage: reply.usage }),
-            ),
-          );
+          .pipe(Effect.mapError(({ message }) => answerUnsaved(reply, message)));
         return {
           reply,
           sources: trees.map(({ repository, revision }) =>
