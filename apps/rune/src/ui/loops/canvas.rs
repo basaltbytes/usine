@@ -422,8 +422,9 @@ fn hud_outline_btn(
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.canvas.alpha(0.88))
         .border(1.0, theme.colors.border_input)
-        .hover(theme.colors.surface)
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
+        .label(tip)
         .help(tip)
         .opens_page(command.clone())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {

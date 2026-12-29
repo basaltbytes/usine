@@ -196,6 +196,7 @@ pub(super) fn ssh_provisioner_fields_section(
 
             let egress_input = TextInput::new(&egress_edit)
                 .placeholder("Comma-separated hosts, CIDRs, or none (blank for unrestricted)")
+                .label("Egress allowlist (optional)")
                 .width(None)
                 .invalid(field_problem(state, "provisioner.egress").is_some())
                 .read_only(busy)
@@ -461,6 +462,7 @@ fn hetzner_labels_editor(state: &AppState, worker_name: &str, theme: &UsineTheme
                 col().grow(1.0).shrink().min_w(130.0).child(
                     TextInput::new(&k_edit)
                         .placeholder("Label key")
+                        .label("Label key")
                         .width(None)
                         .read_only(busy)
                         .on_edit(move |s: &mut AppState| {
@@ -474,6 +476,7 @@ fn hetzner_labels_editor(state: &AppState, worker_name: &str, theme: &UsineTheme
                 col().grow(1.0).shrink().min_w(130.0).child(
                     TextInput::new(&v_edit)
                         .placeholder("Label value")
+                        .label("Label value")
                         .width(None)
                         .read_only(busy)
                         .on_edit(move |s: &mut AppState| {

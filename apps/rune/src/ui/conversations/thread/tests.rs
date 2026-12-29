@@ -11,6 +11,7 @@ use usine_rune_core::commands::{AppCommand, BackendEvent};
 
 use super::short_anchor_reference;
 use crate::state::{AppState, ConversationPanelView, Route};
+use crate::ui::tests_design::check_light;
 use crate::ui::tests_layout::mount_scene;
 use crate::ui::view;
 
@@ -730,6 +731,14 @@ fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_coun
         .unwrap();
     click(&mut rt, &burst);
     assert!(texts(&rt).contains("Earlier note"));
+    let (x, y) = rt.find("conversation-usage").unwrap();
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    let elements = rt.elements();
+    let mut lit = elements.iter().filter(|e| e.hover > 0.0);
+    assert!(lit.any(|e| e.key.as_deref() == Some("conversation-usage")));
+    check_light(&rt, &elements, "the usage of a conversation");
     click(&mut rt, "conversation-usage");
     assert!(texts(&rt).contains("Cached input"));
     rt.update(|s, tx| s.apply_backend_event(BackendEvent::UnreadConversationsLoaded(9), tx));

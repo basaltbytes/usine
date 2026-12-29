@@ -731,7 +731,7 @@ fn build_toolbar(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> Too
             } else {
                 rune::Color::TRANSPARENT
             })
-            .hover(theme.colors.surface)
+            .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .label(label.clone())
             .help(label)

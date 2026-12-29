@@ -342,7 +342,7 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
         let link = row()
             .key(format!("task-ci-handoff-{fix_id}"))
             .radius(theme.kit.radius.xs)
-            .hover(theme.colors.surface)
+            .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .help(handoff.reason.clone())
             .prefetch_run(&fix_id)

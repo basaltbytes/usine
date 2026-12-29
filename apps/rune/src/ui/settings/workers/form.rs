@@ -398,6 +398,7 @@ pub(super) fn worker_form_sections(
             let mut gw_provs_control = col().w_full().gap(6.0).child(
                 TextInput::new(&gw_prov_edit)
                     .placeholder("Comma-separated provider slots (leave blank for worker login)")
+                    .label("LLM providers (optional)")
                     .width(None)
                     .read_only(busy)
                     .on_edit(move |s: &mut AppState| {

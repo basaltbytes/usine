@@ -89,6 +89,7 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
             None,
             TextInput::new(&ui.edit_operations)
                 .placeholder("operator.overview, operator.approve")
+                .label("Allowed operations")
                 .width(None)
                 .read_only(ui.updating)
                 .on_edit(|s: &mut AppState| &mut s.tokens_ui.edit_operations)

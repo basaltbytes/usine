@@ -1,27 +1,46 @@
 # @usine/plugin-sentry
 
-Use `sentry.issue` to triage errors in a repository. The server polls Sentry and runs the tools with a server-side token. The agent can open a GitHub issue for the existing GitHub loops or open a pull request directly.
+The `sentry` plugin for [usine](https://github.com/basaltbytes/usine). Install it separately from `@usine/server` to observe Sentry issues on the `sentry.issue` stream and give agents server-authenticated tools to inspect, archive, and resolve issues.
 
-Install the plugin in the instance directory with `npm install --save-exact @usine/plugin-sentry`. Add the environment variables to the instance and import the plugin entry.
+## Configuration
+
+Install the package in your instance directory with an exact version:
+
+```sh
+npm install --save-exact @usine/plugin-sentry
+```
+
+Declare the plugin under `plugins.sentry` in `usine.yaml`, set the mapped environment variables in your instance environment or `.env` file, and restart usine.
 
 ```yaml
 plugins:
   sentry:
     package: "@usine/plugin-sentry"
-    secrets: { token: SENTRY_AUTH_TOKEN, client_secret: SENTRY_CLIENT_SECRET }
+    secrets:
+      token: SENTRY_AUTH_TOKEN
+      client_secret: SENTRY_CLIENT_SECRET
     organization: acme
     projects: [api, web]
     poll_minutes: 5
     base_url: https://sentry.io
 ```
 
-Use organization and project slugs. The last two settings show the defaults. For self-hosted Sentry, set `base_url` to its URL. The plugin can contact that host. Give the token `event:read` and add `event:write` for `sentry.archive` or `sentry.resolve`. The settings check tests project access. Preflight checks organization access. Sentry checks write permission when a tool acts. If Sentry refuses the token, an instance admin can repair it and select **Check again now**.
+### Settings and secrets
 
-For faster reads, create a Sentry Internal Integration with the **issue** webhook at `https://<instance>/webhooks/sentry`. Set `SENTRY_CLIENT_SECRET` to its Client Secret. The server verifies the signature over the request bytes and queues an issue read. Omit the client secret mapping for polling alone. The webhook then returns 503.
+- **Plugin name**: `sentry`
+- **`organization`** (required): Sentry organization slug.
+- **`projects`** (required): non-empty list of Sentry project slugs to poll and expose to tools.
+- **`poll_minutes`** (integer >= 1, default `5`): minutes between Sentry polls.
+- **`base_url`** (URL, default `https://sentry.io`): Sentry server URL; set this for self-hosted Sentry.
+- **`secrets.token`** (required): environment variable with a Sentry auth token (`event:read`, plus `event:write` for `sentry.archive` and `sentry.resolve`).
+- **`secrets.client_secret`** (optional): environment variable with the Client Secret of a Sentry Internal Integration delivering issue webhooks to `POST /webhooks/sentry`. Omit it for polling alone (the webhook route returns 503).
 
-## Triage an error
+## Triggers, tools, and operations
 
-Save a loop such as `projects/main/loops/triage-sentry.md`. Declare the agent and repository in the instance first.
+- **Trigger (`sentry.issue`)**: polls unresolved issues across the configured projects and starts a new episode on transitions to `regressed` or `escalating`. Loops require `if` and `repository`; set `backfill: true` to evaluate existing unresolved issues once.
+- **Read tools**: `sentry.get_issue`, `sentry.list_events`, and `sentry.get_event` (accepts optional `id` and `eventId`).
+- **Acting tools**: `sentry.archive` (accepts `until: "escalating"` by default, or `"forever"`) and `sentry.resolve`. All tools default to the run's issue and accept `with: { projects: [...] }` bounds per loop.
+- **Operation (`sentry.recheck`)**: admin-only instance operation that checks Sentry access and triggers an immediate poll.
 
 ```markdown
 ---
@@ -35,20 +54,28 @@ tools:
   - sentry.get_event
   - use: sentry.archive
     with: { projects: [api] }
-outcomes:
-  real: { when: "You opened an issue for a defect in this repository" }
-  noise: { when: "Nothing in this repository needs to change" }
 ---
 
 Read the latest event for {{ item.shortId }} with sentry.get_event.
-Find the code involved and check for an existing issue.
-For a new defect, open a GitHub issue with the cause, relevant frames,
-{{ item.url }} and the ready-for-agent label. Report the issue number.
-If nothing needs to change, archive the error and explain why.
+Check {{ item.url }} against the repository, open an issue for a defect, or archive noise.
 ```
 
-For example, the report can start with `[usine:outcome real]` and include `[usine:issue 412]`. The run and item history link to the issue. The issue's task page links back to the triage run.
+## Documentation
 
-The first read records existing issues. Use `trigger.backfill: true` to handle them once. An issue starts at episode 0. A transition to `regressed` or `escalating` starts another episode. Counts and timestamps can change within one episode. To handle only new errors, include `item.substatus == "new"` in the condition. A transition that starts and ends between reads can go unseen.
+- [Install a plugin](https://docs.usine.dev/guides/install-a-plugin/)
+- [Plugins reference](https://docs.usine.dev/reference/configuration/plugins/)
 
-The read tools are `sentry.get_issue`, `sentry.list_events` and `sentry.get_event`. They default to the run's issue. Pass `id` to select another issue or `eventId` to select an event instead of the latest. The acting tools are `sentry.resolve` and `sentry.archive`. Archive defaults to `until: escalating` and also accepts `forever`. Each tool can reach all configured projects unless the loop narrows its list with `with.projects`.
+## Contributing
+
+From the [usine monorepo](https://github.com/basaltbytes/usine), run checks and tests with Turborepo:
+
+```sh
+pnpm exec turbo run check --filter=@usine/plugin-sentry
+pnpm exec turbo run test --filter=@usine/plugin-sentry
+```
+
+See [CONTRIBUTING.md](https://github.com/basaltbytes/usine/blob/main/CONTRIBUTING.md) and report issues in [GitHub Issues](https://github.com/basaltbytes/usine/issues).
+
+## License
+
+[AGPL-3.0-only](https://github.com/basaltbytes/usine/blob/main/LICENSE)

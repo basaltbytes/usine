@@ -174,7 +174,11 @@ pub(super) fn controls(state: &AppState, flow: &FlowLoop, theme: &UsineTheme) ->
     if current.subject == "item" {
         let id = flow.id.clone();
         body = body
-            .child(text("Backfill").font(theme.kit.ty.small_medium))
+            .child(
+                text("Backfill")
+                    .font(theme.kit.ty.small_medium)
+                    .color(theme.colors.text_secondary),
+            )
             .child(
                 SegmentedControl::new(
                     "drawer-backfill",
@@ -226,7 +230,11 @@ fn setting(
     col()
         .w_full()
         .gap(4.0)
-        .child(text(field.label.clone()).font(theme.kit.ty.small_medium))
+        .child(
+            text(field.label.clone())
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.text_secondary),
+        )
         .child(
             TextInput::new(&edit)
                 .width(None)
