@@ -62,18 +62,15 @@ export const sshMachineConflict = (worker: SshWorker): string | undefined => {
         ? `SSH worker "${worker.name}" has a gateway, so its provisioner needs the gateway's private network in network`
         : undefined;
     case "boxd":
-      if (provisioner.managedSignIns && provisioner.isolated)
-        return `SSH worker "${worker.name}" sets provisioner.managed_sign_ins: true with isolated: true; boxd isolated machines receive no sign-ins, so set provisioner.isolated: false`;
       if (Option.isSome(worker.gateway) && Option.isNone(provisioner.tailnet))
         return `SSH worker "${worker.name}" needs provisioner.tailnet to use a boxd gateway`;
       if (Option.isSome(provisioner.tailnet) && Option.isNone(worker.gateway))
         return `SSH worker "${worker.name}" sets provisioner.tailnet without a gateway`;
-      if (Option.isSome(provisioner.egress)) {
-        const conflict = boxdEgressConflict(worker, provisioner.egress.value);
-        if (conflict !== undefined) return conflict;
-      }
       // A boxd worker accepts and ignores identity_file.
-      return undefined;
+      return Option.match(provisioner.egress, {
+        onNone: () => undefined,
+        onSome: (egress) => boxdEgressConflict(worker, egress),
+      });
     case "boat":
       if (
         Option.isSome(worker.gateway) &&

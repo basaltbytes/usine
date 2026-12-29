@@ -1,43 +1,52 @@
 import type { BoxdApiLayer } from "./provisioner/boxd/client.ts";
-import type { GatewaySlot, ModelProviderId } from "@usine/core/agent/provider";
+import { type GatewaySlot, ModelProviderId } from "@usine/core/agent/provider";
 import type { boxdExecLayer } from "./provisioner/boxd/exec.ts";
 import type { AttemptConnections } from "../attempt-connections.ts";
 import type { SshCommand } from "@usine/agents/child-host";
 import type { InstanceId } from "@usine/core/instance";
-import type {
+import {
   ProvisionerTimings,
   ProvisionerReuse,
-  BoatSize,
+  type BoatSize,
   BoxdSize,
   BoxdEndpoint,
   BoxdRegion,
   BoxdSnapshotName,
   BoxdEgressAllowlist,
-  BoatSnapshotName,
+  type BoatSnapshotName,
   TailnetAddress,
-  ContainerCpus,
-  ContainerImage,
-  ContainerMemoryMib,
-  ContainerScratchMib,
-  ContainerPids,
-  GatewayAdminPort,
-  GatewayCredentialKind,
-  GatewayDomain,
-  HetznerImage,
-  HetznerLabels,
-  HetznerLocation,
-  HetznerResourceName,
-  HetznerServerType,
-  MachineProvider,
-  MinFreeDiskGib,
-  SshDestination,
-  SshIdentityFile,
-  SshPort,
-  SshUser,
-  WorkerName,
-  WorkerRoot,
+  type ContainerCpus,
+  type ContainerImage,
+  type ContainerMemoryMib,
+  type ContainerScratchMib,
+  type ContainerPids,
+  type GatewayAdminPort,
+  type GatewayCredentialKind,
+  type GatewayDomain,
+  type HetznerImage,
+  type HetznerLabels,
+  type HetznerLocation,
+  type HetznerResourceName,
+  type HetznerServerType,
+  type MachineProvider,
+  type MinFreeDiskGib,
+  type SshDestination,
+  type SshIdentityFile,
+  type SshPort,
+  type SshUser,
+  type WorkerName,
+  type WorkerRoot,
 } from "@usine/core/worker";
-import { Option, type Duration, type Effect, type Redacted, type Ref } from "effect";
+import {
+  type Brand,
+  Option,
+  Predicate,
+  Redacted,
+  Schema,
+  type Duration,
+  type Effect,
+  type Ref,
+} from "effect";
 import type { HarnessProbe } from "../harness-preflight.ts";
 import type { RemoteMachine } from "../remote/machine.ts";
 import type { GatewayAdmin } from "./gateway/admin.ts";
@@ -128,40 +137,65 @@ export interface BoatProvisioner {
   readonly reuse: Option.Option<ProvisionerReuse>;
 }
 
+const RedactedString = Schema.declare(
+  (input): input is Redacted.Redacted<string> =>
+    Redacted.isRedacted(input) && input.pipe(Redacted.value, Predicate.isString),
+  { expected: "Redacted<string>" },
+);
+
+const BoxdTailnetSchema = Schema.Struct({
+  gatewayAddress: TailnetAddress,
+  clientId: RedactedString,
+  clientSecret: RedactedString,
+});
+
 /**
  * Restores each attempt's boxd machine from a prepared snapshot. A restore takes under a second,
- * so every attempt gets a new machine and the provisioner has no reuse policy.
+ * so every attempt gets a new machine and the provisioner has no reuse policy. Enforces at
+ * construction that `managedSignIns: true` requires `isolated: false`.
  */
-export interface BoxdProvisioner {
-  readonly provider: "boxd";
-  readonly token: Redacted.Redacted<string>;
-  /**
-   * The account endpoint of the boxd cluster, or `None` for `providerEndpoints.boxd`, which
-   * defaults to the hosted service.
-   */
-  readonly endpoint: Option.Option<BoxdEndpoint>;
-  /** The region of the machines, or `None` to create them where the account endpoint runs them. */
-  readonly region: Option.Option<BoxdRegion>;
-  /**
-   * The size that preflight expects the snapshot to have, or `None` to accept the snapshot's size.
-   * A restore keeps its snapshot's size.
-   */
-  readonly size: Option.Option<BoxdSize>;
-  readonly snapshot: BoxdSnapshotName;
-  readonly isolated: boolean;
-  /** Whether attempts can use boxd-managed harness sign-ins on private, non-isolated machines. */
-  readonly managedSignIns: boolean;
-  /** The allowlist each machine gets before usine connects to it, or `None` for unrestricted egress. */
-  readonly egress: Option.Option<BoxdEgressAllowlist>;
-  readonly tailnet: Option.Option<ProvisionerTailnet>;
-  readonly apiKeys: ProviderApiKeys;
-  readonly timings: ProvisionerTimings;
-  /**
-   * The `reuse` that the worker's configuration sets, which usine ignores and preflight warns
-   * about, or `None`.
-   */
-  readonly ignoredReuse: Option.Option<ProvisionerReuse>;
-}
+export class BoxdProvisioner extends Schema.Class<
+  BoxdProvisioner,
+  Brand.Brand<"@usine/executor/ssh/model/BoxdProvisioner">
+>("@usine/executor/BoxdProvisioner")(
+  Schema.Struct({
+    provider: Schema.Literal("boxd"),
+    token: RedactedString,
+    /**
+     * The account endpoint of the boxd cluster, or `None` for `providerEndpoints.boxd`, which
+     * defaults to the hosted service.
+     */
+    endpoint: Schema.Option(BoxdEndpoint),
+    /** The region of the machines, or `None` to create them where the account endpoint runs them. */
+    region: Schema.Option(BoxdRegion),
+    /**
+     * The size that preflight expects the snapshot to have, or `None` to accept the snapshot's size.
+     * A restore keeps its snapshot's size.
+     */
+    size: Schema.Option(BoxdSize),
+    snapshot: BoxdSnapshotName,
+    isolated: Schema.Boolean,
+    /** Whether attempts can use boxd-managed harness sign-ins on private, non-isolated machines. */
+    managedSignIns: Schema.Boolean,
+    /** The allowlist each machine gets before usine connects to it, or `None` for unrestricted egress. */
+    egress: Schema.Option(BoxdEgressAllowlist),
+    tailnet: Schema.Option(BoxdTailnetSchema),
+    apiKeys: Schema.Record(ModelProviderId, RedactedString),
+    timings: ProvisionerTimings,
+    /**
+     * The `reuse` that the worker's configuration sets, which usine ignores and preflight warns
+     * about, or `None`.
+     */
+    ignoredReuse: Schema.Option(ProvisionerReuse),
+  }).check(
+    Schema.makeFilter(
+      ({ isolated, managedSignIns }) =>
+        !managedSignIns ||
+        !isolated ||
+        "provisioner.managed_sign_ins: true requires provisioner.isolated: false because boxd isolated machines receive no sign-ins",
+    ),
+  ),
+) {}
 
 export type SshProvisioner = HetznerProvisioner | BoatProvisioner | BoxdProvisioner;
 
@@ -295,11 +329,10 @@ export const tailnetOf = (address: SshWorkerAddress): Option.Option<SshTailnet> 
   address.machine._tag === "Fixed" ? address.machine.tailnet : provisionerTailnetOf(address);
 
 /**
- * Returns whether a worker's provisioned machines receive boxd-managed harness sign-ins, which
- * boxd injects only into private, non-isolated machines.
+ * Returns whether a worker's provisioned machines receive boxd-managed harness sign-ins.
+ * `BoxdProvisioner` enforces `isolated: false` at construction whenever `managedSignIns` is true.
  */
 export const hasBoxdManagedSignIns = (address: SshWorkerAddress): boolean =>
   address.machine._tag === "Provisioned" &&
   address.machine.provisioner.provider === "boxd" &&
-  address.machine.provisioner.managedSignIns &&
-  !address.machine.provisioner.isolated;
+  address.machine.provisioner.managedSignIns;

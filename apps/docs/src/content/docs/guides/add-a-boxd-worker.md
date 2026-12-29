@@ -37,6 +37,7 @@ For a self-hosted or bring-your-own-cloud boxd cluster, see [Connect to another 
    - `--region <id>`: target region (defaults to `fra` on hosted boxd).
    - `--endpoint <url>`: custom cluster endpoint.
    - `--no-isolated`: omit snapshot-level isolation. (An isolated snapshot always restores isolated machines.)
+   - `--no-egress`: omit the gateway's checked-in egress allowlist so the snapshot leaves egress unrestricted. Use this for gateway-less workers that reach GitHub and provider hosts directly without setting `provisioner.egress`.
    - `USINE_CONTAINER_RUNTIME=podman`: install Podman instead of Docker.
    - `ATTEMPT_IMAGE=<image>`: bake a custom attempt image.
 
@@ -65,13 +66,13 @@ boxd can inject short-lived OAuth access tokens (never refresh tokens) for Claud
 
    You can also connect integrations in the boxd console.
 
-2. Build a non-isolated snapshot with `--no-isolated`:
+2. Build a non-isolated snapshot with `--no-isolated` (and `--no-egress` when running without a gateway):
 
    ```sh
-   BOXD_API_KEY=bxd_... node infra/boxd/build-snapshot.mjs --no-isolated --size 2x8 --region fra usine-attempt-private
+   BOXD_API_KEY=bxd_... node infra/boxd/build-snapshot.mjs --no-isolated --no-egress --size 2x8 --region fra usine-attempt-private
    ```
 
-   An isolated snapshot always restores isolated machines, which receive no boxd-managed sign-ins.
+   An isolated snapshot always restores isolated machines, which receive no boxd-managed sign-ins. Without `--no-egress`, `build-snapshot.mjs` bakes the gateway's egress allowlist into the snapshot, which omits `github.com`, `api.github.com`, and Antigravity's Google hosts (`daily-cloudcode-pa.googleapis.com`, `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com`, `accounts.google.com`). When using a snapshot with a baked allowlist on a gateway-less worker, set `provisioner.egress` explicitly to include `github.com`, `api.github.com`, package registries, and the login/API hosts for your harnesses.
 
 3. Configure the worker with `isolated: false` and `managed_sign_ins: true`:
 
@@ -88,7 +89,7 @@ boxd can inject short-lived OAuth access tokens (never refresh tokens) for Claud
      managed_sign_ins: true
    ```
 
-   Harnesses that are not served by `gateway.llm_providers` or `provisioner.api_keys` run on `host-login` using the credentials boxd injects into the machine, and attempt containers mount the harness login files. Harnesses served by a gateway slot or `provisioner.api_keys` continue to use that route.
+   Harnesses that are not served by `gateway.llm_providers` or `provisioner.api_keys` run on `host-login` using the credentials boxd injects into the machine, and attempt containers mount the harness login files. For Antigravity, connect the integration (`boxd manage integrations connect antigravity`), run with `isolated: false` and `managed_sign_ins: true`, and include Antigravity's Google hosts if restricting `provisioner.egress`. Harnesses served by a gateway slot or `provisioner.api_keys` continue to use that route.
 
 > **Security trade-off:** Unlike `isolated: true` paired with `usine-gateway`, a non-isolated private boxd machine is not cut off from the member's boxd account and receives short-lived access tokens for connected integrations. Use `isolated: false` with `managed_sign_ins: true` only for trusted repositories and workloads. You can dedicate a private non-isolated boxd pool to specific agents or loops with per-worker targeting while keeping `isolated: true` pools for untrusted work.
 

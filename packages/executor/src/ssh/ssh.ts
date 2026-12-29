@@ -431,9 +431,9 @@ export const layer = (
   | Path.Path
 > => Layer.effectContext(makeSshExecutor(options).pipe(Effect.orDie));
 
+export { BoxdProvisioner } from "./model.ts";
 export type {
   BoatProvisioner,
-  BoxdProvisioner,
   ProvisionerTailnet,
   HetznerProvisioner,
   ProviderApiKeys,

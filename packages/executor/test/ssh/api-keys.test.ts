@@ -2,12 +2,12 @@
 import { assert, describe, it } from "@effect/vitest";
 import { catalog } from "@usine/agents/harness";
 import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
-import { openai, opencodeGo } from "@usine/core/agent/provider";
+import { anthropic, openai, opencodeGo } from "@usine/core/agent/provider";
 import { Option, Redacted } from "effect";
 import { machineCredentialRoute, provisionedApiKey } from "../../src/ssh/api-keys.ts";
 import type { SshWorkerAddress } from "../../src/ssh/model.ts";
 import { gatewayAddress } from "./gateway/support.ts";
-import { hetznerSettings } from "./provisioner/support.ts";
+import { boxdSettings, hetznerSettings } from "./provisioner/support.ts";
 
 const OPENAI_KEY = "sk-proj-openai-for-api-key-tests";
 const GO_KEY = "go-key-for-api-key-tests";
@@ -57,10 +57,7 @@ describe("provisioned attempt API keys", () => {
     const goOnly = provisioned({ [opencodeGo.id]: GO_KEY });
     for (const model of ["gpt-test", "opencode-go/glm-5.3"]) {
       assert.deepStrictEqual(keyOf(goOnly, opencodeBrain(model)), Option.none());
-      assert.strictEqual(
-        machineCredentialRoute(catalog, goOnly, opencodeBrain(model)),
-        "host-login",
-      );
+      assert.strictEqual(machineCredentialRoute(catalog, goOnly, opencodeBrain(model)), "api-key");
     }
     const both = provisioned({ [openai.id]: OPENAI_KEY, [opencodeGo.id]: GO_KEY });
     assert.deepStrictEqual(
@@ -94,7 +91,74 @@ describe("provisioned attempt API keys", () => {
     assert.deepStrictEqual(keyOf(openaiSlot, opencodeBrain("opencode-go/glm-5.3")), Option.none());
     assert.strictEqual(
       machineCredentialRoute(catalog, openaiSlot, opencodeBrain("opencode-go/glm-5.3")),
-      "host-login",
+      "api-key",
     );
+  });
+
+  it("never falls back to host-login on provisioned boxd workers unless managedSignIns is true and the harness supports host-login", () => {
+    const claudeBrain = BrainSpec.make({
+      harness: Harness.make("claude"),
+      model: ModelId.make("claude-sonnet-4-6"),
+      effort: Effort.make("medium"),
+    });
+    const codexBrain = BrainSpec.make({
+      harness: Harness.make("codex"),
+      model: ModelId.make("gpt-5.6-sol"),
+      effort: Effort.make("medium"),
+    });
+    const antigravityBrain = BrainSpec.make({
+      harness: Harness.make("antigravity"),
+      model: ModelId.make("gemini-3.1-pro"),
+      effort: Effort.make("medium"),
+    });
+    const boxdWorker = (
+      overrides: Parameters<typeof boxdSettings>[0],
+      llmProviders: Option.Option<ReadonlyArray<string>> = Option.none(),
+    ) => {
+      const behind = gatewayAddress({ llmProviders: Option.getOrElse(llmProviders, () => []) });
+      const address: SshWorkerAddress = {
+        ...behind,
+        gateway: Option.isSome(llmProviders) ? behind.gateway : Option.none(),
+        machine: {
+          _tag: "Provisioned",
+          provisioner: boxdSettings({ apiKeys: {}, ...overrides }),
+        },
+      };
+      return {
+        address,
+        gateway: Option.map(address.gateway, (settings) => ({
+          settings: { ...settings, egress: "direct" as const },
+        })),
+      };
+    };
+
+    // Non-isolated boxd with managedSignIns: false MUST NOT select host-login.
+    const unmanaged = boxdWorker({ isolated: false, managedSignIns: false });
+    for (const brain of [claudeBrain, codexBrain, antigravityBrain, opencodeBrain("gpt-test")]) {
+      assert.strictEqual(machineCredentialRoute(catalog, unmanaged, brain), "api-key");
+    }
+
+    // Non-isolated boxd with managedSignIns: true selects host-login only for harnesses that
+    // support host-login in containers, and keeps gateway / api-key precedence.
+    const managed = boxdWorker({ isolated: false, managedSignIns: true });
+    for (const brain of [claudeBrain, codexBrain, antigravityBrain]) {
+      assert.strictEqual(machineCredentialRoute(catalog, managed, brain), "host-login");
+    }
+    assert.strictEqual(
+      machineCredentialRoute(catalog, managed, opencodeBrain("gpt-test")),
+      "api-key",
+    );
+
+    const mixed = boxdWorker(
+      {
+        isolated: false,
+        managedSignIns: true,
+        apiKeys: { [openai.id]: Redacted.make(OPENAI_KEY) },
+      },
+      Option.some([anthropic.slot]),
+    );
+    assert.strictEqual(machineCredentialRoute(catalog, mixed, claudeBrain), "gateway");
+    assert.strictEqual(machineCredentialRoute(catalog, mixed, codexBrain), "api-key");
+    assert.strictEqual(machineCredentialRoute(catalog, mixed, antigravityBrain), "host-login");
   });
 });

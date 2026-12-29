@@ -160,6 +160,9 @@ export const gatewayRuntimeOf = (
   address: SshWorkerAddress,
   parent: StubParent = completes,
   harnesses: typeof harnessesLive = harnessesLive,
+  executorOptions: {
+    readonly harnessReadiness?: NonNullable<SshExecutorOptions["harnessReadiness"]>;
+  } = {},
 ) =>
   Layer.merge(
     sshLayer({
@@ -172,6 +175,7 @@ export const gatewayRuntimeOf = (
       providerEndpoints: { hetzner: HETZNER_TEST_API },
       machinePollInterval: "1 millis",
       machineReadyTimeout: "1 second",
+      ...executorOptions,
     }).pipe(
       Layer.provide(harnesses),
       Layer.provide(machine.layer),

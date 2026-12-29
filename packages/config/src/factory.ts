@@ -344,49 +344,58 @@ export class BoatProvisioner extends Schema.Class<
 export class BoxdProvisioner extends Schema.Class<
   BoxdProvisioner,
   Brand.Brand<"@usine/config/factory/BoxdProvisioner">
->("@usine/config/BoxdProvisioner")({
-  provider: Schema.Literal("boxd"),
-  tokenEnv: EnvironmentVariableName,
-  /**
-   * The account endpoint of the boxd cluster, or `None` for the hosted service at
-   * `https://boxd.sh:9443`.
-   */
-  endpoint: Schema.OptionFromOptionalKey(BoxdEndpoint),
-  /**
-   * The region of the machines, which boxd lists at `endpoint`, or `None` to create them where
-   * `endpoint` runs them: Frankfurt on the hosted service, or the only location of a cluster that
-   * runs in one place.
-   */
-  region: Schema.OptionFromOptionalKey(BoxdRegion),
-  /**
-   * The size that preflight expects the snapshot to have, or `None` to accept the snapshot's
-   * size.
-   */
-  size: Schema.OptionFromOptionalKey(BoxdSize),
-  snapshot: BoxdSnapshotName,
-  isolated: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
-  /**
-   * Whether attempts can use boxd-managed harness sign-ins injected into private, non-isolated
-   * machines. Requires `isolated: false`; decoding defaults to `false`.
-   */
-  managedSignIns: Schema.Boolean.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(false)),
-    Schema.withConstructorDefault(Effect.succeed(false)),
+>("@usine/config/BoxdProvisioner")(
+  Schema.Struct({
+    provider: Schema.Literal("boxd"),
+    tokenEnv: EnvironmentVariableName,
+    /**
+     * The account endpoint of the boxd cluster, or `None` for the hosted service at
+     * `https://boxd.sh:9443`.
+     */
+    endpoint: Schema.OptionFromOptionalKey(BoxdEndpoint),
+    /**
+     * The region of the machines, which boxd lists at `endpoint`, or `None` to create them where
+     * `endpoint` runs them: Frankfurt on the hosted service, or the only location of a cluster that
+     * runs in one place.
+     */
+    region: Schema.OptionFromOptionalKey(BoxdRegion),
+    /**
+     * The size that preflight expects the snapshot to have, or `None` to accept the snapshot's
+     * size.
+     */
+    size: Schema.OptionFromOptionalKey(BoxdSize),
+    snapshot: BoxdSnapshotName,
+    isolated: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+    /**
+     * Whether attempts can use boxd-managed harness sign-ins injected into private, non-isolated
+     * machines. Requires `isolated: false`; decoding defaults to `false`.
+     */
+    managedSignIns: Schema.Boolean.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed(false)),
+      Schema.withConstructorDefault(Effect.succeed(false)),
+    ),
+    /**
+     * The complete egress allowlist each machine gets before usine connects to it, or `None` to
+     * leave egress unrestricted.
+     */
+    egress: Schema.OptionFromOptionalKey(BoxdEgressAllowlist),
+    tailnet: ProvisionerTailnetFromYaml,
+    apiKeys: ProviderApiKeysFromYaml,
+    timings: ProvisionerTimingsFromYaml,
+    /**
+     * Ignored: every attempt gets a new machine. It is decoded so that a stored worker that sets it
+     * still loads, and preflight warns that it has no effect.
+     */
+    reuse: ProvisionerReuseFromYaml,
+  }).check(
+    Schema.makeFilter(
+      ({ isolated, managedSignIns }) =>
+        !managedSignIns ||
+        !isolated ||
+        "provisioner.managed_sign_ins: true requires provisioner.isolated: false because boxd isolated machines receive no sign-ins",
+    ),
   ),
-  /**
-   * The complete egress allowlist each machine gets before usine connects to it, or `None` to
-   * leave egress unrestricted.
-   */
-  egress: Schema.OptionFromOptionalKey(BoxdEgressAllowlist),
-  tailnet: ProvisionerTailnetFromYaml,
-  apiKeys: ProviderApiKeysFromYaml,
-  timings: ProvisionerTimingsFromYaml,
-  /**
-   * Ignored: every attempt gets a new machine. It is decoded so that a stored worker that sets it
-   * still loads, and preflight warns that it has no effect.
-   */
-  reuse: ProvisionerReuseFromYaml,
-}) {}
+) {}
 
 /** The provider that creates machines for an SSH worker; `provider` selects it. */
 export const WorkerProvisioner = Schema.Union([

@@ -882,3 +882,22 @@ test("the command line exits 2 with its usage before it calls boxd", async () =>
     },
   );
 });
+
+test("builds without baking the gateway egress allowlist when --no-egress is passed", async () => {
+  const options = parseOptions(["--no-isolated", "--no-egress", "usine-attempt-private"], env);
+  assert.equal(options.isolated, false);
+  assert.equal(options.egress, false);
+  const boxd = fakeBoxd();
+  const { result } = run(boxd, options);
+  assert.equal(await result, "usine-attempt-private");
+  const [, createParams] = boxd.events.find(([name]) => name === "create");
+  const resolved = createParams.spec.resolve();
+  assert.equal(resolved.isolated, undefined);
+  assert.equal(resolved.egress, undefined);
+  assert.equal(
+    boxd.events.some(([name]) => name === "egress"),
+    false,
+  );
+  const saveEvent = boxd.events.find(([name]) => name === "save");
+  assert.deepEqual(saveEvent.slice(3), [undefined, undefined]);
+});

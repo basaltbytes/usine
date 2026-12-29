@@ -1,14 +1,18 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
-import { openai } from "@usine/core/agent/provider";
+import { anthropic, CredentialUpstream, openai } from "@usine/core/agent/provider";
 import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessReady } from "@usine/core/agent/capability";
-import { Effect, Redacted } from "effect";
+import { AnthropicSubscriptionToken, LlmProvider } from "@usine/gateway";
+import { Effect, Option, Redacted } from "effect";
 import { Executor, WorkerMachines } from "../../../../src/executor.ts";
 import type { SshWorkerAddress } from "../../../../src/ssh/model.ts";
+import { harnessesLive } from "@usine/agents/harness/node";
+import { completes } from "@usine/durable/testing";
+import { fakeGateway, gatewayAddress } from "../../gateway/support.ts";
 import { fakeMachine, request, TEST_AGENT, WORKER } from "../../support.ts";
 import { fakeProviders } from "../fake-providers.ts";
-import { boxdAddress, MACHINE_RUN, runtimeOf, sink } from "../fixtures.ts";
+import { boxdAddress, gatewayRuntimeOf, MACHINE_RUN, runtimeOf, sink } from "../fixtures.ts";
 import { boxdSettings } from "../support.ts";
 
 const OPENAI_KEY = "sk-proj-openai-for-boxd-managed-tests";
@@ -83,8 +87,9 @@ describe("boxd managed sign-ins", () => {
         assert(unmanaged._tag === "WorkerCapabilityError");
         assert.strictEqual(unmanaged.capability, "harness-login");
 
-        // With managedSignIns: true and no api_keys/gateway, Claude, Codex, and Antigravity pass preflight
-        // and mount their host-login files in both the preflight container and attempt container.
+        // With managedSignIns: true and no api_keys/gateway, Claude, Codex, and Antigravity pass
+        // preflight and mount their host-login files in preflight and attempt containers.
+        // OpenCode (no host-login route) fails with harness-login pointing at provisioner.api_keys.openai.
         yield* Effect.gen(function* () {
           const executor = yield* Executor;
           const machines = yield* WorkerMachines;
@@ -93,7 +98,8 @@ describe("boxd managed sign-ins", () => {
             .preflight(WORKER, [opencodeBrain], 1)
             .pipe(Effect.flip);
           assert(opencodeRefused._tag === "WorkerCapabilityError");
-          assert.strictEqual(opencodeRefused.capability, "toolchain");
+          assert.strictEqual(opencodeRefused.capability, "harness-login");
+          assert.include(opencodeRefused.message, "provisioner.api_keys.openai");
 
           const grant = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, [
             TEST_AGENT.brain,
@@ -147,7 +153,7 @@ describe("boxd managed sign-ins", () => {
           ),
         );
 
-        // OpenCode is still admitted on a managedSignIns: true worker when provisioner.api_keys.openai is set.
+        // OpenCode is admitted on a managedSignIns: true worker when provisioner.api_keys.openai is set.
         yield* Effect.gen(function* () {
           const executor = yield* Executor;
           yield* executor.preflight(WORKER, [TEST_AGENT.brain, opencodeBrain], 1);
@@ -156,6 +162,87 @@ describe("boxd managed sign-ins", () => {
           Effect.provide(runtimeOf(machine, providers, keyedManagedBoxdAddress)),
         );
       });
+    },
+  );
+
+  it.live(
+    "omits host-login mounts for gateway-served harnesses while mounting host-login files for non-gateway harnesses on the same managedSignIns: true boxd worker",
+    () => {
+      const machine = fakeMachine();
+      machine.state.docker = "running";
+      machine.state.homeFiles.add(".claude/.credentials.json").add(".claude.json");
+      machine.state.homeFiles.add(".codex/auth.json").add(".codex/config.toml");
+      const providers = fakeProviders();
+      const gateway = fakeGateway(machine, {
+        [anthropic.slot]: LlmProvider.make({
+          upstream: Option.some(CredentialUpstream.make("https://api.anthropic.com")),
+          credential: AnthropicSubscriptionToken.make({
+            token: Redacted.make("sk-ant-oat01-test"),
+          }),
+        }),
+      });
+      const mixedGatewayBoxdAddress: SshWorkerAddress = {
+        ...gatewayAddress({ llmProviders: [anthropic.slot] }),
+        root: boxdAddress.root,
+        port: Option.none(),
+        identityFile: Option.none(),
+        machine: {
+          _tag: "Provisioned",
+          provisioner: boxdSettings({
+            isolated: false,
+            managedSignIns: true,
+            apiKeys: {},
+          }),
+        },
+      };
+      return Effect.gen(function* () {
+        const executor = yield* Executor;
+        const machines = yield* WorkerMachines;
+        yield* executor.preflight(WORKER, [TEST_AGENT.brain, codexBrain], 1);
+        const grant = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, [
+          TEST_AGENT.brain,
+          codexBrain,
+        ]);
+        const preflightRun = machine.state.calls.find(
+          ({ line }) =>
+            line.startsWith("exec 'docker' 'run' ") && line.includes("'usine-preflight-"),
+        );
+        assert(preflightRun !== undefined, "the machine check ran in a container");
+        // Claude is served by gateway.llm_providers: must NOT mount host login files.
+        assert.notInclude(preflightRun.line, ".claude/.credentials.json");
+        assert.notInclude(preflightRun.line, ".claude.json");
+        // Codex uses boxd-managed host-login: MUST mount host login files.
+        assert.include(preflightRun.line, ".codex/auth.json");
+        assert.include(preflightRun.line, ".codex/config.toml");
+
+        const prepared = yield* executor.prepare(request);
+        yield* prepared.launch(sink);
+        const attemptRun = machine.state.calls.find(
+          ({ line }) =>
+            line.startsWith("exec 'docker' 'run' ") &&
+            line.includes("'usine-remote-run_execute_1'"),
+        );
+        assert(attemptRun !== undefined, "the Attempt ran in a container");
+        assert.notInclude(attemptRun.line, ".claude/.credentials.json");
+        assert.notInclude(attemptRun.line, ".claude.json");
+        yield* machines.release(grant.hold);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          gatewayRuntimeOf(
+            machine,
+            providers,
+            gateway,
+            mixedGatewayBoxdAddress,
+            completes,
+            harnessesLive,
+            {
+              harnessReadiness: () => (spec) =>
+                Effect.succeed(HarnessReady.make({ harness: spec.harness })),
+            },
+          ),
+        ),
+      );
     },
   );
 });

@@ -207,10 +207,6 @@ export const boxdDriverFor = (
           isolated: settings.isolated,
           managedSignIns: settings.managedSignIns,
         });
-        if (settings.managedSignIns && settings.isolated)
-          return yield* capability(
-            `Worker "${worker}" sets provisioner.managed_sign_ins: true with isolated: true; boxd isolated machines receive no sign-ins, so set provisioner.isolated: false.`,
-          );
         yield* api.whoami;
         const snapshot = yield* api.snapshot(settings.snapshot);
         if (snapshot.status !== "ready")

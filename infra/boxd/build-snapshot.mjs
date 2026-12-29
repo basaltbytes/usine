@@ -9,7 +9,7 @@ import { Boxd, Machine } from "@boxd-sh/sdk";
 import { boxdEgress } from "./egress.mjs";
 
 const USAGE =
-  "Usage: build-snapshot.mjs [--size <vcpu>x<GiB>] [--region <id>] [--endpoint <url>] [--no-isolated] [--setup-timeout <minutes>] <snapshot-name>";
+  "Usage: build-snapshot.mjs [--size <vcpu>x<GiB>] [--region <id>] [--endpoint <url>] [--no-isolated] [--no-egress] [--setup-timeout <minutes>] <snapshot-name>";
 /** The pattern of `BoxdSize` in `@usine/core/worker`, so `provisioner.size` can name the size. */
 const SIZE = /^[1-9][0-9]{0,3}x[1-9][0-9]{0,5}$/u;
 const NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
@@ -118,6 +118,7 @@ export const parseOptions = (argv, env) => {
         region: { type: "string" },
         endpoint: { type: "string" },
         "no-isolated": { type: "boolean", default: false },
+        "no-egress": { type: "boolean", default: false },
         "setup-timeout": { type: "string", default: SETUP_TIMEOUT_MINUTES },
       },
     });
@@ -156,6 +157,7 @@ export const parseOptions = (argv, env) => {
     region: values.region,
     endpoint: values.endpoint,
     isolated: !values["no-isolated"],
+    egress: !values["no-egress"],
     setupTimeoutMs: Number(values["setup-timeout"]) * 60_000,
     apiKey,
     runtime,
@@ -373,11 +375,13 @@ export const build = async (
     quietMs = SETUP_QUIET_MS,
   },
 ) => {
-  const egress = boxdEgress();
+  const applyEgress = options.egress !== false;
+  const egress = applyEgress ? boxdEgress() : [];
   const stamp = new Date().toISOString().replace(/[-:T]/gu, "").slice(0, 14);
   const name = `usine-snapshot-${stamp}-${process.pid}`;
   const sized = Machine.spec().size(options.size);
-  const spec = (options.isolated ? sized.isolated() : sized).egress(...egress);
+  const isolated = options.isolated ? sized.isolated() : sized;
+  const spec = applyEgress ? isolated.egress(...egress) : isolated;
   let machine;
   let removal;
   const remove = () => {
@@ -403,19 +407,21 @@ export const build = async (
     await boxd.machines.setAutoHibernateTimeout(machine.id, 0);
     await boxd.machines.setAutoSuspendTimeout(machine.id, 0);
     const polling = { signal, pollMs, timeoutMs: egressTimeoutMs };
-    await boxd.machines.setEgressAllow(machine.id, []);
-    await waitForEgress(boxd, machine.id, [], polling);
-    log("boxd reports the temporary machine's egress unrestricted");
-    await sleep(egressInForceMs);
-    throwIfAborted(signal);
-    const lifted = await boxd.machines.get(machine.id);
-    if (!sameEntries(lifted.egressAllow, []))
-      throw new Error(
-        `boxd reported the temporary machine's egress unrestricted, then ${describeEgress(lifted.egressAllow)} ${egressInForceMs / 1000} seconds later`,
+    if (applyEgress) {
+      await boxd.machines.setEgressAllow(machine.id, []);
+      await waitForEgress(boxd, machine.id, [], polling);
+      log("boxd reports the temporary machine's egress unrestricted");
+      await sleep(egressInForceMs);
+      throwIfAborted(signal);
+      const lifted = await boxd.machines.get(machine.id);
+      if (!sameEntries(lifted.egressAllow, []))
+        throw new Error(
+          `boxd reported the temporary machine's egress unrestricted, then ${describeEgress(lifted.egressAllow)} ${egressInForceMs / 1000} seconds later`,
+        );
+      log(
+        `boxd still reports the temporary machine's egress unrestricted ${egressInForceMs / 1000} seconds later`,
       );
-    log(
-      `boxd still reports the temporary machine's egress unrestricted ${egressInForceMs / 1000} seconds later`,
-    );
+    }
     const reads = [];
     const readEgress = () => reads.push(logEgress(connect, machine.id, log));
     let code;
@@ -434,12 +440,14 @@ export const build = async (
     }
     throwIfAborted(signal);
     if (code !== 0) throw new Error(`The setup exited with code ${code}`);
-    await boxd.machines.setEgressAllow(machine.id, egress);
-    const restricted = await waitForEgress(boxd, machine.id, egress, polling);
-    if (!sameEntries(restricted.spec?.egress ?? [], egress))
-      throw new Error(
-        "boxd didn't record the egress allowlist in the temporary machine's spec, so the snapshot would start unrestricted",
-      );
+    if (applyEgress) {
+      await boxd.machines.setEgressAllow(machine.id, egress);
+      const restricted = await waitForEgress(boxd, machine.id, egress, polling);
+      if (!sameEntries(restricted.spec?.egress ?? [], egress))
+        throw new Error(
+          "boxd didn't record the egress allowlist in the temporary machine's spec, so the snapshot would start unrestricted",
+        );
+    }
     log(`Saving snapshot ${options.snapshot}`);
     await saveSnapshot(boxd, machine.id, options.snapshot, {
       signal,

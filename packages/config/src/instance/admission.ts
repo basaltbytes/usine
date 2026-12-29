@@ -21,24 +21,38 @@ export interface BrainRefusal {
   readonly problem: ConfigFileError;
 }
 
-const provisionedApiKeyRoute = (
-  worker: UsineConfig["workers"][number],
-  brain: BrainSpec,
-): boolean =>
-  worker.kind === "ssh" &&
-  Option.exists(worker.provisioner, ({ apiKeys }) =>
-    Option.exists(catalog.get(brain.harness), ({ apiKeyProviders }) =>
-      Option.exists(
-        catalog.modelProvider(brain),
-        ({ id }) =>
-          apiKeyProviders.some((provider) => provider.id === id) && apiKeys[id] !== undefined,
-      ),
+const supportsContainerHostLogin = (harnesses: HarnessCatalog, harness: Harness): boolean =>
+  Option.exists(harnesses.get(harness), ({ capabilities }) =>
+    capabilities.some(
+      (profile) =>
+        profile.placements.includes("container") && profile.credentials.includes("host-login"),
     ),
   );
+
+const provisionedCredentialRoute = (
+  harnesses: HarnessCatalog,
+  provisioner: Extract<UsineConfig["workers"][number], { readonly kind: "ssh" }>["provisioner"],
+  harness: Harness,
+): "api-key" | "host-login" =>
+  Option.match(provisioner, {
+    onNone: () => "host-login",
+    onSome: (settings) => {
+      switch (settings.provider) {
+        case "boxd":
+          return settings.managedSignIns && supportsContainerHostLogin(harnesses, harness)
+            ? "host-login"
+            : "api-key";
+        case "hetzner":
+        case "boat":
+          return "api-key";
+      }
+    },
+  });
 
 const brainRefusals = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
+  harnesses: HarnessCatalog = catalog,
 ): Array<BrainRefusal> =>
   agents.flatMap((file) =>
     config.workers.flatMap((worker) => {
@@ -46,13 +60,7 @@ const brainRefusals = (
       const gateway =
         worker.kind === "ssh" &&
         Option.exists(worker.gateway, ({ llmProviders }) =>
-          Option.isSome(catalog.modelGatewayProvider(brain, llmProviders)),
-        );
-      const managedSignIns =
-        worker.kind === "ssh" &&
-        Option.exists(
-          worker.provisioner,
-          (provisioner) => provisioner.provider === "boxd" && provisioner.managedSignIns,
+          Option.isSome(harnesses.modelGatewayProvider(brain, llmProviders)),
         );
       const context = AdmissionContext.make({
         placement:
@@ -65,14 +73,13 @@ const brainRefusals = (
                 : "ssh",
         credential: gateway
           ? "gateway"
-          : worker.kind === "cloudflare" ||
-              (worker.kind === "ssh" &&
-                Option.isSome(worker.provisioner) &&
-                (!managedSignIns || provisionedApiKeyRoute(worker, brain)))
+          : worker.kind === "cloudflare"
             ? "api-key"
-            : "host-login",
+            : worker.kind === "ssh"
+              ? provisionedCredentialRoute(harnesses, worker.provisioner, brain.harness)
+              : "host-login",
       });
-      const admitted = admitBrain(catalog, codingAgent, brain, context);
+      const admitted = admitBrain(harnesses, codingAgent, brain, context);
       return Result.isSuccess(admitted)
         ? []
         : [
@@ -98,7 +105,8 @@ const brainRefusals = (
 export const brainAdmissionProblems = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
-): Array<ConfigFileError> => brainRefusals(config, agents).map(({ problem }) => problem);
+  harnesses: HarnessCatalog = catalog,
+): Array<ConfigFileError> => brainRefusals(config, agents, harnesses).map(({ problem }) => problem);
 
 /**
  * Splits the refusals of the configured agents on every worker into those that a stored
@@ -106,8 +114,12 @@ export const brainAdmissionProblems = (
  * tolerated: earlier versions stored such agents, so the configuration still loads, and the agent
  * fails worker preflight.
  */
-export const storedBrainRefusals = (config: UsineConfig, agents: ReadonlyArray<AgentFile>) => {
-  const [tolerated, rejected] = Arr.partition(brainRefusals(config, agents), (refusal) =>
+export const storedBrainRefusals = (
+  config: UsineConfig,
+  agents: ReadonlyArray<AgentFile>,
+  harnesses: HarnessCatalog = catalog,
+) => {
+  const [tolerated, rejected] = Arr.partition(brainRefusals(config, agents, harnesses), (refusal) =>
     refusal.missing.every(({ capability }) => capability === "model-provider")
       ? Result.succeed(refusal)
       : Result.fail(refusal),

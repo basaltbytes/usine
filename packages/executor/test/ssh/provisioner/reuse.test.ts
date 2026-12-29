@@ -21,7 +21,7 @@ import {
   HarnessProgress,
   WorkerMachines,
 } from "../../../src/executor.ts";
-import type { SshWorkerAddress } from "../../../src/ssh/model.ts";
+import { BoxdProvisioner, type SshWorkerAddress } from "../../../src/ssh/model.ts";
 import { SshWorkers } from "../../../src/ssh/ssh.ts";
 import { attemptTag } from "../../../src/ssh/provisioner/model.ts";
 import { ContainerStore } from "../../../src/remote/store.ts";
@@ -379,7 +379,7 @@ const ignoredReuseAddress: SshWorkerAddress = (() => {
     ...boxdAddress,
     machine: {
       ...boxdAddress.machine,
-      provisioner: { ...provisioner, ignoredReuse: Option.some(policy) },
+      provisioner: BoxdProvisioner.make({ ...provisioner, ignoredReuse: Option.some(policy) }),
     },
   };
 })();

@@ -12,6 +12,7 @@ import type { InstanceDirectory } from "@usine/core/instance";
 import { layer as localEngineLayer, localSqliteLayer } from "@usine/engine/local-sqlite";
 import { WorkerCapabilityError, WorkerMachines } from "@usine/executor";
 import {
+  BoxdProvisioner,
   layer as sshExecutorLayer,
   type SshExecutorOptions,
   type SshWorkerAddress,
@@ -138,13 +139,31 @@ const sshWorkerMachineOf = (worker: SshWorker, missing: MissingSecret) =>
           },
         } satisfies SshWorkerMachine;
       case "boat":
-      case "boxd":
+      case "boxd": {
+        const tailnet = yield* Effect.transposeOption(
+          Option.map(settings.tailnet, (tailnet) =>
+            Effect.gen(function* () {
+              const read = (variable: string, field: string) =>
+                secretFrom(
+                  worker,
+                  "gateway",
+                  variable,
+                  missing("Tailscale OAuth client", variable, `provisioner.tailnet.${field}`),
+                );
+              return {
+                gatewayAddress: tailnet.gatewayAddress,
+                clientId: yield* read(tailnet.clientIdEnv, "client_id_env"),
+                clientSecret: yield* read(tailnet.clientSecretEnv, "client_secret_env"),
+              };
+            }),
+          ),
+        );
         return {
           _tag: "Provisioned",
-          provisioner: {
-            ...(settings.provider === "boxd"
-              ? {
-                  provider: settings.provider,
+          provisioner:
+            settings.provider === "boxd"
+              ? BoxdProvisioner.make({
+                  provider: "boxd",
                   endpoint: settings.endpoint,
                   region: settings.region,
                   isolated: settings.isolated,
@@ -153,36 +172,23 @@ const sshWorkerMachineOf = (worker: SshWorker, missing: MissingSecret) =>
                   size: settings.size,
                   snapshot: settings.snapshot,
                   ignoredReuse: settings.reuse,
-                }
+                  token,
+                  apiKeys,
+                  timings: settings.timings,
+                  tailnet,
+                })
               : {
                   provider: settings.provider,
                   size: settings.size,
                   snapshot: settings.snapshot,
                   reuse: settings.reuse,
-                }),
-            token,
-            apiKeys,
-            timings: settings.timings,
-            tailnet: yield* Effect.transposeOption(
-              Option.map(settings.tailnet, (tailnet) =>
-                Effect.gen(function* () {
-                  const read = (variable: string, field: string) =>
-                    secretFrom(
-                      worker,
-                      "gateway",
-                      variable,
-                      missing("Tailscale OAuth client", variable, `provisioner.tailnet.${field}`),
-                    );
-                  return {
-                    gatewayAddress: tailnet.gatewayAddress,
-                    clientId: yield* read(tailnet.clientIdEnv, "client_id_env"),
-                    clientSecret: yield* read(tailnet.clientSecretEnv, "client_secret_env"),
-                  };
-                }),
-              ),
-            ),
-          },
+                  token,
+                  apiKeys,
+                  timings: settings.timings,
+                  tailnet,
+                },
         } satisfies SshWorkerMachine;
+      }
     }
   });
 

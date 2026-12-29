@@ -19,13 +19,8 @@ import {
   type PreflightReport,
 } from "../../executor.ts";
 import { type FinishedChecks, keepingProgress } from "../../harness-preflight.ts";
-import { gatewayHolds, provisionedApiKey } from "../api-keys.ts";
-import {
-  hasBoxdManagedSignIns,
-  machineReuseOf,
-  type SshMachine,
-  type SshWorkerAddress,
-} from "../model.ts";
+import { machineCredentialRoute, provisionedApiKey } from "../api-keys.ts";
+import { machineReuseOf, type SshMachine, type SshWorkerAddress } from "../model.ts";
 import type { SshWorkerEntry } from "../workers.ts";
 
 /** The machine preflight of `sshMachinePreflightFor`. */
@@ -50,7 +45,6 @@ export const harnessCredentialGap = (
   brains: ReadonlyArray<BrainSpec>,
 ): Option.Option<WorkerCapabilityError> => {
   const worker = entry.address.name;
-  const managedSignIns = hasBoxdManagedSignIns(entry.address);
   const noGateway = "A subscription login needs a gateway, which this worker doesn't have.";
   const missing = ({ label, providers: listed }: HarnessDescriptor, brain: BrainSpec) => {
     // The provider of the brain's model, or every provider for a model that names none.
@@ -66,13 +60,7 @@ export const harnessCredentialGap = (
   };
   for (const brain of Arr.dedupe(brains)) {
     const harness = brain.harness;
-    const heldByGateway = gatewayHolds(catalog, entry.gateway, brain);
-    const hasApiKey = Option.isSome(provisionedApiKey(catalog, entry, brain));
-    const credential = heldByGateway
-      ? "gateway"
-      : hasApiKey || !managedSignIns
-        ? "api-key"
-        : "host-login";
+    const credential = machineCredentialRoute(catalog, entry, brain);
     const admitted = admitBrain(
       catalog,
       codingAgent,
@@ -91,7 +79,12 @@ export const harnessCredentialGap = (
           cause: admitted.failure,
         }),
       );
-    if (heldByGateway || hasApiKey || managedSignIns) continue;
+    if (
+      credential === "gateway" ||
+      credential === "host-login" ||
+      Option.isSome(provisionedApiKey(catalog, entry, brain))
+    )
+      continue;
     const message = Option.match(catalog.get(harness), {
       onNone: () => `No provisioned worker credential for harness "${harness}".`,
       onSome: (descriptor) =>
