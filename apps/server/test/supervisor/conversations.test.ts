@@ -76,6 +76,7 @@ import {
   Clock,
   Context,
   DateTime,
+  Deferred,
   type Duration,
   Effect,
   Fiber,
@@ -785,7 +786,8 @@ describe("a supervisor turn's credential", () => {
     ["read", "overview", {}],
     ["gated", "approve", { runId: "run-1" }],
     ["stored-result", "readPermissionResult", { request: "r-1" }],
-    ["malformed", "readPermissionResult", {}],
+    ["malformed gated", "approve", {}],
+    ["malformed stored-result", "readPermissionResult", {}],
   ];
   for (const [kind, tool, input] of calls)
     it.effect(`stops a session at its ${kind} call once the posting token is revoked`, () =>
@@ -812,6 +814,39 @@ describe("a supervisor turn's credential", () => {
         assert.isEmpty(served);
       }).pipe(Effect.scoped),
     );
+
+  it.effect("returns the refusal, not a stored result, to a call that outlives its session", () =>
+    Effect.gen(function* () {
+      const { services, token, turnAccess } = yield* fixture();
+      const access = yield* turnAccess;
+      const poster = yield* token([grant("read"), grant("operate")]);
+      const scope = yield* Effect.scope;
+      const returned = yield* Deferred.make<HostToolResult>();
+      // A harness runs each call on a fiber of its own, which the session's stop doesn't end at
+      // once.
+      const { fiber } = yield* runningTurn(
+        access,
+        PostedWithToken.make({ tokenId: poster.id }),
+        (tools) =>
+          services.store
+            .revoke(alice.id, poster.id)
+            .pipe(
+              Effect.orDie,
+              Effect.andThen(
+                callTool(tools, "readPermissionResult", { request: "r-1" }).pipe(
+                  Deferred.into(returned),
+                  Effect.forkIn(scope),
+                ),
+              ),
+              Effect.andThen(Deferred.await(returned)),
+            ),
+      );
+      const failed = yield* Fiber.join(fiber).pipe(Effect.flip);
+      assert.strictEqual(failed.message, tokenRefused);
+      const result = yield* Deferred.await(returned);
+      assert.deepStrictEqual(result, { isError: true, text: tokenRefused });
+    }).pipe(Effect.scoped),
+  );
 
   it.effect("stops a session whose token is revoked between a call's check and its request", () =>
     Effect.gen(function* () {
