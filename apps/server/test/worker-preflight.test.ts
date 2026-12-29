@@ -7,11 +7,7 @@ import { GitHubItemWriter } from "@usine/github/item-writer";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { WorkerStatus } from "@usine/orchestrator/worker-status";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
-import {
-  Configuration,
-  ConfigurationRevisionNumber,
-  ConfigurationStore,
-} from "@usine/config/configuration";
+import { ConfigurationStore } from "@usine/config/configuration";
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
@@ -187,14 +183,7 @@ it.live(
           Layer.provide(
             Layer.mergeAll(
               current,
-              Layer.mock(ConfigurationStore)({
-                read: Effect.succeed(
-                  Configuration.make({
-                    number: ConfigurationRevisionNumber.make(1),
-                    instance: Option.some(fixtureInstance),
-                  }),
-                ),
-              }),
+              Layer.mock(ConfigurationStore)({}),
               Layer.mock(GitHubIssueWriter)({}),
               Layer.mock(GitHubItemWriter)({}),
               Layer.mock(GitHubMerges)({}),

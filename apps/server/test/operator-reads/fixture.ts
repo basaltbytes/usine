@@ -1,11 +1,7 @@
 import { LoopEffects } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
-import {
-  Configuration,
-  ConfigurationRevisionNumber,
-  ConfigurationStore,
-} from "@usine/config/configuration";
+import { ConfigurationStore } from "@usine/config/configuration";
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { AgentFile } from "@usine/config/agent";
 import { UsineConfig } from "@usine/config/factory";
@@ -483,17 +479,7 @@ export const operatorReads = ({ initialItems, openRuns, history }: InstanceSize)
       );
       const observation = OperatorObservation.layer.pipe(
         Layer.provide(memoryWalkthroughReviewStoreLayer),
-        Layer.provide(
-          Layer.mock(ConfigurationStore)({
-            read: Effect.succeed(
-              Configuration.make({
-                number: ConfigurationRevisionNumber.make(1),
-                instance: Option.some(fixtureInstance),
-              }),
-            ),
-            list: () => Effect.succeed([]),
-          }),
-        ),
+        Layer.provide(Layer.mock(ConfigurationStore)({ list: () => Effect.succeed([]) })),
         Layer.provide(Layer.mock(CurrentInstance)({ get: Effect.succeed(fixtureInstance) })),
         Layer.provide(Layer.mergeAll(idleTriggersLayer, celWithStreams, WorkerStatus.idle)),
         Layer.provideMerge(engine),

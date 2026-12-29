@@ -296,6 +296,7 @@ impl AppState {
                     Some(Route::Loops { project: shown }) if *shown == project
                 );
                 if shown {
+                    let unloaded = self.loops_ui.unloaded_drawer(self.configuration.as_ref());
                     self.loops_ui.hydrate_from_entities(
                         &project,
                         head_number,
@@ -303,6 +304,9 @@ impl AppState {
                         loop_entities,
                         self.configuration.as_ref(),
                     );
+                    if let Some(name) = unloaded {
+                        crate::ui::loops::open_unloaded(self, &name);
+                    }
                 }
             }
             BackendEvent::FlowEntityReloaded { project, entity } => {

@@ -22,11 +22,11 @@ pub(crate) use statistics::scene_overview_stats;
 use usine_rune_core::api::types::{
     Can, ConfigFileError, ConfigurationEntityKey, ConfigurationEntityView,
     ConfigurationRevisionCan, ConfigurationRevisionChange, ConfigurationRevisionSummary,
-    ConfigurationRevisionView, FactoryOverview, GitHubIdentityView, LabelStateView, Message,
-    PermissionGrant, PermissionScope, ProviderAccepts, ProviderEntryView, ProviderLoginView,
-    ProviderStatusView, ProviderTargetView, RepositoryConfigView, RepositoryLabelView,
-    RepositoryLaneConfigView, RepositoryLaneSourceView, StatisticsWindow, UpgradeEffectView,
-    UpgradeOutcomeView, UpgradeView,
+    ConfigurationRevisionView, ExistingEntityView, FactoryOverview, GitHubIdentityView,
+    LabelStateView, Message, PermissionGrant, PermissionScope, ProviderAccepts, ProviderEntryView,
+    ProviderLoginView, ProviderStatusView, ProviderTargetView, RepositoryConfigView,
+    RepositoryLabelView, RepositoryLaneConfigView, RepositoryLaneSourceView, StatisticsWindow,
+    UpgradeEffectView, UpgradeOutcomeView, UpgradeView,
 };
 
 /// Deterministic anchor instant (`2026-12-10T18:00:00Z`) used across full-mode scenes.
@@ -382,6 +382,7 @@ pub(crate) fn scene_changed_by(state: &mut AppState) {
         time: "2026-12-10T17:48:00Z".into(),
         message: None,
         entities: vec![ConfigurationEntityKey::new("project", "core")],
+        existing: Vec::new(),
     }];
 }
 
@@ -467,6 +468,7 @@ fn demo_revisions(kind: &str, identifier: &str) -> Vec<ConfigurationRevisionSumm
         time: time.to_owned(),
         message: None,
         entities: vec![ConfigurationEntityKey::new(kind, identifier)],
+        existing: Vec::new(),
     })
     .to_vec()
 }
@@ -641,6 +643,13 @@ pub(crate) fn scene_instance_settings_upgrading(state: &mut AppState) {
     }
 }
 
+fn existing(kind: &str, identifier: &str, project: Option<&str>) -> ExistingEntityView {
+    ExistingEntityView {
+        key: ConfigurationEntityKey::new(kind, identifier),
+        project: project.map(str::to_owned),
+    }
+}
+
 /// Instance Configuration History showing day-grouped revisions, with the diff of a changed
 /// persona open. Revision 14 names entities that no longer exist.
 pub(crate) fn scene_history(state: &mut AppState) {
@@ -653,6 +662,7 @@ pub(crate) fn scene_history(state: &mut AppState) {
             time: "2026-12-10T17:10:00Z".to_owned(),
             message: Some("Ask coding-agent to verify each invariant".to_owned()),
             entities: vec![ConfigurationEntityKey::new("agent", "coding-agent")],
+            existing: vec![existing("agent", "coding-agent", None)],
         },
         ConfigurationRevisionSummary {
             number: 17,
@@ -660,6 +670,7 @@ pub(crate) fn scene_history(state: &mut AppState) {
             time: "2026-12-10T13:25:00Z".to_owned(),
             message: Some("Add acme/cli repository to Core project".to_owned()),
             entities: vec![ConfigurationEntityKey::new("project", "core")],
+            existing: vec![existing("project", "core", Some("core"))],
         },
         ConfigurationRevisionSummary {
             number: 16,
@@ -667,6 +678,7 @@ pub(crate) fn scene_history(state: &mut AppState) {
             time: "2026-12-09T19:40:00Z".to_owned(),
             message: Some("Enable OTLP tracing export on instance settings".to_owned()),
             entities: vec![ConfigurationEntityKey::new("settings", "instance")],
+            existing: vec![existing("settings", "instance", None)],
         },
         ConfigurationRevisionSummary {
             number: 15,
@@ -674,6 +686,7 @@ pub(crate) fn scene_history(state: &mut AppState) {
             time: "2026-12-06T11:05:00Z".to_owned(),
             message: Some("Provision eu-hetzner-1 SSH worker".to_owned()),
             entities: vec![ConfigurationEntityKey::new("worker", "eu-hetzner-1")],
+            existing: vec![existing("worker", "eu-hetzner-1", None)],
         },
         ConfigurationRevisionSummary {
             number: 14,
@@ -684,6 +697,7 @@ pub(crate) fn scene_history(state: &mut AppState) {
                 ConfigurationEntityKey::new("agent", "docs-agent"),
                 ConfigurationEntityKey::new("loop", "core/docs"),
             ],
+            existing: Vec::new(),
         },
     ];
     let [before, after] =

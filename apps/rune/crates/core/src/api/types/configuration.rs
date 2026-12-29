@@ -20,9 +20,6 @@ pub struct ConfigurationView {
     pub supervisor_event_turns_today: u64,
     #[serde(default)]
     pub bindings: Vec<RoleBindingView>,
-    /// The names of the plugins that the configuration has an entry for, loaded or not.
-    #[serde(default)]
-    pub plugins: Vec<String>,
     #[serde(default)]
     pub loops: Vec<LoopFileView>,
     #[serde(default)]
@@ -285,6 +282,9 @@ pub struct ConfigurationRevisionSummary {
     pub message: Option<String>,
     #[serde(default)]
     pub entities: Vec<ConfigurationEntityKey>,
+    /// The entities of `entities` that the stored configuration still has.
+    #[serde(default)]
+    pub existing: Vec<ExistingEntityView>,
 }
 
 /// Newest-first page of configuration revisions from `GET /api/configuration/revisions`.

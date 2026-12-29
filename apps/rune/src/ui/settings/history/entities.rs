@@ -1,7 +1,7 @@
-//! The changed entities of a revision, each a link to its page while the configuration has it.
+//! The changed entities of a revision, each a link to its page while the stored configuration has it.
 
 use rune::{Cursor, El, Tx, text};
-use usine_rune_core::api::types::{ConfigurationEntityKey, PermissionScope};
+use usine_rune_core::api::types::{ConfigurationEntityKey, ExistingEntityView};
 
 use crate::commands::{
     CommandCall, OpensPage, binding_target, history_target, ids, repository_target, rule_target,
@@ -10,91 +10,39 @@ use crate::state::AppState;
 use crate::theme::UsineTheme;
 use crate::ui::components::{MONO_CHIP_MAX_W, Pill};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::repository::{find_owner_project, find_repo_config};
 
-/// The command that opens the page of `key`, or `None` when the loaded configuration doesn't have
-/// the entity. A label has no page of its own and opens its history in its project.
-fn entity_page(state: &AppState, key: &ConfigurationEntityKey) -> Option<CommandCall> {
-    let name = key.identifier.as_str();
-    let stored = state.configuration.as_ref()?;
-    match key.kind.as_str() {
-        "settings" => Some(ids::NAV_SETTINGS.into()),
-        "project" => stored
-            .projects
-            .iter()
-            .any(|project| project.id == name)
-            .then(|| ids::NAV_PROJECT_SETTINGS.on(name)),
-        "loop" => {
-            let valid = stored.loops.iter().map(|entry| &entry.name);
-            let quarantined = stored.quarantined_loops.iter().map(|entry| &entry.name);
-            valid
-                .chain(quarantined)
-                .any(|entry| entry == name)
-                .then(|| ids::LOOP_OPEN.on(name))
-        }
-        "agent" => {
-            let valid = stored.agents.iter().map(|agent| &agent.name);
-            let invalid = stored.invalid_agents.iter().map(|agent| &agent.name);
-            valid
-                .chain(invalid)
-                .any(|agent| agent == name)
-                .then(|| ids::AGENT_OPEN.on(name))
-        }
-        "worker" => stored
-            .workers
-            .iter()
-            .any(|worker| worker.name == name)
-            .then(|| ids::WORKER_OPEN.on(name)),
-        // A bundled plugin without an entry still loads, and a new entry can wait for a restart, so
-        // the entries tell whether the entity exists, not the loaded plugins.
-        "plugin" => stored
-            .plugins
-            .iter()
-            .any(|plugin| plugin == name)
-            .then(|| ids::PLUGIN_OPEN.on(name)),
-        "repository" => find_repo_config(state, name).map(|_| {
-            let project = find_owner_project(state, name).map(|project| project.id.as_str());
-            repository_target(project, name)
-        }),
-        "binding" => {
-            let mut bindings = stored.bindings.iter();
-            let binding = bindings.find(|binding| binding.name == name)?;
-            let project = match &binding.scope {
-                PermissionScope::Project { project } => Some(project.as_str()),
-                PermissionScope::Instance => None,
-            };
-            Some(binding_target(project, name))
-        }
-        "rule" => stored
-            .rules
-            .iter()
-            .any(|rule| rule.name == name)
-            .then(|| rule_target(name)),
-        "label" => {
-            let (project, label) = name.split_once('/')?;
-            let mut projects = stored.projects.iter();
-            let declared = &projects.find(|entry| entry.id == project)?.labels;
-            declared
-                .iter()
-                .any(|entry| entry.name == label)
-                .then(|| history_target(Some(project), "label", name))
-        }
-        _ => None,
-    }
+/// The command that opens the page of `entity`, or `None` for a kind without a page. A label opens
+/// its history in its project.
+fn entity_page(entity: &ExistingEntityView) -> Option<CommandCall> {
+    let name = entity.key.identifier.as_str();
+    let project = entity.project.as_deref();
+    Some(match entity.key.kind.as_str() {
+        "settings" => ids::NAV_SETTINGS.into(),
+        "project" => ids::NAV_PROJECT_SETTINGS.on(name),
+        "loop" => ids::LOOP_OPEN.on(name),
+        "agent" => ids::AGENT_OPEN.on(name),
+        "worker" => ids::WORKER_OPEN.on(name),
+        "plugin" => ids::PLUGIN_OPEN.on(name),
+        "repository" => repository_target(project, name),
+        "binding" => binding_target(project, name),
+        "rule" => rule_target(name),
+        "label" => history_target(project, "label", name),
+        _ => return None,
+    })
 }
 
-/// Renders an entity that revision `number` changed: a link to its page, or plain text for an
-/// entity that no longer exists.
+/// Renders `key`, an entity that revision `number` changed: a link to its page, or plain text when
+/// it's not `existing`.
 pub(super) fn entity_link(
-    state: &AppState,
     number: u64,
     key: &ConfigurationEntityKey,
+    existing: Option<&ExistingEntityView>,
     theme: &UsineTheme,
 ) -> El {
     let label = format!("{}: {}", key.kind, key.identifier);
     let id = sanitize_key_segment(&key.as_key_string());
     let id = format!("history-entity-{number}-{id}");
-    let Some(page) = entity_page(state, key) else {
+    let Some(page) = existing.and_then(entity_page) else {
         return text(label.clone())
             .key(id)
             .font(theme.mono_sm())

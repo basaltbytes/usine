@@ -682,6 +682,7 @@ fn editor_shows_only_the_current_revision_author_across_saves_and_conflicts() {
                 time: "2026-12-10T17:48:00Z".into(),
                 message: None,
                 entities: vec![],
+                existing: Vec::new(),
             }],
         })
     };

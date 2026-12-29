@@ -2144,6 +2144,7 @@ fn full_mode_backend_events_update_stores_and_reset_clears_them() {
                         time: "2026-12-08T21:40:00Z".to_owned(),
                         message: Some("Update agent".to_owned()),
                         entities: vec![ConfigurationEntityKey::new("agent", "coding-agent")],
+                        existing: Vec::new(),
                     }],
                     next_before: Some(4),
                 }),

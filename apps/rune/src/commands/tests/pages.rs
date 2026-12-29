@@ -269,6 +269,32 @@ fn a_link_to_a_loop_opens_its_drawer_before_and_after_the_loops_load() {
     }
 }
 
+/// Catches a link that opens nothing for a loop that is quarantined or waits for a restart: no read
+/// of the project's loops has it.
+#[test]
+fn a_link_to_a_loop_that_isnt_loaded_opens_its_source() {
+    let (mut rt, mut sent) = open("agents", Value::Null);
+    run(&mut rt.state, "loop.open:core/pending");
+    sent_commands(&mut sent);
+    let loaded = BackendEvent::FlowProjectLoaded {
+        project: "core".to_owned(),
+        error: None,
+        head_number: 2,
+        project_entity: None,
+        loop_entities: vec![implement()],
+    };
+    rt.update(|state, tx| state.apply_backend_event(loaded, tx));
+    frame(&mut rt);
+    assert!(rt.find("flow-loop-drawer").is_none());
+    assert!(rt.find("loop-source-back").is_some());
+    assert_eq!(rt.state.loops_ui.source.identifier, "core/pending");
+    assert!(sent_commands(&mut sent).iter().any(|command| matches!(
+        command,
+        AppCommand::LoadConfigurationEntity { kind, identifier }
+            if kind == "loop" && identifier == "core/pending"
+    )));
+}
+
 /// Catches a page that the confirmation holds back and then forgets, with its form.
 #[test]
 fn a_page_held_back_by_unsaved_changes_opens_after_discard() {

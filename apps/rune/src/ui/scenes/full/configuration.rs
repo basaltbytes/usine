@@ -372,7 +372,6 @@ pub(super) fn demo_configuration() -> ConfigurationView {
         }],
         rules: Vec::new(),
         supervisor_event_turns_today: 0,
-        plugins: Vec::new(),
         bindings: vec![
             RoleBindingView {
                 name: "operator-admin".to_owned(),

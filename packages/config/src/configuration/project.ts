@@ -1,15 +1,18 @@
 import { ProjectScope } from "@usine/core/access";
-import { type ProjectId, qualifyingProject } from "@usine/core/project";
+import { ProjectId, qualifyingProject } from "@usine/core/project";
 import { Option, Schema } from "effect";
 import {
   type ConfigurationChange,
   type ConfigurationEntityKey,
   ConfigurationRevision,
+  isInstanceLabel,
   isInstanceLabelChange,
 } from "./model.ts";
 
 const ProjectValue = Schema.Struct({ repositories: Schema.Array(Schema.String) });
 const ProjectBindingValue = Schema.Struct({ scope: ProjectScope });
+
+const decodeProjectId = Schema.decodeOption(ProjectId);
 
 // GitHub compares repository names without case.
 const canonical = (repository: string) => repository.toLowerCase();
@@ -20,11 +23,14 @@ const repositoriesOf = (value: Option.Option<Schema.Json>): ReadonlyArray<string
     onSome: ({ repositories }) => repositories.map(canonical),
   });
 
+const scopeProject = (value: Option.Option<Schema.Json>) =>
+  Option.map(
+    Option.flatMap(value, Schema.decodeUnknownOption(ProjectBindingValue)),
+    ({ scope }) => scope.project,
+  );
+
 const bindsProject = (value: Option.Option<Schema.Json>, project: ProjectId) =>
-  Option.match(Option.flatMap(value, Schema.decodeUnknownOption(ProjectBindingValue)), {
-    onNone: () => false,
-    onSome: ({ scope }) => scope.project === project,
-  });
+  Option.contains(scopeProject(value), project);
 
 type Change = Pick<ConfigurationChange, "key" | "before" | "after">;
 
@@ -90,4 +96,50 @@ export const projectHistory = (
     if (own !== undefined) repositories = repositoriesOf(own.after);
     return changes.length === 0 ? [] : [ConfigurationRevision.make({ ...revision, changes })];
   });
+};
+
+/** An entity that the stored configuration has, with the project that it belongs to. */
+export interface ExistingEntity {
+  readonly key: ConfigurationEntityKey;
+  /** The project of the entity, or `None` for an entity of the whole instance. */
+  readonly project: Option.Option<ProjectId>;
+}
+
+/**
+ * Returns the entities that exist after the last revision of `history`, by their key. It leaves out
+ * the instance labels of earlier versions, which no read of an entity returns. `history` is every
+ * revision in ascending number order.
+ */
+export const existingEntities = (
+  history: ReadonlyArray<ConfigurationRevision>,
+): ReadonlyMap<string, ExistingEntity> => {
+  const values = new Map<string, { key: ConfigurationEntityKey; value: Schema.Json }>();
+  for (const { key, after } of history.flatMap(({ changes }) => changes))
+    if (Option.isSome(after) && !isInstanceLabel(key, after.value))
+      values.set(key.key, { key, value: after.value });
+    else values.delete(key.key);
+  const owners = new Map<string, Option.Option<ProjectId>>();
+  for (const { key, value } of values.values())
+    if (key.kind === "project")
+      for (const repository of repositoriesOf(Option.some(value)))
+        owners.set(repository, decodeProjectId(key.identifier));
+  const projectOf = ({ kind, identifier }: ConfigurationEntityKey, value: Schema.Json) => {
+    switch (kind) {
+      case "project":
+        return decodeProjectId(identifier);
+      case "loop":
+      case "label":
+        return qualifyingProject(identifier);
+      case "repository":
+        return owners.get(canonical(identifier)) ?? Option.none();
+      case "rule":
+      case "binding":
+        return scopeProject(Option.some(value));
+      default:
+        return Option.none();
+    }
+  };
+  return new Map(
+    Array.from(values, ([id, { key, value }]) => [id, { key, project: projectOf(key, value) }]),
+  );
 };

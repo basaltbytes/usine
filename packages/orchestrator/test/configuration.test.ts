@@ -14,9 +14,7 @@ import { GitHubLabelName } from "@usine/core/label";
 import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { HarnessUnavailableError } from "@usine/core/agent/capability";
 import { InstanceDirectory, InstanceId } from "@usine/core/instance";
-import { PermissionGrant, ProjectScope, RequestPermissions } from "@usine/core/access";
 import { LoopName } from "@usine/core/loop";
-import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import {
   ContainerCpus,
@@ -336,20 +334,10 @@ const workers = Layer.succeed(WorkerStatus)({
   }),
 });
 
-/** The view's service over the folder at `root`, with its current instance and store. */
-const operatorConfigurationLayer = (
-  root: InstanceDirectory,
-  sandbox: Layer.Layer<never, never, CurrentInstance> = Layer.empty,
-) =>
-  OperatorConfiguration.layer.pipe(
-    Layer.provide(Layer.mergeAll(controls, labels, polling, workers, sandbox)),
-    Layer.provideMerge(reloadableInstanceLayer(root)),
-  );
-
 const readConfigurationOf = Effect.fn("test.readConfigurationOf")(
   function* (
     instanceFiles: ReadonlyArray<readonly [string, string]>,
-    sandbox?: Layer.Layer<never, never, CurrentInstance>,
+    sandbox: Layer.Layer<never, never, CurrentInstance> = Layer.empty,
   ) {
     const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
       prefix: "usine-config-",
@@ -361,7 +349,12 @@ const readConfigurationOf = Effect.fn("test.readConfigurationOf")(
 
       return yield* (yield* OperatorConfiguration).view(instance);
     }).pipe(
-      Effect.provide(operatorConfigurationLayer(root, sandbox)),
+      Effect.provide(
+        OperatorConfiguration.layer.pipe(
+          Layer.provide(Layer.mergeAll(controls, labels, polling, workers, sandbox)),
+          Layer.provideMerge(reloadableInstanceLayer(root)),
+        ),
+      ),
       Effect.flatMap(Schema.encodeEffect(ConfigurationView)),
     );
   },
@@ -401,13 +394,6 @@ const limitFiles = files.map(([path, content]) =>
           "  ci_poll_interval: 30\n  max_attempt_minutes: 600\n  max_background_wait_minutes: 5\n  max_reattach_minutes: 45\n  allow_usage_credits: true\n  web_pages: essential\n",
         ),
       ] as const)
-    : ([path, content] as const),
-);
-
-/** The instance files with an entry for a plugin that isn't loaded. */
-const pluginFiles = files.map(([path, content]) =>
-  path === "usine.yaml"
-    ? ([path, `${content}plugins:\n  sentry:\n    package: "@usine/plugin-sentry"\n`] as const)
     : ([path, content] as const),
 );
 
@@ -778,40 +764,6 @@ describe("Configuration view", () => {
           "The configured supervisor is unavailable on this orchestrator",
         );
       }),
-  );
-
-  /**
-   * Catches the entries of the running instance, which a saved or deleted plugin doesn't reach
-   * before a restart, and the loaded plugins, of which there are none here.
-   */
-  it.effect.each([
-    { change: "saved", running: files, stored: pluginFiles, plugins: ["sentry"] },
-    { change: "deleted", running: pluginFiles, stored: files, plugins: [] },
-  ])(
-    "names the stored plugins to an instance admin only, while a $change one waits for a restart",
-    ({ running, stored, plugins }) =>
-      Effect.gen(function* () {
-        const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
-          prefix: "usine-config-",
-        });
-        const root = InstanceDirectory.make(directory);
-        yield* writeInstanceFiles(root, running);
-        yield* Effect.gen(function* () {
-          const instances = yield* CurrentInstance;
-          yield* writeInstanceFiles(root, stored);
-          const refusal = yield* Effect.flip(instances.reload);
-          assert.strictEqual(refusal._tag, "RestartRequiredError");
-          const { view } = yield* OperatorConfiguration;
-          const read = Effect.flatMap(instances.get, view);
-          assert.deepStrictEqual<ReadonlyArray<string>>((yield* read).plugins, plugins);
-          const reader = PermissionGrant.make({
-            permission: "read",
-            scope: ProjectScope.make({ project: ProjectId.make("factory") }),
-          });
-          const shown = yield* read.pipe(Effect.provideService(RequestPermissions, [reader]));
-          assert.deepStrictEqual(shown.plugins, []);
-        }).pipe(Effect.provide(operatorConfigurationLayer(root)));
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("shows each limit's own setting and the web pages", () =>

@@ -29,6 +29,15 @@ impl ConfigurationEntityKey {
     }
 }
 
+/// A changed entity that the stored configuration still has, in a revision of the history.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct ExistingEntityView {
+    pub key: ConfigurationEntityKey,
+    /// The project that the entity belongs to, or `None` for one of the whole instance.
+    #[serde(default)]
+    pub project: Option<String>,
+}
+
 /// One configuration entity read from `GET /api/configuration/entities/:kind/:identifier`.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct ConfigurationEntityView {

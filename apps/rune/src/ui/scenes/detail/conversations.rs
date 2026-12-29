@@ -48,7 +48,6 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
     state.configuration = Some(ConfigurationView {
         rules: Vec::new(),
         supervisor_event_turns_today: 0,
-        plugins: Vec::new(),
         projects: vec![ConfigProjectView {
             id: "core".to_owned(),
             name: "Core".to_owned(),

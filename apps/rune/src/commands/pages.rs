@@ -117,15 +117,34 @@ fn project_page(
             .map(|project| target(&project.project_id(), project.display_name()))
             .collect();
         // A page can belong to a project that Overview doesn't list. It still links to the others.
-        if let Some(open) = s.route.active_project()
-            && !projects.iter().any(|project| project.id == open)
+        // History links to one that waits for a restart.
+        for open in s
+            .route
+            .active_project()
+            .into_iter()
+            .chain(history_projects(s))
         {
-            let name = s.project_by_id(open).map_or(open, |p| p.display_name());
-            projects.push(target(open, name));
+            if !projects.iter().any(|project| project.id == open) {
+                let name = s.project_by_id(open).map_or(open, |p| p.display_name());
+                projects.push(target(open, name));
+            }
         }
         projects.retain(|project| shows(s, &project.id));
         projects
     })
+}
+
+/// The projects that the open **History** links to.
+fn history_projects(state: &AppState) -> impl Iterator<Item = &str> {
+    let shown = matches!(
+        state.route,
+        Route::InstanceHistory | Route::ProjectHistory { .. }
+    );
+    let revisions = state.history_ui.revisions.iter().filter(move |_| shown);
+    revisions
+        .flat_map(|revision| &revision.existing)
+        .filter(|entity| entity.key.kind == "project")
+        .map(|entity| entity.key.identifier.as_str())
 }
 
 /// During setup, only the instance's own pages link to one another.

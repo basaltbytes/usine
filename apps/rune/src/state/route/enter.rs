@@ -431,10 +431,6 @@ impl AppState {
                     self.send(AppCommand::LoadPlugins);
                 }
             }
-            Route::ProjectHistory { .. } | Route::InstanceHistory => {
-                // The entities of a revision are links while the configuration still has them.
-                self.send(AppCommand::LoadConfiguration);
-            }
             Route::Members => {
                 self.members_ui.loading = self.members_ui.members.is_empty();
             }

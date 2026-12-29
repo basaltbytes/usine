@@ -5,17 +5,15 @@ use rune::{Cx, El, Env, Runtime, TextEdit, col};
 use serde_json::json;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
-    Can, ConfigFileError, ConfigurationEntityKey, ConfigurationRevisionCan,
-    ConfigurationRevisionChange, ConfigurationRevisionSummary, ConfigurationRevisionView, Message,
-    PermissionGrant, PermissionScope, PluginView, PluginsView, QuarantinedLoopView,
-    SupervisorRuleView,
+    Can, ConfigurationEntityKey, ConfigurationRevisionCan, ConfigurationRevisionChange,
+    ConfigurationRevisionSummary, ConfigurationRevisionView, ExistingEntityView, Message,
+    PermissionGrant, PermissionScope,
 };
 use usine_rune_core::commands::{AppCommand, ConfigSection};
 
 use super::test_support::{project, show_change};
 use super::{instance_history_view, project_history_view, revision_day_label};
 use crate::state::{AppState, Route};
-use crate::ui::tests::open_page;
 use crate::ui::tests_design::is_disabled;
 use crate::ui::tests_layout::mount_scene;
 
@@ -52,6 +50,7 @@ fn make_history_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
             time: "2026-12-10T15:30:00Z".to_owned(),
             message: Some("Tune developer model".to_owned()),
             entities: vec![ConfigurationEntityKey::new("agent", "developer")],
+            existing: Vec::new(),
         },
         ConfigurationRevisionSummary {
             number: 11,
@@ -59,6 +58,7 @@ fn make_history_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
             time: "2026-12-09T09:15:00Z".to_owned(),
             message: None,
             entities: vec![ConfigurationEntityKey::new("settings", "instance")],
+            existing: Vec::new(),
         },
         ConfigurationRevisionSummary {
             number: 10,
@@ -66,6 +66,7 @@ fn make_history_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
             time: "2026-12-01T11:00:00Z".to_owned(),
             message: Some("Initial setup".to_owned()),
             entities: vec![ConfigurationEntityKey::new("project", "core")],
+            existing: Vec::new(),
         },
     ];
     state.history_ui.next_before = Some(10);
@@ -278,149 +279,86 @@ fn a_changed_persona_shows_as_the_line_diff_of_its_file() {
     assert!(!lines.iter().any(|text| text.contains("\\n")), "{lines:?}");
 }
 
-/// Catches an entity that opens nothing or the page of another scope, and a link to an entity
-/// that was deleted.
+/// Catches an entity that opens nothing or the page of another scope, and a link that follows the
+/// running configuration instead of the server: that one misses an entity that waits for a restart,
+/// and still has one whose deletion does.
 #[test]
 fn each_changed_entity_opens_its_page_while_it_exists() {
     let core = || "core".to_owned();
-    let binding = "grace-core-maintainer";
-    for (kind, identifier, page) in [
-        ("settings", "instance", Some(Route::InstanceSettings)),
+    // No entity with the name `new` is in the running configuration.
+    let new = || "new".to_owned();
+    let project = Some("core");
+    for (kind, identifier, project, page) in [
+        ("settings", "instance", None, Route::InstanceSettings),
         (
             "project",
-            "core",
-            Some(Route::ProjectSettings { project: core() }),
+            "new",
+            Some("new"),
+            Route::ProjectSettings { project: new() },
         ),
         (
             "loop",
-            "core/implement",
-            Some(Route::Loops { project: core() }),
+            "core/new",
+            project,
+            Route::Loops { project: core() },
         ),
+        ("agent", "new", None, Route::AgentDetail { agent: new() }),
+        ("worker", "new", None, Route::WorkerDetail { worker: new() }),
+        ("plugin", "new", None, Route::PluginDetail { name: new() }),
         (
-            "loop",
-            "core/refused",
-            Some(Route::Loops { project: core() }),
-        ),
-        (
-            "agent",
-            "coding-agent",
-            Some(Route::AgentDetail {
-                agent: "coding-agent".to_owned(),
-            }),
-        ),
-        (
-            "agent",
-            "legacy-agent",
-            Some(Route::AgentDetail {
-                agent: "legacy-agent".to_owned(),
-            }),
-        ),
-        (
-            "worker",
-            "eu-hetzner-1",
-            Some(Route::WorkerDetail {
-                worker: "eu-hetzner-1".to_owned(),
-            }),
-        ),
-        (
-            "plugin",
-            "sync",
-            Some(Route::PluginDetail {
-                name: "sync".to_owned(),
-            }),
+            "repository",
+            "acme/new",
+            project,
+            Route::ProjectRepository {
+                project: core(),
+                repository: "acme/new".to_owned(),
+            },
         ),
         (
             "repository",
-            "acme/core",
-            Some(Route::ProjectRepository {
-                project: core(),
-                repository: "acme/core".to_owned(),
-            }),
-        ),
-        (
-            "repository",
-            "acme/sandbox-tools",
-            Some(Route::InstanceRepository {
-                repository: "acme/sandbox-tools".to_owned(),
-            }),
+            "acme/new",
+            None,
+            Route::InstanceRepository {
+                repository: "acme/new".to_owned(),
+            },
         ),
         (
             "binding",
-            binding,
-            Some(Route::ProjectBinding {
+            "new",
+            project,
+            Route::ProjectBinding {
                 project: core(),
-                binding: binding.to_owned(),
-            }),
+                binding: new(),
+            },
         ),
         (
             "binding",
-            "operator-admin",
-            Some(Route::InstanceBinding {
-                binding: "operator-admin".to_owned(),
-            }),
+            "new",
+            None,
+            Route::InstanceBinding { binding: new() },
         ),
-        (
-            "rule",
-            "triage",
-            Some(Route::InstanceRule {
-                rule: "triage".to_owned(),
-            }),
-        ),
+        ("rule", "new", None, Route::InstanceRule { rule: new() }),
         (
             "label",
-            "core/ready",
-            Some(Route::ProjectHistory { project: core() }),
+            "core/new",
+            project,
+            Route::ProjectHistory { project: core() },
         ),
-        ("project", "deleted", None),
-        ("loop", "core/deleted", None),
-        ("agent", "deleted", None),
-        ("worker", "deleted", None),
-        // A bundled plugin stays loaded without an entry.
-        ("plugin", "github", None),
-        ("repository", "acme/deleted", None),
-        ("binding", "deleted", None),
-        ("rule", "deleted", None),
-        ("label", "core/deleted", None),
     ] {
         let key = ConfigurationEntityKey::new(kind, identifier);
         let (mut rt, mut rx) = mount_scene("history", SIZE, |state| {
-            state.history_ui.revisions[0].entities = vec![key.clone()];
-            state.plugins = Some(PluginsView {
-                plugins: vec![PluginView {
-                    name: "github".to_owned(),
-                    ..PluginView::default()
-                }],
-                ..PluginsView::default()
-            });
-            let configuration = state.configuration.as_mut().expect("configuration");
-            // An entry that waits for a restart to load.
-            configuration.plugins = vec!["sync".to_owned()];
-            configuration.quarantined_loops.push(QuarantinedLoopView {
-                name: "core/refused".to_owned(),
-                file: "projects/core/loops/refused.md".to_owned(),
-                error: ConfigFileError::default(),
-            });
-            configuration.rules.push(SupervisorRuleView {
-                name: "triage".to_owned(),
-                scope: PermissionScope::Instance,
-                stream: "issues".to_owned(),
-                paused: false,
-                active: true,
-            });
+            let revision = &mut state.history_ui.revisions[0];
+            revision.entities = vec![key.clone()];
+            revision.existing = vec![ExistingEntityView {
+                key: key.clone(),
+                project: project.map(str::to_owned),
+            }];
         });
         let entity = rt
             .elements()
             .into_iter()
             .find(|el| el.path.contains("history-entity-18-") && !el.role.is_empty())
             .map(|el| (el.role, el.path));
-        let Some(page) = page else {
-            let role = entity.map(|(role, _)| role);
-            assert!(role.is_none_or(|role| role != "link"), "{key:?}");
-            let texts = collect_texts(&rt);
-            let label = format!("{kind}: {identifier}");
-            assert!(texts.contains(&label), "{texts:?}");
-            continue;
-        };
         let (role, path) = entity.unwrap_or_else(|| panic!("no link for {key:?}"));
         assert_eq!(role, "link", "{key:?}");
         rt.click(&path);
@@ -449,6 +387,25 @@ fn each_changed_entity_opens_its_page_while_it_exists() {
             assert!(rt.state.history_ui.expanded.contains(&18), "{key:?}");
         }
     }
+
+    // The running configuration still has the deleted agent.
+    let (rt, _rx) = mount_scene("history", SIZE, |state| {
+        state.history_ui.revisions[0].existing = Vec::new();
+    });
+    let running = rt.state.configuration.as_ref().expect("configuration");
+    assert!(
+        running
+            .agents
+            .iter()
+            .any(|agent| agent.name == "coding-agent")
+    );
+    let elements = rt.elements();
+    let mut deleted = elements
+        .iter()
+        .filter(|el| el.path.contains("history-entity-18-"));
+    assert!(deleted.all(|el| el.role != "link"));
+    let label = "agent: coding-agent".to_owned();
+    assert!(collect_texts(&rt).contains(&label));
 }
 
 /// The revision whose revert the app sent since the last call.
@@ -575,37 +532,6 @@ fn a_projects_settings_link_its_reader_to_its_history() {
             "entity-view-history-project-core",
         ] {
             assert_eq!(rt.find(control).is_some(), shown, "{readable}: {control}");
-        }
-    }
-}
-
-/// Catches links that follow an old configuration, or none on a project's page, and a read of the
-/// plugins, which the server refuses to a project's reader.
-#[test]
-fn opening_history_reads_the_configuration_again() {
-    let project = "core".to_owned();
-    for page in [Route::InstanceHistory, Route::ProjectHistory { project }] {
-        for cached in [true, false] {
-            let (mut rt, mut rx) = mount_scene("agents", SIZE, |state| {
-                state.plugins = None;
-                if !cached {
-                    state.configuration = None;
-                }
-            });
-            while rx.try_recv().is_ok() {}
-            open_page(&mut rt.state, page.clone());
-            let commands: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
-            let sent = |is: fn(&AppCommand) -> bool| commands.iter().filter(|c| is(c)).count();
-            let revisions = sent(|c| {
-                let AppCommand::EnterConfigSection { section } = c else {
-                    return false;
-                };
-                matches!(section, ConfigSection::History { .. })
-            });
-            let configuration = sent(|c| matches!(c, AppCommand::LoadConfiguration));
-            let plugins = sent(|c| matches!(c, AppCommand::LoadPlugins));
-            let counts = (revisions, configuration, plugins);
-            assert_eq!(counts, (1, 1, 0), "{page:?} cached: {cached}");
         }
     }
 }

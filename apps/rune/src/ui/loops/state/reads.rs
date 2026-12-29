@@ -71,6 +71,14 @@ impl LoopsUiState {
         self.newer_yaml.retain(|id, _| stored.contains_key(id));
     }
 
+    /// Returns the loop that was asked for and that no read has, because the running configuration
+    /// doesn't load it: it's quarantined, or waits for a restart.
+    pub(crate) fn unloaded_drawer(&self, config: Option<&ConfigurationView>) -> Option<String> {
+        let id = self.drawer_loop.as_ref()?;
+        let loaded = config?.loops.iter().any(|entry| entry.name == *id);
+        (!loaded && !self.stored_loops.contains_key(id)).then(|| id.clone())
+    }
+
     /// Returns whether the drawer shows the loop or its form has a draft.
     fn holds_open(&self, id: &str) -> bool {
         self.drawer_loop.as_deref() == Some(id) || self.drafts.loops.contains_key(id)

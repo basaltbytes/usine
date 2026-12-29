@@ -6,7 +6,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, EditorSlot, PendingLeave, Route};
 use crate::theme::{UsineTheme, icons};
 
-use super::{DrawerEditorMode, LoopsViewMode};
+use super::{DrawerEditorMode, LoopsViewMode, set_view_mode};
 
 pub(crate) fn open(state: &mut AppState, identifier: &str) {
     if state.loops_ui.has_unsaved_changes() {
@@ -21,6 +21,12 @@ pub(crate) fn open(state: &mut AppState, identifier: &str) {
         kind: "loop".into(),
         identifier: identifier.into(),
     });
+}
+
+/// Opens the source of a loop that the running configuration doesn't load, and so has no form.
+pub(crate) fn open_unloaded(state: &mut AppState, identifier: &str) {
+    set_view_mode(state, LoopsViewMode::List);
+    open(state, identifier);
 }
 
 pub(super) fn view(state: &AppState, project: &str, theme: &UsineTheme) -> El {

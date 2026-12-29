@@ -34,7 +34,7 @@ pub(crate) use actions::{
     shows_flow,
 };
 pub use actions::{handle_key, handle_key_up};
-pub(crate) use source::open as open_source;
+pub(crate) use source::{open as open_source, open_unloaded};
 pub use state::{
     DrawerEditorMode, LabelFormState, LoopsUiState, LoopsViewMode, discard_flow_changes,
     open_label_popover, open_loop_drawer,

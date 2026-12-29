@@ -45,7 +45,7 @@ import { AgentModelWarnings } from "./model-warnings.ts";
 import { Can } from "@usine/core/can";
 import { LabelPreflightFinding } from "../needs/label-preflight.ts";
 import { MachineView, ProvisionerView, ProvisioningPauseView } from "../workers.ts";
-import { PluginName, StreamName, streamViewFields } from "@usine/core/plugin";
+import { StreamName, streamViewFields } from "@usine/core/plugin";
 
 /** A Loop's selector as written: the repositories and registry tags. */
 export class LoopSelectorView extends Schema.Class<
@@ -589,14 +589,6 @@ export class ConfigurationView extends Schema.Class<
     Schema.withConstructorDefault(Effect.succeed(0)),
   ),
   bindings: Schema.Array(RoleBinding).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed([])),
-    Schema.withConstructorDefault(Effect.succeed([])),
-  ),
-  /**
-   * The names of the plugins that the stored configuration has an entry for, whether or not the
-   * server loaded them. A change that waits for a restart is included.
-   */
-  plugins: Schema.Array(PluginName).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
     Schema.withConstructorDefault(Effect.succeed([])),
   ),

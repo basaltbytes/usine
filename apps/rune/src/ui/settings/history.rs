@@ -365,7 +365,8 @@ fn render_revision_card(
         );
 
     for entity in &rev.entities {
-        meta_row = meta_row.child(entity_link(state, number, entity, theme));
+        let existing = rev.existing.iter().find(|existing| existing.key == *entity);
+        meta_row = meta_row.child(entity_link(number, entity, existing, theme));
     }
 
     let header = row()

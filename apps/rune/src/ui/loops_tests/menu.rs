@@ -65,6 +65,7 @@ fn editing_loop_tools_writes_the_full_source_and_reloads_the_form() {
                     time: "2026-12-10T17:48:00Z".into(),
                     message: None,
                     entities: vec![],
+                    existing: Vec::new(),
                 }],
             }),
             tx,
