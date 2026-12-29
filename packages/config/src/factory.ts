@@ -24,6 +24,7 @@ import {
   BoxdRegion,
   BoxdSnapshotName,
   BoxdEgressAllowlist,
+  boxdSignInsReachMachine,
   BoatSnapshotName,
   TailnetAddress,
   CloudflareImageName,
@@ -390,14 +391,7 @@ export class BoxdProvisioner extends Schema.Class<
      * still loads, and preflight warns that it has no effect.
      */
     reuse: ProvisionerReuseFromYaml,
-  }).check(
-    Schema.makeFilter(
-      ({ isolated, managedSignIns }) =>
-        !managedSignIns ||
-        !isolated ||
-        "provisioner.managed_sign_ins: true requires provisioner.isolated: false because boxd isolated machines receive no sign-ins",
-    ),
-  ),
+  }).check(boxdSignInsReachMachine),
 ) {}
 
 /** The provider that creates machines for an SSH worker; `provider` selects it. */

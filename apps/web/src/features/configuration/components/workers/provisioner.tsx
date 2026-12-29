@@ -1,6 +1,7 @@
 import type { WorkerConfigurationView } from "@usine/api/configuration";
 import { Fact, Facts, Unset } from "~/features/configuration/components/section";
 import { Variable } from "~/features/configuration/components/workers/variable";
+import { managedSignInsCopy } from "~/features/configuration/strings";
 import { providerLabel } from "~/lib/workers/strings";
 
 type BoxdFactsProps = {
@@ -29,8 +30,12 @@ const BoxdFacts = ({ provisioner }: BoxdFactsProps) => (
     <Fact label="Isolation">
       {provisioner.isolated ? "Isolated" : <Unset>The snapshot's</Unset>}
     </Fact>
-    <Fact label="Managed sign-ins">
-      {provisioner.managedSignIns ? "Enabled" : <Unset>Disabled</Unset>}
+    <Fact label={managedSignInsCopy.label}>
+      {provisioner.managedSignIns ? (
+        managedSignInsCopy.enabled
+      ) : (
+        <Unset>{managedSignInsCopy.disabled}</Unset>
+      )}
     </Fact>
   </>
 );

@@ -20,7 +20,12 @@ import {
 } from "../../executor.ts";
 import { type FinishedChecks, keepingProgress } from "../../harness-preflight.ts";
 import { machineCredentialRoute, provisionedApiKey } from "../api-keys.ts";
-import { machineReuseOf, type SshMachine, type SshWorkerAddress } from "../model.ts";
+import {
+  hasBoxdManagedSignIns,
+  machineReuseOf,
+  type SshMachine,
+  type SshWorkerAddress,
+} from "../model.ts";
 import type { SshWorkerEntry } from "../workers.ts";
 
 /** The machine preflight of `sshMachinePreflightFor`. */
@@ -36,8 +41,8 @@ export type VerifyMachine = (
 /**
  * Returns the error for the first brain in `brains` that can't authenticate on a provisioned
  * machine: one whose model's provider credential is neither at the Gateway nor in the
- * provisioner's `api_keys`, unless the worker opts into boxd-managed sign-ins and the harness
- * supports `host-login`.
+ * provisioner's `api_keys`, unless the worker opts in to boxd-managed sign-ins and the harness's
+ * containers can use one.
  */
 export const harnessCredentialGap = (
   catalog: HarnessCatalog,
@@ -52,7 +57,7 @@ export const harnessCredentialGap = (
       onNone: () => listed,
       onSome: (provider) => [provider],
     });
-    const head = `${label} on provisioned worker "${worker}" has no credential, because provisioned machines have no stored login.`;
+    const head = `${label} on provisioned worker "${worker}" has no credential, because ${hasBoxdManagedSignIns(entry.address) ? "its attempts can't use a boxd-managed sign-in" : "provisioned machines have no stored login"}.`;
     const keys = providers.map(({ id }) => `provisioner.api_keys.${id}`).join(" or ");
     return Option.isSome(entry.gateway)
       ? `${head} Add ${providers.map(({ slot }) => slot).join(" or ")} to the gateway's llm_providers, with a subscription credential or an API key on the gateway, or set ${keys}.`

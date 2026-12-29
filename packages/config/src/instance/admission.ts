@@ -6,6 +6,7 @@ import {
   catalog,
   codingAgent,
   type HarnessCatalog,
+  type MachineCredentials,
 } from "@usine/agents/harness";
 import { BrainSpec, Effort, type Harness, ModelId } from "@usine/core/agent/brain";
 import { Array as Arr, Option, Result } from "effect";
@@ -21,33 +22,20 @@ export interface BrainRefusal {
   readonly problem: ConfigFileError;
 }
 
-const supportsContainerHostLogin = (harnesses: HarnessCatalog, harness: Harness): boolean =>
-  Option.exists(harnesses.get(harness), ({ capabilities }) =>
-    capabilities.some(
-      (profile) =>
-        profile.placements.includes("container") && profile.credentials.includes("host-login"),
-    ),
-  );
-
-const provisionedCredentialRoute = (
-  harnesses: HarnessCatalog,
-  provisioner: Extract<UsineConfig["workers"][number], { readonly kind: "ssh" }>["provisioner"],
-  harness: Harness,
-): "api-key" | "host-login" =>
-  Option.match(provisioner, {
-    onNone: () => "host-login",
-    onSome: (settings) => {
-      switch (settings.provider) {
-        case "boxd":
-          return settings.managedSignIns && supportsContainerHostLogin(harnesses, harness)
-            ? "host-login"
-            : "api-key";
-        case "hetzner":
-        case "boat":
-          return "api-key";
-      }
-    },
-  });
+/** Returns the credentials that `worker` gives the sessions on its machines. */
+const machineCredentials = ({
+  gateway,
+  provisioner,
+}: Extract<UsineConfig["workers"][number], { readonly kind: "ssh" }>): MachineCredentials => ({
+  llmProviders: Option.match(gateway, {
+    onNone: () => [],
+    onSome: ({ llmProviders }) => llmProviders,
+  }),
+  provisioned: Option.map(provisioner, (settings) => ({
+    apiKeys: settings.apiKeys,
+    managedSignIns: settings.provider === "boxd" && settings.managedSignIns,
+  })),
+});
 
 const brainRefusals = (
   config: UsineConfig,
@@ -57,11 +45,6 @@ const brainRefusals = (
   agents.flatMap((file) =>
     config.workers.flatMap((worker) => {
       const brain = file.agent.brain;
-      const gateway =
-        worker.kind === "ssh" &&
-        Option.exists(worker.gateway, ({ llmProviders }) =>
-          Option.isSome(harnesses.modelGatewayProvider(brain, llmProviders)),
-        );
       const context = AdmissionContext.make({
         placement:
           worker.kind === "local"
@@ -71,12 +54,11 @@ const brainRefusals = (
               : worker.kind === "ssh"
                 ? "container"
                 : "ssh",
-        credential: gateway
-          ? "gateway"
-          : worker.kind === "cloudflare"
-            ? "api-key"
-            : worker.kind === "ssh"
-              ? provisionedCredentialRoute(harnesses, worker.provisioner, brain.harness)
+        credential:
+          worker.kind === "ssh"
+            ? harnesses.machineRoute(brain, machineCredentials(worker))
+            : worker.kind === "cloudflare"
+              ? "api-key"
               : "host-login",
       });
       const admitted = admitBrain(harnesses, codingAgent, brain, context);

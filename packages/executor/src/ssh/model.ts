@@ -13,6 +13,7 @@ import {
   BoxdRegion,
   BoxdSnapshotName,
   BoxdEgressAllowlist,
+  boxdSignInsReachMachine,
   type BoatSnapshotName,
   TailnetAddress,
   type ContainerCpus,
@@ -40,14 +41,14 @@ import {
 import {
   type Brand,
   Option,
-  Predicate,
-  Redacted,
+  type Redacted,
   Schema,
   type Duration,
   type Effect,
   type Ref,
 } from "effect";
 import type { HarnessProbe } from "../harness-preflight.ts";
+import { RedactedString } from "../redacted-string.ts";
 import type { RemoteMachine } from "../remote/machine.ts";
 import type { GatewayAdmin } from "./gateway/admin.ts";
 import type { GatewayLlmPrefixes } from "./gateway/environment.ts";
@@ -137,12 +138,6 @@ export interface BoatProvisioner {
   readonly reuse: Option.Option<ProvisionerReuse>;
 }
 
-const RedactedString = Schema.declare(
-  (input): input is Redacted.Redacted<string> =>
-    Redacted.isRedacted(input) && input.pipe(Redacted.value, Predicate.isString),
-  { expected: "Redacted<string>" },
-);
-
 const BoxdTailnetSchema = Schema.Struct({
   gatewayAddress: TailnetAddress,
   clientId: RedactedString,
@@ -187,14 +182,7 @@ export class BoxdProvisioner extends Schema.Class<
      * about, or `None`.
      */
     ignoredReuse: Schema.Option(ProvisionerReuse),
-  }).check(
-    Schema.makeFilter(
-      ({ isolated, managedSignIns }) =>
-        !managedSignIns ||
-        !isolated ||
-        "provisioner.managed_sign_ins: true requires provisioner.isolated: false because boxd isolated machines receive no sign-ins",
-    ),
-  ),
+  }).check(boxdSignInsReachMachine),
 ) {}
 
 export type SshProvisioner = HetznerProvisioner | BoatProvisioner | BoxdProvisioner;

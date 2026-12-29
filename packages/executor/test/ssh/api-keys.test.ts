@@ -1,9 +1,14 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
-import { catalog } from "@usine/agents/harness";
+import {
+  CapabilityProfile,
+  catalog,
+  HarnessCatalog,
+  HarnessDescriptor,
+} from "@usine/agents/harness";
 import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { anthropic, openai, opencodeGo } from "@usine/core/agent/provider";
-import { Option, Redacted } from "effect";
+import { Array as Arr, Option, Redacted } from "effect";
 import { machineCredentialRoute, provisionedApiKey } from "../../src/ssh/api-keys.ts";
 import type { SshWorkerAddress } from "../../src/ssh/model.ts";
 import { gatewayAddress } from "./gateway/support.ts";
@@ -138,16 +143,31 @@ describe("provisioned attempt API keys", () => {
       assert.strictEqual(machineCredentialRoute(catalog, unmanaged, brain), "api-key");
     }
 
-    // Non-isolated boxd with managedSignIns: true selects host-login only for harnesses that
-    // support host-login in containers, and keeps gateway / api-key precedence.
+    // Antigravity's managed sign-in holds a refresh token, which must not reach a container, and
+    // OpenCode has no login. Neither may select host-login.
     const managed = boxdWorker({ isolated: false, managedSignIns: true });
-    for (const brain of [claudeBrain, codexBrain, antigravityBrain]) {
+    for (const brain of [claudeBrain, codexBrain]) {
       assert.strictEqual(machineCredentialRoute(catalog, managed, brain), "host-login");
     }
-    assert.strictEqual(
-      machineCredentialRoute(catalog, managed, opencodeBrain("gpt-test")),
-      "api-key",
-    );
+    for (const brain of [antigravityBrain, opencodeBrain("gpt-test")]) {
+      assert.strictEqual(machineCredentialRoute(catalog, managed, brain), "api-key");
+    }
+
+    // A harness that logs in only outside containers keeps the api-key route.
+    const claude = Option.getOrThrow(catalog.get(claudeBrain.harness));
+    const localLogin = HarnessCatalog.make({
+      descriptors: [
+        HarnessDescriptor.make({
+          ...claude,
+          capabilities: Arr.map(claude.capabilities, (profile) =>
+            profile.credentials.includes("host-login") && profile.placements.includes("container")
+              ? CapabilityProfile.make({ ...profile, placements: ["local"] })
+              : profile,
+          ),
+        }),
+      ],
+    });
+    assert.strictEqual(machineCredentialRoute(localLogin, managed, claudeBrain), "api-key");
 
     const mixed = boxdWorker(
       {
@@ -159,6 +179,5 @@ describe("provisioned attempt API keys", () => {
     );
     assert.strictEqual(machineCredentialRoute(catalog, mixed, claudeBrain), "gateway");
     assert.strictEqual(machineCredentialRoute(catalog, mixed, codexBrain), "api-key");
-    assert.strictEqual(machineCredentialRoute(catalog, mixed, antigravityBrain), "host-login");
   });
 });

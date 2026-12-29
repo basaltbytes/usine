@@ -601,6 +601,20 @@ export const boxdEgressAdmits = (entries: ReadonlyArray<string>, host: string): 
       : entry === host,
   );
 
+/** Rejects boxd-managed sign-ins on isolated machines, which receive none. */
+export const boxdSignInsReachMachine = Schema.makeFilter(
+  ({
+    isolated,
+    managedSignIns,
+  }: {
+    readonly isolated: boolean;
+    readonly managedSignIns: boolean;
+  }) =>
+    !managedSignIns ||
+    !isolated ||
+    "provisioner.managed_sign_ins: true requires provisioner.isolated: false because boxd isolated machines receive no sign-ins",
+);
+
 /** A Tailscale IPv4 address in 100.64.0.0/10. */
 export const TailnetAddress = Schema.String.check(
   Schema.isPattern(

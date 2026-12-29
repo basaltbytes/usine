@@ -1,4 +1,4 @@
-import type { HarnessCatalog } from "@usine/agents/harness";
+import type { HarnessCatalog, MachineCredentialRoute } from "@usine/agents/harness";
 import type { RemoteHost } from "@usine/agents/child-host";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { HarnessModels } from "@usine/core/agent/capability";
@@ -21,7 +21,6 @@ import {
 import { verifyLinuxMemory } from "../memory-preflight.ts";
 import type { RemoteCommands } from "../remote/commands.ts";
 import { loginFiles } from "../remote/container.ts";
-import type { MachineCredentialRoute } from "../remote/machine.ts";
 import { verifyKernelLog } from "../remote/memory.ts";
 import { classifyDiskFull } from "../disk-full.ts";
 import { machineCredentialRoute } from "./api-keys.ts";

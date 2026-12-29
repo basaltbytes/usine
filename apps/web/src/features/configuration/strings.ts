@@ -496,6 +496,13 @@ export const workerFormCopy = {
   checkInterval: "Machine check interval (seconds)",
 };
 
+/** The managed sign-ins fact in the details of a boxd worker. */
+export const managedSignInsCopy = {
+  label: "Managed sign-ins",
+  enabled: "Enabled",
+  disabled: "Disabled",
+};
+
 export const loopFormCopy = {
   item: "Item access",
   itemModes: { exclusive: "Exclusive", shared: "Shared" },

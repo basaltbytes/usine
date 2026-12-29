@@ -51,6 +51,7 @@ workers:
         const decoded = yield* Schema.decodeEffect(UsineConfig)(encoded);
         assert.deepStrictEqual(decoded, managedSignIns);
 
+        // The gateway holds Anthropic's slot second, and doesn't hold Google's.
         const gatewayBypass = yield* parser
           .parseUsineYaml(
             InstancePath.make("usine.yaml"),
@@ -64,7 +65,7 @@ workers:
       domain: gw.test
       destination: gateway
       admin_token_env: GW_TOKEN
-      llm_providers: [anthropic-messages]
+      llm_providers: [openai-responses, anthropic-messages]
     provisioner:
       provider: boxd
       token_env: BOXD_API_KEY
@@ -72,7 +73,7 @@ workers:
       isolated: false
       managed_sign_ins: true
       tailnet: { gateway_address: 100.64.0.2, client_id_env: TS_ID, client_secret_env: TS_SECRET }
-      egress: ["*.tailscale.com", api.anthropic.com, chatgpt.com]
+      egress: ["*.tailscale.com", accounts.google.com, api.anthropic.com]
 `,
           )
           .pipe(Effect.flip);

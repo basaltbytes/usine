@@ -1,11 +1,17 @@
-import type { HarnessCatalog, HarnessCredential, HarnessDescriptor } from "@usine/agents/harness";
-import type { BrainSpec, Harness } from "@usine/core/agent/brain";
+import type {
+  HarnessCatalog,
+  HarnessCredential,
+  HarnessDescriptor,
+  MachineCredentialRoute,
+  MachineCredentials,
+} from "@usine/agents/harness";
+import type { BrainSpec } from "@usine/core/agent/brain";
 import type { ModelProvider } from "@usine/core/agent/provider";
 import type { AttemptId } from "@usine/core/attempt";
 import { Effect, Option, Redacted } from "effect";
 import type { ExecutorOperation } from "../executor.ts";
 import { type RemoteCommands, sendingShell } from "../remote/commands.ts";
-import type { MachineCredentialRoute, RemoteAccess } from "../remote/machine.ts";
+import type { RemoteAccess } from "../remote/machine.ts";
 import { type AttemptHomes, attemptHomeIn } from "./attempt-homes.ts";
 import { writeMachineFiles } from "./gateway/attachments.ts";
 import {
@@ -15,18 +21,26 @@ import {
   type SshWorkerAddress,
 } from "./model.ts";
 
-/**
- * Returns whether the Gateway holds the slot of the provider of `brain`'s model, and so injects the
- * credential that each Attempt's session of `brain` uses.
- */
-const gatewayHolds = (
-  catalog: HarnessCatalog,
-  gateway: Option.Option<Pick<MachineGateway, "settings">>,
-  brain: BrainSpec,
-): boolean =>
-  Option.exists(gateway, ({ settings }) =>
-    Option.isSome(catalog.modelGatewayProvider(brain, settings.llmProviders)),
-  );
+/** Returns the credentials that a Worker gives the sessions on its machines. */
+const machineCredentials = ({ address, gateway }: WorkerCredentialSource): MachineCredentials => ({
+  llmProviders: Option.match(gateway, {
+    onNone: () => [],
+    onSome: ({ settings }) => settings.llmProviders,
+  }),
+  provisioned:
+    address.machine._tag === "Provisioned"
+      ? Option.some({
+          apiKeys: address.machine.provisioner.apiKeys,
+          managedSignIns: hasBoxdManagedSignIns(address),
+        })
+      : Option.none(),
+});
+
+/** The settings of a Worker that decide how its sessions authenticate. */
+interface WorkerCredentialSource {
+  readonly address: SshWorkerAddress;
+  readonly gateway: Option.Option<Pick<MachineGateway, "settings">>;
+}
 
 /** A provider API key that an Attempt gets, and its provider. */
 export interface ProvisionedApiKey {
@@ -42,58 +56,28 @@ export interface ProvisionedApiKey {
  */
 export const provisionedApiKey = (
   catalog: HarnessCatalog,
-  worker: {
-    readonly address: SshWorkerAddress;
-    readonly gateway: Option.Option<Pick<MachineGateway, "settings">>;
-  },
+  worker: WorkerCredentialSource,
   brain: BrainSpec,
 ): Option.Option<ProvisionedApiKey> => {
   const { machine } = worker.address;
-  if (machine._tag !== "Provisioned" || gatewayHolds(catalog, worker.gateway, brain))
-    return Option.none();
+  if (machine._tag !== "Provisioned") return Option.none();
   const { apiKeys } = machine.provisioner;
-  return Option.flatMap(catalog.get(brain.harness), ({ apiKeyProviders }) =>
-    Option.flatMap(
-      Option.filter(catalog.modelProvider(brain), ({ id }) =>
-        apiKeyProviders.some((reached) => reached.id === id),
-      ),
-      (provider) =>
-        Option.map(Option.fromUndefinedOr(apiKeys[provider.id]), (key) => ({ provider, key })),
-    ),
+  return Option.flatMap(
+    catalog.provisionedKeyProvider(brain, machineCredentials(worker)),
+    (provider) =>
+      Option.map(Option.fromUndefinedOr(apiKeys[provider.id]), (key) => ({ provider, key })),
   );
 };
 
-/** Returns whether `harness` supports `host-login` inside a worker container. */
-const supportsContainerHostLogin = (catalog: HarnessCatalog, harness: Harness): boolean =>
-  Option.exists(catalog.get(harness), ({ capabilities }) =>
-    capabilities.some(
-      (profile) =>
-        profile.placements.includes("container") && profile.credentials.includes("host-login"),
-    ),
-  );
-
 /**
- * Returns how each Attempt's session of `brain` authenticates on a Worker's machine: through the
- * Gateway if it holds the slot of the model's provider; on a provisioned Worker, with the
- * provisioner's API key if set, with `host-login` only when boxd-managed sign-ins are enabled and
- * the harness supports `host-login` in containers, and `"api-key"` otherwise so containers never
- * mount host login files unless opted in; and on a long-lived Worker, with the SSH user's login.
+ * Returns how each Attempt's session of `brain` authenticates on a Worker's machine, by the rule of
+ * `HarnessCatalog.machineRoute`, which admission applies too.
  */
 export const machineCredentialRoute = (
   catalog: HarnessCatalog,
-  worker: {
-    readonly address: SshWorkerAddress;
-    readonly gateway: Option.Option<Pick<MachineGateway, "settings">>;
-  },
+  worker: WorkerCredentialSource,
   brain: BrainSpec,
-): MachineCredentialRoute => {
-  if (gatewayHolds(catalog, worker.gateway, brain)) return "gateway";
-  if (worker.address.machine._tag !== "Provisioned") return "host-login";
-  if (Option.isSome(provisionedApiKey(catalog, worker, brain))) return "api-key";
-  return hasBoxdManagedSignIns(worker.address) && supportsContainerHostLogin(catalog, brain.harness)
-    ? "host-login"
-    : "api-key";
-};
+): MachineCredentialRoute => catalog.machineRoute(brain, machineCredentials(worker));
 
 /** A harness that gets a provider API key, and the recipe of its configuration. */
 interface KeyedHarness extends ProvisionedApiKey {

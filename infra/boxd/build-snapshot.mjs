@@ -447,6 +447,8 @@ export const build = async (
         throw new Error(
           "boxd didn't record the egress allowlist in the temporary machine's spec, so the snapshot would start unrestricted",
         );
+    } else {
+      log("Kept egress unrestricted for --no-egress; the snapshot gets no egress allowlist");
     }
     log(`Saving snapshot ${options.snapshot}`);
     await saveSnapshot(boxd, machine.id, options.snapshot, {

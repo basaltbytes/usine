@@ -16,7 +16,6 @@ import {
   GatewayDomain,
   SshIdentityFile,
   SshDestination,
-  TailnetAddress,
 } from "@usine/core/worker";
 import { completes, StubStorage, stubAttemptRuntime } from "@usine/durable/testing";
 import {
@@ -26,14 +25,13 @@ import {
   HostFilePath,
 } from "@usine/gateway";
 import { Deferred, Duration, Effect, Fiber, Layer, Logger, Option, Redacted, Schema } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
 import {
   CheckoutRequest,
   hostLoginLockLayer,
   Executor,
   WorkerMachines,
 } from "../../../src/executor.ts";
-import type { ProvisionerTailnet, SshWorkerAddress } from "../../../src/ssh/model.ts";
+import type { SshWorkerAddress } from "../../../src/ssh/model.ts";
 import { tailscaleClientFor } from "../../../src/ssh/provisioner/tailnet/client.ts";
 import { boatDriverFor } from "../../../src/ssh/provisioner/boat.ts";
 import { layer as sshLayer } from "../../../src/ssh/ssh.ts";
@@ -50,62 +48,8 @@ import {
   WORKER,
 } from "../support.ts";
 import { BOAT_TEST_API, fakeProviders } from "./fake-providers.ts";
+import { fakeTailnet, tailnet } from "./fake-tailnet.ts";
 import { boatSettings, boxdSettings } from "./support.ts";
-
-const tailnet: ProvisionerTailnet = {
-  gatewayAddress: TailnetAddress.make("100.64.0.2"),
-  clientId: Redacted.make("test-client"),
-  clientSecret: Redacted.make("test-client-secret"),
-};
-
-const fakeTailnet = () => {
-  const calls: Array<{ method: string; path: string; body: string }> = [];
-  const state = { refuseKeys: false, gatewayAnswers: true };
-  const over = <E, R>(underlying: Layer.Layer<HttpClient.HttpClient, E, R>) =>
-    Layer.effect(
-      HttpClient.HttpClient,
-      Effect.gen(function* () {
-        const fallback = yield* HttpClient.HttpClient;
-        return HttpClient.make((request, url) => {
-          if (url.hostname !== "api.tailscale.com" && url.hostname !== tailnet.gatewayAddress)
-            return fallback.execute(request);
-          calls.push({
-            method: request.method,
-            path: url.pathname,
-            body:
-              request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "",
-          });
-          const response =
-            url.hostname === tailnet.gatewayAddress
-              ? new Response("", {
-                  status: 401,
-                  headers:
-                    state.gatewayAnswers && request.headers.host === "git.gw.test"
-                      ? { "x-usine-gateway-refusal": "missing-caller-token" }
-                      : {},
-                })
-              : url.pathname.endsWith("/oauth/token")
-                ? Response.json({ access_token: "test-access-token" })
-                : request.method === "DELETE"
-                  ? Response.json({})
-                  : state.refuseKeys
-                    ? Response.json(
-                        { error: "test-client-secret must not appear in an error" },
-                        { status: 403 },
-                      )
-                    : Response.json({ id: "key-id", key: "tskey-auth-test" });
-          return Effect.succeed(HttpClientResponse.fromWeb(request, response));
-        });
-      }),
-    ).pipe(Layer.provide(underlying));
-  const layer = over(
-    Layer.succeed(
-      HttpClient.HttpClient,
-      HttpClient.make(() => Effect.die(new Error("unexpected HTTP request"))),
-    ),
-  );
-  return { calls, state, over, layer };
-};
 
 const providers = {
   "anthropic-messages": LlmProvider.make({
