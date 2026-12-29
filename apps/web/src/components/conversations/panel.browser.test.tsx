@@ -7,7 +7,6 @@ import { CommitSha } from "@usine/core/repository";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
-import { ChangeNotice } from "@usine/api/changes";
 import { PostedView } from "@usine/api/conversation";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -24,7 +23,9 @@ import {
   answered,
   answeredConversation,
   conversationId,
+  conversationNotice,
   conversationOf,
+  conversationOperator,
   conversationProject,
   type ConversationServer,
   encodedResponse,
@@ -45,10 +46,6 @@ import "~/index.css";
 let browser: ConversationBrowser;
 let server: ConversationServer;
 
-const operator: ReadonlyArray<PermissionGrant> = [
-  Grant.make({ permission: "read", scope: conversationProject }),
-  Grant.make({ permission: "operate", scope: conversationProject }),
-];
 const viewer: ReadonlyArray<PermissionGrant> = [
   Grant.make({ permission: "read", scope: conversationProject }),
 ];
@@ -72,18 +69,14 @@ const overviewOf = (permissions: ReadonlyArray<PermissionGrant>) => {
   });
 };
 
-const mount = (path: string, permissions = operator) => {
+const mount = (
+  path: string,
+  permissions: ReadonlyArray<PermissionGrant> = conversationOperator,
+) => {
   const overview = overviewOf(permissions);
   seedViews(browser.queryClient, overview);
   return browser.visit({ path, session: sessionOf(permissions, ada), overview });
 };
-
-const notice = (revision: number) =>
-  ChangeNotice.make({
-    revision,
-    reset: false,
-    changes: [{ kind: "conversation", id: conversationId }],
-  });
 
 const panel = () => page.getByRole("dialog");
 const list = () => page.getByRole("region", { name: "Conversations" });
@@ -290,7 +283,7 @@ it("updates conversation totals and the last turn cost when the supervisor finis
       },
     ]),
   );
-  await invalidateChanges(browser.queryClient, notice(2));
+  await invalidateChanges(browser.queryClient, conversationNotice(2));
   const usage = panel().getByRole("button", { name: /12\.3K tokens · \$1\.25/u });
   await expect.element(usage.getByText("Last turn: 345 tokens · $0.25")).toBeVisible();
   await usage.hover();
@@ -377,7 +370,7 @@ it("streams a running turn's text and tool call, then shows the answer once", as
     ]),
   );
   server.requests.length = 0;
-  await invalidateChanges(browser.queryClient, notice(2));
+  await invalidateChanges(browser.queryClient, conversationNotice(2));
   await expect.element(messages().getByText("waiting for approval")).toBeVisible();
   expect(server.requests.filter((request) => request.includes("/events"))).toEqual([
     `GET /api/conversations/${conversationId}/events?after=2`,
@@ -411,7 +404,7 @@ it("completes unfinished Markdown only in the last text of a running turn", asyn
   expect(messages().element().querySelector("strong")?.textContent).toBe("Waiting");
 
   server.conversations.set(conversationId, answeredConversation());
-  await invalidateChanges(browser.queryClient, notice(2));
+  await invalidateChanges(browser.queryClient, conversationNotice(2));
   await expect.element(messages().getByText("**Waiting", { exact: true })).toBeVisible();
 });
 
@@ -433,7 +426,7 @@ it("shows only the latest reasoning line as status and keeps earlier reasoning w
     { tool: "detail", input: { runId: "run-7431" }, outcome: "running" as const },
   ];
   runningWithCalls(steps);
-  await invalidateChanges(browser.queryClient, notice(2));
+  await invalidateChanges(browser.queryClient, conversationNotice(2));
   await expect.element(status).toHaveTextContent("Checking the run.");
   await expect.element(messages().getByText("Running detail")).toBeVisible();
   expect(messages().getByText(first.reasoning).elements()).toHaveLength(0);
@@ -445,7 +438,7 @@ it("shows only the latest reasoning line as status and keeps earlier reasoning w
   expect(toolRows().elements()).toHaveLength(2);
 
   server.conversations.set(conversationId, answeredConversation());
-  await invalidateChanges(browser.queryClient, notice(3));
+  await invalidateChanges(browser.queryClient, conversationNotice(3));
   await expect.element(messages().getByText("It waits for approval.")).toBeVisible();
   await expect.element(status).not.toBeInTheDocument();
   await expect.element(messages().getByText(first.reasoning)).toBeVisible();

@@ -1,53 +1,30 @@
 // @module-tag timing
-import { sessionOf } from "~/lib/testing/access";
 import { keyboardTooltipText, tooltipText } from "~/lib/testing/tooltip";
-import { PermissionGrant } from "@usine/core/access";
 import { ContextUsage } from "@usine/core/agent/session";
 import { Succeeded } from "@usine/core/conversation";
-import { ChangeNotice } from "@usine/api/changes";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import {
   conversationBrowser,
   type ConversationBrowser,
+  visitAsOperator,
 } from "~/components/conversations/browser-fixture";
-import { seedViews } from "~/features/projects/views-fixture";
 import { invalidateChanges } from "~/lib/changes";
 import {
   ada,
   answered,
   computerView,
   conversationId,
+  conversationNotice,
   conversationOf,
-  conversationProject,
   reportedUsage,
   running,
 } from "~/lib/conversations/fixture";
-import { taskOverview } from "~/lib/tasks/fixture";
 import "~/index.css";
 
 let browser: ConversationBrowser;
 
-const operator = (["read", "operate"] as const).map((permission) =>
-  PermissionGrant.make({ permission, scope: conversationProject }),
-);
-
-const visit = async () => {
-  const overview = taskOverview();
-  seedViews(browser.queryClient, overview);
-  await browser.visit({
-    path: `/tokens?conversation=${conversationId}`,
-    session: sessionOf(operator, ada),
-    overview,
-  });
-};
-
-const notice = (revision: number) =>
-  ChangeNotice.make({
-    revision,
-    reset: false,
-    changes: [{ kind: "conversation", id: conversationId }],
-  });
+const visit = () => visitAsOperator(browser, `/tokens?conversation=${conversationId}`);
 
 const panel = () => page.getByRole("dialog");
 const composer = () => page.getByRole("textbox", { name: "Message" });
@@ -59,8 +36,11 @@ beforeEach(async () => {
 
 afterEach(() => browser.close());
 
-/** Serves two turns; the second runs without a usage report, or has ended with `context`. */
-const serveContext = (context?: ContextUsage) => {
+/**
+ * Serves two turns; the second runs without a usage report, or has ended with `context`. Then
+ * serves the turns `later`.
+ */
+const serveContext = (context?: ContextUsage, later: Parameters<typeof conversationOf>[0] = []) => {
   const followUp = { turn: "t-2", member: ada, text: "What next?", minute: 3 };
   browser.server.conversations.set(
     conversationId,
@@ -78,6 +58,7 @@ const serveContext = (context?: ContextUsage) => {
             ...followUp,
             state: Succeeded.make({ ...answered(3), usage: reportedUsage(18000, 1, { context }) }),
           },
+      ...later,
     ]),
   );
 };
@@ -90,6 +71,20 @@ it("names the context window ring and gives its token counts on hover and keyboa
   await expect.element(contextRing()).toHaveAttribute("aria-valuetext", detail);
   expect(await tooltipText(contextRing())).toBe(detail);
   expect(await keyboardTooltipText(contextRing())).toBe(detail);
+});
+
+it("keeps the last report in the context window ring on a phone while the next turn runs", async () => {
+  await page.viewport(375, 740);
+  serveContext(ContextUsage.make({ used: 120000, window: 200000 }), [
+    { turn: "t-3", member: ada, text: "Check again.", minute: 5, state: running(5) },
+  ]);
+  await visit();
+  await expect.element(panel().getByRole("button", { name: "Stop" })).toBeVisible();
+  const detail = "120,000 of 200,000 tokens in the context window";
+  await expect.element(contextRing()).toHaveAttribute("aria-valuetext", detail);
+  await expect.element(contextRing()).toHaveAttribute("aria-valuenow", "120000");
+  expect(await tooltipText(contextRing())).toBe(detail);
+  await expect.element(panel().getByRole("button", { name: "Stop" })).toBeVisible();
 });
 
 it.each([
@@ -129,7 +124,7 @@ it.each([
     await expect.element(contextRing()).not.toBeInTheDocument();
 
     serveContext(ContextUsage.make({ used: 120000, window: 200000 }));
-    await invalidateChanges(browser.queryClient, notice(2));
+    await invalidateChanges(browser.queryClient, conversationNotice(2));
     await expect.element(contextRing()).toBeVisible();
     expect(layout()).toEqual(before);
 
@@ -139,6 +134,12 @@ it.each([
     if (width > 640) {
       expect(middle(ring)).toBeGreaterThan(before.hint.top);
       expect(middle(ring)).toBeLessThan(before.hint.bottom);
+    }
+    if (width < 640 && place !== "Instance") {
+      // The controls take several lines, and Effort is on the last one.
+      const effort = box(panel().getByRole("combobox", { name: "Effort" }).element());
+      expect(effort.top).toBeGreaterThan(before.runsOn.bottom);
+      expect(before.send.bottom).toBeCloseTo(effort.bottom, 0);
     }
     expect(ring.height).toBe(20);
     expect(before.send.left - ring.right).toBeGreaterThanOrEqual(0);
@@ -175,7 +176,7 @@ it("fills the context window ring clockwise with the used share, up to the whole
     { used: 0, now: 0, eighths: 0 },
   ].entries()) {
     serveContext(ContextUsage.make({ used, window: 200000 }));
-    await invalidateChanges(browser.queryClient, notice(index + 2));
+    await invalidateChanges(browser.queryClient, conversationNotice(index + 2));
     await expect.element(contextRing()).toHaveAttribute("aria-valuenow", String(now));
     await expect.element(contextRing()).toHaveAttribute("aria-valuemax", "200000");
     expect(await filledEighths()).toEqual(

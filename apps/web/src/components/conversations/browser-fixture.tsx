@@ -6,9 +6,15 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import type { Locator } from "vitest/browser";
 import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
-import { conversationServer, encodedResponse } from "~/lib/conversations/fixture";
+import {
+  ada,
+  conversationOperator,
+  conversationServer,
+  encodedResponse,
+} from "~/lib/conversations/fixture";
 import { type Session, sessionQuery } from "~/lib/permissions";
 import { taskOverview } from "~/lib/tasks/fixture";
+import { sessionOf } from "~/lib/testing/access";
 import { overviewViewAnswer } from "~/lib/testing/views";
 import { routeTree } from "~/route-tree.gen";
 
@@ -89,6 +95,14 @@ export const conversationBrowser = () => {
 };
 
 export type ConversationBrowser = ReturnType<typeof conversationBrowser>;
+
+/** Visits `path` as `ada`, an operator. The server answers the views of the task overview. */
+export const visitAsOperator = (browser: ConversationBrowser, path: string) =>
+  browser.visit({
+    path,
+    session: sessionOf(conversationOperator, ada),
+    overview: taskOverview(),
+  });
 
 /** Pastes `file` into the message box `box`. */
 export const pasteFile = (box: Locator, file: File) => {
