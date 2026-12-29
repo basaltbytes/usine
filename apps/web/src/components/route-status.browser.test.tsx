@@ -3,7 +3,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
+  type AnyRoute,
   type ErrorComponentProps,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -53,7 +55,7 @@ const startServer = () => {
     /** Whether the change stream opens. */
     streaming: true,
     /** Answers one read of the page. */
-    read: async () => {},
+    read: async (_path: string) => {},
     /** How many reads of the page were sent. */
     reads: 0,
     /** How many times the change stream opened. */
@@ -92,30 +94,21 @@ const fail = async () => {
 
 type Screen = (props: ErrorComponentProps) => ReactNode;
 
-/** Opens a page of `server` that shows `errorComponent` when its read fails. */
-const openPage = async (
-  server: ReturnType<typeof startServer>,
-  errorComponent: Screen,
-  connected: boolean,
-) => {
-  const client = new QueryClient();
-  // The root's error screen replaces the shell, which has the stream of every other page.
-  if (errorComponent !== Unreachable) {
-    onTestFinished(connectChanges(client));
-    if (connected) await expect.poll(() => server.opened).toBe(1);
-  }
+const pageOptions = (server: ReturnType<typeof startServer>, errorComponent: Screen) => ({
+  loader: ({ location: { pathname } }: { readonly location: { readonly pathname: string } }) => {
+    server.reads += 1;
+    return server.read(pathname);
+  },
+  component: () => <h1>Board</h1>,
+  errorComponent,
+  pendingComponent: RoutePending,
+  pendingMs: 10,
+  pendingMinMs: 0,
+});
+
+const renderRoutes = (client: QueryClient, routes: AnyRoute) => {
   const router = createRouter({
-    routeTree: createRootRoute({
-      loader: () => {
-        server.reads += 1;
-        return server.read();
-      },
-      component: () => <h1>Board</h1>,
-      errorComponent,
-      pendingComponent: RoutePending,
-      pendingMs: 10,
-      pendingMinMs: 0,
-    }),
+    routeTree: routes,
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   render(
@@ -123,6 +116,37 @@ const openPage = async (
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return router;
+};
+
+/** Opens the shell's change stream, and waits for it when the server has one. */
+const connectShell = async (server: ReturnType<typeof startServer>, client: QueryClient) => {
+  onTestFinished(connectChanges(client));
+  if (server.streaming) await expect.poll(() => server.opened).toBe(1);
+};
+
+/** Opens a page of `server` that shows `errorComponent` when its read fails. */
+const openPage = async (server: ReturnType<typeof startServer>, errorComponent: Screen) => {
+  const client = new QueryClient();
+  // The root's error screen replaces the shell, which has the stream of every other page.
+  if (errorComponent !== Unreachable) await connectShell(server, client);
+  renderRoutes(client, createRootRoute(pageOptions(server, errorComponent)));
+};
+
+/** Opens `/` of an app that also has the page `/other`, and returns the function that navigates. */
+const openPages = async (server: ReturnType<typeof startServer>) => {
+  const client = new QueryClient();
+  await connectShell(server, client);
+  const root = createRootRoute();
+  const router = renderRoutes(
+    client,
+    root.addChildren(
+      ["/", "/other"].map((path) =>
+        createRoute({ getParentRoute: () => root, path, ...pageOptions(server, RouteError) }),
+      ),
+    ),
+  );
+  return (to: string) => router.navigate({ to });
 };
 
 const board = () => page.getByRole("heading", { name: "Board" });
@@ -138,7 +162,7 @@ it.each(screens)("loads %s again when the connection comes back", async (_, scre
   const server = startServer();
   server.streaming = false;
   server.read = fail;
-  await openPage(server, screen, false);
+  await openPage(server, screen);
   await expect.element(page.getByText("Bad Gateway")).toBeVisible();
   expect(server.reads).toBe(1);
   server.read = async () => {};
@@ -154,7 +178,7 @@ it.each(screens)(
     server.read = async () => {
       if (server.reads === 1) await fail();
     };
-    await openPage(server, screen, true);
+    await openPage(server, screen);
     await expect.element(board()).toBeVisible();
     expect(server.reads).toBe(2);
   },
@@ -172,7 +196,7 @@ it.each(screens)("loads %s again after an outage during its second read", async 
     });
     await fail();
   };
-  await openPage(server, screen, true);
+  await openPage(server, screen);
   await expect.poll(() => server.reads).toBe(2);
   await expect.element(page.getByText(loadingPage)).toBeVisible();
   await server.restart();
@@ -187,7 +211,7 @@ it.each(screens)(
   async (_, screen) => {
     const server = startServer();
     server.read = fail;
-    await openPage(server, screen, true);
+    await openPage(server, screen);
     await expect.poll(() => server.reads).toBe(2);
     // Leaves the time for the reads of a loop.
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -201,6 +225,55 @@ it.each(screens)(
     await expect.element(board()).toBeVisible();
   },
 );
+
+// Catches a page that loads again by itself each time the member comes back to it, and a limit that
+// one failed page uses up for the others.
+it("loads each failed page again once per outage, whatever page was open in between", async () => {
+  const server = startServer();
+  const paths: string[] = [];
+  server.read = async (path) => {
+    paths.push(path);
+    await fail();
+  };
+  const open = await openPages(server);
+  await expect.poll(() => paths).toEqual(["/", "/"]);
+  await open("/other");
+  await expect.poll(() => paths).toEqual(["/", "/", "/other", "/other"]);
+  await open("/");
+  // Leaves the time for a second read.
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(paths).toEqual(["/", "/", "/other", "/other", "/"]);
+  await server.restart();
+  await expect.poll(() => paths).toEqual(["/", "/", "/other", "/other", "/", "/"]);
+});
+
+// Catches a reconnection that reads the page a second time while its first read is still out.
+it("waits for the read of the next page before it loads that page again", async () => {
+  const server = startServer();
+  let failHeld = () => {};
+  const paths: string[] = [];
+  server.read = async (path) => {
+    paths.push(path);
+    if (path === "/other" && !paths.slice(0, -1).includes(path)) {
+      await new Promise<void>((resolve) => {
+        failHeld = resolve;
+      });
+    }
+    await fail();
+  };
+  const open = await openPages(server);
+  await expect.poll(() => paths).toEqual(["/", "/"]);
+  await expect.element(page.getByText("Bad Gateway")).toBeVisible();
+  const opened = open("/other");
+  await expect.poll(() => paths).toEqual(["/", "/", "/other"]);
+  await server.restart();
+  // Leaves the time for a second read.
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(paths).toEqual(["/", "/", "/other"]);
+  failHeld();
+  await opened;
+  await expect.poll(() => paths).toEqual(["/", "/", "/other", "/other"]);
+});
 
 // Catches an error screen that keeps asking an instance that came back with another release. It is
 // the last test, because a mismatch is final for the page.
