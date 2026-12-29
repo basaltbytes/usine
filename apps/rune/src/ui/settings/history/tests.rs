@@ -12,11 +12,12 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, ConfigSection};
 
+use super::test_support::{project, show_change};
 use super::{instance_history_view, project_history_view, revision_day_label};
 use crate::state::{AppState, Route};
 use crate::ui::tests::open_page;
 use crate::ui::tests_design::is_disabled;
-use crate::ui::tests_layout::{mount_scene, show_change};
+use crate::ui::tests_layout::mount_scene;
 
 const SIZE: (f32, f32) = (1440.0, 2200.0);
 
@@ -323,9 +324,9 @@ fn each_changed_entity_opens_its_page_while_it_exists() {
         ),
         (
             "plugin",
-            "@acme/sync",
+            "sync",
             Some(Route::PluginDetail {
-                name: "@acme/sync".to_owned(),
+                name: "sync".to_owned(),
             }),
         ),
         (
@@ -393,7 +394,7 @@ fn each_changed_entity_opens_its_page_while_it_exists() {
             });
             let configuration = state.configuration.as_mut().expect("configuration");
             // An entry that waits for a restart to load.
-            configuration.plugins = vec!["@acme/sync".to_owned()];
+            configuration.plugins = vec!["sync".to_owned()];
             configuration.quarantined_loops.push(QuarantinedLoopView {
                 name: "core/refused".to_owned(),
                 file: "projects/core/loops/refused.md".to_owned(),
@@ -468,22 +469,18 @@ fn a_maintainer_reverts_what_the_server_allows() {
         message: refusal.to_owned(),
         ..Message::default()
     });
-    let label = |color: &str| json!({ "name": "ready", "color": color });
-    let project = |name: &str| json!({ "id": "core", "name": name, "repositories": ["acme/core"] });
-    let project_text =
-        |name: &str| format!("id: core\nname: {name}\nrepositories:\n  - acme/core\n");
-    let names = ["Core", "Factory"].map(|name| (project(name), project_text(name)));
+    let label = |color: &str| {
+        let value = json!({ "name": "ready", "color": color });
+        (value, format!("name: ready\ncolor: {color}\n"))
+    };
     for (kind, identifier, sides, revert) in [
         (
             "label",
             "core/ready",
-            [
-                (label("a6e3a1"), "name: ready\ncolor: a6e3a1\n".to_owned()),
-                (label("89b4fa"), "name: ready\ncolor: 89b4fa\n".to_owned()),
-            ],
+            ["a6e3a1", "89b4fa"].map(label),
             Can::allowed(),
         ),
-        ("project", "core", names, refused),
+        ("project", "core", ["Core", "Factory"].map(project), refused),
     ] {
         let allowed = revert.allowed;
         let (mut rt, mut rx) = mount_scene("history", SIZE, |state| {
@@ -501,10 +498,7 @@ fn a_maintainer_reverts_what_the_server_allows() {
             };
             state.history_ui.project = Some(project);
             let key = ConfigurationEntityKey::new(kind, identifier);
-            let sides = sides
-                .each_ref()
-                .map(|(value, text)| Some((value.clone(), text.as_str())));
-            show_change(state, &key, sides);
+            show_change(state, &key, sides.map(Some));
             let detail = state.history_ui.details.get_mut(&18).expect("revision");
             detail.can = Some(revert_can(revert));
         });

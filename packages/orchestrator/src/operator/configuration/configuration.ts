@@ -6,6 +6,7 @@ import { LoopName, OutcomeName } from "@usine/core/loop";
 import { type ManagedRepo, type Worker } from "@usine/config/factory";
 import { InstancePath } from "@usine/config/file";
 import type { LoadedInstance } from "@usine/config/instance";
+import { ConfigurationStore, type ConfigurationStoreError } from "@usine/config/configuration";
 import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import { loopPath } from "@usine/config/loop";
 import { boardRepositories, matchesLoop, repositoryProject } from "@usine/config/project";
@@ -104,6 +105,15 @@ const makeOperatorConfiguration = Effect.gen(function* () {
   });
   const status = yield* SourceStatus;
   const workerStatus = yield* WorkerStatus;
+  const store = yield* ConfigurationStore;
+
+  // The running instance keeps its entries while a change to a plugin's package waits for a restart.
+  const storedPlugins = Effect.map(store.read, ({ instance }) =>
+    Option.match(instance, {
+      onNone: () => [],
+      onSome: ({ config }) => Object.keys(config.plugins).map((name) => PluginName.make(name)),
+    }),
+  );
 
   const repositoryView = Effect.fn("OperatorConfiguration.repository")(function* (
     instance: LoadedInstance,
@@ -310,6 +320,8 @@ const makeOperatorConfiguration = Effect.gen(function* () {
       ? yield* supervisorUnavailable(placement, settings.supervisor.value)
       : Option.none();
     const active = Option.isSome(events) ? yield* events.value.active(config, placement) : [];
+    const grants = yield* RequestPermissions;
+    const admin = permits(grants, "admin", InstanceScope.make());
     const configuration = ConfigurationView.make({
       supervisorEventTurnsToday: Option.isSome(events) ? yield* events.value.journal.count : 0,
       rules: config.rules.map((rule) => ({
@@ -321,7 +333,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
       })),
       bindings: config.bindings,
       projects: config.projects,
-      plugins: Object.keys(config.plugins).map((name) => PluginName.make(name)),
+      plugins: admin ? yield* storedPlugins : [],
       loops,
       quarantinedLoops: instance.quarantinedLoops.map((loop) =>
         QuarantinedLoopView.make({
@@ -385,13 +397,11 @@ const makeOperatorConfiguration = Effect.gen(function* () {
       runningWorkers: slots.length,
       repositories: repositories.length,
     });
-    const grants = yield* RequestPermissions;
-    if (permits(grants, "admin", InstanceScope.make())) return configuration;
+    if (admin) return configuration;
     return ConfigurationView.make({
       ...configuration,
       bindings: [],
       rules: [],
-      plugins: [],
       supervisorEventTurnsToday: 0,
       workers: [],
       removedWorkers: [],
@@ -419,24 +429,25 @@ const makeOperatorConfiguration = Effect.gen(function* () {
 });
 
 /**
- * The operator's view of the parsed instance folder and its runtime state. Reads only memory and
- * the runtime store, never the files.
+ * The operator's view of the running instance and its runtime state. Reads only memory, the runtime
+ * store, and the configuration store, never the files.
  */
 export class OperatorConfiguration extends Context.Service<
   OperatorConfiguration,
   {
     /**
-     * Returns the instance's configuration view with runtime state. Contains no secrets: a
-     * Gateway's admin token appears only as its environment variable name.
+     * Returns the instance's configuration view with runtime state. For an instance admin, its
+     * `plugins` come from the stored configuration, which can be ahead of `instance`. Contains no
+     * secrets: a Gateway's admin token appears only as its environment variable name.
      */
     readonly view: (
       instance: LoadedInstance,
-    ) => Effect.Effect<ConfigurationView, EnginePersistenceError>;
+    ) => Effect.Effect<ConfigurationView, EnginePersistenceError | ConfigurationStoreError>;
   }
 >()("@usine/orchestrator/operator/configuration/configuration/OperatorConfiguration") {
   /**
-   * Provides configuration views using worker status, stored labels, loop control, and trigger
-   * status.
+   * Provides configuration views using worker status, stored labels, loop control, trigger status,
+   * and the configuration store.
    */
   static readonly layer = Layer.effect(OperatorConfiguration, makeOperatorConfiguration);
 }

@@ -593,8 +593,8 @@ export class ConfigurationView extends Schema.Class<
     Schema.withConstructorDefault(Effect.succeed([])),
   ),
   /**
-   * The names of the plugins that the configuration has an entry for, whether or not the server
-   * loaded them.
+   * The names of the plugins that the stored configuration has an entry for, whether or not the
+   * server loaded them. A change that waits for a restart is included.
    */
   plugins: Schema.Array(PluginName).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),

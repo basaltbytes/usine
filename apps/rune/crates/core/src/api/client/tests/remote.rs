@@ -942,6 +942,7 @@ async fn versions_operations_and_plugins_endpoints_match_wire_contract() {
                 &json!({
                     "settings": { "ciPollInterval": 45 },
                     "projects": [],
+                    "plugins": ["sync"],
                     "loops": [],
                     "agents": [],
                     "workers": []
@@ -1018,6 +1019,7 @@ async fn versions_operations_and_plugins_endpoints_match_wire_contract() {
     assert!(pf_none.is_none());
 
     let cfg = client.configuration().await.expect("configuration");
+    assert_eq!(cfg.plugins, ["sync"]);
     let settings = cfg.settings.expect("settings");
     assert_eq!(settings.ci_poll_interval, Some(45));
     assert_eq!(settings.poll_interval, None);

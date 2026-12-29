@@ -1,7 +1,9 @@
 use super::{SIZES, mount_scene};
 use crate::state::{AppState, WalkthroughDiffMode};
 use crate::ui::components::code_lines::syntax_theme;
-use crate::ui::tests_layout::show_change;
+use crate::ui::settings::history::test_support::{
+    agent_file, loop_file, project, refused_agent, refused_loop, show_change, with_long_condition,
+};
 use rune::color::srgb_encode;
 use rune::{Color, Pixels, Runtime};
 use rune_kit::syntax::Syntax;
@@ -149,23 +151,16 @@ fn history_shows_json_syntax_colors() {
 
 /// Catches the text of a file that takes the colors of JSON or none, or of the language of the other
 /// side: an agent's Markdown with its frontmatter, YAML, an agent and a loop that today's rules
-/// refuse, which the server writes as YAML, and a deleted agent.
+/// refuse, which the server writes as YAML, and a deleted agent. The long loop catches the same past
+/// the part of a text that Rune colors, where each line takes the colors of its hunk.
 #[test]
 fn history_shows_the_syntax_colors_of_the_file() {
-    let project = |name: &str| json!({"id": "core", "name": name, "repositories": ["acme/core"]});
-    let agent = |effort: &str| json!({"name": "coding-agent", "effort": effort});
-    let nightly = json!({"name": "core/nightly", "agent": "coding-agent", "body": "## Sweep\n"});
-    let mut legacy = nightly.clone();
-    legacy["outcomeLabels"] = json!(["passed"]);
-    let file = "---\neffort: high\n---\n## Checks\n\nRun the tests.\n";
+    let checks = "## Checks\n\nRun the tests.\n";
     for (kind, identifier, sides, tokens) in [
         (
             "agent",
             "coding-agent",
-            [
-                Some((agent("medium"), "---\neffort: medium\n---\n## Checks\n")),
-                Some((agent("high"), "---\neffort: high\n---\n## Checks\n")),
-            ],
+            ["medium", "high"].map(|effort| Some(agent_file(effort, checks))),
             vec![
                 ("+ effort: high", "effort", Syntax::Property),
                 ("  ## Checks", "Checks", Syntax::Heading),
@@ -174,30 +169,21 @@ fn history_shows_the_syntax_colors_of_the_file() {
         (
             "project",
             "core",
-            [
-                Some((project("Core"), "id: core\nname: Core\n")),
-                Some((project("Factory"), "id: core\nname: Factory\n")),
-            ],
+            ["Core", "Factory"].map(|name| Some(project(name))),
             vec![("+ name: Factory", "name", Syntax::Property)],
         ),
         (
             "agent",
             "coding-agent",
-            [
-                Some((agent("1"), "name: coding-agent\neffort: 1\n")),
-                Some((agent("2"), "name: coding-agent\neffort: 2\n")),
-            ],
-            vec![("+ effort: 2", "effort", Syntax::Property)],
+            ["gpt-6.1-sol", "gpt-6.2-sol"].map(|model| Some(refused_agent(model))),
+            vec![("+ model: gpt-6.2-sol", "model", Syntax::Property)],
         ),
         (
             "loop",
             "core/nightly",
             [
-                Some((
-                    legacy,
-                    "name: core/nightly\nagent: coding-agent\nbody: |\n  ## Sweep\noutcomeLabels:\n  - passed\n",
-                )),
-                Some((nightly, "---\nagent: coding-agent\n---\n## Sweep\n")),
+                Some(refused_loop("## Sweep\n")),
+                Some(loop_file("## Sweep\n")),
             ],
             vec![
                 ("- name: core/nightly", "name", Syntax::Property),
@@ -205,9 +191,21 @@ fn history_shows_the_syntax_colors_of_the_file() {
             ],
         ),
         (
+            "loop",
+            "core/nightly",
+            [
+                Some(with_long_condition(refused_loop("## Sweep\n"))),
+                Some(with_long_condition(loop_file("## Sweep\n"))),
+            ],
+            vec![
+                ("- outcomeLabels:", "outcomeLabels", Syntax::Property),
+                ("+ ## Sweep", "Sweep", Syntax::Heading),
+            ],
+        ),
+        (
             "agent",
             "coding-agent",
-            [Some((agent("high"), file)), None],
+            [Some(agent_file("high", checks)), None],
             vec![
                 ("- effort: high", "effort", Syntax::Property),
                 ("- ## Checks", "Checks", Syntax::Heading),

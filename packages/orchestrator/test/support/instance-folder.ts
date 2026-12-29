@@ -33,8 +33,8 @@ export const writeInstanceFiles = Effect.fn("test.writeInstanceFiles")(function*
 });
 
 /**
- * The reloadable current instance over the folder at `root`, loaded as `usine up` loads it. The
- * store's `changes` stream yields `revisions`, then never ends.
+ * The reloadable current instance over the folder at `root`, loaded as `usine up` loads it, with
+ * its configuration store, which reads the folder again each time. The store's `changes` stream yields `revisions`, then never ends.
  */
 export const reloadableInstanceLayer = (
   root: InstanceDirectory,
@@ -47,7 +47,7 @@ export const reloadableInstanceLayer = (
       const number = ConfigurationRevisionNumber.make(1);
       const unused = () => Effect.die("unused store operation");
       return CurrentInstance.layer(root, initial, number).pipe(
-        Layer.provide(
+        Layer.provideMerge(
           Layer.succeed(ConfigurationStore)({
             read: folder.load(root).pipe(
               Effect.mapBoth({

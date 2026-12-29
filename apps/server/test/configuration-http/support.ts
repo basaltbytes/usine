@@ -237,6 +237,7 @@ export const harness = (
             get: () => Effect.succeedNone,
           }),
         ),
+        Layer.provide(Layer.succeedContext(services)),
       ),
     );
     const views = Context.get(viewContext, OperatorConfiguration);

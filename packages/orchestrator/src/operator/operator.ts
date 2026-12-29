@@ -504,7 +504,10 @@ export class OperatorObservation extends Context.Service<
       window: StatisticsWindow,
     ) => Effect.Effect<RunStatisticsView, OperatorObservationError>;
     /** Builds the instance's configuration view with runtime state. */
-    readonly configuration: Effect.Effect<ConfigurationView, EnginePersistenceError>;
+    readonly configuration: Effect.Effect<
+      ConfigurationView,
+      EnginePersistenceError | ConfigurationStoreError
+    >;
     /**
      * Lists the plugins as the server loaded them, with their manifests, whether each runs, and
      * its last preflight; no plugin for a member who isn't instance admin.

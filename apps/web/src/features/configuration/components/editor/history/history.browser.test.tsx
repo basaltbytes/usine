@@ -236,71 +236,71 @@ const revertRefused: ConfigurationRevisionDetailView["can"] = {
 
 const project = { id: "usine", name: "Usine", repositories: ["basaltbytes/usine"], lanes: [] };
 const projectText = "id: usine\nname: Usine\nrepositories:\n  - basaltbytes/usine\nlanes: []\n";
-const projectChanges = {
-  lanes: {
-    message: "Add the Ready lane",
-    after: { ...project, lanes: [{ name: "Ready", sources: [{ label: "ready" }] }] },
-    afterText: projectText.replace(
-      "lanes: []",
-      "lanes:\n  - name: Ready\n    sources:\n      - label: ready",
-    ),
-  },
-  rename: {
-    message: "Rename project",
-    after: { ...project, name: "Factory" },
-    afterText: projectText.replace("name: Usine", "name: Factory"),
-  },
+const readyLane = {
+  key: { kind: "project", identifier: "usine" },
+  before: project,
+  after: { ...project, lanes: [{ name: "Ready", sources: [{ label: "ready" }] }] },
+  beforeText: projectText,
+  afterText: projectText.replace(
+    "lanes: []",
+    "lanes:\n  - name: Ready\n    sources:\n      - label: ready",
+  ),
+  projects: ["usine"],
+};
+const rename = {
+  ...readyLane,
+  after: { ...project, name: "Factory" },
+  afterText: projectText.replace("name: Usine", "name: Factory"),
+};
+const site = { id: "site", name: "Site", repositories: ["basaltbytes/site"], lanes: [] };
+const siteText = "id: site\nname: Site\nrepositories:\n  - basaltbytes/site\nlanes: []\n";
+const siteRename = {
+  key: { kind: "project", identifier: "site" },
+  before: site,
+  after: { ...site, name: "Docs" },
+  beforeText: siteText,
+  afterText: siteText.replace("name: Site", "name: Docs"),
+  projects: ["site"],
 };
 
 /**
- * Revision 2 of the project `usine`, as the server answers its maintainer: they may revert a change
- * of its lanes, but not of its name, nor a revision that also changes a worker.
+ * Changes of the project `usine`, as the server answers its maintainer: they may revert a change of
+ * its lanes, but no new name of a project.
  */
-const projectRevision = (change: "lanes" | "rename", worker = false) => {
-  const { message, after, afterText } = projectChanges[change];
-  const can: ConfigurationRevisionDetailView["can"] =
-    change === "lanes" && !worker ? { revertConfigurationRevision: allowed } : revertRefused;
+const projectRevisions = {
+  lanes: {
+    message: "Add the Ready lane",
+    changes: [readyLane],
+    can: { revertConfigurationRevision: allowed },
+  },
+  rename: { message: "Rename project", changes: [rename], can: revertRefused },
+  lanesAndSiteRename: {
+    message: "Add the Ready lane and rename Site",
+    changes: [readyLane, siteRename],
+    can: revertRefused,
+  },
+};
+
+const projectRevision = (revision: keyof typeof projectRevisions) => {
+  const { message, changes, can } = projectRevisions[revision];
   return JSON.stringify([
     {
       number: 2,
       actor: "operator",
       time: "2026-11-04T10:00:00.000Z",
       message,
-      entities: [
-        { kind: "project", identifier: "usine" },
-        ...(worker ? [{ kind: "worker", identifier: "local" }] : []),
-      ],
-      changes: [
-        {
-          key: { kind: "project", identifier: "usine" },
-          before: project,
-          after,
-          beforeText: projectText,
-          afterText,
-          projects: ["usine"],
-        },
-        ...(worker
-          ? [
-              {
-                key: { kind: "worker", identifier: "local" },
-                before: { name: "local", kind: "local", max_concurrent_attempts: 1 },
-                after: { name: "local", kind: "local", max_concurrent_attempts: 2 },
-                beforeText: "name: local\nkind: local\nmax_concurrent_attempts: 1\n",
-                afterText: "name: local\nkind: local\nmax_concurrent_attempts: 2\n",
-              },
-            ]
-          : []),
-      ],
+      entities: changes.map(({ key }) => key),
+      changes,
       can,
     },
   ]);
 };
-const grantsOf = (role: RoleBinding["role"]) =>
+const grantsOf = (role: RoleBinding["role"], project = "usine") =>
   RoleBinding.make({
     name: role,
     member: GitHubUserId.make(2),
     role,
-    scope: ProjectScope.make({ project: ProjectId.make("usine") }),
+    scope: ProjectScope.make({ project: ProjectId.make(project) }),
   }).permissions;
 const maintainer = grantsOf("maintainer");
 
@@ -347,13 +347,13 @@ it("allows a project maintainer to revert a change of lanes from the project's f
   ]);
 });
 
-it("keeps mixed-entity revision reverts restricted to admins", async () => {
+it("shows no Revert for a change of lanes whose revision also renames a project that the maintainer only reads", async () => {
   await mount(
     "/projects/usine/history?kind=project&identifier=usine",
-    maintainer,
-    projectRevision("rename", true),
+    [...maintainer, ...grantsOf("viewer", "site")],
+    projectRevision("lanesAndSiteRename"),
   );
-  await expect.element(page.getByText("+name: Factory", { exact: false })).toBeVisible();
+  await expect.element(page.getByText("- name: Ready", { exact: false })).toBeVisible();
   await expect.element(button("Revert")).not.toBeInTheDocument();
 });
 
