@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, execSync, spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -19,6 +11,7 @@ import {
   renderExpectedEnv,
   renderStartupScript,
 } from "../../infra/ci-runner/webhook/gce.mjs";
+import { workflowSteps, workflowTexts } from "./workflow-steps.mjs";
 
 const workflowText = readFileSync(
   new URL("../../.github/workflows/ci.yml", import.meta.url),
@@ -27,15 +20,6 @@ const workflowText = readFileSync(
 const workflow = parse(workflowText);
 const root = new URL("../../", import.meta.url);
 const macos = parse(readFileSync(new URL(".github/workflows/macos.yml", root), "utf8"));
-const workflowsDir = new URL(".github/workflows/", root);
-/** The steps of every workflow, each with its job as `<workflow file> <job>`. */
-const allSteps = readdirSync(workflowsDir)
-  .filter((file) => file.endsWith(".yml"))
-  .flatMap((file) =>
-    Object.entries(parse(readFileSync(new URL(file, workflowsDir), "utf8")).jobs).flatMap(
-      ([name, job]) => (job.steps ?? []).map((step) => ({ job: `${file} ${name}`, step })),
-    ),
-  );
 const testTasks = (plan) =>
   plan.tasks.filter(({ task }) => task === "test").map(({ taskId }) => taskId);
 
@@ -397,9 +381,9 @@ test("every test leg hashes its builds as the static job does, so the build cach
 test("the turbo cache carries builds only, and every job that runs checks or tests verifies it", () => {
   assert.equal(workflow.env.TURBO_RUN_SUMMARY, true);
   assert.equal(macos.env.TURBO_RUN_SUMMARY, true);
-  const turboSteps = allSteps.filter(({ step }) => step.with?.path === ".turbo");
+  const turboSteps = workflowSteps.filter(({ step }) => step.with?.path === ".turbo");
   const restores = turboSteps.filter(({ step }) => step.uses.startsWith("actions/cache/restore@"));
-  assert.deepEqual(restores.map(({ job }) => job).sort(), [
+  assert.deepEqual(restores.map(({ file, job }) => `${file} ${job}`).sort(), [
     "ci.yml flake",
     "ci.yml latency",
     "ci.yml packed",
@@ -433,22 +417,22 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
 });
 
 test("only the listed jobs save a cache, and the Turbo and Rust caches of CI only on main", () => {
-  const onMain = /^(?:\$\{\{ )?github\.ref == 'refs\/heads\/main'(?: && [^|]+)?(?: \}\})?$/u;
   const saves = { main: [], anyRef: [] };
-  for (const { job, step } of allSteps) {
+  for (const { file, job, step } of workflowSteps) {
     const rust = step.uses?.startsWith("Swatinem/rust-cache@");
     if (!rust && !/^actions\/cache(?:\/save)?@/u.test(step.uses ?? "")) continue;
-    const condition = String((rust ? step.with["save-if"] : step.if) ?? "");
-    const ref = onMain.test(condition) ? "main" : "anyRef";
-    saves[ref].push(`${job}: ${rust ? "Rust" : step.with.path}`);
+    const onMain = rust
+      ? step.with?.["save-if"] === "${{ github.ref == 'refs/heads/main' }}"
+      : /^github\.ref == 'refs\/heads\/main'(?: && [^|]+)?$/u.test(step.if ?? "");
+    saves[onMain ? "main" : "anyRef"].push(`${file} ${job}: ${rust ? "Rust" : step.with.path}`);
   }
   assert.deepEqual(saves.main.sort(), [
     "ci.yml rune-windows: Rust",
     "ci.yml rune: Rust",
     "ci.yml static: .turbo",
   ]);
-  // The server test tools take under 1 MB, and rune-macos never runs on main. This list leaves out
-  // setup-node, which saves one pnpm store per system and lockfile.
+  // The server test tools take under 1 MB, and rune-macos never runs on main. The pnpm store that
+  // setup-node saves is outside this rule, so a new job that saves one passes.
   const nodeRuntime = "${{ runner.temp }}/node-cache";
   assert.deepEqual(saves.anyRef.sort(), [
     "ci.yml flake: /var/cache/server-test-tools",
@@ -498,8 +482,7 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
     ciSecrets.every((name) => name === "GITHUB_TOKEN"),
     `ci.yml must not reference custom secrets: ${ciSecrets.join(", ")}`,
   );
-  for (const filename of readdirSync(workflowsDir).filter((file) => file.endsWith(".yml"))) {
-    const content = readFileSync(new URL(filename, workflowsDir), "utf8");
+  for (const [filename, content] of workflowTexts) {
     assert.doesNotMatch(
       content,
       /RUNNER_JIT_TOKEN/u,
