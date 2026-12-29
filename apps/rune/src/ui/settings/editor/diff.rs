@@ -1,8 +1,10 @@
 //! Unified line diff engine and scrollable diff card shared by conflict resolution and history.
 
-use crate::ui::components::code_lines::{HunkLine, diff_spans, prefixed_code};
+use crate::ui::components::code_lines::{
+    HunkLine, colored_line_spans, diff_spans, prefixed_code, syntax_theme,
+};
 use crate::ui::components::{compact_empty_state, inset_header_corners, surface_card};
-use rune::{Color, El, Tx, col, row, text};
+use rune::{Color, El, Span, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use serde_json::Value;
 
@@ -24,6 +26,9 @@ pub enum DiffLineKind {
 pub struct DiffLine {
     pub kind: DiffLineKind,
     pub text: String,
+    /// Zero-based line in the old text for a removed line, and in the new text for any other.
+    /// A hunk header has the line that the hunk starts on.
+    pub index: usize,
 }
 
 /// Formats an optional revision JSON value (`before` / `after`) into readable multi-line text for
@@ -203,15 +208,56 @@ fn collapse_to_hunks(raw: &[(DiffLineKind, &str)], context: usize) -> Vec<DiffLi
         out.push(DiffLine {
             kind: DiffLineKind::HunkHeader,
             text: format!("@@ -{old_start},{old_count} +{new_start},{new_count} @@"),
+            index: new_start - 1,
         });
-        for &(kind, line) in &raw[start..end] {
+        for (offset, &(kind, line)) in raw[start..end].iter().enumerate() {
+            let coords = match kind {
+                DiffLineKind::Removed => &old_coords,
+                _ => &new_coords,
+            };
             out.push(DiffLine {
                 kind,
                 text: line.to_owned(),
+                index: coords[start + offset] - 1,
             });
         }
     }
     out
+}
+
+/// Returns the spans of each line of a diff, from the highlights of both whole texts. A hunk on
+/// its own can start inside an object, where the highlighter takes JSON keys for strings. Only the
+/// lines past the part of a long text that Rune colors take the highlights of their hunk.
+fn whole_text_spans(
+    lines: &[DiffLine],
+    before: &str,
+    after: &str,
+    language: Option<&str>,
+    theme: &UsineTheme,
+) -> Vec<Vec<Span>> {
+    let syntax = syntax_theme(theme);
+    let [old, new] = [before, after].map(|side| {
+        let side: Vec<&str> = side.lines().collect();
+        colored_line_spans(language, &side, &syntax)
+    });
+    let whole = |line: &DiffLine| match line.kind {
+        DiffLineKind::Removed => old.get(line.index).cloned(),
+        DiffLineKind::Added | DiffLineKind::Context => new.get(line.index).cloned(),
+        DiffLineKind::HunkHeader => Some(Vec::new()),
+    };
+    let spans: Vec<_> = lines.iter().map(whole).collect();
+    if spans.iter().all(Option::is_some) {
+        return spans.into_iter().flatten().collect();
+    }
+    let hunks = lines.iter().map(|line| match line.kind {
+        DiffLineKind::Added => HunkLine::Added(&line.text),
+        DiffLineKind::Removed => HunkLine::Removed(&line.text),
+        DiffLineKind::Context => HunkLine::Context(&line.text),
+        DiffLineKind::HunkHeader => HunkLine::Boundary,
+    });
+    let hunks = diff_spans(language, hunks, theme);
+    let pairs = spans.into_iter().zip(hunks);
+    pairs.map(|(whole, hunk)| whole.unwrap_or(hunk)).collect()
 }
 
 /// Renders a bounded, scrollable themed unified diff card with `+` / `-` counts and a
@@ -314,16 +360,7 @@ pub fn unified_diff_view(
         compact_empty_state("No text changes", theme)
     } else {
         let mut rows = col().w_full().py(4.0);
-        let spans = diff_spans(
-            language,
-            lines.iter().map(|line| match line.kind {
-                DiffLineKind::Added => HunkLine::Added(&line.text),
-                DiffLineKind::Removed => HunkLine::Removed(&line.text),
-                DiffLineKind::Context => HunkLine::Context(&line.text),
-                DiffLineKind::HunkHeader => HunkLine::Boundary,
-            }),
-            theme,
-        );
+        let spans = whole_text_spans(&lines, before, after, language, theme);
         for (idx, (line, spans)) in lines.iter().zip(spans).enumerate() {
             let (prefix, bg, text_color) = match line.kind {
                 DiffLineKind::Added => (
