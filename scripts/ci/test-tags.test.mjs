@@ -42,6 +42,20 @@ test("the git tag applies to command names, including the first argument in an a
   assert.ok(!missingGitTag('command === "git"'));
 });
 
+test("the tag check rejects the git tag on one test, which git-oldest doesn't find", (t) => {
+  const { pkg, run } = timingFixture(t);
+  const path = join(pkg, "test/clone.spec.ts");
+  for (const tags of ['["git"]', '["timing", "git"]', '"git"']) {
+    writeFileSync(path, `it("clones", { tags: ${tags} }, clone);`);
+    const single = run("./test-tags.mjs");
+    assert.equal(single.status, 1, tags);
+    assert.match(single.stderr, /clone\.spec\.ts needs \/\/ @module-tag git/u);
+  }
+  writeFileSync(path, '// @module-tag git\nit("clones", { tags: ["timing"] }, clone);');
+  const tagged = run("./test-tags.mjs");
+  assert.equal(tagged.status, 0, tagged.stderr);
+});
+
 test("the tag check reads an untracked test and skips a deleted one", (t) => {
   const { pkg, git, run } = timingFixture(t);
   const path = join(pkg, "test/child.test.ts");

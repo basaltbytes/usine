@@ -51,6 +51,8 @@ The PR suite checks overview response size, task detail, and concurrent overview
 
 Add `// @module-tag timing` at the top of a Vitest file that starts a server, a child process, or a browser, or waits in real time. To repeat only one test in a file, give it the option `{ tags: ["timing"] }`. Run `node scripts/ci/test-tags.mjs` to check the required tags. The check follows relative imports through test helpers in the same package outside `src/`. If a helper imports `effect/process` only to stub the spawner, add `// @stub-spawner` to that helper. The check still follows its other imports.
 
+Add `// @module-tag git` at the top of a Vitest file that runs Git. The `git-oldest` job finds its test files by this comment, so the check rejects `git` in the `tags` option of a test.
+
 On a pull request, the `flake` job repeats tagged tests in added or modified test files. It skips files whose only change adds or removes the `// @module-tag timing` line. Each group runs up to 10 times with no added load and 10 times with one busy worker per CPU. The gate uses the slowest run so far to estimate how many runs fit in 15 minutes. It runs each group at least 3 times, including once under load, unless a test fails. The job summary shows the count when the budget shortens a group.
 
 The gate stops at the first failure in each group. To reproduce a group locally, run `node scripts/ci/flake-gate.mjs web`, `server`, or `node` with `origin/main` up to date.

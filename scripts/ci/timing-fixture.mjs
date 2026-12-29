@@ -7,24 +7,29 @@ import { fileURLToPath } from "node:url";
 export const timingFixture = (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "timing-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const pkg = join(cwd, "packages/example");
-  for (const dir of ["apps", "tooling", "packages/example/test"])
-    mkdirSync(join(cwd, dir), { recursive: true });
-  symlinkSync(
-    new URL("../../packages/core/node_modules", import.meta.url),
-    join(pkg, "node_modules"),
-  );
-  writeFileSync(
-    join(pkg, "package.json"),
-    JSON.stringify({
-      name: "example",
-      scripts: { test: "vitest run --exclude 'test/integration/**'" },
-    }),
-  );
-  writeFileSync(
-    join(pkg, "vitest.config.mjs"),
-    'export default { test: { tags: [{ name: "timing" }] } };',
-  );
+  for (const dir of ["apps", "tooling"]) mkdirSync(join(cwd, dir));
+  /** Creates a package that runs Vitest and returns its folder. */
+  const addPackage = (name) => {
+    const pkg = join(cwd, "packages", name);
+    mkdirSync(join(pkg, "test"), { recursive: true });
+    symlinkSync(
+      new URL("../../packages/core/node_modules", import.meta.url),
+      join(pkg, "node_modules"),
+    );
+    writeFileSync(
+      join(pkg, "package.json"),
+      JSON.stringify({
+        name,
+        scripts: { test: "vitest run --exclude 'test/integration/**'" },
+      }),
+    );
+    writeFileSync(
+      join(pkg, "vitest.config.mjs"),
+      'export default { test: { tags: [{ name: "timing" }, { name: "git" }] } };',
+    );
+    return pkg;
+  };
+  const pkg = addPackage("example");
   const git = (...args) =>
     execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
       cwd,
@@ -36,5 +41,5 @@ export const timingFixture = (t) => {
       encoding: "utf8",
       env: { ...process.env, PATH: `${cwd}:${process.env.PATH}` },
     });
-  return { cwd, pkg, git, run };
+  return { cwd, pkg, addPackage, git, run };
 };

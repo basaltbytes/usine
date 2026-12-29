@@ -70,6 +70,25 @@ test("pull requests and main pushes run Git-tagged tests on Debian Bookworm", ()
   assert.ok(zstd < restore, "without zstd, the cache action doesn't find the cache of main");
 });
 
+test("git-oldest can use Git in the workspace, which another user owns in the container", (t) => {
+  const step = workflow.jobs["git-oldest"].steps.find(({ run }) => run?.includes("git-tests.mjs"));
+  const cwd = mkdtempSync(join(tmpdir(), "git-oldest-"));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  execFileSync("git", ["init", "--quiet"], { cwd });
+  // In place of the script, list files as the script does first.
+  writeFileSync(join(cwd, "node"), "#!/bin/sh\nexec git ls-files\n", { mode: 0o755 });
+  const env = {
+    ...process.env,
+    PATH: `${cwd}:${process.env.PATH}`,
+    GITHUB_WORKSPACE: cwd,
+    GIT_CONFIG_GLOBAL: join(cwd, "gitconfig"),
+    // Git's own tests use this variable to simulate a repository of another user.
+    GIT_TEST_ASSUME_DIFFERENT_OWNER: "1",
+  };
+  assert.throws(() => execFileSync("git", ["ls-files"], { cwd, env, stdio: "pipe" }), /dubious/u);
+  execFileSync("sh", ["-e", "-c", step.run], { cwd, env, stdio: "pipe" });
+});
+
 test("the macOS path check ignores changes made only on the base branch", (t) => {
   const job = workflow.jobs["macos-changes"];
   assert.equal(job.if, "github.event_name == 'pull_request'");
@@ -121,6 +140,15 @@ test("a pull request runs only the desktop jobs that its changes need", (t) => {
     ["packages/api/src/run.ts", []],
   ])
     assert.deepEqual(outputs({ base, head: commitFile(file, ancestor) }), expected, file);
+});
+
+test("the path check fails when it can't compare the commits, so the gate doesn't pass", (t) => {
+  const checkout = workflow.jobs["desktop-changes"].steps.find(({ uses }) =>
+    uses?.startsWith("actions/checkout@"),
+  );
+  assert.equal(checkout.with["fetch-depth"], 0, "the merge base can be any number of commits back");
+  const { ancestor, outputs } = pathsFixture(t, desktopPaths.run);
+  assert.throws(() => outputs({ base: ancestor, head: "deadbeef" }), { status: 128 });
 });
 
 test("a push to main and a manual run start every desktop job", (t) => {
@@ -179,32 +207,59 @@ test("the Windows job waits for the staged server only at the step before the in
   const { steps, permissions } = workflow.jobs["rune-windows"];
   const index = steps.findIndex(({ run }) => run?.includes("gh run download"));
   const download = steps[index];
-  assert.match(steps[index + 1].run, /server\/server\.tar\.gz/u);
+  const installer = steps[index + 1].run;
   assert.equal(permissions.actions, "read");
   assert.ok(download["timeout-minutes"] <= 10);
-  const upload = workflow.jobs["windows-server"].steps.find(({ uses }) =>
-    uses?.startsWith("actions/upload-artifact@"),
-  );
+  const staging = workflow.jobs["windows-server"].steps;
+  const upload = staging.find(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
 
-  // The stub finds the artifact on the third call, as when the staging ends after the build.
   const cwd = mkdtempSync(join(tmpdir(), "windows-server-"));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
-  writeFileSync(join(cwd, "gh"), '#!/bin/sh\necho "$*" >> calls\n[ "$(wc -l < calls)" -ge 3 ]\n', {
-    mode: 0o755,
+  const stub = (name, script) =>
+    writeFileSync(join(cwd, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  const bash = (script, env) =>
+    execFileSync("bash", ["-e", "-c", script], {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${cwd}:${process.env.PATH}`, ...env },
+    });
+
+  const entry = "node_modules/@usine/server/dist/main.js";
+  assert.ok(installer.includes(`server/${entry}`));
+  stub("pnpm", "");
+  // `node stage-server.mjs --out-dir <folder>`
+  stub("node", `mkdir -p "$3/${dirname(entry)}" && echo staged > "$3/${entry}"`);
+  bash(staging.find(({ run }) => run?.includes("stage-server.mjs")).run, { RUNNER_TEMP: cwd });
+
+  // The artifact exists 30 seconds after the first call, as when the staging ends after the build.
+  writeFileSync(join(cwd, "clock"), "0");
+  stub("sleep", 'echo "slept $1"\necho $(($(cat clock) + $1)) > clock');
+  stub(
+    "gh",
+    `cat clock >> calls
+[ "$(wc -l < calls)" -lt 9 ] || exit 0 # Ends the loop when no call can succeed.
+[ "$GH_TOKEN" = token ] || exit 4
+[ "$*" = "run download 42 --repo org/repo --name ${upload.with.name} --dir server" ] || exit 2
+[ "$(cat clock)" -ge 30 ] || exit 1
+mkdir -p server && cp "${upload.with.path.replace("${{ runner.temp }}", cwd)}" server/`,
+  );
+  const log = bash(download.run, {
+    GH_TOKEN: download.env.GH_TOKEN.replace("${{ secrets.GITHUB_TOKEN }}", "token"),
+    GITHUB_RUN_ID: "42",
+    GITHUB_REPOSITORY: "org/repo",
   });
-  writeFileSync(join(cwd, "sleep"), "#!/bin/sh\n", { mode: 0o755 });
-  execFileSync("bash", ["-e", "-c", download.run], {
-    cwd,
-    env: {
-      ...process.env,
-      PATH: `${cwd}:${process.env.PATH}`,
-      GITHUB_RUN_ID: "42",
-      GITHUB_REPOSITORY: "org/repo",
-    },
-  });
-  const calls = readFileSync(join(cwd, "calls"), "utf8").trim().split("\n");
-  assert.equal(calls.length, 3);
-  assert.equal(calls[2], `run download 42 --repo org/repo --name ${upload.with.name} --dir server`);
+  const calls = readFileSync(join(cwd, "calls"), "utf8").trim().split("\n").map(Number);
+  assert.ok(calls.length > 1);
+  for (const [i, time] of calls.entries())
+    assert.ok(i === 0 || time > calls[i - 1], `no delay between calls: ${calls}`);
+  const [, delay] = log.match(/slept (\d+)/u);
+  assert.match(
+    log,
+    new RegExp(`^.*${upload.with.name}.*\\b42\\b.*\\b${delay} seconds.*\nslept`, "u"),
+  );
+
+  bash(installer.split("\n")[0]);
+  assert.equal(readFileSync(join(cwd, "server", entry), "utf8"), "staged\n");
 });
 
 test("a pull request that changes the desktop app's dependencies, updater, or script folders tests it on macOS", () => {

@@ -631,6 +631,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           until gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name windows-smoke-server --dir server; do
+            echo "Couldn't download the artifact windows-smoke-server of run $GITHUB_RUN_ID. Trying again in 15 seconds."
             sleep 15
           done
       - name: Test the per-user installer with the debug executable

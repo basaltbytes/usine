@@ -4,10 +4,9 @@
 // files that have the tag.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildDependencies } from "./flake-gate.mjs";
-import { hasGitTag, vitestPackages } from "./test-tags.mjs";
+import { buildDependencies, fileFilters } from "./flake-gate.mjs";
+import { hasGitTag, isTestFile, vitestPackages } from "./test-tags.mjs";
 import { workingFiles } from "./working-files.mjs";
 
 /**
@@ -19,7 +18,7 @@ export const gitTestPackages = () =>
     .map((pkg) => ({
       ...pkg,
       files: workingFiles(pkg.path).filter(
-        (file) => file.includes(".test.") && hasGitTag(readFileSync(file, "utf8")),
+        (file) => isTestFile(file) && hasGitTag(readFileSync(file, "utf8")),
       ),
     }))
     .filter(({ files }) => files.length > 0);
@@ -41,7 +40,7 @@ const main = () => {
         "--only",
         `--filter=${manifest.name}`,
         "--",
-        ...files.map((file) => `./${relative(path, file)}`),
+        ...fileFilters(path, files),
         "--tags-filter=git",
         // A package's test script can exclude some of the files, such as test/integration.
         "--passWithNoTests",

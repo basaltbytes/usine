@@ -10,6 +10,9 @@ export const vitestPackages = () =>
     manifest.scripts?.test?.startsWith("vitest run"),
   );
 
+/** Whether Vitest's default `include` pattern matches `file`. */
+export const isTestFile = (file) => /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(file);
+
 const imports = /\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)["']([^"']+)["']/gu;
 const timingModule =
   /^(?:(?:node:)?(?:child_process|net|https?|http2)|effect\/process|playwright)$/u;
@@ -27,11 +30,7 @@ const usesTiming = (file, source, helpers, visited) => {
   visited.add(file);
   if (/\b(?:NodeHttpServer|NodeChildProcessSpawner)\b/u.test(source)) return true;
   for (const [, name] of source.matchAll(imports)) {
-    if (
-      name === "effect/process" &&
-      !file.includes(".test.") &&
-      /^\/\/ @stub-spawner$/mu.test(source)
-    )
+    if (name === "effect/process" && !isTestFile(file) && /^\/\/ @stub-spawner$/mu.test(source))
       continue;
     if (timingModule.test(name)) return true;
     if (!name.startsWith(".")) continue;
@@ -46,7 +45,15 @@ const withoutComments = (source) => source.replace(/\/\/.*|\/\*[\s\S]*?\*\//gu, 
 const gitCommand =
   /(?:\b(?:(?:Command|ChildProcess)\.make|(?:spawn|execFile)(?:Sync)?|run|output)\s*\(|(?<![\w$])\[)\s*["']git["']\s*[,\])]/u;
 
-export const hasGitTag = (source) => /^\s*\/\/\s*@module-tag\s+git\s*$/mu.test(source);
+/** Whether `source` has the module tag `git`, by the pattern that Vitest reads module tags with. */
+export const hasGitTag = (source) =>
+  [...source.matchAll(/(?:\/\/|\*)\s*@module-tag\s+([\w\-/]+)\b/gu)].some(
+    ([, tag]) => tag === "git",
+  );
+
+/** Whether a test or a suite in `source` has the tag `git` in its options. */
+export const hasGitTagOption = (source) =>
+  /\btags\s*:\s*(?:\[[^\]]*)?["'`]git["'`]/u.test(withoutComments(source));
 
 export const missingGitTag = (source) =>
   !hasGitTag(source) && gitCommand.test(withoutComments(source));
@@ -62,10 +69,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const helpers = new Set(
       files.filter((file) => !file.includes("/src/") && /\.[cm]?[jt]sx?$/u.test(file)),
     );
-    for (const file of files.filter((name) => name.includes(".test."))) {
+    for (const file of files.filter(isTestFile)) {
       const source = readFileSync(file, "utf8");
       if (missingGitTag(source)) {
         console.error(`${file} needs // @module-tag git`);
+        process.exitCode = 1;
+      }
+      if (hasGitTagOption(source)) {
+        console.error(
+          `${file} needs // @module-tag git, not a test with the tag git: git-oldest finds files only by that comment`,
+        );
         process.exitCode = 1;
       }
       if (missingTimingTag(file, source, helpers)) {
