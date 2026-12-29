@@ -16,7 +16,7 @@ Supported harness IDs in the catalog are `antigravity`, `claude`, `codex`, `open
 | `model` | non-blank string | required | Model ID for the harness (`provider/model` for Pi, such as `google/gemini-4-neon`, and for non-OpenAI OpenCode providers; see [OpenCode children](#opencode-children)). Unsupported models fail after one attempt; see [Unsupported models](/guides/retry-a-run/#unsupported-models). |
 | `effort` | effort | required | Reasoning effort, as text of 1 to 64 characters that usine passes to the harness. See [Reasoning effort](#reasoning-effort). |
 | `decision` | `{ model, effort }` | omitted | Optional decision brain on the same harness for evaluating child reports. See [Coordinator](#coordinator). |
-| `workers` | non-empty unique list of worker names | all configured workers | Optional subset of configured workers eligible to run this agent. |
+| `workers` | non-empty unique list of worker names | all configured workers | Optional subset of configured workers eligible to run this agent. A loop's `workers` restrict its runs further. See [Worker targeting](/reference/configuration/loops/#worker-targeting). |
 | persona | non-blank Markdown | required | Standing instructions sent with every child prompt. |
 
 usine ignores obsolete `coordinator`, `parent_model`, and `parent_effort` keys and removes them from stored agents; see [Stored configuration](/reference/configuration/config/#stored-configuration).
