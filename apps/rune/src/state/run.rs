@@ -127,7 +127,13 @@ impl RunEditFormState {
     }
 
     pub(super) fn has_unsent_text(&self) -> bool {
-        self.task_edit.text != self.stored_task
+        self.unsent_text().is_some()
+    }
+
+    /// The prompt, once it differs from the stored one.
+    pub(super) fn unsent_text(&self) -> Option<&str> {
+        let text = &self.task_edit.text;
+        (*text != self.stored_task).then_some(text)
     }
 }
 

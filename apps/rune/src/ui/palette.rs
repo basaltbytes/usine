@@ -19,22 +19,9 @@ use crate::ui::run::parts::{short_loop_name, short_prefix};
 const MAX_DYNAMIC_TASK_RESULTS: usize = 12;
 const MAX_DYNAMIC_RUN_RESULTS: usize = 12;
 
-/// Opens the palette to choose the page of a new tab, or closes it.
-pub(crate) fn toggle_for_new_tab(state: &mut AppState) {
-    if state.palette_open && state.workspace.palette_opens_tab {
-        state.palette_open = false;
-        return;
-    }
-    if !state.palette_open {
-        toggle(state);
-    }
-    state.workspace.palette_opens_tab = true;
-}
-
 /// Opens the palette in place of what floats over the page, or closes it.
 pub(crate) fn toggle(state: &mut AppState) {
     state.palette_open = !state.palette_open;
-    state.workspace.palette_opens_tab = false;
     if !state.palette_open {
         return;
     }
@@ -83,17 +70,17 @@ fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx, items: &[Entry])
             true
         }
         Key::Enter => {
-            submit(state, items, ev.mods.cmd, tx);
+            submit(state, items, tx);
             true
         }
         _ => false,
     }
 }
 
-fn submit(state: &mut AppState, items: &[Entry], in_tab: bool, tx: &mut Tx) {
+fn submit(state: &mut AppState, items: &[Entry], tx: &mut Tx) {
     let index = state.palette_index.min(items.len().saturating_sub(1));
     if let Some(item) = items.get(index).filter(|item| item.enabled) {
-        run(state, item, in_tab, tx);
+        run(state, item, tx);
     }
 }
 
@@ -103,8 +90,8 @@ fn page_call<'a>(state: &AppState, item: &'a Entry) -> Option<&'a CommandCall> {
     call.filter(|call| item.enabled && item.page.is_none() && state.commands.opens_page(call))
 }
 
-/// Runs a row. With `in_tab`, a page opens in a new tab.
-fn run(state: &mut AppState, item: &Entry, in_tab: bool, tx: &mut Tx) {
+/// Runs a row. With tabs, a page opens in a normal tab.
+fn run(state: &mut AppState, item: &Entry, tx: &mut Tx) {
     if item
         .call
         .as_ref()
@@ -114,11 +101,9 @@ fn run(state: &mut AppState, item: &Entry, in_tab: bool, tx: &mut Tx) {
         state.palette_query = rune::TextEdit::default();
         state.palette_query.focused = true;
         state.palette_index = 0;
-        state.workspace.palette_opens_tab = true;
         return;
     }
-    let in_tab = in_tab || state.workspace.palette_opens_tab;
-    let page = page_call(state, item).filter(|_| in_tab && state.can_add_tabs());
+    let page = page_call(state, item).filter(|_| state.can_add_tabs());
     match page {
         Some(call) => {
             state.run_command(ids::TAB_OPEN.on(call.to_string()), tx);
@@ -160,7 +145,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme) -> El {
         .on_edit(|s: &mut AppState| &mut s.palette_query)
         .on_change(|s: &mut AppState, _| s.palette_index = 0)
         .on_key(move |s: &mut AppState, ev, tx| handle_key(s, ev, tx, &keys))
-        .on_submit(move |s: &mut AppState, tx| submit(s, &submit_items, false, tx))
+        .on_submit(move |s: &mut AppState, tx| submit(s, &submit_items, tx))
         .build(&theme.kit)
         .key("palette-search");
 
@@ -246,16 +231,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                     row_el = prefetch(row_el, call);
                 }
                 if let Some(call) = page_call(state, item) {
-                    let behind = ids::TAB_OPEN_BEHIND.on(call.to_string());
-                    row_el = if state.tabs_on() {
-                        row_el.on_middle_press(move |s: &mut AppState, tx: &mut Tx| {
-                            if s.run_command(behind.clone(), tx) {
-                                s.palette_open = false;
-                            }
-                        })
-                    } else {
-                        row_el.opens_page(call.clone())
-                    };
+                    row_el = row_el.opens_page(call.clone());
                 }
                 let items = entries.clone();
                 if !is_sel {
@@ -263,7 +239,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                 }
                 row_el = row_el.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     if let Some(item) = items.get(idx) {
-                        run(s, item, tx.mods().cmd, tx);
+                        run(s, item, tx);
                     }
                 });
             }

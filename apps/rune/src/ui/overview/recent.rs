@@ -109,7 +109,7 @@ pub(super) fn recent_runs_section(state: &AppState, theme: &UsineTheme) -> El {
                 .prefetch_run(&rid)
                 .opens_page(ids::RUN_OPEN.on(rid.as_str()))
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    s.run_command(ids::RUN_OPEN.on(rid.as_str()), tx);
+                    s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
                 }),
             [
                 col()

@@ -69,7 +69,7 @@ impl AppState {
         let has_prompt = self.run_for_update(repeated).is_some_and(editing);
         let route = Route::RunDetail { project, run_id };
         if has_prompt {
-            self.show_page(route, OpenIn::NewTab);
+            self.show_page(route, OpenIn::Normal);
         } else {
             self.replace_page_in(self.workspace.selected(), route);
         }

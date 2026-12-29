@@ -1,4 +1,5 @@
-//! What a tab says about its page, from the data that the app has.
+//! What a tab says about its page, from the data that the app has. What tells the page from others
+//! comes first, because a narrow tab cuts off the end.
 
 use usine_rune_core::api::types::{TaskItemView, TaskView, is_pr_kind};
 use usine_rune_core::commands::TaskKey;
@@ -20,6 +21,14 @@ impl AppState {
         self.page_title(id)
             .or_else(kept)
             .unwrap_or_else(|| self.untitled(id))
+    }
+
+    /// The conversation on the page of a tab.
+    pub(crate) fn tab_conversation(&self, id: TabId) -> Option<String> {
+        match self.page_destination(id)? {
+            Destination::Conversation(ConversationTarget::Existing(id)) => Some(id),
+            _ => None,
+        }
     }
 
     pub fn tab_icon(&self, id: TabId) -> &'static rune::Icon {
@@ -62,7 +71,7 @@ impl AppState {
     fn page_title(&self, id: TabId) -> Option<String> {
         let page = |project: &str, page: &str| {
             let name = self.project_by_id(project)?.display_name();
-            Some(format!("{name} · {page}"))
+            Some(format!("{page} · {name}"))
         };
         let own = |name: &str| Some(name.to_owned());
         match self.tab_route(id)? {
@@ -119,9 +128,9 @@ impl AppState {
     /// The title of a page that the app knows nothing of yet.
     fn untitled(&self, id: TabId) -> String {
         match self.tab_route(id) {
-            Some(Route::Board { project }) => format!("{project} · Board"),
-            Some(Route::Tasks { project }) => format!("{project} · Tasks"),
-            Some(Route::Loops { project }) => format!("{project} · Loops"),
+            Some(Route::Board { project }) => format!("Board · {project}"),
+            Some(Route::Tasks { project }) => format!("Tasks · {project}"),
+            Some(Route::Loops { project }) => format!("Loops · {project}"),
             Some(Route::TaskDetail { number, .. }) => format!("#{number}"),
             Some(Route::RunDetail { run_id, .. }) => {
                 format!("Run {}", run_id.chars().take(8).collect::<String>())
@@ -147,7 +156,7 @@ impl AppState {
         self.task_preview(project, &key).map(|task| task.kind)
     }
 
-    /// The loop and the task of a run, such as `implement · #142`.
+    /// The task and the loop of a run, such as `#142 · implement`.
     fn short_run_title(&self, id: &str) -> Option<String> {
         let (loop_name, number) = if let Some(detail) = self.loaded_run(id) {
             let number = resolve_run_task_heading(detail, self)
@@ -158,7 +167,7 @@ impl AppState {
             let name = self.run_name(id)?;
             (name.loop_name?, name.number?)
         };
-        Some(format!("{} · #{number}", short_name(&loop_name)))
+        Some(format!("#{number} · {}", short_name(&loop_name)))
     }
 }
 

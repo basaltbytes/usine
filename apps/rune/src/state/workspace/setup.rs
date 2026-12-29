@@ -1,7 +1,7 @@
 //! The tabs while the instance needs its setup. The setup gets a tab of its own. Every tab of the
 //! operator is set aside with its page, and returns once the setup is complete.
 
-use super::{Tab, TabId, Workspace};
+use super::{Tab, TabId, TabKind, Workspace};
 use crate::state::{AppState, EditorSlot, EntityEditorState, Route, TabKey};
 
 pub(super) struct SetAside {
@@ -58,7 +58,7 @@ impl AppState {
         let mut editor = std::mem::take(&mut self.entity_editor);
         editor.confirm_delete = false;
         self.workspace.editor_aside = editor;
-        let setup = self.workspace.insert_next(Route::Setup, None);
+        let setup = self.workspace.insert_next(Route::Setup, TabKind::Normal);
         self.show_tab(setup, Route::Setup);
         let workspace = &mut self.workspace;
         let strip = std::mem::take(&mut workspace.tabs).into_iter();
@@ -70,6 +70,8 @@ impl AppState {
             waits_for: None,
         });
         workspace.menu = None;
+        workspace.list_open = false;
+        workspace.switcher = None;
         workspace.drag = Default::default();
     }
 
@@ -151,6 +153,7 @@ impl AppState {
             tabs.splice(at..at, shown);
             self.workspace.tabs = tabs;
         }
+        self.workspace.arrange();
         if self.tabs_on() {
             self.trim_recent();
             return closes_setup;

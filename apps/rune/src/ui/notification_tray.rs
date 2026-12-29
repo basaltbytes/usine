@@ -115,8 +115,13 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
             body_content.child(DismissedList::Tray.toggle_button(dismissed.len(), state, theme));
         if DismissedList::Tray.expanded(state) {
             for need in dismissed {
-                body_content =
-                    body_content.child(render_dismissed_card(need, state, "tray-need", theme));
+                body_content = body_content.child(render_dismissed_card(
+                    need,
+                    state,
+                    "tray-need",
+                    true,
+                    theme,
+                ));
             }
         }
     }
@@ -153,7 +158,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
                     s.notification_tray_open = false;
                     s.tray_confirm_cancel = None;
-                    s.follow_link(ids::NAV_OVERVIEW, tx);
+                    s.follow_link_beside(ids::NAV_OVERVIEW, tx);
                 })
                 .child(
                     text("View all on Overview")

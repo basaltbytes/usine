@@ -8,7 +8,7 @@ use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme};
 
 /// Mounts an open menu, and lets a middle press on an entry in `pages` open the entry's page, in a
-/// tab behind the current one while tabs are on, as `OpensPage` does for other controls. `pages` has the key of each
+/// normal tab while tabs are on, as `OpensPage` does for other controls. `pages` has the key of each
 /// entry and the command that opens its page. `close` closes the menu.
 ///
 /// The entries of a menu of Rune Kit take no middle press, so the surfaces of the menu and of its
@@ -31,7 +31,7 @@ pub fn mount_with_pages(
                 return;
             };
             let open = if s.tabs_on() {
-                ids::TAB_OPEN_BEHIND.on(page.to_string())
+                ids::TAB_OPEN.on(page.to_string())
             } else {
                 page.clone()
             };

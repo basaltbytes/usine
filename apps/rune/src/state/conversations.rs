@@ -150,6 +150,10 @@ impl ConversationUiState {
 impl AppState {
     pub fn on_window_focus(&mut self, focused: bool, _: &mut rune::Tx) {
         self.notifier.window_focused = focused;
+        if !focused {
+            // The key that comes up now goes to another window.
+            self.workspace.switcher = None;
+        }
         if focused && self.shows_conversations() {
             self.send(AppCommand::RefreshConversations);
         }
@@ -608,7 +612,9 @@ impl AppState {
                     return;
                 }
                 if self.route != Route::Conversations {
-                    self.show_page(Route::Conversations, OpenIn::Current);
+                    // The page that the drawer was over keeps its tab, as when a link on it opens a page.
+                    self.keep_tab_on_screen();
+                    self.show_page(Route::Conversations, OpenIn::Temporary);
                 }
                 self.creating_conversation = false;
                 self.activate_created_conversation(conversation, &cid);

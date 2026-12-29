@@ -34,6 +34,7 @@ impl AppState {
     pub fn close_menus(&mut self) {
         self.row_menu = None;
         self.workspace.menu = None;
+        self.workspace.list_open = false;
         self.sidebar_ui.account_menu_open = false;
         self.conversation_ui.filter_menu = None;
         self.computers.menu = None;
