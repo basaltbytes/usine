@@ -149,7 +149,7 @@ const withStdinEnvironment = (
  * Adds file-backed token storage and auto-update opt-out defaults for `host-login` launches
  * without overriding values already present in `environment`.
  */
-export const antigravityHostLoginEnvironment = (environment: Readonly<Record<string, string>>) => ({
+const antigravityHostLoginEnvironment = (environment: Readonly<Record<string, string>>) => ({
   ...ANTIGRAVITY_HOST_LOGIN_ENV,
   ...environment,
 });

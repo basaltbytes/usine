@@ -5,10 +5,10 @@ import { MessageSizeMib } from "@usine/core/worker";
 import { Effect, Option, Schema, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { type ChildHost, isRemoteHost } from "../../child-host/child-host.ts";
-import { probeBinary, probeOutput } from "../../preflight/command.ts";
+import { probeBinary, probeFailed, probeOutput } from "../../preflight/command.ts";
 import { HostLoginLock, WorkingDirectory } from "../../runtime.ts";
 import type { Placement } from "../capability.ts";
-import { checkedPreflight, harnessModels, loginUnavailable, type ProbeTarget } from "../runtime.ts";
+import { checkedPreflight, harnessModels, loginUnavailable, ProbeTarget } from "../runtime.ts";
 import { meetsMinimum, releaseOf } from "../version.ts";
 import { withAntigravityHostLogin } from "./acp-server.ts";
 import { AcpInitializeResult, AcpSessionResult, decodeResponse } from "./codec.ts";
@@ -124,13 +124,18 @@ const check = Effect.fn("AntigravityRuntime.check")(function* (
     model: brain.model,
     worker: target.worker,
   });
-  const probe = (command: string, args: ReadonlyArray<string>) =>
-    probeBinary(antigravity, target, command, args);
-  if (isRemoteHost(target.host)) yield* probe("node", ["--version"]);
-  const version = yield* probe("agy", ["--version"]);
+  if (isRemoteHost(target.host)) yield* probeBinary(antigravity, target, "node", ["--version"]);
+  const hostLogin = target.credential === "host-login";
+  const agyTarget = hostLogin
+    ? ProbeTarget.make({
+        ...target,
+        ...withAntigravityHostLogin(target.host, target.environment),
+      })
+    : target;
+  const version = yield* probeBinary(antigravity, agyTarget, "agy", ["--version"]);
   const unsupported = unsupportedAntigravityVersion(version);
   if (Option.isSome(unsupported)) return yield* unsupported.value;
-  if (target.credential !== "host-login") {
+  if (!hostLogin) {
     yield* Effect.logInfo("Harness uses an external credential; skipped the host login check", {
       harness: brain.harness,
       credential: target.credential,
@@ -138,24 +143,28 @@ const check = Effect.fn("AntigravityRuntime.check")(function* (
     });
     return;
   }
-  const loginTarget = withAntigravityHostLogin(target.host, target.environment);
   const status = yield* probeOutput(
-    loginTarget.host,
-    loginTarget.environment,
+    agyTarget.host,
+    agyTarget.environment,
     brain.harness,
     "login",
     "agy",
     AGY_LOGIN_STATUS,
   );
-  if (status.exitCode !== 0) {
-    yield* Effect.logInfo("Antigravity host login check reported unauthenticated", {
-      harness: brain.harness,
-      worker: target.worker,
-      placement: target.placement,
-      exitCode: status.exitCode,
-    });
+  if (status.exitCode === 0) return;
+  const fields = {
+    harness: brain.harness,
+    worker: target.worker,
+    placement: target.placement,
+    exitCode: status.exitCode,
+    stderr: status.stderr.slice(-1000),
+  };
+  if (status.exitCode === 1) {
+    yield* Effect.logWarning("Antigravity host login check reported unauthenticated", fields);
     return yield* loginUnavailable(brain, hostLoginGuidance(target.placement));
   }
+  yield* Effect.logWarning("Antigravity host login status command failed", fields);
+  return yield* probeFailed(brain.harness, "login", "agy", AGY_LOGIN_STATUS);
 });
 
 const readModels = Effect.fn("AntigravityRuntime.readModels")(

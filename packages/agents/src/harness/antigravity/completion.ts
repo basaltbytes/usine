@@ -1,14 +1,12 @@
 import { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { EndpointName, SessionTokensUpdated, TokenCount } from "@usine/core/agent/session";
 import { Effect, Option, Schema } from "effect";
-import type { HostLoginLock } from "../../runtime.ts";
 import { parentFields, resolvedSession } from "../adapter.ts";
 import { CompletionReply, type CompletionRequest } from "../completion.ts";
 import { apiKeys } from "../pool.ts";
-import { antigravityHostLoginEnvironment } from "./acp-server.ts";
+import { withAntigravityHostLogin } from "./acp-server.ts";
 import { AcpTokenUsage, extractUsage, failAntigravityTurn } from "./codec.ts";
 import type { AntigravityAcpServer } from "./connection.ts";
-import { antigravity } from "./descriptor.ts";
 import { isGeminiApiKeyRoute, resolveAntigravityPool } from "./model.ts";
 
 /** Structured JSON payload emitted by `agy --no-server -p --output-format json --json-schema`. */
@@ -37,10 +35,7 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
  * --json-schema`. Enforces the output schema directly on the Gemini response without granting
  * write or shell auto-approval.
  */
-export const antigravityCompletion = (
-  server: AntigravityAcpServer["Service"],
-  logins: HostLoginLock["Service"],
-) =>
+export const antigravityCompletion = (server: AntigravityAcpServer["Service"]) =>
   Effect.fn("AntigravityRuntime.complete")(function* ({
     spec,
     prompt,
@@ -69,20 +64,20 @@ export const antigravityCompletion = (
       endpoint: pool === apiKeys.id ? Option.some(EndpointName.make("google")) : Option.none(),
     });
     const jsonSchema = yield* encodeJson(schema).pipe(Effect.orDie);
-    const runPrint = server.runPrint({
+    const target = hostLogin
+      ? withAntigravityHostLogin(spec.host, spec.environment)
+      : { host: spec.host, environment: spec.environment };
+    const output = yield* server.runPrint({
       cwd: spec.cwd,
       sessionId: Option.some(spec.session.id),
-      environment: hostLogin ? antigravityHostLoginEnvironment(spec.environment) : spec.environment,
-      host: spec.host,
+      environment: target.environment,
+      host: target.host,
       model: spec.session.brain.model,
       effort: spec.session.brain.effort,
       prompt,
       jsonSchema,
       modelProvider,
     });
-    const output = yield* hostLogin
-      ? logins.withLock(antigravity.id, spec.worker, spec.machine)(runPrint)
-      : runPrint;
 
     const trimmed = output.stdout.trim();
     const parsed = decodePrintJson(trimmed);
