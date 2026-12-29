@@ -5,7 +5,7 @@
 mod diff;
 mod rows;
 
-use crate::ui::components::{Pill, inset_header_corners, panel_card};
+use crate::ui::components::{Pill, PillSize, inset_header_corners, panel_card};
 use rune::{Color, Cursor, El, Span, Tx, col, el, icon, rich, row, text};
 use std::collections::HashMap;
 use usine_rune_core::walkthrough::{
@@ -24,6 +24,8 @@ use diff::render_expanded_diff;
 /// The least width of the file in its row. Where the counts and **Viewed** leave less, they wrap
 /// below.
 const ROW_FILE_MIN_W: f32 = 220.0;
+/// The height of the first line of a file row, which its tallest part sets: the generated tag.
+const ROW_LINE_H: f32 = PillSize::Default.height();
 
 /// Renders a `Block::Files` browser card with optional groups and ungrouped paths.
 pub fn render_files_block(
@@ -301,7 +303,7 @@ fn render_entry_row(
     let mut path_row = row()
         .key(format!("{file_key}-toggle"))
         .gap(8.0)
-        .center_y()
+        .items_start()
         .grow(1.0)
         .shrink()
         .min_w(ROW_FILE_MIN_W)
@@ -332,25 +334,26 @@ fn render_entry_row(
             }
         })
         .child(
-            icon(
-                if is_open {
-                    &icons::CHEVRON_DOWN
-                } else {
-                    &icons::CHEVRON_RIGHT
-                },
-                13.0,
-            )
-            .color(theme.colors.text_muted),
-        )
-        .child(file_mark(file.status, theme));
+            row().h(ROW_LINE_H).center_y().child(
+                icon(
+                    if is_open {
+                        &icons::CHEVRON_DOWN
+                    } else {
+                        &icons::CHEVRON_RIGHT
+                    },
+                    13.0,
+                )
+                .color(theme.colors.text_muted),
+            ),
+        );
 
-    let mut name_group = row()
+    let name = row()
+        .h(ROW_LINE_H)
         .gap(8.0)
         .center_y()
-        .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .flex_wrap()
+        .child(file_mark(file.status, theme))
         .child(
             rich(
                 file.path.clone(),
@@ -360,6 +363,14 @@ fn render_entry_row(
             .color(theme.colors.text)
             .truncate_head(),
         );
+    let mut name_group = row()
+        .gap(8.0)
+        .center_y()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .flex_wrap()
+        .child(name);
 
     if let Some(old_path) = &file.old_path {
         name_group = name_group.child(

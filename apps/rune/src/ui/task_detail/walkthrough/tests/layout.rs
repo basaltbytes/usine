@@ -85,6 +85,15 @@ fn assert_shows_file_name(rt: &Runtime<AppState>, e: &ElementInfo) {
     );
 }
 
+/// Checks that the badge `status` in the file row `toggle` is on the line of the path `name`.
+#[track_caller]
+fn assert_beside_status(elements: &[ElementInfo], toggle: &str, status: &str, name: &ElementInfo) {
+    let status = text_in(elements, toggle, status);
+    let apart = (middle(status) - middle(name)).abs();
+    assert!(apart < 2.0, "{status:?} {name:?}");
+    assert!(right(status) <= name.rect[0], "{status:?} {name:?}");
+}
+
 /// Catches a table that grows to its longest line instead of wrapping it.
 #[test]
 fn a_table_that_fits_wraps_its_text() {
@@ -104,6 +113,7 @@ const LONG_NOTE: &str =
 fn wide_tables() -> Runtime<AppState> {
     let heads = [HEADS; 4].concat();
     let code = json!({"c": LONG_PATH});
+    let cells = vec![[json!([code]), json!([LONG_NOTE])]; 4].concat();
     let translated = |path: &str, lang: &str| {
         json!({"path": path, "status": "M", "lang": lang, "additions": 1, "deletions": 1,
             "entries": {"new": 1, "updated": 1, "removed": 1}, "note": LONG_NOTE})
@@ -113,10 +123,11 @@ fn wide_tables() -> Runtime<AppState> {
         json!([
             {"b": "matrix", "head": heads,
                 "rows": [{"label": "row", "cells": vec![true; 12]}]},
-            {"b": "table", "head": [], "rows": [vec![[&code]; 8]]},
+            {"b": "table", "head": [], "rows": [cells]},
             {"b": "i18n", "rows": [translated("i18n/fr.po", "fr"), translated("i18n/en.po", "en")]},
             {"b": "fields", "rows": [{"name": "field", "kind": "u64", "badges": [], "tags": [],
-                "note": [&code]}]},
+                "note": [code]}]},
+            {"b": "table", "head": vec![["Rate"]; 10], "rows": [[["one"]]]},
         ]),
     )
 }
@@ -130,9 +141,9 @@ fn the_words_of_a_table_stay_in_their_columns() {
         .into_iter()
         .filter(|e| HEADS.contains(&e.text.as_deref().unwrap_or_default()))
         .collect();
-    let paths = texts_in(&elements, "wt-block-0-1");
-    assert_eq!((heads.len(), paths.len()), (12, 8));
-    for row in [&heads, &paths] {
+    let cells = texts_in(&elements, "wt-block-0-1");
+    assert_eq!((heads.len(), cells.len()), (12, 8));
+    for row in [&heads, &cells] {
         for pair in row.windows(2) {
             assert!(right(pair[0]) <= pair[1].rect[0], "{pair:?}");
         }
@@ -140,15 +151,16 @@ fn the_words_of_a_table_stay_in_their_columns() {
     let note = text_in(&elements, "wt-block-0-2", LONG_NOTE);
     let language = text_in(&elements, "wt-block-0-2", "Language");
     assert!(right(note) <= language.rect[0], "{note:?}");
-    for text in heads.into_iter().chain(paths.iter().copied()).chain([note]) {
+    for text in heads.into_iter().chain(cells.iter().copied()).chain([note]) {
         assert_fits(text);
     }
-    for text in paths.into_iter().chain([note]) {
+    for text in cells.into_iter().chain([note]) {
         assert!(text.rect[3] > 30.0, "more than one line: {text:?}");
     }
 }
 
-/// Catches a table whose last column stays out of reach, also in a table without headings.
+/// Catches a table whose last column stays out of reach, also when only its rows or only its
+/// headings are that wide.
 #[test]
 fn a_wide_table_scrolls_to_its_last_column() {
     let mut rt = wide_tables();
@@ -157,6 +169,7 @@ fn a_wide_table_scrolls_to_its_last_column() {
         "wt-block-0-1-scroll",
         "wt-block-0-2-table-scroll",
         "wt-block-0-3-scroll",
+        "wt-block-0-4-scroll",
     ] {
         let end = |rt: &Runtime<AppState>| {
             let elements = rt.elements();
@@ -205,9 +218,7 @@ fn a_narrow_file_row_keeps_the_path_beside_its_status() {
     let toggle = format!("{row}-toggle");
     let name = text_in(&elements, &toggle, path);
     assert_shows_file_name(&rt, name);
-    let status = text_in(&elements, &toggle, "A");
-    assert!((middle(status) - middle(name)).abs() < 2.0, "{status:?}");
-    assert!(right(status) <= name.rect[0], "{status:?} {name:?}");
+    assert_beside_status(&elements, &toggle, "A", name);
     let below = bottom(keyed(&elements, &toggle));
     let counts = text_in(&elements, &row, "+16");
     let viewed = keyed(&elements, &format!("{row}-viewed"));
@@ -216,19 +227,29 @@ fn a_narrow_file_row_keeps_the_path_beside_its_status() {
     }
 }
 
-/// Catches the former path of a renamed file that is cut at the edge of its row.
+/// Catches the former path of a renamed file that is cut at the edge of its row, or that moves the
+/// status off the line of the current name.
 #[test]
 fn a_narrow_file_row_shows_the_whole_former_path() {
-    let old = "src/state/core/transcript_reducer.rs";
-    let rt = page(
-        json!([{"path": "short.rs", "oldPath": old, "status": "R", "additions": 2,
-            "deletions": 3, "hash": "h", "lang": "rust"}]),
-        json!([{"b": "files", "paths": ["short.rs"]}]),
-    );
-    let elements = rt.elements();
-    let former = text_in(&elements, "wt-block-0-0:p0:short.rs-toggle", old);
-    assert_fits(former);
-    assert_eq!(former.visible, former.rect);
+    for old in [
+        "src/state/core/transcript_reducer.rs",
+        // A file name that is wider than the row on its own.
+        "src/AuthenticationProviderConfigurationIntegrationTests.ts",
+    ] {
+        let rt = page(
+            json!([{"path": "short.rs", "oldPath": old, "status": "R", "additions": 2,
+                "deletions": 3, "hash": "h", "lang": "rust"}]),
+            json!([{"b": "files", "paths": ["short.rs"]}]),
+        );
+        let elements = rt.elements();
+        let toggle = "wt-block-0-0:p0:short.rs-toggle";
+        let former = text_in(&elements, toggle, old);
+        assert_fits(former);
+        assert_eq!(former.visible, former.rect);
+        let name = text_in(&elements, toggle, "short.rs");
+        assert_beside_status(&elements, toggle, "R", name);
+        assert!(former.rect[1] >= bottom(name), "{former:?} {name:?}");
+    }
 }
 
 /// Catches a diagram that needs scrolling although it could shrink to the default window.
