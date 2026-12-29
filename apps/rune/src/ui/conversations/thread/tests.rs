@@ -872,7 +872,8 @@ fn the_context_ring_fills_clockwise_with_the_used_share_up_to_the_whole_ring() {
         let expected = std::array::from_fn(|eighth| eighth < eighths);
         assert_eq!(filled, expected, "{used} of 512");
         let range = &accessibility_node(&rt, "conversation-context")["range"];
-        assert_eq!(*range, json!([share, 0.0, 1.0, null]), "{used} of 512");
+        let range = [0, 1, 2].map(|index| range[index].as_f64());
+        assert_eq!(range, [Some(share), Some(0.0), Some(1.0)], "{used} of 512");
     }
 
     // The ring draws at least 2% of a used window, and says the share as it is.
@@ -880,7 +881,8 @@ fn the_context_ring_fills_clockwise_with_the_used_share_up_to_the_whole_ring() {
     assert!(ring_is_filled_at(&mut rt, 0.01));
     assert!(!ring_is_filled_at(&mut rt, 0.04));
     let range = &accessibility_node(&rt, "conversation-context")["range"];
-    assert_eq!(*range, json!([1.0 / 512.0, 0.0, 1.0, null]));
+    let range = [0, 1, 2].map(|index| range[index].as_f64());
+    assert_eq!(range, [Some(1.0 / 512.0), Some(0.0), Some(1.0)]);
 
     report_context(&mut rt, json!({"used": 10, "window": 0}));
     assert!(rt.find("conversation-context").is_none());
