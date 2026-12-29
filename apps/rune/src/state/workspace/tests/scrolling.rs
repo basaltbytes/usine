@@ -468,13 +468,16 @@ fn follow_a_message(forget_bookmark: bool) {
 /// Catches the position of a page that is saved with the page that took its place in the tab.
 #[test]
 fn a_page_that_takes_the_tab_of_another_is_saved_without_a_position() {
-    let (mut rt, mut rx) = open("board", 420.0, |_| {});
+    let (mut rt, mut rx) = open("board", 420.0, |state| {
+        state.route = Route::Overview;
+    });
     start(&mut rt, "one", WorkspaceMemory::default());
+    click(&mut rt, "nav-board-core");
     let start = texts(&rt, "lane-scroll-ready");
     wheel_over(&mut rt, "lane-scroll-ready", 40.0);
     assert_ne!(texts(&rt, "lane-scroll-ready"), start);
     saves(&mut rx);
-    click(&mut rt, "nav-overview");
-    assert_eq!(rt.state.workspace.len(), 1);
-    assert_eq!(saving::positions(saves(&mut rx)), [json!({})]);
+    run(&mut rt, "nav.tasks:core");
+    assert_eq!(rt.state.workspace.len(), 2);
+    assert_eq!(saving::positions(saves(&mut rx)), [json!({}), json!({})]);
 }

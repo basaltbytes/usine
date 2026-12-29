@@ -576,6 +576,9 @@ impl AppState {
     }
 
     fn choose_place(&mut self, composer: &Composer, place: PlaceChoice) {
+        if self.route == Route::Conversations {
+            self.keep_tab_on_screen();
+        }
         match composer {
             Composer::Reply(id) => {
                 self.computers.places.insert(id.clone(), place);

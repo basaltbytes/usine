@@ -40,9 +40,13 @@ Issues are in GitHub Issues on `basaltbytes/usine`; use the `gh` CLI. See `docs/
 
 Write all prose in the [Google developer documentation style](https://developers.google.com/style): code comments, docs, changesets, and PR text. For doc comments, follow [API reference code comments](https://developers.google.com/style/api-reference-comments).
 
-A pull request that changes behavior visible to users (CLI, configuration, web UI, operator API, or workers) updates the matching guide or reference page under `apps/docs/src/content/docs/` in the same pull request. Describe the resulting behavior in the present tense.
+Route documentation updates by audience:
 
-A changeset is `.changeset/<kebab-case-slug>.md`: frontmatter `"<package name>": patch` or `minor`, then one paragraph. Release web changes as `@usine/server`; never name `@usine/web` or another private package.
+- **Public install, CLI, usage, or `package.json` `exports`:** update `<package>/README.md`. Keep it under ~120 lines as a public npm landing page (overview, install, minimal usage example, exported subpaths, links to `docs.usine.dev`, contributing, license).
+- **User-visible behavior (CLI, configuration, web UI, operator API, or workers):** update the matching page under `apps/docs/src/content/docs/` in the present tense, and add a changeset.
+- **Internal mechanics, edge cases, or test gotchas:** put them in code comments, `<package>/AGENTS.md`, `docs/architecture/`, or commit and PR descriptions; keep them out of package `README.md` files.
+
+A changeset is `.changeset/<kebab-case-slug>.md`: frontmatter `"<package name>": patch` or `minor`, followed by one to two concise sentences describing the user-visible change (no implementation details or test notes). Release web changes as `@usine/server`; never name `@usine/web` or another private package.
 
 ### Coding
 
@@ -59,7 +63,7 @@ Rules:
 - Import definitions from their owning package. Use named imports, except for tagged-union namespaces (`RunState.Failed`).
 - Give a core branded schema, its brand, and its exported type the same name (`RepositoryName`).
 - Comment only what the name and signature don't say, such as a unit, an error case, or a side effect. Put design rationale in the commit or the PR body.
-- Build the web UI from the shadcn registry on Tailwind tokens. Before you change `apps/web`, read "How to add UI" in `apps/web/README.md` and load the `react-app-structure` skill for file placement. The components in `apps/web/src/components/ui/` are our code. Some come from shadcn, but they are meant to be tweaked, changed, and improved (that's the shadcn philosophy) and are never updated from the registry, so the usual code quality, constraints, and conventions apply to them.
+- Build the web UI from the shadcn registry on Tailwind tokens. Before you change `apps/web`, read `apps/web/AGENTS.md` and load the `react-app-structure` skill for file placement. The components in `apps/web/src/components/ui/` are our code. Some come from shadcn, but they are meant to be tweaked, changed, and improved (that's the shadcn philosophy) and are never updated from the registry, so the usual code quality, constraints, and conventions apply to them.
 - Use snake_case keys in exported and imported YAML (`usine.yaml`, loop and agent frontmatter) and camelCase in domain fields. Rename keys once, at the parse boundary, with `Schema.encodeKeys`; see `Settings` in `packages/config/src/factory.ts`.
 
 ### Checks

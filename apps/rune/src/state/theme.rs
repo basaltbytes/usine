@@ -253,7 +253,7 @@ mod tests {
             let task = state.route.clone();
             assert!(state.run_command("tab.open:nav.overview", tx));
             assert!(state.choose_theme(LATTE, tx));
-            state.open_destination(task.into(), OpenIn::Current);
+            state.open_destination(task.into(), OpenIn::Temporary);
         });
         let (mut light, _sent) = build_scene_runtime("task-walkthrough");
         light.update(|state, tx| assert!(state.choose_theme(LATTE, tx)));

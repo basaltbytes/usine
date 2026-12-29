@@ -125,7 +125,7 @@ const TEN_MINUTES = 600_000;
 const SESSION_LIFETIME = 30 * 24 * 60 * 60 * 1000;
 
 /** Why a credential that a supervisor turn or call posted with no longer authenticates. */
-type CredentialRefusal = StoreFailed | PersonalIdentityOnly | PostingCredentialRevoked;
+export type CredentialRefusal = StoreFailed | PersonalIdentityOnly | PostingCredentialRevoked;
 /** Why the instance can't enroll a member, or update a member's login, at sign-in. */
 type EnrollmentRefusal =
   | StoreFailed
@@ -286,12 +286,14 @@ export class Authentication extends Context.Service<
      * returned effect closes. At each request it has `read` on `scope` if the posting access
      * permits it, and the posting token's operation ceiling. It lives only in this process; the
      * auth guard and the route policy refuse it outside the operator group and on operations
-     * that need more than `read`.
+     * that need more than `read`. `onRefused` receives each failure to authenticate the credential
+     * because its posting access was refused or couldn't be read.
      */
     readonly turnCredential: (
       member: GitHubUserId,
       scope: AccessScope,
       credential: PostingCredential,
+      onRefused?: (refusal: CredentialRefusal) => Effect.Effect<void>,
     ) => Effect.Effect<Redacted.Redacted<string>, never, Scope.Scope>;
     /**
      * Returns a credential that runs one allowed call of a supervisor turn as `member` until the
@@ -368,6 +370,7 @@ export const authenticationLayer = (options: {
           readonly member: GitHubUserId;
           readonly scope: AccessScope;
           readonly credential: PostingCredential;
+          readonly onRefused: (refusal: CredentialRefusal) => Effect.Effect<void>;
         }
       >();
       const callCredentials = new Map<
@@ -554,7 +557,9 @@ export const authenticationLayer = (options: {
         }
         const turn = turnCredentials.get(hash);
         if (turn !== undefined) {
-          const posting = yield* postingAccess(turn.member, turn.credential);
+          const posting = yield* postingAccess(turn.member, turn.credential).pipe(
+            Effect.tapError(turn.onRefused),
+          );
           return {
             credential: "turn" as const,
             member: Option.some(posting.member),
@@ -890,7 +895,7 @@ export const authenticationLayer = (options: {
           );
         }),
         postingAccess,
-        turnCredential: (member, scope, credential) =>
+        turnCredential: (member, scope, credential, onRefused = () => Effect.void) =>
           Effect.acquireRelease(
             Effect.sync(() => {
               const secret = randomSecret();
@@ -898,6 +903,7 @@ export const authenticationLayer = (options: {
                 member,
                 scope,
                 credential,
+                onRefused,
               });
               return secret;
             }),

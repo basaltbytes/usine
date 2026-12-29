@@ -10,7 +10,7 @@ use usine_rune_core::config::{
     WorkspaceMemory,
 };
 
-use crate::state::{AppState, Route, scenes};
+use crate::state::{AppState, Route, Tab, scenes};
 use crate::ui::on_key;
 use crate::ui::shell::tabs::tab_key;
 use crate::ui::tests::{shifted, shortcut};
@@ -27,6 +27,7 @@ mod scrolling;
 mod setup;
 mod strip;
 mod task_pages;
+mod temporary;
 mod unsent;
 
 type Window = (Runtime<AppState>, UnboundedReceiver<AppCommand>);
@@ -223,7 +224,7 @@ fn a_page_has_one_tab_and_a_primary_click_leaves_the_page_on_screen() {
 
 /// Catches a shortcut read as a Command+click, because both hold the same key.
 #[test]
-fn a_shortcut_opens_a_page_in_the_current_tab() {
+fn a_shortcut_shows_the_page_that_it_opens() {
     let (mut rt, _rx) = open("overview", 860.0, |_| {});
     let keymap = json!({"mod+j": "nav.board:core"});
     let config = OperatorConfig {
@@ -243,7 +244,7 @@ fn a_shortcut_opens_a_page_in_the_current_tab() {
     press(&mut rt, shortcut('j'));
     rt.physical_input(held(false));
 
-    assert_eq!(pages(&rt.state), [board()]);
+    assert_eq!(rt.state.route, board());
 }
 
 /// Catches an editor that shares its state with the source of a loop.
@@ -535,8 +536,7 @@ fn the_breadcrumbs_of_a_history_keep_its_agent() {
     settle(&mut rt);
     let path = breadcrumbs(&rt);
     let names: Vec<_> = path.iter().map(|(name, _)| name.as_str()).collect();
-    assert_eq!(names.last(), Some(&"History"));
-    assert!(names.contains(&"coding-agent"), "{names:?}");
+    assert_eq!(names, ["Agents", "coding-agent"]);
 
     let day = top(&rt, "history-day-1-Yesterday");
     wheel_over(&mut rt, "history-scroll-instance", 60.0);
@@ -586,23 +586,20 @@ fn a_page_chosen_after_new_tab_opens_in_one() {
     assert_eq!(rt.state.route, board());
 }
 
-/// Catches a middle click that opens a run in the drawer, or that leaves the page.
+/// Catches a middle click that opens a page in the temporary tab, or that leaves it behind.
 #[test]
-fn a_middle_click_opens_a_page_behind_the_one_on_screen() {
+fn a_middle_click_opens_and_selects_a_normal_tab() {
     let (mut rt, _rx) = open("overview", 860.0, |_| {});
-    for key in ["nav-run-run-142", "nav-board-core"] {
-        middle_click(&mut rt, key);
-    }
+    middle_click(&mut rt, "nav-run-run-142");
+    middle_click(&mut rt, "nav-board-core");
 
-    let tabs = pages(&rt.state);
-    assert_eq!(tabs[..2], [Route::Overview, board()]);
-    assert!(
-        matches!(&tabs[2..], [Route::RunDetail { project: Some(project), run_id }]
-            if project == "core" && run_id == "run-142"),
-        "{tabs:?}"
-    );
-    assert_eq!(rt.state.route, Route::Overview);
-    assert!(rt.state.run_drawer.is_none());
+    let run = Route::RunDetail {
+        project: Some("core".to_owned()),
+        run_id: "run-142".to_owned(),
+    };
+    assert_eq!(pages(&rt.state), [Route::Overview, run, board()]);
+    assert_eq!(rt.state.route, board());
+    assert!(!rt.state.workspace.tabs().iter().any(Tab::is_temporary));
 }
 
 /// Catches a dropped tab that lands beside the gap that the strip showed.
@@ -631,14 +628,42 @@ fn a_dragged_tab_lands_where_it_is_dropped() {
     assert_eq!(pages(&rt.state), expected);
 }
 
-/// Catches an empty menu on the only tab, which can't close.
+/// Catches an entry that does nothing: a way to close the only tab, or the tabs after the last one.
 #[test]
-fn only_a_tab_that_can_close_has_a_menu() {
-    for (scene, opens) in [("tabs", true), ("tabs-one", false)] {
-        let (mut rt, _rx) = open(scene, 860.0, |_| {});
-        let tab = rt.state.workspace.tab_at(0).expect("a tab");
+fn the_menu_of_a_tab_offers_what_it_can_do() {
+    let cases: [(&str, usize, &[&str]); 4] = [
+        ("tabs-one", 0, &["Pin", "Copy link"]),
+        (
+            "tabs",
+            0,
+            &[
+                "Close",
+                "Close others",
+                "Close to the right",
+                "Pin",
+                "Copy link",
+            ],
+        ),
+        ("tabs", 4, &["Close", "Close others", "Pin", "Copy link"]),
+        (
+            "tabs-temporary",
+            2,
+            &[
+                "Close",
+                "Close others",
+                "Close to the right",
+                "Keep open",
+                "Pin",
+                "Copy link",
+            ],
+        ),
+    ];
+    for (scene, at, expected) in cases {
+        let (mut rt, _rx) = open(scene, 860.0, |state| state.workspace.menu = None);
+        let tab = rt.state.workspace.tab_at(at).expect("a tab");
         secondary_click(&mut rt, &tab_key(tab));
-        assert_eq!(rt.state.workspace.menu.is_some(), opens, "{scene}");
-        assert_eq!(on_screen(&rt, "Close others"), opens, "{scene}");
+        let entries = rt.elements().into_iter().filter(|e| e.role == "menuitem");
+        let labels: Vec<_> = entries.filter_map(|e| e.label).collect();
+        assert_eq!(labels, expected, "{scene}, {at}");
     }
 }

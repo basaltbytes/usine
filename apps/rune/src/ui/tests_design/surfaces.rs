@@ -35,8 +35,10 @@ pub(super) fn check_surfaces(
     let card = |key: &str| key.ends_with("-card") && !key.contains("panel-card");
     for el in elements {
         let key = el.key.as_deref().unwrap_or_default();
-        // Drawer controls and scroll areas also include "drawer" in their keys.
-        if el.role == "dialog" || key.ends_with("-drawer") || key.contains("panel-card") {
+        // Drawer controls and scroll areas also include "drawer" in their keys, and a menu entry can
+        // open one.
+        let drawer = key.ends_with("-drawer") && el.role != "menuitem";
+        if el.role == "dialog" || drawer || key.contains("panel-card") {
             assert_eq!(el.fill, theme.colors.canvas, "{context} {}", el.path);
             assert_eq!(el.radius, 12.0, "{context} {}", el.path);
             let pose = rt
@@ -225,6 +227,8 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
         theme.mono_table(),
         theme.heading_lg(),
         theme.heading_xl(),
+        // The temporary tab in the list of recent tabs.
+        ty.ui.italic(),
         // A tab of Rune Kit.
         TextStyle {
             size: 13.0,

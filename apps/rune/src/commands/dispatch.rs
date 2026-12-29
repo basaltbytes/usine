@@ -1,6 +1,6 @@
 //! Runs commands: from a control by ID, and from a key through the keymap.
 
-use rune::{El, KeyEvent, PointerButton, Tx, provided};
+use rune::{El, Key, KeyEvent, Mods, PointerButton, Tx, provided};
 use tracing::{debug, info};
 use usine_rune_core::config::{Experimental, TABS};
 
@@ -17,10 +17,11 @@ impl AppState {
         // The command can open a dialog, which takes the focus before the next poll.
         self.note_focus(tx);
         let call = call.into();
-        let call = if self.opens_behind(&call, tx) {
-            ids::TAB_OPEN_BEHIND.on(call.to_string())
-        } else {
-            call
+        // Without a pointer, the modifiers belong to a shortcut.
+        let pressed = tx.press_point().is_some();
+        let call = match self.asked_tab(tx) {
+            Some(open) if pressed && self.can_open_tab(&call) => open.on(call.to_string()),
+            _ => call,
         };
         let Some(run) = self.commands.handler(&call, self) else {
             match self.commands.refusal(&call.id) {
@@ -39,15 +40,21 @@ impl AppState {
         acted
     }
 
-    /// Whether a press asks for its page in a tab behind the current one. Without tabs, none does.
+    /// Whether a press asks for a normal tab for its page. Without tabs, none does.
     pub(crate) fn asks_for_tab(&self, tx: &Tx) -> bool {
-        self.tabs_on() && (tx.mods().cmd || tx.button() == PointerButton::Middle)
+        self.asked_tab(tx).is_some()
     }
 
-    /// Whether the press that runs `call` asks for a tab. Without a pointer, the modifiers belong
-    /// to a shortcut.
-    fn opens_behind(&self, call: &CommandCall, tx: &Tx) -> bool {
-        tx.press_point().is_some() && self.asks_for_tab(tx) && self.can_open_tab(call)
+    /// The command that opens the page of a press in a normal tab. A middle click selects that tab,
+    /// and a click with Command leaves it behind the current one.
+    fn asked_tab(&self, tx: &Tx) -> Option<CommandId> {
+        if !self.tabs_on() {
+            None
+        } else if tx.button() == PointerButton::Middle {
+            Some(ids::TAB_OPEN)
+        } else {
+            tx.mods().cmd.then_some(ids::TAB_OPEN_BEHIND)
+        }
     }
 
     fn can_open_tab(&self, call: &CommandCall) -> bool {
@@ -61,14 +68,16 @@ impl AppState {
     /// gives them no press point, so [`AppState::run_command`] would take them for a key.
     pub(crate) fn follow_pressed(&mut self, link: impl Into<CommandCall>, tx: &mut Tx) -> bool {
         let call = link.into();
-        if self.asks_for_tab(tx) && self.can_open_tab(&call) {
-            return self.run_command(ids::TAB_OPEN_BEHIND.on(call.to_string()), tx);
+        match self.asked_tab(tx) {
+            Some(open) if self.can_open_tab(&call) => {
+                self.run_command(open.on(call.to_string()), tx)
+            }
+            _ => self.follow_link(call, tx),
         }
-        self.follow_link(call, tx)
     }
 
-    /// Opens the page of a link in place of the panel and the drawer that cover the page. They stay
-    /// when the page opens in a tab behind. Returns whether the command was available.
+    /// Opens the page of a link in place of the panel and the drawer that cover the page. The panel
+    /// stays when the page opens in a normal tab. Returns whether the command was available.
     pub(crate) fn follow_from_cover(&mut self, link: impl Into<CommandCall>, tx: &mut Tx) -> bool {
         if !self.asks_for_tab(tx) {
             self.close_conversation_panel();
@@ -171,10 +180,8 @@ fn run_key(
     }
     let tab = state.workspace.selected();
     let ran = picked.filter(|call| state.run_command(call.clone(), tx));
-    let field_beside_page = tx.text_focused() && !tx.focus_within(PAGE);
-    if state.workspace.selected() != tab && !field_beside_page {
-        // The control that had focus is on the page before, or on its tab.
-        tx.blur();
+    if state.workspace.selected() != tab {
+        leave_page_focus(tx);
     }
     let taken_by = ran.or(keeper);
     let taken = taken_by.is_some();
@@ -184,11 +191,19 @@ fn run_key(
     taken
 }
 
+/// Takes the focus from a control on the page that a key left, or on the tab of that page.
+pub(crate) fn leave_page_focus(tx: &mut Tx) {
+    let in_field_beside_page = tx.text_focused() && !tx.focus_within(PAGE);
+    if !in_field_beside_page {
+        tx.blur();
+    }
+}
+
 /// A control that opens a page on a press.
 pub(crate) trait OpensPage {
-    /// Lets a middle press open the page of `call` in a tab behind the current one. A press with
-    /// Command does the same through [`AppState::run_command`]. Without tabs, a middle press does
-    /// what a press does.
+    /// Lets a middle press and Enter open the page of `call` in a normal tab. A press with Command
+    /// opens one behind the current tab through [`AppState::run_command`]. Without tabs, a middle
+    /// press does what a press does.
     fn opens_page(self, call: impl Into<CommandCall>) -> El;
 }
 
@@ -197,9 +212,17 @@ impl OpensPage for El {
         if !provided::<Experimental>().is_some_and(|flags| flags.is_on(TABS)) {
             return self.pointer_buttons([PointerButton::Middle]);
         }
-        let call = ids::TAB_OPEN_BEHIND.on(call.into().to_string());
+        let call = ids::TAB_OPEN.on(call.into().to_string());
+        let entered = call.clone();
         self.on_middle_press(move |state: &mut AppState, tx: &mut Tx| {
             state.run_command(call.clone(), tx);
+        })
+        .chain_on_key(move |state: &mut AppState, ev: &KeyEvent, tx: &mut Tx| {
+            let enters = ev.key == Key::Enter && ev.mods == Mods::default();
+            // A control inside this one has its own Enter.
+            enters
+                && tx.key_on_focused()
+                && (tx.key_repeat() || state.run_command(entered.clone(), tx))
         })
     }
 }

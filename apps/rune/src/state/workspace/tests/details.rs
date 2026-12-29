@@ -67,8 +67,8 @@ fn heading(rt: &Runtime<AppState>, area: &str) -> f32 {
     texts.next().expect("a text").rect[1]
 }
 
-/// Catches a page that shows as far down as another page of its kind, in its own tab or in the same
-/// one.
+/// Catches a page that shows as far down as another page of its kind, in its own tab or in the
+/// temporary one.
 #[test]
 fn a_page_does_not_take_the_position_of_another_of_its_kind() {
     const PAGE: &str = "task-detail-scroll";
@@ -90,8 +90,9 @@ fn a_page_does_not_take_the_position_of_another_of_its_kind() {
     }
 
     press(&mut rt, shortcut('1'));
+    run(&mut rt, "task.open:core/acme/core#143");
     run(&mut rt, "task.open:core/acme/core#144");
-    assert_eq!(rt.state.workspace.len(), 2);
+    assert_eq!(rt.state.workspace.len(), 3);
     assert_eq!(heading(&rt, PAGE), start);
 }
 
@@ -143,7 +144,7 @@ fn the_next_tab_key_works_in_the_supervisor_panel() {
     let shown = rt.state.active_conversation.clone().expect("conv-1");
     run(&mut rt, "nav.overview");
     run(&mut rt, "tab.open:nav.board:core");
-    press(&mut rt, shortcut('1'));
+    press(&mut rt, shortcut('2'));
     run(&mut rt, "supervisor.open:conv-1");
     apply(&mut rt, BackendEvent::ConversationLoaded(shown));
     click(&mut rt, "panel-conv-composer-input");

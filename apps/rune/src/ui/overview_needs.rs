@@ -96,7 +96,8 @@ pub fn attention_section(
     if DismissedList::Overview.expanded(state) && !dismissed.is_empty() {
         let mut dismissed_col = col().key("dismissed-needs-list").w_full().gap(8.0).pt(4.0);
         for need in dismissed {
-            dismissed_col = dismissed_col.child(render_dismissed_card(need, state, "need", theme));
+            dismissed_col =
+                dismissed_col.child(render_dismissed_card(need, state, "need", false, theme));
         }
         section = section.child(dismissed_col);
     }
@@ -274,6 +275,7 @@ pub(super) fn render_dismissed_card(
     need: &NeedView,
     state: &AppState,
     prefix: &str,
+    compact: bool,
     theme: &UsineTheme,
 ) -> El {
     let key_id = need_key(need);
@@ -287,8 +289,14 @@ pub(super) fn render_dismissed_card(
     let mut actions = row().gap(6.0).center_y().flex_wrap();
     if let Some(run_id) = need.run_id() {
         actions = actions.child(
-            open_run_button(Button::new("Open run"), run_id, status.busy(), theme)
-                .key(format!("{prefix}-dismissed-open-run-{key_id}")),
+            open_run_button(
+                Button::new("Open run"),
+                run_id,
+                status.busy(),
+                compact,
+                theme,
+            )
+            .key(format!("{prefix}-dismissed-open-run-{key_id}")),
         );
     }
     let undo = ids::NEED_UNDO_DISMISS.on(&key_id);

@@ -45,7 +45,7 @@ fn a_conversation_opens_beside_unsaved_edits() {
     keeps_agent_edits(&mut rt, &agent);
     click(&mut rt, "nav-conversation-conv-1");
     assert_eq!(rt.state.composer_input.text, "Half a reply");
-    assert_eq!(rt.state.workspace.len(), 2);
+    assert_eq!(rt.state.workspace.len(), 3);
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn the_page_of_a_run_in_the_drawer_opens_beside_unsaved_edits_where_it_was_read(
     edit_agent(&mut rt);
     let agent = rt.state.route.clone();
     rt.update(|state, tx| {
-        assert!(state.run_command(ids::RUN_OPEN.on("billing/run-31"), tx));
+        assert!(state.run_command(ids::RUN_OPEN_DRAWER.on("billing/run-31"), tx));
     });
     refresh(&mut rt);
     let mut detail = sample_run_detail();

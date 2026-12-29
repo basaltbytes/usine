@@ -54,7 +54,7 @@ impl AppState {
         if closes_tabs {
             self.request_destination(
                 Destination::TabsOff(SwitchedIn::ConfigFile),
-                OpenIn::Current,
+                OpenIn::Temporary,
             );
         }
     }
@@ -63,7 +63,10 @@ impl AppState {
     pub(crate) fn toggle_experimental(&mut self, flag: Flag) {
         let on = !self.is_on(flag);
         if flag == TABS && !on {
-            self.request_destination(Destination::TabsOff(SwitchedIn::Settings), OpenIn::Current);
+            self.request_destination(
+                Destination::TabsOff(SwitchedIn::Settings),
+                OpenIn::Temporary,
+            );
         } else {
             self.switch_experimental(flag, on);
             self.save_experimental(flag, on);

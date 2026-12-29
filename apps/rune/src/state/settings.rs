@@ -530,7 +530,8 @@ impl AppState {
     pub fn request_connection_switch(&mut self, switch: PendingConnectionSwitch, tx: &mut Tx) {
         // The switch saves the tabs, and can close them at once.
         self.with_positions(tx, |state, _| {
-            if !state.request_destination(Destination::ConnectionSwitch(switch), OpenIn::Current) {
+            if !state.request_destination(Destination::ConnectionSwitch(switch), OpenIn::Temporary)
+            {
                 state.connections_modal_open = false;
                 state.add_remote_error = None;
                 state.renaming_connection_id = None;
