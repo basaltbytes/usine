@@ -24,6 +24,8 @@ To run your turns on your own computer with your Claude Code or Codex sign-in, s
 
 To stop an active turn, clear the input box and select the square **Stop** button. To cancel a queued turn, select **Cancel turn** on its row and confirm. To cancel a turn that waits for a computer, select **Cancel**.
 
+If an admin removes the member who posted a message, or the device token that posted it is revoked or expires, the running turn stops at its next usine tool call, or within about 30 seconds. The turn fails with the reason, such as "The token that posted this message was revoked or expired.", and stores no answer. If the member only loses some permissions, the turn goes on, and usine refuses the calls that need them.
+
 ## Continue after a new session
 
 Each turn continues the harness session that the previous turn saved. When no saved session can be reopened, for example because the saved session was removed or the supervisor now runs in another directory, the turn starts a new session. usine then sends the supervisor the earlier messages of the conversation with your new message, and a line above the turn says so:
