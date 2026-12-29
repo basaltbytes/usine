@@ -4,8 +4,9 @@ import { RequestPermissions } from "@usine/core/access";
 import { type Turn } from "@usine/core/conversation";
 import { CallTarget, OperationCall, OperationName } from "@usine/core/permission-request";
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Scope } from "effect";
+import { TestClock } from "effect/testing";
 import { Conversations } from "../../src/conversation/conversations.ts";
-import { ConversationStore } from "../../src/conversation/store.ts";
+import { ConversationStore, ConversationStoreError } from "../../src/conversation/store.ts";
 import { Permissions } from "../../src/conversation/permissions/permissions.ts";
 import { SupervisorHandover } from "../../src/conversation/handover.ts";
 import { memoryPermissionStoreLayer } from "../../src/conversation/permissions/memory.ts";
@@ -17,6 +18,8 @@ import {
   conversations,
   eventsStored,
   grace,
+  holdingReads,
+  staleRead,
   until,
   memoryStore,
   message,
@@ -296,6 +299,202 @@ describe("conversations across a restart", () => {
           "the canceled turn stores no reply",
         );
       }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    { next: "the process stops", stops: true },
+    { next: "the worker goes on", stops: false },
+  ])(
+    "keeps a cancellation that is stored just before the turn is queued again, when $next",
+    ({ stops }) =>
+      Effect.gen(function* () {
+        const store = yield* sqliteStore;
+        const answering = yield* Deferred.make<void>();
+        const canceling = yield* Deferred.make<void>();
+        const requeuing = yield* Deferred.make<void>();
+        const committed = yield* Deferred.make<void>();
+        const requeued = yield* Deferred.make<void>();
+        const before = yield* conversations(
+          Layer.effect(
+            ConversationStore,
+            Effect.map(ConversationStore, (stored) =>
+              ConversationStore.of({
+                ...stored,
+                answer: (from, to, reply) =>
+                  from.message !== 1
+                    ? stored.answer(from, to, reply)
+                    : Effect.andThen(
+                        Deferred.succeed(answering, undefined),
+                        Effect.fail(
+                          ConversationStoreError.make({
+                            operation: "store a turn's answer",
+                            cause: new Error("The disk is full"),
+                          }),
+                        ),
+                      ),
+                // The cancellation commits between the worker's read and its write.
+                cancel: (turn, by) =>
+                  Deferred.succeed(canceling, undefined).pipe(
+                    Effect.andThen(Deferred.await(requeuing)),
+                    Effect.andThen(stored.cancel(turn, by)),
+                    Effect.tap(Deferred.succeed(committed, undefined)),
+                  ),
+                transition: (from, to) =>
+                  to.state._tag !== "Queued"
+                    ? stored.transition(from, to)
+                    : Deferred.succeed(requeuing, undefined).pipe(
+                        Effect.andThen(Deferred.await(committed)),
+                        Effect.andThen(Effect.exit(stored.transition(from, to))),
+                        Effect.tap(Deferred.succeed(requeued, undefined)),
+                        Effect.tap(stops ? Effect.never : Effect.void),
+                        Effect.flatten,
+                      ),
+              }),
+            ),
+          ).pipe(Layer.provideMerge(store)),
+          { scripts: [script("lost"), script("answered next")] },
+        );
+        const id = yield* Effect.gen(function* () {
+          const service = yield* Conversations;
+          const { conversation, turns } = yield* service.start(request("Long question"), as(ada));
+          const [turn] = turns;
+          if (turn === undefined) return assert.fail("The conversation has no turn");
+          yield* Deferred.await(answering);
+          yield* service.post(conversation.id, message("Queued question"), as(ada));
+          const caller = yield* service
+            .cancel(conversation.id, turn.id, grace.login)
+            .pipe(Effect.forkChild({ startImmediately: true }));
+          yield* Deferred.await(canceling);
+          // The write of the cancellation goes on without its caller.
+          if (stops)
+            yield* Fiber.interrupt(caller).pipe(Effect.forkChild({ startImmediately: true }));
+          yield* TestClock.adjust("1 minute");
+          yield* Deferred.await(requeued);
+          if (!stops) assert.strictEqual((yield* Fiber.join(caller)).state._tag, "Canceled");
+          return conversation.id;
+        }).pipe(asOperator, Effect.scoped, Effect.provide(before.layer));
+
+        const after = yield* conversations(store, { scripts: [script("answered next")] });
+        const done = yield* TestClock.withLive(
+          until(id, (turns) => turns[1]?.state._tag === "Succeeded"),
+        ).pipe(asOperator, Effect.provide(after.layer));
+        assert.deepStrictEqual(states(done.turns), ["Canceled", "Succeeded"]);
+        const state = done.turns[0]?.state;
+        assert(state?._tag === "Canceled");
+        assert.strictEqual(state.by, grace.login);
+      }).pipe(Effect.scoped),
+  );
+
+  // Catches a Stop that puts its own member in place of the one whose Stop was stored first, when
+  // it read the turn before that and no worker runs the turn any more.
+  it.effect("keeps the member whose Stop was stored first when a second Stop overlaps it", () =>
+    Effect.gen(function* () {
+      const store = yield* sqliteStore;
+      const answering = yield* Deferred.make<void>();
+      const refusing = Layer.effect(
+        ConversationStore,
+        Effect.map(ConversationStore, (stored) =>
+          ConversationStore.of({
+            ...stored,
+            answer: () =>
+              Effect.andThen(
+                Deferred.succeed(answering, undefined),
+                Effect.fail(
+                  ConversationStoreError.make({
+                    operation: "store a turn's answer",
+                    cause: new Error("The disk is full"),
+                  }),
+                ),
+              ),
+          }),
+        ),
+      ).pipe(Layer.provideMerge(store));
+      const before = yield* conversations(holdingReads(refusing), { scripts: [script("lost")] });
+      // Ada's Stop goes on from the turn as it was before Grace's Stop is stored.
+      const readByAda = yield* staleRead(2);
+      // Grace's Stop reads the turn again once its worker stopped.
+      const readByGrace = yield* staleRead(3);
+      const id = yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation, turns } = yield* service.start(request("Long question"), as(ada));
+        const [turn] = turns;
+        if (turn === undefined) return assert.fail("The conversation has no turn");
+        yield* Deferred.await(answering);
+        const stop = (by: typeof ada, read: typeof readByAda) =>
+          service.cancel(conversation.id, turn.id, by.login).pipe(
+            Effect.map(({ state }) => (state._tag === "Canceled" ? state.by : state._tag)),
+            read.during,
+            Effect.forkChild({ startImmediately: true }),
+          );
+        const stopByAda = yield* stop(ada, readByAda);
+        yield* Deferred.await(readByAda.reached);
+        const stopByGrace = yield* stop(grace, readByGrace);
+        yield* TestClock.adjust("1 minute");
+        yield* Deferred.await(readByGrace.reached);
+        yield* Deferred.succeed(readByAda.release, undefined);
+        const endForAda = yield* Fiber.join(stopByAda);
+        yield* Deferred.succeed(readByGrace.release, undefined);
+        const endForGrace = yield* Fiber.join(stopByGrace);
+        assert.deepStrictEqual([endForAda, endForGrace], [grace.login, grace.login]);
+        return conversation.id;
+      }).pipe(asOperator, Effect.scoped, Effect.provide(before.layer));
+
+      const after = yield* conversations(store, { scripts: [] });
+      const { turns } = yield* Effect.flatMap(Conversations, (service) => service.read(id)).pipe(
+        asOperator,
+        Effect.provide(after.layer),
+      );
+      const state = turns[0]?.state;
+      assert(state?._tag === "Canceled");
+      assert.strictEqual(state.by, grace.login, "a restart changes nothing");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("answers the other conversations when one can't be read after a restart", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const never = yield* Deferred.make<void>();
+      const before = yield* conversations(store, {
+        scripts: [script("lost", Option.some(never)), script("lost too", Option.some(never))],
+      });
+      const [unreadable, healthy] = yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const ids = [];
+        for (const question of ["First question", "Second question"]) {
+          const { conversation } = yield* service.start(request(question), as(ada));
+          yield* until(conversation.id, ([turn]) => turn?.state._tag === "Running");
+          ids.push(conversation.id);
+        }
+        return ids;
+      }).pipe(asOperator, Effect.scoped, Effect.provide(before.layer));
+      if (unreadable === undefined || healthy === undefined)
+        return assert.fail("The conversations didn't start");
+
+      const after = yield* conversations(
+        Layer.effect(
+          ConversationStore,
+          Effect.map(ConversationStore, (stored) =>
+            ConversationStore.of({
+              ...stored,
+              get: (id) =>
+                id === unreadable
+                  ? Effect.fail(
+                      ConversationStoreError.make({
+                        operation: "read a conversation",
+                        cause: new Error("A stored message has no body"),
+                      }),
+                    )
+                  : stored.get(id),
+            }),
+          ),
+        ).pipe(Layer.provideMerge(store)),
+        { scripts: [script("answered after restart")] },
+      );
+      yield* until(healthy, ([turn]) => turn?.state._tag === "Succeeded").pipe(
+        asOperator,
+        Effect.provide(after.layer),
+      );
     }).pipe(Effect.scoped),
   );
 

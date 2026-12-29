@@ -425,7 +425,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Three jobs divide the repeats, because this leg ends last when it has work.
+          # GitHub cuts long job names short, so `share` comes before `container`.
           - leg: web
+            share: 1/3
+            container: *playwright-container
+          - leg: web
+            share: 2/3
+            container: *playwright-container
+          - leg: web
+            share: 3/3
             container: *playwright-container
           - leg: server
             container: *playwright-container
@@ -453,7 +462,7 @@ jobs:
             runuser -u pwuser -- env "PATH=$PATH" node scripts/ci/flake-gate.mjs server
           else
             git config --global --add safe.directory "$GITHUB_WORKSPACE"
-            node scripts/ci/flake-gate.mjs "${{ matrix.leg }}"
+            node scripts/ci/flake-gate.mjs "${{ matrix.leg }}" "${{ matrix.share }}"
           fi
 
   # Installs examples/plugins/echo, a plugin built outside the workspace, from a tarball in an

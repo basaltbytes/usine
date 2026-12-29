@@ -1,7 +1,6 @@
 import {
   cancelTurn,
   type Conversation,
-  type ConversationId,
   isRunning,
   requeueTurn,
   type RunningTurn,
@@ -13,23 +12,26 @@ import { storedUsage } from "./usage.ts";
 import type { Active } from "./workers.ts";
 
 /**
- * Stores that `by` canceled the turn of `active`, and then stops its run. A stop of the
- * orchestrator at any moment after that leaves the turn canceled. Changes nothing when the run
- * already ended the turn.
+ * Stores that `by` canceled `turn`, and then stops its run, `active`. A stop of the orchestrator at
+ * any moment after that leaves the turn canceled. Returns false, and changes nothing, when the
+ * stored turn is no longer in the run that `turn` was read from.
  */
 export const cancelRun = Effect.fn("Conversations.cancelRun")(function* (
   store: ConversationStore["Service"],
-  conversation: ConversationId,
+  turn: RunningTurn,
   active: Active,
   by: OperatorLogin,
 ) {
-  const fields = { conversation, turn: active.turn, by };
+  const fields = { conversation: turn.conversation, turn: turn.id, by };
   yield* Effect.annotateCurrentSpan(fields);
-  yield* store.cancel({ conversation, id: active.turn }, by).pipe(
+  return yield* store.cancel(turn, by).pipe(
     Effect.tap(({ state }) => Deferred.succeed(active.cancel, state.canceledBy ?? by)),
     Effect.andThen(Effect.logInfo("Stopping a supervisor turn that a member canceled", fields)),
+    Effect.as(true),
     Effect.catchTag("TurnConflict", () =>
-      Effect.logInfo("The supervisor turn ended before its cancellation", fields),
+      Effect.logInfo("The supervisor turn's run ended before its cancellation", fields).pipe(
+        Effect.as(false),
+      ),
     ),
     // The run must stop once the store says that it does.
     Effect.uninterruptible,
@@ -67,50 +69,68 @@ export const cancelLeftTurn = Effect.fn("Conversations.cancelLeftTurn")(function
   );
 });
 
-/** Queues a turn that a stop cut, however often, to run again. */
-const recoverTurn = Effect.fn("Conversations.recoverTurn")(function* (
+/** Queues `turn` to run again, however often it was cut. */
+const requeueLeft = Effect.fn("Conversations.requeueLeft")(function* (
   store: ConversationStore["Service"],
   turn: RunningTurn,
 ) {
   const again = requeueTurn(turn);
   const fields = { conversation: turn.conversation, turn: turn.id, cuts: again.state.cuts };
   yield* Effect.annotateCurrentSpan(fields);
-  yield* store.transition(turn, again);
-  yield* Effect.logInfo("A restart cut the supervisor turn; it runs again", fields);
-});
-
-/** Ends a turn that `by` canceled before a stop cut it. */
-const recoverCanceled = Effect.fn("Conversations.recoverCanceled")(function* (
-  store: ConversationStore["Service"],
-  notify: (conversation: Conversation) => Effect.Effect<void>,
-  turn: RunningTurn,
-  by: OperatorLogin,
-) {
-  yield* Effect.annotateCurrentSpan({ conversation: turn.conversation, turn: turn.id });
-  const at = yield* DateTime.now;
-  yield* cancelLeftTurn(store, turn, at, by);
-  const record = yield* store.get(turn.conversation);
-  if (Option.isSome(record)) yield* notify(record.value.conversation);
+  yield* store.transition(turn, again).pipe(
+    Effect.andThen(
+      Effect.logInfo("No worker ran the supervisor turn to its end; it runs again", fields),
+    ),
+    Effect.catchTag("TurnConflict", () =>
+      Effect.logInfo("The supervisor turn changed before its recovery", fields),
+    ),
+  );
 });
 
 /**
- * Recovers the turns that ran when the orchestrator stopped: one that a member canceled ends, and
- * the others run again. Returns how many there were of each.
+ * Recovers a turn that is stored as running but that no worker runs, because a stop cut it or the
+ * store refused its end: one that a member canceled ends, and any other is queued to run again.
+ * Returns the turn that it ended. Changes nothing when the stored turn changed first.
+ */
+export const recoverTurn = Effect.fn("Conversations.recoverTurn")(function* (
+  store: ConversationStore["Service"],
+  turn: RunningTurn,
+) {
+  yield* Effect.annotateCurrentSpan({ conversation: turn.conversation, turn: turn.id });
+  const { canceledBy } = turn.state;
+  const at = yield* DateTime.now;
+  return canceledBy === undefined
+    ? yield* Effect.as(requeueLeft(store, turn), Option.none())
+    : yield* cancelLeftTurn(store, turn, at, canceledBy);
+});
+
+/**
+ * Recovers the turns that ran when the orchestrator stopped. Returns how many run again, how many
+ * ended as canceled, and how many the store failed for. Those don't hold up the others: the worker
+ * of their conversation tries again.
  */
 export const recoverTurns = Effect.fn("Conversations.recoverTurns")(function* (
   store: ConversationStore["Service"],
   notify: (conversation: Conversation) => Effect.Effect<void>,
 ) {
-  const counts = { cut: 0, canceled: 0 };
+  const counts = { cut: 0, canceled: 0, failed: 0 };
   for (const turn of (yield* store.open).filter(isRunning)) {
-    const { canceledBy } = turn.state;
-    if (canceledBy === undefined) {
-      yield* recoverTurn(store, turn);
-      counts.cut += 1;
-    } else {
-      yield* recoverCanceled(store, notify, turn, canceledBy);
-      counts.canceled += 1;
-    }
+    const outcome = yield* Effect.gen(function* () {
+      const ended = yield* recoverTurn(store, turn);
+      if (Option.isNone(ended)) return "cut";
+      const record = yield* store.get(turn.conversation);
+      if (Option.isSome(record)) yield* notify(record.value.conversation);
+      return "canceled";
+    }).pipe(
+      Effect.catchTag("ConversationStoreError", ({ operation }) =>
+        Effect.logError("The store failed while a supervisor turn was recovered", {
+          conversation: turn.conversation,
+          turn: turn.id,
+          operation,
+        }).pipe(Effect.as("failed" as const)),
+      ),
+    );
+    counts[outcome] += 1;
   }
   return counts;
 });

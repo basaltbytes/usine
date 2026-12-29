@@ -921,17 +921,16 @@ test("the CI aggregate fails for failed or cancelled dependencies, including mat
   }
 });
 
-const assertTimingLegs = (job) => {
+const assertTimingLegs = (job, names) => {
   const legs = job.strategy.matrix.include;
   assert.equal(job.container, "${{ matrix.container }}");
   assert.deepEqual(
-    legs.map(({ leg }) => leg),
-    ["web", "server", "node"],
+    legs.map(({ leg, share }) => (share ? `${leg} ${share}` : leg)),
+    names,
   );
   const browser = workflow.jobs.test.strategy.matrix.include[0].container;
-  assert.deepEqual(legs[0].container, browser);
-  assert.deepEqual(legs[1].container, browser);
-  assert.equal(legs[2].container, undefined);
+  for (const { leg, container } of legs)
+    assert.deepEqual(container, leg === "node" ? undefined : browser);
   const commands = job.steps.map((step) => step.run).join("\n");
   assert.match(commands, /chown -R pwuser:pwuser/u);
   assert.match(commands, /runuser -u pwuser/u);
@@ -960,9 +959,10 @@ test("CI requires the repeat gate on pull requests", () => {
   const job = workflow.jobs.flake;
   assert.equal(job.if, "github.event_name == 'pull_request'");
   assert.equal(job["timeout-minutes"], 25);
-  assertTimingLegs(job);
+  assertTimingLegs(job, ["web 1/3", "web 2/3", "web 3/3", "server", "node"]);
   assert.equal(job.steps[0].with["fetch-depth"], 0);
-  assert.ok(job.steps.some(({ run }) => run?.includes("node scripts/ci/flake-gate.mjs")));
+  const gate = 'node scripts/ci/flake-gate.mjs "${{ matrix.leg }}" "${{ matrix.share }}"';
+  assert.ok(job.steps.some(({ run }) => run?.includes(gate)));
   assert.ok(workflow.jobs.ci.needs.includes("flake"));
 });
 
@@ -971,7 +971,7 @@ test("nightly timing tests run at 03:00 UTC on main and allow manual dispatch", 
   assert.deepEqual(nightly.on, { schedule: [{ cron: "0 3 * * *" }], workflow_dispatch: null });
   assert.deepEqual(nightly.permissions, { contents: "read", issues: "write" });
   const job = nightly.jobs.flaky;
-  assertTimingLegs(job);
+  assertTimingLegs(job, ["web", "server", "node"]);
   assert.equal(
     job.if,
     "github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'",

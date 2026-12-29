@@ -1,5 +1,6 @@
 import { AccessScope } from "@usine/core/access";
 import {
+  canReplace,
   Conversation,
   StoredAttachment,
   type ConversationId,
@@ -184,12 +185,11 @@ export const sqliteConversationStoreLayer = Layer.effect(
     const replaceTurn = (from: Turn, to: Turn) =>
       Effect.gen(function* () {
         const stored = yield* loadTurn(from.id);
-        const next = stored === undefined ? to : keepCancel(stored, to);
-        const value = yield* encode(TurnJson)(next);
-        const updated =
-          yield* sql`UPDATE usine_conversation_turns SET ${sql.update({ state: next.state._tag, value })} WHERE id = ${from.id} AND state = ${from.state._tag} RETURNING id`;
-        if (updated.length === 0)
+        if (stored === undefined || !canReplace(stored, from, to))
           return yield* TurnConflict.make({ turn: from.id, expected: from.state._tag });
+        const next = keepCancel(stored, to);
+        const value = yield* encode(TurnJson)(next);
+        yield* sql`UPDATE usine_conversation_turns SET ${sql.update({ state: next.state._tag, value })} WHERE id = ${from.id}`;
         return next;
       });
     const loadConversation = (id: ConversationId) =>
@@ -466,13 +466,13 @@ export const sqliteConversationStoreLayer = Layer.effect(
           Effect.catchTag(["SqlError", "SchemaError"], failure("change a turn's state")),
         );
       }),
-      cancel: Effect.fn("ConversationStore.cancel")(function* ({ conversation, id }, by) {
-        yield* Effect.annotateCurrentSpan({ conversation, turn: id });
+      cancel: Effect.fn("ConversationStore.cancel")(function* (turn, by) {
+        yield* Effect.annotateCurrentSpan({ conversation: turn.conversation, turn: turn.id });
         return yield* Effect.gen(function* () {
-          const turn = yield* loadTurn(id);
-          if (turn === undefined || !isRunning(turn))
-            return yield* TurnConflict.make({ turn: id, expected: "Running" });
-          const canceling = requestCancel(turn, by);
+          const stored = yield* loadTurn(turn.id);
+          if (stored === undefined || !isRunning(stored))
+            return yield* TurnConflict.make({ turn: turn.id, expected: "Running" });
+          const canceling = requestCancel(stored, by);
           yield* replaceTurn(turn, canceling);
           return canceling;
         }).pipe(

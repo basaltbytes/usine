@@ -23,7 +23,7 @@ import { OperatorLogin } from "@usine/core/operator";
 import type { OperationCall } from "@usine/core/permission-request";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha } from "@usine/core/repository";
-import { Effect, Layer, Option, Ref } from "effect";
+import { Context, Deferred, Effect, Layer, Option, Ref } from "effect";
 import { Toolkit } from "effect/ai";
 import { computersLayer } from "../../src/computers/computers.ts";
 import { memoryComputerStoreLayer } from "../../src/computers/memory.ts";
@@ -40,7 +40,7 @@ import { memoryPermissionStoreLayer } from "../../src/conversation/permissions/m
 import { permissionsLayer } from "../../src/conversation/permissions/permissions.ts";
 import type { PermissionStore } from "../../src/conversation/permissions/store.ts";
 import type { ComputerStore } from "../../src/computers/store.ts";
-import type { ConversationStore } from "../../src/conversation/store.ts";
+import { ConversationStore } from "../../src/conversation/store.ts";
 import { SupervisorHandover } from "../../src/conversation/handover.ts";
 import { SupervisorSourceTrees } from "../../src/supervisor-sandbox.ts";
 import { CurrentInstance } from "../../src/current-instance/current-instance.ts";
@@ -229,6 +229,39 @@ export const memoryStore = Effect.map(
   Layer.build(Layer.merge(memoryConversationStoreLayer, memoryPermissionStoreLayer)),
   (context) => Layer.succeedContext(context),
 );
+
+/** Runs after each read of a conversation, in the call that reads it. */
+const AfterRead = Context.Reference<Effect.Effect<void>>("@usine/orchestrator/test/AfterRead", {
+  defaultValue: () => Effect.void,
+});
+
+/** `store`, whose reads a call can hold with `staleRead`. */
+export const holdingReads = (store: Layer.Layer<ConversationStore | PermissionStore>) =>
+  Layer.effect(
+    ConversationStore,
+    Effect.map(ConversationStore, (stored) =>
+      ConversationStore.of({
+        ...stored,
+        get: (id) => Effect.tap(stored.get(id), Effect.flatten(AfterRead)),
+      }),
+    ),
+  ).pipe(Layer.provideMerge(store));
+
+/**
+ * Holds what the call that runs `during` it reads of a conversation at its read number `at`. The
+ * call goes on with that record, stale by then, after `release`.
+ */
+export const staleRead = Effect.fnUntraced(function* (at: number) {
+  const reads = yield* Ref.make(0);
+  const reached = yield* Deferred.make<void>();
+  const release = yield* Deferred.make<void>();
+  const hold = Effect.gen(function* () {
+    if ((yield* Ref.updateAndGet(reads, (count) => count + 1)) !== at) return;
+    yield* Deferred.succeed(reached, undefined);
+    yield* Deferred.await(release);
+  });
+  return { reached, release, during: Effect.provideService(AfterRead, hold) };
+});
 
 /** Waits until the stored conversation satisfies `done`. */
 export const until = (

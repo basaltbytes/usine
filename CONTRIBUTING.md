@@ -53,8 +53,18 @@ Add `// @module-tag timing` at the top of a Vitest file that starts a server, a 
 
 Add `// @module-tag git` at the top of a Vitest file that runs Git. The `git-oldest` job finds its test files by this comment, so the check rejects `git` in the `tags` option of a test.
 
-On a pull request, the `flake` job repeats tagged tests in added or modified test files. It skips files whose only change adds or removes the `// @module-tag timing` line. Each group runs up to 10 times with no added load and 10 times with one busy worker per CPU. The gate uses the slowest run so far to estimate how many runs fit in 15 minutes. It runs each group at least 3 times, including once under load, unless a test fails. The job summary shows the count when the budget shortens a group.
+On a pull request, the `flake` job repeats tagged tests in added or modified test files. It skips files whose only change adds or removes the `// @module-tag timing` line. The groups are `web`, `server`, and `node`. Each group runs up to 10 times with no added load and 10 times with one busy worker per CPU. The gate uses the slowest run so far to estimate how many runs fit in 15 minutes. It runs each group at least 3 times, including once under load, unless a test fails. The job summary shows the count when the budget shortens a group.
 
-The gate stops at the first failure in each group. To reproduce a group locally, run `node scripts/ci/flake-gate.mjs web`, `server`, or `node` with `origin/main` up to date.
+Three jobs that run at the same time divide the repeats of the `web` group. Each repeat belongs to one job:
+
+| Job   | No added load | Under load |
+| ----- | ------------- | ---------- |
+| `1/3` | 5             | 3          |
+| `2/3` | 5             | 2          |
+| `3/3` | 0             | 5          |
+
+The 15 minutes cover the three jobs together. Each job estimates from its own runs which repeats fit, and skips the others. When the budget cuts runs that don't all take equally long, the total can differ from the total of one job. The target for the repeats of each job is 7.5 minutes. A job can take longer, because it can't predict that a run slows down and it always completes its first run.
+
+Each job stops at its first failure. To reproduce a group locally, run `node scripts/ci/flake-gate.mjs web`, `server`, or `node` with `origin/main` up to date. To run the repeats of one `web` job, add its share, such as `1/3`.
 
 At 03:00 UTC, the nightly workflow runs the tagged tests in the package test scripts on `main` twice with no added load and three times under load. It records failing runs in one GitHub issue per test with the `flaky-test` label. You can also run **Nightly timing tests** manually on a branch.
