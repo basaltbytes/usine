@@ -1,4 +1,4 @@
-//! The section of Settings that sets up this computer for the member's conversations, and lists
+//! The section of **App settings** that sets up this computer for the member's conversations, and lists
 //! their other computers.
 
 use rune::{El, Tx, col, row, text};
@@ -11,9 +11,7 @@ use usine_rune_core::server::LinkEndReason;
 use crate::commands::{CommandCall, ids};
 use crate::state::{AGENTS, AgentHelp, AppState};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{
-    Callout, SwitchRow, field_row, nested_standard_card, section_heading, surface_card,
-};
+use crate::ui::components::{Callout, SwitchRow, field_row, nested_standard_card, surface_card};
 use crate::ui::conversations::runs_on;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::shell;
@@ -69,10 +67,7 @@ pub(crate) fn agent_command(report: &HarnessReport) -> Option<&'static str> {
 
 pub(super) fn section(state: &AppState) -> El {
     let theme = &state.theme;
-    let section = col()
-        .w_full()
-        .gap(8.0)
-        .child(section_heading("Supervisor", None, None, theme));
+    let section = col().w_full().gap(8.0);
     if state.server.remote_origin.is_none() {
         return section.child(note("Conversations already run on this computer.", theme));
     }
@@ -95,7 +90,6 @@ pub(super) fn section(state: &AppState) -> El {
                 ids::COMPUTER_TOGGLE,
             )
             .hint("Uses your Claude Code or Codex sign-in, which stays on this computer.")
-            .autofocus()
             .build(theme),
         )
         .children(link_state(state, theme))

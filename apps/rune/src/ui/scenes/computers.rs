@@ -14,7 +14,6 @@ use super::desktop::{SCENE_NOW_MS, scene_connections};
 use super::detail::scene_conversations;
 use crate::menu_bar::QuitTo;
 use crate::state::{AgentHelp, AppState, ControlHost, PlaceControl};
-use crate::ui::app_settings;
 
 const LAPTOP: &str = "laptop";
 const MEMBER: u64 = 7;
@@ -164,7 +163,7 @@ fn settings(state: &mut AppState, enabled: bool, reports: Vec<HarnessReport>) {
     scene_connections(state);
     state.connections_modal_open = false;
     on_remote(state, enabled, reports);
-    app_settings::open(state);
+    super::app_settings::open(state);
 }
 
 pub(super) fn settings_signed_in(state: &mut AppState) {

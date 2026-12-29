@@ -161,8 +161,9 @@ impl AppState {
     /// and the file.
     pub(crate) fn sync_workspace(&mut self, tx: &mut Tx) {
         let returned = self.return_tabs();
+        let uncovered = self.move_app_settings_into_shell();
         let restored = self.restore_tabs();
-        if restored || returned {
+        if restored || returned || uncovered {
             tx.instant();
         }
         self.refresh.schedule(tx);

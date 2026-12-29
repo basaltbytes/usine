@@ -1700,6 +1700,7 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
         ),
         (Route::InstanceHistory, &["Instance", "History"]),
         (Route::Tokens, &["Tokens"]),
+        (Route::AppSettings, &["App settings"]),
     ];
 
     for (route, expected_crumbs) in full_routes {

@@ -11,7 +11,7 @@ mod layout;
 mod tests;
 
 pub(crate) use content::InNarrowBar;
-pub use content::{InspectorSection, Mark, SettingRow, StatusItem, Tone};
+pub use content::{InspectorSection, Mark, SettingRow, SettingSection, StatusItem, Tone};
 use layout::AnySlot;
 pub use layout::SkippedEntry;
 
@@ -183,7 +183,7 @@ pub struct Slots {
     pub worker_inspector: Slot<Vec<InspectorSection>>,
     /// The page under the Overview header. An entry is a section with its own heading.
     pub overview: Slot<El>,
-    /// The dialog with the preferences of the app on this computer. An entry is one row.
+    /// The page with the preferences of the app on this computer. An entry is one row.
     pub app_settings: Slot<SettingRow>,
     /// The menu of the icon in the menu bar or system tray, above the items that are always last.
     /// An entry adds a group of lines.

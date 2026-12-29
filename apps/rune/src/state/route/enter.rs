@@ -132,6 +132,8 @@ impl AppState {
         self.tokens_ui.confirm_revoke = None;
         self.conversation_ui.confirm_cancel_turn = None;
         self.conversation_ui.usage_open = None;
+        self.computers.removing = None;
+        self.computers.help = None;
     }
 
     /// The section of the configuration that `route` shows. The runtime keeps it up to date.
@@ -173,7 +175,8 @@ impl AppState {
             | Route::RunDetail { .. }
             | Route::Loops { .. }
             | Route::Conversations
-            | Route::Setup => return None,
+            | Route::Setup
+            | Route::AppSettings => return None,
         })
     }
 
@@ -293,6 +296,7 @@ impl AppState {
                 }
                 self.send(AppCommand::OpenConversations);
             }
+            Route::AppSettings => self.load_app_settings(),
             _ => {}
         }
     }

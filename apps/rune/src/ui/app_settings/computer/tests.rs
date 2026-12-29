@@ -53,22 +53,22 @@ fn shows(rt: &Runtime<AppState>, words: &str) -> bool {
     rt.accessibility_json().to_string().contains(words)
 }
 
-/// Catches a dialog that shows the agents of the last visit, and a switch that does nothing or
+/// Catches a page that shows the agents of the last visit, and a switch that does nothing or
 /// that a press moves twice.
 #[test]
 fn the_switch_turns_this_computer_on_and_off() {
-    // Where the system shows a badge, its switch comes first and has the focus.
-    let (mut rt, mut rx) = mount_scene("computer-signed-in", SIZE, AppState::assume_app_badge);
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", SIZE, |_| {});
     assert_eq!(asked(&mut rx), [ComputerCommand::Check { again: false }]);
     let focused = |rt: &Runtime<AppState>| {
         let mut elements = rt.elements().into_iter();
         elements.find(|element| element.focused)?.label
     };
     let switch = "Run my conversations on this computer";
-    for _ in 0..3 {
-        if focused(&rt).as_deref() != Some(switch) {
-            press(&mut rt, Key::Tab);
+    for _ in 0..200 {
+        if focused(&rt).as_deref() == Some(switch) {
+            break;
         }
+        press(&mut rt, Key::Tab);
     }
     assert_eq!(focused(&rt).as_deref(), Some(switch));
     press(&mut rt, Key::Text(" ".to_owned()));
@@ -221,7 +221,9 @@ fn the_name_follows_a_rename_in_another_app() {
 /// Catches a default that names a model of another agent.
 #[test]
 fn a_new_default_agent_brings_its_own_model() {
-    let (mut rt, mut rx) = mount_scene("computer-signed-in", SIZE, |_| {});
+    // The defaults are below the agents.
+    let tall = (SIZE.0, 1100.0);
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", tall, |_| {});
     asked(&mut rx);
     click(&mut rt, "computer-default-agent");
     click(&mut rt, "codex");

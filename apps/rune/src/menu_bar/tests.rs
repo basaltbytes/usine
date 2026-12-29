@@ -500,7 +500,7 @@ fn the_id_of_every_drawn_item_does_what_its_label_says() {
     pick(&mut rt, &id("Open usine"));
     assert!(window.take().contains(&"open".to_owned()));
     pick(&mut rt, &id("Settings…"));
-    assert!(rt.state.app_settings_open);
+    assert_eq!(rt.state.route, Route::AppSettings);
     assert_eq!(window.take(), ["open"]);
     assert_eq!(rt.shell_request, None);
     pick(&mut rt, &id("Quit usine"));
@@ -807,7 +807,8 @@ fn the_menu_runs_the_command_that_a_script_put_in_place_of_approving() {
 #[test]
 fn a_picked_entry_shows_the_window_and_opens_the_page_of_its_notification() {
     let mut window = None;
-    let (mut rt, _sent) = mount_scene("app-settings", (1360.0, 860.0), |state| {
+    let (mut rt, _sent) = mount_scene("sidebar", (1360.0, 860.0), |state| {
+        state.updates_modal_open = true;
         set_needs(state, [approval(9, true)]);
         state.assume_menu_bar(Some(true));
         window = Some(Requests::attach(state));
@@ -815,7 +816,7 @@ fn a_picked_entry_shows_the_window_and_opens_the_page_of_its_notification() {
     assert_eq!(close(&mut rt), CloseResponse::Defer);
     pick(&mut rt, "need.open:need-9");
     assert_eq!(window.expect("window").take(), ["hide", "open"]);
-    assert!(!rt.state.app_settings_open);
+    assert!(!rt.state.updates_modal_open);
     assert_eq!(rt.state.route, run_page("run-9"));
 }
 

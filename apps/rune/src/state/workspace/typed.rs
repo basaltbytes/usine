@@ -90,6 +90,12 @@ impl AppState {
                 let files = files.into_iter().flat_map(|draft| draft.files.iter());
                 files.for_each(|file| file.name.hash(&mut edits));
             }
+            TabKey::AppSettings => {
+                let computers = &self.computers;
+                computers.name_input.text.hash(&mut edits);
+                let paths = computers.path_inputs.values();
+                paths.for_each(|path| path.text.hash(&mut edits));
+            }
             TabKey::Settings => {
                 let (editor, tokens) = (&self.entity_editor, &self.tokens_ui);
                 editor.is_unsaved().hash(&mut edits);

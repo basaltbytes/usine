@@ -63,6 +63,11 @@ fn a_middle_click_in_a_menu_opens_the_page_of_the_entry() {
             "sidebar-account-menu-item-tokens",
             Route::Tokens,
         ),
+        (
+            "sidebar-account-menu",
+            "sidebar-account-menu-item-settings",
+            Route::AppSettings,
+        ),
     ];
     for (scene, entry, page) in cases {
         let (mut rt, _rx) = open(scene, 860.0, |_| {});

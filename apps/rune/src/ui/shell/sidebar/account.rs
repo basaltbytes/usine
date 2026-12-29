@@ -79,7 +79,8 @@ pub(super) fn account_row(state: &AppState, theme: &UsineTheme) -> El {
             s.sidebar_ui.account_menu_open = !s.sidebar_ui.account_menu_open;
         });
     let account = k.interactive(account);
-    let account = if state.route == Route::Tokens || state.sidebar_ui.account_menu_open {
+    let on_page = matches!(state.route, Route::Tokens | Route::AppSettings);
+    let account = if on_page || state.sidebar_ui.account_menu_open {
         account.fill(k.c.pressed)
     } else {
         account
@@ -169,8 +170,11 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
             ids::ACCOUNT_SIGN_OUT,
         ));
     }
-    let tokens = (entry_key("tokens"), ids::NAV_TOKENS.into());
-    mount_with_pages(menu, [tokens], dismiss, theme, overlays);
+    let pages = [
+        (entry_key("tokens"), ids::NAV_TOKENS.into()),
+        (entry_key("settings"), ids::SETTINGS_OPEN.into()),
+    ];
+    mount_with_pages(menu, pages, dismiss, theme, overlays);
 }
 
 fn entry_key(name: &str) -> String {

@@ -64,6 +64,9 @@ impl AppState {
 
     /// Returns whether the current session is authorized to open `route`.
     pub fn can_access_route(&self, route: &Route) -> bool {
+        if *route == Route::AppSettings {
+            return true;
+        }
         if !self.can_read_overview() {
             return *route == Route::Tokens;
         }

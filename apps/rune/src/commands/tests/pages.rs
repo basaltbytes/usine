@@ -98,6 +98,7 @@ fn pages() -> Vec<Route> {
         },
         Route::InstanceHistory,
         Route::Tokens,
+        Route::AppSettings,
     ]
 }
 

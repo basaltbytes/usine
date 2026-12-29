@@ -352,7 +352,6 @@ fn a_member_with_only_the_instance_sees_no_control() {
 #[test]
 fn escape_closes_the_menu_of_the_panel_and_leaves_the_panel() {
     let (mut rt, _rx) = mount_scene("computer-signed-in", SIZE, |state| {
-        state.app_settings_open = false;
         state.toggle_conversation_panel();
         state.start_new_conversation_view(true);
     });

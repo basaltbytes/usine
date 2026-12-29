@@ -63,7 +63,8 @@ fn page_titles_actions_and_content_align_at_both_widths() {
     let heading = UsineTheme::mocha().heading_xl();
     for size in SIZES {
         for &(scene, _) in scenes() {
-            if gate_key(scene).is_some() || is_document(scene) || scene == "controls" {
+            let without_shell = gate_key(scene).is_some() || scene == "app-settings-sign-in";
+            if without_shell || is_document(scene) || scene == "controls" {
                 continue;
             }
             let (rt, _rx) = mount_scene(scene, size, |_| {});
@@ -249,10 +250,13 @@ fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInf
         .iter()
         .filter(|e| e.key.as_deref() == Some("refresh-status"))
         .collect();
-    if elements
-        .iter()
-        .any(|e| e.key.as_deref() == Some("setup-content"))
-        || scene.starts_with("conversations")
+    // Nothing on these pages comes from a read of the instance that has a time.
+    let without_reads = ["setup-content", "app-settings-content"];
+    if elements.iter().any(|e| {
+        e.key
+            .as_deref()
+            .is_some_and(|key| without_reads.contains(&key))
+    }) || scene.starts_with("conversations")
     {
         assert!(statuses.is_empty(), "{context}");
     } else {

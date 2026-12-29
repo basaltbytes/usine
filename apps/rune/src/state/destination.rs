@@ -345,8 +345,6 @@ impl AppState {
             return;
         };
         if let Destination::TabsOff(place) = destination {
-            // The switch covers the page.
-            self.app_settings_open = false;
             match place {
                 SwitchedIn::Settings => {}
                 SwitchedIn::ConfigFile => self.keep_tabs_on(),

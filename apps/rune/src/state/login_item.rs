@@ -191,7 +191,7 @@ mod tests {
 
     use super::*;
     use crate::commands::ids;
-    use crate::ui::app_settings;
+    use crate::state::{OpenIn, Route};
 
     type Questions = Rc<RefCell<Vec<Question>>>;
 
@@ -204,6 +204,10 @@ mod tests {
         state.ask_about_login_through(Box::new(ask));
         state.assume_login_item(Disabled);
         (state, questions)
+    }
+
+    fn open_page(state: &mut AppState) {
+        state.open_destination(Route::AppSettings.into(), OpenIn::Temporary);
     }
 
     fn toggle(state: &mut AppState) -> bool {
@@ -244,11 +248,11 @@ mod tests {
     #[test]
     fn only_a_read_from_after_the_last_change_moves_the_switch() {
         let (mut state, questions) = waiting();
-        app_settings::open(&mut state);
+        open_page(&mut state);
         let before = status_question(&questions);
         toggle(&mut state);
         assert_eq!(questions.take(), [Question::Change { on: true }]);
-        app_settings::open(&mut state);
+        open_page(&mut state);
         assert_eq!(questions.take(), []);
         state.on_login_status(before, Disabled);
         state.on_login_change(true, Ok(Enabled));
@@ -256,7 +260,7 @@ mod tests {
         state.on_login_status(before, Disabled);
         assert!(state.opens_at_login());
 
-        app_settings::open(&mut state);
+        open_page(&mut state);
         let after = status_question(&questions);
         state.on_login_status(after, Disabled);
         assert!(!state.opens_at_login());
@@ -267,9 +271,9 @@ mod tests {
     fn of_two_reads_only_the_last_one_moves_the_switch() {
         for slow_read_ends_last in [true, false] {
             let (mut state, questions) = waiting();
-            app_settings::open(&mut state);
+            open_page(&mut state);
             let slow = status_question(&questions);
-            app_settings::open(&mut state);
+            open_page(&mut state);
             let fresh = status_question(&questions);
             let mut answers = [(slow, Disabled), (fresh, Enabled)];
             if slow_read_ends_last {
