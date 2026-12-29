@@ -161,7 +161,7 @@ fn machine_row(
             .focusable(true)
             .prefetch_run(run_id)
             .opens_page(ids::RUN_OPEN.on(target_run.as_str()))
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::RUN_OPEN.on(target_run.as_str()), tx);
             })
     } else if let Some(att_id) = machine.attempt_id.as_deref() {
@@ -460,7 +460,7 @@ fn attempt_row(state: &AppState, entry: &RunningAttemptView, theme: &UsineTheme)
         .hover_fill(theme.colors.hover_subtle)
         .prefetch_run(&run_id)
         .opens_page(ids::RUN_OPEN.on(run_id.as_str()))
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(ids::RUN_OPEN.on(run_id.as_str()), tx);
         })
         .child(usine_mark_running_el(12.0, theme))
@@ -591,7 +591,7 @@ fn missing_worker(state: &AppState, worker_name: &str, theme: &UsineTheme) -> El
             Button::new("See all workers")
                 .variant(ButtonVariant::Outline)
                 .control_size(ControlSize::Regular)
-                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                .on_press(|s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(ids::NAV_WORKERS, tx);
                 })
                 .build(&theme.kit)

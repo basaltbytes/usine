@@ -230,7 +230,7 @@ fn item(state: &AppState, placed: Placed, theme: &UsineTheme) -> El {
                 // The bar is barely taller than the item, so a ring around it would be cut.
                 .focus_ring(2.0, -2.0, theme.kit.c.border_focus)
                 .opens_page(command.clone())
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     s.run_command(command.clone(), tx);
                 });
             with_shortcut_help(button, chord)

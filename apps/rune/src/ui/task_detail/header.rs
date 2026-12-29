@@ -262,7 +262,7 @@ pub fn view(
             let open = move |s: &mut AppState, tx: &mut Tx| {
                 open_repository_tasks(s, &project, repository.as_deref(), tx);
             };
-            pill.on_middle_press(open.clone()).on_press_tx(open)
+            pill.on_middle_press(open.clone()).on_press(open)
         };
         subtitle = subtitle.child(repository_strip(
             state,
@@ -459,7 +459,7 @@ fn opened_by_line(state: &AppState, opened_by: &TaskOpenedByView, theme: &UsineT
         .help(format!("Open originating run {}", opened_by.run_id))
         .prefetch_run(&rid)
         .opens_page(ids::RUN_OPEN.on(rid.as_str()))
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
         });
     line.child(with_shortcut_help(run_pill, chord))
@@ -509,7 +509,7 @@ pub fn opened_issues_section(state: &AppState, task: &TaskView, theme: &UsineThe
                 .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .help(format!("Open {issue_label}"))
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     open_external_url(s, &href, tx);
                 })
                 .child(
@@ -530,7 +530,7 @@ pub fn opened_issues_section(state: &AppState, task: &TaskView, theme: &UsineThe
             .help(format!("Open run {}", link.run_id))
             .prefetch_run(&rid)
             .opens_page(ids::RUN_OPEN.on(rid.as_str()))
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
             });
 

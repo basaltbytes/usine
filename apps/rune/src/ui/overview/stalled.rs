@@ -83,7 +83,7 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
                 .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .opens_page(command.clone())
-                .on_press_tx({
+                .on_press({
                     let on_run = run_id.is_some();
                     let repo = repo.clone();
                     move |s: &mut AppState, tx: &mut Tx| {

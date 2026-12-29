@@ -125,7 +125,7 @@ pub(super) fn github_url_chip(url: &str, theme: &UsineTheme) -> El {
         .radius(theme.kit.radius.xs)
         .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &href, tx))
+        .on_press(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &href, tx))
         .child(
             text("GitHub")
                 .font(theme.kit.ty.small_medium)

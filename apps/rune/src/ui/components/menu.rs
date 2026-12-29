@@ -155,7 +155,7 @@ impl MenuRow {
         if self.disabled {
             item
         } else {
-            item.on_press_tx(on_select)
+            item.on_press(on_select)
         }
     }
 }

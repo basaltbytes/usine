@@ -382,7 +382,7 @@ impl RunHeader<'_> {
             .variant(variant)
             .control_size(target.action_size())
             .disabled(busy || !page::runs(&action.command().into()))
-            .on_press_tx(planned_press(action, &self.detail.run, target));
+            .on_press(planned_press(action, &self.detail.run, target));
         if let Some(note) = self.note(action) {
             button = button.help(note);
         }
@@ -426,7 +426,7 @@ impl RunHeader<'_> {
                 .variant(ButtonVariant::Neutral)
                 .control_size(self.target.action_size())
                 .disabled(busy)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
+                .on_press(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
                 .build(&theme.kit)
                 .label(label)
                 .key(format!("{}-action-pull-request", self.target.key_prefix())),

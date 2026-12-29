@@ -78,7 +78,7 @@ fn panel_window_controls(state: &AppState, theme: &UsineTheme) -> El {
         .control_size(ControlSize::Small)
         .label("Open conversations page")
         .help("Open conversations page")
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             s.follow_link_at_once(ids::SUPERVISOR_OPEN_PAGE, tx);
         })
         .build(&theme.kit)

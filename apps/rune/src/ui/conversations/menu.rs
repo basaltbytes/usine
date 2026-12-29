@@ -110,7 +110,7 @@ pub(crate) fn archive_button(
         .control_size(ControlSize::Small)
         .label(archive.label)
         .help(archive.label)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(call.clone(), tx);
         })
         .build(&state.theme.kit)

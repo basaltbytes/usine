@@ -20,6 +20,8 @@ pub struct Reader {
     pub viewport: Live<[f32; 4]>,
     pub row: Live<[f32; 4]>,
     pub first: Option<(String, u64)>,
+    /// Whether the transcript said once where it is.
+    placed: bool,
     restore: Restore,
 }
 
@@ -29,6 +31,7 @@ impl Default for Reader {
             viewport: Live::new([0.; 4]),
             row: Live::new([0.; 4]),
             first: None,
+            placed: false,
             restore: Restore::Idle,
         }
     }
@@ -180,12 +183,12 @@ impl AppState {
         let Some(run) = &mut self.active_run else {
             return false;
         };
+        let first_layout = !std::mem::replace(&mut run.reader.placed, true);
         // The first layout and the end of an older attempt don't acknowledge later updates.
         if run.reader.restoring()
             || (bottom
                 && run.unread_count > 0
-                && (run.reader.first.is_none()
-                    || (self.run_drawer.is_none() && !run.following_latest_attempt)))
+                && (first_layout || (self.run_drawer.is_none() && !run.following_latest_attempt)))
         {
             return false;
         }

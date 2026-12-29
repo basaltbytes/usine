@@ -580,18 +580,30 @@ fn show_all_expands_a_long_permission_result_in_the_open_turn() {
 /// Below the 180 seconds after which nextest stops a test.
 const DECODE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// Rune decodes at most this many images at once.
+const DECODERS: usize = 4;
+
 /// Occupies every image decoder until the sender is dropped, so later decodes stay queued.
 fn hold_image_decoders() -> (std::sync::mpsc::Sender<()>, Vec<rune::Image>) {
     let (release, held) = std::sync::mpsc::channel::<()>();
     let held = std::sync::Mutex::new(held);
+    let (occupy, occupied) = std::sync::mpsc::channel();
     // A decoder calls the waker before it takes the next image.
     let cache = rune::ImageCache::new(std::sync::Arc::new(move || {
+        occupy.send(()).ok();
         held.lock().unwrap().recv().ok();
     }));
-    let decoders = std::thread::available_parallelism().map_or(1, usize::from);
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let decoders = cores.min(DECODERS);
     let images = (0..decoders)
         .map(|i| cache.load(i.to_le_bytes().to_vec()))
         .collect();
+    // The newest image goes first, so a later one stays queued only once no decoder is free.
+    for _ in 0..decoders {
+        occupied
+            .recv_timeout(DECODE_TIMEOUT)
+            .expect("the decoder should take an image");
+    }
     (release, images)
 }
 

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
+use rune::rune_json::Value;
 use rune::{ElementInfo, Runtime};
-use serde_json::{Value, json};
 
 use super::surfaces::ground;
 use super::{SIZES, drawn_radius, mount_scene};
@@ -67,15 +67,20 @@ fn every_switch_is_the_same_control() {
         }
         // An open dialog makes the page behind it inert, and hides it from a screen reader.
         let exposed = drawn.iter().filter(|e| !e.inert);
-        let exposed: Vec<_> = exposed.map(|e| json!([e.key, e.label])).collect();
+        let exposed: Vec<_> = exposed
+            .map(|e| (e.key.as_deref(), e.label.as_deref()))
+            .collect();
         let read = read_switches(&rt.accessibility_json());
-        let found: Vec<_> = read.iter().map(|n| json!([n["key"], n["name"]])).collect();
+        let found: Vec<_> = read
+            .iter()
+            .map(|n| (n["key"].as_str(), n["name"].as_str()))
+            .collect();
         if exposed != found {
             violations.insert(format!("{scene} shows {exposed:?}, but reads {found:?}"));
         }
-        for node in read {
+        for node in &read {
             let name = node["name"].as_str().unwrap_or_default();
-            let states = node["states"].as_array().cloned().unwrap_or_default();
+            let states = node["states"].as_array().unwrap_or_default();
             let has_state = states.iter().any(|s| s == "checked" || s == "unchecked");
             if !has_state || ["", "On", "Off"].contains(&name) {
                 violations.insert(format!("{scene} {name:?}: {states:?}"));

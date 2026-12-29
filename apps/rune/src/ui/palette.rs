@@ -237,7 +237,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                 if !is_sel {
                     row_el = row_el.hover(theme.colors.hover_subtle);
                 }
-                row_el = row_el.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                row_el = row_el.on_press(move |s: &mut AppState, tx: &mut Tx| {
                     if let Some(item) = items.get(idx) {
                         run(s, item, tx);
                     }

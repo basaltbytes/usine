@@ -109,7 +109,7 @@ fn command_button(
         .variant(variant)
         .control_size(ControlSize::Small)
         .disabled(!enabled)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(command.clone(), tx);
         })
         .build(&theme.kit)
@@ -343,7 +343,7 @@ pub(in crate::ui::task_detail) fn mount(
         row().w_full().justify_end().child(
             Button::new("Open conversation")
                 .control_size(ControlSize::Small)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     close(s);
                     s.follow_link(ids::SUPERVISOR_OPEN.on(id.as_str()), tx);
                 })

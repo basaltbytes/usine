@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use rune::color::srgb_decode;
-use rune::render::{Instance, KIND_GLYPH};
+use rune::render::{Instance, Kind};
 use rune::{Color, ElementInfo, Key, KeyEvent, Runtime, TextStyle};
 
 use super::{SIZES, ancestors, controls, keyed, mount_scene, switches};
@@ -107,9 +107,10 @@ fn lit_fill(rt: &Runtime<AppState>, el: &ElementInfo) -> Color {
     }
     // Rune moves each edge of a box to a whole pixel, so a side can change by almost one.
     let same_box = |rect: [f32; 4]| rect.iter().zip(el.rect).all(|(a, b)| (a - b).abs() < 1.0);
-    let drawn = rt.instances.iter().find(|inst| {
-        inst.params[1] == rune::render::KIND_RECT && inst.fill[3] > 0.0 && same_box(inst.rect)
-    });
+    let drawn = rt
+        .instances
+        .iter()
+        .find(|inst| inst.kind() == Some(Kind::Rect) && inst.fill[3] > 0.0 && same_box(inst.rect));
     drawn.map_or(el.fill, drawn_color)
 }
 
@@ -411,7 +412,10 @@ fn terminal_output_reads_in_every_theme() {
         let paint = rt
             .paint_subtree_at_scale(&output.path, 1.0)
             .expect("the paint of the output");
-        let mut glyphs = paint.instances.iter().filter(|i| i.params[1] == KIND_GLYPH);
+        let mut glyphs = paint
+            .instances
+            .iter()
+            .filter(|i| i.kind() == Some(Kind::Glyph));
         for word in output.text.iter().flat_map(|text| text.split_whitespace()) {
             for _ in word.chars() {
                 let ink = drawn_color(glyphs.next().expect("a glyph for each character"));

@@ -108,7 +108,7 @@ pub(super) fn recent_runs_section(state: &AppState, theme: &UsineTheme) -> El {
                 .cursor(Cursor::Pointer)
                 .prefetch_run(&rid)
                 .opens_page(ids::RUN_OPEN.on(rid.as_str()))
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
                 }),
             [

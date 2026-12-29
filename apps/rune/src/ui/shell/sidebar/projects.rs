@@ -40,7 +40,7 @@ pub(super) fn section(state: &AppState) -> El {
             .control_size(ControlSize::Small)
             .label("New project")
             .help("New project")
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
                 s.run_command(ids::PROJECT_NEW, tx);
             })
             .build(&theme.kit)

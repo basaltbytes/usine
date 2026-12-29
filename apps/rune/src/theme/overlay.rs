@@ -1,7 +1,7 @@
 use super::UsineTheme;
 use rune::{Color, El, Shadow};
 use rune_kit::headless::{dialog_layer_key, scrim_key};
-use rune_kit::{Dialog, HoverCard, IconButtonMetrics, Kit, Menu, Popover};
+use rune_kit::{Dialog, HoverCard, Kit, Menu, Popover};
 
 /// Front to back, as expected by Kit::elevate.
 pub fn raised_shadow(color: Color, dark: bool) -> [Shadow; 2] {
@@ -36,9 +36,12 @@ impl ThemedOverlay for Dialog {
     /// order in `ui::shell`.
     fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>) {
         let mut layers = Vec::new();
+        // The close button reads its radius from the medium one, and is as small as a small button.
+        let mut kit = theme.overlay_kit();
+        kit.radius.md = kit.radius.sm;
         self.width(theme.layout.modal_md_w)
             .footer_fill(theme.colors.panel)
-            .build(&theme.overlay_kit(), &mut layers);
+            .build(&kit, &mut layers);
         overlays.extend(layers.into_iter().map(El::raise));
     }
 }
@@ -106,10 +109,6 @@ impl UsineTheme {
         kit.c.layer_01 = self.colors.canvas;
         kit.c.surface_raised = self.colors.canvas;
         kit.elevation.md = kit.elevation.overlay.clone();
-        // Both Dialog and Popover request a regular icon button for the close action.
-        let mut buttons = IconButtonMetrics::kit(&kit);
-        buttons.regular = buttons.small;
-        kit.metrics.icon_button = Some(buttons);
         kit
     }
 }

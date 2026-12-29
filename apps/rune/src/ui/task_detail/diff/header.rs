@@ -115,7 +115,7 @@ pub(super) fn render_file_header(
         .min_w(0.0)
         .cursor(Cursor::Pointer)
         .hover(theme.colors.hover_subtle)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             let next_collapsed = !collapsed;
             if let Some(active) = s.active_task.as_mut() {
                 if !toggle_key.is_empty() {
@@ -192,7 +192,7 @@ pub(super) fn render_file_header(
                 .control_size(ControlSize::Small)
                 .label(format!("Copy path {path}"))
                 .help("Copy file path")
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     tx.copy(copy_path.clone());
                     s.push_toast("Copied file path to clipboard", false);
                 })
@@ -207,7 +207,7 @@ pub(super) fn render_file_header(
                 .control_size(ControlSize::Small)
                 .label(format!("Open {path} on GitHub"))
                 .help("Open file on GitHub")
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     open_external_url(s, &url, tx);
                 })
                 .build(&theme.kit)

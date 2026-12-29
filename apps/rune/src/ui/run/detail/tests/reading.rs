@@ -440,7 +440,6 @@ fn a_missing_saved_attempt_opens_the_latest_without_marking_its_short_transcript
             },
             tx,
         );
-        s.transcript_bottom(true);
     });
     rt.settle_all();
     rt.frame(1. / 60.);

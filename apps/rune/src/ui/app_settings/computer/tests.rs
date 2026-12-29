@@ -1,5 +1,4 @@
 use rune::{Key, KeyEvent, Runtime, TextEdit};
-use serde_json::json;
 use usine_rune_core::api::types::HarnessReport;
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, CommandFailure, ComputerCommand, LinkState, SignInError, ThisComputer,
@@ -90,7 +89,7 @@ fn a_row_follows_the_sign_in_of_its_agent() {
     let status = |rt: &Runtime<AppState>| {
         accessibility_node(rt, "computer-agent-status-claude")["name"].clone()
     };
-    assert_eq!(status(&rt), json!("Not signed in"));
+    assert_eq!(status(&rt), "Not signed in");
     click(&mut rt, "settings-computer.sign-in_claude");
     let sign_in = ComputerCommand::SignIn {
         harness: "claude".to_owned(),
@@ -98,7 +97,7 @@ fn a_row_follows_the_sign_in_of_its_agent() {
     assert_eq!(asked(&mut rx), [sign_in]);
 
     change(&mut rt, |this| this.signing_in = Some("claude".to_owned()));
-    assert_eq!(status(&rt), json!("Waiting for sign-in…"));
+    assert_eq!(status(&rt), "Waiting for sign-in…");
     assert!(
         rt.find("settings-computer.sign-in_codex").is_none(),
         "one sign-in runs at a time"
@@ -127,7 +126,7 @@ fn a_row_follows_the_sign_in_of_its_agent() {
         this.sign_in_error = None;
         this.check.reports = Some(vec![claude(), signed_out(codex())]);
     });
-    assert_eq!(status(&rt), json!("Signed in · Claude Max"));
+    assert_eq!(status(&rt), "Signed in · Claude Max");
     assert!(rt.find("computer-command-claude").is_none());
 }
 
@@ -307,7 +306,7 @@ fn the_state_of_the_link_shows_below_its_switch() {
     for (link, words) in states {
         change(&mut rt, |this| this.link = link);
         let state = accessibility_node(&rt, "computer-link-state");
-        assert_eq!(state["name"], json!(words));
+        assert_eq!(state["name"], words);
     }
     let no_id = LinkState::NoId {
         file: "/data/computer-id".into(),
@@ -366,7 +365,7 @@ fn an_agent_missing_from_the_check_says_so_and_can_be_checked_again() {
     });
     asked(&mut rx);
     let status = accessibility_node(&rt, "computer-agent-status-codex");
-    assert_eq!(status["name"], json!("Can't be checked"));
+    assert_eq!(status["name"], "Can't be checked");
     click(&mut rt, "computer-check-codex");
     assert_eq!(asked(&mut rx), [ComputerCommand::Check { again: true }]);
 }
@@ -405,7 +404,7 @@ fn an_agent_that_signed_in_here_can_be_chosen_before_the_instance_knows() {
     for known in [signed_out_there, vec![signed_out(claude())], vec![]] {
         let (mut rt, _rx) = mount_stale(known, true);
         let status = accessibility_node(&rt, "computer-agent-status-codex")["name"].clone();
-        assert_eq!(status, json!("Signed in · ChatGPT Pro"));
+        assert_eq!(status, "Signed in · ChatGPT Pro");
         rt.state.start_new_conversation_view(true);
         let composer = Composer::New;
         let this = PlaceId::Computer(rt.state.computers.this.id.clone());

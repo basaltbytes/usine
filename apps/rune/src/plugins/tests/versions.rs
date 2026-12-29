@@ -181,7 +181,7 @@ fn a_save_that_first_shows_an_entry_says_why_it_fails() {
     let commands = json!({ "commands": [{ "id": "open", "title": "Open builds" }] });
     let idle = plugin("builds", "Builds", commands, &code("nav.board", "Builds"));
     for (code, words) in [
-        ("const = 1;", "init.js:1: Unexpected token"),
+        ("const = 1;", "init.js:1: Unexpected token '='"),
         ("throw new Error('not yet');", "init.js:1: not yet"),
     ] {
         let broken = opens("builds", "mod+shift+u", code);

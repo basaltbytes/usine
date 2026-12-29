@@ -4,7 +4,7 @@
 //! **ONLY** `"Allow once"` and `"Deny"`. In full mode (`web_pages == "all"`), grantable requests
 //! also offer `"Allow always"` / `"Allow always in {scope}"`.
 
-use rune::{Color, Cursor, El, ScrollSpec, col, icon, row, text};
+use rune::{Color, Cursor, El, ScrollSpec, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{OperatorView, PermissionRequestView, RequestStateView};
 use usine_rune_core::commands::{AppCommand, PermissionAnswer};
@@ -141,7 +141,7 @@ pub fn permission_request_card(
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
                 .help(issue.url.clone())
-                .on_press_tx(move |s: &mut AppState, tx| open_external_url(s, &issue.url, tx))
+                .on_press(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &issue.url, tx))
                 .build(&theme.kit)
                 .key(format!("perm-issue-{safe_id}")),
         );

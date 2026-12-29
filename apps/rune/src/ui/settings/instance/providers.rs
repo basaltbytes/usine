@@ -437,7 +437,7 @@ fn provider_login_panel(state: &AppState, login: &ProviderLoginView, theme: &Usi
                         .icon(&icons::EXTERNAL)
                         .variant(ButtonVariant::Contrast)
                         .control_size(ControlSize::Small)
-                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                        .on_press(move |s: &mut AppState, tx: &mut Tx| {
                             open_external_url(s, &url, tx);
                         })
                         .build(&theme.kit)
@@ -479,7 +479,7 @@ fn provider_login_panel(state: &AppState, login: &ProviderLoginView, theme: &Usi
                                     .icon(&icons::COPY)
                                     .variant(ButtonVariant::Ghost)
                                     .control_size(ControlSize::Small)
-                                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                                    .on_press(move |s: &mut AppState, tx: &mut Tx| {
                                         tx.copy(copy_code.clone());
                                         s.push_toast("Copied device code", false);
                                     })

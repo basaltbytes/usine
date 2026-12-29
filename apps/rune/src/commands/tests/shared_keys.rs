@@ -164,7 +164,7 @@ fn assert_account_menu_shows(rt: &Runtime<AppState>, letters: [Option<&str>; 4])
     for (item, letter) in items.into_iter().zip(letters) {
         let key = format!("sidebar-account-menu-item-{item}");
         let label = letter.map(|letter| chord(&format!("mod+{letter}")).label());
-        assert_eq!(shortcut_of(rt, &key), json!(label), "{item}");
+        assert_eq!(shortcut_of(rt, &key).as_str(), label.as_deref(), "{item}");
         let mut inside = rt.elements().into_iter().filter(|e| e.path.contains(&key));
         let shown = inside.find(|e| e.key.as_deref() == Some("shortcut"));
         assert_eq!(shown.and_then(|e| e.text), label, "{item}");
@@ -313,7 +313,7 @@ fn a_past_run_on_a_card_shows_its_own_key() {
     for (run, shows) in [("run-older", true), ("run-oldest", false)] {
         let key = format!("history-run-{run}");
         let label = shows.then(|| chord("mod+j").label());
-        assert_eq!(shortcut_of(&rt, &key), json!(label), "{run}");
+        assert_eq!(shortcut_of(&rt, &key).as_str(), label.as_deref(), "{run}");
         let texts = texts_in(&rt, &key);
         assert_eq!(texts.last() == label.as_ref(), shows, "{run}");
     }

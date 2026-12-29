@@ -1,7 +1,7 @@
 use crate::state::{AppState, OutlineSelection, RunState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::transcript::{apply_navigable_error, find_navigable_location};
-use rune::{Color, Cursor, El, MotionIntent, col, icon, row, text};
+use rune::{Color, Cursor, El, MotionIntent, Tx, col, icon, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::RunDetailView;
 use usine_rune_core::transcript::{
@@ -184,7 +184,7 @@ fn checkpoint_button_el(
         .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .help(cp.text.clone())
-        .on_press_tx(move |s: &mut AppState, tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             if let Some(rs) = s.active_run.as_mut() {
                 tx.scroll_key_to(
                     crate::ui::transcript::conversation::virtual_key(&cp_key),

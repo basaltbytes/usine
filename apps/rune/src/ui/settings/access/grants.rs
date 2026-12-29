@@ -314,7 +314,7 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                 .icon(&icons::ARROW_UP_RIGHT)
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
-                .on_press_tx({
+                .on_press({
                     let open = open.clone();
                     move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link_at_once(open.clone(), tx);

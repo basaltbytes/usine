@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runeDependencyPaths } from "./rune-core-dependencies.mjs";
 
-const rune = "git+https://github.com/anomalyco/rune?rev=950ac58#950ac58";
+const rune = "git+https://github.com/anomalyco/rune?rev=ef8aafd#ef8aafd";
 
 function graph(coreDeps, helperDeps = []) {
   return {

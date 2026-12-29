@@ -80,7 +80,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         .help(format!("Open {} run", run.loop_name))
         .prefetch_run(&rid_loop)
         .opens_page(ids::RUN_OPEN.on(rid_loop.as_str()))
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(ids::RUN_OPEN.on(rid_loop.as_str()), tx);
         })
         .child(
@@ -130,7 +130,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
             Button::new("Open run")
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
-                .on_press_tx({
+                .on_press({
                     let open_run = open_run.clone();
                     move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(open_run.clone(), tx);

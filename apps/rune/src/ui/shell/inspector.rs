@@ -167,7 +167,7 @@ pub(crate) fn toggle_button(state: &AppState, theme: &UsineTheme) -> El {
         .pressed(open)
         .label(label)
         .help(label)
-        .on_press_tx(|s: &mut AppState, tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             s.run_command(ids::INSPECTOR_TOGGLE, tx);
         })
         .build(&theme.kit)

@@ -250,7 +250,7 @@ fn the_last_ten_closed_tabs_return_after_a_restart() {
 }
 
 const DIFF: &str = "pr-diff-view-188";
-const LINE: &str = "df1.n5";
+const LINE: &str = "df0.n117";
 
 pub(super) type Loaded = (BackendEvent, BackendEvent);
 

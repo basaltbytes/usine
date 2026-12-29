@@ -615,7 +615,7 @@ pub(super) fn task_scatter_chart(
                 tx.live_only();
             })
             .on_middle_press(open_point.clone())
-            .on_background_press_tx(open_point)
+            .on_background_press(open_point)
             .child(base_canvas)
             .child(overlay)
             .child(tooltip);

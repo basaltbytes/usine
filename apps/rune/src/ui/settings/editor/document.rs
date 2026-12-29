@@ -420,7 +420,7 @@ fn history_section(state: &AppState, config: &EntityEditorConfig) -> InspectorSe
                 .icon(&icons::HISTORY)
                 .variant(ButtonVariant::Outline)
                 .control_size(ControlSize::Small)
-                .on_press_tx({
+                .on_press({
                     let history = history.clone();
                     move |s: &mut AppState, tx: &mut Tx| {
                         s.run_command(history.clone(), tx);

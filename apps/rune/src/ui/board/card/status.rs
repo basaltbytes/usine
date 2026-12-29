@@ -158,7 +158,7 @@ pub(super) fn run_line(
                 .radius(theme.kit.radius.xs)
                 .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     open_external_url(s, &checks_url, tx);
                 });
         }
@@ -212,7 +212,7 @@ pub(super) fn ci_handoff_line(
             .cursor(Cursor::Pointer)
             .prefetch_run(&fix_run_id)
             .opens_page(ids::RUN_OPEN.on(fix_run_id.as_str()))
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::RUN_OPEN.on(fix_run_id.as_str()), tx);
             });
     }

@@ -224,7 +224,7 @@ pub(super) fn picker(
                             .radius(theme.kit.radius.xs)
                             .hover(theme.colors.hover_subtle)
                             .cursor(Cursor::Pointer)
-                            .on_press_tx(move |s, tx| choose(s, tx, &field))
+                            .on_press(move |s: &mut AppState, tx: &mut Tx| choose(s, tx, &field))
                             .child(
                                 text(path.clone())
                                     .font(theme.mono_sm())

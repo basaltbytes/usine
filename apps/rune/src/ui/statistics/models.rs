@@ -343,7 +343,7 @@ pub(crate) fn overview_agent_models_card(
                 .focusable(true)
                 .hover_fill(theme.colors.accent.alpha(0.12))
                 .opens_page(ids::AGENT_OPEN.on(target_agent.as_str()))
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(ids::AGENT_OPEN.on(target_agent.as_str()), tx);
                 })
                 .child(

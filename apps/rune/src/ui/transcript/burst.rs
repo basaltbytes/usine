@@ -94,7 +94,7 @@ fn burst_el(
         })
         .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             scope.toggle_open(s, &toggle_key);
             tx.keep_on_screen(&header_keep_key);
         })

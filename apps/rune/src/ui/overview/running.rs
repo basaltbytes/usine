@@ -267,7 +267,7 @@ fn render_running_row(
             .cursor(Cursor::Pointer)
             .prefetch_run(&rid)
             .opens_page(ids::RUN_OPEN.on(rid.as_str()))
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
             }),
         [item_col, loop_col, elapsed_col, activity_col],
