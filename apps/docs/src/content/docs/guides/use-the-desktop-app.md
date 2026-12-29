@@ -423,7 +423,7 @@ In **Loops > Flow**, the loops that start on a schedule are listed below the can
 
 When you move a card on the **Board**, it appears in the destination lane immediately. You can move another card in the same project as soon as the server confirms the move, even while the board syncs. If the move fails, the card returns to its original lane. If you can't move a card, you can't drag it, and its menu has no **Move to**.
 
-In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists and editors use the full available width. The tabs stay in place when you switch views.
+In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear: everyone who can read a project gets its three tabs. Lists and editors use the full available width. The tabs stay in place when you switch views.
 
 On a task, select **Result**, **Files**, **Issue**, or **Walkthrough** when available. The underline marks the active tab on task and settings pages.
 
@@ -732,7 +732,7 @@ For an issue or pull request loop, set [**Item access**](/reference/configuratio
 
 The server supplies the starting configuration for new entities. In an editor, select **Edit as text** to work in YAML or Markdown. The server checks your draft as you type. Use the line numbers beside the text to find a reported error. If a file fails to load, the editor explains what went wrong and shows the failing expression when the server supplies one. Correct any errors before selecting **Edit as form**.
 
-When the entity has a revision, **Changed by** shows who made the last change and how long ago. Select **View history** to see revisions for the open entity. History highlights JSON objects and arrays and displays string values as plain text. If someone else saves a change while you edit, the conflict diff uses the same YAML or Markdown highlighting as the source editor.
+When the entity has a revision, **Changed by** shows who made the last change and how long ago. Select **View history** to see revisions for the open entity. In **History**, each revision shows the diff of the entity's YAML or Markdown file, with syntax highlighting. An older revision without the text of the file shows the stored values as JSON. Select a changed entity to open its page. A deleted entity is plain text. If you can't revert a revision, **Revert** is disabled with the reason. If someone else saves a change while you edit, the conflict diff uses the same YAML or Markdown highlighting as the source editor.
 
 - To save from a configuration form or the source editor, press **Command+Enter** on macOS or **Ctrl+Enter** on Windows and Linux.
 - In the label form, the same shortcut applies the label and saves pending Flow changes. To stage the label without saving, use the form button. **Command+S** on macOS or **Ctrl+S** on Windows and Linux saves pending changes on **Loops**.

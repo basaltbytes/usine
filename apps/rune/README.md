@@ -79,13 +79,13 @@ On **Overview** and in the notification tray, a pending action disables the othe
 
 Without [project access](../docs/src/content/docs/guides/use-the-desktop-app.md#visible-pages-and-essential-mode), the sidebar offers **Tokens** and **Connections…**. The app checks posting access for each conversation scope and intervention access for each live run. If permissions block every run action, the action bar shows the server's explanation.
 
-A member who can't move a card can't drag it, and its menu has no **Move to**. A member who can't merge sees **Merge** disabled with the reason.
+A member who can't move a card can't drag it, and its menu has no **Move to**. A member who can't merge sees **Merge** disabled with the reason. **Revert** in the configuration history follows `can.revertConfigurationRevision` of the revision in the same way.
 
 The **Loops** page is read-only unless the last read of the project's configuration entity allows `can.replaceConfigurationEntity`, and **New loop** needs the project's `can.createEntity.loop`. The drawer then shows each field as a fact and doesn't ask the server to check the loop. A failed reload of that entity, such as with **Reload lanes**, also ends edit access.
 
 `YamlEditor` (`src/ui/loops/state/yaml.rs`) holds the text of the drawer's **YAML** tab with the revision and text that it was loaded from. Only a load or the editor's own save changes that base, and a save sends it. The server can store a save formatted differently, and its reply doesn't have the stored text. `LoopText` therefore tells the text of a read (`Stored`) from that of a save (`Sent`), and a save from the drawer or from **Edit as text** makes the base `Sent` until a read of the page has that revision. If the reply lists no change of the loop, the save changed only the formatting, and the base keeps the text from before the save. If the configuration has a newer revision when the next save arrives, the core writes over it only if the loop is still the same. For a `Sent` base, it first reads what the server stored in the last revision in which a save changed the loop. If that read fails, the save fails with that error, and **Save** tries again. Text without an edit follows each read. Each save has a request ID, and only the reply with that ID makes **Save** available again, so a late reply from an earlier visit to the project leaves the running save alone. `src/ui/loops/state/reads.rs` keeps the last read of each loop, apart from what a save stored and no read has yet.
 
-Use `--scene board-menu-read-only`, `--scene task-read-only`, `--scene conversations-read-only`, `--scene loops-read-only`, `--scene loops-drawer-read-only`, `--scene run-without-intervene`, `--scene run-access-denied`, or `--scene no-project-access` to inspect these states.
+Use `--scene board-menu-read-only`, `--scene task-read-only`, `--scene conversations-read-only`, `--scene loops-read-only`, `--scene loops-drawer-read-only`, `--scene run-without-intervene`, `--scene run-access-denied`, `--scene history-read-only`, or `--scene no-project-access` to inspect these states.
 
 ## Supervisor conversations
 
