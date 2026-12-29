@@ -454,7 +454,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
       ),
     );
 
-    it.effect("queues no run again that a member canceled", () =>
+    it.effect("queues no canceled run again, and ends it for no other member", () =>
       withStore((store) =>
         Effect.gen(function* () {
           const conversation = conversationOf("c1", 1);
@@ -467,8 +467,11 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           const running = startTurn(queued, at(2), onInstance);
           yield* store.transition(queued, running);
           const canceling = yield* store.cancel(running, member.login);
-          const refused = yield* store.transition(running, requeueTurn(running)).pipe(Effect.flip);
-          assert.strictEqual(refused._tag, "TurnConflict");
+          const byOther = cancelTurn(running, at(3), other.login, Option.none());
+          for (const to of [requeueTurn(running), byOther]) {
+            const refused = yield* store.transition(running, to).pipe(Effect.flip);
+            assert.strictEqual(refused._tag, "TurnConflict");
+          }
           const open = yield* store.open;
           assert.deepStrictEqual(open, [canceling], "the cancellation stays stored");
         }),

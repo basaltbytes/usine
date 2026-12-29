@@ -55,7 +55,7 @@ export class ConversationNotFound extends Schema.TaggedError<
 
 /**
  * The stored turn is no longer in the state or the run that a write starts from, or a member
- * canceled the run that the write would queue again.
+ * canceled the run that the write would queue again or end as canceled by another member.
  */
 export class TurnConflict extends Schema.TaggedError<
   TurnConflict,
@@ -147,8 +147,9 @@ export class ConversationStore extends Context.Service<
     /**
      * Replaces the stored `from` with `to`, which must have the same ID, and returns the turn as
      * stored. A cancellation that is stored holds: a turn that stays running keeps it, one that
-     * succeeded or failed is stored as canceled, and one that would run again is refused with
-     * `TurnConflict`. So is a write of a run after which the turn ran again.
+     * succeeded or failed is stored as canceled, and one that would run again, or end as canceled
+     * by another member, is refused with `TurnConflict`. So is a write of a run after which the
+     * turn ran again.
      */
     readonly transition: (
       from: PendingTurn | RunningTurn,

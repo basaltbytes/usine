@@ -18,6 +18,8 @@ import {
   conversations,
   eventsStored,
   grace,
+  holdingReads,
+  staleRead,
   until,
   memoryStore,
   message,
@@ -382,6 +384,71 @@ describe("conversations across a restart", () => {
         assert(state?._tag === "Canceled");
         assert.strictEqual(state.by, grace.login);
       }).pipe(Effect.scoped),
+  );
+
+  // Catches a Stop that puts its own member in place of the one whose Stop was stored first, when
+  // it read the turn before that and no worker runs the turn any more.
+  it.effect("keeps the member whose Stop was stored first when a second Stop overlaps it", () =>
+    Effect.gen(function* () {
+      const store = yield* sqliteStore;
+      const answering = yield* Deferred.make<void>();
+      const refusing = Layer.effect(
+        ConversationStore,
+        Effect.map(ConversationStore, (stored) =>
+          ConversationStore.of({
+            ...stored,
+            answer: () =>
+              Effect.andThen(
+                Deferred.succeed(answering, undefined),
+                Effect.fail(
+                  ConversationStoreError.make({
+                    operation: "store a turn's answer",
+                    cause: new Error("The disk is full"),
+                  }),
+                ),
+              ),
+          }),
+        ),
+      ).pipe(Layer.provideMerge(store));
+      const before = yield* conversations(holdingReads(refusing), { scripts: [script("lost")] });
+      // Ada's Stop goes on from the turn as it was before Grace's Stop is stored.
+      const readByAda = yield* staleRead(2);
+      // Grace's Stop reads the turn again once its worker stopped.
+      const readByGrace = yield* staleRead(3);
+      const id = yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation, turns } = yield* service.start(request("Long question"), as(ada));
+        const [turn] = turns;
+        if (turn === undefined) return assert.fail("The conversation has no turn");
+        yield* Deferred.await(answering);
+        const stop = (by: typeof ada, read: typeof readByAda) =>
+          service.cancel(conversation.id, turn.id, by.login).pipe(
+            Effect.map(({ state }) => (state._tag === "Canceled" ? state.by : state._tag)),
+            read.during,
+            Effect.forkChild({ startImmediately: true }),
+          );
+        const stopByAda = yield* stop(ada, readByAda);
+        yield* Deferred.await(readByAda.reached);
+        const stopByGrace = yield* stop(grace, readByGrace);
+        yield* TestClock.adjust("1 minute");
+        yield* Deferred.await(readByGrace.reached);
+        yield* Deferred.succeed(readByAda.release, undefined);
+        const endForAda = yield* Fiber.join(stopByAda);
+        yield* Deferred.succeed(readByGrace.release, undefined);
+        const endForGrace = yield* Fiber.join(stopByGrace);
+        assert.deepStrictEqual([endForAda, endForGrace], [grace.login, grace.login]);
+        return conversation.id;
+      }).pipe(asOperator, Effect.scoped, Effect.provide(before.layer));
+
+      const after = yield* conversations(store, { scripts: [] });
+      const { turns } = yield* Effect.flatMap(Conversations, (service) => service.read(id)).pipe(
+        asOperator,
+        Effect.provide(after.layer),
+      );
+      const state = turns[0]?.state;
+      assert(state?._tag === "Canceled");
+      assert.strictEqual(state.by, grace.login, "a restart changes nothing");
+    }).pipe(Effect.scoped),
   );
 
   it.live("answers the other conversations when one can't be read after a restart", () =>

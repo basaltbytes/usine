@@ -621,12 +621,14 @@ export const cancelTurn = (
 /**
  * Whether `to` can replace `stored` for a writer that read the turn as `from`: the turn is still in
  * that state and, when it runs, in the same run, which its cuts number. A run that a member
- * canceled can't be queued again.
+ * canceled can't be queued again, or end as canceled by another member.
  */
 export const canReplace = (stored: Turn, from: Turn, to: Turn): boolean => {
   if (!isRunning(stored) || !isRunning(from)) return stored.state._tag === from.state._tag;
   if ((stored.state.cuts ?? 0) !== (from.state.cuts ?? 0)) return false;
-  return stored.state.canceledBy === undefined || !isPending(to);
+  const { canceledBy } = stored.state;
+  if (canceledBy === undefined) return true;
+  return to.state._tag === "Canceled" ? to.state.by === canceledBy : !isPending(to);
 };
 
 /**

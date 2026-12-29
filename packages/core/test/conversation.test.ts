@@ -425,13 +425,6 @@ it("cancels a turn whose answer arrives after the cancel request, and saves no s
   assert.deepStrictEqual(resumePoint([kept], running("t2", 5)).session, Option.none());
 });
 
-it("keeps the member, time, and usage of a canceled end when another member asked first", () => {
-  const [ada, grace] = [OperatorLogin.make("ada"), OperatorLogin.make("grace")];
-  const canceled = cancelTurn(running("t1", 1), at(4), grace, usage(10));
-  const kept = keepCancel(requestCancel(running("t1", 1), ada), canceled);
-  assert.deepStrictEqual(kept, canceled);
-});
-
 it("replaces a turn only from the state and the run that the writer read", () => {
   const ada = OperatorLogin.make("ada");
   const first = running("t1", 1);
@@ -446,13 +439,16 @@ it("replaces a turn only from the state and the run that the writer read", () =>
       canReplace(first, first, again),
       canReplace(second, second, requeueTurn(second)),
       canReplace(canceling, first, end),
+      canReplace(canceling, first, first),
     ],
-    [true, true, true, true],
+    [true, true, true, true, true],
   );
   assert.isFalse(canReplace(first, queued("t1", 1), first), "the turn already started");
   assert.isFalse(canReplace(end, first, again), "the ended turn would run again");
   assert.isFalse(canReplace(second, first, end), "the turn runs again");
   assert.isFalse(canReplace(canceling, first, again), "the canceled run would start again");
+  const byGrace = cancelTurn(first, at(2), OperatorLogin.make("grace"), Option.none());
+  assert.isFalse(canReplace(canceling, first, byGrace), "the end would name another member");
 });
 
 it("starts a queued turn without a cancellation", () => {
