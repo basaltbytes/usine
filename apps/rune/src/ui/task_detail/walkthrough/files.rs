@@ -5,8 +5,8 @@
 mod diff;
 mod rows;
 
-use crate::ui::components::{Pill, inset_header_corners, panel_card};
-use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
+use crate::ui::components::{Pill, PillSize, inset_header_corners, panel_card};
+use rune::{Color, Cursor, El, Span, Tx, col, el, icon, rich, row, text};
 use std::collections::HashMap;
 use usine_rune_core::walkthrough::{
     ContentOmission, FileGroup, FileStatus, WalkthroughFile, WalkthroughFileDiff, is_file_reviewed,
@@ -20,6 +20,12 @@ use crate::ui::task_detail::walkthrough::{
     WalkthroughCtx, inline, jump_to_section, toggle_file_reviewed,
 };
 use diff::render_expanded_diff;
+
+/// The least width of the file in its row. Where the counts and **Viewed** leave less, they wrap
+/// below.
+const ROW_FILE_MIN_W: f32 = 220.0;
+/// The height of the first line of a file row, which its tallest part sets: the generated tag.
+const ROW_LINE_H: f32 = PillSize::Default.height();
 
 /// Renders a `Block::Files` browser card with optional groups and ungrouped paths.
 pub fn render_files_block(
@@ -221,13 +227,6 @@ fn render_entry_slot(
     render_entry_row(ctx, section_id, file, file_key)
 }
 
-fn split_dir_and_name(path: &str) -> (&str, &str) {
-    match path.rsplit_once('/') {
-        Some((dir, name)) => (dir, name),
-        None => ("", path),
-    }
-}
-
 fn change_bar(additions: u64, deletions: u64, theme: &UsineTheme) -> El {
     let total = additions.saturating_add(deletions);
     let green = if total == 0 {
@@ -285,7 +284,7 @@ fn render_entry_row(
     let theme = ctx.theme;
     let is_open = ctx.task_state.walkthrough.expanded_files.contains(file_key);
     let viewed = is_file_reviewed(ctx.review, section_id, &file.path);
-    let (dir, filename) = split_dir_and_name(&file.path);
+    let dir_len = file.path.rfind('/').map_or(0, |slash| slash + 1);
 
     let is_generated = matches!(
         file.diff,
@@ -304,11 +303,10 @@ fn render_entry_row(
     let mut path_row = row()
         .key(format!("{file_key}-toggle"))
         .gap(8.0)
-        .center_y()
+        .items_start()
         .grow(1.0)
         .shrink()
-        .min_w(0.0)
-        .flex_wrap()
+        .min_w(ROW_FILE_MIN_W)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             let mut opening = false;
@@ -336,44 +334,58 @@ fn render_entry_row(
             }
         })
         .child(
-            icon(
-                if is_open {
-                    &icons::CHEVRON_DOWN
-                } else {
-                    &icons::CHEVRON_RIGHT
-                },
-                13.0,
-            )
-            .color(theme.colors.text_muted),
-        )
-        .child(file_mark(file.status, theme));
-
-    let mut name_group = row().gap(0.0).center_y().shrink().min_w(0.0);
-    if !dir.is_empty() {
-        name_group = name_group.child(
-            text(format!("{dir}/"))
-                .font(theme.mono_sm())
+            row().h(ROW_LINE_H).center_y().child(
+                icon(
+                    if is_open {
+                        &icons::CHEVRON_DOWN
+                    } else {
+                        &icons::CHEVRON_RIGHT
+                    },
+                    13.0,
+                )
                 .color(theme.colors.text_muted),
+            ),
         );
-    }
-    name_group = name_group.child(
-        text(filename.to_owned())
+
+    let name = row()
+        .h(ROW_LINE_H)
+        .gap(8.0)
+        .center_y()
+        .shrink()
+        .min_w(0.0)
+        .child(file_mark(file.status, theme))
+        .child(
+            rich(
+                file.path.clone(),
+                vec![Span::new(0, dir_len).color(theme.colors.text_muted)],
+            )
             .font(theme.mono_sm())
-            .color(theme.colors.text),
-    );
-    path_row = path_row.child(name_group);
+            .color(theme.colors.text)
+            .truncate_head(),
+        );
+    let mut name_group = row()
+        .gap(8.0)
+        .center_y()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .flex_wrap()
+        .child(name);
 
     if let Some(old_path) = &file.old_path {
-        path_row = path_row.child(
+        name_group = name_group.child(
             text(ctx.strings.renamed_from(old_path))
                 .font(theme.kit.ty.small)
-                .color(theme.detail_ink),
+                .color(theme.detail_ink)
+                .wrap_anywhere()
+                .shrink(),
         );
     }
 
     if is_generated {
-        path_row = path_row.child(Pill::new(ctx.strings.generated_tag()).build(theme));
+        name_group = name_group.child(Pill::new(ctx.strings.generated_tag()).build(theme));
     }
+    path_row = path_row.child(name_group);
 
     let mut right = row().gap(8.0).center_y();
 
@@ -484,7 +496,7 @@ fn render_entry_row(
         .child(
             row()
                 .w_full()
-                .gap(12.0)
+                .gaps(4.0, 12.0)
                 .center_y()
                 .justify_between()
                 .flex_wrap()

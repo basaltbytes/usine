@@ -47,7 +47,7 @@ On **Files**, select line numbers and choose **+** to [comment on a diff](../doc
 
 The app saves unsent comments in `review-comments.json` in its data directory, for each instance and member. It renames a file that it can't load to `review-comments.json.bad` before it saves again.
 
-Use the `task-walkthrough`, `run-tools`, and `history` scenes to inspect syntax highlighting in code excerpts and diffs. The walkthrough caches syntax colors and word backgrounds for both **Unified** and **Split** views.
+Use the `task-walkthrough`, `run-tools`, and `history` scenes to inspect syntax highlighting in code excerpts and diffs. The walkthrough caches syntax colors and word backgrounds for both **Unified** and **Split** views. Inspect `task-walkthrough` and `walkthrough-tables` also at 960x620, the smallest window, where wide tables and diagrams scroll sideways.
 
 ## Run details
 

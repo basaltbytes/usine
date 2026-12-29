@@ -1,9 +1,18 @@
+use super::table_card;
 use crate::theme::icons;
-use crate::ui::components::{inset_header_corners, panel_card};
+use crate::ui::components::inset_header_corners;
 use crate::ui::task_detail::file_mark::file_mark;
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, inline};
-use rune::{El, col, icon, row, text};
+use rune::{Align, El, col, icon, row, text};
 use usine_rune_core::walkthrough::{I18nRow, Inline, MatrixRow};
+
+const MATRIX_LABEL_W: f32 = 200.0;
+const MATRIX_CELL_MIN_W: f32 = 54.0;
+const TABLE_CELL_MIN_W: f32 = 90.0;
+const I18N_FILE_MIN_W: f32 = 160.0;
+const I18N_LANG_W: f32 = 84.0;
+const I18N_LINES_W: f32 = 96.0;
+const I18N_ENTRIES_MIN_W: f32 = 120.0;
 
 pub(super) fn render_matrix(
     ctx: &WalkthroughCtx<'_>,
@@ -12,6 +21,16 @@ pub(super) fn render_matrix(
     block_key: &str,
 ) -> El {
     let theme = ctx.theme;
+    let head_font = theme.kit.ty.small_medium;
+    // Laid out at no width, a heading is as wide as its longest part that `wrap` keeps on a line.
+    let cell_min_w = head
+        .iter()
+        .map(|title| {
+            rune::text::measure(title, &[], head_font, Some(0.0))
+                .0
+                .ceil()
+        })
+        .fold(MATRIX_CELL_MIN_W, f32::max);
     let mut header = row()
         .w_full()
         .px(12.0)
@@ -19,23 +38,21 @@ pub(super) fn render_matrix(
         .gap(12.0)
         .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.panel)
-        .child(col().w(200.0));
+        .child(col().w(MATRIX_LABEL_W));
     for col_title in head {
         header = header.child(
-            row().grow(1.0).shrink().min_w(54.0).center().child(
+            row().grow(1.0).shrink().min_w(cell_min_w).center().child(
                 text(col_title.clone())
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.text_muted),
+                    .font(head_font)
+                    .color(theme.colors.text_muted)
+                    .align(Align::Center)
+                    .wrap()
+                    .shrink(),
             ),
         );
     }
 
-    let mut table = panel_card(col(), theme)
-        .key(block_key)
-        .w_full()
-        .border_layout()
-        .clip_rounded(theme.kit.radius.md)
-        .child(header);
+    let mut table = vec![header];
 
     for (r_idx, mrow) in rows.iter().enumerate() {
         let mut r = row()
@@ -47,7 +64,7 @@ pub(super) fn render_matrix(
             .center_y()
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
             .child(
-                col().w(200.0).child(
+                col().w(MATRIX_LABEL_W).child(
                     text(mrow.label.clone())
                         .font(theme.mono_sm())
                         .color(theme.colors.text)
@@ -56,18 +73,25 @@ pub(super) fn render_matrix(
             );
 
         for &val in &mrow.cells {
-            r = r.child(row().grow(1.0).shrink().min_w(54.0).center().child(if val {
-                icon(&icons::CHECK, 14.0).color(theme.colors.run_succeeded)
-            } else {
-                icon(&icons::MINUS, 13.0).color(theme.colors.text_faint)
-            }));
+            r = r.child(
+                row()
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(cell_min_w)
+                    .center()
+                    .child(if val {
+                        icon(&icons::CHECK, 14.0).color(theme.colors.run_succeeded)
+                    } else {
+                        icon(&icons::MINUS, 13.0).color(theme.colors.text_faint)
+                    }),
+            );
         }
 
-        table = table.child(r);
+        table.push(r);
     }
 
-    let area = col().w_full().scroll_x().child(table);
-    ctx.keep_scroll(area, &format!("{block_key}-scroll"))
+    let columns = std::iter::once(MATRIX_LABEL_W).chain(head.iter().map(|_| cell_min_w));
+    table_card(ctx, block_key, columns, table)
 }
 
 pub(super) fn render_table(
@@ -78,11 +102,7 @@ pub(super) fn render_table(
     block_key: &str,
 ) -> El {
     let theme = ctx.theme;
-    let mut table = panel_card(col(), theme)
-        .key(block_key)
-        .w_full()
-        .border_layout()
-        .clip_rounded(theme.kit.radius.md);
+    let mut table = Vec::with_capacity(rows.len() + 1);
 
     if !head.is_empty() {
         let mut hdr = row()
@@ -93,7 +113,7 @@ pub(super) fn render_table(
             .corners(inset_header_corners(theme.kit.radius.md))
             .fill(theme.colors.panel);
         for cell in head {
-            hdr = hdr.child(col().grow(1.0).shrink().min_w(90.0).child(
+            hdr = hdr.child(col().grow(1.0).shrink().min_w(TABLE_CELL_MIN_W).child(
                 inline::render_inlines_styled(
                     cell,
                     theme.kit.ty.small_medium,
@@ -102,7 +122,7 @@ pub(super) fn render_table(
                 ),
             ));
         }
-        table = table.child(hdr);
+        table.push(hdr);
     }
 
     for (r_idx, row_cells) in rows.iter().enumerate() {
@@ -125,15 +145,20 @@ pub(super) fn render_table(
                 col()
                     .grow(1.0)
                     .shrink()
-                    .min_w(90.0)
+                    .min_w(TABLE_CELL_MIN_W)
                     .child(inline::render_inlines_styled(cell, font, color, theme)),
             );
         }
-        table = table.child(r);
+        table.push(r);
     }
 
-    let area = col().w_full().scroll_x().child(table);
-    ctx.keep_scroll(area, &format!("{block_key}-scroll"))
+    let columns = rows.iter().map(Vec::len).fold(head.len(), usize::max);
+    table_card(
+        ctx,
+        block_key,
+        std::iter::repeat_n(TABLE_CELL_MIN_W, columns),
+        table,
+    )
 }
 
 pub(super) fn render_i18n(
@@ -154,71 +179,72 @@ pub(super) fn render_i18n(
         .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.panel)
         .child(
-            col().grow(2.0).shrink().min_w(160.0).child(
+            col().grow(2.0).shrink().min_w(I18N_FILE_MIN_W).child(
                 text(h_file)
                     .font(theme.kit.ty.small_medium)
                     .color(theme.colors.text_muted),
             ),
         )
         .child(
-            col().w(84.0).shrink_by(0.0).clip_soft(0.0).child(
+            col().w(I18N_LANG_W).shrink_by(0.0).clip_soft(0.0).child(
                 text(h_lang)
                     .font(theme.kit.ty.small_medium)
                     .color(theme.colors.text_muted),
             ),
         )
         .child(
-            col().w(96.0).shrink_by(0.0).clip_soft(0.0).child(
+            col().w(I18N_LINES_W).shrink_by(0.0).clip_soft(0.0).child(
                 text(h_lines)
                     .font(theme.kit.ty.small_medium)
                     .color(theme.colors.text_muted),
             ),
         )
         .child(
-            col().grow(1.0).shrink().min_w(120.0).child(
+            col().grow(1.0).shrink().min_w(I18N_ENTRIES_MIN_W).child(
                 text(h_entries)
                     .font(theme.kit.ty.small_medium)
                     .color(theme.colors.text_muted),
             ),
         );
 
-    let mut table = panel_card(col(), theme)
-        .w_full()
-        .border_layout()
-        .clip_rounded(theme.kit.radius.md)
-        .child(header);
+    let mut table = vec![header];
 
     for (idx, item) in rows.iter().enumerate() {
-        let mut file_cell = col().grow(2.0).shrink().min_w(160.0).gap(2.0).child(
-            row()
-                .gap(6.0)
-                .center_y()
-                .child(file_mark(item.status, theme))
-                .child(
-                    text(item.path.clone())
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text)
-                        .truncate()
-                        .shrink(),
-                ),
-        );
+        let mut file_cell = col()
+            .grow(2.0)
+            .shrink()
+            .min_w(I18N_FILE_MIN_W)
+            .gap(2.0)
+            .child(
+                row()
+                    .gap(6.0)
+                    .center_y()
+                    .child(file_mark(item.status, theme))
+                    .child(
+                        text(item.path.clone())
+                            .font(theme.mono_sm())
+                            .color(theme.colors.text)
+                            .truncate()
+                            .shrink(),
+                    ),
+            );
         if let Some(row_note) = &item.note {
             file_cell = file_cell.child(
                 text(row_note.clone())
                     .font(theme.kit.ty.small)
                     .color(theme.colors.text_muted)
-                    .wrap(),
+                    .wrap_anywhere(),
             );
         }
 
-        let lang_cell = col().w(84.0).shrink_by(0.0).clip_soft(0.0).children(
+        let lang_cell = col().w(I18N_LANG_W).shrink_by(0.0).clip_soft(0.0).children(
             item.lang
                 .as_deref()
                 .map(|l| row().child(inline::tag_pill(l, theme))),
         );
 
         let lines_cell = row()
-            .w(96.0)
+            .w(I18N_LINES_W)
             .shrink_by(0.0)
             .clip_soft(0.0)
             .gap(6.0)
@@ -234,7 +260,12 @@ pub(super) fn render_i18n(
                     .color(theme.ink(theme.colors.run_failed)),
             );
 
-        let mut entries_cell = row().grow(1.0).shrink().min_w(120.0).gap(8.0).flex_wrap();
+        let mut entries_cell = row()
+            .grow(1.0)
+            .shrink()
+            .min_w(I18N_ENTRIES_MIN_W)
+            .gap(8.0)
+            .flex_wrap();
         if let Some(n) = item.entries.new
             && n > 0
         {
@@ -263,7 +294,7 @@ pub(super) fn render_i18n(
             );
         }
 
-        table = table.child(
+        table.push(
             row()
                 .key(format!("{block_key}-i18n-{idx}"))
                 .w_full()
@@ -279,14 +310,17 @@ pub(super) fn render_i18n(
         );
     }
 
-    let mut wrap = col()
-        .key(block_key)
-        .w_full()
-        .gap(8.0)
-        .child(ctx.keep_scroll(
-            col().w_full().scroll_x().child(table),
-            &format!("{block_key}-scroll"),
-        ));
+    let mut wrap = col().key(block_key).w_full().gap(8.0).child(table_card(
+        ctx,
+        &format!("{block_key}-table"),
+        [
+            I18N_FILE_MIN_W,
+            I18N_LANG_W,
+            I18N_LINES_W,
+            I18N_ENTRIES_MIN_W,
+        ],
+        table,
+    ));
     if let Some(caption) = note
         && !caption.is_empty()
     {

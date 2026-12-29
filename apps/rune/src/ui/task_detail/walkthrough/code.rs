@@ -17,6 +17,10 @@ use crate::ui::components::{
 };
 use crate::ui::task_detail::walkthrough::WalkthroughCtx;
 
+/// The least width of the file in a code header. Where the view switch leaves less, it wraps
+/// below.
+const HEADER_FILE_MIN_W: f32 = 220.0;
+
 /// Renders a single pinned [`CodeBlock`] excerpt card.
 pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key: &str) -> El {
     let theme = ctx.theme;
@@ -57,7 +61,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
         .center_y()
         .grow(1.0)
         .shrink()
-        .min_w(0.0)
+        .min_w(HEADER_FILE_MIN_W)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             if let Some(active) = s.active_task.as_mut() {
@@ -88,8 +92,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
             text(block.file.clone())
                 .font(theme.mono_sm())
                 .color(theme.colors.text)
-                .truncate()
-                .shrink(),
+                .truncate_head(),
         )
         .child(
             text(ctx.strings.line_range(block.from, block.to))
@@ -139,7 +142,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
         .w_full()
         .px(12.0)
         .py(8.0)
-        .gap(12.0)
+        .gaps(8.0, 12.0)
         .center_y()
         .justify_between()
         .flex_wrap()

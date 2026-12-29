@@ -1,5 +1,7 @@
 //! Headless `rune::Runtime` tests for the native GPU `@balade/viewer` walkthrough viewer.
 
+mod layout;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
