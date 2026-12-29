@@ -1,7 +1,7 @@
 //! Unified line diff engine and scrollable diff card shared by conflict resolution and history.
 
 use crate::ui::components::code_lines::{
-    HunkLine, colored_line_spans, diff_spans, prefixed_code, syntax_theme,
+    HunkLine, colored_line_spans, diff_side_spans, prefixed_code, syntax_theme,
 };
 use crate::ui::components::{compact_empty_state, inset_header_corners, surface_card};
 use rune::{Color, El, Span, Tx, col, row, text};
@@ -29,6 +29,13 @@ pub struct DiffLine {
     /// Zero-based line in the old text for a removed line, and in the new text for any other.
     /// A hunk header has the line that the hunk starts on.
     pub index: usize,
+}
+
+/// One side of a diff: its whole text and the language that colors it.
+#[derive(Clone, Copy)]
+pub struct DiffSide<'a> {
+    pub text: &'a str,
+    pub language: Option<&'a str>,
 }
 
 /// Formats an optional revision JSON value (`before` / `after`) into readable multi-line text for
@@ -230,15 +237,14 @@ fn collapse_to_hunks(raw: &[(DiffLineKind, &str)], context: usize) -> Vec<DiffLi
 /// lines past the part of a long text that Rune colors take the highlights of their hunk.
 fn whole_text_spans(
     lines: &[DiffLine],
-    before: &str,
-    after: &str,
-    language: Option<&str>,
+    before: DiffSide<'_>,
+    after: DiffSide<'_>,
     theme: &UsineTheme,
 ) -> Vec<Vec<Span>> {
     let syntax = syntax_theme(theme);
     let [old, new] = [before, after].map(|side| {
-        let side: Vec<&str> = side.lines().collect();
-        colored_line_spans(language, &side, &syntax)
+        let lines: Vec<&str> = side.text.lines().collect();
+        colored_line_spans(side.language, &lines, &syntax)
     });
     let whole = |line: &DiffLine| match line.kind {
         DiffLineKind::Removed => old.get(line.index).cloned(),
@@ -255,7 +261,7 @@ fn whole_text_spans(
         DiffLineKind::Context => HunkLine::Context(&line.text),
         DiffLineKind::HunkHeader => HunkLine::Boundary,
     });
-    let hunks = diff_spans(language, hunks, theme);
+    let hunks = diff_side_spans([before.language, after.language], hunks, theme);
     let pairs = spans.into_iter().zip(hunks);
     pairs.map(|(whole, hunk)| whole.unwrap_or(hunk)).collect()
 }
@@ -265,13 +271,12 @@ fn whole_text_spans(
 pub fn unified_diff_view(
     key: &str,
     title: &str,
-    before: &str,
-    after: &str,
-    language: Option<&str>,
+    before: DiffSide<'_>,
+    after: DiffSide<'_>,
     theme: &UsineTheme,
 ) -> El {
     let safe_key = sanitize_key_segment(key);
-    let lines = compute_line_diff(before, after);
+    let lines = compute_line_diff(before.text, after.text);
     let added = lines
         .iter()
         .filter(|l| l.kind == DiffLineKind::Added)
@@ -360,7 +365,7 @@ pub fn unified_diff_view(
         compact_empty_state("No text changes", theme)
     } else {
         let mut rows = col().w_full().py(4.0);
-        let spans = whole_text_spans(&lines, before, after, language, theme);
+        let spans = whole_text_spans(&lines, before, after, theme);
         for (idx, (line, spans)) in lines.iter().zip(spans).enumerate() {
             let (prefix, bg, text_color) = match line.kind {
                 DiffLineKind::Added => (

@@ -76,6 +76,7 @@ const mount = async (
   path: string,
   permissions: readonly PermissionGrant[] = adminGrants,
   revisions?: string,
+  shown = page.getByRole("heading", { level: 1 }),
 ) => {
   await commands.accessResponses(configurationJson, sessionJsonOf(JSON.stringify(permissions)));
   await commands.configurationEditorResponses([], configurationJson);
@@ -97,7 +98,7 @@ const mount = async (
       </AccessContext.Provider>,
     ),
   );
-  await expect.element(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect.element(shown).toBeVisible();
   return router;
 };
 
@@ -233,30 +234,52 @@ const revertRefused: ConfigurationRevisionDetailView["can"] = {
   ),
 };
 
-const projectRevision = (
-  entities: "project" | "project-and-worker",
-  can: ConfigurationRevisionDetailView["can"] = { revertConfigurationRevision: allowed },
-) =>
-  JSON.stringify([
+const project = { id: "usine", name: "Usine", repositories: ["basaltbytes/usine"], lanes: [] };
+const projectText = "id: usine\nname: Usine\nrepositories:\n  - basaltbytes/usine\nlanes: []\n";
+const projectChanges = {
+  lanes: {
+    message: "Add the Ready lane",
+    after: { ...project, lanes: [{ name: "Ready", sources: [{ label: "ready" }] }] },
+    afterText: projectText.replace(
+      "lanes: []",
+      "lanes:\n  - name: Ready\n    sources:\n      - label: ready",
+    ),
+  },
+  rename: {
+    message: "Rename project",
+    after: { ...project, name: "Factory" },
+    afterText: projectText.replace("name: Usine", "name: Factory"),
+  },
+};
+
+/**
+ * Revision 2 of the project `usine`, as the server answers its maintainer: they may revert a change
+ * of its lanes, but not of its name, nor a revision that also changes a worker.
+ */
+const projectRevision = (change: "lanes" | "rename", worker = false) => {
+  const { message, after, afterText } = projectChanges[change];
+  const can: ConfigurationRevisionDetailView["can"] =
+    change === "lanes" && !worker ? { revertConfigurationRevision: allowed } : revertRefused;
+  return JSON.stringify([
     {
       number: 2,
       actor: "operator",
       time: "2026-11-04T10:00:00.000Z",
-      message: "Rename project",
+      message,
       entities: [
         { kind: "project", identifier: "usine" },
-        ...(entities === "project-and-worker" ? [{ kind: "worker", identifier: "local" }] : []),
+        ...(worker ? [{ kind: "worker", identifier: "local" }] : []),
       ],
       changes: [
         {
           key: { kind: "project", identifier: "usine" },
-          before: { id: "usine", name: "Usine", repositories: [], lanes: [] },
-          after: { id: "usine", name: "Factory", repositories: [], lanes: [] },
-          beforeText: "id: usine\nname: Usine\nrepositories: []\nlanes: []\n",
-          afterText: "id: usine\nname: Factory\nrepositories: []\nlanes: []\n",
+          before: project,
+          after,
+          beforeText: projectText,
+          afterText,
           projects: ["usine"],
         },
-        ...(entities === "project-and-worker"
+        ...(worker
           ? [
               {
                 key: { kind: "worker", identifier: "local" },
@@ -271,35 +294,55 @@ const projectRevision = (
       can,
     },
   ]);
-const maintainer = RoleBinding.make({
-  name: "maintainer",
-  member: GitHubUserId.make(2),
-  role: "maintainer",
-  scope: ProjectScope.make({ project: ProjectId.make("usine") }),
-}).permissions;
+};
+const grantsOf = (role: RoleBinding["role"]) =>
+  RoleBinding.make({
+    name: role,
+    member: GitHubUserId.make(2),
+    role,
+    scope: ProjectScope.make({ project: ProjectId.make("usine") }),
+  }).permissions;
+const maintainer = grantsOf("maintainer");
 
-it("shows the History tab to a project maintainer", async () => {
-  const router = await mount("/projects/usine/settings", maintainer, projectRevision("project"));
+it.each([
+  ["viewer", "rename"],
+  ["operator", "rename"],
+  ["maintainer", "lanes"],
+] as const)("shows the History tab of their project to a %s", async (role, change) => {
+  const router = await mount("/projects/usine/settings", grantsOf(role), projectRevision(change));
   const tabs = page.getByRole("navigation", { name: "Settings", exact: true });
   await tabs.getByRole("link", { name: "History", exact: true }).click();
   expect(router.state.location.pathname).toBe("/projects/usine/history");
   await expect.element(revision(2)).toBeVisible();
 });
 
-it("allows a project maintainer to revert a single-entity revision from the project's filtered History", async () => {
+it.each(["viewer", "operator", "maintainer"] as const)(
+  "links a %s to no History of a project that they can't read",
+  async (role) => {
+    const notFound = page.getByText("Project not found", { exact: true });
+    await mount("/projects/other/settings", grantsOf(role), undefined, notFound);
+    await expect
+      .element(page.getByRole("link", { name: "History", exact: true }))
+      .not.toBeInTheDocument();
+  },
+);
+
+it("allows a project maintainer to revert a change of lanes from the project's filtered History", async () => {
   await mount(
     "/projects/usine/history?kind=project&identifier=usine",
     maintainer,
-    projectRevision("project"),
+    projectRevision("lanes"),
   );
   await button("Revert").click();
-  await page.getByRole("textbox", { name: "Message (optional)", exact: true }).fill("Restore name");
+  await page
+    .getByRole("textbox", { name: "Message (optional)", exact: true })
+    .fill("Remove the lane");
   await button("Confirm revert").click();
   await expect.element(page.getByText("Revision reverted", { exact: true })).toBeVisible();
   expect(await commands.configurationEditorRequests()).toEqual([
     expect.objectContaining({
       url: "/api/configuration/revisions/2/revert",
-      payload: { expected: 2, message: "Restore name" },
+      payload: { expected: 2, message: "Remove the lane" },
     }),
   ]);
 });
@@ -308,23 +351,17 @@ it("keeps mixed-entity revision reverts restricted to admins", async () => {
   await mount(
     "/projects/usine/history?kind=project&identifier=usine",
     maintainer,
-    projectRevision("project-and-worker", revertRefused),
+    projectRevision("rename", true),
   );
   await expect.element(page.getByText("+name: Factory", { exact: false })).toBeVisible();
   await expect.element(button("Revert")).not.toBeInTheDocument();
 });
 
 it("keeps history reachable for a reader without edit access", async () => {
-  const viewer = RoleBinding.make({
-    name: "viewer",
-    member: GitHubUserId.make(3),
-    role: "viewer",
-    scope: ProjectScope.make({ project: ProjectId.make("usine") }),
-  }).permissions;
   const router = await mount(
     "/projects/usine/settings",
-    viewer,
-    projectRevision("project", revertRefused),
+    grantsOf("viewer"),
+    projectRevision("rename"),
   );
   await page.getByRole("link", { name: "View history for project:usine", exact: true }).click();
   expect(router.state.location.pathname).toBe("/projects/usine/history");

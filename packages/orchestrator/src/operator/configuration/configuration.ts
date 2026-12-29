@@ -16,6 +16,7 @@ import { Context, DateTime, Effect, Layer, Option, Result, Struct } from "effect
 import { admitSupervisor, catalog } from "@usine/agents/harness";
 import { SupervisorPlacement, supervisorUnavailable } from "@usine/agents/supervisor";
 import { LabelPreflightFinding } from "@usine/api/needs";
+import { PluginName } from "@usine/core/plugin";
 import { SourceFailures } from "../../plugins/source/failures.ts";
 import { labelPreflightFindings } from "../label-findings.ts";
 import { gitHubPluginName } from "@usine/github/items";
@@ -320,6 +321,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
       })),
       bindings: config.bindings,
       projects: config.projects,
+      plugins: Object.keys(config.plugins).map((name) => PluginName.make(name)),
       loops,
       quarantinedLoops: instance.quarantinedLoops.map((loop) =>
         QuarantinedLoopView.make({
@@ -389,6 +391,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
       ...configuration,
       bindings: [],
       rules: [],
+      plugins: [],
       supervisorEventTurnsToday: 0,
       workers: [],
       removedWorkers: [],

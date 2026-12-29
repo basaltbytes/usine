@@ -12,7 +12,10 @@ use rune::render::KIND_GLYPH;
 use rune::{Cx, El, ElementInfo, Env, Runtime, ScrollSpec, col, el, text};
 use serde_json::Value;
 use tokio::sync::mpsc;
-use usine_rune_core::api::types::{BoardLaneView, ItemEntryView, PermissionScope};
+use usine_rune_core::api::types::{
+    BoardLaneView, ConfigurationEntityKey, ConfigurationRevisionChange, ItemEntryView,
+    PermissionScope,
+};
 use usine_rune_core::commands::{AppCommand, ServerPhase, TokenView};
 use usine_rune_core::updater::{InstallSource, UpdaterStatus};
 use usine_rune_core::version_gate::{UpdateChannel, VersionGateState};
@@ -64,6 +67,31 @@ pub(crate) fn mount_scene(
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     (rt, rx)
+}
+
+/// Makes revision 18 of the scene `history` one change of `key`, from the first side to the second.
+/// Each side is the stored value and its text, or `None` where the entity doesn't exist.
+pub(crate) fn show_change(
+    state: &mut AppState,
+    key: &ConfigurationEntityKey,
+    sides: [Option<(Value, &str)>; 2],
+) {
+    let [(before, before_text), (after, after_text)] = sides.map(|side| match side {
+        Some((value, text)) => (Some(value), Some(text.to_owned())),
+        None => (None, Some(String::new())),
+    });
+    let history = &mut state.history_ui;
+    history.revisions[0].entities = vec![key.clone()];
+    let detail = history.details.get_mut(&18).expect("revision");
+    detail.entities = vec![key.clone()];
+    detail.changes = vec![ConfigurationRevisionChange {
+        key: key.clone(),
+        before,
+        after,
+        position: None,
+        before_text,
+        after_text,
+    }];
 }
 
 /// The node of the element `key` in the accessibility tree under `node`.

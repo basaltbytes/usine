@@ -20,6 +20,9 @@ pub struct ConfigurationView {
     pub supervisor_event_turns_today: u64,
     #[serde(default)]
     pub bindings: Vec<RoleBindingView>,
+    /// The names of the plugins that the configuration has an entry for, loaded or not.
+    #[serde(default)]
+    pub plugins: Vec<String>,
     #[serde(default)]
     pub loops: Vec<LoopFileView>,
     #[serde(default)]

@@ -1780,12 +1780,6 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
                         section: ConfigSection::History { project: None, .. }
                     }
                 )));
-                // Without these, no changed entity is a link.
-                assert!(
-                    cmds.iter()
-                        .any(|c| matches!(c, AppCommand::LoadConfiguration))
-                );
-                assert!(cmds.iter().any(|c| matches!(c, AppCommand::LoadPlugins)));
             }
             _ => {}
         }

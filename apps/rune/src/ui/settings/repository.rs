@@ -103,7 +103,10 @@ pub(crate) fn build_repository_json(form: &Value, name: &str) -> Value {
 // Configuration lookup helpers
 // ---------------------------------------------------------------------------
 
-fn find_repo_config<'a>(state: &'a AppState, repository: &str) -> Option<&'a RepositoryConfigView> {
+pub(super) fn find_repo_config<'a>(
+    state: &'a AppState,
+    repository: &str,
+) -> Option<&'a RepositoryConfigView> {
     state
         .configuration
         .as_ref()?
@@ -112,7 +115,10 @@ fn find_repo_config<'a>(state: &'a AppState, repository: &str) -> Option<&'a Rep
         .find(|r| r.name.eq_ignore_ascii_case(repository))
 }
 
-fn find_owner_project<'a>(state: &'a AppState, repository: &str) -> Option<&'a ConfigProjectView> {
+pub(super) fn find_owner_project<'a>(
+    state: &'a AppState,
+    repository: &str,
+) -> Option<&'a ConfigProjectView> {
     state.configuration.as_ref()?.projects.iter().find(|p| {
         p.repositories
             .iter()

@@ -14,7 +14,9 @@ import { GitHubLabelName } from "@usine/core/label";
 import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { HarnessUnavailableError } from "@usine/core/agent/capability";
 import { InstanceDirectory, InstanceId } from "@usine/core/instance";
+import { PermissionGrant, ProjectScope, RequestPermissions } from "@usine/core/access";
 import { LoopName } from "@usine/core/loop";
+import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import {
   ContainerCpus,
@@ -397,6 +399,13 @@ const limitFiles = files.map(([path, content]) =>
     : ([path, content] as const),
 );
 
+/** The instance files with an entry for a plugin that isn't loaded. */
+const pluginFiles = files.map(([path, content]) =>
+  path === "usine.yaml"
+    ? ([path, `${content}plugins:\n  sentry:\n    package: "@usine/plugin-sentry"\n`] as const)
+    : ([path, content] as const),
+);
+
 const supervisorFiles = files.map(([path, content]) =>
   path === "usine.yaml"
     ? ([
@@ -764,6 +773,21 @@ describe("Configuration view", () => {
           "The configured supervisor is unavailable on this orchestrator",
         );
       }),
+  );
+
+  /** Catches the loaded plugins in place of the entries: no plugin is loaded here. */
+  it.effect("names the plugins that have an entry, to an instance admin only", () =>
+    Effect.gen(function* () {
+      const read = readConfigurationOf(pluginFiles);
+      assert.deepStrictEqual((yield* read).plugins, ["sentry"]);
+      assert.deepStrictEqual((yield* readConfiguration).plugins, []);
+      const reader = PermissionGrant.make({
+        permission: "read",
+        scope: ProjectScope.make({ project: ProjectId.make("factory") }),
+      });
+      const shown = yield* read.pipe(Effect.provideService(RequestPermissions, [reader]));
+      assert.deepStrictEqual(shown.plugins, []);
+    }),
   );
 
   it.effect("shows each limit's own setting and the web pages", () =>

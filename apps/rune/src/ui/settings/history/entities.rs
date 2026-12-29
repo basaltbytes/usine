@@ -1,7 +1,7 @@
 //! The changed entities of a revision, each a link to its page while the configuration has it.
 
 use rune::{Cursor, El, Tx, text};
-use usine_rune_core::api::types::{ConfigurationEntityKey, ConfigurationView, PermissionScope};
+use usine_rune_core::api::types::{ConfigurationEntityKey, PermissionScope};
 
 use crate::commands::{
     CommandCall, OpensPage, binding_target, history_target, ids, repository_target, rule_target,
@@ -10,17 +10,12 @@ use crate::state::AppState;
 use crate::theme::UsineTheme;
 use crate::ui::components::{MONO_CHIP_MAX_W, Pill};
 use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::settings::repository::{find_owner_project, find_repo_config};
 
 /// The command that opens the page of `key`, or `None` when the loaded configuration doesn't have
 /// the entity. A label has no page of its own and opens its history in its project.
 fn entity_page(state: &AppState, key: &ConfigurationEntityKey) -> Option<CommandCall> {
     let name = key.identifier.as_str();
-    if key.kind == "plugin" {
-        let mut plugins = state.plugins.iter().flat_map(|view| &view.plugins);
-        return plugins
-            .any(|plugin| plugin.name == name)
-            .then(|| ids::PLUGIN_OPEN.on(name));
-    }
     let stored = state.configuration.as_ref()?;
     match key.kind.as_str() {
         "settings" => Some(ids::NAV_SETTINGS.into()),
@@ -50,11 +45,17 @@ fn entity_page(state: &AppState, key: &ConfigurationEntityKey) -> Option<Command
             .iter()
             .any(|worker| worker.name == name)
             .then(|| ids::WORKER_OPEN.on(name)),
-        "repository" => stored
-            .repositories
+        // A bundled plugin without an entry still loads, and a new entry can wait for a restart, so
+        // the entries tell whether the entity exists, not the loaded plugins.
+        "plugin" => stored
+            .plugins
             .iter()
-            .any(|repository| repository.name.eq_ignore_ascii_case(name))
-            .then(|| repository_target(repository_project(stored, name), name)),
+            .any(|plugin| plugin == name)
+            .then(|| ids::PLUGIN_OPEN.on(name)),
+        "repository" => find_repo_config(state, name).map(|_| {
+            let project = find_owner_project(state, name).map(|project| project.id.as_str());
+            repository_target(project, name)
+        }),
         "binding" => {
             let mut bindings = stored.bindings.iter();
             let binding = bindings.find(|binding| binding.name == name)?;
@@ -80,15 +81,6 @@ fn entity_page(state: &AppState, key: &ConfigurationEntityKey) -> Option<Command
         }
         _ => None,
     }
-}
-
-fn repository_project<'a>(stored: &'a ConfigurationView, repository: &str) -> Option<&'a str> {
-    let mut projects = stored.projects.iter();
-    let project = projects.find(|project| {
-        let mut names = project.repositories.iter();
-        names.any(|name| name.eq_ignore_ascii_case(repository))
-    })?;
-    Some(&project.id)
 }
 
 /// Renders an entity that revision `number` changed: a link to its page, or plain text for an

@@ -1,6 +1,8 @@
-import { useInstanceCan } from "~/lib/permissions";
+import { useInstanceCan, usePermissions } from "~/lib/permissions";
 import type { InstanceCan } from "@usine/api/auth";
+import { permits, ProjectScope } from "@usine/core/access";
 import type { Can } from "@usine/core/can";
+import { ProjectId } from "@usine/core/project";
 import {
   ChatsCircleIcon,
   UsersIcon,
@@ -146,6 +148,14 @@ export const useProjectPages = () => {
   return PROJECT_PAGES.filter(({ tab }) => configuration || tab === null);
 };
 
+/** Returns whether the member can read `project`, an ID from the URL that may name no project. */
+const useReadsProject = (project: string | undefined): boolean => {
+  const permissions = usePermissions();
+  return (
+    Schema.is(ProjectId)(project) && permits(permissions, "read", ProjectScope.make({ project }))
+  );
+};
+
 /** Returns the instance pages that the member gets a link to, in menu order. */
 export const useInstancePages = () => {
   const can = useInstanceCan();
@@ -201,7 +211,8 @@ const tabClass =
 
 /**
  * The tabs of a project's or the instance's Settings, above the page: General, Access, and
- * History, for the ones that the member gets. Renders nothing on other pages.
+ * History, for the ones that the member gets. Renders nothing on other pages, and nothing for a
+ * project that the member can't read.
  */
 export const SettingsTabs = () => {
   const matchRoute = useMatchRoute();
@@ -210,7 +221,8 @@ export const SettingsTabs = () => {
   const projectPages = useProjectPages().filter(({ tab }) => tab !== null);
   const on = (to: (typeof PROJECT_PAGES | typeof INSTANCE_PAGES)[number]["to"]) =>
     matchRoute({ to, fuzzy: true }) !== false;
-  const inProject = project !== undefined && projectPages.some(({ to }) => on(to));
+  const readable = useReadsProject(project);
+  const inProject = project !== undefined && readable && projectPages.some(({ to }) => on(to));
   if (!inProject && !instancePages.some(({ to }) => on(to))) return null;
   return (
     <nav

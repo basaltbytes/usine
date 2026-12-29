@@ -94,3 +94,7 @@ If you change the document or catalog, add a changeset for `@usine/api`. See [AP
 ## Supervisor event rules
 
 The configuration view gives instance admins the supervisor `rules` with their scope, stream, pause state and current access status. `supervisorEventTurnsToday` counts turns queued by rules since midnight UTC.
+
+## Plugin entries
+
+The configuration view gives instance admins, in `plugins`, the names of the plugins that the configuration has an entry for, whether or not the server loaded them. `GET /api/configuration/plugins` lists the loaded plugins instead.

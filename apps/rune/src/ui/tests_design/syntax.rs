@@ -1,6 +1,7 @@
 use super::{SIZES, mount_scene};
 use crate::state::{AppState, WalkthroughDiffMode};
 use crate::ui::components::code_lines::syntax_theme;
+use crate::ui::tests_layout::show_change;
 use rune::color::srgb_encode;
 use rune::{Color, Pixels, Runtime};
 use rune_kit::syntax::Syntax;
@@ -146,44 +147,81 @@ fn history_shows_json_syntax_colors() {
     }
 }
 
-/// Catches the text of a file that takes the colors of JSON or none: an agent's Markdown with its
-/// frontmatter, YAML, and an agent that today's rules refuse, which the server writes as YAML.
+/// Catches the text of a file that takes the colors of JSON or none, or of the language of the other
+/// side: an agent's Markdown with its frontmatter, YAML, an agent and a loop that today's rules
+/// refuse, which the server writes as YAML, and a deleted agent.
 #[test]
 fn history_shows_the_syntax_colors_of_the_file() {
-    let project = ("id: core\nname: Core\n", "id: core\nname: Factory\n");
-    let refused = ("effort: medium\n", "effort: 2\n");
-    for (key, texts, code, token, kind) in [
-        (None, None, "+ effort: high", "effort", Syntax::Property),
-        (None, None, "  ## Checks", "Checks", Syntax::Heading),
+    let project = |name: &str| json!({"id": "core", "name": name, "repositories": ["acme/core"]});
+    let agent = |effort: &str| json!({"name": "coding-agent", "effort": effort});
+    let nightly = json!({"name": "core/nightly", "agent": "coding-agent", "body": "## Sweep\n"});
+    let mut legacy = nightly.clone();
+    legacy["outcomeLabels"] = json!(["passed"]);
+    let file = "---\neffort: high\n---\n## Checks\n\nRun the tests.\n";
+    for (kind, identifier, sides, tokens) in [
         (
-            Some(ConfigurationEntityKey::new("project", "core")),
-            Some(project),
-            "+ name: Factory",
-            "name",
-            Syntax::Property,
+            "agent",
+            "coding-agent",
+            [
+                Some((agent("medium"), "---\neffort: medium\n---\n## Checks\n")),
+                Some((agent("high"), "---\neffort: high\n---\n## Checks\n")),
+            ],
+            vec![
+                ("+ effort: high", "effort", Syntax::Property),
+                ("  ## Checks", "Checks", Syntax::Heading),
+            ],
         ),
         (
-            None,
-            Some(refused),
-            "+ effort: 2",
-            "effort",
-            Syntax::Property,
+            "project",
+            "core",
+            [
+                Some((project("Core"), "id: core\nname: Core\n")),
+                Some((project("Factory"), "id: core\nname: Factory\n")),
+            ],
+            vec![("+ name: Factory", "name", Syntax::Property)],
+        ),
+        (
+            "agent",
+            "coding-agent",
+            [
+                Some((agent("1"), "name: coding-agent\neffort: 1\n")),
+                Some((agent("2"), "name: coding-agent\neffort: 2\n")),
+            ],
+            vec![("+ effort: 2", "effort", Syntax::Property)],
+        ),
+        (
+            "loop",
+            "core/nightly",
+            [
+                Some((
+                    legacy,
+                    "name: core/nightly\nagent: coding-agent\nbody: |\n  ## Sweep\noutcomeLabels:\n  - passed\n",
+                )),
+                Some((nightly, "---\nagent: coding-agent\n---\n## Sweep\n")),
+            ],
+            vec![
+                ("- name: core/nightly", "name", Syntax::Property),
+                ("+ ## Sweep", "Sweep", Syntax::Heading),
+            ],
+        ),
+        (
+            "agent",
+            "coding-agent",
+            [Some((agent("high"), file)), None],
+            vec![
+                ("- effort: high", "effort", Syntax::Property),
+                ("- ## Checks", "Checks", Syntax::Heading),
+            ],
         ),
     ] {
-        let (mut rt, _rx) = mount_scene("history", SIZES[0], |state| {
-            let revision = state.history_ui.details.get_mut(&18).expect("revision");
-            let change = &mut revision.changes[0];
-            if let Some(key) = key {
-                change.key = key;
-            }
-            if let Some((before, after)) = texts {
-                change.before_text = Some(before.to_owned());
-                change.after_text = Some(after.to_owned());
-            }
-        });
-        let color = syntax_theme(&rt.state.theme).color(kind);
-        let pixels = line_pixels(&mut rt, "history-diff-", code);
-        assert_token_color(&pixels, code, token, color);
+        let key = ConfigurationEntityKey::new(kind, identifier);
+        let (mut rt, _rx) =
+            mount_scene("history", SIZES[0], |state| show_change(state, &key, sides));
+        let syntax = syntax_theme(&rt.state.theme);
+        for (code, token, kind) in tokens {
+            let pixels = line_pixels(&mut rt, "history-diff-", code);
+            assert_token_color(&pixels, code, token, syntax.color(kind));
+        }
     }
 }
 
