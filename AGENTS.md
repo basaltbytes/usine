@@ -40,11 +40,13 @@ Issues are in GitHub Issues on `basaltbytes/usine`; use the `gh` CLI. See `docs/
 
 Write all prose in the [Google developer documentation style](https://developers.google.com/style): code comments, docs, changesets, and PR text. For doc comments, follow [API reference code comments](https://developers.google.com/style/api-reference-comments).
 
-A pull request that changes behavior visible to users (CLI, configuration, web UI, operator API, or workers) updates the matching guide or reference page under `apps/docs/src/content/docs/` in the same pull request. Describe the resulting behavior in the present tense.
+Route documentation updates by audience:
 
-Package `README.md` files are public npm landing pages for external readers: keep each one concise (overview, install, minimal usage example, exported subpaths, links to `docs.usine.dev`, contributing, and license), and update a package's README only when its public API, exports, or usage changes. Put internal implementation details, edge cases, and test-fixture notes in `docs/architecture/`, code comments, or commit and PR descriptions instead.
+- **Public install, CLI, usage, or `package.json` `exports`:** update `<package>/README.md`. Keep it under ~120 lines as a public npm landing page (overview, install, minimal usage example, exported subpaths, links to `docs.usine.dev`, contributing, license).
+- **User-visible behavior (CLI, configuration, web UI, operator API, or workers):** update the matching page under `apps/docs/src/content/docs/` in the present tense, and add a changeset.
+- **Internal mechanics, edge cases, or test gotchas:** put them in code comments, `<package>/AGENTS.md`, `docs/architecture/`, or commit and PR descriptions; keep them out of package `README.md` files.
 
-A changeset is `.changeset/<kebab-case-slug>.md`: frontmatter `"<package name>": patch` or `minor`, then one paragraph. Release web changes as `@usine/server`; never name `@usine/web` or another private package.
+A changeset is `.changeset/<kebab-case-slug>.md`: frontmatter `"<package name>": patch` or `minor`, followed by one to two concise sentences describing the user-visible change (no implementation details or test notes). Release web changes as `@usine/server`; never name `@usine/web` or another private package.
 
 ### Coding
 
