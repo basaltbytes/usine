@@ -16,7 +16,10 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 export class PullRequestSize extends Schema.Class<
   PullRequestSize,
   Brand.Brand<"@usine/core/pull-request/PullRequestSize">
->("PullRequestSize")({
+>(
+  // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
+  "PullRequestSize",
+)({
   /** The lines that the pull request adds. */
   additions: Count,
   /** The lines that the pull request removes. */
