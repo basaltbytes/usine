@@ -51,6 +51,10 @@ test("git-oldest runs each file tagged git in every package and imports no other
   addTest(addPackage("@usine/server"), "test/second.test.ts", tag);
   // The test script of the package excludes its only tagged file.
   addTest(addPackage("excluded"), "test/integration/live.test.ts", tag);
+  // To import a file of this package, Vitest needs a browser, which the job doesn't have.
+  addTest(addPackage("@usine/web"), "test/tool.browser.test.tsx", {
+    header: 'const tool = "git";\n',
+  });
 
   const result = run("./git-tests.mjs");
   assert.equal(result.status, 0, result.stdout + result.stderr);

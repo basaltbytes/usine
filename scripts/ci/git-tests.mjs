@@ -5,8 +5,8 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { buildDependencies, fileFilters } from "./flake-gate.mjs";
-import { isTestFile, vitestPackages } from "./test-tags.mjs";
+import { buildDependencies, fileFilters, isTestFile } from "./flake-gate.mjs";
+import { vitestPackages } from "./test-tags.mjs";
 import { workingFiles } from "./working-files.mjs";
 
 const mentionsGitTag = (source) => /@module-tag\s+git\b|(["'`])git\1/u.test(source);
@@ -14,9 +14,13 @@ const mentionsGitTag = (source) => /@module-tag\s+git\b|(["'`])git\1/u.test(sour
 /**
  * Returns the Vitest packages that have test files that can contain a test tagged `git`, each with
  * those `files` relative to the repository root.
+ *
+ * Leaves out `@usine/web`: Vitest starts its browser to import a file, even when the file has no
+ * tagged test, and the job has no browser.
  */
 const gitTestPackages = () =>
   vitestPackages()
+    .filter(({ manifest }) => manifest.name !== "@usine/web")
     .map((pkg) => ({
       ...pkg,
       files: workingFiles(pkg.path).filter(

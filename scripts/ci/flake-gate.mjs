@@ -3,7 +3,7 @@ import { appendFileSync } from "node:fs";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { repeat } from "./cpu-load.mjs";
-import { isTestFile, vitestPackages } from "./test-tags.mjs";
+import { vitestPackages } from "./test-tags.mjs";
 import { workingFiles } from "./working-files.mjs";
 
 export const legPackages = (leg) => {
@@ -26,6 +26,9 @@ export const buildDependencies = (packages) => {
     stdio: "inherit",
   });
 };
+
+/** Whether Vitest's default `include` pattern matches `file`. */
+export const isTestFile = (file) => /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(file);
 
 /**
  * Returns the Vitest arguments that select only `files` in the package at `path`. All paths are

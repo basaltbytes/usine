@@ -42,6 +42,13 @@ test("the git tag applies to command names, including the first argument in an a
   assert.ok(!missingGitTag('command === "git"'));
 });
 
+test("the tag check lets a spec file tag one test with git", (t) => {
+  const { pkg, run } = timingFixture(t);
+  writeFileSync(join(pkg, "test/clone.spec.ts"), 'it("clones", { tags: ["git"] }, () => {});');
+  const result = run("./test-tags.mjs");
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test("the tag check reads an untracked test and skips a deleted one", (t) => {
   const { pkg, git, run } = timingFixture(t);
   const path = join(pkg, "test/child.test.ts");
@@ -96,10 +103,10 @@ test("a stub spawner in a helper exempts only that helper's Effect process impor
   assert.equal(run("./test-tags.mjs").status, 1);
   rmSync(helper);
   writeFileSync(join(pkg, "test/user.test.ts"), "");
-  writeFileSync(join(pkg, "test/spawner.spec.ts"), `// @stub-spawner\n${source}`);
+  writeFileSync(join(pkg, "test/spawner.test.ts"), `// @stub-spawner\n${source}`);
   const testFile = run("./test-tags.mjs");
   assert.equal(testFile.status, 1);
-  assert.match(testFile.stderr, /spawner\.spec\.ts needs \/\/ @module-tag timing/u);
+  assert.match(testFile.stderr, /spawner\.test\.ts needs \/\/ @module-tag timing/u);
 });
 
 test("a process test needs a timing tag on the file or a test", () => {

@@ -10,9 +10,6 @@ export const vitestPackages = () =>
     manifest.scripts?.test?.startsWith("vitest run"),
   );
 
-/** Whether Vitest's default `include` pattern matches `file`. */
-export const isTestFile = (file) => /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(file);
-
 const imports = /\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)["']([^"']+)["']/gu;
 const timingModule =
   /^(?:(?:node:)?(?:child_process|net|https?|http2)|effect\/process|playwright)$/u;
@@ -30,7 +27,11 @@ const usesTiming = (file, source, helpers, visited) => {
   visited.add(file);
   if (/\b(?:NodeHttpServer|NodeChildProcessSpawner)\b/u.test(source)) return true;
   for (const [, name] of source.matchAll(imports)) {
-    if (name === "effect/process" && !isTestFile(file) && /^\/\/ @stub-spawner$/mu.test(source))
+    if (
+      name === "effect/process" &&
+      !file.includes(".test.") &&
+      /^\/\/ @stub-spawner$/mu.test(source)
+    )
       continue;
     if (timingModule.test(name)) return true;
     if (!name.startsWith(".")) continue;
@@ -59,7 +60,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const helpers = new Set(
       files.filter((file) => !file.includes("/src/") && /\.[cm]?[jt]sx?$/u.test(file)),
     );
-    for (const file of files.filter(isTestFile)) {
+    for (const file of files.filter((name) => name.includes(".test."))) {
       const source = readFileSync(file, "utf8");
       if (missingGitTag(source)) {
         console.error(`${file} needs // @module-tag git`);
