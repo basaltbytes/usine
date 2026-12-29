@@ -178,7 +178,7 @@ settings:
 
 ### Saved conversations
 
-In sandbox mode, each conversation's harness home is saved atomically as `.usine/supervisor/homes/<sha256>.tar` after each turn (up to `conversation_size_mib`; exceeding that limit keeps the prior archive and fails the turn). Pi stores its session files under `.usine/supervisor/conversations/<sha256>/workspace/.usine/pi` subject to the same limit: a message or compaction summary that takes them past it stops the turn, and later turns of the conversation are refused until you raise the limit. When usine can't save the conversation after an answer, it keeps the archive of the last saved turn and puts back the Pi session files that the turn started with. If it can't put them back, or the orchestrator crashes during a turn, it puts them back before the conversation's next turn, and refuses that turn while it can't. Source caches verify fetched Git objects and omit absolute symlinks.
+In sandbox mode, each conversation's harness home is saved atomically as `.usine/supervisor/homes/<sha256>.tar` after each turn (up to `conversation_size_mib`; exceeding that limit keeps the prior archive and fails the turn). Pi stores its session files under `.usine/supervisor/conversations/<sha256>/workspace/.usine/pi` subject to the same limit: a message or compaction summary that takes them past it stops the turn, and later turns of the conversation are refused until you raise the limit. Source caches verify fetched Git objects and omit absolute symlinks.
 
 ## Web pages
 

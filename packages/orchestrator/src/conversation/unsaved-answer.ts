@@ -40,7 +40,7 @@ export const watchAnswer = Effect.fnUntraced(function* (
         yield* observe(TextOutput.make({ session, text }));
       }
       return yield* stopped(
-        `The answer above is complete, but usine couldn't save the conversation, so the supervisor won't remember this turn. ${reason}`,
+        `The answer above is complete, but usine couldn't save the conversation, so a later turn may not remember it. ${reason}`,
       );
     }),
   };

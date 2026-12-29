@@ -520,7 +520,7 @@ describe("a conversation store that fails while a turn runs", () => {
 
 describe("a conversation that can't be saved after its answer", () => {
   const unsaved =
-    "The answer above is complete, but usine couldn't save the conversation, so the supervisor won't remember this turn. The disk is full";
+    "The answer above is complete, but usine couldn't save the conversation, so a later turn may not remember it. The disk is full";
 
   it.live.each([
     { session: "no text", events: [], answer: "Done", texts: ["Done"], failure: unsaved },

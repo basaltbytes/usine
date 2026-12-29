@@ -318,19 +318,12 @@ describe("supervisor conversation storage", () => {
             yield* fs.symlink(`${outside}/large`, `${sessions}/linked.jsonl`);
             yield* sandbox.save(seat);
           }).pipe(Effect.scoped);
-          const passLimit = Effect.gen(function* () {
+          const saved = yield* Effect.gen(function* () {
             const seat = yield* sandbox.open(turn);
             yield* fs.writeFile(`${sessions}/session.jsonl`, new Uint8Array(1), { flag: "a" });
-            return seat;
-          });
-          const saved = yield* passLimit.pipe(
-            Effect.flatMap(sandbox.save),
-            Effect.flip,
-            Effect.scoped,
-          );
+            return yield* sandbox.save(seat).pipe(Effect.flip);
+          }).pipe(Effect.scoped);
           assert.include(saved.message, "The conversation's saved sessions use 2 MiB");
-          // A turn that the limit stops ends without an answer to save.
-          yield* passLimit.pipe(Effect.scoped);
           const runs = turnRuns(calls).length;
           const refused = yield* sandbox.open(turn).pipe(Effect.scoped, Effect.flip);
           assert.strictEqual(refused.message, saved.message);

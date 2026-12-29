@@ -607,7 +607,7 @@ describe("conversations with the supervisor", () => {
             failed?._tag === "Failed" && failed.failure._tag === "TurnError"
               ? failed.failure.message
               : failed?._tag,
-            `The answer above is complete, but usine couldn't save the conversation, so the supervisor won't remember this turn. ${lost}`,
+            `The answer above is complete, but usine couldn't save the conversation, so a later turn may not remember it. ${lost}`,
           );
           const events = yield* service.events(id, 0, 100);
           assert.deepStrictEqual(

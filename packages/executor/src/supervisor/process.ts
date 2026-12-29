@@ -41,15 +41,10 @@ const READY_FOR = "5 minutes";
 const REFUSED_FOR = "30 seconds";
 
 /**
- * Copies the tree at `from` to `to`, sharing its blocks where the filesystem can clone
- * them, as APFS, Btrfs, and XFS can, and copying them elsewhere. Copies links as they are. A
- * failure says that usine can't do `action`.
+ * Copies the exported tree at `from` to `to`, sharing its blocks where the filesystem can clone
+ * them, as APFS, Btrfs, and XFS can, and copying them elsewhere. Copies links as they are.
  */
-export const copyTree = (
-  from: string,
-  to: string,
-  action = "copy the source into the conversation's directory",
-) =>
+export const copyTree = (from: string, to: string) =>
   Effect.tryPromise({
     try: () =>
       cp(from, to, {
@@ -61,7 +56,7 @@ export const copyTree = (
       }),
     catch: (cause) =>
       SupervisorUnavailable.make({
-        message: `Can't ${action}: ${cause instanceof Error ? cause.message : String(cause)}`,
+        message: `Can't copy the source into the conversation's directory: ${cause instanceof Error ? cause.message : String(cause)}`,
       }),
   });
 
