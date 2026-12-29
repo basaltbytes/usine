@@ -141,6 +141,8 @@ If usine can't save the conversation after an answer, for example because the di
 
 > The answer above is complete, but usine couldn't save the conversation, so the supervisor won't remember this turn.
 
+If usine can't store the end of a turn after several tries, the turn stays **Running**. It runs again before the next message of the conversation, or when the orchestrator restarts. To skip it, select **Stop**.
+
 If usine can't store the events of a running turn, it stops the turn, which fails with **usine couldn't store the turn's events.**
 
 If the inbox shows **Supervisor not set up**, check the displayed reason (such as a missing harness login or container runtime) at `/setup`. See [Conversations](/reference/operator-api/#conversations) in the API reference.

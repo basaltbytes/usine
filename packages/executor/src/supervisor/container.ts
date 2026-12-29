@@ -37,7 +37,7 @@ import { conversationKey, type ConversationKey } from "./names.ts";
 import { sandboxReadiness, type ReadinessOptions } from "./readiness.ts";
 import { MODEL_RELAY_PORT, noModelRoute, relayMain } from "./relay-channel.ts";
 import type { ModelRoute, SupervisorRoute } from "./route.ts";
-import { keepSessionFiles } from "./session-files.ts";
+import { keepSessionFiles, recoverSessionFiles } from "./session-files.ts";
 import { archiveHome, memoryShortfall, restoreHome, type SandboxContainer } from "./storage.ts";
 
 /** The value of the harness's token variable: the route adds the instance's credential. */
@@ -158,8 +158,7 @@ interface OpenTurn {
   readonly key: ConversationKey;
   readonly container: SandboxContainer;
   readonly paths: ConversationPaths;
-  /** Puts back the session files that the workspace had before the turn. */
-  readonly restoreSessionFiles: Effect.Effect<void>;
+  readonly sessionFiles: Effect.Success<ReturnType<typeof keepSessionFiles>>;
   saveTried: boolean;
 }
 
@@ -255,8 +254,8 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
   const turns = new Map<string, OpenTurn>();
 
   /**
-   * Checks the files that the orchestrator's own harness process wrote for the conversation, then
-   * saves the home of `turn` from its sandbox. The save comes last because nothing undoes it.
+   * Checks the files that the orchestrator's own harness process wrote for the conversation, saves
+   * the home of `turn` from its sandbox, and then settles those files.
    */
   const saveTurn = Effect.fn("SupervisorSandbox.save")(function* (turn: OpenTurn) {
     yield* Effect.annotateCurrentSpan({
@@ -292,6 +291,7 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
             ),
         }),
       );
+    yield* turn.sessionFiles.settle;
     yield* Effect.logInfo("Saved a supervisor conversation", {
       conversation: turn.conversation,
       container: turn.container.name,
@@ -311,7 +311,7 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
             }),
           ),
         // The next turn reopens the state that the last saved turn left, so it mustn't find this one.
-        onSome: (turn) => saveTurn(turn).pipe(Effect.onError(() => turn.restoreSessionFiles)),
+        onSome: (turn) => saveTurn(turn).pipe(Effect.onError(() => turn.sessionFiles.restore)),
       },
     );
 
@@ -353,6 +353,7 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
       (directory) => confinedDirectory(fs, options.root, directory),
       { discard: true },
     );
+    yield* recoverSessionFiles(fs, request.conversation, paths);
     yield* stageAttachments(fs, paths.workspace, request);
     const written = yield* checkWorkspaceSize(fs, {
       conversation: request.conversation,
@@ -428,7 +429,7 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
       key,
       container,
       paths,
-      restoreSessionFiles: sessionFiles.restore,
+      sessionFiles,
       saveTried: false,
     };
     turns.set(container.name, turn);

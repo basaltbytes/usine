@@ -76,14 +76,14 @@ import { earlierMessages, earlierPart } from "./earlier.ts";
 import { Conversations, SupervisorSourceTrees } from "./service.ts";
 import { Permissions } from "./permissions/permissions.ts";
 import type { PermissionStoreError } from "./permissions/store.ts";
-import { TurnStopped } from "./turn-stopped.ts";
+import { stoppedByDefect, TurnStopped } from "./turn-stopped.ts";
 import { watchAnswer } from "./unsaved-answer.ts";
 import { resolvePlaces, type TurnPlacement } from "./places.ts";
 import { ConversationStore } from "./store.ts";
 import { causeFields } from "./cause-fields.ts";
 import { isUsage, ranAt, spentBefore } from "./usage.ts";
 import { SupervisorHandover } from "./handover.ts";
-import { cancelLeftTurn, cancelRun, recoverTurns } from "./recovery.ts";
+import { cancelLeftTurn, cancelRun, recoverTurn, recoverTurns } from "./recovery.ts";
 import { type Active, activeOn, without, withoutIdle, type Worker } from "./workers.ts";
 import {
   type ConversationRecord,
@@ -123,9 +123,6 @@ export { SupervisorHandover } from "./handover.ts";
 const UNSTORED_EVENTS = 64;
 
 const notConfigured = "No supervisor is configured. Set settings.supervisor.";
-
-/** The failure that a member reads for a turn whose run died. */
-const died = "The supervisor stopped on an unexpected error. The orchestrator log has the cause.";
 
 /** Why the poster of `turn` can't have it run any more. */
 const lostAccess = ({ member }: Turn, { scope }: Conversation) =>
@@ -502,24 +499,7 @@ export const conversationsLayer = Layer.effect(
       };
       const ran = yield* execute(record, started, place, turn, observe).pipe(
         // A defect ends this turn as failed, and the worker goes on with the next queued turn.
-        Effect.catchDefect((defect) => {
-          const { error, ...fields } = causeFields(Cause.die(defect));
-          return Effect.logError("Supervisor turn died", {
-            conversation: conversation.id,
-            turn: started.id,
-            defect: error,
-            ...fields,
-          }).pipe(
-            Effect.andThen(
-              Effect.fail(
-                TurnStopped.make({
-                  failure: TurnError.make({ message: died }),
-                  usage: Option.none(),
-                }),
-              ),
-            ),
-          );
-        }),
+        Effect.catchDefect((defect) => stoppedByDefect(started, Cause.die(defect))),
         Effect.result,
         Effect.map((result) => ({ _tag: "Ended" as const, result })),
         Effect.raceFirst(
@@ -612,12 +592,21 @@ export const conversationsLayer = Layer.effect(
     /**
      * Runs the conversation's turns in message order until none is left, or until the next one
      * waits for its member's computer, which holds the turns after it. The computer isn't connected
-     * then, or runs as many turns as it can.
+     * then, or runs as many turns as it can. Recovers a turn that an earlier worker left as running
+     * first, so that no turn overtakes it.
      */
     const drain = Effect.fn("Conversations.drain")(function* (id: ConversationId) {
       yield* Deferred.await(recovered);
       while (true) {
         const record = yield* store.get(id);
+        const left = Option.flatMap(record, ({ turns }) =>
+          Option.fromUndefinedOr(turns.find(isRunning)),
+        );
+        if (Option.isSome(left)) {
+          const ended = yield* recoverTurn(store, notify, left.value);
+          if (Option.isSome(ended)) yield* followUp(ended.value);
+          continue;
+        }
         const next = Option.flatMap(record, ({ turns }) =>
           Option.fromUndefinedOr(turns.find(isPending)),
         );
@@ -753,14 +742,9 @@ export const conversationsLayer = Layer.effect(
         conversations: waiting.size,
       });
     }).pipe(
-      Effect.catchTags({
-        ConversationStoreError: ({ operation }) =>
-          Effect.logError("Conversations not recovered; the next start retries", { operation }),
-        TurnConflict: ({ turn }) =>
-          Effect.logError("Conversations not recovered: a turn changed during recovery", {
-            turn,
-          }),
-      }),
+      Effect.catchTag("ConversationStoreError", ({ operation }) =>
+        Effect.logError("Conversations not recovered; the next start retries", { operation }),
+      ),
       Effect.withSpan("Conversations.recover"),
     );
     // Turns wait for it, so that it finds only the turns that an earlier process left running.

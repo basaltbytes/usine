@@ -292,29 +292,83 @@ describe("a conversation store that fails while a turn runs", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("runs a turn that a member posts while the end of the turn before it is retried", () =>
+  it.effect.each([
+    { when: "before the end of the turn ahead can't be stored", early: true },
+    { when: "while the end of the turn ahead is retried", early: false },
+  ])("runs the turn ahead again before a turn that a member posts $when", ({ early }) =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const gate = yield* Deferred.make<void>();
+      const { writes, first, record } = yield* recordingEnds;
+      const { layer } = yield* conversations(
+        // The outage outlasts the last retry.
+        guardingEnds(store, (kind) =>
+          Effect.gen(function* () {
+            yield* record(kind);
+            if ((yield* writes).length <= 4) return yield* full;
+          }),
+        ),
+        { scripts: [script("lost", Option.some(gate)), script("first"), script("second")] },
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation } = yield* service.start(request("First"), as(ada));
+        if (early) {
+          yield* TestClock.withLive(
+            until(conversation.id, ([turn]) => turn?.state._tag === "Running"),
+          );
+          yield* service.post(conversation.id, message("Second"), as(ada));
+        }
+        yield* Deferred.succeed(gate, undefined);
+        yield* first;
+        yield* TestClock.adjust("500 millis");
+        if (!early) yield* service.post(conversation.id, message("Second"), as(ada));
+        yield* TestClock.adjust("1 minute");
+        const { turns, messages } = yield* service.read(conversation.id);
+        assert.deepStrictEqual(states(turns), ["Succeeded", "Succeeded"]);
+        assert.deepStrictEqual<ReadonlyArray<unknown>>(
+          messages.map(({ body }) => body),
+          ["First", "Second", "first", "second"],
+        );
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps the turns in order across a restart when an answer can't be stored", () =>
     Effect.gen(function* () {
       const store = yield* memoryStore;
       const { first, record } = yield* recordingEnds;
-      const { layer } = yield* conversations(
+      const before = yield* conversations(
         guardingEnds(store, (kind, turn) =>
           Effect.andThen(
             record(kind),
             kind === "answer" && turn.message === 1 ? full : Effect.void,
           ),
         ),
-        { scripts: [script("lost"), script("second")] },
+        { scripts: [script("lost"), script("lost again"), script("must not start")] },
       );
-      yield* Effect.gen(function* () {
+      const id = yield* Effect.gen(function* () {
         const service = yield* Conversations;
         const { conversation } = yield* service.start(request("First"), as(ada));
         yield* first;
-        yield* TestClock.adjust("500 millis");
         yield* service.post(conversation.id, message("Second"), as(ada));
         yield* TestClock.adjust("1 minute");
         const { turns } = yield* service.read(conversation.id);
-        assert.deepStrictEqual(states(turns), ["Running", "Succeeded"]);
-      }).pipe(asOperator, Effect.provide(layer));
+        assert.deepStrictEqual(states(turns), ["Running", "Queued"]);
+        return conversation.id;
+      }).pipe(asOperator, Effect.scoped, Effect.provide(before.layer));
+      assert.lengthOf(before.starts, 2, "only the first turn runs, and runs again once");
+
+      const after = yield* conversations(store, { scripts: [script("first"), script("second")] });
+      yield* Effect.gen(function* () {
+        const { messages } = yield* TestClock.withLive(
+          until(id, (turns) => turns[1]?.state._tag === "Succeeded"),
+        );
+        assert.deepStrictEqual<ReadonlyArray<unknown>>(
+          messages.map(({ body }) => body),
+          ["First", "Second", "first", "second"],
+        );
+      }).pipe(asOperator, Effect.provide(after.layer));
     }).pipe(Effect.scoped),
   );
 
