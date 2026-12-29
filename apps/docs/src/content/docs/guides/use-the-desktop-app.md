@@ -792,7 +792,7 @@ Select **Attach files**, paste a screenshot or copied files, or drop files onto 
 
 While the supervisor replies, the status shows the latest reasoning line the harness provides. Expand a summary to read the reasoning and tool calls in order. A task lookup shows the task number, and a board move shows the destination lane. If the supervisor can't reopen its saved session, a line above the turn says that it started a new one and whether the [earlier messages were sent again](/guides/ask-the-supervisor/#continue-after-a-new-session).
 
-The header shows cumulative token usage, reported cost, and the change since the preceding usage report. Select the token count for a breakdown. When the harness reports context usage, hover over **Context window** to see how many tokens the latest request used and the window size.
+The header shows cumulative token usage, reported cost, and the change since the preceding usage report. Select the token count for a breakdown. When the harness reports context usage, a small ring below the message box, at the right end of the line with the **Send** and **New line** keys, shows how much of the context window the latest request used. To see the token count and the window size, hover over the ring or move the keyboard focus to it.
 
 The unread count refreshes when the desktop window regains focus, including after you read a thread in the web UI. For more about access, file limits, and permission requests, see [Ask the supervisor](/guides/ask-the-supervisor/).
 
