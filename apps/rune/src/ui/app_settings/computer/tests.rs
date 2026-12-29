@@ -5,7 +5,9 @@ use usine_rune_core::commands::{
 };
 use usine_rune_core::server::LinkEndReason;
 
-use crate::state::{AppState, Composer, PlaceId};
+use crate::slots::SettingSection;
+use crate::state::{AppState, Composer, OpenIn, PlaceId, Route};
+use crate::ui::app_settings::SCROLL;
 use crate::ui::scenes::computers::{claude, codex, on_remote, signed_out};
 use crate::ui::tests_layout::{accessibility_node, mount_scene};
 
@@ -76,6 +78,90 @@ fn the_switch_turns_this_computer_on_and_off() {
     change(&mut rt, |this| this.settings.enabled = false);
     press(&mut rt, Key::Text(" ".to_owned()));
     assert_eq!(asked(&mut rx), [ComputerCommand::SetEnabled(true)]);
+}
+
+/// Catches a command whose effect the member can't see: one that leaves another page on screen, one
+/// that opens the page at its top or where it was left, and one that doesn't scroll an open page.
+/// Catches a press on the switch that scrolls the page too.
+#[test]
+fn a_command_on_this_computer_shows_the_section() {
+    let small = (960.0, 620.0);
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", small, |state| {
+        on_remote(state, true, vec![signed_out(claude()), codex()]);
+        state.show_tabs();
+        state.open_destination(Route::Overview.into(), OpenIn::Normal);
+    });
+    asked(&mut rx);
+    let run = |rt: &mut Runtime<AppState>, call: &str| {
+        rt.update(|state, tx| assert!(state.run_command(call, tx), "{call}"));
+        frame(rt);
+    };
+    let tops = |rt: &Runtime<AppState>| {
+        let keys = [SettingSection::Supervisor.key(), SCROLL];
+        keys.map(|key| {
+            rt.presented(key)
+                .unwrap_or_else(|| panic!("missing {key}"))
+                .0[1]
+        })
+    };
+    for call in ["computer.toggle", "computer.terminal-sign-in:claude"] {
+        assert_eq!(rt.state.route, Route::Overview);
+        run(&mut rt, call);
+        assert_eq!(rt.state.route, Route::AppSettings, "{call}");
+        let [section, area] = tops(&rt);
+        assert_eq!(section - area, 16.0, "{call}");
+        // Another place than the one that the tab goes back to.
+        rt.update(|_, tx| tx.scroll_to_instant(SCROLL, 0.0, 0.0));
+        frame(&mut rt);
+        run(&mut rt, "nav.overview");
+    }
+    assert_eq!(asked(&mut rx)[0], ComputerCommand::SetEnabled(false));
+
+    run(&mut rt, "settings.open");
+    let switch = |rt: &Runtime<AppState>| rt.presented(super::SWITCH).expect("switch").0[1];
+    rt.update(|_, tx| tx.scroll_to_instant(SCROLL, 0.0, 9999.0));
+    frame(&mut rt);
+    let [_, area] = tops(&rt);
+    assert!(switch(&rt) < area, "the switch is out of sight");
+    run(&mut rt, "computer.toggle");
+    let shown = switch(&rt);
+    assert!(shown >= area);
+    click(&mut rt, super::SWITCH);
+    assert_eq!(switch(&rt), shown);
+}
+
+/// Catches a removal that a second command confirms though no one saw the question, because unsaved
+/// edits kept the page closed or the member left it.
+#[test]
+fn a_removal_asks_again_when_the_question_was_not_on_screen() {
+    let removes = |rt: &mut Runtime<AppState>, rx: &mut Sent| {
+        rt.update(|state, tx| {
+            state.run_command("computer.remove:studio", tx);
+        });
+        frame(rt);
+        asked(rx).contains(&ComputerCommand::Remove {
+            id: "studio".to_owned(),
+        })
+    };
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", SIZE, |state| {
+        let edited = Route::AgentDetail {
+            agent: "coding-agent".to_owned(),
+        };
+        state.open_destination(edited.into(), OpenIn::Temporary);
+        state.entity_editor.dirty = true;
+    });
+    for _ in 0..2 {
+        assert!(!removes(&mut rt, &mut rx));
+        assert!(rt.state.leave_guard.is_some());
+        rt.state.keep_editing();
+    }
+    rt.state.entity_editor.dirty = false;
+    assert!(!removes(&mut rt, &mut rx));
+    assert_eq!(rt.state.route, Route::AppSettings);
+    rt.state
+        .open_destination(Route::Overview.into(), OpenIn::Temporary);
+    assert!(!removes(&mut rt, &mut rx));
+    assert!(removes(&mut rt, &mut rx));
 }
 
 /// Catches a row that keeps an old state of the sign-in, and one that hides why it failed.

@@ -9,6 +9,7 @@ use usine_rune_core::conversations::computers::{
 
 use super::pages::open_app_settings;
 use super::{Command, CommandId, Section, Target, ids};
+use crate::slots::SettingSection;
 use crate::state::{AGENTS, AgentHelp, AppState, Composer, PlaceId};
 use crate::ui::app_settings;
 use crate::ui::app_settings::computer::{agent_command, install_page};
@@ -32,9 +33,15 @@ fn shows_section(state: &AppState) -> bool {
 
 fn own_computer() -> Vec<Command> {
     vec![
-        Command::new(ids::COMPUTER_TOGGLE, "", |s, _| {
+        Command::new(ids::COMPUTER_TOGGLE, "", |s, tx| {
             let enabled = !s.computers.this.settings.enabled;
             s.send_computer(ComputerCommand::SetEnabled(enabled));
+            // The member who takes the offer goes on with the message below it.
+            let on_offer =
+                s.offers_this_computer() && matches!(s.open_composer(), Some(Composer::New));
+            if !on_offer {
+                show_section(s, app_settings::computer::SWITCH, tx);
+            }
         })
         .titled(|s| {
             let title = if s.computers.this.settings.enabled {
@@ -65,8 +72,7 @@ fn own_computer() -> Vec<Command> {
                 s.computers.removing = None;
                 let id = id.to_owned();
                 s.send_computer(ComputerCommand::Remove { id });
-            } else {
-                show_settings(s, tx);
+            } else if show_section(s, &app_settings::computer::row_key(id), tx) {
                 s.computers.removing = Some(id.to_owned());
             }
         })
@@ -88,11 +94,23 @@ fn own_computer() -> Vec<Command> {
     ]
 }
 
-/// Opens **App settings**, where the state of what the command started shows.
-fn show_settings(state: &mut AppState, tx: &mut Tx) {
-    if !app_settings::is_open(state) {
-        open_app_settings(state, tx);
+/// Opens **App settings** at **Supervisor**, where the state of what the command started shows. A
+/// page that is open already scrolls only as far as it takes to show `part` of the section. Returns
+/// whether the section is on screen: unsaved edits or the operator's layout can hold it back.
+fn show_section(state: &mut AppState, part: &str, tx: &mut Tx) -> bool {
+    if !state.slots.app_settings.shows("supervisor", state) {
+        return false;
     }
+    if app_settings::is_open(state) {
+        tx.scroll_into_view_in(app_settings::SCROLL, part);
+        return true;
+    }
+    open_app_settings(state, tx);
+    let open = app_settings::is_open(state);
+    if open {
+        state.scroll_page_to(SettingSection::Supervisor.key(), tx);
+    }
+    open
 }
 
 /// A command on one agent of this computer, for the agents whose report `fits`.
@@ -118,7 +136,9 @@ fn on_agent(
 }
 
 fn toggle_help(state: &mut AppState, harness: &str, help: AgentHelp, tx: &mut Tx) {
-    show_settings(state, tx);
+    if !show_section(state, &app_settings::computer::agent_key(harness), tx) {
+        return;
+    }
     let shown = Some((harness.to_owned(), help));
     state.computers.help = if state.computers.help == shown {
         None
@@ -165,7 +185,7 @@ fn agents() -> Vec<Command> {
             |agent| format!("Sign in to {agent}"),
             |s, report| needs_sign_in(report) && s.computers.this.signing_in.is_none(),
             |s, harness, tx| {
-                show_settings(s, tx);
+                show_section(s, &app_settings::computer::agent_key(harness), tx);
                 let harness = harness.to_owned();
                 s.send_computer(ComputerCommand::SignIn { harness });
             },

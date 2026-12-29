@@ -325,6 +325,15 @@ impl AppState {
         }
     }
 
+    /// Shows the element `key` near the top of the page that this handler opened, in place of the
+    /// position that the page had.
+    pub(crate) fn scroll_page_to(&mut self, key: &str, tx: &mut Tx) {
+        /// Above the element, in points.
+        const GAP: f32 = 16.0;
+        self.workspace.restore_positions = false;
+        tx.scroll_key_to(key, GAP);
+    }
+
     /// Whether the page changed since its positions were asked for, without [`Self::sync_positions`]:
     /// a dialog that closes with Escape selects a tab, and a control of a task shows another diff.
     pub(super) fn positions_wait(&self) -> bool {

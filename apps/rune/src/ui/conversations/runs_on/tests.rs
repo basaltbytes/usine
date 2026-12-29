@@ -209,8 +209,8 @@ fn a_conversation_keeps_its_place_until_the_member_changes_it() {
     assert_eq!(rt.state.place_to_reply(&id), None);
 }
 
-/// Catches an app that asks again after an answer, or that asks a member whose agents are signed
-/// out.
+/// Catches an app that asks again after an answer, that asks a member whose agents are signed out,
+/// or that takes the member away from the message that they write.
 #[test]
 fn the_offer_shows_until_the_member_answers() {
     let (mut rt, mut rx) = mounted("conversations-computer-offer");
@@ -231,6 +231,7 @@ fn the_offer_shows_until_the_member_answers() {
         )
     };
     assert!(sent(&mut rx).iter().any(used));
+    assert_eq!(rt.state.route, Route::Conversations);
 
     let mut answered = rt.state.computers.this.clone();
     answered.settings.answered = true;

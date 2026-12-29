@@ -18,6 +18,19 @@ use crate::ui::shell;
 
 const FIELD_W: f32 = 240.0;
 
+/// The key of the row that turns this computer on and off.
+pub(crate) const SWITCH: &str = "computer-switch";
+
+/// The key of the card about the agent `harness`.
+pub(crate) fn agent_key(harness: &str) -> String {
+    format!("computer-agent-{harness}")
+}
+
+/// The key of the row of the computer `id`.
+pub(crate) fn row_key(id: &str) -> String {
+    format!("computer-row-{}", sanitize_key_segment(id))
+}
+
 /// Whether the window can show the section: the member is signed in, and conversations show.
 pub(crate) fn is_available(state: &AppState) -> bool {
     shell::shows_shell(state)
@@ -90,7 +103,8 @@ pub(super) fn section(state: &AppState) -> El {
                 ids::COMPUTER_TOGGLE,
             )
             .hint("Uses your Claude Code or Codex sign-in, which stays on this computer.")
-            .build(theme),
+            .build(theme)
+            .key(SWITCH),
         )
         .children(link_state(state, theme))
         .child(name_row(state, theme))
@@ -365,7 +379,7 @@ fn agent_card(state: &AppState, harness: &str, theme: &UsineTheme) -> El {
         .child(words)
         .children(agent_action(state, report, harness, theme));
     nested_standard_card(theme)
-        .key(format!("computer-agent-{harness}"))
+        .key(agent_key(harness))
         .role("group")
         .label(name)
         .child(head)
@@ -605,7 +619,7 @@ fn computer_row(state: &AppState, computer: &ComputerView, theme: &UsineTheme) -
                 .color(theme.colors.text_muted),
         );
     row()
-        .key(format!("computer-row-{safe_id}"))
+        .key(row_key(&computer.id))
         .w_full()
         .py(6.0)
         .gap(12.0)
