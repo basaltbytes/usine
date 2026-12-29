@@ -323,3 +323,21 @@ it("uses drawer actions while open and restores the underlying page commands aft
     .element(dialog().getByRole("option", { name: "Approve · run-salvage", exact: true }))
     .not.toBeInTheDocument();
 });
+
+it("runs the option that matches the text when Enter follows the last character at once", async () => {
+  await page.getByRole("button", { name: "Open commands", exact: true }).click();
+  await expect
+    .element(dialog().getByRole("option", { name: "Overview", exact: true }))
+    .toHaveAttribute("aria-selected", "true");
+  const input = dialog().getByRole("combobox").element();
+  assert(input instanceof HTMLInputElement);
+  // One task sends both events, so no scheduled render runs between them.
+  input.setRangeText("Instance Agents");
+  input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  input.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+  );
+  await expect
+    .poll(() => router.state.location.pathname, { timeout: 5_000 })
+    .toBe("/configuration/agents");
+});
