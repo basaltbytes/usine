@@ -413,6 +413,12 @@ impl AppState {
                         });
                     }
                 }
+                if slot == Some(EditorSlot::LoopSource) {
+                    // The refusal stays on screen. The loop of a link that waited for the deletion
+                    // would replace it at some later read.
+                    self.loops_ui
+                        .forget_unloaded_drawer(self.configuration.as_ref());
+                }
                 self.push_toast(format!("Delete {kind}: {}", err.message()), true);
             }
         }

@@ -1,13 +1,14 @@
 //! The commands that open pages, and the targets that they read.
 
 use usine_rune_core::api::types::{
-    Can, ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView, PermissionScope,
-    RunAgainResult, RunStateView,
+    Can, ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView,
+    ExistingEntityView, PermissionScope, RunAgainResult, RunStateView,
 };
 use usine_rune_core::commands::RunActionKind;
 
 use super::*;
 use crate::commands::{history_target, ids, page_call};
+use crate::ui::shell::tabs::tab_key;
 use crate::ui::tests::run;
 
 fn pages() -> Vec<Route> {
@@ -267,6 +268,77 @@ fn a_link_to_a_loop_opens_its_drawer_before_and_after_the_loops_load() {
         assert_eq!(rt.state.route, loops);
         assert_eq!(drawer(&rt).as_deref(), Some("core/implement"));
     }
+}
+
+/// Catches a link that opens nothing for a loop that is quarantined or waits for a restart: no read
+/// of the project's loops has it.
+#[test]
+fn a_link_to_a_loop_that_isnt_loaded_opens_its_source() {
+    let (mut rt, mut sent) = open("agents", Value::Null);
+    run(&mut rt.state, "loop.open:core/pending");
+    sent_commands(&mut sent);
+    let loaded = BackendEvent::FlowProjectLoaded {
+        project: "core".to_owned(),
+        error: None,
+        head_number: 2,
+        project_entity: None,
+        loop_entities: vec![implement()],
+    };
+    rt.update(|state, tx| state.apply_backend_event(loaded, tx));
+    frame(&mut rt);
+    assert!(rt.find("flow-loop-drawer").is_none());
+    assert!(rt.find("loop-source-back").is_some());
+    assert_eq!(rt.state.loops_ui.source.identifier, "core/pending");
+    assert!(sent_commands(&mut sent).iter().any(|command| matches!(
+        command,
+        AppCommand::LoadConfigurationEntity { kind, identifier }
+            if kind == "loop" && identifier == "core/pending"
+    )));
+}
+
+/// Catches the source of a loop that stays on screen, in its tab, over the drawer of the loop that
+/// the next link opens.
+#[test]
+fn a_link_to_a_loop_closes_the_source_of_the_one_before() {
+    let (mut rt, _sent) = open("history", Value::Null);
+    let revision = &mut rt.state.history_ui.revisions[0];
+    revision.entities = ["core/pending", "core/implement"]
+        .map(|name| ConfigurationEntityKey::new("loop", name))
+        .into();
+    let existing = revision.entities.iter().map(|key| ExistingEntityView {
+        key: key.clone(),
+        project: Some("core".to_owned()),
+    });
+    revision.existing = existing.collect();
+    rt.state.show_tabs();
+    rt.invalidate();
+    frame(&mut rt);
+    let history = rt.state.workspace.selected();
+
+    let follow = |rt: &mut Runtime<AppState>, name: &str| {
+        let label = format!("Open loop: {name}");
+        let mut links = rt.elements().into_iter();
+        let link = links.find(|el| el.label.as_ref() == Some(&label));
+        click(rt, &link.expect("a link").path);
+        let loaded = BackendEvent::FlowProjectLoaded {
+            project: "core".to_owned(),
+            error: None,
+            head_number: 2,
+            project_entity: None,
+            loop_entities: vec![implement()],
+        };
+        rt.update(|state, tx| state.apply_backend_event(loaded, tx));
+        frame(rt);
+    };
+    follow(&mut rt, "core/pending");
+    assert!(rt.find("loop-source-back").is_some());
+
+    click(&mut rt, &tab_key(history));
+    follow(&mut rt, "core/implement");
+    assert!(rt.find("loop-source-back").is_none());
+    assert!(rt.find("flow-loop-drawer").is_some());
+    let drawer = rt.state.loops_ui.drawer_loop.as_deref();
+    assert_eq!(drawer, Some("core/implement"));
 }
 
 /// Catches a page that the confirmation holds back and then forgets, with its form.

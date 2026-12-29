@@ -275,10 +275,9 @@ impl AppState {
                 self.select_run(run_id);
             }
             Route::Loops { project } => {
-                let source = &mut self.loops_ui.source;
-                if route == &self.route && !source.dirty && !source.is_writing() {
+                if route == &self.route {
                     // Opened again, the page starts from its loops.
-                    source.reset();
+                    self.loops_ui.source.reset_if_idle();
                 }
                 self.loops_ui.set_active_project(project);
                 self.loops_ui

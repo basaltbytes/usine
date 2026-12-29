@@ -22,8 +22,9 @@ use serde_json::{Value, json};
 use statistics::demo_statistics_view;
 pub(crate) use statistics::scene_overview_stats;
 use usine_rune_core::api::types::{
-    ConfigFileError, ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionChange,
-    ConfigurationRevisionSummary, ConfigurationRevisionView, FactoryOverview, GitHubIdentityView,
+    Can, ConfigFileError, ConfigurationEntityKey, ConfigurationEntityView,
+    ConfigurationRevisionCan, ConfigurationRevisionChange, ConfigurationRevisionSummary,
+    ConfigurationRevisionView, ExistingEntityView, FactoryOverview, GitHubIdentityView,
     LabelStateView, Message, PermissionGrant, PermissionScope, ProviderAccepts, ProviderEntryView,
     ProviderLoginView, ProviderStatusView, ProviderTargetView, RepositoryConfigView,
     RepositoryLabelView, RepositoryLaneConfigView, RepositoryLaneSourceView, StatisticsWindow,
@@ -32,6 +33,22 @@ use usine_rune_core::api::types::{
 
 /// Deterministic anchor instant (`2026-12-10T18:00:00Z`) used across full-mode scenes.
 const SCENE_NOW_MS: i64 = 1_796_925_600_000;
+
+/// The persona of `coding-agent` before and after revision 18 of the `history` scene.
+const PERSONA_BEFORE: &str = concat!(
+    "Implement changes cleanly and keep diffs focused.\n",
+    "\n",
+    "## Checks\n",
+    "\n",
+    "Run the affected tests before you push.\n",
+);
+const PERSONA_AFTER: &str = concat!(
+    "Implement changes cleanly, verify every invariant, and keep diffs focused.\n",
+    "\n",
+    "## Checks\n",
+    "\n",
+    "Run the affected tests before you push.\n",
+);
 
 fn demo_providers() -> ProviderStatusView {
     ProviderStatusView {
@@ -367,6 +384,7 @@ pub(crate) fn scene_changed_by(state: &mut AppState) {
         time: "2026-12-10T17:48:00Z".into(),
         message: None,
         entities: vec![ConfigurationEntityKey::new("project", "core")],
+        existing: Vec::new(),
     }];
 }
 
@@ -452,6 +470,7 @@ fn demo_revisions(kind: &str, identifier: &str) -> Vec<ConfigurationRevisionSumm
         time: time.to_owned(),
         message: None,
         entities: vec![ConfigurationEntityKey::new(kind, identifier)],
+        existing: Vec::new(),
     })
     .to_vec()
 }
@@ -626,7 +645,15 @@ pub(crate) fn scene_instance_settings_upgrading(state: &mut AppState) {
     }
 }
 
-/// 10. Instance Configuration History showing day-grouped revisions and 1 expanded revision with unified diff.
+fn existing(kind: &str, identifier: &str, project: Option<&str>) -> ExistingEntityView {
+    ExistingEntityView {
+        key: ConfigurationEntityKey::new(kind, identifier),
+        project: project.map(str::to_owned),
+    }
+}
+
+/// Instance Configuration History showing day-grouped revisions, with the diff of a changed
+/// persona open. Revision 14 names entities that no longer exist.
 pub(crate) fn scene_history(state: &mut AppState) {
     seed_full_mode_base(state);
     state.route = Route::InstanceHistory;
@@ -635,8 +662,9 @@ pub(crate) fn scene_history(state: &mut AppState) {
             number: 18,
             actor: Some("operator".to_owned()),
             time: "2026-12-10T17:10:00Z".to_owned(),
-            message: Some("Raise coding-agent effort to high for Core refactors".to_owned()),
+            message: Some("Ask coding-agent to verify each invariant".to_owned()),
             entities: vec![ConfigurationEntityKey::new("agent", "coding-agent")],
+            existing: vec![existing("agent", "coding-agent", None)],
         },
         ConfigurationRevisionSummary {
             number: 17,
@@ -644,6 +672,7 @@ pub(crate) fn scene_history(state: &mut AppState) {
             time: "2026-12-10T13:25:00Z".to_owned(),
             message: Some("Add acme/cli repository to Core project".to_owned()),
             entities: vec![ConfigurationEntityKey::new("project", "core")],
+            existing: vec![existing("project", "core", Some("core"))],
         },
         ConfigurationRevisionSummary {
             number: 16,
@@ -651,6 +680,7 @@ pub(crate) fn scene_history(state: &mut AppState) {
             time: "2026-12-09T19:40:00Z".to_owned(),
             message: Some("Enable OTLP tracing export on instance settings".to_owned()),
             entities: vec![ConfigurationEntityKey::new("settings", "instance")],
+            existing: vec![existing("settings", "instance", None)],
         },
         ConfigurationRevisionSummary {
             number: 15,
@@ -658,8 +688,33 @@ pub(crate) fn scene_history(state: &mut AppState) {
             time: "2026-12-06T11:05:00Z".to_owned(),
             message: Some("Provision eu-hetzner-1 SSH worker".to_owned()),
             entities: vec![ConfigurationEntityKey::new("worker", "eu-hetzner-1")],
+            existing: vec![existing("worker", "eu-hetzner-1", None)],
+        },
+        ConfigurationRevisionSummary {
+            number: 14,
+            actor: Some("grace".to_owned()),
+            time: "2026-12-06T09:30:00Z".to_owned(),
+            message: Some("Remove the docs agent and its loop".to_owned()),
+            entities: vec![
+                ConfigurationEntityKey::new("agent", "docs-agent"),
+                ConfigurationEntityKey::new("loop", "core/docs"),
+            ],
+            existing: Vec::new(),
         },
     ];
+    let [before, after] =
+        [("medium", PERSONA_BEFORE), ("high", PERSONA_AFTER)].map(|(effort, persona)| {
+            let frontmatter =
+                format!("harness: primary-harness\nmodel: primary-model-v2\neffort: {effort}\n");
+            let value = json!({
+                "name": "coding-agent",
+                "harness": "primary-harness",
+                "model": "primary-model-v2",
+                "effort": effort,
+                "persona": persona,
+            });
+            (value, format!("---\n{frontmatter}---\n{persona}"))
+        });
     state.history_ui.expanded.insert(18);
     state.history_ui.details.insert(
         18,
@@ -667,29 +722,33 @@ pub(crate) fn scene_history(state: &mut AppState) {
             number: 18,
             actor: Some("operator".to_owned()),
             time: "2026-12-10T17:10:00Z".to_owned(),
-            message: Some("Raise coding-agent effort to high for Core refactors".to_owned()),
+            message: Some("Ask coding-agent to verify each invariant".to_owned()),
             entities: vec![ConfigurationEntityKey::new("agent", "coding-agent")],
             changes: vec![ConfigurationRevisionChange {
                 key: ConfigurationEntityKey::new("agent", "coding-agent"),
-                before: Some(json!({
-                    "name": "coding-agent",
-                    "harness": "primary-harness",
-                    "model": "primary-model-v2",
-                    "effort": "medium",
-                    "persona": "Implement changes cleanly and keep diffs focused."
-                })),
-                after: Some(json!({
-                    "name": "coding-agent",
-                    "harness": "primary-harness",
-                    "model": "primary-model-v2",
-                    "effort": "high",
-                    "persona": "Implement changes cleanly, verify every invariant, and keep diffs focused."
-                })),
+                before: Some(before.0),
+                after: Some(after.0),
                 position: None,
-                before_text: None,
-                after_text: None,
+                before_text: Some(before.1),
+                after_text: Some(after.1),
             }],
-            can: None,
+            can: Some(ConfigurationRevisionCan {
+                revert_configuration_revision: Can::allowed(),
+            }),
         },
     );
+}
+
+/// The same history for a member whose token can't call the revert.
+pub(crate) fn scene_history_read_only(state: &mut AppState) {
+    scene_history(state);
+    if let Some(revision) = state.history_ui.details.get_mut(&18) {
+        revision.can = Some(ConfigurationRevisionCan {
+            revert_configuration_revision: Can::refused(Message {
+                code: "access.denied".to_owned(),
+                message: "This token can't call operator.revertConfigurationRevision.".to_owned(),
+                ..Message::default()
+            }),
+        });
+    }
 }

@@ -1,10 +1,14 @@
 use super::{SIZES, mount_scene};
 use crate::state::{AppState, WalkthroughDiffMode};
 use crate::ui::components::code_lines::syntax_theme;
+use crate::ui::settings::history::test_support::{
+    agent_file, loop_file, project, refused_agent, refused_loop, show_change, with_long_condition,
+};
 use rune::color::srgb_encode;
 use rune::{Color, Pixels, Runtime};
 use rune_kit::syntax::Syntax;
 use serde_json::{Value, json};
+use usine_rune_core::api::types::ConfigurationEntityKey;
 use usine_rune_core::commands::ConfigurationWriteError;
 use usine_rune_core::walkthrough::CodeView;
 
@@ -127,7 +131,11 @@ fn transcript_edit_shows_rust_syntax_colors() {
 
 #[test]
 fn history_shows_json_syntax_colors() {
-    let (mut rt, _rx) = mount_scene("history", SIZES[0], |_| {});
+    let (mut rt, _rx) = mount_scene("history", SIZES[0], |state| {
+        let revision = state.history_ui.details.get_mut(&18).expect("revision");
+        revision.changes[0].before_text = None;
+        revision.changes[0].after_text = None;
+    });
     let syntax = syntax_theme(&rt.state.theme);
     // The hunk starts after the opening brace, without which keys look like strings.
     for (code, key, value) in [
@@ -138,6 +146,80 @@ fn history_shows_json_syntax_colors() {
         let pixels = line_pixels(&mut rt, "history-diff-", code);
         assert_token_color(&pixels, code, key, syntax.color(Syntax::Property));
         assert_token_color(&pixels, code, value, syntax.color(Syntax::String));
+    }
+}
+
+/// Catches the text of a file that takes the colors of JSON or none, or of the language of the other
+/// side: an agent's Markdown with its frontmatter, YAML, an agent and a loop that today's rules
+/// refuse, which the server writes as YAML, and a deleted agent. The long loop catches the same past
+/// the part of a text that Rune colors, where each line takes the colors of its hunk.
+#[test]
+fn history_shows_the_syntax_colors_of_the_file() {
+    let checks = "## Checks\n\nRun the tests.\n";
+    for (kind, identifier, sides, tokens) in [
+        (
+            "agent",
+            "coding-agent",
+            ["medium", "high"].map(|effort| Some(agent_file(effort, checks))),
+            vec![
+                ("+ effort: high", "effort", Syntax::Property),
+                ("  ## Checks", "Checks", Syntax::Heading),
+            ],
+        ),
+        (
+            "project",
+            "core",
+            ["Core", "Factory"].map(|name| Some(project(name))),
+            vec![("+ name: Factory", "name", Syntax::Property)],
+        ),
+        (
+            "agent",
+            "coding-agent",
+            ["gpt-6.1-sol", "gpt-6.2-sol"].map(|model| Some(refused_agent(model))),
+            vec![("+ model: gpt-6.2-sol", "model", Syntax::Property)],
+        ),
+        (
+            "loop",
+            "core/nightly",
+            [
+                Some(refused_loop("## Sweep\n")),
+                Some(loop_file("## Sweep\n")),
+            ],
+            vec![
+                ("- name: core/nightly", "name", Syntax::Property),
+                ("+ ## Sweep", "Sweep", Syntax::Heading),
+            ],
+        ),
+        (
+            "loop",
+            "core/nightly",
+            [
+                Some(with_long_condition(refused_loop("## Sweep\n"))),
+                Some(with_long_condition(loop_file("## Sweep\n"))),
+            ],
+            vec![
+                ("- outcomeLabels:", "outcomeLabels", Syntax::Property),
+                ("+ ## Sweep", "Sweep", Syntax::Heading),
+            ],
+        ),
+        (
+            "agent",
+            "coding-agent",
+            [Some(agent_file("high", checks)), None],
+            vec![
+                ("- effort: high", "effort", Syntax::Property),
+                ("- ## Checks", "Checks", Syntax::Heading),
+            ],
+        ),
+    ] {
+        let key = ConfigurationEntityKey::new(kind, identifier);
+        let (mut rt, _rx) =
+            mount_scene("history", SIZES[0], |state| show_change(state, &key, sides));
+        let syntax = syntax_theme(&rt.state.theme);
+        for (code, token, kind) in tokens {
+            let pixels = line_pixels(&mut rt, "history-diff-", code);
+            assert_token_color(&pixels, code, token, syntax.color(kind));
+        }
     }
 }
 
@@ -178,6 +260,8 @@ fn mount_history_change(before: Value, after: Value) -> Runtime<AppState> {
         let change = &mut revision.changes[0];
         change.before = Some(before);
         change.after = Some(after);
+        change.before_text = None;
+        change.after_text = None;
     });
     rt
 }

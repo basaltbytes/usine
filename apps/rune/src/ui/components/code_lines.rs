@@ -116,22 +116,36 @@ pub(crate) enum HunkLine<'a> {
     Meta,
 }
 
-/// Highlight each side independently. Context participates in both parses but displays
-/// the new side's colors, even when a removed line opened a multiline token.
+/// Highlights a diff whose two sides are in one language.
 pub(crate) fn diff_spans<'a>(
     language: Option<&str>,
     lines: impl Iterator<Item = HunkLine<'a>>,
     theme: &UsineTheme,
 ) -> Vec<Vec<Span>> {
+    diff_side_spans([language; 2], lines, theme)
+}
+
+/// Highlight each side independently, in the languages of the old and the new side. Context
+/// participates in both parses but displays the new side's colors, even when a removed line opened
+/// a multiline token.
+pub(crate) fn diff_side_spans<'a>(
+    [old_language, new_language]: [Option<&str>; 2],
+    lines: impl Iterator<Item = HunkLine<'a>>,
+    theme: &UsineTheme,
+) -> Vec<Vec<Span>> {
     let lines: Vec<_> = lines.collect();
     let mut result = vec![Vec::new(); lines.len()];
-    if !language.is_some_and(known) {
+    if ![old_language, new_language]
+        .into_iter()
+        .flatten()
+        .any(known)
+    {
         return result;
     }
     let syntax = syntax_theme(theme);
     let mut offset = 0;
     for hunk in lines.chunk_by(|_, next| !matches!(next, HunkLine::Boundary)) {
-        for old in [true, false] {
+        for (old, language) in [(true, old_language), (false, new_language)] {
             let (indices, source): (Vec<_>, Vec<_>) = hunk
                 .iter()
                 .enumerate()

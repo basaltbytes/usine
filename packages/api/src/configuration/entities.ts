@@ -8,7 +8,7 @@ import {
 } from "@usine/core/configuration";
 import { OperatorActor } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
-import { type Brand, Schema } from "effect";
+import { type Brand, Effect, Schema } from "effect";
 import { ConfigurationSaveId } from "./instance.ts";
 
 export class ConfigurationEntityRequest extends Schema.Class<
@@ -125,13 +125,32 @@ export class ConfigurationRevisionSummary extends Schema.Class<
   entities: Schema.Array(ConfigurationEntityKey),
 }) {}
 
+/** A configuration revision of a page, with the changed entities that still exist. */
+export class ConfigurationRevisionEntry extends Schema.Class<
+  ConfigurationRevisionEntry,
+  Brand.Brand<"@usine/api/configuration/entities/ConfigurationRevisionEntry">
+>("ConfigurationRevisionEntry")({
+  ...ConfigurationRevisionSummary.fields,
+  /**
+   * The entities of `entities` that the stored configuration still has. A change that waits for a
+   * restart counts.
+   */
+  existing: Schema.Array(
+    Schema.Struct({
+      key: ConfigurationEntityKey,
+      /** The project that the entity belongs to now, or null for one of the whole instance. */
+      project: Schema.NullOr(ProjectId),
+    }),
+  ).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+}) {}
+
 /** A newest-first page of configuration revisions with a cursor for older revisions. */
 export class ConfigurationRevisionPage extends Schema.Class<
   ConfigurationRevisionPage,
   Brand.Brand<"@usine/api/configuration/entities/ConfigurationRevisionPage">
 >("ConfigurationRevisionPage")({
   /** The matching revisions, newest first. */
-  revisions: Schema.Array(ConfigurationRevisionSummary),
+  revisions: Schema.Array(ConfigurationRevisionEntry),
   /** The exclusive revision cursor for older results, or null at the end. */
   nextBefore: Schema.NullOr(ConfigurationRevisionNumber),
 }) {}

@@ -47,6 +47,18 @@ export const agentText = "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\
 export const loopText =
   "---\ntrigger: { on: github.issue, if: 'true' }\nagent: developer\n---\nImplement.\n";
 
+/** Reads the loop of the configuration that `harness` imports: its key and its stored value. */
+export const importedLoop = Effect.fn("test.importedLoop")(function* (
+  store: ConfigurationStore["Service"],
+) {
+  const { instance } = yield* store.read;
+  const entities = Option.match(instance, { onNone: () => [], onSome: configurationEntities });
+  const loop = entities.find(({ key }) => key.kind === "loop");
+  if (loop === undefined) return yield* Effect.die("missing imported loop");
+  const value = yield* Schema.decodeUnknownEffect(Schema.JsonObject)(loop.value);
+  return { key: loop.key, value };
+});
+
 /**
  * Builds the configuration API over a configuration store: `memory`, or `sqlite` in the runtime
  * database, which `sql` reaches. `catalogs` holds the billing pools and the streams that the API

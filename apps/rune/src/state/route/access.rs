@@ -71,7 +71,8 @@ impl AppState {
             return self.is_admin();
         }
         if let Route::ProjectHistory { project } = route {
-            return self.is_admin() || self.can("maintain", Some(project));
+            // The server lets whoever reads the project read its revisions.
+            return self.can("read", Some(project));
         }
         true
     }

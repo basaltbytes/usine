@@ -8,6 +8,7 @@ import {
   type ConfigurationEntityKind,
   ConfigurationRevision,
   ConfigurationRevisionNumber,
+  existingEntities,
   projectChanges,
   projectHistory,
 } from "../src/configuration/store.ts";
@@ -179,5 +180,64 @@ describe("projectChanges", () => {
       "acme/new",
       "acme/now",
     ]);
+  });
+});
+
+describe("existingEntities", () => {
+  it("has the entities that the last change kept, each with its current project", () => {
+    const viewer = binding("viewer", inProject("web"));
+    const revisions = history(
+      [
+        change("settings", "instance", null, {}),
+        change("project", "web", null, project("web", ["Acme/Web", "acme/docs"])),
+        change("project", "api", null, project("api", ["acme/api"])),
+        change("repository", "acme/web", null, { name: "acme/web" }),
+        change("repository", "acme/docs", null, { name: "acme/docs" }),
+        change("loop", "web/implement", null, { name: "web/implement" }),
+        change("loop", "web/review", null, { name: "web/review" }),
+        change("label", "web/ready", null, { name: "ready" }),
+        // An earlier version stored a label for the whole instance, which no read returns.
+        change("label", "web/old", null, { name: "web/old" }),
+        change("binding", "viewer", null, viewer),
+        change("binding", "root", null, binding("root", { _tag: "Instance" })),
+        change("rule", "triage", null, {
+          name: "triage",
+          scope: inProject("web"),
+          trigger: { on: "pr", if: "item.number > 0" },
+          instruction: "Summarize the review.",
+        }),
+        // A plugin's own setting can have the name of a project's list, and gives it no repository.
+        change("plugin", "sync", null, { package: "@acme/sync", repositories: ["acme/web"] }),
+      ],
+      [
+        change("loop", "web/implement", { name: "web/implement" }, null),
+        change("loop", "web/review", { name: "web/review" }, null),
+        change("binding", "viewer", viewer, binding("viewer", inProject("api"))),
+        change(
+          "project",
+          "web",
+          project("web", ["Acme/Web", "acme/docs"]),
+          project("web", ["Acme/Web"]),
+        ),
+      ],
+      [change("loop", "web/review", null, { name: "web/review" })],
+    );
+    const projects = Array.from(existingEntities(revisions), ([key, { project }]) => [
+      key,
+      Option.getOrNull(project),
+    ]);
+    expect(Object.fromEntries(projects)).toEqual({
+      "settings:instance": null,
+      "project:web": "web",
+      "project:api": "api",
+      "repository:acme/web": "web",
+      "repository:acme/docs": null,
+      "loop:web/review": "web",
+      "label:web/ready": "web",
+      "binding:viewer": "api",
+      "binding:root": null,
+      "rule:triage": "web",
+      "plugin:sync": null,
+    });
   });
 });
