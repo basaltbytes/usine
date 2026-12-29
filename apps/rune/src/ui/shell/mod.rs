@@ -664,14 +664,14 @@ fn page_container(state: &AppState) -> El {
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .border_layout();
 
-    if state.tabs_on() && state.can_read_overview() && breadcrumbs::shows_path(&state.route) {
+    if state.tabs_on() && state.can_read_overview() && breadcrumbs::shows_path(state) {
         container = container.child(
             row()
                 .key("breadcrumbs")
                 .w_full()
                 .h(BREADCRUMBS_TOP + 24.0)
                 .pt(BREADCRUMBS_TOP)
-                .pl(24.0 - breadcrumbs::inset(&state.route))
+                .pl(24.0 - breadcrumbs::LINK_PADDING)
                 .pr(24.0)
                 .child(breadcrumbs::build_breadcrumbs(state, theme)),
         );
