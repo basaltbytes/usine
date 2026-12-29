@@ -387,6 +387,10 @@ it("groups the Runs by the lane they were triggered from, and counts a lane the 
   );
   await mount(40);
   await expect.element(stageOf("In progress · 2nd pass")).toBeVisible();
+  // `innerText` is the text on screen, after a `text-transform`.
+  expect(
+    history().getByRole("heading", { name: "In progress · 2nd pass" }).element(),
+  ).toHaveProperty("innerText", "In progress · 2nd pass");
   expect(runsOf(stageOf("In progress · 2nd pass"))).toEqual(["fix-ci", "fix-ci", "fix-ci"]);
   expect(runsOf(stageOf("Review"))).toEqual(["review-pr"]);
   expect(runsOf(stageOf("In progress"))).toEqual(["start-dev"]);
