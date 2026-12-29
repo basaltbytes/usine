@@ -448,6 +448,7 @@ export const configurationJson = {
         size: "2x8",
         snapshot: "usine-attempt",
         isolated: true,
+        managedSignIns: false,
         egress: null,
         apiKeys: { anthropic: "ANTHROPIC_API_KEY" },
       },

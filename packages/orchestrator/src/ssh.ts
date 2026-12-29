@@ -148,6 +148,7 @@ const sshWorkerMachineOf = (worker: SshWorker, missing: MissingSecret) =>
                   endpoint: settings.endpoint,
                   region: settings.region,
                   isolated: settings.isolated,
+                  managedSignIns: settings.managedSignIns,
                   egress: settings.egress,
                   size: settings.size,
                   snapshot: settings.snapshot,

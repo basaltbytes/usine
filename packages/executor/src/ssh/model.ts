@@ -149,6 +149,8 @@ export interface BoxdProvisioner {
   readonly size: Option.Option<BoxdSize>;
   readonly snapshot: BoxdSnapshotName;
   readonly isolated: boolean;
+  /** Whether attempts can use boxd-managed harness sign-ins on private, non-isolated machines. */
+  readonly managedSignIns: boolean;
   /** The allowlist each machine gets before usine connects to it, or `None` for unrestricted egress. */
   readonly egress: Option.Option<BoxdEgressAllowlist>;
   readonly tailnet: Option.Option<ProvisionerTailnet>;
@@ -291,3 +293,13 @@ export const provisionerTailnetOf = (
 /** Returns the gateway routing for a fixed or provisioned machine on the tailnet. */
 export const tailnetOf = (address: SshWorkerAddress): Option.Option<SshTailnet> =>
   address.machine._tag === "Fixed" ? address.machine.tailnet : provisionerTailnetOf(address);
+
+/**
+ * Returns whether a worker's provisioned machines receive boxd-managed harness sign-ins, which
+ * boxd injects only into private, non-isolated machines.
+ */
+export const hasBoxdManagedSignIns = (address: SshWorkerAddress): boolean =>
+  address.machine._tag === "Provisioned" &&
+  address.machine.provisioner.provider === "boxd" &&
+  address.machine.provisioner.managedSignIns &&
+  !address.machine.provisioner.isolated;

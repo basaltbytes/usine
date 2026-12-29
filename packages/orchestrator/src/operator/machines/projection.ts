@@ -76,6 +76,7 @@ export const provisionerView = (worker: SshWorker): ProvisionerView | null =>
               size: Option.getOrNull(settings.size),
               snapshot: settings.snapshot,
               isolated: settings.isolated,
+              managedSignIns: settings.managedSignIns,
               egress: Option.getOrNull(settings.egress),
               apiKeys: settings.apiKeys,
             })

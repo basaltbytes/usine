@@ -182,6 +182,62 @@ Check the build.
   );
 
   it.effect(
+    "admits host-login harnesses on a private boxd worker with managed_sign_ins: true while keeping api-key admission for keyed harnesses",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* parser.parseUsineYaml(
+          InstancePath.make("usine.yaml"),
+          `version: 1
+repos: []
+workers:
+  - name: boxd-private
+    kind: ssh
+    root: /home/boxd/.usine
+    provisioner:
+      provider: boxd
+      token_env: BOXD_API_KEY
+      snapshot: usine-attempt
+      isolated: false
+      managed_sign_ins: true
+  - name: boxd-private-keyed
+    kind: ssh
+    root: /home/boxd/.usine
+    provisioner:
+      provider: boxd
+      token_env: BOXD_API_KEY
+      snapshot: usine-attempt
+      isolated: false
+      managed_sign_ins: true
+      api_keys:
+        openai: OPENAI_API_KEY
+`,
+        );
+        const claude = yield* parser.parseAgentFile(
+          InstancePath.make("agents/claude.md"),
+          "---\nharness: claude\nmodel: claude-sonnet-4-6\neffort: medium\n---\nWork.\n",
+        );
+        const codex = yield* parser.parseAgentFile(
+          InstancePath.make("agents/codex.md"),
+          "---\nharness: codex\nmodel: gpt-5.4\neffort: medium\n---\nWork.\n",
+        );
+        const antigravity = yield* parser.parseAgentFile(
+          InstancePath.make("agents/antigravity.md"),
+          "---\nharness: antigravity\nmodel: gemini-3.1-pro\neffort: medium\n---\nWork.\n",
+        );
+        const opencode = yield* parser.parseAgentFile(
+          InstancePath.make("agents/opencode.md"),
+          "---\nharness: opencode\nmodel: gpt-5.4\neffort: low\n---\nWork.\n",
+        );
+        const problems = brainAdmissionProblems(config, [claude, codex, antigravity, opencode]);
+        // Claude, Codex, and Antigravity are admitted on both workers via host-login (or api-key);
+        // OpenCode has no host-login route, so it is refused only on the worker without api_keys.openai.
+        expect(problems.map(({ message }) => message)).toEqual([
+          'Agent "opencode" on worker "boxd-private": opencode cannot run as coding-agent at container: lacks credential-route (OpenCode uses an OpenAI API key, from the attempt or held by the gateway, or an OpenCode Go or Google key held by the gateway; it uses no login of its own)',
+        ]);
+      }),
+  );
+
+  it.effect(
     "refuses to save an OpenCode agent whose model names a provider that OpenCode doesn't list, and still reads one that an earlier version stored unless it is also refused for another reason",
     () =>
       Effect.gen(function* () {

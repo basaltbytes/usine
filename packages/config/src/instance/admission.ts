@@ -21,6 +21,21 @@ export interface BrainRefusal {
   readonly problem: ConfigFileError;
 }
 
+const provisionedApiKeyRoute = (
+  worker: UsineConfig["workers"][number],
+  brain: BrainSpec,
+): boolean =>
+  worker.kind === "ssh" &&
+  Option.exists(worker.provisioner, ({ apiKeys }) =>
+    Option.exists(catalog.get(brain.harness), ({ apiKeyProviders }) =>
+      Option.exists(
+        catalog.modelProvider(brain),
+        ({ id }) =>
+          apiKeyProviders.some((provider) => provider.id === id) && apiKeys[id] !== undefined,
+      ),
+    ),
+  );
+
 const brainRefusals = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
@@ -32,6 +47,12 @@ const brainRefusals = (
         worker.kind === "ssh" &&
         Option.exists(worker.gateway, ({ llmProviders }) =>
           Option.isSome(catalog.modelGatewayProvider(brain, llmProviders)),
+        );
+      const managedSignIns =
+        worker.kind === "ssh" &&
+        Option.exists(
+          worker.provisioner,
+          (provisioner) => provisioner.provider === "boxd" && provisioner.managedSignIns,
         );
       const context = AdmissionContext.make({
         placement:
@@ -45,7 +66,9 @@ const brainRefusals = (
         credential: gateway
           ? "gateway"
           : worker.kind === "cloudflare" ||
-              (worker.kind === "ssh" && Option.isSome(worker.provisioner))
+              (worker.kind === "ssh" &&
+                Option.isSome(worker.provisioner) &&
+                (!managedSignIns || provisionedApiKeyRoute(worker, brain)))
             ? "api-key"
             : "host-login",
       });

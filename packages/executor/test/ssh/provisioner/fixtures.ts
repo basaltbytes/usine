@@ -24,7 +24,7 @@ import {
   Executor,
   hostLoginLockLayer,
 } from "../../../src/executor.ts";
-import type { SshWorkerAddress } from "../../../src/ssh/model.ts";
+import type { SshExecutorOptions, SshWorkerAddress } from "../../../src/ssh/model.ts";
 import type { BoxdApiLayer } from "../../../src/ssh/provisioner/boxd/client.ts";
 
 import { layer as sshLayer } from "../../../src/ssh/ssh.ts";
@@ -112,6 +112,7 @@ export const runtimeOf = (
     readonly storage?: StubStorage;
     readonly harnesses?: typeof harnessesLive;
     readonly attemptConnections?: AttemptConnections<SshWorkerAddress>;
+    readonly harnessReadiness?: NonNullable<SshExecutorOptions["harnessReadiness"]>;
     readonly machinePollInterval?: Duration.Input;
     readonly machineReadyTimeout?: Duration.Input;
   } = {},

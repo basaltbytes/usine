@@ -57,6 +57,7 @@ it.effect(
               endpoint: "https://boxd.example.com:9443",
               region: "nyc",
               isolated: false,
+              managed_sign_ins: true,
               egress: ["*.tailscale.com", "registry.npmjs.org"],
               // Stored before boxd ignored reuse: it loads and reaches preflight's warning.
               reuse: { attempts: 5, max_age: "2h" },
@@ -81,6 +82,7 @@ it.effect(
       assert.deepStrictEqual(provisioner.region, Option.some("nyc"));
       assert.deepStrictEqual(provisioner.endpoint, Option.some("https://boxd.example.com:9443"));
       assert.isFalse(provisioner.isolated);
+      assert.isTrue(provisioner.managedSignIns);
       const egress: ReadonlyArray<string> | null = Option.getOrNull(provisioner.egress);
       assert.deepStrictEqual(egress, ["*.tailscale.com", "registry.npmjs.org"]);
       assert.strictEqual(Redacted.value(provisioner.token), "boat");
@@ -93,6 +95,7 @@ it.effect(
       assert(view?._tag === "boxd");
       assert.strictEqual(view.endpoint, "https://boxd.example.com:9443");
       assert.strictEqual(view.region, "nyc");
+      assert.isTrue(view.managedSignIns);
       const size: string | null = view.size;
       assert.strictEqual(size, null, "a worker without provisioner.size has no size");
       const viewed: ReadonlyArray<string> | null = view.egress;

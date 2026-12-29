@@ -29,6 +29,9 @@ const BoxdFacts = ({ provisioner }: BoxdFactsProps) => (
     <Fact label="Isolation">
       {provisioner.isolated ? "Isolated" : <Unset>The snapshot's</Unset>}
     </Fact>
+    <Fact label="Managed sign-ins">
+      {provisioner.managedSignIns ? "Enabled" : <Unset>Disabled</Unset>}
+    </Fact>
   </>
 );
 

@@ -20,7 +20,12 @@ import {
 } from "../../executor.ts";
 import { type FinishedChecks, keepingProgress } from "../../harness-preflight.ts";
 import { gatewayHolds, provisionedApiKey } from "../api-keys.ts";
-import { machineReuseOf, type SshMachine, type SshWorkerAddress } from "../model.ts";
+import {
+  hasBoxdManagedSignIns,
+  machineReuseOf,
+  type SshMachine,
+  type SshWorkerAddress,
+} from "../model.ts";
 import type { SshWorkerEntry } from "../workers.ts";
 
 /** The machine preflight of `sshMachinePreflightFor`. */
@@ -34,9 +39,10 @@ export type VerifyMachine = (
 ) => Effect.Effect<PreflightReport, ExecutorError>;
 
 /**
- * Returns the error for the first brain in `brains` that can't authenticate on a machine without a
- * stored login: one whose model's provider credential is neither at the Gateway nor in the
- * provisioner's `api_keys`.
+ * Returns the error for the first brain in `brains` that can't authenticate on a provisioned
+ * machine: one whose model's provider credential is neither at the Gateway nor in the
+ * provisioner's `api_keys`, unless the worker opts into boxd-managed sign-ins and the harness
+ * supports `host-login`.
  */
 export const harnessCredentialGap = (
   catalog: HarnessCatalog,
@@ -44,6 +50,7 @@ export const harnessCredentialGap = (
   brains: ReadonlyArray<BrainSpec>,
 ): Option.Option<WorkerCapabilityError> => {
   const worker = entry.address.name;
+  const managedSignIns = hasBoxdManagedSignIns(entry.address);
   const noGateway = "A subscription login needs a gateway, which this worker doesn't have.";
   const missing = ({ label, providers: listed }: HarnessDescriptor, brain: BrainSpec) => {
     // The provider of the brain's model, or every provider for a model that names none.
@@ -59,13 +66,20 @@ export const harnessCredentialGap = (
   };
   for (const brain of Arr.dedupe(brains)) {
     const harness = brain.harness;
+    const heldByGateway = gatewayHolds(catalog, entry.gateway, brain);
+    const hasApiKey = Option.isSome(provisionedApiKey(catalog, entry, brain));
+    const credential = heldByGateway
+      ? "gateway"
+      : hasApiKey || !managedSignIns
+        ? "api-key"
+        : "host-login";
     const admitted = admitBrain(
       catalog,
       codingAgent,
       brain,
       AdmissionContext.make({
         placement: "container",
-        credential: gatewayHolds(catalog, entry.gateway, brain) ? "gateway" : "api-key",
+        credential,
       }),
     );
     if (Result.isFailure(admitted))
@@ -77,11 +91,7 @@ export const harnessCredentialGap = (
           cause: admitted.failure,
         }),
       );
-    if (
-      gatewayHolds(catalog, entry.gateway, brain) ||
-      Option.isSome(provisionedApiKey(catalog, entry, brain))
-    )
-      continue;
+    if (heldByGateway || hasApiKey || managedSignIns) continue;
     const message = Option.match(catalog.get(harness), {
       onNone: () => `No provisioned worker credential for harness "${harness}".`,
       onSome: (descriptor) =>

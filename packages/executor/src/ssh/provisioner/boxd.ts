@@ -201,7 +201,16 @@ export const boxdDriverFor = (
     const verify = Effect.fn("BoxdDriver.verify")(
       function* (_worker: WorkerName, maxConcurrentAttempts: number) {
         const region = Option.getOrElse(settings.region, () => "");
-        yield* Effect.annotateCurrentSpan({ worker, region });
+        yield* Effect.annotateCurrentSpan({
+          worker,
+          region,
+          isolated: settings.isolated,
+          managedSignIns: settings.managedSignIns,
+        });
+        if (settings.managedSignIns && settings.isolated)
+          return yield* capability(
+            `Worker "${worker}" sets provisioner.managed_sign_ins: true with isolated: true; boxd isolated machines receive no sign-ins, so set provisioner.isolated: false.`,
+          );
         yield* api.whoami;
         const snapshot = yield* api.snapshot(settings.snapshot);
         if (snapshot.status !== "ready")
@@ -261,6 +270,8 @@ export const boxdDriverFor = (
           region: served,
           endpoint: api.endpoint,
           size: captured,
+          isolated: settings.isolated,
+          managedSignIns: settings.managedSignIns,
           egress: Option.match(settings.egress, {
             onNone: () => "unrestricted",
             onSome: (entries) => `${entries.length} entries`,
@@ -378,7 +389,12 @@ export const boxdDriverFor = (
           ),
         );
         if (Option.isSome(result.machine)) created.set(result.id, result.machine.value);
-        yield* Effect.logInfo("Created boxd machine", { worker, machine: result.id });
+        yield* Effect.logInfo("Created boxd machine", {
+          worker,
+          machine: result.id,
+          isolated: settings.isolated,
+          managedSignIns: settings.managedSignIns,
+        });
         return { id: result.id, hostKey: Option.none<string>() };
       },
       (effect, name) =>

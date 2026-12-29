@@ -477,6 +477,7 @@ export const workerFormCopy = {
   regionHint:
     "A region enabled for your boxd org, as listed by boxd manage regions. fra and nyc are the hosted regions. Leave empty to create machines where the endpoint runs them.",
   isolated: "Isolated",
+  managedSignIns: "Use boxd-managed sign-ins (requires non-isolated private machines)",
   egress: "Egress allowlist (comma-separated, empty for unrestricted)",
   domain: "Gateway domain",
   gatewayDestination: "Gateway SSH destination",

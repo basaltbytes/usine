@@ -764,6 +764,20 @@ describe("boxd driver", () => {
           [],
           "a snapshot without a reported storage state passes",
         );
+
+        const invalidManaged = yield* boxdDriverFor(
+          WORKER,
+          boxdSettings({ isolated: true, managedSignIns: true }),
+        );
+        const invalidManagedError = yield* invalidManaged.verify(WORKER, 1).pipe(Effect.flip);
+        assert.strictEqual(invalidManagedError.capability, "provider");
+        assert.include(invalidManagedError.message, "managed_sign_ins: true with isolated: true");
+
+        const validManaged = yield* boxdDriverFor(
+          WORKER,
+          boxdSettings({ isolated: false, managedSignIns: true }),
+        );
+        assert.deepStrictEqual((yield* validManaged.verify(WORKER, 1)).warnings, []);
       }).pipe(Effect.provide([boxd.layer, host.layer]));
     },
   );

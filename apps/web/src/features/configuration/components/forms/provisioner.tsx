@@ -92,15 +92,39 @@ export const ProvisionerFields = (fields: FormFieldsProps) => {
         <ListField {...fields} path="provisioner.egress" label={copy.egress} optional />
       )}
       {provider === "boxd" && (
-        <Label>
-          <Checkbox
-            checked={fieldValue(fields.value, "provisioner.isolated") !== false}
-            onCheckedChange={(checked) =>
-              fields.onChange(withField(fields.value, "provisioner.isolated", checked === true))
-            }
-          />
-          {copy.isolated}
-        </Label>
+        <>
+          <Label>
+            <Checkbox
+              checked={fieldValue(fields.value, "provisioner.isolated") !== false}
+              onCheckedChange={(checked) => {
+                const nextIsolated = checked === true;
+                const withIsolated = withField(fields.value, "provisioner.isolated", nextIsolated);
+                fields.onChange(
+                  nextIsolated
+                    ? withField(withIsolated, "provisioner.managed_sign_ins", undefined)
+                    : withIsolated,
+                );
+              }}
+            />
+            {copy.isolated}
+          </Label>
+          <Label>
+            <Checkbox
+              checked={fieldValue(fields.value, "provisioner.managed_sign_ins") === true}
+              disabled={fieldValue(fields.value, "provisioner.isolated") !== false}
+              onCheckedChange={(checked) =>
+                fields.onChange(
+                  withField(
+                    fields.value,
+                    "provisioner.managed_sign_ins",
+                    checked === true ? true : undefined,
+                  ),
+                )
+              }
+            />
+            {copy.managedSignIns}
+          </Label>
+        </>
       )}
       {(provider === "boat" || provider === "boxd") && (
         <>

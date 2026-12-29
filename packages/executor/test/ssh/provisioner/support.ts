@@ -57,6 +57,7 @@ export const boxdSettings = (overrides: Partial<BoxdProvisioner> = {}): BoxdProv
   size: Option.none(),
   snapshot: BoxdSnapshotName.make("usine-attempt"),
   isolated: true,
+  managedSignIns: false,
   egress: Option.none(),
   tailnet: Option.none(),
   apiKeys: { [anthropic.id]: Redacted.make("sk-ant-api-for-tests") },
