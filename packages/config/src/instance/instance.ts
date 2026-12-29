@@ -1,10 +1,9 @@
 import { type Brand, Option, Schema } from "effect";
 import { UsineConfig } from "../factory.ts";
-import { InstancePath } from "../file.ts";
 import { LoopFile, QuarantinedLoop, loopPath } from "../loop.ts";
 import { AgentFile, InvalidAgent } from "../agent.ts";
 import { ConfigWarning } from "./diagnostics.ts";
-import { agentReferenceFailure, referenceIndex, loopReferenceFailure } from "./references.ts";
+import { agentReferenceFailures, referenceIndex, loopReferenceFailure } from "./references.ts";
 
 /**
  * A snapshot of an instance folder. Construction fails if an agent or loop references an unknown
@@ -37,18 +36,7 @@ export class LoadedInstance extends Schema.Class<
           !loops.every(({ name }) => config.projects.some(({ id }) => name.startsWith(`${id}/`)))
         )
           return false;
-        if (
-          !agents.every((agent) =>
-            Option.isNone(
-              agentReferenceFailure(
-                InstancePath.make(`agents/${agent.name}.md`),
-                agent,
-                references,
-              ),
-            ),
-          )
-        )
-          return false;
+        if (agentReferenceFailures(agents, references).length > 0) return false;
         return loops.every((loop) =>
           Option.isNone(loopReferenceFailure(loopPath(loop.name), loop, references)),
         );
@@ -69,11 +57,6 @@ export {
   logConfigWarnings,
 } from "./diagnostics.ts";
 
-export {
-  agentReferenceFailure,
-  eligibleWorkersForAgent,
-  referenceIndex,
-  targetedWorkerNames,
-} from "./references.ts";
+export { eligibleWorkersForAgent, referenceIndex, targetedWorkerNames } from "./references.ts";
 
-export { supervisorHarnesses } from "./admission.ts";
+export { admitsBrain, supervisorHarnesses } from "./admission.ts";

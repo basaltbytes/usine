@@ -93,11 +93,16 @@ export const referenceIndex = (
 const quoted = (names: ReadonlyArray<string>): string =>
   names.map((name) => `"${name}"`).join(", ");
 
+interface ReferenceProblem {
+  readonly path: ReadonlyArray<string>;
+  readonly message: string;
+}
+
 const unknownWorkerProblem = (
   targets: TargetWorkers,
   workerNames: ReadonlySet<WorkerName>,
   subject: "agent" | "loop",
-): Option.Option<{ readonly path: ReadonlyArray<string>; readonly message: string }> => {
+): Option.Option<ReferenceProblem> => {
   const missing = targets.filter((name) => !workerNames.has(name));
   return missing.length === 0
     ? Option.none()
@@ -106,6 +111,22 @@ const unknownWorkerProblem = (
         message: `Unknown workers in workers: ${quoted(missing)}. Add them under workers in usine.yaml, or remove them from the ${subject}.`,
       });
 };
+
+const referenceFailure = (
+  file: InstancePath,
+  problems: ReadonlyArray<ReferenceProblem>,
+): Option.Option<ConfigFileError> =>
+  problems.length === 0
+    ? Option.none()
+    : Option.some(
+        ConfigFileError.make({
+          file,
+          stage: "reference",
+          expression: Option.none(),
+          message: problems.map(({ message }) => message).join("\n"),
+          details: problems,
+        }),
+      );
 
 /**
  * Returns the error for an agent that targets a worker the instance doesn't declare, or `None` if
@@ -117,15 +138,74 @@ export const agentReferenceFailure = (
   references: Pick<ReferenceIndex, "workerNames">,
 ): Option.Option<ConfigFileError> =>
   Option.flatMap(agent.workers, (targets) =>
-    Option.map(unknownWorkerProblem(targets, references.workerNames, "agent"), (detail) =>
-      ConfigFileError.make({
-        file,
-        stage: "reference",
-        expression: Option.none(),
-        message: detail.message,
-        details: [detail],
-      }),
+    referenceFailure(
+      file,
+      Option.toArray(unknownWorkerProblem(targets, references.workerNames, "agent")),
     ),
+  );
+
+/** Returns the error of each agent in `agents` that targets a worker the instance doesn't declare. */
+export const agentReferenceFailures = (
+  agents: ReadonlyArray<Pick<AgentFile, "name" | "workers">>,
+  references: Pick<ReferenceIndex, "workerNames">,
+): ReadonlyArray<ConfigFileError> =>
+  agents.flatMap((agent) =>
+    Option.toArray(
+      agentReferenceFailure(InstancePath.make(`agents/${agent.name}.md`), agent, references),
+    ),
+  );
+
+/**
+ * Returns the problem of a loop that targets an unknown worker, or only workers that its agent
+ * doesn't target.
+ */
+const loopWorkersProblem = (
+  loop: { readonly agent: AgentName | undefined; readonly workers: LoopFile["workers"] },
+  references: Pick<ReferenceIndex, "agentWorkers" | "workerNames">,
+): Option.Option<ReferenceProblem> =>
+  Option.flatMap(loop.workers, (targets) =>
+    Option.orElse(unknownWorkerProblem(targets, references.workerNames, "loop"), () => {
+      const agentTargets = Option.flatMap(Option.fromUndefinedOr(loop.agent), (agent) =>
+        Option.fromUndefinedOr(references.agentWorkers.get(agent)),
+      );
+      return Option.flatMap(agentTargets, (allowed) =>
+        targets.some((worker) => allowed.includes(worker))
+          ? Option.none()
+          : Option.some({
+              path: ["workers"],
+              message: `Loop workers (${quoted(targets)}) do not overlap with agent "${loop.agent}" workers (${quoted(allowed)}). Choose at least one worker shared with the agent, or clear workers.`,
+            }),
+      );
+    }),
+  );
+
+/** The agent and worker targets of a loop, which decide where its agent can run. */
+export type LoopTargets = Pick<LoopFile, "agent" | "workers">;
+
+/** The fields of a stored loop that `LoopTargets` reads, whatever the loop's stream. */
+const StoredLoopTargets = Schema.Struct({
+  agent: LoopFile.fields.agent,
+  workers: LoopFile.fields.workers,
+});
+
+/**
+ * Returns the targets of a stored loop `value` without checking its other fields, so that a loop
+ * whose plugin isn't loaded keeps them. Returns `None` if they can't be decoded.
+ */
+export const storedLoopTargets = (value: Schema.Json): Option.Option<LoopTargets> =>
+  Schema.decodeOption(Schema.toCodecJson(StoredLoopTargets))(value);
+
+/**
+ * Returns the error for the worker targets of a stored loop that isn't run, or `None` if they
+ * resolve. The loop runs again once its plugin is loaded, so a save must not break them.
+ */
+export const storedLoopWorkersFailure = (
+  file: InstancePath,
+  value: Schema.Json,
+  references: Pick<ReferenceIndex, "agentWorkers" | "workerNames">,
+): Option.Option<ConfigFileError> =>
+  Option.flatMap(storedLoopTargets(value), (loop) =>
+    referenceFailure(file, Option.toArray(loopWorkersProblem(loop, references))),
   );
 
 /**
@@ -143,19 +223,7 @@ export const loopReferenceFailure = (
   },
   references: ReferenceIndex,
 ): Option.Option<ConfigFileError> => {
-  const problems: Array<{ readonly path: ReadonlyArray<string>; readonly message: string }> = [];
-  const failure = (): Option.Option<ConfigFileError> =>
-    problems.length === 0
-      ? Option.none()
-      : Option.some(
-          ConfigFileError.make({
-            file,
-            stage: "reference",
-            expression: Option.none(),
-            message: problems.map(({ message }) => message).join("\n"),
-            details: problems,
-          }),
-        );
+  const problems: Array<ReferenceProblem> = [];
   if (loop.trigger !== undefined && isFactoryStream(loop.trigger.on)) {
     const depth = loop.trigger.settings.depth;
     const limit = references.maxFactoryDepth ?? 5;
@@ -172,30 +240,9 @@ export const loopReferenceFailure = (
     });
   }
 
-  if (Option.isSome(loop.workers)) {
-    const unknown = unknownWorkerProblem(loop.workers.value, references.workerNames, "loop");
-    if (Option.isSome(unknown)) {
-      problems.push(unknown.value);
-    } else {
-      const agentTarget = Option.flatMap(Option.fromUndefinedOr(loop.agent), (agent) =>
-        Option.fromUndefinedOr(references.agentWorkers.get(agent)),
-      );
-      if (
-        Option.isSome(agentTarget) &&
-        Option.exists(
-          targetedWorkerNames(loop.workers, agentTarget),
-          (overlap) => overlap.length === 0,
-        )
-      ) {
-        problems.push({
-          path: ["workers"],
-          message: `Loop workers (${quoted(loop.workers.value)}) do not overlap with agent "${loop.agent}" workers (${quoted(agentTarget.value)}). Choose at least one worker shared with the agent, or clear workers.`,
-        });
-      }
-    }
-  }
+  problems.push(...Option.toArray(loopWorkersProblem(loop, references)));
 
-  if (Option.isNone(loop.selector)) return failure();
+  if (Option.isNone(loop.selector)) return referenceFailure(file, problems);
   if (Option.isSome(loop.selector.value.repos)) {
     const missing = loop.selector.value.repos.value.filter(
       (name) => !references.repoNames.has(canonicalRepositoryName(name)),
@@ -219,5 +266,5 @@ export const loopReferenceFailure = (
       });
     }
   }
-  return failure();
+  return referenceFailure(file, problems);
 };

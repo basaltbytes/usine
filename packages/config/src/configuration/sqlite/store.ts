@@ -175,6 +175,7 @@ export const sqliteConfigurationLayer = Layer.effect(
       if (upgrades.length === 0 && instanceLabels.length === 0) return;
       const upgraded = new Map(upgrades.map(({ change }) => [change.key.key, change.after]));
       const retired = retiredLoops(entities, parser);
+      const quarantined = retired.quarantined.map(({ entity }) => entity);
       // An upgrade can add an entity, such as the `github` plugin's entry.
       const added = upgrades.flatMap(({ change }) =>
         Option.isNone(change.before) && Option.isSome(change.after)
@@ -195,7 +196,7 @@ export const sqliteConfigurationLayer = Layer.effect(
       // The labels of an earlier version belong to no project, so validation reads the
       // configuration without them, and then with their copies in the projects.
       const moved = yield* Effect.gen(function* () {
-        const stored = yield* validateConfiguration(parser, withoutLabels);
+        const stored = yield* validateConfiguration(parser, withoutLabels, quarantined);
         // A version 1 configuration has no project yet: its labels stay until the commit that
         // converts its repositories to projects, which moves them.
         if (instanceLabels.length === 0 || stored.config.version === 1)
@@ -204,11 +205,7 @@ export const sqliteConfigurationLayer = Layer.effect(
             labels: Option.none<ProjectLabelUpgrade>(),
             applied: upgrades,
           };
-        const labels = projectLabelUpgrade(
-          instanceLabels,
-          stored,
-          retired.quarantined.map(({ entity }) => entity),
-        );
+        const labels = projectLabelUpgrade(instanceLabels, stored, quarantined);
         const { changes } = labels;
         const after = new Map(
           [...configurationEntities(stored), ...instanceLabels].map((entity) => [
@@ -220,7 +217,7 @@ export const sqliteConfigurationLayer = Layer.effect(
           if (Option.isSome(value))
             after.set(key.key, ConfigurationEntity.make({ key, value: value.value }));
           else after.delete(key.key);
-        yield* validateConfiguration(parser, [...after.values()]);
+        yield* validateConfiguration(parser, [...after.values()], quarantined);
         return { changes, labels: Option.some(labels), applied: upgrades };
       }).pipe(
         Effect.asSome,
@@ -321,6 +318,7 @@ export const sqliteConfigurationLayer = Layer.effect(
       const { instance, toleratedRefusals } = yield* validateStoredConfiguration(
         parser,
         kept.filter(({ key, value }) => !isInstanceLabel(key, value)),
+        quarantined.map(({ entity }) => entity),
       ).pipe(
         // The upgrade at startup left instance labels in place: say so before the problems.
         Effect.mapError((invalid) =>
@@ -367,21 +365,21 @@ export const sqliteConfigurationLayer = Layer.effect(
       const stored = yield* storedEntities;
       const instanceLabels = stored.filter(({ key, value }) => isInstanceLabel(key, value));
       if (instanceLabels.length === 0) return committed;
-      const quarantined = quarantinedStoredLoops(instance.value);
-      const labels = projectLabelUpgrade(
-        instanceLabels,
-        instance.value,
-        quarantined.map(({ entity }) => entity),
+      const quarantined = quarantinedStoredLoops(instance.value).map(({ entity }) => entity);
+      const labels = projectLabelUpgrade(instanceLabels, instance.value, quarantined);
+      const moved = yield* validateConfiguration(
+        parser,
+        [
+          ...configurationEntities(instance.value),
+          ...labels.changes.flatMap(({ key, after }) =>
+            Option.match(after, {
+              onNone: () => [],
+              onSome: (value) => [ConfigurationEntity.make({ key, value })],
+            }),
+          ),
+        ],
+        quarantined,
       );
-      const moved = yield* validateConfiguration(parser, [
-        ...configurationEntities(instance.value),
-        ...labels.changes.flatMap(({ key, after }) =>
-          Option.match(after, {
-            onNone: () => [],
-            onSome: (value) => [ConfigurationEntity.make({ key, value })],
-          }),
-        ),
-      ]);
       for (const { label, projects } of labels.moved)
         yield* Effect.logInfo("Moved a declared label into projects", {
           revision: committed.revision.number,

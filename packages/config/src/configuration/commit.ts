@@ -10,7 +10,12 @@ import { exeDevWorkerRefusal, type UsineConfig } from "../factory.ts";
 import { AgentFile } from "../agent.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import { LoadedInstance } from "../instance/instance.ts";
-import { agentReferenceFailure, referenceIndex } from "../instance/references.ts";
+import {
+  agentReferenceFailures,
+  referenceIndex,
+  storedLoopTargets,
+  storedLoopWorkersFailure,
+} from "../instance/references.ts";
 import { LoopFile, loopPath, QuarantinedStoredLoop } from "../loop.ts";
 import { LoopName } from "@usine/core/loop";
 import { type ConfigParser, formatAgent } from "../parser.ts";
@@ -75,10 +80,12 @@ export const configurationWarnings = (
 /**
  * Validates `entities` like `validateConfiguration`, and returns the snapshot with the
  * `toleratedRefusals` of its agents: a stored configuration loads with them, and a save doesn't.
+ * `quarantined` has the stored loops that `entities` leaves out.
  */
 export const validateStoredConfiguration = (
   parser: ConfigParser["Service"],
   entities: ReadonlyArray<ConfigurationEntity>,
+  quarantined: ReadonlyArray<ConfigurationEntity>,
 ) =>
   Effect.gen(function* () {
     const problems: Array<ConfigFileError> = [];
@@ -247,16 +254,8 @@ export const validateStoredConfiguration = (
     const references = Result.isSuccess(config)
       ? Option.some(referenceIndex(config.success, agents))
       : Option.none();
-    if (Option.isSome(references)) {
-      for (const agent of agents) {
-        const failure = agentReferenceFailure(
-          InstancePath.make(`agents/${agent.name}.md`),
-          agent,
-          references.value,
-        );
-        if (Option.isSome(failure)) problems.push(failure.value);
-      }
-    }
+    if (Option.isSome(references))
+      problems.push(...agentReferenceFailures(agents, references.value));
     for (const entry of entities.filter(({ key }) => key.kind === "loop")) {
       const checked = yield* parser
         .checkLoopDraft(
@@ -273,7 +272,10 @@ export const validateStoredConfiguration = (
     }
     const toleratedRefusals: Array<BrainRefusal> = [];
     if (Result.isSuccess(config)) {
-      const { tolerated, rejected } = storedBrainRefusals(config.success, agents, loops);
+      const { tolerated, rejected } = storedBrainRefusals(config.success, agents, [
+        ...loops,
+        ...quarantined.flatMap(({ value }) => Option.toArray(storedLoopTargets(value))),
+      ]);
       toleratedRefusals.push(...tolerated);
       problems.push(
         ...rejected.map(({ problem }) => problem),
@@ -310,13 +312,17 @@ export const validateStoredConfiguration = (
 /**
  * Validates the complete `entities` candidate with `parser`, including schemas, CEL, and
  * references. Returns a loaded snapshot or `ConfigurationInvalid` with collected diagnostics;
- * performs no storage writes.
+ * performs no storage writes. The `quarantined` loops aren't in `entities` and aren't validated;
+ * their worker targets still limit the workers that must admit their agents.
  */
 export const validateConfiguration = (
   parser: ConfigParser["Service"],
   entities: ReadonlyArray<ConfigurationEntity>,
+  quarantined: ReadonlyArray<ConfigurationEntity> = [],
 ): Effect.Effect<LoadedInstance, ConfigurationInvalid> =>
-  validateStoredConfiguration(parser, entities).pipe(Effect.map(({ instance }) => instance));
+  validateStoredConfiguration(parser, entities, quarantined).pipe(
+    Effect.map(({ instance }) => instance),
+  );
 
 /**
  * Validates and applies changes without storage or clock access.
@@ -513,8 +519,8 @@ const apply = (
     }
     if (Arr.isArrayNonEmpty(problems)) return yield* ConfigurationInvalid.make({ problems });
     // The quarantined loops that no change replaces stay quarantined and out of validation, and
-    // so does a changed loop on a stream of a declared or bundled plugin that isn't loaded, which
-    // never stops the save.
+    // so does a changed loop on a stream of a declared or bundled plugin that isn't loaded. Only
+    // their worker targets can stop the save.
     const declared = new Set<string>(
       [...entities.values()].flatMap(({ key }) => (key.kind === "plugin" ? [key.identifier] : [])),
     );
@@ -552,10 +558,16 @@ const apply = (
       ...unregistered,
     ];
     for (const { entity } of kept) entities.delete(entity.key.key);
-    const validated = yield* validateStoredConfiguration(parser, [
-      ...[...entities.values()].filter(({ key }) => key.kind !== "worker"),
-      ...ordered,
-    ]);
+    const validated = yield* validateStoredConfiguration(
+      parser,
+      [...[...entities.values()].filter(({ key }) => key.kind !== "worker"), ...ordered],
+      kept.map(({ entity }) => entity),
+    );
+    const references = referenceIndex(validated.instance.config, validated.instance.agents);
+    const broken = kept.flatMap(({ file, entity }) =>
+      Option.toArray(storedLoopWorkersFailure(file, entity.value, references)),
+    );
+    if (Arr.isArrayNonEmpty(broken)) return yield* ConfigurationInvalid.make({ problems: broken });
     const instance = LoadedInstance.make({ ...validated.instance, quarantinedLoops: kept });
     if (
       Option.isSome(current.instance) &&

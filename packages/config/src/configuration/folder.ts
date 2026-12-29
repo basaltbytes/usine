@@ -18,7 +18,7 @@ import { Settings, UsineConfig } from "../factory.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import { LoadedInstance } from "../instance/instance.ts";
 import {
-  agentReferenceFailure,
+  agentReferenceFailures,
   loopReferenceFailure,
   referenceIndex,
 } from "../instance/references.ts";
@@ -200,14 +200,7 @@ export class ConfigurationFolder extends Context.Service<
                 : yield* load<LoopFile>("loops", "error", parser.parseLoopFile);
             if (Result.isSuccess(config)) {
               const references = referenceIndex(config.success, agents);
-              for (const agent of agents) {
-                const failure = agentReferenceFailure(
-                  InstancePath.make(`agents/${agent.name}.md`),
-                  agent,
-                  references,
-                );
-                if (Option.isSome(failure)) problems.push(failure.value);
-              }
+              problems.push(...agentReferenceFailures(agents, references));
               for (const loop of loops) {
                 const invalid = parser.invalidEffects(
                   loopPath(loop.name),

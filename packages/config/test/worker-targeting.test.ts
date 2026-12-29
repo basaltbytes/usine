@@ -1,4 +1,8 @@
+import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeServices } from "@effect/platform-node";
+import { SqliteClient } from "@effect/sql-sqlite-node";
+import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
+import type { StreamDescriptor } from "@usine/plugin/stream";
 import { assert, describe, expect, it } from "@effect/vitest";
 import {
   Configuration,
@@ -7,11 +11,15 @@ import {
   ConfigurationEntityId,
   ConfigurationEntityKey,
   ConfigurationRevisionNumber,
+  ConfigurationStore,
   commit,
   configurationDiff,
   configurationEntities,
   validateConfiguration,
 } from "../src/configuration/store.ts";
+import { sqliteConfigurationLayer } from "../src/configuration/sqlite/store.ts";
+import { EffectRegistry } from "../src/effect.ts";
+import { StreamCatalog } from "../src/stream/catalog.ts";
 import { ConfigurationFolder } from "../src/configuration/folder.ts";
 import { InstancePath } from "../src/file.ts";
 import { InstanceFolder } from "../src/instance-folder.ts";
@@ -25,8 +33,8 @@ import { ConfigParser, formatAgent, formatLoop } from "../src/parser.ts";
 import { AgentName } from "@usine/core/agent";
 import { InstanceDirectory } from "@usine/core/instance";
 import { WorkerName } from "@usine/core/worker";
-import { DateTime, Effect, FileSystem, Layer, Option, Path, SchemaIssue } from "effect";
-import { testParserLayer } from "./support/streams.ts";
+import { Context, DateTime, Effect, FileSystem, Layer, Option, Path, SchemaIssue } from "effect";
+import { testParserLayer, testStreams } from "./support/streams.ts";
 
 const configLayer = Layer.mergeAll(
   testParserLayer,
@@ -344,6 +352,138 @@ describe("worker targeting", () => {
           unknownLoopErr.problems.some(({ message }) => message.includes("from the loop.")),
         ).toBe(true);
       }).pipe(Effect.scoped, Effect.provide(configLayer)),
+  );
+
+  it.effect("admits an agent of an imported folder that only its loop keeps off a worker", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const folder = yield* ConfigurationFolder;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-wt-narrowed-" });
+      const root = InstanceDirectory.make(directory);
+      const loop = (workers: string) =>
+        [
+          "projects/app/loops/run.md",
+          `---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: go-any\n${workers}---\nWork.\n`,
+        ] as const;
+      yield* writeFiles(root, [
+        ["usine.yaml", heterogeneousSshYaml],
+        [
+          "agents/go-any.md",
+          "---\nharness: opencode\nmodel: opencode-go/glm-5.3\neffort: low\n---\nWork.\n",
+        ],
+        loop("workers: [dedicated-host]\n"),
+      ]);
+      const loaded = yield* folder.load(root);
+      expect(loaded.agents).toHaveLength(1);
+
+      yield* writeFiles(root, [loop("")]);
+      const refused = yield* folder.load(root).pipe(Effect.flip);
+      expect(refused.problems.map(({ message }) => message)).toEqual([
+        expect.stringContaining('on worker "pool-worker"'),
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(configLayer)),
+  );
+
+  it.live("keeps the targets of a stored loop valid while its plugin isn't loaded", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
+      const sqlite = SqliteClient.layer({ filename: `${directory}/configuration.sqlite` });
+      const open = (streams: ReadonlyArray<StreamDescriptor>) =>
+        Layer.build(
+          sqliteConfigurationLayer.pipe(
+            Layer.provideMerge(
+              // Fresh, because the test's own parser knows every stream.
+              Layer.fresh(ConfigParser.layer).pipe(
+                Layer.provide(
+                  Layer.mergeAll(
+                    MarcbachmannCelLayer,
+                    StreamCatalog.make(streams),
+                    Layer.succeed(EffectRegistry, { specs: [] }),
+                  ),
+                ),
+              ),
+            ),
+            Layer.provide(sqlite),
+          ),
+        ).pipe(Effect.map((services) => Context.get(services, ConfigurationStore)));
+
+      const parser = yield* ConfigParser;
+      const config = yield* parser.parseUsineYaml(
+        InstancePath.make("usine.yaml"),
+        heterogeneousSshYaml,
+      );
+      // pool-worker doesn't admit this agent, so only the loop's target makes it valid.
+      const agent = yield* parser.parseAgentFile(
+        InstancePath.make("agents/go-any.md"),
+        "---\nharness: opencode\nmodel: opencode-go/glm-5.3\neffort: low\n---\nWork.\n",
+      );
+      const loop = yield* parser.parseLoopFile(
+        InstancePath.make("projects/app/loops/on-host.md"),
+        "---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: go-any\nworkers: [dedicated-host]\n---\nWork.\n",
+      );
+      const entities = configurationEntities(
+        LoadedInstance.make({
+          config,
+          agents: [agent],
+          invalidAgents: [],
+          loops: [loop],
+          quarantinedLoops: [],
+          warnings: [],
+        }),
+      );
+      const loaded = yield* open(testStreams);
+      yield* loaded.commit({
+        expected: zero,
+        changes: configurationDiff([], entities),
+        ...metadata,
+      });
+
+      const unloaded = yield* open(testStreams.filter(({ name }) => name === "schedule"));
+      const { instance, number } = yield* unloaded.read;
+      assert(Option.isSome(instance));
+      expect(instance.value.quarantinedLoops).toHaveLength(1);
+
+      const changeOf = (kind: "agent" | "worker", identifier: string, workers?: Array<string>) => {
+        const key = ConfigurationEntityKey.make({
+          kind,
+          identifier: ConfigurationEntityId.make(identifier),
+        });
+        const stored = entities.find((entry) => entry.key.key === key.key);
+        assert(stored !== undefined);
+        return ConfigurationChange.make({
+          key,
+          before: Option.some(stored.value),
+          after:
+            workers === undefined
+              ? Option.none()
+              : Option.some({ ...Object(stored.value), workers }),
+        });
+      };
+      for (const { change, message } of [
+        {
+          change: changeOf("worker", "dedicated-host"),
+          message: 'Unknown workers in workers: "dedicated-host"',
+        },
+        { change: changeOf("agent", "go-any", ["pool-worker"]), message: "do not overlap" },
+      ]) {
+        const refused = yield* unloaded
+          .commit({ expected: number, changes: [change], ...metadata })
+          .pipe(Effect.flip);
+        assert(refused._tag === "ConfigurationInvalid");
+        expect(refused.problems.map((problem) => problem.message).join("\n")).toContain(message);
+      }
+
+      // A worker that no loop targets can go, and the loop runs again once its plugin is back.
+      yield* unloaded.commit({
+        expected: number,
+        changes: [changeOf("worker", "pool-worker")],
+        ...metadata,
+      });
+      const restored = yield* (yield* open(testStreams)).read;
+      assert(Option.isSome(restored.instance));
+      expect(restored.instance.value.loops.map(({ name }) => name)).toEqual(["app/on-host"]);
+    }).pipe(Effect.scoped, Effect.provide(configLayer)),
   );
 
   it.effect("refuses deleting a worker still referenced by an agent or a loop", () =>

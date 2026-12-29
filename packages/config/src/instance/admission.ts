@@ -10,7 +10,7 @@ import {
 import { BrainSpec, Effort, type Harness, ModelId } from "@usine/core/agent/brain";
 import { Array as Arr, Option, Result } from "effect";
 import type { AgentFile } from "../agent.ts";
-import type { UsineConfig } from "../factory.ts";
+import type { UsineConfig, Worker } from "../factory.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import type { LoopFile } from "../loop.ts";
 import { eligibleWorkersForAgent } from "./references.ts";
@@ -23,6 +23,35 @@ export interface BrainRefusal {
   readonly problem: ConfigFileError;
 }
 
+/** Admits `brain` as a coding agent on `worker`, with the worker's placement and credential route. */
+const admitOnWorker = (brain: BrainSpec, worker: Worker) => {
+  const gateway =
+    worker.kind === "ssh" &&
+    Option.exists(worker.gateway, ({ llmProviders }) =>
+      Option.isSome(catalog.modelGatewayProvider(brain, llmProviders)),
+    );
+  const context = AdmissionContext.make({
+    placement:
+      worker.kind === "local"
+        ? "local"
+        : worker.kind === "cloudflare"
+          ? "sandbox"
+          : worker.kind === "ssh"
+            ? "container"
+            : "ssh",
+    credential: gateway
+      ? "gateway"
+      : worker.kind === "cloudflare" || (worker.kind === "ssh" && Option.isSome(worker.provisioner))
+        ? "api-key"
+        : "host-login",
+  });
+  return admitBrain(catalog, codingAgent, brain, context);
+};
+
+/** Returns whether `worker` can run `brain`, from the configuration alone. */
+export const admitsBrain = (brain: BrainSpec, worker: Worker): boolean =>
+  Result.isSuccess(admitOnWorker(brain, worker));
+
 const brainRefusals = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
@@ -30,29 +59,7 @@ const brainRefusals = (
 ): Array<BrainRefusal> =>
   agents.flatMap((file) =>
     eligibleWorkersForAgent(config.workers, file, loops).flatMap((worker) => {
-      const brain = file.agent.brain;
-      const gateway =
-        worker.kind === "ssh" &&
-        Option.exists(worker.gateway, ({ llmProviders }) =>
-          Option.isSome(catalog.modelGatewayProvider(brain, llmProviders)),
-        );
-      const context = AdmissionContext.make({
-        placement:
-          worker.kind === "local"
-            ? "local"
-            : worker.kind === "cloudflare"
-              ? "sandbox"
-              : worker.kind === "ssh"
-                ? "container"
-                : "ssh",
-        credential: gateway
-          ? "gateway"
-          : worker.kind === "cloudflare" ||
-              (worker.kind === "ssh" && Option.isSome(worker.provisioner))
-            ? "api-key"
-            : "host-login",
-      });
-      const admitted = admitBrain(catalog, codingAgent, brain, context);
+      const admitted = admitOnWorker(file.agent.brain, worker);
       return Result.isSuccess(admitted)
         ? []
         : [
