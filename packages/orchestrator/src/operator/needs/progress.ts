@@ -1,5 +1,6 @@
 import { PullRequestGrowth } from "@usine/api/needs";
 import type { ItemKey } from "@usine/core/item";
+import { jsonKey } from "@usine/core/json-key";
 import type { CycleBudgets } from "@usine/engine/cycle-budget";
 import type { ItemProjectionReader } from "@usine/engine/item-projection";
 import { Effect, Option } from "effect";
@@ -16,6 +17,8 @@ const noProgress: Progress = { growth: null, latestReviewUrl: null };
  */
 export const pullRequestProgressFor = Effect.gen(function* () {
   const sources = yield* TriggerSources;
+  // An overview is read often, so each missing baseline is logged once.
+  const logged = new Set<string>();
   return Effect.fn("Operator.pullRequestProgress")(function* (
     items: ItemProjectionReader["Service"],
     budgets: Pick<CycleBudgets["Service"], "runSizes">,
@@ -31,10 +34,14 @@ export const pullRequestProgressFor = Effect.gen(function* () {
     const latestReviewUrl = Option.getOrNull(Option.map(latestReview, String));
     const [first] = yield* budgets.runSizes(itemKey);
     if (first === undefined || Option.isNone(first.size)) {
-      yield* Effect.logDebug("The first run of the cycle recorded no size; growth isn't shown", {
-        itemKey,
-        runId: first?.runId,
-      });
+      const baseline = jsonKey([itemKey, first?.runId ?? null]);
+      if (!logged.has(baseline)) {
+        logged.add(baseline);
+        yield* Effect.logInfo("The first run of the cycle recorded no size; growth isn't shown", {
+          itemKey,
+          runId: first?.runId,
+        });
+      }
       return { growth: null, latestReviewUrl } satisfies Progress;
     }
     return {

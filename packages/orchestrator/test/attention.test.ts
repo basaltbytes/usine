@@ -312,7 +312,7 @@ it("keeps pool warnings dismissed within each threshold band and separates pools
 });
 
 // Catches a dismissed budget that comes back each time that an operator changes the agent's model.
-// The same for each push and review on the pull request.
+// The same for a change in the pull request's size or latest review alone.
 it("keeps a budget dismissed when its loop's agent changes model or its pull request grows", () => {
   const budget = (model: string, additions: number) =>
     CycleBudgetFact.make({

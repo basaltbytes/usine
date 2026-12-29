@@ -472,8 +472,7 @@ export class PullRequestGrowth extends Schema.Class<
 
 /**
  * The fields of a used budget that follow its pull request. They aren't part of its attention
- * revision, so a dismissed need stays dismissed when someone pushes to the pull request or
- * reviews it.
+ * revision, so a dismissed need stays dismissed when only these fields change.
  */
 export const pullRequestProgressKeys = ["growth", "latestReviewUrl"] as const;
 
