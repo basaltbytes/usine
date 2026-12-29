@@ -1,7 +1,7 @@
 import type { NavigationView } from "@usine/api/overview";
 import type { RunDetailView } from "@usine/api/run";
 import type { RunId } from "@usine/core/run";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { usePageCommands } from "~/components/command-palette/context";
 import { ErrorAlert } from "~/components/error-alert";
 import { RefreshWarnings } from "~/components/refresh/status";
@@ -65,6 +65,7 @@ export const RunHeader = ({
     openRun,
   });
   const [menu, setMenu] = useState<RunMenuState>({ open: false, asking: false });
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   usePageCommands(
     busy || (menu.open && menu.asking)
       ? []
@@ -78,7 +79,12 @@ export const RunHeader = ({
             ? [
                 {
                   label: `${runActionLabel.cancel} · ${run.id}`,
-                  run: () => setMenu({ open: true, asking: true }),
+                  run: () => {
+                    // The menu takes the focus a few frames after it opens. Until then, Escape on
+                    // its button closes the menu; anywhere else in the drawer, it closes the drawer.
+                    menuTrigger.current?.focus();
+                    setMenu({ open: true, asking: true });
+                  },
                 },
               ]
             : []),
@@ -124,6 +130,7 @@ export const RunHeader = ({
         <div role="group" aria-label="Run actions" className="flex shrink-0 items-center gap-1.5">
           {!buttonsUnder && hasButtonRow && buttons}
           <RunMenu
+            trigger={menuTrigger}
             id={run.id}
             actions={placed.menu}
             item={facts.item}

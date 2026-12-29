@@ -1,6 +1,6 @@
 import { ArrowSquareOutIcon, CheckIcon, DotsThreeIcon } from "@phosphor-icons/react";
 import type { RunId } from "@usine/core/run";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import type { ItemRef } from "~/components/item/mark";
 import { TextTooltip } from "~/components/text-tooltip";
 import { Button } from "~/components/ui/button";
@@ -66,6 +66,8 @@ const CancelItem = ({ asking, focused, ask, confirm }: CancelItemProps) => {
 };
 
 type RunMenuProps = {
+  /** The button that opens the menu. */
+  readonly trigger: RefObject<HTMLButtonElement | null>;
   readonly id: RunId;
   readonly actions: ReadonlyArray<RunAction>;
   readonly item: ItemRef | null;
@@ -85,6 +87,7 @@ type RunMenuProps = {
  * second cancels. Closing the menu, or moving the mouse out of it, puts the entry back.
  */
 export const RunMenu = ({
+  trigger,
   id,
   actions,
   item,
@@ -106,6 +109,7 @@ export const RunMenu = ({
       onOpenChange={(next) => setState({ open: next, asking: next ? false : asking })}
     >
       <DropdownMenuTrigger
+        ref={trigger}
         disabled={busy}
         render={<Button variant="ghost" tone="muted" size={size} />}
         aria-label={runMenu.label}

@@ -262,7 +262,8 @@ it("removes board commands after navigation and changes the available fold actio
     .not.toBeInTheDocument();
 });
 
-it("uses drawer actions while open and restores the underlying page commands after closing", async () => {
+/** Opens the drawer of `run-salvage`, which waits for approval, beside the project's board. */
+const openRunDrawer = async () => {
   await router.navigate({
     to: "/projects/$project",
     params: { project: ProjectId.make("product") },
@@ -297,6 +298,10 @@ it("uses drawer actions while open and restores the underlying page commands aft
   await expect
     .element(page.getByText("Waiting for approval", { exact: true }).last())
     .toBeVisible();
+};
+
+it("uses drawer actions while open and restores the underlying page commands after closing", async () => {
+  await openRunDrawer();
   await userEvent.keyboard("{Control>}k{/Control}");
   await dialog().getByRole("combobox").fill("Approve");
   await expect
@@ -322,6 +327,31 @@ it("uses drawer actions while open and restores the underlying page commands aft
   await expect
     .element(dialog().getByRole("option", { name: "Approve · run-salvage", exact: true }))
     .not.toBeInTheDocument();
+});
+
+it("keeps the drawer when Escape closes the run's menu as soon as Cancel run opens it", async () => {
+  await openRunDrawer();
+  let escaped = false;
+  // Presses Escape in the task that shows the entry, before a scheduled frame moves the focus to it.
+  const shown = new MutationObserver(() => {
+    if (page.getByRole("menuitem", { name: "Confirm cancel", exact: true }).elements().length === 0)
+      return;
+    shown.disconnect();
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    escaped = true;
+  });
+  await userEvent.keyboard("{Control>}k{/Control}");
+  await dialog().getByRole("combobox").fill("Cancel run-salvage");
+  shown.observe(document.body, { childList: true, subtree: true });
+  await dialog().getByRole("option", { name: "Cancel run · run-salvage", exact: true }).click();
+  await expect.poll(() => escaped).toBe(true);
+  await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+  expect(router.state.location.search).toMatchObject({ run: "run-salvage" });
+  await expect
+    .element(page.getByRole("button", { name: "More actions", exact: true }))
+    .toHaveFocus();
 });
 
 it("runs the option that matches the text when Enter follows the last character at once", async () => {
