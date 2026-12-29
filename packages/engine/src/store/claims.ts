@@ -62,12 +62,16 @@ export const claimOperations = Effect.gen(function* () {
   const queries = queueQueries(database);
   const sizes = yield* PullRequestSizes;
 
-  /** Reads the pull request's size from the Item's projection, or `None` without one. */
+  /**
+   * Reads the pull request's size from the Item's projection. Returns `None` without one, and for a
+   * Submission without a cycle limit, whose Run has no reservation to record a size on.
+   */
   const projectedSize = Effect.fn("RunStore.projectedSize")(function* (
     tx: RunQueries,
-    itemKey: ItemKey,
+    { itemKey, cycleLimit }: Submission,
   ) {
     yield* Effect.annotateCurrentSpan({ itemKey });
+    if (Option.isNone(cycleLimit)) return Option.none<PullRequestSize>();
     const item = yield* tx.cycles.observedItem(itemKey);
     return Option.flatMap(item, sizes.read);
   });
@@ -86,7 +90,7 @@ export const claimOperations = Effect.gen(function* () {
     if (Option.isSome(blocked))
       return CycleBlocked.make({ eventId: submission.event.id, ask: blocked.value });
     yield* tx.createRun(submission, submission.event.id, runId);
-    const size = Option.isSome(observed) ? observed : yield* projectedSize(tx, submission.itemKey);
+    const size = Option.isSome(observed) ? observed : yield* projectedSize(tx, submission);
     yield* tx.cycles.reserve(submission, runId, size);
     return Claimed.make({ eventId: submission.event.id, runId });
   });
