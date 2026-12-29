@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { parseArgs } from "node:util";
 import { parse } from "yaml";
 
 const root = new URL("../../.github/workflows/", import.meta.url);
@@ -144,6 +145,9 @@ test("each macOS leg runs its suites, and the scripted tests use the oldest supp
     );
   stub("node", "");
   stub("pnpm", "command -v claude codex >&2");
+  // Other versions that the runner has in its PATH. The scripted tests must not find these.
+  stub("claude", "");
+  stub("codex", "");
   stub(
     "npm",
     `while [ $# -gt 0 ] && [ "$1" != --prefix ]; do shift; done
@@ -200,26 +204,60 @@ done`,
     const { worker } = catalog.descriptors.find((harness) => harness.id === id);
     return `${worker.install[0].name}@${worker.minimumVersion.value}`;
   });
-  assert.deepEqual(npm.slice(0, 2), ["npm", "install"]);
-  assert.deepEqual(npm.filter((arg) => arg.startsWith("@")).sort(), oldest.sort());
-  const installed = join(npm[npm.indexOf("--prefix") + 1], "node_modules/.bin");
+  // The stub installs the CLIs whatever its options, but npm doesn't: `--dry-run`,
+  // `--package-lock-only`, and `--no-bin-links` leave no executable. An option that isn't listed
+  // here throws.
+  const { positionals, values } = parseArgs({
+    args: npm.slice(1),
+    allowNegative: true,
+    allowPositionals: true,
+    options: {
+      audit: { type: "boolean" },
+      fund: { type: "boolean" },
+      prefix: { type: "string" },
+    },
+  });
+  assert.equal(npm[0], "npm");
+  assert.deepEqual(positionals.toSorted(), ["install", ...oldest].sort());
+  const installed = join(values.prefix, "node_modules/.bin");
   assert.deepEqual(executorAgents[3].clis, [join(installed, "claude"), join(installed, "codex")]);
 });
 
 test("a CI run starts at most 3 of the organization's 5 concurrent macOS jobs", () => {
-  // An upper bound: GitHub merges some `include` entries into the combinations of the other keys.
+  // The matrix values of each job that GitHub starts. An `include` entry extends the combinations
+  // whose values it doesn't change. When there are none, it adds a combination.
   const combinations = ({ include = [], ...keys } = {}) => {
-    const values = Object.values(keys);
-    if (values.length === 0) return Math.max(include.length, 1);
-    return values.reduce((product, { length }) => product * length, 1) + include.length;
+    const names = Object.keys(keys);
+    const crossed = names.reduce(
+      (all, name) =>
+        all.flatMap((values) => keys[name].map((value) => ({ ...values, [name]: value }))),
+      names.length > 0 || include.length === 0 ? [{}] : [],
+    );
+    const added = [];
+    for (const entry of include) {
+      const extended = crossed.filter((values) =>
+        names.every((name) => !(name in entry) || entry[name] === values[name]),
+      );
+      for (const values of extended) Object.assign(values, entry);
+      if (extended.length === 0) added.push(entry);
+    }
+    return [...crossed, ...added];
   };
+  // Only `runs-on` selects the runner. A matrix value counts when `runs-on` refers to it.
+  const runsOnMacos = (runner, values) =>
+    /macos/u.test(
+      JSON.stringify(runner).replace(/\bmatrix\.([\w-]+)/gu, (_, name) =>
+        JSON.stringify(values[name]),
+      ),
+    );
   // A caller's matrix multiplies the jobs of the workflow that it calls.
   const macosJobs = ({ jobs }) =>
     Object.values(jobs).reduce((sum, { strategy, uses, "runs-on": runner }) => {
-      const each = uses
-        ? macosJobs(parse(readFileSync(new URL(`../../${uses}`, root), "utf8")))
-        : Number(/macos/u.test(JSON.stringify([runner, strategy?.matrix])));
-      return sum + each * combinations(strategy?.matrix);
+      const started = combinations(strategy?.matrix);
+      return uses
+        ? sum +
+            started.length * macosJobs(parse(readFileSync(new URL(`../../${uses}`, root), "utf8")))
+        : sum + started.filter((values) => runsOnMacos(runner, values)).length;
     }, 0);
   const started = macosJobs(workflow);
   assert.ok(started <= 3, `a CI run starts ${started} macOS jobs`);
