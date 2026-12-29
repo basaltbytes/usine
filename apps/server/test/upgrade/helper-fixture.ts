@@ -49,7 +49,7 @@ sleep() {
   waits=$((waits+1))
   if [ "$shutdown" != bootout-exceeded ] && [ "$waits" -eq 5 ]; then kill -KILL "$server_pid"; fi
   # The signal follows the 390 waits of the handover, and the process needs real time to exit.
-  if [ "$waits" -gt 390 ]; then command -p sleep 0.1; fi
+  if [ "$waits" -gt 390 ]; then wait "$server_pid" || true; fi
 }`;
 
 /** How long one run of the helper may take in real time. */
@@ -276,7 +276,9 @@ case "$scenario:$5" in
     kill -KILL "$(cat "$folder/helper.pid")"
     if [ "$scenario" = killed-rollback-missing-copy ]; then rm -f "$folder"/backup.*/runtime.sqlite; fi
     # This process inherited the lock from the killed helper, and holds it until it exits.
-    if [ "$scenario" = killed-rollback-held-lock ]; then sleep 1; fi;;
+    if [ "$scenario" = killed-rollback-held-lock ]; then
+      while [ -d "$folder" ] && [ ! -f "$folder/lock-refused" ]; do sleep 0.05; done
+    fi;;
 esac
 if [ "$scenario" = previous-rollback ] && [ "$5" = @usine/server@1.0.0 ]; then exit 1; fi`,
     );
@@ -580,6 +582,15 @@ exec "$real_timeout" "$@"`,
   shift 2
   set -- -w 0.2 "$@"
 fi
+exec "$real_flock" "$@"`,
+      );
+    }
+    if (scenario === "killed-rollback-held-lock") {
+      // Reports that the recovery found the lock held, just before it waits for the lock.
+      environment.real_flock = realPath("flock");
+      command(
+        "flock",
+        `if [ "$1" = -w ] && ! "$real_flock" -n "$3"; then touch "$folder/lock-refused"; fi
 exec "$real_flock" "$@"`,
       );
     }
