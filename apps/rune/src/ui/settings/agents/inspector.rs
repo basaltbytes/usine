@@ -1,7 +1,7 @@
 //! The inspector of an agent's page: how the agent runs, and what uses it.
 
 use rune::{Cursor, El, Tx, col, icon, row, text};
-use usine_rune_core::api::types::{AgentConfigSummary, Message};
+use usine_rune_core::api::types::{AgentConfigSummary, ConfigurationView, Message};
 
 use super::form::execution_section;
 use super::{harness_badge_el, stored_field};
@@ -122,7 +122,11 @@ fn execution_facts(
                 })
                 .filter(|joined| !joined.is_empty())
         })
-        .unwrap_or_else(|| "Any worker".to_owned());
+        .unwrap_or_else(|| "Any worker that the loop allows".to_owned());
+    let shows_workers = state
+        .configuration
+        .as_ref()
+        .is_some_and(ConfigurationView::shows_worker_targets);
     let facts = col()
         .w_full()
         .gap(4.0)
@@ -147,17 +151,19 @@ fn execution_facts(
             effort_pill(effort, INSPECTOR_PILL_MAX_W, theme),
             theme,
         ))
-        .child(fact_row(
-            "Workers",
-            text(workers.clone())
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-                .min_w(0.0)
-                .help(workers),
-            theme,
-        ));
+        .children(shows_workers.then(|| {
+            fact_row(
+                "Workers",
+                text(workers.clone())
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.text)
+                    .truncate()
+                    .shrink()
+                    .min_w(0.0)
+                    .help(workers),
+                theme,
+            )
+        }));
     InspectorSection::new(facts).title("Model & execution")
 }
 

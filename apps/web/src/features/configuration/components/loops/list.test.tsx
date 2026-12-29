@@ -198,6 +198,69 @@ describe("Loops page", () => {
   });
 });
 
+/** The fixture, with the workers that the loop `start-dev` and its agent `developer` name. */
+const targeted = (
+  loop: ReadonlyArray<string> | null,
+  agent: ReadonlyArray<string> | null,
+  workers: ReadonlyArray<unknown> = configurationJson.workers,
+) =>
+  Schema.decodeUnknownSync(ConfigurationView)({
+    ...configurationJson,
+    workers,
+    loops: configurationJson.loops.map((entry) =>
+      entry.name === "start-dev" ? { ...entry, workers: loop } : entry,
+    ),
+    agents: configurationJson.agents.map((entry) =>
+      entry.name === "developer" ? { ...entry, workers: agent } : entry,
+    ),
+  });
+
+describe("Worker targets", () => {
+  const loopPage = async (configuration: ConfigurationView) =>
+    text(
+      await render(
+        () => (
+          <LoopDetail project="usine" name="start-dev" configuration={configuration} pause={null} />
+        ),
+        reader,
+      ),
+    );
+
+  it("shows the workers that a loop and its agent both allow, and that the agent restricts them", async () => {
+    const note = "Restricted by the agent developer";
+    assert.include(await loopPage(targeted(null, ["eu-1", "eu-2"])), `Workers eu-1 eu-2 ${note}`);
+    assert.include(
+      await loopPage(targeted(["local", "eu-2"], ["eu-1", "eu-2"])),
+      `Workers eu-2 ${note}`,
+    );
+    const own = await loopPage(targeted(["local"], null));
+    assert.include(own, "Workers local ");
+    assert.notInclude(own, note);
+    assert.include(await loopPage(targeted(null, null)), "Workers Any worker ");
+  });
+
+  it("says that a loop can restrict an agent that names no worker", async () => {
+    const agentPage = async (configuration: ConfigurationView) =>
+      text(
+        await render(() => <AgentDetail name="developer" configuration={configuration} />, reader),
+      );
+    assert.include(
+      await agentPage(targeted(["local"], null)),
+      "Workers Any worker that the loop allows",
+    );
+    assert.include(await agentPage(targeted(null, ["eu-1"])), "Workers eu-1 ");
+  });
+
+  it("shows no workers to a reader who gets none, whose lists the server empties", async () => {
+    const redacted = targeted(null, null, []);
+    assert.notInclude(await loopPage(redacted), "Workers");
+    assert.notInclude(
+      text(await render(() => <AgentDetail name="developer" configuration={redacted} />, reader)),
+      "Workers",
+    );
+  });
+});
+
 describe("Agents page", () => {
   it("lists the roster with each brain and the Loops that name it", async () => {
     const markup = await render(() => <AgentsList configuration={configurationFixture()} />);

@@ -85,6 +85,4 @@ it("shows the label and check run fields on a stream whose flags allow them", as
   expect(markup).toContain("Labels: at least one");
   expect(markup).toContain("Check run");
   expect(markup).toContain("Item access");
-  expect(markup).toContain("Workers");
-  expect(markup).toContain("Leave empty to run on any configured worker.");
 });

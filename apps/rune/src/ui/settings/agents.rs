@@ -866,6 +866,38 @@ mod tests {
         assert!(rt.state.entity_editor.write_error.is_none());
     }
 
+    /// Catches facts that hide a loop's restriction, or that call hidden workers unrestricted.
+    #[test]
+    fn a_reader_sees_the_workers_of_an_agent_only_with_the_workers() {
+        use usine_rune_core::api::types::ConfigurationEntityCan;
+
+        let (mut rt, _rx) = crate::ui::tests::build_scene_runtime("agent-detail");
+        let entity = rt.state.entity_editor.entity.as_mut().expect("agent");
+        entity.can = Some(ConfigurationEntityCan::default());
+        let mut shown = |workers: Option<&str>, redacted: bool| {
+            rt.update(|s, _| {
+                let configuration = s.configuration.as_mut().expect("configuration");
+                for agent in &mut configuration.agents {
+                    agent.workers = workers.map(|name| vec![name.to_owned()]);
+                }
+                if redacted {
+                    configuration.workers.clear();
+                }
+            });
+            rt.frame(0.1);
+            rt.settle_all();
+            assert!(rt.find("entity-save-agent-coding-agent").is_none());
+            collect_texts(&rt)
+        };
+        let has = |texts: &[String], expected: &str| texts.iter().any(|text| text == expected);
+
+        assert!(has(&shown(None, false), "Any worker that the loop allows"));
+        assert!(has(&shown(Some("gpu"), false), "gpu"));
+        let redacted = shown(None, true);
+        assert!(!has(&redacted, "Any worker that the loop allows"));
+        assert!(has(&redacted, "Reasoning effort"));
+    }
+
     #[test]
     fn agent_form_toggles_optional_worker_targets() {
         use usine_rune_core::api::types::WorkerConfigurationView;

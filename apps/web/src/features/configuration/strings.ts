@@ -373,6 +373,15 @@ export const noModelTasksLine = (window: StatisticsWindow): string =>
 export const preflightTiming =
   "At startup, on demand, and when a revision changes worker slots or adds a worker or agent brain";
 
+export const workerTargetsCopy = {
+  label: "Workers",
+  any: "Any worker",
+  anyLoopAllows: "Any worker that the loop allows",
+  fromAgent: (agent: string): string => `Restricted by the agent ${agent}`,
+  agentHint: "Leave empty to run on any worker that the loop allows.",
+  loopHint: "Leave empty to run on any worker that the agent allows.",
+};
+
 export const formCopy = {
   text: "Edit as text",
   form: "Edit as form",
@@ -385,8 +394,6 @@ export const formCopy = {
   persona: "Persona",
   modelHint: "Suggestions use models configured for this harness. Any model ID is accepted.",
   effortHint: "The harness gets this text as written, so any value that it supports works.",
-  workers: "Workers",
-  allWorkers: "Leave empty to run on any configured worker.",
   preview: "Preview persona",
   hidePreview: "Hide preview",
   loading: "Loading choices…",

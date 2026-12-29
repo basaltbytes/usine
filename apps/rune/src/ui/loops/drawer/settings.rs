@@ -522,7 +522,7 @@ pub fn settings_section(
                     .color(theme.colors.text_secondary),
             )
             .child(
-                text("Unchecked = any worker.")
+                text("Unchecked = any worker that the agent allows.")
                     .font(theme.kit.ty.small)
                     .color(theme.detail_ink)
                     .wrap(),

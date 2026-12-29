@@ -186,10 +186,15 @@ pub(super) fn settings_facts(state: &AppState, flow: &FlowLoop, theme: &UsineThe
         set => priority_text(set),
     };
     let selector = flow.selector.as_ref();
-    let workers = match flow.workers.as_deref() {
-        Some(names) if !names.is_empty() => names.join(", "),
-        _ => "Any worker".to_owned(),
-    };
+    let workers = state
+        .configuration
+        .as_ref()
+        .filter(|configuration| configuration.shows_worker_targets())
+        .map(|configuration| {
+            configuration
+                .eligible_workers(flow.workers.as_deref(), &flow.agent)
+                .map_or_else(|| "Any worker".to_owned(), |names| names.join(", "))
+        });
     let repositories = match selector.and_then(|selector| selector.repos.as_deref()) {
         Some(names) if !names.is_empty() => names.join(", "),
         _ => "All project repositories".to_owned(),
@@ -197,7 +202,7 @@ pub(super) fn settings_facts(state: &AppState, flow: &FlowLoop, theme: &UsineThe
     facts = facts
         .child(text_fact("Priority", priority, theme))
         .child(text_fact("Step", flow.step.clone(), theme))
-        .child(text_fact("Workers", workers, theme))
+        .children(workers.map(|workers| text_fact("Workers", workers, theme)))
         .child(text_fact("Repositories", repositories, theme));
     match selector.and_then(|selector| selector.tags.as_deref()) {
         Some(tags) if !tags.is_empty() => facts.child(text_fact("Tags", tags.join(", "), theme)),

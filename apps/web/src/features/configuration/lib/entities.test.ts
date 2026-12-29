@@ -1,5 +1,7 @@
 import { expect, it } from "vitest";
-import { configurationFixture } from "~/lib/configuration/fixture";
+import { ConfigurationView } from "@usine/api/configuration";
+import { Schema } from "effect";
+import { configurationFixture, configurationJson } from "~/lib/configuration/fixture";
 import {
   entityHref,
   entityKey,
@@ -28,5 +30,27 @@ it("opens a label's history in its project's Settings", () => {
 it("lists the repositories of a label's project as what it changes", () => {
   expect(entityReferences(entityKey("label", "usine/ready"), configuration)).toEqual([
     "project basaltbytes/usine",
+  ]);
+});
+
+it("lists the agents and loops that name a worker as what deleting it changes", () => {
+  const targeted = Schema.decodeUnknownSync(ConfigurationView)({
+    ...configurationJson,
+    agents: configurationJson.agents.map((agent) =>
+      agent.name === "developer" ? { ...agent, workers: ["eu-1", "local"] } : agent,
+    ),
+    loops: configurationJson.loops.map((loop) =>
+      loop.name === "review-pr" ? { ...loop, workers: ["local"] } : loop,
+    ),
+  });
+  expect(entityReferences(entityKey("worker", "local"), targeted)).toEqual([
+    "agent developer",
+    "loop review-pr",
+    "project basaltbytes/usine",
+    "project basaltbytes/site",
+  ]);
+  expect(entityReferences(entityKey("worker", "eu-2"), targeted)).toEqual([
+    "project basaltbytes/usine",
+    "project basaltbytes/site",
   ]);
 });

@@ -38,6 +38,36 @@ pub struct ConfigurationView {
     pub settings: Option<InstanceSettingsView>,
 }
 
+impl ConfigurationView {
+    /// Whether the reader sees worker targets. The server sends the workers, and the lists that
+    /// name them, only to an instance admin.
+    #[must_use]
+    pub const fn shows_worker_targets(&self) -> bool {
+        !self.workers.is_empty()
+    }
+
+    /// Returns the workers that both a loop with `targets` and its `agent` allow, or `None` when
+    /// neither restricts them.
+    #[must_use]
+    pub fn eligible_workers(&self, targets: Option<&[String]>, agent: &str) -> Option<Vec<String>> {
+        let allowed = self
+            .agents
+            .iter()
+            .find(|entry| entry.name == agent)
+            .and_then(|entry| entry.workers.as_deref());
+        match (targets, allowed) {
+            (Some(targets), Some(allowed)) => Some(
+                targets
+                    .iter()
+                    .filter(|worker| allowed.contains(worker))
+                    .cloned()
+                    .collect(),
+            ),
+            (targets, allowed) => targets.or(allowed).map(<[String]>::to_vec),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct SupervisorRuleView {
     pub name: String,
@@ -435,7 +465,8 @@ pub struct AgentConfigSummary {
     pub persona: String,
     #[serde(default)]
     pub loops: Vec<String>,
-    /// Configured worker names this agent targets, or `None` when any worker is eligible.
+    /// The agent's own worker targets. `None` when it has none or the reader isn't an instance
+    /// admin. A loop's targets also restrict the runs that it opens with the agent.
     #[serde(default)]
     pub workers: Option<Vec<String>>,
     /// One warning for each of the agent's models that no connected worker offers.
@@ -571,7 +602,8 @@ pub struct LoopFileView {
     pub check: Option<String>,
     pub step: String,
     pub agent: String,
-    /// Configured worker names this loop targets, or `None` when any worker is eligible.
+    /// The loop's own worker targets. `None` when it has none or the reader isn't an instance
+    /// admin. The agent's targets also restrict the loop's runs.
     #[serde(default)]
     pub workers: Option<Vec<String>>,
     pub prompt: String,

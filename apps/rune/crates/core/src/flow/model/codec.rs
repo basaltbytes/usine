@@ -740,15 +740,16 @@ mod tests {
         let patched = patch_flow_loop_value(&base, &base, &untargeted, &targeted);
         assert_eq!(patched["workers"], json!(["worker-a", "worker-b"]));
 
-        let reparsed = read_flow_loop("core/implement", &patched).expect("targeted loop");
-        assert_eq!(
-            reparsed.workers,
-            Some(vec!["worker-a".to_owned(), "worker-b".to_owned()])
-        );
-        assert_eq!(
-            write_flow_loop(&reparsed)["workers"],
-            json!(["worker-a", "worker-b"])
-        );
+        // The raw JSON of `targeted` has no workers, so only the full write can add them.
+        let written = write_flow_loop(&targeted);
+        assert_eq!(written["workers"], json!(["worker-a", "worker-b"]));
+        let reparsed = read_flow_loop("core/implement", &written).expect("targeted loop");
+        assert_eq!(reparsed.workers, targeted.workers);
+
+        // The raw JSON of `reparsed` has workers, which the full write must remove.
+        let mut unset = reparsed.clone();
+        unset.workers = None;
+        assert!(write_flow_loop(&unset).get("workers").is_none());
 
         let cleared = patch_flow_loop_value(&patched, &base, &reparsed, &untargeted);
         assert!(cleared.get("workers").is_none());

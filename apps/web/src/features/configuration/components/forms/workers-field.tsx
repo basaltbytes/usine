@@ -6,13 +6,14 @@ import {
   withField,
   type FormFieldsProps,
 } from "~/features/configuration/lib/forms";
-import { formCopy } from "~/features/configuration/strings";
+import { workerTargetsCopy } from "~/features/configuration/strings";
 
 type WorkersFieldProps = FormFieldsProps & {
   readonly workers: readonly string[];
+  readonly hint: string;
 };
 
-export const WorkersField = ({ value, onChange, problems, workers }: WorkersFieldProps) => {
+export const WorkersField = ({ value, onChange, problems, workers, hint }: WorkersFieldProps) => {
   const selected = arrayValue(value.workers).map(stringValue).filter(Boolean);
   const choices = [...new Set([...workers, ...selected])];
   if (choices.length === 0) return null;
@@ -25,8 +26,8 @@ export const WorkersField = ({ value, onChange, problems, workers }: WorkersFiel
   return (
     <div className="space-y-2">
       <fieldset className="space-y-2">
-        <legend className="font-medium">{formCopy.workers}</legend>
-        <p className="text-xs text-muted-foreground">{formCopy.allWorkers}</p>
+        <legend className="font-medium">{workerTargetsCopy.label}</legend>
+        <p className="text-xs text-muted-foreground">{hint}</p>
         {choices.map((worker) => (
           <Label key={worker} className="flex items-center">
             <Checkbox

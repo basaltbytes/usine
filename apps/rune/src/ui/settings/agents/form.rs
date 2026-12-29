@@ -255,7 +255,7 @@ pub(super) fn execution_section(
     if let Some(workers) = workers_control(state, agent_name, busy, theme) {
         fields.push(field_block(
             "Workers",
-            Some("Unchecked = any worker."),
+            Some("Unchecked = any worker that the loop allows."),
             field_problem(state, "workers"),
             workers,
             theme,

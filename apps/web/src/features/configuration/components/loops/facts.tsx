@@ -3,7 +3,12 @@ import { WarningIcon } from "@phosphor-icons/react";
 import type { ConfigurationView, LoopFileView } from "@usine/api/configuration";
 import { RepositoryLink } from "~/features/configuration/components/loops/repository-link";
 import { Fact, Facts, Unset, WorkersFact } from "~/features/configuration/components/section";
-import { approvalLabel, permissionsLabel } from "~/features/configuration/strings";
+import { eligibleWorkers, showsWorkerTargets } from "~/features/configuration/lib/worker-targets";
+import {
+  approvalLabel,
+  permissionsLabel,
+  workerTargetsCopy,
+} from "~/features/configuration/strings";
 import { BrainLine } from "~/components/brain-line";
 import { useShowsView } from "~/hooks/use-web-pages";
 import { useStream } from "~/lib/configuration/capabilities";
@@ -90,7 +95,17 @@ export const LoopFacts = ({ loop, configuration }: LoopFactsProps) => {
           </p>
         )}
       </Fact>
-      <WorkersFact workers={loop.workers} />
+      {showsWorkerTargets(configuration) && (
+        <WorkersFact
+          workers={eligibleWorkers(loop, agent)}
+          any={workerTargetsCopy.any}
+          note={
+            agent === undefined || agent.workers === null
+              ? undefined
+              : workerTargetsCopy.fromAgent(agent.name)
+          }
+        />
+      )}
       <Fact label="Repositories">
         {loop.repositories.length === 0 ? (
           <Unset>No registered repository matches the selector</Unset>

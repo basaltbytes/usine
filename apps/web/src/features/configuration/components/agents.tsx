@@ -14,7 +14,8 @@ import {
   TableHeader,
   TableRow,
 } from "~/components/ui/table";
-import { emptyListCopy, plural } from "~/features/configuration/strings";
+import { emptyListCopy, plural, workerTargetsCopy } from "~/features/configuration/strings";
+import { showsWorkerTargets } from "~/features/configuration/lib/worker-targets";
 import { ListEmpty } from "~/features/configuration/components/list-empty";
 import { AgentModels } from "~/features/configuration/components/agent-models";
 import {
@@ -151,9 +152,11 @@ type AgentFactsProps = {
   readonly fallback: string;
   /** Whether the harness, model, and effort are listed; false on a page whose form has them. */
   readonly brain: boolean;
+  /** Whether the reader sees the agent's worker targets. */
+  readonly workerTargets: boolean;
 };
 
-const AgentFacts = ({ agent, fallback, brain }: AgentFactsProps) => (
+const AgentFacts = ({ agent, fallback, brain, workerTargets }: AgentFactsProps) => (
   <Facts>
     {brain && (
       <>
@@ -164,7 +167,9 @@ const AgentFacts = ({ agent, fallback, brain }: AgentFactsProps) => (
           <code className="font-mono text-xs">{agent.model}</code>
         </Fact>
         <Fact label="Effort">{agent.effort}</Fact>
-        <WorkersFact workers={agent.workers} />
+        {workerTargets && (
+          <WorkersFact workers={agent.workers} any={workerTargetsCopy.anyLoopAllows} />
+        )}
       </>
     )}
     <Fact label="Loops">
@@ -218,6 +223,7 @@ export const AgentDetail = ({ name, configuration }: AgentDetailProps) => {
               agent={agent}
               fallback={configuration.projects[0]?.id ?? ""}
               brain={!editable}
+              workerTargets={showsWorkerTargets(configuration)}
             />
           }
         >
