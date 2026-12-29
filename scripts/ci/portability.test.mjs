@@ -224,40 +224,54 @@ done`,
 });
 
 test("a CI run starts at most 3 of the organization's 5 concurrent macOS jobs", () => {
-  // The matrix values of each job that GitHub starts. An `include` entry extends the combinations
-  // whose values it doesn't change. When there are none, it adds a combination.
-  const combinations = ({ include = [], ...keys } = {}) => {
-    const names = Object.keys(keys);
-    const crossed = names.reduce(
-      (all, name) =>
-        all.flatMap((values) => keys[name].map((value) => ({ ...values, [name]: value }))),
-      names.length > 0 || include.length === 0 ? [{}] : [],
-    );
-    const added = [];
-    for (const entry of include) {
-      const extended = crossed.filter((values) =>
-        names.every((name) => !(name in entry) || entry[name] === values[name]),
-      );
-      for (const values of extended) Object.assign(values, entry);
-      if (extended.length === 0) added.push(entry);
+  // The test reads only the forms below, and fails on any other form that could start a macOS job.
+  const unsupported = (job, form) =>
+    assert.fail(`${job}: this test can't count the macOS jobs of ${JSON.stringify(form)}`);
+  // `include` alone, or keys without `include` and `exclude`.
+  const combinations = (job, matrix) => {
+    if (matrix === undefined) return [{}];
+    const { include, ...keys } = matrix;
+    const lists = Object.values(include ? { include, ...keys } : keys);
+    if ((include && lists.length > 1) || "exclude" in keys || !lists.every(Array.isArray)) {
+      unsupported(job, matrix);
     }
-    return [...crossed, ...added];
-  };
-  // Only `runs-on` selects the runner. A matrix value counts when `runs-on` refers to it.
-  const runsOnMacos = (runner, values) =>
-    /macos/u.test(
-      JSON.stringify(runner).replace(/\bmatrix\.([\w-]+)/gu, (_, name) =>
-        JSON.stringify(values[name]),
-      ),
+    if (include) return include;
+    return Object.entries(keys).reduce(
+      (all, [name, list]) =>
+        all.flatMap((values) => list.map((value) => ({ ...values, [name]: value }))),
+      [{}],
     );
-  // A caller's matrix multiplies the jobs of the workflow that it calls.
+  };
+  // Labels, or an expression that selects one of its quoted labels by comparisons. A label that
+  // `format('ci-…')` makes belongs to an ephemeral Linux runner. The name of a runner group doesn't
+  // tell its system.
+  const isMacos = (job, runner) => {
+    if (runner === undefined || runner.group) unsupported(job, runner);
+    const text = JSON.stringify(runner);
+    if (!text.includes("${{")) return /macos/iu.test(text);
+    const labels = text
+      .replace(/^"\$\{\{(.*)\}\}"$/u, "$1")
+      .replace(/format\('ci-[^']*'[^)]*\)/gu, "")
+      .replace(/(?:'[^']*'|[\w.]+) [!=]= (?:'[^']*'|[\w.]+)/gu, "");
+    if (!/^[\s&|()]*$/u.test(labels.replace(/'[^']*'/gu, ""))) unsupported(job, runner);
+    return /macos/iu.test(labels);
+  };
   const macosJobs = ({ jobs }) =>
-    Object.values(jobs).reduce((sum, { strategy, uses, "runs-on": runner }) => {
-      const started = combinations(strategy?.matrix);
-      return uses
-        ? sum +
-            started.length * macosJobs(parse(readFileSync(new URL(`../../${uses}`, root), "utf8")))
-        : sum + started.filter((values) => runsOnMacos(runner, values)).length;
+    Object.entries(jobs).reduce((sum, [job, { strategy, uses, "runs-on": runner }]) => {
+      // `runs-on: ${{ matrix.os }}` or a nested value, such as `matrix.config.runner`.
+      const path = /^\$\{\{ matrix\.([\w.-]+) \}\}$/u.exec(runner)?.[1].split(".");
+      if (path) {
+        const runners = combinations(job, strategy?.matrix).map((values) =>
+          path.reduce((value, name) => value?.[name], values),
+        );
+        return sum + runners.filter((value) => isMacos(job, value)).length;
+      }
+      if (uses && !uses.startsWith("./")) unsupported(job, uses);
+      const each = uses
+        ? macosJobs(parse(readFileSync(new URL(`../../${uses}`, root), "utf8")))
+        : Number(isMacos(job, runner));
+      // A matrix multiplies the jobs, also those of a called workflow.
+      return each === 0 ? sum : sum + each * combinations(job, strategy?.matrix).length;
     }, 0);
   const started = macosJobs(workflow);
   assert.ok(started <= 3, `a CI run starts ${started} macOS jobs`);
