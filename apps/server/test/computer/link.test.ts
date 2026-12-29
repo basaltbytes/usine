@@ -37,6 +37,7 @@ import {
   Fiber,
   FileSystem,
   Layer,
+  Logger,
   Option,
   Queue,
   Redacted,
@@ -345,6 +346,36 @@ describe("the token of a computer's link", () => {
     TIMEOUT,
   );
 });
+
+// Catches a stop that closes links with the code of a refused token or of a server error, and one
+// that logs a late hello as an error.
+it.live(
+  "closes an open link, and one that says hello late, as going away when the instance stops",
+  () => {
+    const problems: Array<unknown> = [];
+    const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+      if (logLevel === "Warn" || logLevel === "Error") problems.push(message);
+    });
+    return Effect.gen(function* () {
+      const { origin, signIn, stop } = yield* serve;
+      const { token } = yield* signIn(alice);
+      const open = yield* openLink(origin, token);
+      yield* open.hello;
+      const late = yield* openLink(origin, token, ComputerId.make("late"));
+      yield* stop;
+      yield* open.closesWith(1001);
+      yield* late.greet;
+      yield* late.closesWith(1001);
+    }).pipe(
+      Effect.scoped,
+      // The listener closed with the scope, so each link has logged how it ended.
+      Effect.andThen(Effect.sync(() => assert.deepStrictEqual(problems, []))),
+      Effect.provide(Logger.layer([logger])),
+      platform,
+    );
+  },
+  TIMEOUT,
+);
 
 it.live(
   "lets only a browser session or a token with all of its member's access use a computer",

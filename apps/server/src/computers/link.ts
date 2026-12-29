@@ -147,6 +147,8 @@ const converse = Effect.fn("ComputerLink.converse")(
     yield* Effect.raceFirst(Effect.raceFirst(incoming, ended), watch);
   },
   Effect.scoped,
+  // `Computers.connect` logged the refusal, and the link closed with its own code.
+  Effect.catchTag("InstanceStopping", () => Effect.void),
   Effect.catch((error) =>
     error._tag === "SocketError"
       ? Effect.logInfo("A computer's link closed", { reason: error.message })

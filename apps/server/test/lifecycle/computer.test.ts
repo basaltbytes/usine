@@ -119,7 +119,7 @@ describe("an instance with a linked computer", { timeout: SCENARIO_TIMEOUT_MS },
         const log = yield* fs.readFileString(instanceFiles(directory).log);
         const problems = log
           .split("\n")
-          .filter((line) => line.includes("] ERROR ") || line.includes("computer link"));
+          .filter((line) => /\] ERROR |\] WARN .*computer(?:'s)? link/u.test(line));
         assert.deepStrictEqual(problems, []);
         assert.include(log, "Computer disconnected");
         const seenAt = yield* lastSeen(directory);
