@@ -696,33 +696,48 @@ fn a_half_typed_outcome_comes_back_from_the_yaml_and_the_list() {
     }
 }
 
-/// Catches a drawer over the schedule loops, and zoom buttons over a label, in the smallest window.
+/// Catches a drawer over the schedule loops or the flow, zoom buttons over a label, and a flow that
+/// starts lower although the zoom buttons cover nothing.
 #[test]
-fn an_open_drawer_covers_no_schedule_loop_and_the_zoom_buttons_cover_no_label() {
+fn an_open_drawer_covers_no_loop_and_the_zoom_buttons_cover_no_label() {
+    let right = |[x, _, w, _]: [f32; 4]| x + w;
     let bottom = |[_, y, _, h]: [f32; 4]| y + h;
-    let (mut rt, _rx) = mount_scene("loops-drawer", (960.0, 620.0), |_| {});
-    for fitted in [false, true] {
-        if fitted {
-            click_key(&mut rt, "flow-zoom-fit");
-            rt.settle_all();
+    // In the wide window, a loop is below the zoom buttons, but not under them.
+    for (size, top_margin) in [((960.0, 620.0), 52.0), ((1300.0, 860.0), 24.0)] {
+        let (mut rt, _rx) = mount_scene("loops-drawer", size, |_| {});
+        for fitted in [false, true] {
+            if fitted {
+                click_key(&mut rt, "flow-zoom-fit");
+                rt.settle_all();
+            }
+            let context = format!("{size:?}, fitted: {fitted}");
+            let elements = rt.elements();
+            let rect = |key: &str| rt.presented(key).expect(key).0;
+            let drawer = rect("flow-loop-drawer");
+            assert!(bottom(drawer) <= rect("flow-bottom-strips")[1], "{context}");
+
+            let zoom_buttons = rect("flow-hud");
+            let nodes = elements
+                .iter()
+                .filter(|e| e.path.contains("flow-world/") && e.text.is_some());
+            for node in nodes {
+                let covered =
+                    node.rect[0] < right(zoom_buttons) && node.rect[1] < bottom(zoom_buttons);
+                assert!(!covered, "{:?} at {context}", node.text);
+                assert!(
+                    right(node.rect) <= drawer[0],
+                    "{:?} at {context}",
+                    node.text
+                );
+            }
+            let top = rect("flow-label-ready")[1] - rect("flow-stage")[1];
+            assert_eq!(top, top_margin, "{context}");
         }
-        let elements = rt.elements();
-        let rect = |key: &str| rt.presented(key).expect(key).0;
-        assert!(bottom(rect("flow-loop-drawer")) <= rect("flow-bottom-strips")[1]);
 
-        let zoom_buttons = rect("flow-hud");
-        let mut nodes = elements
-            .iter()
-            .filter(|e| e.path.contains("flow-world/") && e.text.is_some());
-        let covered = nodes.find(|e| {
-            e.rect[0] < zoom_buttons[0] + zoom_buttons[2] && e.rect[1] < bottom(zoom_buttons)
-        });
-        assert!(covered.is_none(), "{:?}", covered.map(|e| &e.text));
+        click_key(&mut rt, "schedule-strip-core/nightly-audit");
+        assert_eq!(
+            rt.state.loops_ui.drawer_loop.as_deref(),
+            Some("core/nightly-audit")
+        );
     }
-
-    click_key(&mut rt, "schedule-strip-core/nightly-audit");
-    assert_eq!(
-        rt.state.loops_ui.drawer_loop.as_deref(),
-        Some("core/nightly-audit")
-    );
 }

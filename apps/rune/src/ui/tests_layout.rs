@@ -3,6 +3,8 @@
 //! (`-next.*` versions, long repo/branch/loop names, long file paths, armed confirmations, and
 //! minimum sidebar widths) (`#1769`).
 
+mod smallest_window;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -10,7 +12,7 @@ use rune::render::KIND_GLYPH;
 use rune::{Cx, El, ElementInfo, Env, Runtime, ScrollSpec, col, el, text};
 use serde_json::Value;
 use tokio::sync::mpsc;
-use usine_rune_core::api::types::{BoardLaneView, ItemEntryView};
+use usine_rune_core::api::types::{BoardLaneView, ItemEntryView, PermissionScope};
 use usine_rune_core::commands::{AppCommand, ServerPhase, TokenView};
 use usine_rune_core::updater::{InstallSource, UpdaterStatus};
 use usine_rune_core::version_gate::{UpdateChannel, VersionGateState};
@@ -509,6 +511,28 @@ fn assert_layout_invariants(rt: &Runtime<AppState>, vw: f32, vh: f32, context: &
     );
 }
 
+/// Checks that nothing in the table row `key` runs into the cell beside it. The scenes don't check
+/// this, because a table scrolls sideways.
+fn assert_cells_hold_their_content(rt: &Runtime<AppState>, key: &str) {
+    let elements = rt.elements();
+    let row = elements.iter().position(|e| e.key.as_deref() == Some(key));
+    let row = Some(row.unwrap_or_else(|| panic!("missing {key}")));
+    for cell in elements.iter().filter(|e| e.parent == row) {
+        let [left, _, width, _] = cell.rect;
+        let inside = format!("{}/", cell.path);
+        for el in elements.iter().filter(|e| e.path.starts_with(&inside)) {
+            let [x, _, w, _] = el.rect;
+            assert!(
+                x >= left - 0.5 && x + w <= left + width + 0.5,
+                "{:?} {:?} runs out of its cell {:?} in {key}",
+                el.key.as_ref().or(el.text.as_ref()),
+                el.rect,
+                cell.rect
+            );
+        }
+    }
+}
+
 #[test]
 fn all_debug_scenes_fit_without_overflow_at_standard_and_narrow_viewports() {
     let list = scenes();
@@ -526,90 +550,9 @@ fn all_debug_scenes_fit_without_overflow_at_standard_and_narrow_viewports() {
     }
 }
 
-/// Catches a run whose header and message box leave no height for its transcript in the smallest
-/// window, where a wide sidebar wraps the header, and a token warning that is cut there.
-#[test]
-fn a_run_with_a_token_warning_shows_its_transcript_in_the_smallest_window() {
-    for sidebar in [262.0, 322.0, 340.0] {
-        let (mut rt, _rx) = mount_scene("run-token-read", (960.0, 620.0), |s| {
-            s.sidebar.set_width(sidebar);
-        });
-        let rect = |rt: &Runtime<AppState>, key: &str| rt.presented(key).expect(key).0;
-        let transcript = rect(&rt, "run-detail-scroll");
-        assert!(transcript[3] >= 150.0, "{transcript:?} beside {sidebar}");
-        let [_, top, _, height] = rect(&rt, "session-composer");
-        assert!(top + height <= 620.0, "the message box beside {sidebar}");
-
-        wheel(&mut rt, "run-detail-scroll", [0.0, -5_000.0]);
-        let warning = rect(&rt, "run-personal-token-warning");
-        assert!(
-            warning[1] >= transcript[1] && warning[1] + warning[3] <= transcript[1] + transcript[3],
-            "the warning {warning:?} is cut in {transcript:?} beside {sidebar}"
-        );
-    }
-}
-
-/// Scrolls the area `key` by `by` points, down and to the right.
-fn wheel(rt: &mut Runtime<AppState>, key: &str, by: [f32; 2]) {
-    let [left, top, ..] = rt.presented(key).expect(key).0;
-    // Near the corner, away from the areas inside this one.
-    let (x, y) = (left + 8.0, top + 8.0);
-    rt.pointer_move(x, y);
-    rt.wheel_xy(x, y, -by[0], -by[1]);
-    // `settle_all` would take a transcript back to its end.
-    rt.frame(1.0 / 60.0);
-    rt.frame(1.0 / 60.0);
-}
-
-/// Returns whether `key` is between the left and right edges of the table area `area`.
-fn in_table(rt: &Runtime<AppState>, area: &str, key: &str) -> bool {
-    let [left, _, width, _] = rt.presented(area).expect(area).0;
-    let elements = rt.elements();
-    let button = elements.iter().find(|e| e.key.as_deref() == Some(key));
-    let [x, _, w, _] = button.expect(key).rect;
-    x >= left && x + w <= left + width
-}
-
-/// Catches a table that cuts the buttons of its last column in the smallest window, without a sign
-/// that it scrolls.
-#[test]
-fn table_buttons_are_in_reach_in_the_smallest_window() {
-    for (scene, table, button, scrolls) in [
-        ("members", "members", "member-remove-1002-arm", false),
-        (
-            "project-access",
-            "access-grants",
-            "grant-revoke-grant-core-approve-arm",
-            false,
-        ),
-        (
-            "workers",
-            "workers-list",
-            "list-preflight-btn-local-worker",
-            true,
-        ),
-    ] {
-        let (mut rt, _rx) = mount_scene(scene, (960.0, 620.0), |_| {});
-        let area = format!("{table}-table-x-scroll");
-        assert_eq!(in_table(&rt, &area, button), !scrolls, "{button}");
-
-        let elements = rt.elements();
-        let bar = elements.iter().any(|e| {
-            e.path.contains(&format!("{area}-scroll-area/scroll-bar"))
-                && e.key.as_deref() == Some("thumb")
-                && is_visible_element(e)
-        });
-        assert_eq!(bar, scrolls, "the scroll bar of {table}");
-        if scrolls {
-            wheel(&mut rt, &area, [1_000.0, 0.0]);
-            assert!(in_table(&rt, &area, button), "{button} after a scroll");
-        }
-    }
-}
-
 /// Catches an empty board whose card runs into the right margin of the page, or fills its height.
 #[test]
-fn an_empty_board_has_the_card_of_every_empty_page() {
+fn the_card_of_an_empty_board_fits_its_contents_and_the_page_margins() {
     let (rt, _rx) = mount_scene("board-empty", (1360.0, 860.0), |_| {});
     let page = rt.presented("board-page").expect("board page").0;
     let card = rt.presented("empty-state").expect("empty state").0;
@@ -784,26 +727,44 @@ fn stress_narrow_tables_long_names_paths_and_armed_confirmations() {
     });
     assert_layout_invariants(&rt, 900.0, 620.0, "stress-loops-list@900x620");
 
-    // 5. Members armed remove confirmation + long binding chip at 900x620.
-    let (rt, _rx) = mount_scene("members", (900.0, 620.0), |s| {
-        if let Some(first) = s.members_ui.members.first() {
-            s.members_ui.confirm_remove = Some(first.id);
-        }
-        if let Some(cfg) = s.configuration.as_mut()
-            && let Some(b) = cfg.bindings.first_mut()
-        {
-            b.name = "very-long-role-binding-identifier-across-projects".to_owned();
-        }
-    });
-    assert_layout_invariants(&rt, 900.0, 620.0, "stress-members-armed@900x620");
+    // 5. Members armed remove confirmation beside one wide binding chip.
+    for &(vw, vh) in VIEWPORTS {
+        let (rt, _rx) = mount_scene("members", (vw, vh), |s| {
+            s.members_ui.confirm_remove = Some(1002);
+            let bindings = &mut s.configuration.as_mut().expect("configuration").bindings;
+            let kept = bindings.iter().position(|b| b.member == 1002);
+            let mut binding = bindings.remove(kept.expect("binding"));
+            binding.role = "maintainer".to_owned();
+            binding.scope = PermissionScope::Project {
+                project: "platform-services".to_owned(),
+            };
+            bindings.retain(|b| b.member != 1002);
+            bindings.push(binding);
+        });
+        assert_layout_invariants(&rt, vw, vh, &format!("stress-members-armed@{vw}x{vh}"));
+        assert!(rt.find("member-remove-1002-confirm").is_some());
+        assert_cells_hold_their_content(&rt, "member-row-1002");
+    }
 
-    // 6. Project access armed standing grant revoke at 900x620.
-    let (rt, _rx) = mount_scene("project-access", (900.0, 620.0), |s| {
-        if let Some(first) = s.access_ui.grants.first() {
-            s.access_ui.confirm_revoke_grant = Some(first.id.clone());
+    // 6. Project access armed standing grant revoke, by a member whose login doesn't fit.
+    for &(vw, vh) in VIEWPORTS {
+        let (rt, _rx) = mount_scene("project-access", (vw, vh), |s| {
+            let grant = &mut s.access_ui.grants[0];
+            grant.member.login = "release-bot-east".to_owned();
+            s.access_ui.confirm_revoke_grant = Some(grant.id.clone());
+        });
+        let context = format!("stress-project-access-armed@{vw}x{vh}");
+        assert_layout_invariants(&rt, vw, vh, &context);
+        assert!(rt.find("grant-revoke-grant-core-approve-confirm").is_some());
+        for row in ["grant-core-approve", "grant-core-retry"] {
+            assert_cells_hold_their_content(&rt, &format!("access-grant-row-{row}"));
         }
-    });
-    assert_layout_invariants(&rt, 900.0, 620.0, "stress-project-access-armed@900x620");
+        let elements = rt.elements();
+        let mut texts = elements.iter();
+        let login = texts.find(|e| e.text.as_deref() == Some("release-bot-east"));
+        let login = login.expect("login");
+        assert!(!login.text_cut || login.help == login.text, "{context}");
+    }
 
     // 7. Remote sign-out confirmation dialog: all 3 buttons fit cleanly inside dialog without clipping or overlap.
     let (rt, _rx) = mount_scene("overview", (900.0, 620.0), |s| {

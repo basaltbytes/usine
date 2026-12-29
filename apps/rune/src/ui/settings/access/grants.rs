@@ -50,11 +50,11 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
         let table = data_table(
             "access-grants",
             [
-                Column::Flex("Operation", 160.0),
+                Column::Flex("Operation", 156.0),
                 Column::Left("Allowed by", 88.0),
                 Column::Left("Created", 88.0),
                 Column::Left("Last used", 88.0),
-                Column::Right("", 116.0),
+                Column::Right("", 120.0),
             ],
         )
         .nested();
@@ -75,6 +75,8 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
                             text(grant.summary.clone())
                                 .font(theme.body_sm())
                                 .color(theme.colors.text)
+                                .shrink()
+                                .min_w(0.0)
                                 .wrap(),
                         )
                         .children((!grant.applies).then(|| {
@@ -153,7 +155,8 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
                         text(grant.member.login.clone())
                             .font(theme.mono_sm())
                             .color(theme.colors.text)
-                            .truncate(),
+                            .truncate()
+                            .help_when_truncated(grant.member.login.clone()),
                     ),
                     row().child(
                         text(day_time_label(&grant.created_at))
