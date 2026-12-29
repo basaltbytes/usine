@@ -590,7 +590,11 @@ exec "$real_flock" "$@"`,
       environment.real_flock = realPath("flock");
       command(
         "flock",
-        `if [ "$1" = -w ] && ! "$real_flock" -n "$3"; then touch "$folder/lock-refused"; fi
+        `if [ -f "$folder/killed" ]; then
+  "$real_flock" -n "$folder/helper.lock" true
+  # Status 1 means that another process holds the lock. Any other failure is an error of the probe.
+  if [ "$?" -eq 1 ]; then touch "$folder/lock-refused"; fi
+fi
 exec "$real_flock" "$@"`,
       );
     }
@@ -676,6 +680,8 @@ exec "$real_flock" "$@"`,
       operatorFiles: existsSync(join(backupRoot, "operator-files")),
       notes: existsSync(join(backupRoot, "backup.notes")),
       migrated: existsSync(join(folder, "migrated")),
+      /** Whether the recovery of `killed-rollback-held-lock` found the lock held. */
+      lockRefused: existsSync(join(folder, "lock-refused")),
       configuration:
         scenario === "bad-backup" || Option.isSome(journal)
           ? []

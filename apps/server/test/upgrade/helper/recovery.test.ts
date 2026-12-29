@@ -41,6 +41,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper recovery (requires GNU tools a
   it("recovers once a process of the killed helper releases the lock", slowCli, () => {
     const result = run("killed-rollback-held-lock");
     expect(result.failed, result.output).toBe(true);
+    expect(result.lockRefused, "the recovery found the lock held").toBe(true);
     expect(result.stopPost.output).toContain("action=start reason=helper-stopped");
     expect(result.previousStarts).toEqual(["settings"]);
     expect(result.running).toBe("@usine/server@1.0.0");
