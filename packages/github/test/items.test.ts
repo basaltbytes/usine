@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Source } from "@usine/core/expression";
 import { Option } from "effect";
-import { gitHubApprovalNotes, needsCiFix } from "../src/items.ts";
+import { gitHubApprovalNotes, gitHubPullRequest, kindStream, needsCiFix } from "../src/items.ts";
 
 describe("needsCiFix", () => {
   it.each([
@@ -21,6 +21,48 @@ describe("needsCiFix", () => {
       );
     },
   );
+});
+
+describe("gitHubPullRequest", () => {
+  const review = (id: number, submittedAt: string | null) => ({
+    author: null,
+    state: submittedAt === null ? "PENDING" : "COMMENTED",
+    body: "",
+    submittedAt,
+    url: `https://github.com/acme/project/pull/7#pullrequestreview-${id}`,
+    commit: null,
+  });
+  const read = (reviews: ReadonlyArray<ReturnType<typeof review>>, kind: "issue" | "pr" = "pr") =>
+    gitHubPullRequest(kindStream(kind), {
+      additions: 412,
+      deletions: 30,
+      changedFiles: 9,
+      headRefOid: "a".repeat(40),
+      reviews: { totalCount: reviews.length, nodes: [...reviews] },
+    });
+
+  // Catches a link to an older review, or to one that its author hasn't submitted.
+  it("links the newest submitted review", () => {
+    const reading = read([
+      review(2, "2026-12-29T12:00:00Z"),
+      review(1, "2026-12-29T10:00:00Z"),
+      review(3, null),
+    ]);
+    assert(Option.isSome(reading));
+    assert.strictEqual(
+      Option.getOrNull(reading.value.latestReview)?.href,
+      "https://github.com/acme/project/pull/7#pullrequestreview-2",
+    );
+    const { additions, deletions, changedFiles, head } = reading.value.size;
+    assert.deepStrictEqual(
+      [additions, deletions, changedFiles, head],
+      [412, 30, 9, "a".repeat(40)],
+    );
+  });
+
+  it("reads nothing from an issue", () => {
+    assert.isTrue(Option.isNone(read([], "issue")));
+  });
 });
 
 describe("gitHubApprovalNotes", () => {

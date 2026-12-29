@@ -2,7 +2,17 @@ import { LabelTimeline, readLabelEvents } from "./label-events.ts";
 import { canonicalContent } from "./content.ts";
 import { GitHubItemNumber } from "../item.ts";
 import { CommitSha, RepositoryName, splitRepositoryName } from "@usine/core/repository";
-import { Array as Arr, Clock, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
+import {
+  Array as Arr,
+  Clock,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Schema,
+  Struct,
+} from "effect";
 import { Digest } from "effect/crypto";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { GitHubIdentity } from "../identity/identity.ts";
@@ -630,9 +640,18 @@ export class GitHubPolling extends Context.Service<
                 timelineItems,
               ),
             };
+            // Hashes and the Run IDs built from them stay those of payloads without review URLs, so
+            // an upgrade opens no Run for an unchanged pull request.
+            const hashed = {
+              ...completePayload,
+              reviews: {
+                ...completePayload.reviews,
+                nodes: completePayload.reviews.nodes.map((review) => Struct.omit(review, ["url"])),
+              },
+            };
             return PullRequestSnapshot.make({
               payload: completePayload,
-              contentHash: yield* contentHash(completePayload),
+              contentHash: yield* contentHash(hashed),
             });
           }),
       );
