@@ -1,4 +1,5 @@
-import { Context, Data, type Effect, Struct } from "effect";
+import type { PullRequestSize } from "@usine/core/pull-request";
+import { Context, Data, type Effect, type Option, Struct } from "effect";
 import type { Submission } from "./engine/submission.ts";
 
 const ADMISSION_SETTING_KEYS = [
@@ -45,7 +46,14 @@ export const savedSettings = (source: AdmissionSettings): AdmissionSettings =>
  *   and the next reconcile rechecks it.
  */
 export type TriggerRecheck = Data.TaggedEnum<{
-  Matches: { readonly settings: AdmissionSettings };
+  Matches: {
+    readonly settings: AdmissionSettings;
+    /**
+     * The pull request's size in the state that the recheck read. Without it, the Run records the
+     * size in the stored projection, which can be older.
+     */
+    readonly size?: Option.Option<PullRequestSize>;
+  };
   NoLongerMatches: {};
   ItemGone: {};
   Undetermined: { readonly settings: AdmissionSettings };

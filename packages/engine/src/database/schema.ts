@@ -219,6 +219,9 @@ export const cycleReservations = snakeCase.table(
     generation: integer().notNull(),
     loop: text().$type<LoopName>().notNull(),
     refundJson: text({ mode: "json" }).$type<unknown>(),
+    // The size of the pull request when the Run opened, or null for an Item that isn't a pull
+    // request, a source that reports no size, and older Runs.
+    sizeJson: text({ mode: "json" }).$type<unknown>(),
   },
   (table) => [
     index("usine_cycle_reservations_item").on(table.itemKey, table.generation, table.loop),

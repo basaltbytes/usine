@@ -12,6 +12,7 @@ import {
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { LoopName, LoopOutcome, OutcomeName } from "@usine/core/loop";
 import { ItemKey } from "@usine/core/item";
+import { PullRequestSize } from "@usine/core/pull-request";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepResult } from "@usine/core/step/result";
@@ -251,6 +252,93 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
           assert.strictEqual(counts.admitted, 1);
           assert.strictEqual(counts.completed, 1);
           assert.strictEqual(counts.refunded, 1);
+        }),
+      ),
+    );
+
+    // Catches a queued run that records the size from before the previous run's push, a run that
+    // never started counted as the first, and sizes of an earlier cycle.
+    it.effect("records the pull request's size when each run of the cycle opens", () =>
+      withPersistence(
+        adapter,
+        Effect.gen(function* () {
+          const store = yield* RunStore;
+          const budgets = yield* CycleBudgets;
+          const items = yield* ItemProjectionWriter;
+          const { itemKey } = lifecycleSubmission;
+          const size = (additions: number, head: string) =>
+            PullRequestSize.make({
+              additions,
+              deletions: 30,
+              changedFiles: 4,
+              head: CommitSha.make(head.repeat(40)),
+            });
+          const observe = (seen: PullRequestSize) =>
+            items.upsert(
+              ItemProjection.make({
+                itemKey,
+                repository: Option.none(),
+                source: PluginName.make("test"),
+                stream: StreamName.make("test.pr"),
+                ordinal: 1,
+                contentHash: ItemContentHash.make(seen.head),
+                payload: { size: { ...seen } },
+              }),
+            );
+          const finish = (runId: RunId) =>
+            Effect.gen(function* () {
+              const attempt = yield* begin(runId);
+              yield* store.finishAttempt(
+                attempt,
+                Result.succeed(done),
+                "UnlessUnmatched",
+                noGreenLabels,
+              );
+            });
+          const [canceled, first, second, third] = ["canceled", "first", "second", "third"].map(
+            (id) => RunId.make(id),
+          );
+          assert(canceled && first && second && third);
+
+          yield* observe(size(100, "a"));
+          yield* store.recordAndClaim(cycle(canceled, 3), canceled);
+          yield* store.cancel(canceled);
+          yield* observe(size(412, "b"));
+          yield* store.recordAndClaim(cycle(first, 3), first);
+          yield* finish(first);
+          yield* observe(size(900, "c"));
+          yield* store.recordAndClaim(cycle(second, 3), second);
+          const attempt = yield* begin(second);
+          yield* store.recordAndClaim(cycle(third, 3), third);
+          yield* store.finishAttempt(
+            attempt,
+            Result.succeed(done),
+            "UnlessUnmatched",
+            noGreenLabels,
+          );
+          const [pending] = yield* store.queuesAfter(second);
+          assert(pending !== undefined);
+          // The queue's recheck read the pull request after the second run pushed to it.
+          const claimed = yield* store.claimQueued(
+            pending.queued.submission,
+            third,
+            Option.some(size(1303, "d")),
+          );
+          assert(Option.isSome(claimed));
+          yield* finish(third);
+
+          const recorded = yield* budgets.runSizes(itemKey);
+          assert.deepStrictEqual(recorded, [
+            { runId: first, size: Option.some(size(412, "b")) },
+            { runId: second, size: Option.some(size(900, "c")) },
+            { runId: third, size: Option.some(size(1303, "d")) },
+          ]);
+
+          const blocked = yield* store.recordAndClaim(cycle("fourth", 3), RunId.make("fourth"));
+          assert(blocked.result._tag === "CycleBlocked");
+          yield* budgets.reset(blocked.result.ask.id, cycle("reset", 3).event);
+          const afterReset = yield* budgets.runSizes(itemKey);
+          assert.deepStrictEqual(afterReset, []);
         }),
       ),
     );

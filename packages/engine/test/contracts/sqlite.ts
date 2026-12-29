@@ -2,7 +2,8 @@ import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { BillingPools, type PoolDescriptor } from "@usine/core/agent/pool";
 import { InstanceDirectory } from "@usine/core/instance";
-import { DateTime, Effect, FileSystem, Layer, Option } from "effect";
+import { PullRequestSize } from "@usine/core/pull-request";
+import { DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
@@ -11,7 +12,7 @@ import { AttentionAcknowledgements } from "../../src/attention/attention.ts";
 import { BoardMoves } from "../../src/board-moves/board-moves.ts";
 import { PullRequestMerges } from "../../src/pull-request-merges/pull-request-merges.ts";
 import { CursorStore } from "../../src/cursor/cursor.ts";
-import { CycleBudgets } from "../../src/cycle-budget/cycle-budget.ts";
+import { CycleBudgets, PullRequestSizes } from "../../src/cycle-budget/cycle-budget.ts";
 import { localSqliteLayer } from "../../src/database/local-sqlite.ts";
 import { EnginePersistenceError } from "../../src/engine/error.ts";
 import {
@@ -83,6 +84,11 @@ const failures = Layer.effect(
   }),
 );
 
+const decodeSize = Schema.decodeUnknownOption(Schema.Struct({ size: PullRequestSize }));
+const sizes = Layer.succeed(PullRequestSizes)({
+  read: ({ payload }) => Option.map(decodeSize(payload), ({ size }) => size),
+});
+
 export const sqliteAdapter: PersistenceAdapter = {
   name: "sqlite",
   fixture: Effect.gen(function* () {
@@ -113,7 +119,7 @@ export const sqliteAdapter: PersistenceAdapter = {
           seedLabelChange,
           failures,
         ).pipe(
-          Layer.provide([localSqliteLayer(directory), Layer.succeed(BillingPools)(pools)]),
+          Layer.provide([localSqliteLayer(directory), Layer.succeed(BillingPools)(pools), sizes]),
           Layer.provide([NodeServices.layer, NodeCrypto.layer]),
         ),
       );

@@ -20,6 +20,7 @@ import { Event } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
 import { LoopName, type LoopOutcome, type OutcomeName } from "@usine/core/loop";
 import type { OperatorActor } from "@usine/core/operator";
+import type { PullRequestSize } from "@usine/core/pull-request";
 import { RunId } from "@usine/core/run";
 import { ApprovalSource } from "@usine/core/run/approval";
 import { type WorkerKind, WorkerName } from "@usine/core/worker";
@@ -330,11 +331,13 @@ export class RunStore extends Context.Service<
     readonly cancel: (runId: RunId) => Effect.Effect<CancelOutcome, RunStoreError>;
     /**
      * Opens the queued Event's Run as `runId` if the item admits it, or returns `None`. The
-     * Event keeps the Loop settings of `submission`, which a recheck may have refreshed.
+     * Event keeps the Loop settings of `submission`, which a recheck may have refreshed. The Run
+     * records `size`, or without it the size in the Item's projection.
      */
     readonly claimQueued: (
       submission: Submission,
       runId: RunId,
+      size?: Option.Option<PullRequestSize>,
     ) => Effect.Effect<Option.Option<RunId>, RunStoreError>;
     /**
      * Records an executor result if `attempt` is still the Run's open Attempt, committing its

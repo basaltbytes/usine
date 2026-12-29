@@ -26,6 +26,7 @@ import {
   type CycleBudgetAskCloseReason,
   CycleBudgetReset,
   CycleBudgetResetRejectedError,
+  type CycleRunSize,
 } from "./model.ts";
 import { cycleQueries } from "./queries.ts";
 
@@ -52,6 +53,13 @@ export class CycleBudgets extends Context.Service<
       askId: CycleBudgetAskId,
     ) => Effect.Effect<Option.Option<RepositoryName>, EnginePersistenceError>;
     readonly asks: Effect.Effect<ReadonlyArray<CycleBudgetAsk>, EnginePersistenceError>;
+    /**
+     * Returns the Item's Runs of the current cycle generation that started, in the order that they
+     * started, each with the pull request's size when the Run opened.
+     */
+    readonly runSizes: (
+      itemKey: ItemKey,
+    ) => Effect.Effect<ReadonlyArray<CycleRunSize>, EnginePersistenceError>;
     /**
      * Records the answer to the Ask and requests fresh trigger evaluation. Returns the blocked CI
      * fix Events that the reset moved into the new cycle generation. Repeated calls are idempotent
@@ -127,6 +135,14 @@ export class CycleBudgets extends Context.Service<
             ),
           ),
       ).pipe(Effect.withSpan("CycleBudgets.asks"));
+      const runSizes = (itemKey: ItemKey) =>
+        queries
+          .runSizes(itemKey)
+          .pipe(
+            Effect.mapError((cause) =>
+              EnginePersistenceError.make({ operation: "read cycle run sizes", cause }),
+            ),
+          );
       const resetRepository = Effect.fn("CycleBudgets.resetRepository")(function* (
         askId: CycleBudgetAskId,
       ) {
@@ -405,6 +421,7 @@ export class CycleBudgets extends Context.Service<
       return {
         generation,
         asks,
+        runSizes,
         resetRepository,
         reset,
         close,
@@ -420,4 +437,6 @@ export {
   CycleBudgetAskCloseReason,
   CycleBudgetReset,
   CycleBudgetResetRejectedError,
+  CycleRunSize,
+  PullRequestSizes,
 } from "./model.ts";
