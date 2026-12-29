@@ -11,7 +11,7 @@ import { Message, MessageCode } from "@usine/core/message";
 import { ChangeNotice } from "@usine/api/changes";
 import { PostedView } from "@usine/api/conversation";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { cdp, page, userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import {
   conversationBrowser,
   type ConversationBrowser,
@@ -23,6 +23,7 @@ import { invalidateChanges } from "~/lib/changes";
 import {
   ada,
   answered,
+  answeredConversation,
   conversationId,
   conversationOf,
   conversationProject,
@@ -34,6 +35,7 @@ import {
   queued,
   reportedUsage,
   running,
+  secondConversation,
   stepEvents,
   supervisorCalls,
   turnEvents,
@@ -105,23 +107,6 @@ afterEach(() => {
   document.documentElement.classList.remove("dark");
   browser.close();
 });
-
-const answeredConversation = (fields?: { readonly id: string; readonly title: string }) =>
-  conversationOf(
-    [
-      {
-        turn: "t-1",
-        member: ada,
-        text: "Why is run 7431 waiting?",
-        minute: 1,
-        state: answered(1),
-        answer: "It waits for approval.",
-      },
-    ],
-    fields,
-  );
-const secondConversation = () =>
-  answeredConversation({ id: "c-2", title: "Which loops are paused?" });
 
 it("shows that a turn started a new session above that turn only", async () => {
   server.conversations.set(
@@ -244,39 +229,6 @@ it("marks unread rows and counts them, moves with j and k, and marks a conversat
   await expect.poll(inboxButtonName).toBe("Ask the supervisor");
   await expect.element(unreadRow).not.toBeInTheDocument();
   await expect.poll(() => server.reads.get(conversationId)).toBe(2);
-});
-
-it("shows the unread count clear of the filter button and starts a conversation on a 320px touch screen", async () => {
-  server.conversations.set(conversationId, answeredConversation());
-  server.conversations.set("c-2", secondConversation());
-  await page.viewport(320, 840);
-  // Chromium reports a coarse pointer while it emulates touch.
-  await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true });
-  try {
-    expect(matchMedia("(pointer: coarse)").matches).toBe(true);
-    const router = await mount("/tokens?conversation=inbox");
-    const count = list().getByText("2 unread");
-    await expect.element(count).toBeVisible();
-    const filter = list().getByRole("button", { name: "Filter conversations" });
-    await expect.element(filter).toBeVisible();
-    const countOverlapsFilter = () => {
-      const a = count.element().getBoundingClientRect();
-      const b = filter.element().getBoundingClientRect();
-      return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    };
-    await expect.poll(countOverlapsFilter).toBe(false);
-    const start = list().getByRole("button", { name: "New conversation" });
-    await expect.element(start).toBeVisible();
-    const hit = () => {
-      const { x, y, width, height } = start.element().getBoundingClientRect();
-      return document.elementFromPoint(x + width / 2, y + height / 2)?.closest("button");
-    };
-    await expect.poll(hit).toBe(start.element());
-    await start.click();
-    await expect.poll(() => router.state.location.search).toHaveProperty("conversation", "new");
-  } finally {
-    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
-  }
 });
 
 it("archives a conversation from its row's menu and finds it under Archived", async () => {
