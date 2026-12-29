@@ -13,6 +13,13 @@ import { HostLoginLock, WorkingDirectory } from "../../src/runtime.ts";
 
 export const noLoginLock = Layer.succeed(HostLoginLock)({ withLock: () => (effect) => effect });
 
+/** The variables that a host login needs, spelled out so that a changed default fails a test. */
+export const LOGIN_DEFAULTS = {
+  AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+  AGY_ACP_FORCE_FILE_STORAGE: "1",
+  AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+};
+
 export const neonBrain = (effort = "high", model = "gemini-4-neon") =>
   BrainSpec.make({
     harness: Harness.make("antigravity"),
@@ -104,9 +111,11 @@ export const makeAntigravitySpec = (options?: {
     worker: options?.worker ?? WorkerName.make("local"),
     machine: options?.machine ?? Option.none(),
     cwd: WorkingDirectory.make("/tmp/workspace"),
-    environment: options?.environment ?? {
-      GEMINI_API_KEY: "test-key",
-      GOOGLE_GEMINI_BASE_URL: "http://llm.gw.test/google",
-    },
+    // Admission takes a session with GEMINI_API_KEY as an API-key session.
+    environment:
+      options?.environment ??
+      (options?.credential === "host-login"
+        ? {}
+        : { GEMINI_API_KEY: "test-key", GOOGLE_GEMINI_BASE_URL: "http://llm.gw.test/google" }),
   });
 };

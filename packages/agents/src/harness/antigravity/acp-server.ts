@@ -89,6 +89,7 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 const encoder = new TextEncoder();
 const EXIT_REPORT_GRACE = "1 second";
 const BRIDGE_READY_TIMEOUT = "30 seconds";
+const OWNER_READY_TIMEOUT = "60 seconds";
 
 /** Normalizes a POSIX path by stripping trailing slashes (preserving root `/`). */
 const trimSlash = (value: string): string =>
@@ -749,7 +750,22 @@ const makeAntigravityAcpServer = Effect.gen(function* () {
               new Error("connection closing"),
             );
           }
-          const generation = yield* handle.generation;
+          // Known from the first connection to the remote process owner on, so later reconnections
+          // never wait here.
+          const generation = yield* handle.generation.pipe(
+            Effect.timeoutOrElse({
+              duration: OWNER_READY_TIMEOUT,
+              orElse: () =>
+                Effect.fail(
+                  operationError(
+                    operation,
+                    request,
+                    `usine could not start the Antigravity ACP server on the worker within ${OWNER_READY_TIMEOUT}`,
+                    new Error("process owner ready timeout"),
+                  ),
+                ),
+            }),
+          );
           if (options?.timeout === "none") {
             const seq = yield* Ref.getAndUpdate(nextLongId, (n) => n + 1);
             const id: number | string = Option.match(generation, {

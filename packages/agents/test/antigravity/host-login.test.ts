@@ -28,7 +28,7 @@ import {
   Sink,
   Stream,
 } from "effect";
-import { ChildProcessSpawner } from "effect/process";
+import { type ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 import { LocalProcess, RemoteShell } from "../../src/child-host/child-host.ts";
 import { ChildProcessLost } from "../../src/child-host/process.ts";
@@ -42,10 +42,7 @@ import type {
   AntigravityConnection,
   AntigravityNotification,
 } from "../../src/harness/antigravity/connection.ts";
-import {
-  ANTIGRAVITY_CLI_VERSION,
-  ANTIGRAVITY_HOST_LOGIN_ENV,
-} from "../../src/harness/antigravity/descriptor.ts";
+import { ANTIGRAVITY_CLI_VERSION } from "../../src/harness/antigravity/descriptor.ts";
 import { admitBrain, AdmissionContext } from "../../src/harness/admission.ts";
 import { catalog } from "../../src/harness/catalog.ts";
 import { continuationPolicy } from "../../src/harness/continuation.ts";
@@ -60,7 +57,13 @@ import {
   WorkingDirectory,
 } from "../../src/runtime.ts";
 import { collectLogs } from "../logs.ts";
-import { makeAntigravitySpec, neonBrain, noLoginLock, sampleSession } from "./support.ts";
+import {
+  LOGIN_DEFAULTS,
+  makeAntigravitySpec,
+  neonBrain,
+  noLoginLock,
+  sampleSession,
+} from "./support.ts";
 
 const encoder = new TextEncoder();
 const decodeBase64 = (value: string): string => Buffer.from(value, "base64").toString("utf8");
@@ -112,36 +115,70 @@ const acpServer = (open: AntigravityAcpServer["Service"]["open"]) =>
     open,
   });
 
-/** A signed-in or signed-out `agy`, by the exit code of `agy login --status`. */
+/** Reads the variables that a remote command gets as the first line of its standard input. */
+const stdinVariables = (options: ChildProcess.CommandOptions) => {
+  const stdin = Predicate.hasProperty(options.stdin, "stream") ? options.stdin.stream : undefined;
+  if (!Stream.isStream(stdin)) return Effect.succeed({});
+  return stdin.pipe(
+    Stream.decodeText(),
+    Stream.mkString,
+    Effect.map((text) =>
+      Object.fromEntries(
+        Array.from(decodeBase64(text).matchAll(/export (\w+)='([^']*)'/gu), ([, name, value]) => [
+          name,
+          value,
+        ]),
+      ),
+    ),
+  );
+};
+
+/**
+ * A signed-in or signed-out `agy`, by the exit code of `agy login --status`. While `unreachable`
+ * returns true for a command line, the SSH client exits with 255 instead. `env` has the variables
+ * that the command gets: those of a remote command come from its standard input.
+ */
 const agyCli = (options: {
   readonly status: number;
   readonly stderr?: string;
   readonly version?: string;
+  readonly unreachable?: (line: string) => boolean;
 }) => {
   const commands: Array<{ readonly line: string; readonly env: unknown }> = [];
   const layer = Layer.succeed(ChildProcessSpawner.ChildProcessSpawner)(
     ChildProcessSpawner.make((command) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         assert(command._tag === "StandardCommand");
         const args = command.args.map((arg) =>
           Redacted.isRedacted(arg) ? Redacted.value(arg) : arg,
         );
         const line = [command.command, ...args].join(" ");
-        commands.push({ line, env: command.options.env });
+        const unreachable = options.unreachable?.(line) ?? false;
+        const env =
+          command.command !== "ssh"
+            ? command.options.env
+            : unreachable
+              ? {}
+              : yield* stdinVariables(command.options);
+        commands.push({ line, env });
         const isStatus = line.includes("--status");
-        const stdout = line.includes("'node'")
-          ? "v24.0.0"
-          : isStatus
-            ? ""
-            : `agy ${options.version ?? ANTIGRAVITY_CLI_VERSION}`;
+        const stdout = unreachable
+          ? ""
+          : line.includes("'node'")
+            ? "v24.0.0"
+            : isStatus
+              ? ""
+              : `agy ${options.version ?? ANTIGRAVITY_CLI_VERSION}`;
+        const stderr = unreachable ? "No route to host" : isStatus ? (options.stderr ?? "") : "";
+        const exitCode = unreachable ? 255 : isStatus ? options.status : 0;
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(1),
-          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(isStatus ? options.status : 0)),
+          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
           isRunning: Effect.succeed(false),
           kill: () => Effect.void,
           stdin: Sink.drain,
           stdout: Stream.make(encoder.encode(stdout)),
-          stderr: Stream.make(encoder.encode(isStatus ? (options.stderr ?? "") : "")),
+          stderr: Stream.make(encoder.encode(stderr)),
           all: Stream.empty,
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
@@ -242,7 +279,7 @@ describe("Antigravity file-backed host login", () => {
         yield* launch("api-key", apiKey, unusedLoginLock);
         assert.deepStrictEqual(
           opened.map(({ environment }) => environment),
-          [{ ...ANTIGRAVITY_HOST_LOGIN_ENV, ...hostLogin }, apiKey],
+          [{ ...LOGIN_DEFAULTS, ...hostLogin }, apiKey],
         );
       }),
     ),
@@ -403,6 +440,29 @@ describe("Antigravity file-backed host login", () => {
       assert.strictEqual(remote.capability, "login");
       assert.include(remote.message, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login --no-browser");
 
+      const overrides = { AGY_CLI_DISABLE_AUTO_UPDATE: "false" };
+      yield* runtime.preflight(
+        neonBrain(),
+        remoteProbe({
+          host: RemoteShell.make({
+            ...remoteHost,
+            stdinEnvironment: {
+              AGY_CLI_DISABLE_AUTO_UPDATE: Redacted.make(overrides.AGY_CLI_DISABLE_AUTO_UPDATE),
+            },
+          }),
+        }),
+      );
+      const overSsh = cli.commands.filter(({ line }) => line.includes("'agy'"));
+      assert.deepStrictEqual(
+        overSsh.map(({ line, env }) => [line.includes("'login' '--status'"), env]),
+        [
+          [false, LOGIN_DEFAULTS],
+          [true, LOGIN_DEFAULTS],
+          [false, { ...LOGIN_DEFAULTS, ...overrides }],
+          [true, { ...LOGIN_DEFAULTS, ...overrides }],
+        ],
+      );
+
       cli.commands.length = 0;
       const local = yield* runtime.preflight(
         neonBrain(),
@@ -413,7 +473,7 @@ describe("Antigravity file-backed host login", () => {
         }),
       );
       assert.strictEqual(local._tag, "HarnessUnavailableError");
-      const env = { ...ANTIGRAVITY_HOST_LOGIN_ENV, PATH: "/usr/bin" };
+      const env = { ...LOGIN_DEFAULTS, PATH: "/usr/bin" };
       assert.deepStrictEqual(cli.commands, [
         { line: "agy --version", env },
         { line: "agy login --status", env },
@@ -487,7 +547,7 @@ describe("Antigravity file-backed host login", () => {
         ModelId.make("gemini-4-carbon"),
         ModelId.make("gemini-3.1-pro"),
       ]);
-      assert.deepStrictEqual(opened, [{ ...ANTIGRAVITY_HOST_LOGIN_ENV, ...proxy }]);
+      assert.deepStrictEqual(opened, [{ ...LOGIN_DEFAULTS, ...proxy }]);
     }),
   );
 
@@ -522,6 +582,62 @@ describe("Antigravity file-backed host login", () => {
     }),
   );
 
+  for (const { outage, unreachable, readiness } of [
+    { outage: "the worker", unreachable: () => true, readiness: "SessionOperationError" },
+    {
+      outage: "only the ACP server",
+      unreachable: (line: string) => line.includes("/tmp/workspace"),
+      readiness: "HarnessReady",
+    },
+  ])
+    it.effect(`fails a launch that can't reach ${outage}, then runs the waiting preflight`, () => {
+      const logs = collectLogs(["Info"]);
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const { lock, queued } = yield* makeLoginLock;
+          const cli = agyCli({ status: 0, unreachable });
+          const runtime = yield* antigravityRuntime.pipe(
+            Effect.provide([
+              antigravityAcpServerLive.pipe(Layer.provide(cli.layer)),
+              Layer.succeed(HostLoginLock, lock),
+              cli.layer,
+            ]),
+          );
+          const machine = Option.some(MachineId.make("m-1"));
+          const spec = makeAntigravitySpec({
+            credential: "host-login",
+            remote: true,
+            worker,
+            machine,
+          });
+          const launch = yield* openSession(runtime, spec).pipe(Effect.flip, Effect.forkScoped);
+          yield* Queue.take(queued);
+          const check = yield* runtime
+            .preflight(neonBrain(), remoteProbe({ machine }))
+            .pipe(Effect.catch(Effect.succeed), Effect.forkScoped);
+          yield* Queue.take(queued);
+          const probes = () => cli.commands.filter(({ line }) => line.includes("--version"));
+
+          yield* TestClock.adjust("59 seconds");
+          assert.isUndefined(launch.pollUnsafe());
+          assert.lengthOf(probes(), 0);
+          const text = inspect(logs.records, { depth: Infinity, breakLength: Infinity });
+          assert.include(
+            text,
+            "'Waiting for the host login lock to check the Antigravity login', { harness: 'antigravity', worker: 'ssh-worker', machine: 'm-1' }",
+          );
+
+          yield* TestClock.adjust("10 seconds");
+          const failure = yield* Fiber.join(launch);
+          assert.include(failure.message, "within 60 seconds");
+          assert.strictEqual((yield* Fiber.join(check))._tag, readiness);
+          const attempts = cli.commands.length;
+          yield* TestClock.adjust("5 minutes");
+          assert.lengthOf(cli.commands, attempts, "the failed launch stops connecting");
+        }),
+      ).pipe(Effect.provide(logs.layer));
+    });
+
   it.effect(
     "keeps launches and preflights of one login waiting until a slow startup succeeds",
     () =>
@@ -538,10 +654,12 @@ describe("Antigravity file-backed host login", () => {
                       Effect.succeed(acpReply(method)).pipe(
                         Effect.delay(
                           method === "initialize"
-                            ? "25 seconds"
+                            ? "15 seconds"
                             : method === "session/new"
-                              ? "45 seconds"
-                              : 0,
+                              ? "20 seconds"
+                              : method === "session/set_mode"
+                                ? "35 seconds"
+                                : 0,
                         ),
                       ),
                   })

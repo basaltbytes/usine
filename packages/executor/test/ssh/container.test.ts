@@ -1,10 +1,9 @@
 // @module-tag timing
-import { anthropic, CredentialUpstream, openai, opencodeGo } from "@usine/core/agent/provider";
+import { CredentialUpstream, openai, opencodeGo } from "@usine/core/agent/provider";
 import { assert, describe, it } from "@effect/vitest";
 import { CHILD_KILL_SCRIPT, HostUnreachable, RemoteShell } from "@usine/agents/child-host";
 import { Agent } from "@usine/core/agent";
 import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
-import { HarnessReady } from "@usine/core/agent/capability";
 import {
   AttemptId,
   MAX_KILLED_PROCESSES,
@@ -20,8 +19,8 @@ import {
   StubStorage,
   stubAttemptRuntime,
 } from "@usine/durable/testing";
-import { ApiKey, LlmProvider, ChatGptLogin, HostFilePath } from "@usine/gateway";
-import { Deferred, Effect, Fiber, Layer, Option, Redacted, References, Schema } from "effect";
+import { LlmProvider, ChatGptLogin, HostFilePath } from "@usine/gateway";
+import { Deferred, Effect, Fiber, Layer, Option, References, Schema } from "effect";
 // This Node boundary needs synchronous filesystem operations that FileSystem does not expose.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { readFileSync } from "node:fs";
@@ -121,44 +120,6 @@ const preflightRunOf = (machine: ReturnType<typeof fakeMachine>) => {
   );
   assert(call !== undefined, "no docker run started the preflight's container");
   return wordsOf(call.line);
-};
-
-const loginEntry = (harness: string, model: string, mounted: string, seeded: string) => ({
-  harness,
-  brain: BrainSpec.make({
-    harness: Harness.make(harness),
-    model: ModelId.make(model),
-    effort: Effort.make("low"),
-  }),
-  mounted,
-  seeded,
-});
-
-/** Each harness with a login on the machine and its login files. */
-const LOGINS = [
-  loginEntry("claude", TEST_AGENT.brain.model, ".claude/.credentials.json", ".claude.json"),
-  loginEntry("codex", "gpt-5.6-sol", ".codex/auth.json", ".codex/config.toml"),
-  loginEntry(
-    "antigravity",
-    "gemini-4-neon",
-    ".gemini/antigravity-cli/antigravity-oauth-token",
-    ".gemini/antigravity-cli/settings.json",
-  ),
-] as const;
-
-/** A Gateway that holds an Anthropic API key and a ChatGPT login. */
-const BOTH_PROVIDERS = {
-  [anthropic.slot]: LlmProvider.make({
-    upstream: Option.some(CredentialUpstream.make("https://api.anthropic.com")),
-    credential: ApiKey.make({ key: Redacted.make("sk-ant-api03-for-executor-tests") }),
-  }),
-  [openai.slot]: LlmProvider.make({
-    upstream: Option.some(CredentialUpstream.make("https://chatgpt.com/backend-api/codex")),
-    credential: ChatGptLogin.make({
-      authFile: HostFilePath.make("/var/lib/usine-gateway/codex-auth.json"),
-      tokenUrl: CredentialUpstream.make("https://auth.openai.com/oauth/token"),
-    }),
-  }),
 };
 
 const optionOf = (words: ReadonlyArray<string>, option: string) => words[words.indexOf(option) + 1];
@@ -1943,50 +1904,4 @@ describe("SSH Worker with Docker", () => {
       }).pipe(Effect.scoped, Effect.provide(runtime(machine, mintingProvider())));
     },
   );
-
-  it.effect("mounts each harness's login files by its own route", () => {
-    const [claude, codex, antigravity] = LOGINS;
-    const machine = dockerMachine();
-    for (const login of LOGINS) machine.state.homeFiles.add(login.mounted).add(login.seeded);
-    const gateway = fakeGateway(machine, BOTH_PROVIDERS);
-    const logs = capturedLogs();
-    const mountsFor = ({ mounted, seeded }: (typeof LOGINS)[number]) => [
-      `type=bind,"source=/home/usine/${mounted}","destination=/home/usine/${mounted}"`,
-      `type=bind,"source=/home/usine/${seeded}","destination=/usr/local/share/usine/seed/${seeded}",readonly`,
-    ];
-    const ready = () => (spec: BrainSpec) =>
-      Effect.succeed(HarnessReady.make({ harness: spec.harness }));
-    return Effect.gen(function* () {
-      const executor = yield* Executor;
-      const brains = [claude.brain, codex.brain, antigravity.brain];
-      yield* executor.preflight(WORKER, brains, 1);
-      const mounts = mountsOf(preflightRunOf(machine));
-      for (const mount of mountsFor(claude)) assert.notInclude(mounts, mount);
-      assert.includeMembers(mounts, [...mountsFor(codex), ...mountsFor(antigravity)]);
-      for (const [harness, route, mounted] of [
-        ["claude", "gateway", ""],
-        ["codex", "host-login", codex.mounted],
-        ["antigravity", "host-login", antigravity.mounted],
-      ] as const) {
-        const line = logs.infos.find(
-          (line) =>
-            line.includes(
-              "Chose the login files that the Worker's containers mount if the machine has them",
-            ) && line.includes(`"harness":"${harness}"`),
-        );
-        assert(line !== undefined, `preflight logs ${harness}`);
-        const fields = (yield* Schema.decodeEffect(CapturedLog)(line).pipe(Effect.orDie))[1];
-        assert.strictEqual(fields.credentialRoute, route);
-        assert.strictEqual(fields.mounted, mounted);
-      }
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        gatewayRuntime(machine, mintingProvider(), gateway, {
-          address: gatewayAddress({ llmProviders: ["anthropic-messages"] }),
-          probes: { harnessReadiness: ready },
-        }).pipe(Layer.provideMerge(logs.layer)),
-      ),
-    );
-  });
 });

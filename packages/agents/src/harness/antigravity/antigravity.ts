@@ -162,7 +162,9 @@ const makeAntigravitySessions = Effect.gen(function* () {
   /**
    * Opens an ACP connection, initializes or resumes the session, and applies model/mode config.
    * A host-login session keeps the worker's login lock until the startup succeeds, or until its
-   * process stopped after a failure or an interruption.
+   * connection closed after a failure or an interruption. The close tries to stop the process and
+   * logs a failed stop. When usine shuts down, it detaches from a remote process instead, which
+   * keeps running until its owner's lease expires.
    */
   const startAcpSession = Effect.fn("AntigravityRuntime.startAcpSession")(function* (
     spec: SessionSpec,

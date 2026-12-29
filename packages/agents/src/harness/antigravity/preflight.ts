@@ -208,8 +208,19 @@ export const antigravityPreflight = Effect.gen(function* () {
       model: brain.model,
       worker: target.worker,
     });
-    return yield* target.credential === "host-login"
-      ? logins.withLock(brain.harness, target.worker, target.machine)(preflight(brain, target))
-      : preflight(brain, target);
+    if (target.credential !== "host-login") return yield* preflight(brain, target);
+    const fields = {
+      harness: brain.harness,
+      worker: target.worker,
+      ...Option.match(target.machine, { onNone: () => ({}), onSome: (machine) => ({ machine }) }),
+    };
+    yield* Effect.logInfo("Waiting for the host login lock to check the Antigravity login", fields);
+    return yield* Effect.logInfo(
+      "Acquired the host login lock; checking the Antigravity login",
+      fields,
+    ).pipe(
+      Effect.andThen(preflight(brain, target)),
+      logins.withLock(brain.harness, target.worker, target.machine),
+    );
   });
 });

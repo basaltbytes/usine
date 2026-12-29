@@ -39,7 +39,6 @@ import type {
 import {
   ANTIGRAVITY_CLI_VERSION,
   ANTIGRAVITY_HOME,
-  ANTIGRAVITY_HOST_LOGIN_ENV,
   antigravityPlan,
 } from "../../src/harness/antigravity/descriptor.ts";
 import {
@@ -66,6 +65,7 @@ import {
   WorkingDirectory,
 } from "../../src/runtime.ts";
 import {
+  LOGIN_DEFAULTS,
   makeAntigravitySpec as makeSpec,
   neonBrain,
   noLoginLock,
@@ -567,7 +567,7 @@ describe("Antigravity harness", () => {
       assert.strictEqual(captured.model, ModelId.make("gemini-4-neon"));
       assert.strictEqual(captured.effort, Effort.make("medium"));
       assert.strictEqual(captured.modelProvider, "default");
-      assert.deepStrictEqual(captured.environment, ANTIGRAVITY_HOST_LOGIN_ENV);
+      assert.deepStrictEqual(captured.environment, LOGIN_DEFAULTS);
     }),
   );
 
