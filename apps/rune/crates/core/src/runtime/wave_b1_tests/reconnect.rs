@@ -554,12 +554,26 @@ async fn launch_shows_at_once_an_error_that_a_restart_cannot_explain() {
     }
 }
 
-/// Catches attempts that never end, and a **Retry connection** that gets no time of its own.
+/// Catches a launch that stops when nothing listens on the address yet.
 #[tokio::test]
-async fn refused_connections_end_in_the_error_and_retry_starts_over() {
+async fn launch_tries_again_after_a_refused_connection() {
     let (origin, listener) = loopback().await;
     drop(listener);
-    let app = reconnect_within(origin.clone(), Duration::from_millis(100));
+    let app = reconnect(origin);
+    app.wait_for_phase(0, ServerPhase::Reconnecting).await;
+    app.handle.shutdown_and_wait();
+    let phases = app.phases();
+    assert!(!phases.contains(&ServerPhase::Error), "{phases:?}");
+}
+
+/// Catches attempts that never end, and a **Retry connection** that gets no time of its own.
+///
+/// The server answers each attempt, because Windows takes about two seconds to refuse a
+/// connection, which can use up the whole period.
+#[tokio::test]
+async fn attempts_end_in_the_error_and_retry_starts_over() {
+    let (origin, _) = spawn_mock_server(|_| bad_gateway()).await;
+    let app = reconnect_within(origin.clone(), Duration::from_secs(2));
     app.wait_for_phase(0, ServerPhase::Reconnecting).await;
     let failed = app.wait_for_phase(0, ServerPhase::Error).await;
     assert!(failed.error.unwrap().contains(&origin));
