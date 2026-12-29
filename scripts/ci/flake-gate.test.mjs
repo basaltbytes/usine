@@ -88,26 +88,42 @@ test("the gate skips only timing and git tag changes and repeats other edits", (
   assert.doesNotMatch(mixed.stdout, /(?:added|removed)\.test\.mjs/u);
 });
 
-test("a fast leg runs ten times idle and ten times with a worker per CPU", (t) => {
-  const { cwd, pkg, git, run } = timingFixture(t);
+test("fast tests run ten times idle and ten times with a worker per CPU, in one job or in three", (t) => {
+  const { cwd, git, run } = timingFixture(t);
+  const web = join(cwd, "apps/web");
+  mkdirSync(web);
+  writeFileSync(
+    join(web, "package.json"),
+    JSON.stringify({ name: "web", scripts: { test: "vitest run" } }),
+  );
   git("commit", "--allow-empty", "-qm", "base");
   git("update-ref", "refs/remotes/origin/main", "HEAD");
-  writeFileSync(join(pkg, "test/changed.test.mjs"), '// @module-tag timing\nimport "vitest";\n');
-  git("add", "packages/example/test");
-  git("commit", "-qm", "add test");
+  for (const pkg of ["apps/web", "packages/example"])
+    writeFileSync(join(cwd, pkg, "changed.test.mjs"), "// @module-tag timing\n");
+  git("add", "apps/web", "packages/example/changed.test.mjs");
+  git("commit", "-qm", "add tests");
   writeFileSync(join(cwd, "pnpm"), '#!/bin/sh\nif [ "$1" != turbo ]; then echo test; fi\n', {
     mode: 0o755,
   });
-  const result = run("./flake-gate.mjs", "node");
-  assert.equal(result.status, 0, result.stderr);
-  const lines = result.stdout.trim().split("\n");
-  assert.deepEqual(
-    lines,
-    Array.from({ length: 20 }, (_, i) => {
-      const load = i < 10 ? "idle" : `under load, ${availableParallelism()} workers`;
-      return [`Run ${i + 1} of 20 (${load})`, "test"];
-    }).flat(),
-  );
+  for (const [args, idle, loaded] of [
+    [["node"], 10, 10],
+    // CI passes an empty share for a leg that is one job.
+    [["node", ""], 10, 10],
+    [["web", "1/3"], 4, 3],
+    [["web", "2/3"], 6, 0],
+    [["web", "3/3"], 0, 7],
+  ]) {
+    const result = run("./flake-gate.mjs", ...args);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+      result.stdout.trim().split("\n"),
+      Array.from({ length: idle + loaded }, (_, i) => {
+        const load = i < idle ? "idle" : `under load, ${availableParallelism()} workers`;
+        return [`Run ${i + 1} of ${idle + loaded} (${load})`, "test"];
+      }).flat(),
+      args.join(" "),
+    );
+  }
 });
 
 const minute = 60 * 1000;
@@ -129,74 +145,71 @@ const timedRuns = async (t, minutes, share) => {
     share ? "web" : "node",
     (number, underLoad) => {
       runs.push(`${number} ${underLoad ? "loaded" : "idle"}`);
-      time += minutes(number) * minute;
+      time += minutes(number, underLoad) * minute;
     },
     { share: parseShare(share), summary, now: () => time },
   );
   return { runs, summary: readFileSync(summary, "utf8") };
 };
 
-const timedShares = (t, minutes) =>
-  Promise.all(["1/3", "2/3", "3/3"].map((share) => timedRuns(t, () => minutes, share)));
-
-const loads = (shares) =>
-  shares.map(({ runs }) => {
-    const loaded = runs.filter((run) => run.endsWith("loaded")).length;
-    return `${runs.length - loaded} idle, ${loaded} loaded`;
-  });
-
 test("the gate runs at least three times even when each run takes eight minutes", async (t) => {
   const { runs, summary } = await timedRuns(t, () => 8);
   assert.deepEqual(runs, ["1 idle", "2 idle", "3 loaded"]);
-  assert.match(summary, /node.*3 of 20.*2 idle, 1 under load/u);
+  assert.match(summary, /node.*3 times instead of 20.*2 idle, 1 under load/u);
 });
 
 test("the gate cuts back when runs slow down under load", async (t) => {
   const { runs, summary } = await timedRuns(t, (number) => (number <= 3 ? 2.5 : 3.5));
   assert.deepEqual(runs, ["1 idle", "2 idle", "3 idle", "4 loaded", "5 loaded"]);
-  assert.match(summary, /node.*5 of 20.*3 idle, 2 under load/u);
+  assert.match(summary, /node.*5 times instead of 20.*3 idle, 2 under load/u);
 });
 
 test("the gate reserves one loaded run even if an idle run exhausts the budget", async (t) => {
   const { runs, summary } = await timedRuns(t, (number) => (number === 4 ? 14 : 0.5));
   assert.deepEqual(runs, ["1 idle", "2 idle", "3 idle", "4 idle", "5 loaded"]);
-  assert.match(summary, /node.*5 of 20.*4 idle, 1 under load/u);
+  assert.match(summary, /node.*5 times instead of 20.*4 idle, 1 under load/u);
 });
 
-test("three shares divide the ten idle and ten loaded runs", async (t) => {
-  // A run of 45 seconds is the slowest that lets one job fit all 20 in the budget.
-  for (const minutes of [0.1, 0.75]) {
-    const shares = await timedShares(t, minutes);
-    assert.deepEqual(loads(shares), ["4 idle, 3 loaded", "3 idle, 4 loaded", "3 idle, 3 loaded"]);
-    assert.deepEqual(
-      shares.map(({ summary }) => summary),
-      ["", "", ""],
-    );
-  }
-});
+const counts = (runs) => {
+  const loaded = runs.filter((run) => run.endsWith("loaded")).length;
+  return { idle: runs.length - loaded, loaded };
+};
 
-test("three shares together run as often as one job when the budget cuts the runs", async (t) => {
-  for (const [minutes, total] of [
-    [0.8, 18],
-    [1, 15],
-    [1.5, 10],
-    [2, 7],
+test("three shares together run as often as one job, idle and under load", async (t) => {
+  // Minutes per idle run and per run under load, then the runs of one job.
+  for (const [idleMinutes, loadedMinutes, idle, loaded] of [
+    [0.75, 0.75, 10, 10],
+    [0.8, 0.8, 9, 9],
+    [1, 1, 8, 7],
+    [2, 2, 4, 3],
+    [8, 8, 2, 1],
+    // The idle runs leave time for ten runs under load, although each takes longer.
+    [0.5, 58 / 60, 10, 10],
+    // Share 1 takes more, then fewer, than its three runs under load.
+    [5 / 60, 80 / 60, 10, 10],
+    [0.5, 100 / 60, 10, 6],
+    [1, 2, 8, 3],
+    [100 / 60, 200 / 60, 5, 2],
   ]) {
-    const single = await timedRuns(t, () => minutes);
-    const shares = await timedShares(t, minutes);
-    assert.equal(single.runs.length, total);
-    assert.equal(shares.flatMap(({ runs }) => runs).length, total, `${minutes} minutes`);
+    const message = `${idleMinutes} minutes idle, ${loadedMinutes} under load`;
+    const minutes = (_, underLoad) => (underLoad ? loadedMinutes : idleMinutes);
+    const single = await timedRuns(t, minutes);
+    assert.deepEqual(counts(single.runs), { idle, loaded }, message);
+    const shares = [];
+    for (const share of ["1/3", "2/3", "3/3"]) shares.push(await timedRuns(t, minutes, share));
+    assert.deepEqual(counts(shares.flatMap(({ runs }) => runs)), { idle, loaded }, message);
   }
-  const [, second] = await timedShares(t, 1.5);
-  assert.match(second.summary, /web 2\/3.*3 of 7 times \(2 idle, 1 under load\)/u);
 });
 
-test("each share runs once idle and once under load even when each run takes eight minutes", async (t) => {
-  const shares = await timedShares(t, 8);
-  assert.deepEqual(loads(shares), Array(3).fill("1 idle, 1 loaded"));
+test("the summary shows the runs that share 1 takes over from share 3", async (t) => {
+  const minutes = (_, underLoad) => (underLoad ? 80 : 5) / 60;
+  const first = await timedRuns(t, minutes, "1/3");
+  assert.match(first.summary, /web 1\/3.*9 times instead of 7 \(4 idle, 5 under load\)/u);
+  const third = await timedRuns(t, minutes, "3/3");
+  assert.match(third.summary, /web 3\/3.*5 times instead of 7 \(0 idle, 5 under load\)/u);
 });
 
 test("the gate rejects a share that would lose or repeat runs", () => {
-  for (const share of ["0/3", "4/3", "1/0", "1", "1/3/3", "a/b"])
+  for (const share of ["0/3", "4/3", "1/2", "1/11", "1", "1/3/3", "01/3", "toString"])
     assert.throws(() => parseShare(share), /Invalid share/u, share);
 });
