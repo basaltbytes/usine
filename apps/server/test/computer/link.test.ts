@@ -26,14 +26,18 @@ import {
   OfferedModel,
   SignInLabel,
 } from "@usine/core/computer";
+import { InstanceDirectory } from "@usine/core/instance";
 import { MessageCode } from "@usine/core/message";
 import { OperationName, PluginName } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
+import { localSqliteLayer } from "@usine/engine/local-sqlite";
+import { sqliteComputerStoreLayer } from "@usine/orchestrator/computers/sqlite";
 import { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Fiber,
   FileSystem,
   Layer,
@@ -44,6 +48,7 @@ import {
   Ref,
   Schedule,
   Schema,
+  Scope,
   Stream,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -347,8 +352,8 @@ describe("the token of a computer's link", () => {
   );
 });
 
-// Catches a stop that closes links with the code of a refused token or of a server error, and one
-// that logs a late hello as an error.
+// Catches a stop that closes links with the code of a refused token or of a server error, one that
+// logs a late hello as an error, and one that reads the closed database to refuse it.
 it.live(
   "closes an open link, and one that says hello late, as going away when the instance stops",
   () => {
@@ -357,16 +362,29 @@ it.live(
       if (logLevel === "Warn" || logLevel === "Error") problems.push(message);
     });
     return Effect.gen(function* () {
-      const { origin, signIn, stop } = yield* serve;
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-computers-" });
+      const parent = yield* Effect.scope;
+      const database = yield* Scope.fork(parent);
+      const computers = yield* sqliteComputerStoreLayer.pipe(
+        Layer.provide(localSqliteLayer(InstanceDirectory.make(directory))),
+        Layer.buildWithScope(database),
+      );
+      const { origin, signIn, stop } = yield* serveWith({
+        computers: Layer.succeedContext(computers),
+      });
       const { token } = yield* signIn(alice);
       const open = yield* openLink(origin, token);
       yield* open.hello;
       const late = yield* openLink(origin, token, ComputerId.make("late"));
       yield* stop;
       yield* open.closesWith(1001);
+      yield* Scope.close(database, Exit.void);
       yield* late.greet;
       yield* late.closesWith(1001);
     }).pipe(
+      // Leaves time in the test timeout to close the instance.
+      Effect.timeout("45 seconds"),
       Effect.scoped,
       // The listener closed with the scope, so each link has logged how it ended.
       Effect.andThen(Effect.sync(() => assert.deepStrictEqual(problems, []))),

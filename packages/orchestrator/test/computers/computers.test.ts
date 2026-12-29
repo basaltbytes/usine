@@ -23,7 +23,7 @@ import {
 import { brain } from "../conversation/harness.ts";
 import { asOperator, connect, laptop, onLaptop, reportOf } from "./fixture.ts";
 
-/** A computer store in memory. After `hold`, its next write of a sighting waits for `open`. */
+/** A computer store in memory, whose next write of a sighting `during` can hold. */
 const gatedStore = Effect.gen(function* () {
   const gate = yield* Ref.make(Option.none<Record<"reached" | "open", Deferred.Deferred<void>>>());
   const layer = Layer.effect(
@@ -41,12 +41,31 @@ const gatedStore = Effect.gen(function* () {
         }),
     })),
   ).pipe(Layer.provide(memoryComputerStoreLayer));
-  const hold = Effect.gen(function* () {
+  /**
+   * Runs `change` while the store still writes a sighting of `write`, and returns the results of
+   * both. Two calls fit in the test timeout.
+   */
+  const during = Effect.fn(function* <A, E, R, B, E2, R2>(
+    write: Effect.Effect<A, E, R>,
+    change: Effect.Effect<B, E2, R2>,
+  ) {
     const held = { reached: yield* Deferred.make<void>(), open: yield* Deferred.make<void>() };
     yield* Ref.set(gate, Option.some(held));
-    return held;
+    return yield* Effect.gen(function* () {
+      const writing = yield* write.pipe(Effect.forkScoped);
+      yield* Deferred.await(held.reached);
+      const changing = yield* change.pipe(Effect.forkScoped);
+      // Long enough for a change that doesn't wait for the write to end before it.
+      yield* Effect.sleep("50 millis");
+      yield* Deferred.succeed(held.open, undefined);
+      return [yield* Fiber.join(writing), yield* Fiber.join(changing)] as const;
+    }).pipe(
+      Effect.timeout("10 seconds"),
+      // The computers disconnect when the test's scope closes, which writes a sighting too.
+      Effect.ensuring(Deferred.succeed(held.open, undefined)),
+    );
   });
-  return { hold, layer };
+  return { during, layer };
 });
 
 describe("a member's computers", () => {
@@ -201,33 +220,17 @@ describe("a member's computers", () => {
 
   it.live("stores a late report before the removal or the newer link that follows it", () =>
     Effect.gen(function* () {
-      const { hold, layer: store } = yield* gatedStore;
+      const { during, layer: store } = yield* gatedStore;
       yield* Effect.gen(function* () {
         const computers = yield* Computers;
-        /** Runs `change` while the store still writes a report of `computer`. */
-        const during = Effect.fn(function* <A, E, R>(
-          computer: Effect.Success<ReturnType<typeof connect>>,
-          change: Effect.Effect<A, E, R>,
-        ) {
-          const held = yield* hold;
-          const reporting = yield* computer
-            .say({ _tag: "HarnessesChecked", harnesses: [reportOf("API key")] })
-            .pipe(Effect.forkScoped);
-          yield* Deferred.await(held.reached);
-          const changing = yield* change.pipe(Effect.forkScoped);
-          // Long enough for a change that doesn't wait for the report to end before it.
-          yield* Effect.sleep("50 millis");
-          yield* Deferred.succeed(held.open, undefined);
-          yield* Fiber.join(reporting);
-          return yield* Fiber.join(changing);
-        });
+        const report = { _tag: "HarnessesChecked" as const, harnesses: [reportOf("API key")] };
         const older = yield* connect(ada);
-        yield* during(older, connect(ada));
+        yield* during(older.say(report), connect(ada));
         const { computer } = yield* computers.get(ada.id, laptop);
         assert.deepStrictEqual(computer.harnesses, [reportOf("Claude Max")]);
 
         const newest = yield* connect(ada);
-        yield* during(newest, computers.remove(ada.id, laptop));
+        yield* during(newest.say(report), computers.remove(ada.id, laptop));
         yield* expectComputers(ada.id, []);
       }).pipe(
         Effect.provide(computersLayer.pipe(Layer.provide(Layer.merge(store, changeBusLayer)))),
@@ -269,22 +272,14 @@ describe("a member's computers", () => {
   // Catches a stop that doesn't wait for a computer that connects, whose link then stays open.
   it.live("ends the link of a computer that still connects when the instance stops", () =>
     Effect.gen(function* () {
-      const { hold, layer: store } = yield* gatedStore;
+      const { during, layer: store } = yield* gatedStore;
       const scope = yield* Scope.make();
       const context = yield* computersLayer.pipe(
         Layer.provide(Layer.merge(store, changeBusLayer)),
         Layer.buildWithScope(scope),
       );
       yield* Effect.gen(function* () {
-        const held = yield* hold;
-        const connecting = yield* connect(ada).pipe(Effect.forkScoped);
-        yield* Deferred.await(held.reached);
-        const stopping = yield* Scope.close(scope, Exit.void).pipe(Effect.forkScoped);
-        // Long enough for a stop that doesn't wait for the connection to end before it.
-        yield* Effect.sleep("50 millis");
-        yield* Deferred.succeed(held.open, undefined);
-        const computer = yield* Fiber.join(connecting);
-        yield* Fiber.join(stopping);
+        const [computer] = yield* during(connect(ada), Scope.close(scope, Exit.void));
         const reason = yield* computer.ended.pipe(Effect.timeout("2 seconds"));
         assert.strictEqual(reason, "stopped");
         yield* expectComputers(ada.id, [["ada-laptop", false]]);
