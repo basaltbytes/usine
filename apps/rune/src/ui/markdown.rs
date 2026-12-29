@@ -185,7 +185,7 @@ pub fn plain_markdown_el(
                         .control_size(ControlSize::Small)
                         .label("Copy code")
                         .help("Copy code")
-                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                        .on_press(move |s: &mut AppState, tx: &mut Tx| {
                             tx.copy(copy_src.clone());
                             s.push_toast("Copied code to clipboard", false);
                         })
@@ -365,6 +365,12 @@ fn inline_has_resolved_refs(
     !collect_inline_replacements(inl, scope, catalog).is_empty()
 }
 
+/// The style of each byte range of the text. A range can be inside another one.
+fn styled_ranges(inl: &Inline) -> impl Iterator<Item = (usize, usize, Style)> {
+    let spans = inl.spans.iter();
+    spans.map(|&(start, end, style)| (start as usize, end as usize, style))
+}
+
 fn collect_inline_replacements(
     inl: &Inline,
     scope: ReferenceScope<'_>,
@@ -383,7 +389,7 @@ fn collect_inline_replacements(
     let mut excluded_from_prose: Vec<(usize, usize)> = link_ranges.clone();
 
     // 1. Inspect every `Style::Code` span (expanding across adjacent `Style::CodePad` wrappers).
-    for &(start, end, st) in &inl.spans {
+    for (start, end, st) in styled_ranges(inl) {
         if matches!(st, Style::Code | Style::CodePad | Style::Math) {
             excluded_from_prose.push((start, end));
         }
@@ -404,7 +410,7 @@ fn collect_inline_replacements(
         };
         let mut outer_start = start;
         let mut outer_end = end;
-        for &(pa, pb, pst) in &inl.spans {
+        for (pa, pb, pst) in styled_ranges(inl) {
             if pst == Style::CodePad {
                 if pb == start {
                     outer_start = outer_start.min(pa);
@@ -438,7 +444,7 @@ fn collect_inline_replacements(
         let mut cur = pos;
         loop {
             let mut stepped = false;
-            for &(sa, sb, st) in &inl.spans {
+            for (sa, sb, st) in styled_ranges(inl) {
                 if st == Style::CodePad && sb == cur && sa < cur {
                     cur = sa;
                     stepped = true;
@@ -456,7 +462,7 @@ fn collect_inline_replacements(
         let mut cur = pos;
         loop {
             let mut stepped = false;
-            for &(sa, sb, st) in &inl.spans {
+            for (sa, sb, st) in styled_ranges(inl) {
                 if st == Style::CodePad && sa == cur && sb > cur {
                     cur = sb;
                     stepped = true;

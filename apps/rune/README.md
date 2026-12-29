@@ -164,7 +164,7 @@ The second press of a double click keeps the tab in which the first one opened a
 
 Rune forgets the position of a scrolling area that leaves the screen. `page_scroll` keeps it with the tab. After another page takes the tab, only the pages in `Route::is_list` open at their last position again. Pass any other scrolling area of a page to `keep_scroll` before you add its scroll bar, and add it to `every_scrolling_area_of_a_page_comes_back_in_place` in `src/state/workspace/tests/scrolling.rs`. The diff on **Files** reports no offset, so the tab keeps the row at its top instead, one for each pull request and each attempt you compare, and saves them as `rows`.
 
-Rune's `TabItem` has no option for an italic title, so the strip shows no difference between the temporary tab and a normal one. Its own pinned tabs show no title. The strip therefore gives a pinned tab of the app the status that `TabStrip::busy_indicator` draws, which is the pin here. Inspect the strip with `--scene tabs`, `tabs-temporary`, `tabs-pinned`, `tabs-many`, `tabs-list`, `tabs-recent`, `tabs-menu`, or `tabs-unsaved`, and the breadcrumbs with `tabs-breadcrumbs`.
+The strip draws the title of the temporary tab in italics. Rune's own pinned tabs show no title. The strip therefore gives a pinned tab of the app the status that `TabStrip::busy_indicator` draws, which is the pin here. Inspect the strip with `--scene tabs`, `tabs-temporary`, `tabs-pinned`, `tabs-many`, `tabs-list`, `tabs-recent`, `tabs-menu`, or `tabs-unsaved`, and the breadcrumbs with `tabs-breadcrumbs`.
 
 ### Page layout
 
@@ -216,6 +216,7 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | GitHub label | `project_label_chip`, `described_label_chip`, `github_label_chip`, `label_pill` | `controls`, `board` |
 | State or capacity without a word | `state_dot`, `tone_dot`, `slot_bars` | `controls` |
 | How much of a whole is done or used | `ProgressBar` | `controls`, `overview-stats`, `task-walkthrough` |
+| The same, in a line of text or keys | `ProgressRing`. Give it a tooltip with the numbers. | `controls`, `conversations-context-low` |
 | Wait for something that has no measure | `usine_mark_running_el`, beside the words that say what the app waits for | `controls`, `sidebar` |
 | Mark of usine, a repository, or a provider | `usine_mark_el`, `repository_mark_el`, `brand_mark_el` | `sidebar`, `agent-detail` |
 | Keyboard shortcut | `keycaps`, `key_legend`, `with_shortcut_help` | `controls`, `task-palette` |

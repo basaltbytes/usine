@@ -947,14 +947,24 @@ workers:
       if (boatProvisioner?.provider !== "boat") return;
       expect(boatProvisioner.size).toBe("default");
       expect(boatProvisioner.apiKeys).toEqual({ anthropic: "USINE_ANTHROPIC_API_KEY" });
-      const [codex] = (yield* parse([...boat, "        openai: USINE_OPENAI_API_KEY"])).workers;
+      const [codex] = (yield* parse([
+        ...boat,
+        "        openai: USINE_OPENAI_API_KEY",
+        "        google: GEMINI_API_KEY",
+      ])).workers;
       expect(
         codex?.kind === "ssh" && Option.map(codex.provisioner, (settings) => settings.apiKeys),
       ).toEqual(
-        Option.some({ anthropic: "USINE_ANTHROPIC_API_KEY", openai: "USINE_OPENAI_API_KEY" }),
+        Option.some({
+          anthropic: "USINE_ANTHROPIC_API_KEY",
+          openai: "USINE_OPENAI_API_KEY",
+          google: "GEMINI_API_KEY",
+        }),
       );
-      const unknown = yield* Effect.flip(parse([...boat, "        google: USINE_GOOGLE_API_KEY"]));
-      expect(String(unknown)).toContain("google");
+      const unknown = yield* Effect.flip(
+        parse([...boat, "        mistral: USINE_MISTRAL_API_KEY"]),
+      );
+      expect(String(unknown)).toContain("mistral");
       const large = (yield* parse([...boat, "      size: large"])).workers[0];
       expect(
         large?.kind === "ssh" &&

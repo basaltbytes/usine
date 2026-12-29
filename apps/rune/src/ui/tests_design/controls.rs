@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
 use rune::motion_gate::{Sampler, check::paint::C_OUTLINE};
+use rune::rune_json::Value;
 use rune::{Color, El, ElementInfo, Runtime, TextEdit, col, row, text};
 use rune_kit::TextInput;
-use serde_json::Value;
 
 use super::{SIZES, ancestors, drawn_radius, keyed, mount_scene};
 use crate::state::{AppState, scenes};
@@ -29,8 +29,7 @@ const DECLARED: &[(&str, &str, Look)] = &[
     ("radiogroup", "segments", [28.0, 8.0]),
     ("tab", "page", [38.0, 0.0]),
     ("tab", "segment", [28.0, 8.0]),
-    ("window tab", "off", [28.0, 6.0]),
-    ("window tab", "on", [28.0, 0.0]),
+    ("window tab", "default", [28.0, 6.0]),
     ("combobox", "default", [28.0, 8.0]),
     ("text field", "default", [28.0, 8.0]),
     ("growing text area", "two lines", GROWS_FROM),
@@ -175,8 +174,18 @@ const SAMPLES: &[(&str, &str, &str, &[&str])] = &[
         &["off", "disabled", "focused"],
     ),
     ("controls-tab-*", "tab", "page", &["off", "on", "focused"]),
-    ("controls-window-tabs/t-off", "window tab", "off", &["off"]),
-    ("controls-window-tabs/t-on", "window tab", "on", &["on"]),
+    (
+        "controls-window-tabs/t-off/pill",
+        "window tab",
+        "default",
+        &["off"],
+    ),
+    (
+        "controls-window-tabs/t-on/pill",
+        "window tab",
+        "default",
+        &["on"],
+    ),
     (
         "controls-input-*",
         "text field",
@@ -277,6 +286,19 @@ fn part<'a>(elements: &'a [ElementInfo], el: &ElementInfo, key: &str) -> Option<
     let inside = format!("{}/", el.path);
     let mut parts = elements.iter().filter(|e| e.path.starts_with(&inside));
     parts.find(|e| e.key.as_deref() == Some(key))
+}
+
+/// The node of `el` in the accessibility tree under `node`. Other elements can have its key.
+fn node_of<'a>(node: &'a Value, el: &ElementInfo) -> Option<&'a Value> {
+    let bounds = node["bounds"].as_array().into_iter().flatten();
+    let bounds = bounds.filter_map(Value::as_f64);
+    let is_at = |bound: f64, at: f32| (bound - f64::from(at)).abs() < 1.0;
+    let is_there = bounds.zip(el.rect).filter(|&(bound, at)| is_at(bound, at));
+    if node["key"].as_str() == el.key.as_deref() && is_there.count() == 4 {
+        return Some(node);
+    }
+    let mut children = node["children"].as_array()?.iter();
+    children.find_map(|child| node_of(child, el))
 }
 
 /// The control that `elements[index]` is, or `None` when it has no look to compare.
@@ -637,8 +659,9 @@ fn the_scene_controls_shows_each_size_and_state() {
             let first = keys.next().unwrap_or_default();
             let found = elements.iter().find(|e| e.key.as_deref() == Some(first));
             let found = keys.try_fold(found, |el, key| Some(part(&elements, el?, key)));
-            let node = path.split('/').try_fold(&tree, find_node);
-            let (Some(el), Some(node)) = (found.flatten(), node) else {
+            let el = found.flatten();
+            let node = el.and_then(|el| node_of(&tree, el));
+            let (Some(el), Some(node)) = (el, node) else {
                 violations.push(format!("{path} is missing"));
                 continue;
             };

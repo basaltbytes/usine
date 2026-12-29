@@ -104,7 +104,7 @@ fn render_fallback(
         .control_size(ControlSize::Small)
         .label("Copy diagram source")
         .help("Copy diagram source")
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             tx.copy(copy_src.clone());
             s.push_toast("Copied diagram source to clipboard", false);
         })

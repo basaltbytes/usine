@@ -26,7 +26,7 @@ fn item_link(heading: El, label: String, url: String, key: String, theme: &Usine
         .color(theme.ink(theme.colors.info))
         .cursor(Cursor::Pointer)
         .help(url.clone())
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
+        .on_press(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
 }
 
 /// The mark and the title of the item that an entry is about, linked to the item.

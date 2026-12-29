@@ -94,7 +94,7 @@ export class CallerTokens extends Context.Service<
   static readonly layer = Layer.effect(
     CallerTokens,
     Effect.gen(function* () {
-      const { callerKey } = yield* GatewaySettings;
+      const { callerKey, catalog } = yield* GatewaySettings;
       const key = yield* Effect.promise(() =>
         crypto.subtle.importKey(
           "raw",
@@ -161,19 +161,25 @@ export class CallerTokens extends Context.Service<
       const withoutCallerTokens = Effect.fn("CallerTokens.withoutCallerTokens")(function* (
         headers: Headers.Headers,
       ) {
-        const remaining = Headers.remove(headers, GATEWAY_TOKEN_HEADER);
-        const authorization = Headers.get(remaining, "authorization").pipe(
+        let current = Headers.remove(headers, GATEWAY_TOKEN_HEADER);
+        const authorization = Headers.get(current, "authorization").pipe(
           Option.flatMap(tokenFromAuthorization),
         );
-        const apiKey = Headers.get(remaining, "x-api-key").pipe(
-          Option.map((value) => Redacted.make(value.trim())),
-        );
-        const withoutAuthorization = (yield* isCallerToken(authorization))
-          ? Headers.remove(remaining, "authorization")
-          : remaining;
-        return (yield* isCallerToken(apiKey))
-          ? Headers.remove(withoutAuthorization, "x-api-key")
-          : withoutAuthorization;
+        if (yield* isCallerToken(authorization)) {
+          current = Headers.remove(current, "authorization");
+        }
+        const checkedHeaders = new Set<string>(["x-api-key", ...catalog.keyHeaders]);
+        checkedHeaders.delete(GATEWAY_TOKEN_HEADER);
+        checkedHeaders.delete("authorization");
+        for (const name of checkedHeaders) {
+          const candidate = Headers.get(current, name).pipe(
+            Option.map((value) => Redacted.make(value.trim())),
+          );
+          if (yield* isCallerToken(candidate)) {
+            current = Headers.remove(current, name);
+          }
+        }
+        return current;
       });
 
       return { issue, verify, withoutCallerTokens };

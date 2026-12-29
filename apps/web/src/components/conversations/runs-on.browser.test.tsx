@@ -1,5 +1,4 @@
 // @module-tag timing
-import { PermissionGrant } from "@usine/core/access";
 import { BrainSpec, Effort } from "@usine/core/agent/brain";
 import {
   ComputerName,
@@ -17,8 +16,8 @@ import {
   conversationBrowser,
   type ConversationBrowser,
   pasteFile,
+  visitAsOperator,
 } from "~/components/conversations/browser-fixture";
-import { seedViews } from "~/features/projects/views-fixture";
 import {
   ada,
   answered,
@@ -27,24 +26,18 @@ import {
   computerWith,
   conversationId,
   conversationOf,
-  conversationProject,
   grace,
   onLaptop,
   takePosts,
   waiting,
 } from "~/lib/conversations/fixture";
 import { computersQuery, conversationKey } from "~/lib/conversations/queries";
-import { taskOverview } from "~/lib/tasks/fixture";
-import { sessionOf } from "~/lib/testing/access";
 import "~/index.css";
 
 let browser: ConversationBrowser;
 /** The bodies of the messages and new conversations that the page posted, and its moves. */
 let posted: Array<{ readonly path: string; readonly body: unknown }>;
 
-const operator = (["read", "operate"] as const).map((permission) =>
-  PermissionGrant.make({ permission, scope: conversationProject }),
-);
 const messages = () => page.getByLabelText("Messages");
 const runsOn = () => page.getByRole("combobox", { name: "Runs on" });
 const notSetUp = {
@@ -76,11 +69,7 @@ beforeEach(async () => {
 
 afterEach(() => browser.close());
 
-const visit = async (path = `/tokens?conversation=${conversationId}`) => {
-  const overview = taskOverview();
-  seedViews(browser.queryClient, overview);
-  await browser.visit({ path, session: sessionOf(operator, ada), overview });
-};
+const visit = (path = `/tokens?conversation=${conversationId}`) => visitAsOperator(browser, path);
 
 const send = async (text: string) => {
   await page.getByRole("textbox", { name: "Message" }).fill(text);

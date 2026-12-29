@@ -86,7 +86,7 @@ fn list(state: &AppState, theme: &UsineTheme) -> El {
                     .icon(&icons::FOLDER)
                     .variant(ButtonVariant::Neutral)
                     .control_size(ControlSize::Regular)
-                    .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                    .on_press(|s: &mut AppState, tx: &mut Tx| {
                         s.run_command(ids::DESKTOP_PLUGINS_REVEAL, tx);
                     })
                     .build(&theme.kit)
@@ -141,7 +141,7 @@ fn script_row(
         .child(glyph(script, theme))
         .child(name(script, theme))
         .child(status_mark(status, theme))
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(ids::DESKTOP_PLUGINS_OPEN.on(opened.as_str()), tx);
         })
         .on_key(move |s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| {
@@ -245,7 +245,7 @@ fn details(state: &AppState, script: &HostedScript, theme: &UsineTheme) -> El {
         .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
         .label("Back to the list")
-        .on_press_tx(show_list)
+        .on_press(show_list)
         .build(k)
         .key(BACK)
         .autofocus();
@@ -253,7 +253,7 @@ fn details(state: &AppState, script: &HostedScript, theme: &UsineTheme) -> El {
         .icon(&icons::REFRESH)
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Small)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(ids::DESKTOP_PLUGINS_RELOAD.on(id.as_str()), tx);
         })
         .build(k)
@@ -280,7 +280,7 @@ fn details(state: &AppState, script: &HostedScript, theme: &UsineTheme) -> El {
         let copy = Button::new("Copy error")
             .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Small)
-            .on_press_tx(move |_: &mut AppState, tx: &mut Tx| tx.copy(copied.clone()))
+            .on_press(move |_: &mut AppState, tx: &mut Tx| tx.copy(copied.clone()))
             .build(k)
             .key("desktop-plugins-copy-error");
         let problem = Callout::danger().role("status").description(problem);
@@ -361,7 +361,7 @@ fn added_row(id: &str, title: Option<String>, key: Option<El>, theme: &UsineThem
     });
     let copied = id.to_owned();
     let copy = small_button("Copy ID")
-        .on_press_tx(move |_: &mut AppState, tx: &mut Tx| tx.copy(copied.clone()))
+        .on_press(move |_: &mut AppState, tx: &mut Tx| tx.copy(copied.clone()))
         .build(&theme.kit)
         .description(id.to_owned())
         .key(format!("desktop-plugins-copy-{id}"));
@@ -402,7 +402,7 @@ fn logs(script: &HostedScript, theme: &UsineTheme) -> El {
     });
     let all = all.collect::<Vec<_>>().join("\n");
     let copy = small_button("Copy logs")
-        .on_press_tx(move |_: &mut AppState, tx: &mut Tx| tx.copy(all.clone()))
+        .on_press(move |_: &mut AppState, tx: &mut Tx| tx.copy(all.clone()))
         .build(k)
         .key("desktop-plugins-copy-logs");
     let id = script.id().to_owned();

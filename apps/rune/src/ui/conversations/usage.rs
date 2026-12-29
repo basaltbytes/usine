@@ -1,11 +1,11 @@
-use rune::{Cursor, El, col, row, text};
+use rune::{Cursor, El, Tx, col, row, text};
 use rune_kit::{Placement, Popover};
 use usine_rune_core::api::types::ConversationView;
 use usine_rune_core::conversations::{ConversationUsage, conversation_usage};
 
 use crate::state::{AppState, format_cost, format_int, format_tokens};
 use crate::theme::{ThemedOverlay, UsineTheme};
-use crate::ui::components::ProgressBar;
+use crate::ui::components::ProgressRing;
 
 const TRIGGER: &str = "conversation-usage";
 
@@ -102,18 +102,33 @@ pub(super) fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut
         .mount(theme, overlays);
 }
 
-pub(super) fn context_meter(usage: &ConversationUsage, theme: &UsineTheme) -> Option<El> {
+pub(super) fn context_ring(
+    state: &AppState,
+    usage: &ConversationUsage,
+    theme: &UsineTheme,
+) -> Option<El> {
     let context = usage.total.context.as_ref().filter(|c| c.window > 0)?;
-    let fraction = (context.used as f32 / context.window as f32).min(1.0);
+    let detail = format!(
+        "{} of {} tokens in the context window",
+        format_int(context.used),
+        format_int(context.window)
+    );
     Some(
-        ProgressBar::new("Context window", Some(fraction))
-            .captioned()
-            .build(theme)
-            .key("conversation-context")
-            .help(format!(
-                "{} of {} tokens used",
-                format_int(context.used),
-                format_int(context.window)
-            )),
+        ProgressRing::new(
+            "Context window",
+            context.used as f32 / context.window as f32,
+            detail.clone(),
+        )
+        .build(theme)
+        .key("conversation-context")
+        .help(detail)
+        // The value says the same.
+        .description("")
+        // Tooltips of the app show on hover only, and nothing else shows these numbers.
+        .help_open(state.conversation_ui.context_focused)
+        .focusable(true)
+        .on_focus_change(|s: &mut AppState, inside, tx: &mut Tx| {
+            s.conversation_ui.context_focused = inside && tx.focus_visible();
+        }),
     )
 }

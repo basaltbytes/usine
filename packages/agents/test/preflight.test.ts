@@ -23,6 +23,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { LocalProcess, RemoteShell } from "../src/child-host/child-host.ts";
+import { AntigravityAcpServer } from "../src/harness/antigravity/antigravity.ts";
 import { CodexAppServer, type CodexConnection } from "../src/harness/codex/app-server.ts";
 import { OpenCodeServer } from "../src/harness/opencode/server.ts";
 import { PiSdk, type PiStartOptions, type PiStartResult } from "../src/harness/pi/sdk.ts";
@@ -60,6 +61,13 @@ const verifyHarness = (
       harnessesLayer.pipe(
         Layer.provide(claudeSdkLive),
         Layer.provide(Layer.succeed(HostLoginLock)({ withLock: () => (effect) => effect })),
+        Layer.provide(
+          Layer.succeed(AntigravityAcpServer)({
+            open: () => Effect.die("Antigravity must not start for another harness"),
+            runPrint: () => Effect.die("Antigravity must not start for another harness"),
+            stop: () => Effect.void,
+          }),
+        ),
         Layer.provide(
           Layer.succeed(OpenCodeServer)({
             open: () => Effect.die("OpenCode must not start for another harness"),

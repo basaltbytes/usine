@@ -268,7 +268,7 @@ fn an_update_asks_before_it_stops_what_runs_here() {
         rt.click("updates-restart-btn");
         frame(&mut rt);
         let confirm = accessibility_node(&rt, "quit-confirm-btn");
-        assert_eq!(confirm["name"], json!("Restart"));
+        assert_eq!(confirm["name"], "Restart");
         rt.click("quit-confirm-btn");
         frame(&mut rt);
         assert_eq!((updates(&mut sent), rt.shell_request), (1, None));

@@ -69,12 +69,13 @@ Connect or disconnect a model provider while `usine up` runs, from the instance 
 usine login claude
 usine login chatgpt
 usine login chatgpt --api-key
+usine login google --api-key
 usine login <provider> --api-key
 usine logout claude
 usine logout chatgpt --target usine-gateway
 ```
 
-Both commands authenticate with `.usine/admin-token` as the user running the instance. When one gateway is configured, usine selects it automatically; with multiple gateways, pass `--target`. When no gateway is configured, credentials are saved locally for Claude Code and Codex (honoring `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, and also used by the [supervisor](/reference/configuration/settings/#model-route)).
+Both commands authenticate with `.usine/admin-token` as the user running the instance. When one gateway is configured, usine selects it automatically; with multiple gateways, pass `--target`. When no gateway is configured, credentials are saved locally for Claude Code and Codex (honoring `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, and also used by the [supervisor](/reference/configuration/settings/#model-route)); `google` and `opencode-go` apply to gateway targets.
 
 - **Claude Code**: subscription sign-in runs `claude setup-token` (requiring `script` on Linux) and prompts for the authorization code; disconnect runs `claude auth logout` and clears managed overrides.
 - **Codex**: subscription sign-in runs `codex login --device-auth` with file credential storage (`$CODEX_HOME/auth.json`, overriding `cli_auth_credentials_store`); disconnect removes that file without touching keyring credentials.
@@ -345,6 +346,7 @@ See [`usine config`](/reference/configuration/config/) for `export`, `import`, `
 | `CLAUDE_CONFIG_DIR` | path | `~/.claude` | Configuration and credential directory for local Claude Code sessions. |
 | `CODEX_HOME` | path | `~/.codex` | Configuration and credential directory for local Codex sessions. |
 | `PI_CODING_AGENT_DIR` | path | `~/.pi/agent` | Configuration and credential directory for local Pi sessions. |
+| `USINE_ANTIGRAVITY_HOME` | path | `~/.gemini` | Configuration and session state directory for local Antigravity sessions (`antigravity-cli/settings.json` and saved sessions). |
 | `USINE_UPGRADE_BACKUP_DIR` | absolute path | `.usine/upgrade/` | Custom backup directory for the systemd or launchd upgrade helper service. |
 | `USINE_UPGRADE_BACKUP_KEEP` | integer ≥ 1 | `3` | Number of successful managed-upgrade backups to keep. |
 | `USINE_UPGRADE_BACKUP_HOOK` | absolute executable path | none | Optional post-upgrade hook invoked by the upgrade helper to archive backups off-host. |
@@ -385,12 +387,14 @@ Environment files listed in `USINE_GATEWAY_ENVIRONMENT_FILES` override process v
 | `USINE_GATEWAY_EGRESS_ALLOWLIST` | path | `/etc/usine-gateway/egress-allowlist` | Allowed forward-proxy hosts (`host` or `*.domain`, optional `:port`; defaults to ports 443 and 80; `#` comments). |
 | `ANTHROPIC_API_KEY` | string | none | Anthropic API key for Claude Code (mutually exclusive with `USINE_GATEWAY_ANTHROPIC_SUBSCRIPTION_TOKEN`). |
 | `USINE_GATEWAY_ANTHROPIC_SUBSCRIPTION_TOKEN` | string | none | Claude subscription token from `claude setup-token` (valid for one year). |
-| `OPENAI_API_KEY` | string | none | OpenAI-compatible API key for Codex (mutually exclusive with `USINE_GATEWAY_CHATGPT_AUTH_FILE`). |
+| `OPENAI_API_KEY` | string | none | OpenAI-compatible API key for Codex, Pi, and OpenCode (mutually exclusive with `USINE_GATEWAY_CHATGPT_AUTH_FILE`). |
+| `GEMINI_API_KEY` | string | none | Google Gemini API key for Antigravity and OpenCode. |
 | `OPENCODE_GO_API_KEY` | string | none | OpenCode Go API key for OpenCode. |
 | `USINE_GATEWAY_CHATGPT_AUTH_FILE` | absolute path | none | Path to a writable Codex `auth.json` with a ChatGPT login that the gateway refreshes in place. |
 | `USINE_GATEWAY_ANTHROPIC_UPSTREAM` | URL | `https://api.anthropic.com` | Base URL for Anthropic requests. |
 | `USINE_GATEWAY_OPENAI_UPSTREAM` | URL | `https://api.openai.com` | Base URL for OpenAI API-key requests. |
 | `USINE_GATEWAY_CHATGPT_UPSTREAM` | URL | `https://chatgpt.com/backend-api/codex` | Base URL for ChatGPT login requests. |
+| `USINE_GATEWAY_GOOGLE_UPSTREAM` | URL | `https://generativelanguage.googleapis.com` | Base URL for Google Gemini API requests. |
 | `USINE_GATEWAY_PROXY_HOST`, `USINE_GATEWAY_PROXY_PORT` | host, port `0`–`65535` | `127.0.0.1`, `80` | Reverse proxy listener for worker GitHub and model traffic. |
 | `USINE_GATEWAY_EGRESS_HOST`, `USINE_GATEWAY_EGRESS_PORT` | host, port `0`–`65535` | `127.0.0.1`, `3128` | Forward proxy listener. |
 | `USINE_GATEWAY_ADMIN_HOST`, `USINE_GATEWAY_ADMIN_PORT` | host, port `0`–`65535` | `127.0.0.1`, `7070` | Admin API listener (forwarded over SSH by the executor). |

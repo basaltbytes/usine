@@ -254,7 +254,7 @@ fn created_secret_banner(secret: &str, theme: &UsineTheme) -> El {
                                 .icon(&icons::COPY)
                                 .variant(ButtonVariant::Contrast)
                                 .control_size(ControlSize::Regular)
-                                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                                     tx.copy(copy_secret.clone());
                                     s.push_toast("Copied API token to clipboard", false);
                                 })

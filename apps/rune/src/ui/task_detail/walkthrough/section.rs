@@ -213,12 +213,11 @@ fn render_section(
         } else {
             "Reviewed · Show"
         };
-        header_block = header_block
-            .opacity(0.55)
-            .cursor(Cursor::Pointer)
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        header_block = header_block.opacity(0.55).cursor(Cursor::Pointer).on_press(
+            move |s: &mut AppState, tx: &mut Tx| {
                 jump_to_section(s, sec_id_restore.clone(), tx);
-            });
+            },
+        );
 
         let sec_id_chip = section.id.clone();
         let collapsed_chip = Pill::choice(show_label, false, theme)
@@ -227,7 +226,7 @@ fn render_section(
             .build(theme)
             .key(format!("walkthrough-section-collapsed-{child_id}"))
             .cursor(Cursor::Pointer)
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                 jump_to_section(s, sec_id_chip.clone(), tx);
             });
 
@@ -273,7 +272,7 @@ fn render_section(
                     .build(theme)
                     .key(format!("walkthrough-related-{child_id}-{r_idx}"))
                     .cursor(Cursor::Pointer)
-                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    .on_press(move |s: &mut AppState, tx: &mut Tx| {
                         jump_to_section(s, target.clone(), tx);
                     }),
             );

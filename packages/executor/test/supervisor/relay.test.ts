@@ -233,6 +233,66 @@ describe("supervisor relay limits", () => {
     }).pipe(Effect.provide(logger));
   });
 
+  it.effect(
+    "forwards Google path-model requests with non-credential query parameters and strips x-goog-api-key",
+    () =>
+      Effect.gen(function* () {
+        const seen: Array<{
+          slot: string;
+          path: string;
+          headers: Readonly<Record<string, string>>;
+        }> = [];
+        const route: ModelRoute = {
+          credential: () => Effect.succeedNone,
+          request: (slot, path, _body, headers) =>
+            Effect.sync(() => {
+              seen.push({ slot, path, headers });
+              return new Response("ok");
+            }),
+        };
+        const allowed = yield* relayModelRequest(route, model, limits).pipe(
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            HttpServerRequest.fromWeb(
+              new Request(
+                "http://relay/google/v1beta/models/allowed:streamGenerateContent?alt=sse&key=sandbox-token",
+                {
+                  method: "POST",
+                  headers: {
+                    "content-type": "application/json",
+                    "x-goog-api-key": "sandbox-token",
+                  },
+                  body: '{"contents":[]}',
+                },
+              ),
+            ),
+          ),
+        );
+        assert.strictEqual(allowed.status, 200);
+        assert.deepStrictEqual(seen, [
+          {
+            slot: "google",
+            path: "/v1beta/models/allowed:streamGenerateContent?alt=sse",
+            headers: { "content-type": "application/json" },
+          },
+        ]);
+
+        const wrongModel = yield* relayModelRequest(route, model, limits).pipe(
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            HttpServerRequest.fromWeb(
+              new Request("http://relay/google/v1beta/models/other:generateContent", {
+                method: "POST",
+                body: '{"contents":[]}',
+              }),
+            ),
+          ),
+        );
+        assert.strictEqual(wrongModel.status, 403);
+        assert.lengthOf(seen, 1);
+      }),
+  );
+
   it.effect("refuses a route outside the slot's routes and a provider ID prefix", () =>
     Effect.gen(function* () {
       const forwarded: Array<string> = [];

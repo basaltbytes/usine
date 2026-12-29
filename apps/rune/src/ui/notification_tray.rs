@@ -32,7 +32,7 @@ pub fn bell_button(state: &AppState, theme: &UsineTheme) -> El {
         })
         .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             s.run_command(ids::TRAY_TOGGLE, tx);
         })
         .child(
@@ -161,7 +161,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .opens_page(ids::NAV_OVERVIEW)
-                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                .on_press(|s: &mut AppState, tx: &mut Tx| {
                     s.notification_tray_open = false;
                     s.tray_confirm_cancel = None;
                     s.follow_link_beside(ids::NAV_OVERVIEW, tx);

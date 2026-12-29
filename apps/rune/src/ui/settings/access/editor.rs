@@ -238,7 +238,7 @@ fn binding_form_body(
                     Button::new("Open Members")
                         .variant(ButtonVariant::Ghost)
                         .control_size(ControlSize::Small)
-                        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                        .on_press(|s: &mut AppState, tx: &mut Tx| {
                             s.follow_link(ids::NAV_MEMBERS, tx);
                         })
                         .build(&theme.kit).opens_page(ids::NAV_MEMBERS)

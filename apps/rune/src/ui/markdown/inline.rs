@@ -1,5 +1,5 @@
 use super::chips::{CHIP_HEIGHT, build_label_chip, build_run_chip, build_task_chip};
-use super::{RenderCtx, collect_inline_replacements};
+use super::{RenderCtx, collect_inline_replacements, styled_ranges};
 use crate::commands::{CommandCall, CommandId, ids};
 use crate::state::{AppState, MenuAnchor, RowItem};
 use crate::ui::components::row_menu::{link_item, page_link};
@@ -107,7 +107,7 @@ pub(super) fn render_inline_el(
         }
 
         // Emit non-link markdown styles overlapping this segment.
-        for &(sa, sb, st) in &inl.spans {
+        for (sa, sb, st) in styled_ranges(inl) {
             let a = sa.max(seg_start);
             let b = sb.min(seg_end);
             if a >= b {

@@ -92,9 +92,10 @@ pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
     })
 }
 
-/// The file and the line of `total (init.js:12:3)`.
+/// The file and the line of `total (init.js:12:3)`. The lines of the source can follow the last
+/// frame.
 fn frame(frame: &str) -> Option<(&str, u32)> {
-    let frame = frame.trim();
+    let frame = frame.trim().lines().next()?;
     let frame = frame.strip_prefix("async ").unwrap_or(frame);
     let place = frame.rsplit_once('(').map_or(frame, |(_, place)| place);
     let (place, _column) = place.trim_end_matches(')').rsplit_once(':')?;
@@ -193,8 +194,8 @@ mod tests {
             ),
             (
                 ErrorKind::Syntax,
-                "init.js: SyntaxError: Unexpected token. Code must be plain JavaScript written as a program body.\n    at init.js:2:11",
-                "init.js:2: Unexpected token",
+                "init.js: SyntaxError: Unexpected token '='. Code must be plain JavaScript written as a program body.\n    at init.js:2:7\n\n  1 | const one = 1;\n> 2 | const = 2;\n    |       ^",
+                "init.js:2: Unexpected token '='",
             ),
             (
                 ErrorKind::Syntax,

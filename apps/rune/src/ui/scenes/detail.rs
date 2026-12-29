@@ -16,8 +16,8 @@ use usine_rune_core::api::types::{
 };
 
 pub(crate) use conversations::{
-    scene_conversation_restarted, scene_conversation_turn_failed,
-    scene_conversation_waiting_computer, scene_conversations,
+    scene_conversation_context_high, scene_conversation_context_low, scene_conversation_restarted,
+    scene_conversation_turn_failed, scene_conversation_waiting_computer, scene_conversations,
 };
 pub(crate) use loops::{
     scene_loops, scene_loops_drawer, scene_loops_drawer_read_only, scene_loops_label_edit,

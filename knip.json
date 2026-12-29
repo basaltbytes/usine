@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreBinaries": ["codex", "diff"],
+  "ignoreBinaries": ["agy", "codex", "diff"],
   "ignoreDependencies": [
     "@earendil-works/chord",
     "@earendil-works/pi-agent-core",
@@ -22,7 +22,8 @@
         "protocol-conformance/check.ts",
         "src/child-host/worker/owner.ts",
         "src/child-host/worker/lifeline.ts",
-        "src/harness/opencode/bridge/main.ts"
+        "src/harness/opencode/bridge/main.ts",
+        "src/harness/antigravity/bridge/main.ts"
       ]
     },
     "packages/cloudflare": {

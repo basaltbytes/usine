@@ -107,7 +107,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
                 .control_size(ControlSize::Small)
                 .label(format!("View {} on GitHub", block.file))
                 .help("View this file's diff on GitHub")
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     open_external_url(s, &url, tx);
                 })
                 .build(&theme.kit)

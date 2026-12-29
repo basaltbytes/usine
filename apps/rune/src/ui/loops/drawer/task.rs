@@ -134,7 +134,7 @@ pub fn task_section(
             .icon(&icons::EXTERNAL_SQUARE)
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
-            .on_press_tx({
+            .on_press({
                 let edit_agent = edit_agent.clone();
                 move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(edit_agent.clone(), tx);

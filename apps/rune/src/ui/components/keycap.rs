@@ -5,7 +5,7 @@ use rune::{Chord, Color, El, HelpKey, HelpLook, Icon, KeyPlatform, el, icon, row
 use crate::theme::{UsineTheme, icons, ink_over, painted};
 
 /// Fits a 24-point control and a 28-point row. Also the width of a cap with one character.
-const HEIGHT: f32 = 18.0;
+pub(super) const HEIGHT: f32 = 18.0;
 /// Left and right of a word, such as `Esc` or `Ctrl`.
 const WORD_PADDING: f32 = 5.0;
 const GAP: f32 = 2.0;

@@ -37,6 +37,7 @@
     "http://metadata.google.internal/computeMetadata/v1/instance/attributes/jit-config": "The runner reads its job configuration from instance metadata."
   },
   "infra/hetzner/cloud-init.yaml": {
+    "https://antigravity.google/cli/install.sh": "Google publishes the Antigravity CLI only through its distribution installer.",
     "https://cli.github.com/packages/githubcli-archive-keyring.gpg": "GitHub publishes the signing key for the CLI apt repository here.",
     "https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key": "NodeSource publishes its apt repository signing key here."
   },
@@ -50,11 +51,15 @@
     "https://cli.github.com/packages/githubcli-archive-keyring.gpg": "GitHub publishes the signing key for the CLI apt repository here.",
     "https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key": "NodeSource publishes its apt repository signing key here."
   },
+  "infra/worker-image/install-agy.sh": {
+    "$installer_url": "Google publishes the Antigravity CLI only through its distribution installer; the script verifies the installed agy --version is at least the minimum version."
+  },
   "infra/worker-image/install-boxd.sh": {
     "$downloads/latest-linux-$arch.json": "The warning reports the version that boxd serves when installation fails.",
     "$downloads/boxd-linux-$arch": "The installer checks the pinned checksum and reported version before installing the binary."
   },
   "packages/cloudflare/image/Dockerfile": {
+    "https://antigravity.google/cli/install.sh": "Google publishes the Antigravity CLI only through its distribution installer.",
     "https://cli.github.com/packages/githubcli-archive-keyring.gpg": "GitHub publishes the signing key for the CLI apt repository here."
   }
 }

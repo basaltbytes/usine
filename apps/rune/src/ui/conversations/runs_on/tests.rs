@@ -1,4 +1,4 @@
-use rune::{Key, KeyEvent, Runtime};
+use rune::{Key, KeyEvent, Runtime, rune_json};
 use serde_json::{Value, json};
 use usine_rune_core::api::types::{BrainSpec, Effort, Place, PlaceChoice};
 use usine_rune_core::commands::{
@@ -44,11 +44,11 @@ fn sent(rx: &mut Sent) -> Vec<AppCommand> {
     std::iter::from_fn(|| rx.try_recv().ok()).collect()
 }
 
-fn name(rt: &Runtime<AppState>, key: &str) -> Value {
+fn name(rt: &Runtime<AppState>, key: &str) -> rune_json::Value {
     accessibility_node(rt, key)["name"].clone()
 }
 
-fn notice(rt: &Runtime<AppState>) -> Value {
+fn notice(rt: &Runtime<AppState>) -> rune_json::Value {
     name(rt, "conv-place-notice")
 }
 
@@ -72,14 +72,11 @@ fn send(rt: &mut Runtime<AppState>, words: &str) {
 fn a_message_runs_at_the_chosen_place_with_its_agent_model_and_effort() {
     let (mut rt, mut rx) = mounted("conversations-runs-on");
     let studio = accessibility_node(&rt, "computer_studio");
-    assert_eq!(studio["description"], json!("Codex · ChatGPT Pro"));
+    assert_eq!(studio["description"], "Codex · ChatGPT Pro");
     let desk = accessibility_node(&rt, "computer_desk");
-    assert_eq!(desk["description"], json!("Not connected"));
+    assert_eq!(desk["description"], "Not connected");
     let instance = accessibility_node(&rt, "instance");
-    assert_eq!(
-        instance["description"],
-        json!("Not set up on this instance")
-    );
+    assert_eq!(instance["description"], "Not set up on this instance");
     for refused in ["computer_desk", "instance"] {
         click(&mut rt, refused);
         // A shortcut names the place too, without the menu.
@@ -97,11 +94,11 @@ fn a_message_runs_at_the_chosen_place_with_its_agent_model_and_effort() {
     frame(&mut rt);
     click(&mut rt, "conv-agent");
     click(&mut rt, "codex");
-    assert_eq!(name(&rt, "conv-model"), json!("Model: GPT-6 Astra"));
+    assert_eq!(name(&rt, "conv-model"), "Model: GPT-6 Astra");
     click(&mut rt, "conv-effort");
-    assert_eq!(name(&rt, "low"), json!("low"));
+    assert_eq!(name(&rt, "low"), "low");
     click(&mut rt, "xhigh");
-    assert_eq!(name(&rt, "conv-effort"), json!("Effort: xhigh"));
+    assert_eq!(name(&rt, "conv-effort"), "Effort: xhigh");
     send(&mut rt, "What needs me?");
     let place = sent(&mut rx).into_iter().find_map(|command| match command {
         AppCommand::CreateConversation { place, .. } => Some(place),
@@ -128,8 +125,8 @@ fn a_reply_keeps_an_effort_that_the_instance_does_not_suggest() {
     });
     while rx.try_recv().is_ok() {}
     click(&mut rt, "conv-effort");
-    assert_eq!(name(&rt, "low"), json!("low"));
-    assert_eq!(name(&rt, "ultra"), json!("ultra"));
+    assert_eq!(name(&rt, "low"), "low");
+    assert_eq!(name(&rt, "ultra"), "ultra");
     rt.key(KeyEvent::from(Key::Escape));
     frame(&mut rt);
     click(&mut rt, "conv-model");
@@ -200,7 +197,7 @@ fn a_conversation_keeps_its_place_until_the_member_changes_it() {
 
     click(&mut rt, "conv-runs-on");
     click(&mut rt, "instance");
-    assert_eq!(name(&rt, "conv-runs-on"), json!("Runs on: Instance"));
+    assert_eq!(name(&rt, "conv-runs-on"), "Runs on: Instance");
     reply(&mut rt, "Go on there");
     assert_eq!(place(&mut rx), Some(PlaceChoice::Instance));
 
@@ -287,7 +284,7 @@ fn a_failed_turn_runs_again_where_it_ran_or_on_the_instance() {
     frame(&mut rt);
     assert_eq!(
         name(&rt, "turn-action-error-turn-2"),
-        json!("The supervisor isn't ready.")
+        "The supervisor isn't ready."
     );
     click(&mut rt, "turn-run-on-instance-turn-2");
     let sent = again(&mut rx);
@@ -408,10 +405,10 @@ fn a_new_conversation_waits_for_this_computer_to_be_known() {
         state.computers.this.check.reports = None;
     });
     sent(&mut rx);
-    assert_eq!(name(&rt, "conv-runs-on"), json!("Runs on: This computer"));
+    assert_eq!(name(&rt, "conv-runs-on"), "Runs on: This computer");
     send(&mut rt, "Too early");
     assert_eq!(created(&mut rx), None, "its agents are checked");
-    assert_eq!(notice(&rt), json!("Checking this computer's agents…"));
+    assert_eq!(notice(&rt), "Checking this computer's agents…");
 
     // The instance knows another computer of the member, and not this one.
     let studio = || computer("studio", "Studio", true, vec![codex()]);
@@ -429,9 +426,9 @@ fn a_new_conversation_waits_for_this_computer_to_be_known() {
     };
     for link in [LinkState::Starting, LinkState::Disconnected] {
         change(&mut rt, link);
-        assert_eq!(name(&rt, "conv-runs-on"), json!("Runs on: This computer"));
+        assert_eq!(name(&rt, "conv-runs-on"), "Runs on: This computer");
         let words = "You can send once this computer connects to the instance.";
-        assert_eq!(notice(&rt), json!(words));
+        assert_eq!(notice(&rt), words);
         send(&mut rt, "Still too early");
         assert_eq!(created(&mut rx), None, "the instance doesn't know it");
         assert_eq!(rt.state.default_place_to_start(), None);
@@ -524,7 +521,7 @@ fn a_computer_named_like_the_instance_is_its_own_place() {
     click(&mut rt, "computer_instance");
     let place = rt.state.place_for(&Composer::New).expect("a place");
     assert_eq!(place.computer(), Some("instance"));
-    assert_eq!(name(&rt, "conv-runs-on"), json!("Runs on: Homelab"));
+    assert_eq!(name(&rt, "conv-runs-on"), "Runs on: Homelab");
     assert!(rt.state.run_on(&PlaceId::Instance));
     let place = rt.state.place_for(&Composer::New);
     assert_eq!(place, Some(PlaceChoice::Instance));
@@ -583,11 +580,11 @@ fn a_conversation_on_a_removed_computer_can_move_to_the_instance() {
         state.on_computers_loaded(Ok(Vec::new()));
     });
     sent(&mut rx);
-    assert_eq!(name(&rt, "conv-runs-on"), json!("Runs on: MacBook Pro"));
+    assert_eq!(name(&rt, "conv-runs-on"), "Runs on: MacBook Pro");
     click(&mut rt, "conv-runs-on");
     let removed = accessibility_node(&rt, "computer_laptop");
-    assert_eq!(removed["description"], json!("Not connected"));
-    assert_eq!(removed["states"], json!(["disabled", "checked"]));
+    assert_eq!(removed["description"], "Not connected");
+    assert_eq!(removed["states"], rune_json::json!(["disabled", "checked"]));
     click(&mut rt, "instance");
     let id = rt.state.conversations[0].conversation.id.clone();
     let place = rt.state.place_to_reply(&id);

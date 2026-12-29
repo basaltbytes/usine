@@ -86,7 +86,7 @@ pub fn item_mark_el(
             .radius(theme.kit.radius.xs)
             .hover_group()
             .cursor(Cursor::Pointer)
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                 open_external_url(s, &href, tx);
             });
     }

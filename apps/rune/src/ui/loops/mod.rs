@@ -14,7 +14,7 @@ pub mod preview;
 mod source;
 pub mod state;
 
-use rune::{Cx, El, col, el, icon, row, text};
+use rune::{Cx, El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{LoopCan, LoopFileView, QuarantinedLoopView};
 use usine_rune_core::commands::AppCommand;
@@ -234,7 +234,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
                     .variant(ButtonVariant::Contrast)
                     .control_size(ControlSize::Regular)
                     .disabled(!can_save(state))
-                    .on_press_tx(|s: &mut AppState, tx| {
+                    .on_press(|s: &mut AppState, tx: &mut Tx| {
                         s.run_command(ids::FLOW_SAVE, tx);
                     })
                     .build(&theme.kit)

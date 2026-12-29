@@ -21,6 +21,17 @@ platform.claude.com
 chatgpt.com
 auth.openai.com
 
+# Antigravity with a Google login: uncomment these if workers authenticate
+# directly with `agy login` instead of using the gateway's `google` slot.
+# daily-cloudcode-pa.googleapis.com
+# cloudcode-pa.googleapis.com
+# oauth2.googleapis.com
+# accounts.google.com
+
+# Antigravity CLI installer and release downloads (used during cloud-init).
+antigravity.google
+antigravity-cli-auto-updater-974169037036.us-central1.run.app
+
 # Package hosts.
 
 # Node.js for Workers (NodeSource apt repository)

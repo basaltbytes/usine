@@ -31,20 +31,19 @@ pub(crate) fn with_files(
     .help(ATTACHMENT_LIMIT)
     .py(4.0);
     if !busy {
-        button =
-            button
-                .cursor(Cursor::Pointer)
-                .on_press_tx(move |_: &mut AppState, tx: &mut Tx| {
-                    let picker = picker.clone();
-                    tx.open_files(
-                        FileDialogOptions::default(),
-                        move |s: &mut AppState, result, tx| match result {
-                            Ok(Some(paths)) => picker.read(s, paths),
-                            Ok(None) => {}
-                            Err(err) => s.push_toast_tx(err.0, true, tx),
-                        },
-                    );
-                });
+        button = button
+            .cursor(Cursor::Pointer)
+            .on_press(move |_: &mut AppState, tx: &mut Tx| {
+                let picker = picker.clone();
+                tx.open_files(
+                    FileDialogOptions::default(),
+                    move |s: &mut AppState, result, tx| match result {
+                        Ok(Some(paths)) => picker.read(s, paths),
+                        Ok(None) => {}
+                        Err(err) => s.push_toast_tx(err.0, true, tx),
+                    },
+                );
+            });
     }
     let mut chips = row().gap(6.0).center_y().flex_wrap().child(button);
     for (index, file) in draft.files.iter().enumerate() {
@@ -147,7 +146,7 @@ pub(super) fn attachment_el(
             .label(label.clone())
             .help(label)
             .cursor(Cursor::Pointer)
-            .on_press_tx(move |_: &mut AppState, tx: &mut Tx| {
+            .on_press(move |_: &mut AppState, tx: &mut Tx| {
                 let file = download.clone();
                 let conversation_id = cid.clone();
                 let name = file.name.replace(['/', '\\', ':'], "_");

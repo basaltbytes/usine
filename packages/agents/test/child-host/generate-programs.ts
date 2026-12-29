@@ -9,6 +9,7 @@ const packageRoot = fileURLToPath(new URL("../..", import.meta.url));
 const programSources = [
   fileURLToPath(new URL("../../src/child-host/worker/", import.meta.url)),
   fileURLToPath(new URL("../../src/harness/opencode/bridge/main.ts", import.meta.url)),
+  fileURLToPath(new URL("../../src/harness/antigravity/bridge/main.ts", import.meta.url)),
 ];
 
 const generate = () => {

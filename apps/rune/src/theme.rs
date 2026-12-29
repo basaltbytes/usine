@@ -365,6 +365,7 @@ impl UsineTheme {
             fill: colors.accent,
             border: tone_border(colors.accent),
             mark: colors.ink_on_accent,
+            ..CheckboxColors::kit(&kit)
         });
         // A large button is a regular one with more height, not a capsule.
         let mut buttons = ButtonMetrics::kit(&kit);

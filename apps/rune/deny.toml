@@ -1,35 +1,30 @@
 [licenses]
 allow = [
-  # android-properties, block2, bytes, calloop*, cfg_aliases, color_quant, combine,
-  # crunchy, dispatch, dlib, endi, extended, fax, float-cmp, generic-array, harfrust,
-  # http-body*, hyper*, imagesize, libm, libredox, matchers, memoffset, mime_guess,
-  # mio, nix, nom, nu-ansi-term, objc-sys, objc2*, orbclient, ordered-float, os_pipe,
-  # parley_emoji, phf*, pico-args, procwatch, pulldown-cmark, quick-xml, redox_syscall,
-  # redox_users, rfd, rgb, rune and its crates, sctk-adwaita, sharded-slab,
-  # simd-adler32, slab, smithay-client-toolkit, strict-num, synstructure, taffy,
-  # tiff, tokio*, tower*, tracing*, tree_magic_mini, try-lock, uds_windows, valuable,
-  # want, wayland-*, winnow, x11-dl, xcursor, xdg-home, xkbcommon-dl, xml-rs,
-  # yeslogic-fontconfig-sys, zbus*, zcheapstr, zmij, zvariant*, dpi, aho-corasick,
-  # byteorder*, memchr, same-file, termcolor, walkdir, winapi-util.
+  # aho-corasick, brotli, byteorder, bytes, castaway, cfg_aliases, compact_str,
+  # cow-utils, endi, generic-array, h2, http-body*, hyper*, kqueue*, libredox, matchers,
+  # memchr, memoffset, mime_guess, mio, nix, nu-ansi-term, oxc_*, phf*, procwatch,
+  # psychoscript, redox_users, rune and its crates, same-file, sharded-slab, simd-adler32,
+  # slab, smawk, synstructure, textwrap, tokio*, tower*, tracing*, try-lock, uds_windows,
+  # valuable, walkdir, want, winapi-util, winnow, winresource, xdg-home, zbus*, zip, zmij*,
+  # zvariant*.
   "MIT",
-  # ab_glyph, ab_glyph_rasterizer, blake3, codespan-reporting, constant_time_eq,
-  # dpi, gethostname, gl_generator, glutin_wgl_sys, khronos_api, owned_ttf_parser,
-  # ring, rune-highlights, spirv, sync_wrapper, winit.
+  # gethostname, ring, rune-highlights, self_cell, sync_wrapper, unicode-joining-type,
+  # zopfli.
   "Apache-2.0",
-  "Apache-2.0 WITH LLVM-exception", # ar_archive_writer
-  "BSD-2-Clause", # arrayref
-  "BSD-3-Clause", # encoding_rs, rune-tiny-skia-path, subtle, tiny-skia, tiny-skia-path
-  "BSL-1.0", # clipboard-win, error-code
+  "BSD-3-Clause", # alloc-no-stdlib, alloc-stdlib, brotli, encoding_rs, rune-svg, subtle
   "CC0-1.0", # notify
   "CDLA-Permissive-2.0", # webpki-roots
-  "ISC", # libloading, ring, rustls-webpki, untrusted
-  "MPL-2.0", # option-ext, opuscule, spellbook, symphonia and symphonia-*
-  # icu_*, litemap, potential_utf, tinystr, unicode-ident, writeable, yoke,
-  # yoke-derive, zerofrom, zerofrom-derive, zerotrie, zerovec, zerovec-derive.
+  "ISC", # inotify, inotify-sys, ring, rustls-webpki, untrusted
+  "MPL-2.0", # option-ext
+  # icu_*, idna_mapping, litemap, potential_utf, tinystr, unicode-id-start, unicode-ident,
+  # unicode-normalization, writeable, yoke, yoke-derive, zerofrom, zerofrom-derive,
+  # zerotrie, zerovec, zerovec-derive.
   "Unicode-3.0",
-  "Zlib", # foldhash, slotmap, zlib-rs
+  "Zlib", # foldhash, zlib-rs
 ]
 exceptions = [
+  # The fonts that Rune has in its binary: Inter and IBM Plex Mono.
+  { crate = "rune-text-fonts", allow = ["OFL-1.1"] },
   { crate = "usine-rune", allow = ["AGPL-3.0-only"] },
   { crate = "usine-rune-core", allow = ["AGPL-3.0-only"] },
   { crate = "usine-rune-plugin-contract", allow = ["AGPL-3.0-only"] },

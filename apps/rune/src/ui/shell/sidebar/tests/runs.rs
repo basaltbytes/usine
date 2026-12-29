@@ -196,7 +196,7 @@ fn a_row_without_a_harness_keeps_its_place() {
         left("nav-run-run-usine-nightly-audit")
     );
     let row = node(&rt, "nav-run-run-2017");
-    let named = serde_json::to_string(&row).expect("node");
+    let named = row.to_string();
     assert!(!named.contains("Claude"), "it names no harness");
 }
 

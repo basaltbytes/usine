@@ -3,7 +3,7 @@
 use crate::theme::{TEXT_CONTRAST, UsineTheme, painted};
 use rune::{Color, El, Span, rich};
 use rune_kit::legible_on_all;
-use rune_kit::syntax::{Syntax, SyntaxTheme, highlight, known};
+use rune_kit::syntax::{Highlighter, Syntax, SyntaxTheme, known};
 
 /// Rune colors only this many bytes of a source, up to a line end, and leaves the rest plain.
 /// Its limits are private: `MAX_SOURCE` and `MAX_TOKENS` in `rune_kit::syntax`.
@@ -54,7 +54,8 @@ pub(crate) fn line_spans(
         return result;
     }
     let source = lines.join("\n");
-    let spans = theme.spans(&highlight(language, &source), 0);
+    let highlights = Highlighter::builtin().highlight(language, &source);
+    let spans = theme.spans(&highlights, 0);
     let mut spans = spans.into_iter().peekable();
     let mut start = 0;
     for (line, output) in lines.iter().zip(&mut result) {
@@ -93,7 +94,7 @@ pub(crate) fn colored_line_spans(
         let head = &source.as_bytes()[..COLORED_BYTES];
         colored = head.iter().rposition(|&b| b == b'\n').unwrap_or(0);
     }
-    let ranges = highlight(language, &source);
+    let ranges = Highlighter::builtin().highlight(language, &source);
     if ranges.len() >= COLORED_RANGES {
         colored = ranges.last().map_or(0, |(range, _)| range.end);
     }
@@ -247,9 +248,9 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_languages_keep_every_line_plain() {
+    fn text_without_a_language_stays_plain() {
         let syntax = syntax_theme(&UsineTheme::mocha());
-        for lang in [None, Some("unknown-language")] {
+        for lang in [None, Some("text")] {
             let spans = line_spans(lang, &["let x = 1;", ""], &syntax);
             assert_eq!(spans, [vec![], vec![]]);
         }

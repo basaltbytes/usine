@@ -1,5 +1,4 @@
 // @module-tag timing
-import { PermissionGrant } from "@usine/core/access";
 import { ConversationView } from "@usine/api/conversation";
 import { RunDetailView, RunView } from "@usine/api/run";
 import { defaultFormat } from "@usine/core/conversation";
@@ -20,7 +19,7 @@ import {
   computerView,
   conversationId,
   conversationOf,
-  conversationProject,
+  conversationOperator,
   encodedResponse,
   queued,
 } from "~/lib/conversations/fixture";
@@ -39,10 +38,6 @@ beforeEach(async () => {
 });
 
 afterEach(() => browser.close());
-
-const operator = (["read", "operate"] as const).map((permission) =>
-  PermissionGrant.make({ permission, scope: conversationProject }),
-);
 
 const itemKey = ItemKey.make('["github","basaltbytes/usine",12]');
 const run = RunView.make({
@@ -74,7 +69,7 @@ const openDrawer = async () => {
       earlierTranscript: [],
     }),
   );
-  const session = sessionOf(operator, ada);
+  const session = sessionOf(conversationOperator, ada);
   return browser.visit({ path: `/tokens?run=${run.id}`, session, overview });
 };
 

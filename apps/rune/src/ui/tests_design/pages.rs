@@ -1,7 +1,7 @@
 //! Margins, lines, cards, and left edges that pages of one kind share.
 
 use chrono::DateTime;
-use rune::render::KIND_GLYPH;
+use rune::render::Kind;
 use rune::{ElementInfo, Tx};
 use serde_json::json;
 use usine_rune_core::api::types::{ConfigurationDraftView, ConfigurationEntityKey};
@@ -192,7 +192,7 @@ fn the_time_of_the_last_check_is_only_text() {
             let [x, _, width, _] = drawn.rect;
             let middle = x + width / 2.0;
             assert!(
-                drawn.params[1] == KIND_GLYPH && (left..right).contains(&middle),
+                drawn.kind() == Some(Kind::Glyph) && (left..right).contains(&middle),
                 "{scene} shows more than the time: {drawn:?}"
             );
         }

@@ -1,0 +1,235 @@
+{
+  "protocol": "antigravity-acp",
+  "harnessVersion": "1.6.5",
+  "model": "gemini-4-neon",
+  "scenario": "host-tool",
+  "environment": {
+    "HOME": "$AGY_HOME",
+    "GEMINI_API_KEY": "usine-replay-key",
+    "GOOGLE_GEMINI_BASE_URL": "http://llm.replay.test/google",
+    "USINE_ANTIGRAVITY_HOME": "$AGY_HOME"
+  },
+  "entries": [
+    {
+      "type": "expect_outbound",
+      "port": "process:1",
+      "payload": {
+        "command": "$NODE",
+        "args": [
+          "-e",
+          "$CHILD_LIFELINE",
+          "$WORKTREE.child-replay-antigravity-host-tool.pid",
+          "",
+          "$NODE",
+          "-e",
+          "$ANTIGRAVITY_BRIDGE"
+        ],
+        "cwd": "$WORKTREE",
+        "env": {
+          "HOME": "$AGY_HOME",
+          "GEMINI_API_KEY": "usine-replay-key",
+          "GOOGLE_GEMINI_BASE_URL": "http://llm.replay.test/google",
+          "USINE_ANTIGRAVITY_HOME": "$AGY_HOME",
+          "USINE_ANTIGRAVITY_BRIDGE_CONFIG": "{\"args\":[\"acp\",\"--stdio\",\"--disable-telemetry\",\"--dangerously-skip-permissions\",\"--gemini-dir\",\".\"],\"groups\":[\"usine\"]}"
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "bridge": "ready",
+        "mcpServers": [
+          {
+            "name": "usine",
+            "type": "http",
+            "url": "http://127.0.0.1:1/mcp/usine",
+            "headers": [
+              {
+                "name": "Authorization",
+                "value": "Bearer replay-token"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+          "protocolVersion": 1,
+          "clientCapabilities": {}
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "bridge": "acp",
+        "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1,\"agentInfo\":{\"name\":\"Antigravity ACP Server\",\"version\":\"1.6.5\"}}}"
+      }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "session/new",
+        "params": {
+          "cwd": "$WORKTREE",
+          "mcpServers": [
+            {
+              "name": "usine",
+              "type": "http",
+              "url": "http://127.0.0.1:1/mcp/usine",
+              "headers": [
+                {
+                  "name": "Authorization",
+                  "value": "Bearer replay-token"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "bridge": "acp",
+        "line": "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"sessionId\":\"agy-session-host-tool\",\"models\":{\"availableModels\":[{\"modelId\":\"gemini-4-neon-high\",\"name\":\"Gemini 4 Neon (High)\"},{\"modelId\":\"gemini-4-neon-xhigh\",\"name\":\"Gemini 4 Neon (XHigh)\"},{\"modelId\":\"gemini-4-carbon-high\",\"name\":\"Gemini 4 Carbon (High)\"}],\"currentModelId\":\"gemini-4-neon-high\"},\"modes\":{\"currentModeId\":\"default\",\"availableModes\":[{\"id\":\"default\",\"name\":\"Default\"},{\"id\":\"accept-edits\",\"name\":\"Accept edits\"},{\"id\":\"plan\",\"name\":\"Plan\"}]},\"configOptions\":[{\"id\":\"model\",\"category\":\"model\",\"currentValue\":\"gemini-4-neon\",\"options\":[{\"value\":\"gemini-4-neon\",\"name\":\"Gemini 4 Neon\"},{\"value\":\"gemini-4-carbon\",\"name\":\"Gemini 4 Carbon\"}]},{\"id\":\"thought_level\",\"category\":\"thought_level\",\"currentValue\":\"high\",\"options\":[{\"value\":\"low\",\"name\":\"Low\"},{\"value\":\"medium\",\"name\":\"Medium\"},{\"value\":\"high\",\"name\":\"High\"},{\"value\":\"xhigh\",\"name\":\"Extra\"}]}]}}"
+      }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "session/set_mode",
+        "params": {
+          "sessionId": "agy-session-host-tool",
+          "modeId": "accept-edits"
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "bridge": "acp",
+        "line": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{}}"
+      }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": {
+        "jsonrpc": "2.0",
+        "id": 1000000,
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "agy-session-host-tool",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "Call read_note with name \"greeting\" and reply with its text."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "bridge": "acp",
+        "line": "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"agy-session-host-tool\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"mcp-tc-1\",\"title\":\"mcp_usine_read_note\",\"rawInput\":{\"name\":\"greeting\"}}}}"
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "bridge": "mcp",
+        "id": 1,
+        "group": "usine",
+        "method": "tools/call",
+        "params": {
+          "name": "read_note",
+          "arguments": {
+            "name": "greeting"
+          }
+        }
+      }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": {
+        "bridge": "mcp-reply",
+        "id": 1,
+        "result": {
+          "isError": false,
+          "content": [
+            {
+              "type": "text",
+              "text": "REPLAY_NOTE_7431"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "bridge": "acp",
+        "line": "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"agy-session-host-tool\",\"update\":{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"mcp-tc-1\",\"status\":\"completed\",\"rawOutput\":\"REPLAY_NOTE_7431\"}}}"
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "bridge": "acp",
+        "line": "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"agy-session-host-tool\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"REPLAY_NOTE_7431\"}}}}"
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "bridge": "acp",
+        "line": "{\"jsonrpc\":\"2.0\",\"id\":1000000,\"result\":{\"stopReason\":\"end_turn\",\"_meta\":{\"antigravity\":{\"turnUsage\":{\"inputTokens\":520,\"cachedTokens\":0,\"outputTokens\":45,\"totalTokens\":565}}}}}"
+      }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": {
+        "eof": true
+      }
+    },
+    {
+      "type": "runtime_exit",
+      "port": "process:1/stdout",
+      "code": 0,
+      "error": null
+    },
+    {
+      "type": "runtime_exit",
+      "port": "process:1/exit",
+      "code": 0,
+      "error": null
+    }
+  ]
+}

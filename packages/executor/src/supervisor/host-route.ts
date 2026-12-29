@@ -313,9 +313,10 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
     yield* Effect.annotateCurrentSpan({ slot, path });
     const provider = catalog.providers.find(slot);
     if (Option.isNone(provider)) return yield* failed(`No provider serves the slot ${slot}`);
-    const protocol = provider.value.protocolFor(path);
-    if (Option.isNone(protocol) || !protocol.value.allows("POST", path))
-      return yield* failed(`${provider.value.label} doesn't serve POST ${path}`);
+    const pathname = new URL(path, "http://model-route").pathname;
+    const protocol = provider.value.protocolFor(pathname);
+    if (Option.isNone(protocol) || !protocol.value.allows("POST", pathname))
+      return yield* failed(`${provider.value.label} doesn't serve POST ${pathname}`);
     const found = yield* read(slot);
     if (Option.isNone(found)) {
       yield* Effect.logWarning(

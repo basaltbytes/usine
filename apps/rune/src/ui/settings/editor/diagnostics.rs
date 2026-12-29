@@ -264,7 +264,7 @@ pub fn render_write_error_banner(
                                         .icon(&icons::COPY)
                                         .variant(ButtonVariant::GhostMuted)
                                         .control_size(ControlSize::Small)
-                                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                                        .on_press(move |s: &mut AppState, tx: &mut Tx| {
                                             tx.copy(copy_draft.clone());
                                             s.push_toast(
                                                 "Copied unsaved draft to clipboard",

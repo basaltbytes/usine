@@ -22,7 +22,7 @@ pub fn row_button(label: &str, call: CommandCall, enabled: bool, theme: &UsineTh
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
         .disabled(!enabled)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(call.clone(), tx);
         })
         .build(&theme.kit)
@@ -187,7 +187,7 @@ fn sent_row(comment: &DiffComment, theme: &UsineTheme) -> El {
         .focusable(true)
         .press_on_return()
         .label(comment.first_line().to_owned())
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(open.clone(), tx);
         })
         .opens_page(page)

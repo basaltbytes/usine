@@ -47,7 +47,7 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
             .icon(&icons::FOLDER)
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Regular)
-            .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
+            .on_press(|state: &mut AppState, tx: &mut Tx| {
                 connections::pick_instance_folder(state, tx, |s, path, _| s.switch_instance(path));
             })
             .build(&theme.kit)
@@ -198,7 +198,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
                 .icon(&icons::FOLDER)
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Regular)
-                .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
+                .on_press(|state: &mut AppState, tx: &mut Tx| {
                     connections::pick_instance_folder(state, tx, |s, path, _| {
                         s.switch_instance(path)
                     });
@@ -325,7 +325,7 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
                 .icon(&icons::EXTERNAL)
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     if let Err(err) = tx.reveal_path(&log_file) {
                         s.push_toast(format!("Could not reveal log file: {err}"), true);
                     }

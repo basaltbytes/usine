@@ -56,7 +56,7 @@ fn open_page_button(
     button
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Small)
-        .on_press_tx({
+        .on_press({
             let page = page.clone();
             move |s: &mut AppState, tx: &mut Tx| {
                 if !compact {
@@ -225,7 +225,7 @@ fn need_actions(
                     button("Open conversation")
                         .variant(ButtonVariant::Neutral)
                         .control_size(ControlSize::Small)
-                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                        .on_press(move |s: &mut AppState, tx: &mut Tx| {
                             s.follow_link(ids::SUPERVISOR_OPEN.on(conversation.as_str()), tx);
                         })
                         .build(&theme.kit)

@@ -167,7 +167,7 @@ export const gatewayModelRouteFor = Effect.fn("GatewayModelRoute.open")(
           HttpClientRequest.setHeaders(headers),
           // The gateway reads its own token header before Authorization, so no caller header stays.
           (request) =>
-            CALLER_CREDENTIAL_HEADERS.reduce(
+            [...CALLER_CREDENTIAL_HEADERS, ...catalog.providers.keyHeaders].reduce(
               (remaining, name) => HttpClientRequest.removeHeader(remaining, name),
               request,
             ),

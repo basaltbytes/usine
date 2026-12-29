@@ -1,29 +1,16 @@
 // @module-tag timing
-import { PermissionGrant } from "@usine/core/access";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import {
   conversationBrowser,
   type ConversationBrowser,
+  visitAsOperator,
 } from "~/components/conversations/browser-fixture";
-import { seedViews } from "~/features/projects/views-fixture";
-import {
-  ada,
-  conversationId,
-  conversationOf,
-  conversationProject,
-  queued,
-  waiting,
-} from "~/lib/conversations/fixture";
-import { taskOverview } from "~/lib/tasks/fixture";
-import { sessionOf } from "~/lib/testing/access";
+import { ada, conversationId, conversationOf, queued, waiting } from "~/lib/conversations/fixture";
 import "~/index.css";
 
 let browser: ConversationBrowser;
 
-const operator = (["read", "operate"] as const).map((permission) =>
-  PermissionGrant.make({ permission, scope: conversationProject }),
-);
 const messages = () => page.getByLabelText("Messages");
 
 beforeEach(async () => {
@@ -33,12 +20,6 @@ beforeEach(async () => {
 
 afterEach(() => browser.close());
 
-const visit = async (path: string) => {
-  const overview = taskOverview();
-  seedViews(browser.queryClient, overview);
-  await browser.visit({ path, session: sessionOf(operator, ada), overview });
-};
-
 it("names what a turn waits for, and cancels the turn from its row with one press", async () => {
   browser.server.conversations.set(
     conversationId,
@@ -47,7 +28,7 @@ it("names what a turn waits for, and cancels the turn from its row with one pres
       { turn: "t-2", member: ada, text: "Second question", minute: 2, state: queued },
     ]),
   );
-  await visit(`/tokens?conversation=${conversationId}`);
+  await visitAsOperator(browser, `/tokens?conversation=${conversationId}`);
   await expect.element(messages().getByText("Waiting for Laptop to connect.")).toBeVisible();
   await expect.element(messages().getByText("Queued after the turn before it")).toBeVisible();
   await messages().getByRole("button", { name: "Cancel", exact: true }).click();
@@ -70,7 +51,7 @@ it("says that a turn waits for a computer that runs another conversation", async
       },
     ]),
   );
-  await visit(`/conversations?conversation=${conversationId}`);
+  await visitAsOperator(browser, `/conversations?conversation=${conversationId}`);
   const line = "Waiting for Laptop to finish another conversation.";
   await expect.element(messages().getByText(line)).toBeVisible();
   await expect

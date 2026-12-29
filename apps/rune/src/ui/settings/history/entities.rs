@@ -63,7 +63,7 @@ pub(super) fn entity_link(
         .cursor(Cursor::Pointer)
         .focusable(true)
         .opens_page(page.clone())
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(page.clone(), tx);
         })
 }

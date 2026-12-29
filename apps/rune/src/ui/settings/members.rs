@@ -208,7 +208,7 @@ fn binding_chip(state: &AppState, binding: &RoleBindingView, theme: &UsineTheme)
         .focusable(true)
         .help(label)
         .opens_page(command.clone())
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(command.clone(), tx);
         });
     with_shortcut_help(chip, chord)
@@ -271,7 +271,7 @@ fn member_row(
     let add_binding_btn = Button::new("Add binding")
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Regular)
-        .on_press_tx({
+        .on_press({
             let add_binding = add_binding.clone();
             move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(add_binding.clone(), tx);

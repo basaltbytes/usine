@@ -213,7 +213,7 @@ pub fn other_outputs_section(
             Button::new(format!("Run ({loop_name})"))
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
-                .on_press_tx({
+                .on_press({
                     let open_run = open_run.clone();
                     move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(open_run.clone(), tx);
@@ -244,7 +244,7 @@ pub fn other_outputs_section(
                 Button::new("Download JSON")
                     .variant(ButtonVariant::Outline)
                     .control_size(ControlSize::Small)
-                    .on_press_tx(move |_: &mut AppState, tx: &mut Tx| {
+                    .on_press(move |_: &mut AppState, tx: &mut Tx| {
                         let run_id = run_id.clone();
                         let name = name.clone();
                         let options = FileDialogOptions {

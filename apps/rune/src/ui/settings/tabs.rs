@@ -18,7 +18,7 @@ fn settings_tab_button(
     let command = command.into();
     page_tab(key, label, active, theme)
         .opens_page(command.clone())
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(command.clone(), tx);
         })
 }

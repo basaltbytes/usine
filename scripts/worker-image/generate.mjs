@@ -26,7 +26,7 @@ for (const [file, placement] of [
   ["infra/worker-image/Dockerfile", "container"],
   ["packages/cloudflare/image/Dockerfile", "sandbox"],
 ]) {
-  const { npmPackages, launcherPackages } = workerImageInputs(catalog, placement);
+  const { npmPackages, launcherPackages, binaryPackages } = workerImageInputs(catalog, placement);
   let source = readFileSync(new URL(file, root), "utf8");
   source = replaceLine(
     file,
@@ -42,6 +42,13 @@ for (const [file, placement] of [
     /^ARG HARNESS_LAUNCHERS=.*$/mu,
     `ARG HARNESS_LAUNCHERS="${launcherPackages.join(" ")}"`,
     { missing: launcherPackages.length > 0 ? "fail" : "keep" },
+  );
+  source = replaceLine(
+    file,
+    source,
+    /^ARG HARNESS_BINARIES=.*$/mu,
+    `ARG HARNESS_BINARIES="${binaryPackages.join(" ")}"`,
+    { missing: binaryPackages.length > 0 ? "fail" : "keep" },
   );
   if (![pnpmArgument, pnpmInstall].some((pattern) => pattern.test(source)))
     throw new Error(`Missing pnpm version in ${file}`);
@@ -67,6 +74,13 @@ source = replaceLine(
   /^(\s+launchers=).*$/mu,
   `$1"${ssh.launcherPackages.join(" ")}"`,
   { missing: "fail" },
+);
+source = replaceLine(
+  cloudInit,
+  source,
+  /^(\s+binaries=).*$/mu,
+  `$1"${ssh.binaryPackages.join(" ")}"`,
+  { missing: ssh.binaryPackages.length > 0 ? "fail" : "keep" },
 );
 outputs.push([cloudInit, source]);
 

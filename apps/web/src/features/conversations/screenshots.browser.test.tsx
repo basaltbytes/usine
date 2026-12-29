@@ -21,6 +21,7 @@ import {
   answered,
   conversationId,
   conversationOf,
+  conversationOperator,
   conversationProject,
   conversationServer,
   encodedResponse,
@@ -63,10 +64,6 @@ declare module "vitest/browser" {
   }
 }
 
-const operator: ReadonlyArray<PermissionGrant> = [
-  Grant.make({ permission: "read", scope: conversationProject }),
-  Grant.make({ permission: "operate", scope: conversationProject }),
-];
 const viewer: ReadonlyArray<PermissionGrant> = [
   Grant.make({ permission: "read", scope: conversationProject }),
 ];
@@ -478,7 +475,7 @@ it.each(
         queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
         queryClient.setQueryData(
           sessionQuery().queryKey,
-          sessionOf(scene.permissions ?? operator, ada),
+          sessionOf(scene.permissions ?? conversationOperator, ada),
         );
         const router = createRouter({
           routeTree,

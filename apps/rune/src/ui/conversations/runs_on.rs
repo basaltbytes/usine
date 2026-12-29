@@ -345,7 +345,7 @@ pub(super) fn offer(state: &AppState, theme: &UsineTheme) -> Option<El> {
         Button::new(label)
             .variant(variant)
             .control_size(ControlSize::Small)
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                 s.run_command(command.clone(), tx);
             })
             .build(&theme.kit)

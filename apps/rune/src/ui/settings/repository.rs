@@ -390,7 +390,7 @@ fn facts_and_labels_section(
                     .focusable(true)
                     .hover_fill(theme.colors.accent.alpha(0.14))
                     .opens_page(settings.clone())
-                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    .on_press(move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(settings.clone(), tx);
                     })
                     .child(
@@ -410,7 +410,7 @@ fn facts_and_labels_section(
                     .focusable(true)
                     .hover_fill(theme.colors.hover_subtle)
                     .opens_page(board.clone())
-                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    .on_press(move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(board.clone(), tx);
                     })
                     .child(
@@ -448,7 +448,7 @@ fn facts_and_labels_section(
                         .cursor(Cursor::Pointer)
                         .focusable(true)
                         .opens_page(command.clone())
-                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                        .on_press(move |s: &mut AppState, tx: &mut Tx| {
                             s.follow_link(command.clone(), tx);
                         }),
                 );

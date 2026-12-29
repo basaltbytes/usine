@@ -83,6 +83,7 @@ describe("harness catalog", () => {
         { id: "apiKeys", billing: "metered", windows: "none" },
         { id: "claudePlan", billing: "plan", windows: "separately" },
         { id: "chatgptPlan", billing: "plan", windows: "together" },
+        { id: "antigravityPlan", billing: "plan", windows: "none" },
       ],
     );
     const relabelled = PoolDescriptor.make({ ...testPlan, label: "Another plan" });
@@ -138,6 +139,7 @@ describe("harness catalog", () => {
     assert.deepStrictEqual(workerImageInputs(HarnessCatalog.make({ descriptors: [pi] }), "local"), {
       npmPackages: [],
       launcherPackages: [],
+      binaryPackages: [],
       tag: "",
     });
     assert.deepStrictEqual(
@@ -148,6 +150,7 @@ describe("harness catalog", () => {
       {
         npmPackages: [...inputs.npmPackages, "new-harness@1.2.3", "its-helper@4.5.6"],
         launcherPackages: [],
+        binaryPackages: inputs.binaryPackages,
         tag: `${inputs.tag}-new-harness-1.2.3-4.5.6`,
       },
     );
@@ -167,11 +170,13 @@ describe("harness catalog", () => {
     assert.deepStrictEqual(workerImageInputs(source, "container"), {
       npmPackages: [`@openai/codex@${CODEX_CLI_VERSION}`],
       launcherPackages: ["launched@1.0.0"],
+      binaryPackages: [],
       tag: `codex-${CODEX_CLI_VERSION}-launched-1.0.0`,
     });
     assert.deepStrictEqual(workerImageInputs(source, "sandbox"), {
       npmPackages: [`@openai/codex@${CODEX_CLI_VERSION}`],
       launcherPackages: [],
+      binaryPackages: [],
       tag: `codex-${CODEX_CLI_VERSION}`,
     });
   });

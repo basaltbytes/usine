@@ -358,7 +358,7 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
                 .opens_page(command.clone())
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(command.clone(), tx);
                 })
                 .child(

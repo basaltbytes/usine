@@ -273,7 +273,7 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
                 .icon(&icons::EXTERNAL)
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
+                .on_press(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
                 .build(&theme.kit)
                 .key("browser-auth-open-again-btn");
             status_box(tone_border(theme.colors.accent), theme)
@@ -385,7 +385,7 @@ pub(crate) fn open_connections_button(
         .icon(&icons::SERVER)
         .variant(variant)
         .control_size(ControlSize::Regular)
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             s.run_command(ids::CONNECTIONS_OPEN, tx);
         })
         .build(&theme.kit)
@@ -568,8 +568,8 @@ fn version_gate_values(gate: &VersionGateState) -> (String, String) {
 mod tests {
     use std::path::PathBuf;
 
+    use rune::rune_json::Value;
     use rune::{Env, Runtime};
-    use serde_json::Value;
     use tokio::sync::mpsc;
     use usine_rune_core::commands::{AppCommand, BrowserAuthState, ServerPhase, TokenView};
     use usine_rune_core::config::SavedConnection;

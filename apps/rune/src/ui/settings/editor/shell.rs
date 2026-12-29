@@ -269,7 +269,7 @@ pub fn entity_editor_shell(
                 .icon(&icons::HISTORY)
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Regular)
-                .on_press_tx({
+                .on_press({
                     let history = history.clone();
                     move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(history.clone(), tx);
@@ -487,7 +487,7 @@ pub fn entity_editor_shell(
                             .variant(ButtonVariant::Ghost)
                             .control_size(ControlSize::Regular)
                             .disabled(ed.saving)
-                            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                            .on_press(move |s: &mut AppState, tx: &mut Tx| {
                                 discard(s, slot);
                                 // Tabs can wait for the end of these edits.
                                 s.sync_workspace(tx);

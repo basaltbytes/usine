@@ -384,7 +384,7 @@ pub(crate) trait PageControl: Sized {
 
 impl PageControl for Button {
     fn on_command(self, run: impl Fn(&mut AppState, &mut Tx) + 'static) -> Self {
-        self.on_press_tx(run)
+        self.on_press(run)
     }
 
     fn refused(self) -> Self {
@@ -394,7 +394,7 @@ impl PageControl for Button {
 
 impl PageControl for IconButton {
     fn on_command(self, run: impl Fn(&mut AppState, &mut Tx) + 'static) -> Self {
-        self.on_press_tx(run)
+        self.on_press(run)
     }
 
     fn refused(self) -> Self {
@@ -414,7 +414,7 @@ impl PageControl for MenuItem {
 
 impl PageControl for El {
     fn on_command(self, run: impl Fn(&mut AppState, &mut Tx) + 'static) -> Self {
-        self.on_press_tx(run)
+        self.on_press(run)
     }
 
     fn refused(self) -> Self {

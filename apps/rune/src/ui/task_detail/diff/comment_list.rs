@@ -38,7 +38,7 @@ pub(super) fn buttons(state: &AppState, plan: &ReviewPlan, theme: &UsineTheme) -
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
         .help("Comments")
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             s.run_command(ids::DIFF_SHOW_COMMENTS, tx);
         })
         .build(&theme.kit)
@@ -81,7 +81,7 @@ fn send_all(
         .control_size(ControlSize::Small)
         .disabled(!plan.can_send_all())
         .help(label)
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             s.run_command(ids::DIFF_SEND, tx);
         })
         .build(&theme.kit)
@@ -315,7 +315,7 @@ fn list_row(comment: &DiffComment, outdated: bool, plan: &ReviewPlan, theme: &Us
         .hover(theme.colors.hover_subtle)
         .focusable(true)
         .press_on_return()
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(show.clone(), tx);
         });
     band(comment.id).child(main).children(buttons)
