@@ -829,6 +829,53 @@ mod tests {
         }
     }
 
+    /// Catches a failed read of the operations that looks as if no plugin had any.
+    #[test]
+    fn a_failed_read_of_plugin_operations_shows_its_error_and_can_be_tried_again() {
+        use usine_rune_core::api::types::PluginOperationView;
+        use usine_rune_core::commands::BackendEvent;
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-tokens-unread"), Some(tx));
+        state.route = Route::Tokens;
+        state.tokens_ui.create_plugin_operations = vec!["source.poll".to_owned()];
+        let mut rt = Runtime::new(state, host_view, (1040.0, 1800.0), Env::new(true, 1.0));
+        let answer = |rt: &mut Runtime<AppState>, result| {
+            let event = BackendEvent::PluginOperationsLoaded(result);
+            rt.update(|s, tx| s.apply_backend_event(event, tx));
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+        };
+        let shows = |rt: &Runtime<AppState>, words: &str| {
+            collect_texts(rt).iter().any(|text| text.contains(words))
+        };
+
+        rt.frame(0.0);
+        answer(&mut rt, Err("The database is locked".to_owned()));
+        assert!(shows(&rt, "The database is locked"));
+        assert!(!shows(&rt, "No loaded plugin declares this operation."));
+
+        rt.click("create-plugin-ops-retry");
+        rt.frame(1.0 / 60.0);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::LoadPluginOperations)
+        ));
+        rt.click("create-plugin-ops-retry");
+        rt.frame(1.0 / 60.0);
+        assert!(rx.try_recv().is_err(), "one read at a time");
+
+        let operation = PluginOperationView {
+            name: "source.poll".to_owned(),
+            label: "Poll source now".to_owned(),
+            ..PluginOperationView::default()
+        };
+        answer(&mut rt, Ok(vec![operation]));
+        assert!(!shows(&rt, "The database is locked"));
+        assert!(rt.find("create-plugin-op-source.poll").is_some());
+    }
+
     #[test]
     fn tokens_plugin_operations_display_create_and_edit_serialize_strictly() {
         use usine_rune_core::api::types::PluginOperationView;

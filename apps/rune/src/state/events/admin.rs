@@ -3,8 +3,8 @@
 use rune::TextEdit;
 use usine_rune_core::api::types::{
     AuthSessionResponse, CreatedTokenResponse, GitHubIdentityView, InstanceTokenView, MemberView,
-    Message, PluginPreflightView, PluginsView, StandingGrantView, StandingGrantsView,
-    SupervisorActionsView, UpgradeView, WorkerPreflightView, WorkersResponse,
+    Message, PluginOperationView, PluginPreflightView, PluginsView, StandingGrantView,
+    StandingGrantsView, SupervisorActionsView, UpgradeView, WorkerPreflightView, WorkersResponse,
 };
 
 use crate::state::{AppState, Route, SetupRead, TabKey};
@@ -418,6 +418,21 @@ impl AppState {
             Err(err) => {
                 self.plugins_error = Some(err);
             }
+        }
+    }
+
+    /// Keeps the operations of the last read that worked when this one failed.
+    pub(super) fn on_plugin_operations_loaded(
+        &mut self,
+        result: Result<Vec<PluginOperationView>, String>,
+    ) {
+        self.plugin_operations_retrying = false;
+        match result {
+            Ok(operations) => {
+                self.plugin_operations = operations;
+                self.plugin_operations_error = None;
+            }
+            Err(error) => self.plugin_operations_error = Some(error),
         }
     }
 

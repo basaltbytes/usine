@@ -662,8 +662,9 @@ impl RuntimeActor {
                         SlotOptions::default(),
                     );
                 } else {
-                    self.sink
-                        .emit(BackendEvent::PluginOperationsLoaded(Vec::new()));
+                    self.sink.emit(BackendEvent::PluginOperationsLoaded(Err(
+                        "Local server is not running".to_owned(),
+                    )));
                 }
             }
             AppCommand::SetUrlSchemeRegistered(registered) => {

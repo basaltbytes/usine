@@ -332,6 +332,8 @@ Changes to `settings.web_pages` apply live without restarting the app. See [Esse
 
 If you see **No project access**, ask an instance admin to grant you a role. You can still open **Tokens** to manage your tokens and **Connections…** to switch instances, even in essential mode.
 
+If the app can't read the operations of the plugins, **Plugin operations** on **Tokens** shows the error. Select **Try again** to read them again.
+
 ## Reopen tasks and runs
 
 Rest the pointer on a board card, task row, or run entry for 150 milliseconds to start loading its details. If you open it while it loads, the app uses the same request. The heading shows information from the list while the rest of the page loads.

@@ -317,6 +317,10 @@ static SCENES: &[SceneEntry] = &[
     ("history", scene_history),
     ("members", scene_members),
     ("tokens", scene_tokens),
+    (
+        "tokens-operations-unread",
+        full::scene_tokens_operations_unread,
+    ),
     ("connections", desktop::scene_connections),
     ("browser-sign-in", desktop::scene_browser_sign_in),
     ("version-mismatch", desktop::scene_version_mismatch),

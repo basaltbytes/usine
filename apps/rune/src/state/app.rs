@@ -134,6 +134,8 @@ impl AppState {
             plugins_error: None,
             plugin_preflight_busy: HashSet::new(),
             plugin_operations: Vec::new(),
+            plugin_operations_error: None,
+            plugin_operations_retrying: false,
             pending_operation_confirm: None,
             confirms_need: false,
             operations: Default::default(),
@@ -278,6 +280,8 @@ impl AppState {
         self.plugins_error = None;
         self.plugin_preflight_busy.clear();
         self.plugin_operations.clear();
+        self.plugin_operations_error = None;
+        self.plugin_operations_retrying = false;
         self.pending_operation_confirm = None;
         self.operations.clear();
         self.agents.clear();

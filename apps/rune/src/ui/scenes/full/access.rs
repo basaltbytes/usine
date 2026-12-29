@@ -188,3 +188,14 @@ pub(crate) fn scene_tokens(state: &mut AppState) {
         },
     ];
 }
+
+/// The tokens page after a failed read of the operations of the plugins.
+pub(crate) fn scene_tokens_operations_unread(state: &mut AppState) {
+    scene_tokens(state);
+    state.tokens_ui.created_secret = None;
+    state.plugin_operations.clear();
+    state.plugin_operations_error = Some(
+        "HTTP 500 (store.failed): The instance database didn't answer. Try again in a moment."
+            .to_owned(),
+    );
+}
