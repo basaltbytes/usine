@@ -26,6 +26,7 @@ import {
   type KnownNeedView,
   type NeedView,
   POOL_LIMIT_WARNING_PERCENT,
+  pullRequestProgressKeys,
 } from "@usine/api/needs";
 import type { RunSummaryView } from "@usine/api/run";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
@@ -58,9 +59,10 @@ const encodeWorkedNeed = Schema.encodeSync(
 
 /**
  * Identifies the condition to dismiss. Pool usage is grouped into threshold bands, a failed Run's
- * revision leaves out its CI fix Run, which changes while the failure stays the same, no revision
- * has the agent that works on the need, and a capacity group at capacity keeps its revision until
- * it stops refusing.
+ * revision leaves out its CI fix Run, which changes while the failure stays the same, a used
+ * budget's revision leaves out the size and reviews of its pull request, no revision has the agent
+ * that works on the need, and a capacity group at capacity keeps its revision until it stops
+ * refusing.
  */
 export const attentionKey = (need: NeedFact): AttentionKey => {
   const content = Match.value(need).pipe(
@@ -75,8 +77,10 @@ export const attentionKey = (need: NeedFact): AttentionKey => {
     })),
     Match.tag("ApprovalNeed", "BackgroundWaitNeed", "CycleBudgetNeed", "RunFailureNeed", (need) => {
       const encoded = encodeWorkedNeed(need);
-      return encoded._tag === "RunFailureNeed"
-        ? Struct.omit(encoded, ["fixRun", "outOfMemory", ...agentAtWorkKeys])
+      if (encoded._tag === "RunFailureNeed")
+        return Struct.omit(encoded, ["fixRun", "outOfMemory", ...agentAtWorkKeys]);
+      return encoded._tag === "CycleBudgetNeed"
+        ? Struct.omit(encoded, [...pullRequestProgressKeys, ...agentAtWorkKeys])
         : Struct.omit(encoded, agentAtWorkKeys);
     }),
     // A dismissal holds while the group keeps refusing, through each test and new refusal.

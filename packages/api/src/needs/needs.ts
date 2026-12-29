@@ -24,6 +24,7 @@ import { type Brand, Effect, Schema } from "effect";
 import { AttentionKey } from "@usine/core/attention";
 import { Notice } from "@usine/core/display";
 import { ProjectId } from "@usine/core/project";
+import { PullRequestSize } from "@usine/core/pull-request";
 import { RunView } from "../run/view.ts";
 import { Can } from "@usine/core/can";
 import { FailureView } from "../run/attempt.ts";
@@ -443,6 +444,39 @@ export class BackgroundWaitNeed extends Schema.TaggedClass<
   can: Schema.Struct({ ...dismissal, intervene: Can }),
 }) {}
 
+/** The size of a pull request at the first run of its cycle, and its size now. */
+export class PullRequestGrowth extends Schema.Class<
+  PullRequestGrowth,
+  Brand.Brand<"@usine/api/needs/PullRequestGrowth">
+>("PullRequestGrowth")({
+  /** The size when the first run of the current cycle opened. */
+  first: PullRequestSize,
+  /** The size in the source's latest observation. */
+  current: PullRequestSize,
+  /**
+   * `current.additions` divided by `first.additions`, rounded to one decimal, when the added lines
+   * grew by more than half. Null for less growth and for a first size without added lines.
+   */
+  factor: Schema.NullOr(Schema.Finite),
+}) {
+  /** Compares two sizes of one pull request. */
+  static between(first: PullRequestSize, current: PullRequestSize): PullRequestGrowth {
+    const grew = first.additions > 0 && current.additions * 2 > first.additions * 3;
+    return PullRequestGrowth.make({
+      first,
+      current,
+      factor: grew ? Math.round((current.additions / first.additions) * 10) / 10 : null,
+    });
+  }
+}
+
+/**
+ * The fields of a used budget that follow its pull request. They aren't part of its attention
+ * revision, so a dismissed need stays dismissed when someone pushes to the pull request or
+ * reviews it.
+ */
+export const pullRequestProgressKeys = ["growth", "latestReviewUrl"] as const;
+
 /** An Item that stopped opening Runs until the operator resets its cycle budget. */
 export class CycleBudgetNeed extends Schema.TaggedClass<
   CycleBudgetNeed,
@@ -456,6 +490,19 @@ export class CycleBudgetNeed extends Schema.TaggedClass<
   itemLabel: Schema.String,
   /** The source's item URL, or null for an item without a link. */
   itemUrl: Schema.NullOr(Schema.String),
+  /**
+   * How much the pull request grew in the current cycle. Null for an item that isn't a pull
+   * request, for a source that reports no size, and when the first run of the cycle recorded none.
+   */
+  growth: Schema.NullOr(PullRequestGrowth).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
+  /** The page of the pull request's newest review on its source, or null without one. */
+  latestReviewUrl: Schema.NullOr(Schema.String).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
   ...agentAtWork,
   ...completion,
   /** The need's dismissal, and whether this member may reset the cycle budget now. */

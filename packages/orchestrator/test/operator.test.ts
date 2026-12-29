@@ -163,6 +163,7 @@ import {
   LabelChangeFailureView,
   type NeedView,
   OutcomePickView,
+  PullRequestGrowth,
 } from "@usine/api/needs";
 import {
   type AccessProblem,
@@ -233,6 +234,7 @@ import {
 import { noCycleBudgets } from "./support/polling.ts";
 import { LoopSubscriptions } from "@usine/engine/loop-subscriptions";
 import type { SubscribedLoop } from "@usine/plugin/source";
+import { sizedPullRequest, sizeOf } from "./support/pull-request-size.ts";
 import { issueStream, pullRequestStream } from "./support/streams.ts";
 import {
   pollCycle,
@@ -2681,6 +2683,8 @@ describe("Operator", () => {
           }),
         ],
       });
+      const reviewUrl = `https://github.com/${repository}/pull/815#pullrequestreview-1`;
+      const pullRequest = yield* sizedPullRequest(sizeOf(1303, 116, "b"), [reviewUrl]);
       const asks = yield* Ref.make<ReadonlyArray<CycleBudgetAsk>>([ask]);
       const answered = yield* Ref.make<
         ReadonlyArray<{ readonly id: CycleBudgetAskId; readonly event: Event }>
@@ -2692,6 +2696,8 @@ describe("Operator", () => {
       const budgets = Layer.succeed(CycleBudgets)({
         generation: () => Effect.succeed(CycleGeneration.make(0)),
         asks: Ref.get(asks),
+        runSizes: () =>
+          Effect.succeed([{ runId: RunId.make("first"), size: Option.some(sizeOf(412, 30, "a")) }]),
         resetRepository: () => Effect.succeedNone,
         pendingResets: Effect.succeed([]),
         acknowledgeReset: () => Effect.die("unused"),
@@ -2714,6 +2720,8 @@ describe("Operator", () => {
         assert.deepStrictEqual(need.ask, ask);
         // The blocked loop's agent, since a budget has no run.
         assert.deepStrictEqual([need.brain, need.worker, need.startedAt], [brain, null, null]);
+        // The item is an issue, whose payload reports no size.
+        assert.deepStrictEqual([need.growth, need.latestReviewUrl], [null, null]);
         assert.strictEqual(overview.projects[0]?.status, "needs-you");
         assert(
           overview.projects[0]?.board.lanes.some((lane) =>
@@ -2764,6 +2772,22 @@ describe("Operator", () => {
         assert(alert?._tag === "CycleBudgetNeed");
         assert.strictEqual(alert.itemLabel, "Disk alert");
         assert.strictEqual(alert.itemUrl, null);
+
+        yield* Ref.set(asks, [CycleBudgetAsk.make({ ...ask, itemKey: pullRequest.itemKey })]);
+        yield* Ref.set(revision, Option.some(ProjectionRevision.make(4)));
+        const grownOverview = yield* operator.overview;
+        const grown = grownOverview.needsYou.find((need) => need._tag === "CycleBudgetNeed");
+        assert(grown?._tag === "CycleBudgetNeed");
+        assert.deepStrictEqual(
+          grown.growth,
+          PullRequestGrowth.make({
+            first: sizeOf(412, 30, "a"),
+            current: sizeOf(1303, 116, "b"),
+            factor: 3.2,
+          }),
+        );
+        assert.strictEqual(grown.latestReviewUrl, reviewUrl);
+
         yield* Ref.set(asks, [ask]);
         const reset = yield* operator.resetCycleBudget(ask.id);
         assert.deepStrictEqual(reset.replayedCiFixEventIds, [EventId.make("blocked-ci-fix")]);
@@ -2775,9 +2799,29 @@ describe("Operator", () => {
         assert(!refreshed.needsYou.some((need) => need._tag === "CycleBudgetNeed"));
       }).pipe(
         Effect.provide(
-          testLayer(approved, moved, reads, revision, snapshot, budgets).pipe(
-            Layer.provide(fixtureCurrentInstance),
-          ),
+          testLayer(
+            approved,
+            moved,
+            reads,
+            revision,
+            snapshot,
+            budgets,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            [pullRequest],
+          ).pipe(Layer.provide(fixtureCurrentInstance)),
         ),
       );
     }),

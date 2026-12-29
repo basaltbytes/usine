@@ -19,7 +19,7 @@ import { WorkerCredentialHolder, WorkerName } from "@usine/core/worker";
 import { CapacityGroup } from "@usine/core/attempt";
 import { CapacityWait } from "@usine/engine/engine";
 import { capacityNeeds } from "../src/operator/capacity.ts";
-import type { KnownNeedView } from "@usine/api/needs";
+import { type KnownNeedView, PullRequestGrowth } from "@usine/api/needs";
 import {
   CycleBudgetAsk,
   CycleBudgetAskId,
@@ -52,6 +52,7 @@ import {
   AppPermissionsMissing,
 } from "@usine/github/diagnosis";
 import { AppId } from "@usine/github/github-app";
+import { sizeOf } from "./support/pull-request-size.ts";
 import { accessReport, ownedByOtherAccount, personalApp } from "./support/github-access.ts";
 
 // Encoding a need as a fact drops the fields that complete it.
@@ -311,8 +312,9 @@ it("keeps pool warnings dismissed within each threshold band and separates pools
 });
 
 // Catches a dismissed budget that comes back each time that an operator changes the agent's model.
-it("keeps a budget dismissed when its loop's agent changes model", () => {
-  const budget = (model: string) =>
+// The same for each push and review on the pull request.
+it("keeps a budget dismissed when its loop's agent changes model or its pull request grows", () => {
+  const budget = (model: string, additions: number) =>
     CycleBudgetFact.make({
       id: "cycle-budget:ask",
       ask: CycleBudgetAsk.make({
@@ -331,14 +333,16 @@ it("keeps a budget dismissed when its loop's agent changes model", () => {
       }),
       itemLabel: "acme/project#1",
       itemUrl: null,
+      growth: PullRequestGrowth.between(sizeOf(10, 0, "a"), sizeOf(additions, 0, "b")),
+      latestReviewUrl: `https://github.com/acme/project/pull/1#pullrequestreview-${additions}`,
       brain: BrainSpec.make({
         harness: Harness.make("claude"),
         model: ModelId.make(model),
         effort: Effort.make("high"),
       }),
     });
-  const after = budget("claude-sonnet-5-6");
-  assert.deepStrictEqual(partition([after], [attentionKey(budget("claude-opus-5-6"))]), {
+  const after = budget("claude-sonnet-5-6", 40);
+  assert.deepStrictEqual(partition([after], [attentionKey(budget("claude-opus-5-6", 20))]), {
     needsYou: [],
     dismissedNeeds: facts(partitionNeeds([after], [], []).needsYou),
   });
