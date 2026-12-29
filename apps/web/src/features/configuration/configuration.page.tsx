@@ -5,6 +5,7 @@ import { Page } from "~/components/page";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { usePauseLoop } from "~/features/configuration/queries";
+import { useRetryOnReconnect } from "~/hooks/use-retry-on-reconnect";
 import { rejectionMessage } from "~/lib/api";
 import { overviewQuery } from "~/lib/overview";
 
@@ -29,6 +30,7 @@ type ConfigurationUnavailableProps = Readonly<ErrorComponentProps>;
 
 export const ConfigurationUnavailable = ({ error }: ConfigurationUnavailableProps) => {
   const router = useRouter();
+  useRetryOnReconnect();
   return (
     <Page width="full">
       <ErrorAlert title="Could not load the configuration" message={rejectionMessage(error)} />
