@@ -607,7 +607,15 @@ describe("conversations with the supervisor", () => {
             failed?._tag === "Failed" && failed.failure._tag === "TurnError"
               ? failed.failure.message
               : failed?._tag,
-            lost,
+            `The answer above is complete, but usine couldn't save the conversation, so a later turn may not remember it. ${lost}`,
+          );
+          const events = yield* service.events(id, 0, 100);
+          assert.deepStrictEqual(
+            events.flatMap(({ turn, event }) =>
+              turn === done.turns[1]?.id && event._tag === "TextOutput" ? [event.text] : [],
+            ),
+            ["Working on: unsaved answer", "unsaved answer"],
+            "the answer that the failure refers to stays readable",
           );
           assert.strictEqual(done.turns[1]?.restarted, "replayed");
           assert.deepStrictEqual(

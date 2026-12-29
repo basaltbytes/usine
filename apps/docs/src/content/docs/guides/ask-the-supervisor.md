@@ -135,7 +135,17 @@ Open the header inbox or **Conversations** in the sidebar to see threads sorted 
 
 The header shows how many conversations have unread activity for you. Opening a conversation marks it read. When you return to another tab or window, the header and any open inbox refresh your unread state. While live updates are connected, an idle conversation makes no periodic requests. When the conversation changes, the page fetches only events after the last one it received.
 
-If an orchestrator restart interrupts a turn, it displays **The orchestrator restarted during the turn**; resend your message to retry. If the harness reaches a usage limit, the failed turn shows the harness's message, and when the limit resets if the harness reported it. If the inbox shows **Supervisor not set up**, check the displayed reason (such as a missing harness login or container runtime) at `/setup`. See [Conversations](/reference/operator-api/#conversations) in the API reference.
+If an orchestrator restart interrupts a turn, it displays **The orchestrator restarted during the turn**; resend your message to retry. If the harness reaches a usage limit, the failed turn shows the harness's message, and when the limit resets if the harness reported it.
+
+If usine can't save the conversation after an answer, for example because the disk is full, the turn fails, but the whole answer stays in the conversation. The failed turn shows the storage error after this text:
+
+> The answer above is complete, but usine couldn't save the conversation, so a later turn may not remember it.
+
+If usine can't store the end of a turn after several tries, the turn stays **Running**. It runs again before the next message of the conversation, or when the orchestrator restarts. To skip it, select **Stop**.
+
+If usine can't store the events of a running turn, it stops the turn, which fails with **usine couldn't store the turn's events.**
+
+If the inbox shows **Supervisor not set up**, check the displayed reason (such as a missing harness login or container runtime) at `/setup`. See [Conversations](/reference/operator-api/#conversations) in the API reference.
 
 ## Archive and filter conversations
 

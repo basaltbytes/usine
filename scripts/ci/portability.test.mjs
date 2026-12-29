@@ -59,6 +59,8 @@ test("the macOS path check ignores changes made only on the base branch", (t) =>
   const base = commitFile("apps/rune", "Cargo.lock");
   const output = join(cwd, "output");
   for (const [dir, filename, expected] of [
+    [".github/workflows", "macos.yml", "changed=true"],
+    [".github/workflows", "ci.yml", ""],
     ["packages/agents", "pr-only", "changed=true"],
     ["packages/executor", "pr-only", "changed=true"],
     ["apps/server", "pr-only", "changed=true"],
@@ -115,13 +117,25 @@ test("macOS runs the shell-out suites on matching pull requests and nightly on m
   assert.equal(job["runs-on"], "macos-latest");
   const commands = job.steps.map((step) => step.run);
   const chromium = commands.indexOf("pnpm --filter @usine/server exec playwright install chromium");
-  const tests = commands.findIndex((run) => run?.startsWith("pnpm turbo run test"));
+  const tests = commands.indexOf("pnpm turbo run test --concurrency=1 ${{ matrix.filters }}");
   const install = commands.indexOf("pnpm install --frozen-lockfile");
   assert.ok(install >= 0 && install < chromium && chromium < tests);
-  assert.deepEqual(commands[tests].match(/--filter=\S+/gu).sort(), [
-    "--filter=@usine/agents",
-    "--filter=@usine/executor",
-    "--filter=@usine/server",
-  ]);
-  assert.doesNotMatch(JSON.stringify(job), /USINE_SANDBOX_TEST_RUNTIME/u);
+  assert.doesNotMatch(JSON.stringify(macos), /USINE_SANDBOX_TEST_RUNTIME/u);
+});
+
+test("both macOS legs run their suites at the same time, and the failure of either fails CI", () => {
+  const { name, steps, strategy, ...job } = macos.jobs.macos;
+  assert.equal(name, "macos (${{ matrix.leg }})");
+  const legs = strategy.matrix.include;
+  const suites = Object.fromEntries(
+    legs.map(({ leg, filters }) => [leg, filters.split(" ").sort()]),
+  );
+  assert.deepEqual(suites, {
+    server: ["--filter=@usine/server"],
+    "executor-agents": ["--filter=@usine/agents", "--filter=@usine/executor"],
+  });
+  assert.equal(strategy["fail-fast"], false);
+  assert.ok((strategy["max-parallel"] ?? legs.length) >= legs.length);
+  assert.equal(job.concurrency, undefined);
+  for (const part of [job, ...steps]) assert.ok(!part["continue-on-error"]);
 });
