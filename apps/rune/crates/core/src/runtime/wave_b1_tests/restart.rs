@@ -102,6 +102,13 @@ impl ClockedApp {
         }
     }
 
+    /// Returns how many times the app read the saved token of the first connection.
+    fn token_reads(&self) -> usize {
+        let item = format!("connection:{}", self.connections[0]);
+        let reads = self.store.reads.lock().unwrap();
+        reads.iter().filter(|key| **key == item).count()
+    }
+
     async fn wait_for_phase(&self, from: usize, phase: ServerPhase) -> ServerSnapshot {
         wait_for_status(&self.sink, from, |snap| snap.phase == phase).await
     }
@@ -170,16 +177,30 @@ fn answer(status: u16) -> MockReply {
     MockReply::json(status, json!("No"))
 }
 
+/// The seconds after the first failure at which the attempts of a whole series start.
+fn whole_series() -> Vec<u64> {
+    [1, 3, 7, 15]
+        .into_iter()
+        .chain((25..=305).step_by(10))
+        .collect()
+}
+
 /// Catches a launch that stops at a failure of the version check or of the session check that a
 /// restart explains, and one that reads the saved token on each attempt.
 #[tokio::test(start_paused = true)]
 async fn launch_reaches_an_instance_whose_proxy_answers_for_it() {
-    for path in ["/api/versions", "/api/auth/session"] {
+    for (path, failing) in [
+        ("/api/versions", vec![502, 502]),
+        ("/api/versions", vec![502, 503, 504]),
+        ("/api/auth/session", vec![502, 503, 504]),
+    ] {
         let state = default_remote_state("0.14.0", &token(0));
-        let failures = Mutex::new(vec![504, 503, 502]);
+        let delays = [(1, 1), (2, 2), (3, 4)];
+        let attempts = &delays[..failing.len()];
+        let failures = Mutex::new(failing.into_iter());
         let (origin, _) = spawn_mock_server(move |req| {
             if req.target == path
-                && let Some(status) = failures.lock().unwrap().pop()
+                && let Some(status) = failures.lock().unwrap().next()
             {
                 return answer(status);
             }
@@ -188,7 +209,7 @@ async fn launch_reaches_an_instance_whose_proxy_answers_for_it() {
         .await;
 
         let app = ClockedApp::launch(&[&origin]);
-        for (attempt, delay) in [(1, 1), (2, 2), (3, 4)] {
+        for &(attempt, delay) in attempts {
             app.wait_for_schedule(0, attempt).await;
             app.advance(delay).await;
         }
@@ -197,11 +218,7 @@ async fn launch_reaches_an_instance_whose_proxy_answers_for_it() {
         assert_eq!(ready.restart_attempt, 0);
         let phases = statuses(&app.sink, 0);
         assert!(!phases.contains(&ServerPhase::Error), "{path}: {phases:?}");
-
-        let item = format!("connection:{}", app.connections[0]);
-        let reads = app.store.reads.lock().unwrap();
-        let token_reads = reads.iter().filter(|key| **key == item);
-        assert_eq!(token_reads.count(), 1, "{path}: {reads:?}");
+        assert_eq!(app.token_reads(), 1, "{path}");
     }
 }
 
@@ -254,6 +271,31 @@ async fn launch_reaches_an_instance_that_refused_the_connection() {
     app.wait_for_phase(0, ServerPhase::Ready).await;
 }
 
+/// Catches a launch that stops, or never tries again, when the instance closes the connection
+/// before it answers the request, as one that shuts down does.
+#[tokio::test(start_paused = true)]
+async fn launch_reaches_an_instance_that_closed_the_connection() {
+    let (origin, listener) = loopback().await;
+    let app = ClockedApp::launch(&[&origin]);
+    let close_each_request = async {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            assert!(read_request(&mut socket).await.is_some());
+        }
+    };
+    tokio::select! {
+        () = close_each_request => {}
+        () = app.wait_for_schedule(0, 1) => {}
+    }
+
+    let state = default_remote_state("0.14.0", &token(0));
+    serve_mock(listener, move |req| {
+        std::future::ready(handle_remote_request(&state, &req))
+    });
+    app.advance(1).await;
+    app.wait_for_phase(0, ServerPhase::Ready).await;
+}
+
 /// Catches a launch that stops, or never tries again, when the instance takes the request and
 /// doesn't answer it.
 #[tokio::test(start_paused = true)]
@@ -294,17 +336,30 @@ async fn launch_reaches_an_instance_that_did_not_answer_in_time() {
 async fn attempts_last_five_minutes_and_retry_starts_over() {
     let (origin, _) = spawn_mock_server(|_| answer(502)).await;
     let app = ClockedApp::launch(&[&origin]);
-    let expected: Vec<u64> = [1, 3, 7, 15]
-        .into_iter()
-        .chain((25..=305).step_by(10))
-        .collect();
-    assert_eq!(app.attempts_until_error(0).await, expected);
+    assert_eq!(app.attempts_until_error(0).await, whole_series());
     let failed = app.wait_for_phase(0, ServerPhase::Error).await;
     assert!(failed.error.unwrap().contains(&origin));
 
     let retried = app.sink.len();
     app.commands.send(AppCommand::RetryServer).unwrap();
-    assert_eq!(app.attempts_until_error(retried).await, expected);
+    assert_eq!(app.attempts_until_error(retried).await, whole_series());
+}
+
+/// Catches a retry between two attempts that goes on with the old series and its token, so that it
+/// ends early and doesn't use a token that was saved since.
+#[tokio::test(start_paused = true)]
+async fn a_retry_between_two_attempts_starts_over_and_reads_the_token_again() {
+    let (origin, _) = spawn_mock_server(|_| answer(502)).await;
+    let app = ClockedApp::launch(&[&origin]);
+    app.wait_for_schedule(0, 1).await;
+    app.advance(1).await;
+    app.wait_for_schedule(0, 2).await;
+    assert_eq!(app.token_reads(), 1);
+
+    let retried = app.sink.len();
+    app.commands.send(AppCommand::RetryServer).unwrap();
+    assert_eq!(app.attempts_until_error(retried).await, whole_series());
+    assert_eq!(app.token_reads(), 2);
 }
 
 /// Catches an attempt that connects again after the user signed out.
@@ -327,6 +382,26 @@ async fn sign_out_stops_the_attempts_to_connect_again() {
     let sent = requests.lock().unwrap().len();
     app.advance(10).await;
     assert_eq!(statuses(&app.sink, signed_out), []);
+    assert_eq!(requests.lock().unwrap().len(), sent);
+}
+
+/// Catches an attempt that starts after the user removed the last connection.
+#[tokio::test(start_paused = true)]
+async fn removing_the_last_connection_stops_the_attempts() {
+    let (origin, requests) = spawn_mock_server(|_| answer(502)).await;
+    let app = ClockedApp::launch(&[&origin]);
+    app.wait_for_schedule(0, 1).await;
+    let scheduled = app.sink.len();
+    let id = app.connections[0].clone();
+    app.commands
+        .send(AppCommand::RemoveConnection { id })
+        .unwrap();
+    app.wait_for_phase(scheduled, ServerPhase::Idle).await;
+
+    let removed = app.sink.len();
+    let sent = requests.lock().unwrap().len();
+    app.advance(10).await;
+    assert_eq!(statuses(&app.sink, removed), []);
     assert_eq!(requests.lock().unwrap().len(), sent);
 }
 
