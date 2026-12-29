@@ -34,6 +34,17 @@ impl Column {
     }
 }
 
+/// The content of a table in a `row().scroll_x()`: it fills the viewport, and scrolls once its
+/// columns no longer fit at their minimum widths.
+pub(crate) fn table_content(columns: impl IntoIterator<Item = f32>) -> El {
+    let (count, widths) = columns
+        .into_iter()
+        .fold((0u16, 0.0), |(count, sum), width| (count + 1, sum + width));
+    let gaps = GAP * f32::from(count.saturating_sub(1));
+    // An automatic width in scroll_x expands to the longest unwrapped value.
+    col().grow(1.0).w(0.0).min_w(2.0 * INSET + gaps + widths)
+}
+
 pub(crate) struct DataTable<'a, const N: usize> {
     prefix: &'a str,
     columns: [Column; N],
@@ -144,14 +155,7 @@ impl<const N: usize> DataTable<'_, N> {
             .fill(theme.colors.surface.alpha(0.32))
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
 
-        let minimum = 2.0 * INSET
-            + GAP * (N - 1) as f32
-            + self.columns.into_iter().map(Column::width).sum::<f32>();
-        // An automatic width in scroll_x expands to the longest unwrapped value.
-        let mut content = col()
-            .grow(1.0)
-            .w(0.0)
-            .min_w(minimum)
+        let mut content = table_content(self.columns.map(Column::width))
             .child(header)
             .child(body);
         let area = format!("{}-table-x-scroll", self.prefix);

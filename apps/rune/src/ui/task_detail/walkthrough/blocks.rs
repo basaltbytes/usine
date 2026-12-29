@@ -4,12 +4,18 @@ mod cards;
 mod tables;
 
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{inset_header_corners, mono_chip, panel_card, standard_card};
+use crate::ui::components::{
+    inset_header_corners, mono_chip, panel_card, standard_card, table_content,
+};
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, code, diagram, files, inline, mermaid};
 use cards::{render_cards, render_patterns, render_tests};
 use rune::{El, col, icon, row, text};
 use tables::{render_i18n, render_matrix, render_table};
 use usine_rune_core::walkthrough::{Block, CalloutTone, FieldRow, Inline, WalkthroughSection};
+
+const FIELD_NAME_W: f32 = 176.0;
+const FIELD_KIND_W: f32 = 196.0;
+const FIELD_NOTE_MIN_W: f32 = 220.0;
 
 /// Dispatches one section [`Block`] to its native GPU widget.
 pub fn render_block(
@@ -123,6 +129,26 @@ fn render_callout(
     }
 }
 
+/// A table card whose rows scroll sideways inside its border when `columns`, the minimum width of
+/// each column, don't fit.
+fn table_card(
+    ctx: &WalkthroughCtx<'_>,
+    key: &str,
+    columns: impl IntoIterator<Item = f32>,
+    rows: impl IntoIterator<Item = El>,
+) -> El {
+    let area = row()
+        .w_full()
+        .scroll_x()
+        .child(table_content(columns).children(rows));
+    panel_card(col(), ctx.theme)
+        .key(key)
+        .w_full()
+        .border_layout()
+        .clip_rounded(ctx.theme.kit.radius.md)
+        .child(ctx.keep_scroll(area, &format!("{key}-scroll")))
+}
+
 fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -> El {
     let theme = ctx.theme;
     let [h_field, h_kind, h_note] = ctx.strings.fields_head();
@@ -135,41 +161,41 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
         .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.panel)
         .child(
-            col().w(176.0).shrink_by(0.0).clip_soft(0.0).child(
+            col().w(FIELD_NAME_W).shrink_by(0.0).clip_soft(0.0).child(
                 text(h_field)
                     .font(theme.kit.ty.small_medium)
                     .color(theme.colors.text_muted),
             ),
         )
         .child(
-            col().w(196.0).shrink_by(0.0).clip_soft(0.0).child(
+            col().w(FIELD_KIND_W).shrink_by(0.0).clip_soft(0.0).child(
                 text(h_kind)
                     .font(theme.kit.ty.small_medium)
                     .color(theme.colors.text_muted),
             ),
         )
         .child(
-            col().grow(1.0).shrink().min_w(220.0).child(
+            col().grow(1.0).shrink().min_w(FIELD_NOTE_MIN_W).child(
                 text(h_note)
                     .font(theme.kit.ty.small_medium)
                     .color(theme.colors.text_muted),
             ),
         );
 
-    let mut table = panel_card(col(), theme)
-        .key(block_key)
-        .w_full()
-        .border_layout()
-        .clip_rounded(theme.kit.radius.md)
-        .child(header);
+    let mut table = vec![header];
 
     for (idx, field) in rows.iter().enumerate() {
-        let mut name_col = col().w(176.0).shrink_by(0.0).clip_soft(0.0).gap(4.0).child(
-            text(field.name.clone())
-                .font(theme.mono_sm())
-                .color(theme.colors.text)
-                .truncate(),
-        );
+        let mut name_col = col()
+            .w(FIELD_NAME_W)
+            .shrink_by(0.0)
+            .clip_soft(0.0)
+            .gap(4.0)
+            .child(
+                text(field.name.clone())
+                    .font(theme.mono_sm())
+                    .color(theme.colors.text)
+                    .truncate(),
+            );
         if !field.badges.is_empty() {
             let mut badges_row = row().gap(4.0).flex_wrap();
             for badge in &field.badges {
@@ -178,25 +204,24 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
             name_col = name_col.child(badges_row);
         }
 
-        let kind_col = col().w(196.0).shrink_by(0.0).clip_soft(0.0).child(
+        let kind_col = col().w(FIELD_KIND_W).shrink_by(0.0).clip_soft(0.0).child(
             text(field.kind.clone())
                 .font(theme.mono_sm())
                 .color(theme.ink(theme.colors.info))
                 .truncate(),
         );
 
-        let mut note_col =
-            col()
-                .grow(1.0)
-                .shrink()
-                .min_w(220.0)
-                .gap(6.0)
-                .child(inline::render_inlines_styled(
-                    &field.note,
-                    theme.kit.ty.ui,
-                    theme.colors.text_secondary,
-                    theme,
-                ));
+        let mut note_col = col()
+            .grow(1.0)
+            .shrink()
+            .min_w(FIELD_NOTE_MIN_W)
+            .gap(6.0)
+            .child(inline::render_inlines_styled(
+                &field.note,
+                theme.kit.ty.ui,
+                theme.colors.text_secondary,
+                theme,
+            ));
         if !field.tags.is_empty() {
             let mut tag_row = row().gap(4.0).flex_wrap();
             for tag in &field.tags {
@@ -205,7 +230,7 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
             note_col = note_col.child(tag_row);
         }
 
-        table = table.child(
+        table.push(
             row()
                 .key(format!("{block_key}-f-{idx}"))
                 .w_full()
@@ -220,8 +245,12 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
         );
     }
 
-    let area = col().w_full().scroll_x().child(table);
-    ctx.keep_scroll(area, &format!("{block_key}-scroll"))
+    table_card(
+        ctx,
+        block_key,
+        [FIELD_NAME_W, FIELD_KIND_W, FIELD_NOTE_MIN_W],
+        table,
+    )
 }
 
 fn render_method(
