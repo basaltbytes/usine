@@ -16,6 +16,8 @@ ARG HARNESS_PACKAGES="@anthropic-ai/claude-code@2.1.354 @openai/codex@0.177.1"
 # each launcher's install script fetches only the binary of the image's platform:
 # npm installs every optional dependency of a global package.
 ARG HARNESS_LAUNCHERS="@opencode/cli@2.3.2"
+# Standalone binary harnesses installed via their platform installer scripts.
+ARG HARNESS_BINARIES="antigravity@1.6.5"
 # The worker's SSH user ID, so that files the attempt writes in its mounted
 # checkout belong to that user. Preflight compares the two.
 ARG USINE_UID=1000
@@ -46,6 +48,7 @@ ARG BOXD_VERSION=0.3.3
 ARG BOXD_SHA256_AMD64=38371394b448850f32a2b6b297fe5141c5d8e2afd40037e8d4c93a0a00b0d35f
 ARG BOXD_SHA256_ARM64=86479f787620fd970c10453cdeb15f871b7ce818e559925e3d6ebfc3c2052b13
 RUN --mount=type=bind,source=install-boxd.sh,target=/tmp/install-boxd.sh sh /tmp/install-boxd.sh
+RUN --mount=type=bind,source=install-agy.sh,target=/tmp/install-agy.sh sh /tmp/install-agy.sh
 
 # The balade CLI, which a walkthrough loop's agent runs to author, check, and build a
 # walkthrough. The usine user's skills folders hold its authoring skills; see below.
@@ -67,7 +70,8 @@ RUN npm install -g "pnpm@${PNPM_VERSION}" ${HARNESS_PACKAGES} "balade@${BALADE_V
 # holds every parent of the shared cache mounts, and the XDG directories.
 RUN useradd --uid "${USINE_UID}" --create-home --shell /bin/bash usine \
  && install -d -o usine -g usine -m 0700 \
-      /home/usine/.claude /home/usine/.codex /home/usine/.cache /home/usine/.cache/turbo \
+      /home/usine/.claude /home/usine/.codex /home/usine/.gemini /home/usine/.gemini/antigravity-cli \
+      /home/usine/.cache /home/usine/.cache/turbo \
       /home/usine/.config /home/usine/.local /home/usine/.local/share \
       /home/usine/.local/share/pnpm /home/usine/.local/share/pnpm/store /home/usine/.local/state
 

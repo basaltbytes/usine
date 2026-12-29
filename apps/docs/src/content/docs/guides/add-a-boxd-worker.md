@@ -84,11 +84,11 @@ node infra/boxd/egress.mjs /path/to/egress-allowlist
 
 Paste the printed `egress:` block under `provisioner`, or enter comma-separated hosts in the worker form's **Egress allowlist** field. Boxd allowlists do not accept port numbers, private/reserved IP ranges, or CIDR prefixes shorter than `/8`.
 
-When using a gateway, omit GitHub (`github.com`, `api.github.com`) and the direct API/login hosts of any provider slot served by the gateway (`api.anthropic.com`, `platform.claude.com`, `api.openai.com`, `chatgpt.com`, `auth.openai.com`, `opencode.ai`); usine rejects configurations that include them so caller tokens cannot leave the gateway path. Include:
+When using a gateway, omit GitHub (`github.com`, `api.github.com`) and the direct API/login hosts of any provider slot served by the gateway (`api.anthropic.com`, `platform.claude.com`, `api.openai.com`, `chatgpt.com`, `auth.openai.com`, `generativelanguage.googleapis.com`, `daily-cloudcode-pa.googleapis.com`, `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com`, `accounts.google.com`, `opencode.ai`); usine rejects configurations that include them so caller tokens cannot leave the gateway path. Include:
 
 - `*.tailscale.com` for Tailscale coordination and DERP relays (restricted boxd machines block UDP, so tailnet traffic tunnels through DERP over HTTPS).
 - Package registries and container registries (`ghcr.io`, `pkg-containers.githubusercontent.com`).
-- Direct provider API hosts (`api.anthropic.com` or `api.openai.com`) only for providers not routed through the gateway.
+- Direct provider API hosts (`api.anthropic.com`, `api.openai.com`, or `generativelanguage.googleapis.com`) only for providers not routed through the gateway.
 
 ## Check the result
 

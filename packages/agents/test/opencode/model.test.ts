@@ -30,6 +30,7 @@ import { serveConfig, sessionCredential } from "../../src/harness/opencode/confi
 import {
   OPENCODE_BASE_URL,
   OPENCODE_GO_BASE_URL,
+  OPENCODE_GOOGLE_BASE_URL,
   OPENCODE_OPENAI_BASE_URL,
   opencode,
 } from "../../src/harness/opencode/descriptor.ts";
@@ -499,7 +500,7 @@ describe("OpenCode model check", () => {
         assert(readiness._tag === "HarnessUnavailableError");
         assert.strictEqual(
           readiness.message,
-          'opencode cannot run as coding-agent at local: lacks model-provider (OpenCode has no provider "anthropic" for the model "anthropic/claude-test". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.)',
+          'opencode cannot run as coding-agent at local: lacks model-provider (OpenCode has no provider "anthropic" for the model "anthropic/claude-test". Choose one of openai, opencode-go, google as <provider>/<model>; a model ID without a provider is openai\'s.)',
         );
         assert(Option.isNone(target), "the probe doesn't start OpenCode");
       }).pipe(Effect.scoped),
@@ -511,7 +512,7 @@ describe("OpenCode model check", () => {
       withModel(childRequest, "anthropic/claude-test"),
       // The coordinator reports this error as the Agent's configuration to fix.
       "UnknownModelError",
-      'opencode cannot run as coding-agent at local: lacks model-provider (OpenCode has no provider "anthropic" for the model "anthropic/claude-test". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.)',
+      'opencode cannot run as coding-agent at local: lacks model-provider (OpenCode has no provider "anthropic" for the model "anthropic/claude-test". Choose one of openai, opencode-go, google as <provider>/<model>; a model ID without a provider is openai\'s.)',
     ],
     [
       "a Go model on a gateway route whose gateway doesn't hold the plan's slot",
@@ -687,8 +688,8 @@ describe("OpenCode provider/model notation", () => {
           (model) => Effect.map(Effect.flip(modelChoice(brain(model))), (error) => error.message),
         );
         assert.deepStrictEqual(refused, [
-          'OpenCode has no provider "anthropic" for the model "anthropic/claude-test". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.',
-          'OpenCode has no provider "" for the model "/gpt-test". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.',
+          'OpenCode has no provider "anthropic" for the model "anthropic/claude-test". Choose one of openai, opencode-go, google as <provider>/<model>; a model ID without a provider is openai\'s.',
+          'OpenCode has no provider "" for the model "/gpt-test". Choose one of openai, opencode-go, google as <provider>/<model>; a model ID without a provider is openai\'s.',
           'The model "opencode-go/" names no model after its provider',
           'The model "opencode-go/ " names no model after its provider',
         ]);
@@ -725,6 +726,7 @@ describe("OpenCode session configuration", () => {
           [
             ["gpt-test", OPENCODE_BASE_URL],
             ["opencode-go/glm-5.3", OPENCODE_GO_BASE_URL],
+            ["google/gemini-4-neon", OPENCODE_GOOGLE_BASE_URL],
           ] as const,
           ([model, variable]) =>
             serveConfig({
@@ -734,8 +736,16 @@ describe("OpenCode session configuration", () => {
               baseUrl: Option.some(variable),
             }).pipe(Effect.flatMap(decode)),
         );
-        const [openai, go] = configs;
-        assert(openai !== undefined && go !== undefined);
+        const [openai, go, googleConfig] = configs;
+        assert(openai !== undefined && go !== undefined && googleConfig !== undefined);
+        assert.deepStrictEqual(googleConfig.providers?.google, {
+          env: [],
+          settings: {
+            apiKey: "{env:USINE_GATEWAY_TOKEN}",
+            transport: "http",
+            baseURL: "{env:USINE_OPENCODE_GOOGLE_BASE_URL}",
+          },
+        });
         const { model, providers, policies, ...rest } = go;
         const { model: _model, providers: _providers, policies: _policies, ...kept } = openai;
         assert.deepStrictEqual(rest, kept);

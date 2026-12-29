@@ -58,6 +58,7 @@ export const Transcript = Schema.Struct({
     "codex-app-server",
     "pi-provider-stream",
     "opencode-bridge",
+    "antigravity-acp",
   ]),
   harnessVersion: Schema.NonEmptyString,
   model: Schema.NonEmptyString,

@@ -35,7 +35,7 @@ const labels = [
  * payload fields.
  */
 export const capabilitiesJson = {
-  harnesses: ["claude", "codex", "pi", "opencode"],
+  harnesses: ["claude", "codex", "pi", "opencode", "antigravity"],
   harnessDetails: [
     {
       id: "claude",
@@ -54,13 +54,22 @@ export const capabilitiesJson = {
     },
     { id: "pi", label: "Pi", handoff: null, mark: placeholderMark, ownTools: null },
     { id: "opencode", label: "OpenCode", handoff: null, mark: placeholderMark, ownTools: null },
+    {
+      id: "antigravity",
+      label: "Antigravity",
+      handoff: { command: "agy --resume", homeVariable: null, gateway: false },
+      mark: placeholderMark,
+      ownTools:
+        "Antigravity keeps its built-in workspace tools available in ACP sessions; no ACP session setting removes them",
+    },
   ],
-  supervisorHarnesses: ["claude", "codex", "pi"],
+  supervisorHarnesses: ["claude", "codex", "pi", "antigravity"],
   efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
   pools: [
     { id: "apiKeys", label: "API keys", billing: "metered", windows: "none" },
     { id: "claudePlan", label: "Claude plan", billing: "plan", windows: "separately" },
     { id: "chatgptPlan", label: "ChatGPT plan", billing: "plan", windows: "together" },
+    { id: "antigravityPlan", label: "Antigravity plan", billing: "plan", windows: "none" },
   ],
   formKinds: ["binding", "project", "agent", "loop", "worker", "repository", "settings"],
   streams: [
@@ -189,6 +198,7 @@ export const capabilitiesJson = {
   keyedProviders: [
     { id: "anthropic", label: "Anthropic" },
     { id: "openai", label: "OpenAI" },
+    { id: "google", label: "Google" },
     { id: "opencode-go", label: "OpenCode Go" },
   ],
 } as const;

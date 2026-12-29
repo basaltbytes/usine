@@ -176,7 +176,7 @@ Check the build.
         );
         const problems = brainAdmissionProblems(config, [agent]);
         expect(problems.map(({ message }) => message)).toEqual([
-          'Agent "go" on worker "openai-responses-worker": opencode cannot run as coding-agent at container: lacks credential-route (OpenCode uses an OpenAI API key, from the attempt or held by the gateway, or an OpenCode Go key held by the gateway; it uses no login of its own)',
+          'Agent "go" on worker "openai-responses-worker": opencode cannot run as coding-agent at container: lacks credential-route (OpenCode uses an OpenAI API key, from the attempt or held by the gateway, or an OpenCode Go or Google key held by the gateway; it uses no login of its own)',
         ]);
       }),
   );
@@ -224,7 +224,7 @@ workers:
           {
             file: "agents/developer.md",
             message:
-              'Agent "developer" on worker "pool": opencode cannot run as coding-agent at container: lacks model-provider (OpenCode has no provider "anthropic" for the model "anthropic/claude-x". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.)',
+              'Agent "developer" on worker "pool": opencode cannot run as coding-agent at container: lacks model-provider (OpenCode has no provider "anthropic" for the model "anthropic/claude-x". Choose one of openai, opencode-go, google as <provider>/<model>; a model ID without a provider is openai\'s.)',
           },
         ]);
         const stored = yield* validateConfiguration(parser, entities);
@@ -422,13 +422,13 @@ workers:
           harnesses,
         ).length === 0;
 
-      expect(supervisorHarnesses()).toEqual(["claude", "codex", "pi"]);
+      expect(supervisorHarnesses()).toEqual(["claude", "codex", "pi", "antigravity"]);
       for (const harnesses of [catalog, withoutResume("claude")]) {
         const listed = supervisorHarnesses(harnesses);
         expect(listed).toEqual(harnesses.ids.filter((harness) => saves(harnesses, harness)));
         expect(listed).not.toContain("opencode");
       }
-      expect(supervisorHarnesses(withoutResume("claude"))).toEqual(["codex", "pi"]);
+      expect(supervisorHarnesses(withoutResume("claude"))).toEqual(["codex", "pi", "antigravity"]);
     }),
   );
 

@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 import type { HarnessCatalog } from "./harness.ts";
 import type { HarnessRuntime } from "./runtime.ts";
 import { catalog } from "./catalog.ts";
+import { antigravityAcpServerLive, antigravityRuntime } from "./antigravity/antigravity.ts";
 import { claudeSdkLive } from "./claude/sdk.ts";
 import { claudeRuntime } from "./claude/claude.ts";
 import { codexAppServerLive } from "./codex/app-server.ts";
@@ -28,12 +29,19 @@ const harnessesFor = (
   configure: (runtimes: ReadonlyArray<HarnessRuntime>) => ReadonlyArray<HarnessRuntime>,
 ) =>
   Layer.unwrap(
-    Effect.map(Effect.all([claudeRuntime, codexRuntime, piRuntime, openCodeRuntime]), (runtimes) =>
-      Harnesses.layerFrom(source, configure(runtimes)),
+    Effect.map(
+      Effect.all([claudeRuntime, codexRuntime, piRuntime, openCodeRuntime, antigravityRuntime]),
+      (runtimes) => Harnesses.layerFrom(source, configure(runtimes)),
     ),
   ).pipe(Layer.provide(NodeCrypto.layer));
 
-const sdkLive = Layer.mergeAll(claudeSdkLive, codexAppServerLive, piSdkLive, openCodeServerLive);
+const sdkLive = Layer.mergeAll(
+  claudeSdkLive,
+  codexAppServerLive,
+  piSdkLive,
+  openCodeServerLive,
+  antigravityAcpServerLive,
+);
 
 /** Registers every catalog descriptor with its runtime using supplied SDK services. */
 export const harnessesLayer = harnessesFor(catalog, (runtimes) => runtimes);

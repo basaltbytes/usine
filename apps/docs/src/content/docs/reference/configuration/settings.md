@@ -79,7 +79,7 @@ The supervisor observes and operates the factory for a member and inspects repos
 
 | Field in `settings.supervisor` | Type | Default | Description |
 | --- | --- | --- | --- |
-| `harness` | `claude`, `codex`, or `pi` | required | Harness that runs supervisor turns. |
+| `harness` | `antigravity`, `claude`, `codex`, or `pi` | required | Harness that runs supervisor turns. |
 | `model` | string | required | Model ID for the selected harness. |
 | `effort` | effort | required | Reasoning effort for supervisor turns, as text that usine passes to the harness. See [Reasoning effort](/reference/configuration/agents/#reasoning-effort). |
 
@@ -95,7 +95,7 @@ settings:
     Ask the owner before merging a release.
 ```
 
-Configure the supervisor in `/setup` (accessible to instance admins in both `all` and `essential` mode), in **Instance > Settings**, or via `usine config edit settings instance`. Saving rejects harnesses that cannot serve the supervisor role (Claude Code, Codex, and Pi are supported).
+Configure the supervisor in `/setup` (accessible to instance admins in both `all` and `essential` mode), in **Instance > Settings**, or via `usine config edit settings instance`. Saving rejects harnesses that cannot serve the supervisor role (Antigravity, Claude Code, Codex, and Pi are supported).
 
 ### Standing instructions
 
@@ -120,6 +120,7 @@ In the supervisor sandbox (`container` placement), each harness keeps the follow
 
 | Harness | Sandbox tools |
 | --- | --- |
+| Antigravity | Native workspace tools in planning mode, isolated inside the network-disabled container with read-only source mounts. |
 | Claude Code | `Read`, `Grep`, and `Glob` only. |
 | Pi | `read` (up to 2 MiB), `grep`, `find`, and `ls` only; runs inside the orchestrator process with file commands executed in the container (4 MiB output cap). |
 | Codex | All native tools (including shell and `apply_patch`), isolated inside the network-disabled container with read-only source mounts. |
@@ -129,7 +130,7 @@ In the supervisor sandbox (`container` placement), each harness keeps the follow
 In the supervisor sandbox, model requests route outside the container without placing credentials inside it:
 
 - **With a worker gateway**: requests forward over SSH to the first SSH worker's configured gateway, so the orchestrator host needs no local provider login.
-- **Without a gateway**: the orchestrator attaches credentials from the host's managed harness logins (`CLAUDE_CONFIG_DIR`/Claude setup token or API key, or `CODEX_HOME`/ChatGPT OAuth or OpenAI API key configured via **Provider connections** or `usine login`). ChatGPT tokens refresh automatically when expired. Without a gateway, the sandbox does not use standalone `claude auth login` credentials; connect Claude through usine instead. Pi uses its own `~/.pi/agent` login on either route.
+- **Without a gateway**: the orchestrator attaches credentials from the host's managed harness logins (`CLAUDE_CONFIG_DIR`/Claude setup token or API key, or `CODEX_HOME`/ChatGPT OAuth or OpenAI API key configured via **Provider connections** or `usine login`). ChatGPT tokens refresh automatically when expired. Without a gateway, the sandbox does not use standalone `claude auth login` credentials; connect Claude through usine instead. Container-sandbox Antigravity requires a worker gateway holding the `google` slot. Pi uses its own `~/.pi/agent` login on either route.
 
 ### Host requirements
 
