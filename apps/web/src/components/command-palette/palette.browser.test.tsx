@@ -1,5 +1,4 @@
 // @module-tag timing
-// Temporary: measures the flake gate for #2107.
 import { rawItemRef } from "@usine/core/item";
 import { seedViews } from "~/features/projects/views-fixture";
 import { encodeOverview } from "~/lib/testing/views";
