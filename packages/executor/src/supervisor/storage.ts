@@ -1,4 +1,4 @@
-import { attachmentDirectory, SupervisorUnavailable } from "@usine/agents/supervisor";
+import { SupervisorUnavailable } from "@usine/agents/supervisor";
 import type { SupervisorLimits } from "@usine/core/worker";
 import { Effect, Fiber, FileSystem, Option, Result, Stream } from "effect";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
@@ -47,50 +47,6 @@ export const capBytes =
         }),
       );
     });
-
-/** Counts persisted workspace files, excluding staged uploads and symbolic links. */
-const workspaceBytes = Effect.fn("SupervisorStorage.workspaceBytes")(function* (
-  fs: FileSystem.FileSystem,
-  path: string,
-) {
-  if (!(yield* fs.exists(path))) return 0;
-  const staged = attachmentDirectory(path);
-  let bytes = 0;
-  for (const entry of yield* fs.readDirectory(path, { recursive: true })) {
-    const file = `${path}/${entry}`;
-    if (file.startsWith(`${staged}/`)) continue;
-    const info = yield* fs.lstat(file);
-    if (info.type === "File") bytes += Number(info.size);
-  }
-  return bytes;
-});
-
-/**
- * Fails when the files that the orchestrator's own harness process wrote in the conversation's
- * working directory exceed `conversation_size_mib`.
- */
-export const checkWorkspaceSize = Effect.fn("SupervisorStorage.checkWorkspaceSize")(function* (
-  fs: FileSystem.FileSystem,
-  workspace: string,
-  limits: SupervisorLimits,
-) {
-  const bytes = yield* workspaceBytes(fs, workspace).pipe(
-    Effect.mapError((error) =>
-      SupervisorUnavailable.make({
-        message: `Can't measure the conversation's saved sessions: ${error.message}`,
-      }),
-    ),
-  );
-  if (bytes <= limits.conversationSizeMib * MIB) return bytes;
-  yield* Effect.logWarning("A supervisor conversation's saved sessions exceed their limit", {
-    workspace,
-    bytes,
-    limitMib: limits.conversationSizeMib,
-  });
-  return yield* SupervisorUnavailable.make({
-    message: `The conversation's saved sessions use ${Math.ceil(bytes / MIB)} MiB, more than supervisor_limits.conversation_size_mib (${limits.conversationSizeMib} MiB). Start a new conversation, or raise the limit and restart usine.`,
-  });
-});
 
 /**
  * Removes the FUSE storage of earlier versions: each conversation image in `disks`, and each

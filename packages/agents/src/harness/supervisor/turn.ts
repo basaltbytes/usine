@@ -40,6 +40,7 @@ export {
   supervisorUnavailable,
   type TurnPlacementService,
 } from "./placement.ts";
+export { checkWorkspaceSize } from "./workspace.ts";
 export { type HostTool, type HostToolResult, type HostToolSet, hostToolSet } from "../tools.ts";
 export {
   admitSupervisor,

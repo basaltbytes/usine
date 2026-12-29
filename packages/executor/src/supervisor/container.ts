@@ -7,6 +7,7 @@ import {
 } from "@usine/agents/harness";
 import { WorkingDirectory } from "@usine/agents/runtime";
 import {
+  checkWorkspaceSize,
   refusingPlacement,
   runSupervisorTurn,
   type SeatRequest,
@@ -36,13 +37,7 @@ import { conversationKey, type ConversationKey } from "./names.ts";
 import { sandboxReadiness, type ReadinessOptions } from "./readiness.ts";
 import { MODEL_RELAY_PORT, noModelRoute, relayMain } from "./relay-channel.ts";
 import type { ModelRoute, SupervisorRoute } from "./route.ts";
-import {
-  archiveHome,
-  checkWorkspaceSize,
-  memoryShortfall,
-  restoreHome,
-  type SandboxContainer,
-} from "./storage.ts";
+import { archiveHome, memoryShortfall, restoreHome, type SandboxContainer } from "./storage.ts";
 
 /** The value of the harness's token variable: the route adds the instance's credential. */
 const SANDBOX_TOKEN = "usine-supervisor-sandbox";
@@ -289,7 +284,7 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
             ),
         }),
       );
-    yield* checkWorkspaceSize(fs, turn.paths.workspace, limits);
+    yield* checkWorkspaceSize(fs, turn.paths.workspace, limits.conversationSizeMib);
     yield* Effect.logInfo("Saved a supervisor conversation", {
       conversation: turn.conversation,
       container: turn.container.name,
@@ -351,7 +346,7 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
       { discard: true },
     );
     yield* stageAttachments(fs, paths.workspace, request);
-    const written = yield* checkWorkspaceSize(fs, paths.workspace, limits);
+    const written = yield* checkWorkspaceSize(fs, paths.workspace, limits.conversationSizeMib);
     const wired = yield* Option.match(credentialOf(request.harness), {
       onNone: () =>
         Effect.logInfo(
