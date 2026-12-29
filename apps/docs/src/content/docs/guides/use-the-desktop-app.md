@@ -431,6 +431,8 @@ Use the segmented controls to switch between **Flow** and **List** on **Loops**,
 
 A switch turns a setting on or off, and looks and works the same on every page. Click it, or press **Tab** to reach it and then **Space** or **Enter**. A screen reader reads the name of the setting and whether it is on.
 
+In the settings of a worker and on **Tokens**, a screen reader calls each text field by the label above it, such as **SSH wait (s)** or **Expires (optional)**. The fields that add an entry to a list share one label, so each has its own name: **Provider ID** and **Environment variable name**, or **Label key** and **Label value**. On **Loops > Flow**, the zoom buttons are called **Zoom in**, **Zoom out**, and **Fit the flow in view**.
+
 A menu opens with its first entry highlighted. Move through it with the arrow keys, select an entry with **Enter** or **Space**, and close the menu with **Escape**. On an entry with an arrow, such as **Move to** in the menu of a card, press **Right** to open its entries and **Left** to go back.
 
 ## Manage desktop plugins
