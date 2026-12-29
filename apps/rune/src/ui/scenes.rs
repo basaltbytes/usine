@@ -279,6 +279,7 @@ static SCENES: &[SceneEntry] = &[
     ("setup-supervisor-ready", setup::supervisor_ready),
     ("setup-supervisor-not-ready", setup::supervisor_not_ready),
     ("setup-workflows-withheld", setup::workflows_withheld),
+    ("setup-personal-unavailable", setup::personal_unavailable),
     ("setup-access-problems", setup::access_problems),
     ("setup-no-owner", setup::no_owner),
     ("setup-organization", setup::organization),

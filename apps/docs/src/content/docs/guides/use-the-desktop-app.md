@@ -145,6 +145,8 @@ If credentials are missing, paste the contents of your saved `github-app.json` i
 
 If every worker is local, select **Use personal GitHub account** to use your local `gh` login or `USINE_GITHUB_TOKEN`. If the login is unavailable, fix the reported problem and select **Check again**.
 
+When the configuration already sets your GitHub login, select **Create a GitHub App instead** to act on GitHub as an App. Setup then shows the form in [Create a GitHub App](#create-a-github-app).
+
 A token without the `workflow` scope can still sign in, but GitHub rejects pushes that change files in `.github/workflows`. For a `gh` login, run `gh auth refresh --scopes workflow`. For `USINE_GITHUB_TOKEN`, update the token's permissions. See [Use your GitHub login](/guides/use-your-github-login/).
 
 ### Connect model providers and activate the factory
