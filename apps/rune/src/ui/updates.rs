@@ -468,7 +468,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
                 let copy_btn = Button::new("Copy command")
                     .icon(&icons::COPY)
                     .variant(ButtonVariant::Neutral)
-                    .control_size(ControlSize::Small)
+                    .control_size(ControlSize::Regular)
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         tx.copy(copy_value.clone());
                         s.push_toast_tx("Copied upgrade command", false, tx);
@@ -640,7 +640,7 @@ fn release_notes_button(url: &str, theme: &UsineTheme) -> El {
     Button::new("Release notes")
         .icon(&icons::EXTERNAL)
         .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             open_external_url(s, &owned, tx);
         })
@@ -719,6 +719,7 @@ mod tests {
     use usine_rune_core::version_gate::{UpdateChannel, VersionGateState};
 
     use crate::state::{AppState, scenes};
+    use crate::ui::tests_design::keyed;
     use crate::ui::tests_layout::accessibility_node;
     use crate::ui::{on_key, view};
 
@@ -824,7 +825,8 @@ mod tests {
         let (mut rt, mut rx) = overview_runtime();
         while rx.try_recv().is_ok() {}
 
-        let cases: Vec<(&str, UpdaterSnapshot, &str)> = vec![
+        // The last value of a case is the button beside **Release notes**.
+        let cases: Vec<(&str, UpdaterSnapshot, &str, Option<&str>)> = vec![
             (
                 "ready-to-restart",
                 sample_snapshot(
@@ -835,7 +837,22 @@ mod tests {
                         is_channel_switch: false,
                     },
                 ),
-                "updates-restart-btn",
+                "updates-status-ready",
+                Some("updates-restart-btn"),
+            ),
+            (
+                "update-available",
+                sample_snapshot(
+                    InstallSource::DirectAutoUpdate,
+                    UpdaterStatus::UpdateAvailable {
+                        version: "0.11.0".to_owned(),
+                        notes_url: Some("https://github.com/basaltbytes/usine/releases/tag/v0.11.0".to_owned()),
+                        required: false,
+                        is_channel_switch: false,
+                    },
+                ),
+                "updates-status-available",
+                Some("updates-download-btn"),
             ),
             (
                 "download-required",
@@ -850,7 +867,8 @@ mod tests {
                         reason: "Move Usine.app to Applications to enable automatic updates.".to_owned(),
                     },
                 ),
-                "updates-download-release-btn",
+                "updates-status-download-required",
+                Some("updates-download-release-btn"),
             ),
             (
                 "package-managed",
@@ -864,15 +882,17 @@ mod tests {
                         available_version: Some("0.11.0".to_owned()),
                         manager: "Homebrew".to_owned(),
                         command: Some("brew upgrade --cask basaltbytes/tap/usine".to_owned()),
-                        notes_url: None,
+                        notes_url: Some("https://github.com/basaltbytes/usine/releases/tag/v0.11.0".to_owned()),
                     },
                 ),
                 "updates-package-command",
+                Some("updates-copy-command-btn"),
             ),
             (
                 "source-checkout",
                 sample_snapshot(InstallSource::SourceCheckout, UpdaterStatus::SourceCheckout),
                 "updates-status-source-checkout",
+                None,
             ),
             (
                 "downloading",
@@ -885,11 +905,12 @@ mod tests {
                     },
                 ),
                 "updates-download-progress",
+                None,
             ),
         ];
 
         rt.state.updates_modal_open = true;
-        for (label, snapshot, expected_key) in cases {
+        for (label, snapshot, expected_key, beside_notes) in cases {
             rt.state.updater = snapshot;
             rt.invalidate();
             rt.settle_all();
@@ -900,6 +921,13 @@ mod tests {
                 "[{label}] expected element `{expected_key}` in updates modal"
             );
             assert_a11y_clean(&rt, label);
+            // Catches a button that is taller or shorter than **Release notes** beside it.
+            if let Some(key) = beside_notes {
+                let elements = rt.elements();
+                let height = |key| keyed(&elements, key).rect[3];
+                let notes = height("updates-release-notes-btn");
+                assert_eq!(height(key), notes, "[{label}] {key}");
+            }
         }
 
         // Trigger restart from ReadyToRestart state and verify RestartToUpdate command.

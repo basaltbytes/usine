@@ -52,7 +52,7 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
                     .radius(theme.kit.radius.xs)
                     .fill(theme.colors.surface.alpha(0.75))
                     .border(1.0, theme.colors.border_subtle)
-                    .hover(theme.colors.surface_hover)
+                    .hover(theme.colors.hover_subtle)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
                         if let Some(active) = s.active_task.as_mut() {
@@ -70,7 +70,7 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
                     .child(
                         text(label)
                             .font(theme.mono_sm())
-                            .color(theme.ink(theme.colors.info)),
+                            .color(theme.control_ink(theme.colors.info)),
                     )
             };
 

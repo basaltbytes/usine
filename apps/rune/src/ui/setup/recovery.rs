@@ -1,5 +1,5 @@
 use rune::{El, col, row};
-use rune_kit::{Button, ButtonVariant, TextArea};
+use rune_kit::{Button, ButtonVariant, ControlSize, TextArea};
 use usine_rune_core::api::types::AccessProblemEntry;
 use usine_rune_core::commands::AppCommand;
 
@@ -52,10 +52,13 @@ pub(super) fn replace(
             theme,
         )).child(row().gap(8.0)
             .child(Button::new("Keep current App")
+                .control_size(ControlSize::Small)
                 .on_press(|s: &mut AppState| s.confirming_replacement = None)
-                .build(&theme.kit))
+                .build(&theme.kit)
+                .key("setup-keep-app"))
             .child(Button::new("Set aside credentials")
                 .variant(ButtonVariant::Danger)
+                .control_size(ControlSize::Small)
                 .on_press(|s: &mut AppState| {
                     s.confirming_replacement = None;
                     s.send(AppCommand::ReplaceSetupApp);
@@ -67,6 +70,7 @@ pub(super) fn replace(
         body = body.child(
             row().child(
                 Button::new("Create another App")
+                    .control_size(ControlSize::Small)
                     .on_press(move |s: &mut AppState| {
                         s.confirming_replacement = Some(problem.clone())
                     })

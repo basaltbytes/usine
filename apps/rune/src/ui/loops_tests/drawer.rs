@@ -328,6 +328,16 @@ fn drawer_switches_to_schedule_and_edits_a_registered_plugin_stream() {
     assert!(rt.find("drawer-trigger-cron").is_some());
     assert!(rt.find("drawer-trigger-tz").is_some());
     click_key(&mut rt, "drawer-stream/segment3");
+    // Catches a label in another color than that of the field above it.
+    let elements = rt.elements();
+    let color = |label: &str| {
+        let mut texts = elements.iter();
+        let text = texts.find(|e| e.text.as_deref() == Some(label) && e.path.contains("drawer"));
+        text.unwrap_or_else(|| panic!("no label {label}"))
+            .text_color
+    };
+    assert_eq!(color("Depth"), color("Runs on"));
+    assert_eq!(color("Backfill"), color("Runs on"));
     click_key(&mut rt, "drawer-backfill/segment1");
     let Some(id) = rt.state.loops_ui.drawer_loop.clone() else {
         panic!("missing drawer")

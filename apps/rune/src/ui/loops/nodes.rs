@@ -222,7 +222,7 @@ pub fn new_label_node(slot: [f32; 4], open: bool, theme: &UsineTheme) -> El {
         .fill(theme.colors.panel.alpha(0.6))
         .border(1.0, border_col)
         .border_dash(4.0, 4.0)
-        .hover(theme.colors.surface)
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut AppState| {
             open_label_popover(s, None, "flow-new-label".to_owned());

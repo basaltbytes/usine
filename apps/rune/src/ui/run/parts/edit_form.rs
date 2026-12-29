@@ -161,7 +161,7 @@ pub fn edit_and_retry_el(
                     ));
                 if !opt_disabled {
                     opt_row = opt_row
-                        .hover(theme.colors.surface)
+                        .hover(theme.colors.hover_subtle)
                         .cursor(Cursor::Pointer)
                         .on_press(move |s: &mut AppState| {
                             if let Some(f) = target.edit_form_mut(s) {

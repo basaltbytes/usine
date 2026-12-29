@@ -220,7 +220,7 @@ fn doc_entry_button(
             Color::TRANSPARENT
         })
         .hover(if selected {
-            theme.colors.surface
+            Color::TRANSPARENT
         } else {
             theme.colors.hover_subtle
         })
@@ -281,7 +281,7 @@ fn chapter_entry_el(
             Color::TRANSPARENT
         })
         .hover(if expanded {
-            theme.colors.surface
+            Color::TRANSPARENT
         } else {
             theme.colors.hover_subtle
         })

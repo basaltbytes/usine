@@ -323,6 +323,7 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
 
     let name_input = TextInput::new(&ui.create_name)
         .placeholder("e.g. workstation-cli")
+        .label("Token name")
         .width(None)
         .invalid(name_too_long)
         .read_only(ui.creating)
@@ -335,6 +336,7 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
 
     let ops_input = TextInput::new(&ui.create_operations)
         .placeholder("operator.overview, operator.approve")
+        .label("Operations ceiling (optional)")
         .width(None)
         .read_only(ui.creating)
         .on_edit(|s: &mut AppState| &mut s.tokens_ui.create_operations)
@@ -346,6 +348,7 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
 
     let expires_input = TextInput::new(&ui.create_expires)
         .placeholder("2027-01-01 or 2027-01-01T00:00Z")
+        .label("Expires (optional)")
         .width(None)
         .invalid(expiry_err.is_some())
         .read_only(ui.creating)
