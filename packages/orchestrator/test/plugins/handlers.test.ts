@@ -12,7 +12,8 @@ import { runStream } from "@usine/core/factory-event";
 import { ItemKey, ItemRef, rawItemRef, sourceItemKey } from "@usine/core/item";
 import { GitHubLabelName, InvalidItemLabelsError } from "@usine/core/label";
 import { PluginName, StreamName } from "@usine/core/plugin";
-import { RepositoryRevision } from "@usine/core/repository";
+import { PullRequestSize } from "@usine/core/pull-request";
+import { CommitSha, RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { ApprovalLabel } from "@usine/core/run/approval";
 import { StepName } from "@usine/core/step";
@@ -82,6 +83,9 @@ const downPlugin = testPlugin("down", {
   layer: Layer.effect(Sources, Effect.fail(PluginError.make({ message: "The tool is down" }))),
 });
 
+/** A plugin whose source has no `pullRequest` handler. */
+const unsizedPlugin = testPlugin("unsized");
+
 const subscribedOn = (stream: StreamName): SubscribedLoop => ({
   name: pongLoop(stream).name,
   stream,
@@ -145,6 +149,83 @@ describe("TriggerSources.describe", () => {
           assert.deepStrictEqual(current, []);
         }
       }).pipe(Effect.provide([layer, itemProjectionReaderLayer]));
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("TriggerSources.pullRequest", () => {
+  // Catches an invalid reading that reaches the engine, where it keeps the item's run from opening.
+  it.effect("reads nothing from a broken handler and reports it until it recovers", () =>
+    Effect.gen(function* () {
+      const name = PluginName.make("ticket");
+      const size = PullRequestSize.make({
+        additions: 20,
+        deletions: 3,
+        changedFiles: 1,
+        head: CommitSha.make("a".repeat(40)),
+      });
+      const valid = Option.some({ size, latestReview: Option.none<URL>() });
+      // `Object.assign` returns a plain object, as a plugin in JavaScript can.
+      const plain = () =>
+        Option.some({ size: Object.assign({}, size), latestReview: Option.none<URL>() });
+      let answer = plain;
+      const plugin = testPlugin(name, {
+        streams: [pingStream(ticketStream)],
+        layer: Layer.succeed(Sources, {
+          source: Option.some(
+            testSource([ticketStream], () => Effect.never, {
+              pullRequest: () => answer(),
+            }),
+          ),
+        }),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([plugin, unsizedPlugin], instance);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const sources = yield* TriggerSources;
+        const failures = SourceFailures.use(({ current }) => current);
+        assert.deepStrictEqual(sources.pullRequest(name, ticketStream, {}), valid);
+        for (const broken of [
+          () => {
+            throw new Error("Unknown payload");
+          },
+          () =>
+            Option.map(plain(), (reading) => ({
+              ...reading,
+              size: Object.assign({}, size, { additions: -1 }),
+            })),
+          () =>
+            Option.map(plain(), (reading) => ({
+              ...reading,
+              size: Object.assign({}, size, { head: "main" }),
+            })),
+          () =>
+            Option.map(plain(), (reading) =>
+              Object.assign(reading, { latestReview: "https://example.com/review" }),
+            ),
+        ]) {
+          answer = broken;
+          assert.deepStrictEqual(sources.pullRequest(name, ticketStream, {}), Option.none());
+          yield* settle;
+          assert.deepStrictEqual(
+            (yield* failures).map(({ plugin, failure }) => [plugin, failure.key, failure.code]),
+            [[name, "supervisor:handler:pullRequest", "usine.plugin_handler_failed"]],
+          );
+          answer = plain;
+          assert.deepStrictEqual(sources.pullRequest(name, ticketStream, {}), valid);
+          yield* settle;
+          const current = yield* failures;
+          assert.deepStrictEqual(current, []);
+        }
+
+        const absent = sources.pullRequest(unsizedPlugin.name, StreamName.make("unsized.ping"), {});
+        assert.deepStrictEqual(absent, Option.none());
+        yield* settle;
+        const current = yield* failures;
+        assert.deepStrictEqual(current, []);
+      }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
   );
 });

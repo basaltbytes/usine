@@ -15,7 +15,7 @@ describe("PullRequestSize", () => {
     }),
   );
 
-  it.effect("rejects an impossible count or an invalid head commit", () =>
+  it.effect("rejects an impossible count, an invalid head commit, or an unknown key", () =>
     Effect.gen(function* () {
       for (const invalid of [
         { ...size, additions: -1 },
@@ -23,6 +23,7 @@ describe("PullRequestSize", () => {
         { ...size, changedFiles: -1 },
         { ...size, additions: 1.5 },
         { ...size, head: "main" },
+        { ...size, additons: 500 },
       ]) {
         const error = yield* Effect.flip(Schema.decodeEffect(PullRequestSize)(invalid));
         assert.strictEqual(error._tag, "SchemaError");

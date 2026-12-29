@@ -1,4 +1,5 @@
 import { type Brand, Schema } from "effect";
+import { closedStruct } from "./closed-struct.ts";
 import { CommitSha } from "./repository.ts";
 
 /** The state of a submitted pull request review. */
@@ -19,12 +20,14 @@ export class PullRequestSize extends Schema.Class<
 >(
   // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
   "PullRequestSize",
-)({
-  /** The lines that the pull request adds. */
-  additions: Count,
-  /** The lines that the pull request removes. */
-  deletions: Count,
-  changedFiles: Count,
-  /** The head commit that the source measured. */
-  head: CommitSha,
-}) {}
+)(
+  closedStruct({
+    /** The lines that the pull request adds. */
+    additions: Count,
+    /** The lines that the pull request removes. */
+    deletions: Count,
+    changedFiles: Count,
+    /** The head commit that the source measured. */
+    head: CommitSha,
+  }),
+) {}

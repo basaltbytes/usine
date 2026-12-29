@@ -1,7 +1,8 @@
 import { ItemRef, type ItemKey } from "@usine/core/item";
 import type { PluginName, StreamName } from "@usine/core/plugin";
+import { PullRequestSize } from "@usine/core/pull-request";
 import type { PullRequestReading, TriggerSource } from "@usine/plugin/source";
-import { Option, type Queue, Result, type Schema } from "effect";
+import { Option, type Queue, Result, Schema } from "effect";
 import { type HandlerOutcome, trackHandler } from "./synchronous.ts";
 
 export interface SourceDescriptions {
@@ -14,7 +15,8 @@ export interface SourceDescriptions {
   ) => Option.Option<ItemRef>;
   /**
    * Reads the size and the newest review of a stored pull request. `None` for another item, and
-   * when its source isn't running, reports no size, or throws.
+   * when its source isn't running, reports no size, throws, or answers
+   * with an invalid reading.
    */
   readonly pullRequest: (
     source: PluginName,
@@ -43,6 +45,16 @@ export const describeWith = (
     });
 };
 
+const Reading = Schema.Struct({
+  size: PullRequestSize,
+  latestReview: Schema.Option(Schema.URL),
+});
+
+/** Throws for an answer that isn't a valid reading, which a plugin's types don't rule out. */
+const parseReading = Option.map(({ size, latestReview }: PullRequestReading): PullRequestReading =>
+  Reading.make({ size: PullRequestSize.make({ ...size }), latestReview }),
+);
+
 export const readPullRequestWith = (
   outcomes: Queue.Enqueue<HandlerOutcome>,
   running: (source: PluginName) => Option.Option<TriggerSource>,
@@ -51,7 +63,7 @@ export const readPullRequestWith = (
   return (source, stream, payload) =>
     Option.flatMap(running(source), ({ pullRequest }) => {
       if (pullRequest === undefined) return Option.none();
-      const answer = Result.try(() => pullRequest(stream, payload));
+      const answer = Result.try(() => parseReading(pullRequest(stream, payload)));
       return trackReading(source, answer).pipe(Result.getSuccess, Option.flatten);
     });
 };
