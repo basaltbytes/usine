@@ -527,19 +527,38 @@ fn all_debug_scenes_fit_without_overflow_at_standard_and_narrow_viewports() {
 }
 
 /// Catches a run whose header and message box leave no height for its transcript in the smallest
-/// window, where a wide sidebar wraps the header.
+/// window, where a wide sidebar wraps the header, and a token warning that is cut there.
 #[test]
-fn a_run_with_a_tall_header_shows_its_transcript_in_the_smallest_window() {
+fn a_run_with_a_token_warning_shows_its_transcript_in_the_smallest_window() {
     for sidebar in [262.0, 322.0, 340.0] {
-        let (rt, _rx) = mount_scene("run-token-read", (960.0, 620.0), |s| {
+        let (mut rt, _rx) = mount_scene("run-token-read", (960.0, 620.0), |s| {
             s.sidebar.set_width(sidebar);
         });
-        let rect = |key: &str| rt.presented(key).expect(key).0;
-        let [_, _, _, height] = rect("run-detail-scroll");
-        assert!(height >= 120.0, "{height} points beside {sidebar}");
-        let [_, top, _, height] = rect("session-composer");
+        let rect = |rt: &Runtime<AppState>, key: &str| rt.presented(key).expect(key).0;
+        let transcript = rect(&rt, "run-detail-scroll");
+        assert!(transcript[3] >= 150.0, "{transcript:?} beside {sidebar}");
+        let [_, top, _, height] = rect(&rt, "session-composer");
         assert!(top + height <= 620.0, "the message box beside {sidebar}");
+
+        wheel(&mut rt, "run-detail-scroll", [0.0, -5_000.0]);
+        let warning = rect(&rt, "run-personal-token-warning");
+        assert!(
+            warning[1] >= transcript[1] && warning[1] + warning[3] <= transcript[1] + transcript[3],
+            "the warning {warning:?} is cut in {transcript:?} beside {sidebar}"
+        );
     }
+}
+
+/// Scrolls the area `key` by `by` points, down and to the right.
+fn wheel(rt: &mut Runtime<AppState>, key: &str, by: [f32; 2]) {
+    let [left, top, ..] = rt.presented(key).expect(key).0;
+    // Near the corner, away from the areas inside this one.
+    let (x, y) = (left + 8.0, top + 8.0);
+    rt.pointer_move(x, y);
+    rt.wheel_xy(x, y, -by[0], -by[1]);
+    // `settle_all` would take a transcript back to its end.
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
 }
 
 /// Catches a running clock that loses characters when its text outgrows the width that the clock had

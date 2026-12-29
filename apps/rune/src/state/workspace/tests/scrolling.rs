@@ -151,7 +151,7 @@ fn every_scrolling_area_of_a_page_comes_back_in_place() {
             "run-token-read",
             "run-header-scroll",
             [0.0, 40.0],
-            (960.0, 620.0),
+            (960.0, 480.0),
             as_seeded,
         ),
         (
