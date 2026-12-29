@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, execSync, spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -19,6 +11,7 @@ import {
   renderExpectedEnv,
   renderStartupScript,
 } from "../../infra/ci-runner/webhook/gce.mjs";
+import { readWorkflow, workflowFiles, workflowSteps } from "./workflow-steps.mjs";
 
 const workflowText = readFileSync(
   new URL("../../.github/workflows/ci.yml", import.meta.url),
@@ -388,35 +381,31 @@ test("every test leg hashes its builds as the static job does, so the build cach
 test("the turbo cache carries builds only, and every job that runs checks or tests verifies it", () => {
   assert.equal(workflow.env.TURBO_RUN_SUMMARY, true);
   assert.equal(macos.env.TURBO_RUN_SUMMARY, true);
-  const turboSteps = Object.entries(workflow.jobs).flatMap(([name, job]) =>
-    (job.steps ?? [])
-      .filter(({ with: inputs }) => inputs?.path === ".turbo")
-      .map((step) => ({ name, step })),
+  const turboSteps = workflowSteps(workflowFiles()).filter(
+    ({ step }) => step.with?.path === ".turbo",
   );
   const restores = turboSteps.filter(({ step }) => step.uses.startsWith("actions/cache/restore@"));
-  assert.deepEqual(restores.map(({ name }) => name).sort(), [
-    "flake",
-    "git-oldest",
-    "latency",
-    "packed",
-    "static",
-    "test",
+  assert.deepEqual(restores.map(({ file, job }) => `${file} ${job}`).sort(), [
+    "ci.yml flake",
+    "ci.yml git-oldest",
+    "ci.yml latency",
+    "ci.yml packed",
+    "ci.yml static",
+    "ci.yml test",
+    "deploy-docs.yml deploy",
+    "preview.yml publish",
+    "release.yml next",
+    "release.yml release",
   ]);
   for (const { step } of restores) {
     assert.equal(step.with.key, "turbo-builds-${{ runner.os }}-${{ github.sha }}");
     assert.equal(step.with["restore-keys"].trim(), "turbo-builds-${{ runner.os }}-");
   }
-  const saves = turboSteps.filter(({ step }) => step.uses.startsWith("actions/cache/save@"));
-  assert.deepEqual(
-    saves.map(({ name }) => name),
-    ["static"],
-  );
   const steps = workflow.jobs.static.steps;
-  const save = steps.indexOf(saves[0].step);
+  const save = steps.findIndex(({ uses }) => uses?.startsWith("actions/cache/save@"));
   const pruneStep = steps.findIndex(({ run }) => run === "node scripts/ci/turbo-cache.mjs prune");
   assert.ok(pruneStep >= 0 && pruneStep === save - 1);
-  assert.equal(steps[pruneStep].if, saves[0].step.if);
-  assert.match(saves[0].step.if, /github\.ref == 'refs\/heads\/main'/u);
+  assert.equal(steps[pruneStep].if, steps[save].if);
   const jobs = { ...workflow.jobs, macos: macos.jobs.macos };
   for (const name of ["static", "test", "git-oldest", "macos"]) {
     const jobSteps = jobs[name].steps;
@@ -428,6 +417,41 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
     );
     assert.ok(lastTurbo >= 0 && verify > lastTurbo, `${name} verifies after its last turbo run`);
   }
+});
+
+test("only the listed jobs save a cache, and the Turbo and Rust caches of CI only on main", () => {
+  const saves = { main: [], anyRef: [] };
+  for (const { file, job, step } of workflowSteps(workflowFiles())) {
+    const rust = step.uses?.startsWith("Swatinem/rust-cache@");
+    if (!rust && !/^actions\/cache(?:\/save)?@/u.test(step.uses ?? "")) continue;
+    const onMain = rust
+      ? step.with?.["save-if"] === "${{ github.ref == 'refs/heads/main' }}"
+      : /^github\.ref == 'refs\/heads\/main'(?: && [^|]+)?$/u.test(step.if ?? "");
+    saves[onMain ? "main" : "anyRef"].push(`${file} ${job}: ${rust ? "Rust" : step.with.path}`);
+  }
+  assert.deepEqual(saves.main.sort(), [
+    "ci.yml rune-windows: Rust",
+    "ci.yml rune: Rust",
+    "ci.yml static: .turbo",
+  ]);
+  // The server test tools take under 1 MB, and rune-macos never runs on main. The pnpm store that
+  // setup-node saves is outside this rule, so a new job that saves one passes.
+  const nodeRuntime = "${{ runner.temp }}/node-cache";
+  assert.deepEqual(saves.anyRef.sort(), [
+    "ci.yml flake: /var/cache/server-test-tools",
+    "ci.yml rune-macos: Rust",
+    "ci.yml test: /var/cache/server-test-tools",
+    `desktop-release.yml build-linux-arm64: ${nodeRuntime}`,
+    "desktop-release.yml build-linux-arm64: Rust",
+    `desktop-release.yml build-linux-x64: ${nodeRuntime}`,
+    "desktop-release.yml build-linux-x64: Rust",
+    `desktop-release.yml build-macos-arm64: ${nodeRuntime}`,
+    "desktop-release.yml build-macos-arm64: Rust",
+    `desktop-release.yml build-macos-x64: ${nodeRuntime}`,
+    "desktop-release.yml build-macos-x64: Rust",
+    "desktop-release.yml build-windows-arm64: Rust",
+    "desktop-release.yml build-windows-x64: Rust",
+  ]);
 });
 
 test("a change of the desktop app's script folders runs their tests on macOS", () => {
@@ -461,9 +485,8 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
     ciSecrets.every((name) => name === "GITHUB_TOKEN"),
     `ci.yml must not reference custom secrets: ${ciSecrets.join(", ")}`,
   );
-  const workflowsDir = new URL("../../.github/workflows/", import.meta.url);
-  for (const filename of readdirSync(workflowsDir).filter((file) => file.endsWith(".yml"))) {
-    const content = readFileSync(new URL(filename, workflowsDir), "utf8");
+  for (const filename of workflowFiles()) {
+    const content = readWorkflow(filename);
     assert.doesNotMatch(
       content,
       /RUNNER_JIT_TOKEN/u,
@@ -1000,11 +1023,6 @@ test("the rune job checks formatting, Clippy, dependencies, tests, pins and app-
   }
   const cacheStep = job.steps.find(({ uses }) => uses?.startsWith("Swatinem/rust-cache@"));
   assert.equal(cacheStep.with.workspaces, "apps/rune -> target");
-  assert.equal(
-    cacheStep.with["save-if"],
-    "${{ github.ref == 'refs/heads/main' }}",
-    "a pull request's copy of the cache would evict the one that main saved",
-  );
 
   const runs = job.steps.map(({ run }) => run ?? "").join("\n");
   assert.match(

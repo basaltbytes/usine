@@ -28,7 +28,8 @@ env:
   TURBO_RUN_SUMMARY: true
 
 # The turbo cache holds build outputs only, so every check and test runs. The
-# static job on main saves its builds, and every job restores the latest save.
+# static job on main saves its builds, and every job restores the latest save,
+# including the jobs of preview.yml, release.yml, and deploy-docs.yml.
 # When CI_EPHEMERAL_RUNNERS is enabled, first-attempt trusted same-repository
 # runs route jobs to single-use ephemeral runners provisioned from workflow_job
 # webhooks; re-runs, hosted dispatches, external pull requests, Dependabot, and
@@ -598,6 +599,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  # Pull requests restore the Rust cache that main saved and save none, as in the rune job.
   rune-windows:
     needs: desktop-changes
     if: needs.desktop-changes.outputs.windows == 'true'
@@ -619,6 +621,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: "apps/rune -> target"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --manifest-path apps/rune/Cargo.toml --locked --workspace --all-targets -- -D warnings
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
