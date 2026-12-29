@@ -57,6 +57,7 @@ const waiting: PositionedReservation = {
   awaits: Option.some(github),
   state: {},
   worker: Option.none(),
+  targetWorkers: Option.none(),
   position: { priority: PriorityValue.make(0), lane: Option.none() },
   eventTime: 0,
   order: 0,

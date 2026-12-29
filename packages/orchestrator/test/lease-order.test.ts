@@ -66,7 +66,8 @@ const candidate = (
   order: number,
   position: PipelinePosition,
   worker: Option.Option<WorkerName> = Option.none(),
-): LeaseCandidate => ({ worker, position, eventTime: 1_000 + order, order });
+  targetWorkers: Option.Option<ReadonlySet<WorkerName>> = Option.none(),
+): LeaseCandidate => ({ worker, targetWorkers, position, eventTime: 1_000 + order, order });
 
 const leased = (candidates: ReadonlyArray<LeaseCandidate>) =>
   EffectArray.sort(candidates, leaseOrder).map(({ order }) => order);
@@ -119,6 +120,25 @@ describe("Runs ahead", () => {
     const onSpare = candidate(4, unpositioned, Option.some(spare));
     const alsoLocal = candidate(5, unpositioned, Option.some(local));
     assert.strictEqual(aheadCount([reattaching, onSpare], alsoLocal, [local, spare]), 1);
+  });
+
+  it("accounts for targetWorkers on both earlier and waiting reservations", () => {
+    const targetLocal = Option.some<ReadonlySet<WorkerName>>(new Set([local]));
+    const targetSpare = Option.some<ReadonlySet<WorkerName>>(new Set([spare]));
+    const earlierOnLocal = candidate(1, lane(1), Option.none(), targetLocal);
+    const earlierAny = candidate(2, lane(1), Option.none(), Option.none());
+    const waitingOnSpare = candidate(3, lane(1), Option.none(), targetSpare);
+    const waitingOnLocal = candidate(4, lane(1), Option.none(), targetLocal);
+    const waitingAny = candidate(5, lane(1), Option.none(), Option.none());
+
+    // Waiting on spare ignores earlierOnLocal, counts only earlierAny.
+    assert.strictEqual(aheadCount([earlierOnLocal, earlierAny], waitingOnSpare, [local, spare]), 1);
+    // Waiting on local counts both earlierOnLocal and earlierAny.
+    assert.strictEqual(aheadCount([earlierOnLocal, earlierAny], waitingOnLocal, [local, spare]), 2);
+    // Untargeted waiting takes spare ahead of earlierOnLocal (0 on spare vs 1 on local).
+    assert.strictEqual(aheadCount([earlierOnLocal], waitingAny, [local, spare]), 0);
+    // When all targeted workers are closed, counts only overlapping earlier reservations.
+    assert.strictEqual(aheadCount([earlierOnLocal, earlierAny], waitingOnSpare, [local]), 1);
   });
 });
 

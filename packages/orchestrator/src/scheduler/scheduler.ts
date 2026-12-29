@@ -7,7 +7,7 @@ import { positionFor, positionFields } from "./position.ts";
 import { repositioner } from "./reposition.ts";
 import { TriggerSources } from "../plugins/supervisor.ts";
 import type { UsineConfig, Worker as ConfigWorker } from "@usine/config/factory";
-import type { LoadedInstance } from "@usine/config/instance";
+import { type LoadedInstance, targetedWorkerNames } from "@usine/config/instance";
 import type { BrainSpec } from "@usine/core/agent/brain";
 import { salvageRefFor } from "@usine/core/attempt/salvage";
 import type { ItemKey } from "@usine/core/item";
@@ -46,7 +46,6 @@ import {
   TxRef,
 } from "effect";
 import {
-  agentsWithNewBrains,
   type RestartChange,
   type WorkersChange,
   workersChange,
@@ -59,13 +58,22 @@ import {
 } from "../current-instance/current-instance.ts";
 import { credentialHolderOf } from "../credential-holders.ts";
 import { type LeaseCandidate, aheadCount, leaseOrder, passedCount } from "../lease-order.ts";
-import { type ProvisioningPause, type QueuedRun, WorkerStatus } from "../worker-status.ts";
+import { type ProvisioningPause, WorkerStatus } from "../worker-status.ts";
 import { asAttemptFailure, holdsWorker, refusesImage } from "./attempt-failure.ts";
 import { type ImageDigests, noImageDigests, publishingImageChange } from "./image-digests.ts";
 import { type PassedCheck, preflightFor } from "./preflight.ts";
-import { decisionsWithNewLists, type PreflightRoster, reloadChecks, rosterOf } from "./roster.ts";
-import { provisioningPausesFor, type WorkerPause } from "./provisioning.ts";
+import { addedRosters, reloadChecks, rosterFor, rostersOf, type WorkerRosters } from "./roster.ts";
+import { provisioningPausesFor } from "./provisioning.ts";
 import { reattachmentsFor, withinLimitOf } from "./reattachments.ts";
+import {
+  openWorkers,
+  queuedRuns,
+  releasedFrom,
+  type SlotPool,
+  slotPoolOf,
+  withLeased,
+  workerFor,
+} from "./slots.ts";
 import { StreamCatalog } from "@usine/config/stream";
 
 /** A worker kind for which the scheduler has no configured executor. */
@@ -94,113 +102,6 @@ interface Reservation extends LeaseCandidate {
   readonly deferred: Deferred.Deferred<WorkerLease>;
   readonly state: Ref.Ref<ReservationState>;
 }
-
-interface WorkerSlots {
-  /** The maximum concurrent Attempts on the Worker, or zero after a reload removed it. */
-  readonly capacity: number;
-  /** The number of Attempts with a lease on the Worker. */
-  readonly leased: number;
-  /**
-   * Whether `usine.yaml` pauses the Worker, so that only a Run that reattaches an Attempt there
-   * takes its free slots.
-   */
-  readonly paused: boolean;
-}
-
-/**
- * The slots of each Worker in `usine.yaml` order, then of each removed Worker until its last
- * Attempt ends.
- */
-type SlotPool = ReadonlyMap<WorkerName, WorkerSlots>;
-
-const slotPoolOf = (workers: ReadonlyArray<ConfigWorker>, previous: SlotPool): SlotPool => {
-  const declared = new Set(workers.map(({ name }) => name));
-  return new Map([
-    ...workers.map(
-      ({ name, maxConcurrentAttempts, paused }) =>
-        [
-          name,
-          { capacity: maxConcurrentAttempts, leased: previous.get(name)?.leased ?? 0, paused },
-        ] as const,
-    ),
-    ...[...previous]
-      .filter(([name, { leased }]) => !declared.has(name) && leased > 0)
-      .map(([name, { leased }]) => [name, { capacity: 0, leased, paused: false }] as const),
-  ]);
-};
-
-/**
- * Returns the Workers that take new Attempts: those `usine.yaml` declares with slots and doesn't
- * pause.
- */
-const openWorkers = (pool: SlotPool): ReadonlyArray<WorkerName> =>
-  [...pool].filter(([, { capacity, paused }]) => capacity > 0 && !paused).map(([worker]) => worker);
-
-/** Returns the Runs of `queued`, which is in lease order, with the Runs ahead of each. */
-const queuedRuns = (
-  queued: ReadonlyArray<Reservation>,
-  pool: SlotPool,
-): ReadonlyArray<QueuedRun> => {
-  const open = openWorkers(pool);
-  return queued.map((reservation, index) => ({
-    runId: reservation.runId,
-    loop: reservation.loop,
-    itemKey: reservation.itemKey,
-    position: reservation.position,
-    ahead: aheadCount(queued.slice(0, index), reservation, open),
-  }));
-};
-
-const isFree = (pool: SlotPool, worker: WorkerName): boolean => {
-  const slots = pool.get(worker);
-  return slots !== undefined && slots.leased < slots.capacity;
-};
-
-/**
- * Returns the Worker with a free slot for `reservation`: its specified Worker, even if paused, or
- * else the first free one that `usine.yaml` doesn't pause and that isn't held back from creating
- * machines by `provisioning`.
- */
-const workerFor = (
-  pool: SlotPool,
-  provisioning: ReadonlyMap<WorkerName, WorkerPause>,
-  reservation: Reservation,
-): Option.Option<WorkerName> =>
-  Option.match(reservation.worker, {
-    onNone: () =>
-      Option.fromNullishOr(
-        [...pool].find(
-          ([worker, { paused }]) =>
-            !paused && isFree(pool, worker) && provisioning.get(worker)?.blocked !== true,
-        )?.[0],
-      ),
-    onSome: (worker) => (isFree(pool, worker) ? Option.some(worker) : Option.none()),
-  });
-
-const withLeased = (pool: SlotPool, worker: WorkerName, change: number): SlotPool => {
-  const slots = pool.get(worker);
-  if (slots === undefined) return pool;
-  return new Map(pool).set(worker, { ...slots, leased: slots.leased + change });
-};
-
-type SlotRelease =
-  | { readonly _tag: "Freed" }
-  | { readonly _tag: "Retired"; readonly running: number; readonly slots: number }
-  | { readonly _tag: "Dropped" };
-
-const releasedFrom = (pool: SlotPool, worker: WorkerName): [SlotRelease, SlotPool] => {
-  const slots = pool.get(worker);
-  if (slots === undefined) return [{ _tag: "Dropped" }, pool];
-  if (slots.capacity === 0 && slots.leased <= 1) {
-    const next = new Map(pool);
-    next.delete(worker);
-    return [{ _tag: "Dropped" }, next];
-  }
-  const next = withLeased(pool, worker, -1);
-  return slots.leased > slots.capacity
-    ? [{ _tag: "Retired", running: slots.leased - 1, slots: slots.capacity }, next]
-    : [{ _tag: "Freed" }, next];
-};
 
 const validateWorkers = (
   kind: ConfigWorker["kind"],
@@ -454,10 +355,10 @@ export const stepExecutorLayer = (
       const applyWorkers = Effect.fn("WorkerScheduler.applyWorkers")(function* (
         change: WorkersChange,
         declared: ReadonlyArray<ConfigWorker>,
-        roster: PreflightRoster,
+        rosters: WorkerRosters,
         passed: ReadonlyArray<PassedCheck>,
       ) {
-        yield* preflight.accept(declared, roster, passed);
+        yield* preflight.accept(declared, rosters, passed);
         yield* preflight.refresh(change.updated);
         yield* Ref.set(declaredWorkers, declared);
         for (const worker of change.updated) {
@@ -537,24 +438,26 @@ export const stepExecutorLayer = (
           if (EffectArray.isReadonlyArrayNonEmpty(restart)) {
             return yield* restartRequired(restart);
           }
-          const agents = agentsWithNewBrains(running, loaded);
-          const agentNames = agents.map(({ name }) => name);
-          const newBrains = EffectArray.dedupe(agents.map(({ agent }) => agent.brain));
-          const roster = rosterOf(loaded.agents);
-          const newDecisions = decisionsWithNewLists(rosterOf(running.agents), roster);
+          const { rosters, added: addedByWorker, agentNames } = addedRosters(running, loaded);
+          const newBrains = EffectArray.dedupe(
+            [...addedByWorker.values()].flatMap(({ brains }) => brains),
+          );
+          const newDecisions = EffectArray.dedupe(
+            [...addedByWorker.values()].flatMap(({ decisions }) => decisions),
+          );
           const wholeRoster = new Set([
             ...change.added.map(({ name }) => name),
             ...change.resized.map(({ worker }) => worker.name),
           ]);
-          const checks = reloadChecks(loaded.config.workers, roster, {
-            added: { brains: newBrains, decisions: newDecisions },
+          const checks = reloadChecks(loaded.config.workers, rosters, {
+            added: addedByWorker,
             wholeRoster,
             updated: new Set(change.updated.map(({ name }) => name)),
             blocked: yield* preflight.blocked,
           });
           const apply = (passed: ReadonlyArray<PassedCheck>) =>
             preflight.exclusive.withPermit(
-              applyWorkers(change, loaded.config.workers, roster, passed),
+              applyWorkers(change, loaded.config.workers, rosters, passed),
             );
           yield* Effect.annotateCurrentSpan({ agents: agentNames, workers: [...wholeRoster] });
           if (checks.length === 0) {
@@ -603,13 +506,13 @@ export const stepExecutorLayer = (
 
       yield* instances.registerWorkers(prepareReload);
       // A reload can change the roster after the caller read `brains` and before the registration.
-      const { agents } = yield* instances.get;
-      const current = rosterOf(agents);
-      const startupRoster = {
-        ...current,
-        brains: EffectArray.dedupe([...brains, ...current.brains]),
-      };
-      yield* preflight.start(workers, startupRoster);
+      const { agents, loops } = yield* instances.get;
+      const fallbackBrains = EffectArray.dedupe(brains);
+      const startupRosters: WorkerRosters =
+        agents.length > 0
+          ? rostersOf({ workers }, agents, loops)
+          : new Map(workers.map(({ name }) => [name, { brains: fallbackBrains, decisions: [] }]));
+      yield* preflight.start(workers, startupRosters);
       yield* Effect.forEach(
         workers.filter(({ paused }) => paused),
         (worker) =>
@@ -795,6 +698,20 @@ export const stepExecutorLayer = (
         },
       );
 
+      const targetWorkersFor = Effect.fn("WorkerScheduler.targetWorkers")(function* (
+        submission: Submission,
+      ) {
+        const { agents, loops } = yield* instances.get;
+        const loop = loops.find(({ name }) => name === submission.loop);
+        const agent = agents.find(({ name }) => name === (loop?.agent ?? submission.agent.name));
+        const loopWorkers = loop?.workers ?? Option.none();
+        const agentWorkers = agent?.workers ?? submission.agent.workers;
+        return Option.map(
+          targetedWorkerNames(loopWorkers, agentWorkers),
+          (targets): ReadonlySet<WorkerName> => new Set(targets),
+        );
+      });
+
       const reserve: StepExecutor["Service"]["reserve"] = Effect.fn("WorkerScheduler.reserve")(
         function* (runId, submission, worker) {
           const run = { runId, loop: submission.loop, itemKey: submission.itemKey };
@@ -802,11 +719,15 @@ export const stepExecutorLayer = (
           if (Option.isSome(worker)) yield* Effect.annotateCurrentSpan({ worker: worker.value });
           const deferred = yield* Deferred.make<WorkerLease>();
           const state = yield* Ref.make<ReservationState>({ _tag: "Pending" });
+          const targetWorkers = Option.isSome(worker)
+            ? Option.none<ReadonlySet<WorkerName>>()
+            : yield* targetWorkersFor(submission);
           const reservation: Reservation = {
             ...run,
             submission,
             deferred,
             worker,
+            targetWorkers,
             ...(yield* positionOf(runId, submission)),
             eventTime: DateTime.toEpochMillis(submission.event.receivedAt),
             order: yield* Ref.getAndUpdate(nextOrder, (value) => value + 1),
@@ -821,20 +742,39 @@ export const stepExecutorLayer = (
             { audience: { _tag: "Loop", loop: run.loop }, target: { kind: "run", id: run.runId } },
           ]);
           const open = openWorkers(current);
+          const eligibleOpen = Option.match(reservation.targetWorkers, {
+            onNone: () => open,
+            onSome: (targets) => open.filter((name) => targets.has(name)),
+          });
           const fields = {
             ...run,
             ...positionFields(reservation.position),
             queued: queue.length,
             ahead: aheadCount(queue.slice(0, queue.indexOf(reservation)), reservation, open),
+            ...Option.match(reservation.targetWorkers, {
+              onNone: () => ({}),
+              onSome: (targets) => ({ targetWorkers: [...targets] }),
+            }),
           };
-          if (Option.isNone(worker) && open.length > 0)
+          if (Option.isNone(worker) && eligibleOpen.length > 0)
             yield* Effect.logInfo("Run waits for a worker slot", fields);
           else if (Option.isNone(worker))
             yield* Effect.logWarning(
-              "Run waits for a worker slot, and no Worker takes new Attempts: each one is paused in usine.yaml or unavailable; it waits until a reload resumes a Worker or a preflight passes",
+              Option.isSome(reservation.targetWorkers)
+                ? "Run waits for a worker slot, and none of its targeted Workers takes new Attempts: each one is paused in usine.yaml or unavailable; it waits until a reload resumes a Worker or a preflight passes"
+                : "Run waits for a worker slot, and no Worker takes new Attempts: each one is paused in usine.yaml or unavailable; it waits until a reload resumes a Worker or a preflight passes",
               {
                 ...fields,
-                paused: [...current].filter(([, { paused }]) => paused).map(([name]) => name),
+                paused: [...current]
+                  .filter(
+                    ([name, { paused }]) =>
+                      paused &&
+                      Option.match(reservation.targetWorkers, {
+                        onNone: () => true,
+                        onSome: (targets) => targets.has(name),
+                      }),
+                  )
+                  .map(([name]) => name),
               },
             );
           else if ((current.get(worker.value)?.capacity ?? 0) > 0)
@@ -905,8 +845,8 @@ export const stepExecutorLayer = (
         if (!(yield* provisions(worker))) return;
         if (machine === undefined)
           return yield* Effect.die(new Error("no lease for the persisted Attempt"));
-        const { agents } = yield* instances.get;
-        const roster = rosterOf(agents);
+        const { config: currentConfig, agents, loops } = yield* instances.get;
+        const roster = rosterFor(worker, currentConfig, agents, loops);
         while (true) {
           yield* provisioning.wait(worker);
           yield* preflight.wait(worker);
@@ -1046,8 +986,12 @@ export const stepExecutorLayer = (
               Effect.tapError((error) =>
                 holdsWorker(error)
                   ? instances.get.pipe(
-                      Effect.flatMap(({ agents }) =>
-                        preflight.attemptFailed(execution.attempt.worker, rosterOf(agents), error),
+                      Effect.flatMap(({ config: currentConfig, agents, loops }) =>
+                        preflight.attemptFailed(
+                          execution.attempt.worker,
+                          rosterFor(execution.attempt.worker, currentConfig, agents, loops),
+                          error,
+                        ),
                       ),
                     )
                   : Effect.void,

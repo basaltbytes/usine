@@ -1,18 +1,68 @@
 import { isFactoryStream } from "@usine/core/factory-event";
 import { AgentName } from "@usine/core/agent";
 import { canonicalRepositoryName } from "@usine/core/repository";
+import type { TargetWorkers, WorkerName } from "@usine/core/worker";
 import { Option, Schema } from "effect";
 import { InstancePath, ConfigFileError } from "../file.ts";
-import { RegistryTag, UsineConfig } from "../factory.ts";
+import { RegistryTag, UsineConfig, type Worker } from "../factory.ts";
 import { LoopFile } from "../loop.ts";
 import type { AgentFile } from "../agent.ts";
 
-/** The names a loop can reference in a loaded instance. */
+/**
+ * Returns the configured worker names eligible for a `(loop, agent)` pair, or `None` when neither
+ * restricts workers. Returns `Some([])` when both restrict workers with no overlap.
+ */
+export const targetedWorkerNames = (
+  loopWorkers: Option.Option<TargetWorkers>,
+  agentWorkers: Option.Option<TargetWorkers>,
+): Option.Option<ReadonlyArray<WorkerName>> => {
+  if (Option.isNone(loopWorkers)) return agentWorkers;
+  if (Option.isNone(agentWorkers)) return loopWorkers;
+  const allowed = new Set(agentWorkers.value);
+  return Option.some(loopWorkers.value.filter((worker) => allowed.has(worker)));
+};
+
+/**
+ * Returns the workers in `workers` that can run `agent` given the loaded `loops`.
+ *
+ * When at least one loop references `agent`, returns every worker eligible for at least one of
+ * those loops. When no loop references `agent`, returns the workers matching `agent.workers`, or
+ * all of `workers` when `agent.workers` is `None`.
+ */
+export const eligibleWorkersForAgent = <W extends Pick<Worker, "name">>(
+  workers: ReadonlyArray<W>,
+  agent: Pick<AgentFile, "name" | "workers">,
+  loops: ReadonlyArray<Pick<LoopFile, "agent" | "workers">> = [],
+): ReadonlyArray<W> => {
+  const referencing = loops.filter((loop) => loop.agent === agent.name);
+  if (referencing.length === 0) {
+    return Option.match(agent.workers, {
+      onNone: () => workers,
+      onSome: (targets) => {
+        const allowed = new Set(targets);
+        return workers.filter(({ name }) => allowed.has(name));
+      },
+    });
+  }
+  const allowed = new Set<WorkerName>();
+  for (const loop of referencing) {
+    const targeted = targetedWorkerNames(loop.workers, agent.workers);
+    if (Option.isNone(targeted)) return workers;
+    for (const name of targeted.value) allowed.add(name);
+  }
+  return workers.filter(({ name }) => allowed.has(name));
+};
+
+/** The names an agent or loop can reference in a loaded instance. */
 export interface ReferenceIndex {
   readonly maxFactoryDepth?: number;
   readonly plugins?: UsineConfig["plugins"];
   /** The names of valid agents available to loops. */
   readonly agentNames: ReadonlySet<AgentName>;
+  /** The worker targets declared by each valid agent, keyed by agent name. */
+  readonly agentWorkers: ReadonlyMap<AgentName, TargetWorkers>;
+  /** The names of configured workers available to agents and loops. */
+  readonly workerNames: ReadonlySet<WorkerName>;
   /** The tags declared by at least one registered repository. */
   readonly registryTags: ReadonlySet<RegistryTag>;
   /** The registry repository names, canonicalized with `canonicalRepositoryName`. */
@@ -20,8 +70,8 @@ export interface ReferenceIndex {
 }
 
 /**
- * Builds the agent names, registry tags, and canonical repository names that draft reference
- * checks accept, from `config` and the loaded `agents`.
+ * Builds the agent names, worker names, registry tags, and canonical repository names that draft
+ * reference checks accept, from `config` and the loaded `agents`.
  */
 export const referenceIndex = (
   config: UsineConfig,
@@ -30,6 +80,12 @@ export const referenceIndex = (
   plugins: config.plugins,
   maxFactoryDepth: config.settings.maxFactoryDepth,
   agentNames: new Set(agents.map(({ name }) => name)),
+  agentWorkers: new Map(
+    agents.flatMap(({ name, workers }) =>
+      Option.isSome(workers) ? [[name, workers.value] as const] : [],
+    ),
+  ),
+  workerNames: new Set(config.workers.map(({ name }) => name)),
   registryTags: new Set(config.repos.flatMap(({ tags }) => tags)),
   repoNames: new Set(config.repos.map(({ name }) => canonicalRepositoryName(name))),
 });
@@ -38,8 +94,33 @@ const quoted = (names: ReadonlyArray<string>): string =>
   names.map((name) => `"${name}"`).join(", ");
 
 /**
- * Returns the error for a loop that references an agent or selector entry the instance doesn't
- * have, or `None` if every reference resolves.
+ * Returns the error for an agent that targets a worker the instance doesn't declare, or `None` if
+ * every referenced worker exists.
+ */
+export const agentReferenceFailure = (
+  file: InstancePath,
+  agent: Pick<AgentFile, "workers">,
+  references: Pick<ReferenceIndex, "workerNames">,
+): Option.Option<ConfigFileError> => {
+  if (Option.isNone(agent.workers)) return Option.none();
+  const missing = agent.workers.value.filter((name) => !references.workerNames.has(name));
+  if (missing.length === 0) return Option.none();
+  const message = `Unknown workers in workers: ${quoted(missing)}. Add them under workers in usine.yaml, or remove them from the agent.`;
+  return Option.some(
+    ConfigFileError.make({
+      file,
+      stage: "reference",
+      expression: Option.none(),
+      message,
+      details: [{ path: ["workers"], message }],
+    }),
+  );
+};
+
+/**
+ * Returns the error for a loop that references an agent, worker, or selector entry the instance
+ * doesn't have, or whose worker targets do not overlap with its agent's worker targets, or `None`
+ * if every reference resolves.
  */
 export const loopReferenceFailure = (
   file: InstancePath,
@@ -47,6 +128,7 @@ export const loopReferenceFailure = (
     readonly trigger?: LoopFile["trigger"] | undefined;
     readonly agent: AgentName | undefined;
     readonly selector: LoopFile["selector"];
+    readonly workers?: LoopFile["workers"];
   },
   references: ReferenceIndex,
 ): Option.Option<ConfigFileError> => {
@@ -77,6 +159,28 @@ export const loopReferenceFailure = (
       path: ["agent"],
       message: `Unknown agent "${loop.agent}": agents/${loop.agent}.md is missing or invalid. Fix the agent file, or set agent to an existing agent.`,
     });
+  }
+
+  const loopWorkers = loop.workers ?? Option.none();
+  if (Option.isSome(loopWorkers)) {
+    const missing = loopWorkers.value.filter((name) => !references.workerNames.has(name));
+    if (missing.length > 0) {
+      problems.push({
+        path: ["workers"],
+        message: `Unknown workers in workers: ${quoted(missing)}. Add them under workers in usine.yaml, or remove them from the loop.`,
+      });
+    } else if (loop.agent !== undefined) {
+      const agentTarget = references.agentWorkers.get(loop.agent);
+      if (
+        agentTarget !== undefined &&
+        !loopWorkers.value.some((name) => agentTarget.includes(name))
+      ) {
+        problems.push({
+          path: ["workers"],
+          message: `Loop workers (${quoted(loopWorkers.value)}) do not overlap with agent "${loop.agent}" workers (${quoted(agentTarget)}). Choose at least one worker shared with the agent, or clear workers.`,
+        });
+      }
+    }
   }
 
   if (Option.isNone(loop.selector)) return failure();

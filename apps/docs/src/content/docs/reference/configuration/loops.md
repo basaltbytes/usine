@@ -16,6 +16,7 @@ Field names below match the text editor and [Import and export format](/referenc
 | `tools` | list | `[]` | [Plugin tools](#agent-tools) available to the agent. |
 | `tool_budget` | integer ≥ 1 | `200` | Maximum plugin tool calls per attempt. |
 | `agent` | agent name | required | Instance agent used for attempts. |
+| `workers` | non-empty unique list of worker names | all configured workers | Optional subset of configured workers eligible to run this loop. Intersects with the agent's `workers` when both are set. |
 | task | non-blank Markdown | required | Prompt template rendered when the trigger matches. |
 | `selector` | selector | all project repositories | Subset of project repositories the loop applies to. |
 | `approval` | `none`, `required`, or boolean CEL expression | `none` | Whether new runs wait for operator approval. |
@@ -99,6 +100,18 @@ Polling deduplicates matching item states so timestamps alone do not open duplic
 | `tags` | non-empty list of tags | omitted | Registry tags (matching any tag). |
 
 When both are set, a repository must appear in `repos` and carry a matching tag.
+
+## Worker targeting
+
+By default, a loop's runs execute on any configured worker that has a free slot. Set `workers` in the loop's frontmatter, in the agent's frontmatter, or in both to restrict runs to specific configured workers:
+
+```yaml
+workers: [worker-one]
+```
+
+- When only the loop or only the agent sets `workers`, runs target that list.
+- When both set `workers`, runs target their intersection. Configuration validation rejects an empty intersection or an unknown worker name, and refuses deleting a worker still referenced by an agent or loop.
+- Reattaching attempts still return to the worker where the attempt is already running.
 
 ## Work repository
 

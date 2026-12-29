@@ -228,6 +228,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         check: Option.getOrNull(loop.check),
         step: loop.step,
         agent: loop.agent,
+        workers: Option.getOrNull(loop.workers),
         prompt: loop.body,
         paused: paused.has(loop.name),
         undeclaredLabels: undeclared(loop.name, "UndeclaredTriggerLabelWarning"),
@@ -257,7 +258,8 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         effort: file.effort,
         persona: file.persona,
         loops: instance.loops.filter(({ agent }) => agent === file.name).map(({ name }) => name),
-        modelWarnings: agentModelWarnings(file, config.workers, preflights),
+        workers: Option.getOrNull(file.workers),
+        modelWarnings: agentModelWarnings(file, config.workers, preflights, instance.loops),
       }),
     );
     const slotsBy = new Map(slots.map((slot) => [slot.worker, slot]));

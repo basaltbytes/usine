@@ -385,6 +385,8 @@ export const formCopy = {
   persona: "Persona",
   modelHint: "Suggestions use models configured for this harness. Any model ID is accepted.",
   effortHint: "The harness gets this text as written, so any value that it supports works.",
+  workers: "Workers",
+  allWorkers: "Leave empty to run on any configured worker.",
   preview: "Preview persona",
   hidePreview: "Hide preview",
   loading: "Loading choices…",

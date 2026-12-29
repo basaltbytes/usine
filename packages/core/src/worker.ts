@@ -11,6 +11,11 @@ export const WorkerName = Schema.String.check(
 
 export type WorkerName = typeof WorkerName.Type;
 
+/** A non-empty unique list of configured worker names that an agent or loop targets. */
+export const TargetWorkers = Schema.Array(WorkerName).check(Schema.isNonEmpty(), Schema.isUnique());
+
+export type TargetWorkers = typeof TargetWorkers.Type;
+
 /** The supported worker adapters: local, exe.dev, SSH, and Cloudflare. */
 export const WORKER_KINDS = ["local", "exe.dev", "ssh", "cloudflare"] as const;
 /** The adapter used to run attempts on a worker. */

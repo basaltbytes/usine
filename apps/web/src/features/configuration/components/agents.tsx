@@ -165,6 +165,19 @@ const AgentFacts = ({ agent, fallback, brain }: AgentFactsProps) => (
         <Fact label="Effort">{agent.effort}</Fact>
       </>
     )}
+    <Fact label="Workers">
+      {agent.workers === null ? (
+        <Unset>Any worker</Unset>
+      ) : (
+        <ul className="flex flex-col gap-0.5">
+          {agent.workers.map((worker) => (
+            <li key={worker}>
+              <code className="font-mono text-xs">{worker}</code>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Fact>
     <Fact label="Loops">
       {agent.loops.length === 0 ? (
         <Unset>No loop uses this agent</Unset>

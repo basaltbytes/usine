@@ -16,6 +16,7 @@ Supported harness IDs in the catalog are `antigravity`, `claude`, `codex`, `open
 | `model` | non-blank string | required | Model ID for the harness (`provider/model` for Pi, such as `google/gemini-4-neon`, and for non-OpenAI OpenCode providers; see [OpenCode children](#opencode-children)). Unsupported models fail after one attempt; see [Unsupported models](/guides/retry-a-run/#unsupported-models). |
 | `effort` | effort | required | Reasoning effort, as text of 1 to 64 characters that usine passes to the harness. See [Reasoning effort](#reasoning-effort). |
 | `decision` | `{ model, effort }` | omitted | Optional decision brain on the same harness for evaluating child reports. See [Coordinator](#coordinator). |
+| `workers` | non-empty unique list of worker names | all configured workers | Optional subset of configured workers eligible to run this agent. |
 | persona | non-blank Markdown | required | Standing instructions sent with every child prompt. |
 
 usine ignores obsolete `coordinator`, `parent_model`, and `parent_effort` keys and removes them from stored agents; see [Stored configuration](/reference/configuration/config/#stored-configuration).
@@ -104,11 +105,11 @@ Each child uses isolated OpenCode data, config, state, and cache directories ins
 
 ## Preflight
 
-Configuration saves and startup validate every agent's brain against every configured worker (checking role capabilities, placements, credential routes, model providers, binaries, and versions) without installing harnesses. See [Run worker preflight](/guides/run-worker-preflight/).
+Configuration saves and startup validate each agent's brain against its eligible workers (checking role capabilities, placements, credential routes, model providers, binaries, and versions) without installing harnesses. When an agent omits `workers` and no loop restricts it, every configured worker is eligible; when an agent or its loops set `workers`, only those eligible workers admit and preflight the agent. See [Run worker preflight](/guides/run-worker-preflight/).
 
 ### Model warnings
 
-Preflight also reads the models that Antigravity, Claude Code, Codex, and OpenCode offer on each worker, with the credential that an attempt would use. If no worker offers an agent's `model`, the web and desktop apps mark the agent in **Instance > Agents**, and the agent's page shows the reason:
+Preflight also reads the models that Antigravity, Claude Code, Codex, and OpenCode offer on each worker, with the credential that an attempt would use. If no eligible worker offers an agent's `model`, the web and desktop apps mark the agent in **Instance > Agents**, and the agent's page shows the reason:
 
 > No connected worker offers claude-opus-5-6. Checked: local, eu-1.
 

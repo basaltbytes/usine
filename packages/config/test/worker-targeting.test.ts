@@ -1,0 +1,386 @@
+import { NodeServices } from "@effect/platform-node";
+import { assert, describe, expect, it } from "@effect/vitest";
+import {
+  Configuration,
+  ConfigurationChange,
+  ConfigurationEntityId,
+  ConfigurationEntityKey,
+  ConfigurationRevisionNumber,
+  commit,
+  configurationDiff,
+  configurationEntities,
+  validateConfiguration,
+} from "../src/configuration/store.ts";
+import { ConfigurationFolder } from "../src/configuration/folder.ts";
+import { InstancePath } from "../src/file.ts";
+import { InstanceFolder } from "../src/instance-folder.ts";
+import { brainAdmissionProblems } from "../src/instance/admission.ts";
+import {
+  eligibleWorkersForAgent,
+  LoadedInstance,
+  targetedWorkerNames,
+} from "../src/instance/instance.ts";
+import { ConfigParser, formatAgent, formatLoop } from "../src/parser.ts";
+import { AgentName } from "@usine/core/agent";
+import { InstanceDirectory } from "@usine/core/instance";
+import { WorkerName } from "@usine/core/worker";
+import { DateTime, Effect, FileSystem, Layer, Option, Path } from "effect";
+import { testParserLayer } from "./support/streams.ts";
+
+const configLayer = Layer.mergeAll(
+  testParserLayer,
+  ConfigurationFolder.layer.pipe(Layer.provide(testParserLayer)),
+  InstanceFolder.layer.pipe(Layer.provide(testParserLayer)),
+).pipe(Layer.provideMerge(NodeServices.layer));
+
+const writeFiles = (root: string, files: ReadonlyArray<readonly [string, string]>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    for (const [relative, content] of files) {
+      const full = path.join(root, relative);
+      yield* fs.makeDirectory(path.dirname(full), { recursive: true });
+      yield* fs.writeFileString(full, content);
+    }
+  });
+
+const twoWorkerYaml = `version: 2
+repos:
+  - name: acme/app
+projects:
+  - id: app
+    name: App
+    repositories: [acme/app]
+workers:
+  - name: worker-a
+    kind: local
+  - name: worker-b
+    kind: local
+`;
+
+const heterogeneousSshYaml = `version: 2
+repos:
+  - name: acme/app
+projects:
+  - id: app
+    name: App
+    repositories: [acme/app]
+workers:
+  - name: dedicated-host
+    kind: ssh
+    destination: dedicated.example
+    root: /srv/usine
+    gateway:
+      domain: gw.internal
+      destination: usine-gateway
+      admin_token_env: USINE_GATEWAY_ADMIN_TOKEN
+      llm_providers: [opencode-go]
+  - name: pool-worker
+    kind: ssh
+    destination: pool.example
+    root: /srv/usine
+    gateway:
+      domain: gw.internal
+      destination: usine-gateway
+      admin_token_env: USINE_GATEWAY_ADMIN_TOKEN
+      llm_providers: [openai-responses]
+`;
+
+const metadata = {
+  actor: Option.none(),
+  time: DateTime.makeUnsafe("2026-10-19T12:00:00Z"),
+  message: Option.none(),
+  saver: undefined,
+};
+
+const zero = ConfigurationRevisionNumber.make(0);
+const workerA = WorkerName.make("worker-a");
+const workerB = WorkerName.make("worker-b");
+const workerC = WorkerName.make("worker-c");
+
+describe("worker targeting", () => {
+  it.effect("round-trips optional workers in agent and loop YAML frontmatter", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+
+      const untargetedAgent = yield* parser.parseAgentFile(
+        InstancePath.make("agents/plain.md"),
+        "---\nharness: codex\nmodel: gpt-5\neffort: medium\n---\nWork.\n",
+      );
+      expect(Option.isNone(untargetedAgent.workers)).toBe(true);
+      expect(formatAgent(untargetedAgent)).not.toContain("workers:");
+
+      const targetedAgent = yield* parser.parseAgentFile(
+        InstancePath.make("agents/targeted.md"),
+        "---\nharness: codex\nmodel: gpt-5\neffort: medium\nworkers: [worker-a, worker-b]\n---\nWork.\n",
+      );
+      expect(targetedAgent.workers).toEqual(Option.some([workerA, workerB]));
+      expect(targetedAgent.agent.workers).toEqual(Option.some([workerA, workerB]));
+      const formattedAgent = formatAgent(targetedAgent);
+      expect(formattedAgent).toContain("workers:");
+      const reparsedAgent = yield* parser.parseAgentFile(
+        InstancePath.make("agents/targeted.md"),
+        formattedAgent,
+      );
+      expect(reparsedAgent.workers).toEqual(targetedAgent.workers);
+
+      const untargetedLoop = yield* parser.parseLoopFile(
+        InstancePath.make("projects/app/loops/plain.md"),
+        "---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: plain\n---\nDo work.\n",
+      );
+      expect(Option.isNone(untargetedLoop.workers)).toBe(true);
+      expect(formatLoop(untargetedLoop)).not.toContain("workers:");
+
+      const targetedLoop = yield* parser.parseLoopFile(
+        InstancePath.make("projects/app/loops/targeted.md"),
+        "---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: targeted\nworkers: [worker-a]\n---\nDo work.\n",
+      );
+      expect(targetedLoop.workers).toEqual(Option.some([workerA]));
+      const formattedLoop = formatLoop(targetedLoop);
+      expect(formattedLoop).toContain("workers:");
+      const reparsedLoop = yield* parser.parseLoopFile(
+        InstancePath.make("projects/app/loops/targeted.md"),
+        formattedLoop,
+      );
+      expect(reparsedLoop.workers).toEqual(targetedLoop.workers);
+    }).pipe(Effect.provide(configLayer)),
+  );
+
+  it.effect("rejects empty, duplicate, and non-kebab-case worker lists in frontmatter", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      for (const bad of ["[]", "[worker-a, worker-a]", "[Bad_Worker]"]) {
+        const agentErr = yield* parser
+          .parseAgentFile(
+            InstancePath.make("agents/bad.md"),
+            `---\nharness: codex\nmodel: gpt-5\neffort: medium\nworkers: ${bad}\n---\nWork.\n`,
+          )
+          .pipe(Effect.flip);
+        expect(agentErr.stage).toBe("schema");
+
+        const loopErr = yield* parser
+          .parseLoopFile(
+            InstancePath.make("projects/app/loops/bad.md"),
+            `---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: bad\nworkers: ${bad}\n---\nWork.\n`,
+          )
+          .pipe(Effect.flip);
+        expect(loopErr.stage).toBe("schema");
+      }
+    }).pipe(Effect.provide(configLayer)),
+  );
+
+  it("intersects loop and agent worker targets when both are set", () => {
+    expect(targetedWorkerNames(Option.none(), Option.none())).toEqual(Option.none());
+    expect(targetedWorkerNames(Option.some([workerA]), Option.none())).toEqual(
+      Option.some([workerA]),
+    );
+    expect(targetedWorkerNames(Option.none(), Option.some([workerB]))).toEqual(
+      Option.some([workerB]),
+    );
+    expect(
+      targetedWorkerNames(Option.some([workerA, workerB]), Option.some([workerB, workerC])),
+    ).toEqual(Option.some([workerB]));
+    expect(targetedWorkerNames(Option.some([workerA]), Option.some([workerB]))).toEqual(
+      Option.some([]),
+    );
+
+    const workers = [{ name: workerA }, { name: workerB }, { name: workerC }];
+    const agent = { name: AgentName.make("dev"), workers: Option.some([workerA, workerB]) };
+    expect(eligibleWorkersForAgent(workers, agent, []).map(({ name }) => name)).toEqual([
+      workerA,
+      workerB,
+    ]);
+    expect(
+      eligibleWorkersForAgent(workers, agent, [
+        { agent: agent.name, workers: Option.some([workerB]) },
+      ]).map(({ name }) => name),
+    ).toEqual([workerB]);
+  });
+
+  it.effect(
+    "rejects unknown worker names and disjoint loop/agent worker targets on folder load and draft check",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const folder = yield* ConfigurationFolder;
+        const permissive = yield* InstanceFolder;
+
+        const unknownAgentDir = yield* fs.makeTempDirectoryScoped({
+          prefix: "usine-wt-unknown-agent-",
+        });
+        const unknownAgentRoot = InstanceDirectory.make(unknownAgentDir);
+        yield* writeFiles(unknownAgentRoot, [
+          ["usine.yaml", twoWorkerYaml],
+          [
+            "agents/dev.md",
+            "---\nharness: codex\nmodel: gpt-5\neffort: medium\nworkers: [missing-worker]\n---\nWork.\n",
+          ],
+          [
+            "projects/app/loops/run.md",
+            "---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: dev\n---\nWork.\n",
+          ],
+        ]);
+        const unknownAgentErr = yield* folder.load(unknownAgentRoot).pipe(Effect.flip);
+        expect(unknownAgentErr._tag).toBe("ConfigurationInvalid");
+        expect(
+          unknownAgentErr.problems.some(({ message }) => message.includes("missing-worker")),
+        ).toBe(true);
+
+        const loadedPermissive = yield* permissive.load(unknownAgentRoot);
+        expect(loadedPermissive.agents).toEqual([]);
+        expect(loadedPermissive.invalidAgents).toHaveLength(1);
+        expect(loadedPermissive.quarantinedLoops).toHaveLength(1);
+
+        const disjointDir = yield* fs.makeTempDirectoryScoped({ prefix: "usine-wt-disjoint-" });
+        const disjointRoot = InstanceDirectory.make(disjointDir);
+        yield* writeFiles(disjointRoot, [
+          ["usine.yaml", twoWorkerYaml],
+          [
+            "agents/dev.md",
+            "---\nharness: codex\nmodel: gpt-5\neffort: medium\nworkers: [worker-a]\n---\nWork.\n",
+          ],
+          [
+            "projects/app/loops/run.md",
+            "---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: dev\nworkers: [worker-b]\n---\nWork.\n",
+          ],
+        ]);
+        const disjointErr = yield* folder.load(disjointRoot).pipe(Effect.flip);
+        expect(disjointErr._tag).toBe("ConfigurationInvalid");
+        expect(disjointErr.problems.some(({ message }) => message.includes("do not overlap"))).toBe(
+          true,
+        );
+
+        const unknownLoopDir = yield* fs.makeTempDirectoryScoped({
+          prefix: "usine-wt-unknown-loop-",
+        });
+        const unknownLoopRoot = InstanceDirectory.make(unknownLoopDir);
+        yield* writeFiles(unknownLoopRoot, [
+          ["usine.yaml", twoWorkerYaml],
+          ["agents/dev.md", "---\nharness: codex\nmodel: gpt-5\neffort: medium\n---\nWork.\n"],
+          [
+            "projects/app/loops/run.md",
+            "---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: dev\nworkers: [ghost]\n---\nWork.\n",
+          ],
+        ]);
+        const unknownLoopErr = yield* folder.load(unknownLoopRoot).pipe(Effect.flip);
+        expect(unknownLoopErr._tag).toBe("ConfigurationInvalid");
+        expect(unknownLoopErr.problems.some(({ message }) => message.includes("ghost"))).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(configLayer)),
+  );
+
+  it.effect("refuses deleting a worker still referenced by an agent or a loop", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      const config = yield* parser.parseUsineYaml(InstancePath.make("usine.yaml"), twoWorkerYaml);
+      const agentA = yield* parser.parseAgentFile(
+        InstancePath.make("agents/agent-a.md"),
+        "---\nharness: codex\nmodel: gpt-5\neffort: medium\nworkers: [worker-a]\n---\nWork.\n",
+      );
+      const agentAny = yield* parser.parseAgentFile(
+        InstancePath.make("agents/agent-any.md"),
+        "---\nharness: codex\nmodel: gpt-5\neffort: medium\n---\nWork.\n",
+      );
+      const loopB = yield* parser.parseLoopFile(
+        InstancePath.make("projects/app/loops/on-b.md"),
+        "---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: agent-any\nworkers: [worker-b]\n---\nWork.\n",
+      );
+      const instance = LoadedInstance.make({
+        config,
+        agents: [agentA, agentAny],
+        invalidAgents: [],
+        loops: [loopB],
+        quarantinedLoops: [],
+        warnings: [],
+      });
+      const entities = configurationEntities(instance);
+      const saved = yield* commit(
+        parser,
+        Configuration.empty,
+        zero,
+        configurationDiff([], entities),
+        metadata,
+      );
+
+      for (const workerName of ["worker-a", "worker-b"] as const) {
+        const key = ConfigurationEntityKey.make({
+          kind: "worker",
+          identifier: ConfigurationEntityId.make(workerName),
+        });
+        const existing = entities.find((entry) => entry.key.key === key.key);
+        assert(existing !== undefined);
+        const failure = yield* commit(
+          parser,
+          saved.configuration,
+          saved.configuration.number,
+          [
+            ConfigurationChange.make({
+              key,
+              before: Option.some(existing.value),
+              after: Option.none(),
+            }),
+          ],
+          metadata,
+        ).pipe(Effect.flip);
+        assert(failure._tag === "ConfigurationInvalid");
+        expect(failure.problems.some(({ message }) => message.includes(workerName))).toBe(true);
+      }
+    }).pipe(Effect.provide(configLayer)),
+  );
+
+  it.effect(
+    "scopes brain admission to each agent's eligible workers, including loop-narrowed targets",
+    () =>
+      Effect.gen(function* () {
+        const parser = yield* ConfigParser;
+        const config = yield* parser.parseUsineYaml(
+          InstancePath.make("usine.yaml"),
+          heterogeneousSshYaml,
+        );
+        const targetedAgent = yield* parser.parseAgentFile(
+          InstancePath.make("agents/go-dedicated.md"),
+          "---\nharness: opencode\nmodel: opencode-go/glm-5.3\neffort: low\nworkers: [dedicated-host]\n---\nWork.\n",
+        );
+        // Admitted on dedicated-host only; pool-worker lacks opencode-go slot and must not reject it.
+        expect(brainAdmissionProblems(config, [targetedAgent])).toEqual([]);
+
+        // Without worker targeting or a narrowing loop, pool-worker rejects it.
+        const untargetedAgent = yield* parser.parseAgentFile(
+          InstancePath.make("agents/go-any.md"),
+          "---\nharness: opencode\nmodel: opencode-go/glm-5.3\neffort: low\n---\nWork.\n",
+        );
+        expect(
+          brainAdmissionProblems(config, [untargetedAgent]).map(({ message }) => message),
+        ).toEqual([expect.stringContaining('on worker "pool-worker"')]);
+
+        // A single loop narrowing the untargeted agent to dedicated-host admits it.
+        const narrowedLoop = yield* parser.parseLoopFile(
+          InstancePath.make("projects/app/loops/narrowed.md"),
+          "---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: go-any\nworkers: [dedicated-host]\n---\nWork.\n",
+        );
+        expect(brainAdmissionProblems(config, [untargetedAgent], [narrowedLoop])).toEqual([]);
+
+        // validateConfiguration (stored commit path) also honors loop-narrowed admission.
+        const instance = LoadedInstance.make({
+          config,
+          agents: [targetedAgent, untargetedAgent],
+          invalidAgents: [],
+          loops: [narrowedLoop],
+          quarantinedLoops: [],
+          warnings: [],
+        });
+        const validated = yield* validateConfiguration(parser, configurationEntities(instance));
+        expect(validated.agents).toHaveLength(2);
+
+        // Adding a second loop that targets pool-worker rejects admission on pool-worker.
+        const widerLoop = yield* parser.parseLoopFile(
+          InstancePath.make("projects/app/loops/wider.md"),
+          "---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: go-any\nworkers: [pool-worker]\n---\nWork.\n",
+        );
+        expect(
+          brainAdmissionProblems(config, [untargetedAgent], [narrowedLoop, widerLoop]).map(
+            ({ message }) => message,
+          ),
+        ).toEqual([expect.stringContaining('on worker "pool-worker"')]);
+      }).pipe(Effect.provide(configLayer)),
+  );
+});

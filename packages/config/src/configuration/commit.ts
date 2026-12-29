@@ -10,7 +10,7 @@ import { exeDevWorkerRefusal, type UsineConfig } from "../factory.ts";
 import { AgentFile } from "../agent.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import { LoadedInstance } from "../instance/instance.ts";
-import { referenceIndex } from "../instance/references.ts";
+import { agentReferenceFailure, referenceIndex } from "../instance/references.ts";
 import { LoopFile, loopPath, QuarantinedStoredLoop } from "../loop.ts";
 import { LoopName } from "@usine/core/loop";
 import { type ConfigParser, formatAgent } from "../parser.ts";
@@ -244,18 +244,19 @@ export const validateStoredConfiguration = (
       if (Result.isFailure(parsed)) problems.push(parsed.failure);
       else agents.push(parsed.success);
     }
-    const toleratedRefusals: Array<BrainRefusal> = [];
-    if (Result.isSuccess(config)) {
-      const { tolerated, rejected } = storedBrainRefusals(config.success, agents);
-      toleratedRefusals.push(...tolerated);
-      problems.push(
-        ...rejected.map(({ problem }) => problem),
-        ...supervisorAdmissionProblems(config.success),
-      );
-    }
     const references = Result.isSuccess(config)
       ? Option.some(referenceIndex(config.success, agents))
       : Option.none();
+    if (Option.isSome(references)) {
+      for (const agent of agents) {
+        const failure = agentReferenceFailure(
+          InstancePath.make(`agents/${agent.name}.md`),
+          agent,
+          references.value,
+        );
+        if (Option.isSome(failure)) problems.push(failure.value);
+      }
+    }
     for (const entry of entities.filter(({ key }) => key.kind === "loop")) {
       const checked = yield* parser
         .checkLoopDraft(
@@ -269,6 +270,15 @@ export const validateStoredConfiguration = (
         problems.push(...checked.success.problems);
         if (Option.isSome(checked.success.loop)) loops.push(checked.success.loop.value);
       }
+    }
+    const toleratedRefusals: Array<BrainRefusal> = [];
+    if (Result.isSuccess(config)) {
+      const { tolerated, rejected } = storedBrainRefusals(config.success, agents, loops);
+      toleratedRefusals.push(...tolerated);
+      problems.push(
+        ...rejected.map(({ problem }) => problem),
+        ...supervisorAdmissionProblems(config.success),
+      );
     }
     if (Arr.isArrayNonEmpty(problems)) return yield* ConfigurationInvalid.make({ problems });
     if (Result.isFailure(config))

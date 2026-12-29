@@ -35,7 +35,12 @@ import {
   WorkerPreflightRejectedError,
   type WorkerPreflight,
 } from "../worker-status.ts";
-import type { PreflightRoster, ReloadCheck } from "./roster.ts";
+import {
+  EMPTY_ROSTER,
+  type PreflightRoster,
+  type ReloadCheck,
+  type WorkerRosters,
+} from "./roster.ts";
 import { SUPERSEDED_REASON, supersededPreflightsFor } from "./superseded-preflights.ts";
 
 const withoutWorker = <A>(
@@ -75,8 +80,11 @@ const withRoster = (preflight: WorkerPreflight, roster: PreflightRoster): Worker
 
 interface PreflightConfiguration {
   readonly workers: ReadonlyArray<Worker>;
-  readonly roster: PreflightRoster;
+  readonly rosters: WorkerRosters;
 }
+
+const rosterIn = (rosters: WorkerRosters, worker: WorkerName): PreflightRoster =>
+  rosters.get(worker) ?? EMPTY_ROSTER;
 
 /**
  * What a Worker needs after a preflight that retried it: nothing, more retries, or a `pull`
@@ -129,7 +137,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     bus.publish([{ audience: InstanceScope.make(), target: { kind: "worker", id: worker } }]);
   const configuration = yield* Ref.make<PreflightConfiguration>({
     workers: [],
-    roster: { brains: [], decisions: [] },
+    rosters: new Map(),
   });
   const records = yield* TxRef.make<PreflightRecords>({
     current: new Map(),
@@ -507,7 +515,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     yield* Effect.annotateCurrentSpan({ worker: name });
     const recovered: Recovery = { _tag: "Recovered" };
     if (!(yield* TxRef.get(blocked)).has(name)) return recovered;
-    const { workers, roster } = yield* Ref.get(configuration);
+    const { workers, rosters } = yield* Ref.get(configuration);
     const worker = workers.find((worker) => worker.name === name);
     if (worker === undefined) {
       yield* Effect.logInfo("The worker left the configuration; its preflight retries stop", {
@@ -515,7 +523,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
       });
       return recovered;
     }
-    const checked = yield* check(worker, roster, "pull");
+    const checked = yield* check(worker, rosterIn(rosters, name), "pull");
     return yield* exclusive.withPermit(settle(name, checked));
   });
 
@@ -620,9 +628,9 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
    */
   const start = Effect.fn("WorkerScheduler.preflight")(function* (
     workers: ReadonlyArray<Worker>,
-    roster: PreflightRoster,
+    rosters: WorkerRosters,
   ) {
-    yield* Ref.set(configuration, { workers, roster });
+    yield* Ref.set(configuration, { workers, rosters });
     const names = workers.map(({ name }) => name);
     yield* TxRef.set(unpassed, new Map(names.map((name) => [name, "checking"])));
     yield* TxRef.set(requested, new Set(names));
@@ -631,7 +639,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
         Effect.forEach(
           workers,
           (worker) =>
-            supervised(worker.name, checkAtStartup(worker, roster)).pipe(
+            supervised(worker.name, checkAtStartup(worker, rosterIn(rosters, worker.name))).pipe(
               Effect.ensuring(startupCheckEnded(worker.name)),
               // `supervised` reported a defect, which must not end the checks of the other Workers.
               Effect.exit,
@@ -672,7 +680,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
       () =>
         exclusive.withPermit(
           Effect.gen(function* () {
-            const { workers, roster } = yield* Ref.get(configuration);
+            const { workers, rosters } = yield* Ref.get(configuration);
             const worker = workers.find((worker) => worker.name === name);
             if (worker === undefined)
               return yield* WorkerPreflightRejectedError.make({
@@ -680,6 +688,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
                 reason: "not-configured",
                 message: `Worker "${name}" is not configured.`,
               });
+            const roster = rosterIn(rosters, name);
             yield* Effect.logInfo("On-demand worker preflight started", { worker: name });
             const { result } = yield* check(worker, roster, "pull");
             if (Result.isFailure(result)) {
@@ -785,21 +794,16 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
 
   /**
    * Applies a configuration save with `passed`, its preflights, and stops the retries of the
-   * Workers that it removes. When `roster` drops a harness, each Worker that stays blocked is
-   * preflighted again at once.
+   * Workers that it removes. When a Worker's eligible roster drops a harness, that Worker is
+   * preflighted again at once if it stays blocked.
    */
   const accept = Effect.fn("WorkerScheduler.acceptPreflight")(function* (
     declared: ReadonlyArray<Worker>,
-    roster: PreflightRoster,
+    rosters: WorkerRosters,
     passed: ReadonlyArray<PassedCheck>,
   ) {
-    const kept = new Set(roster.brains.map(({ harness }) => harness));
-    const droppedHarnesses = new Set(
-      (yield* Ref.get(configuration)).roster.brains.flatMap(({ harness }) =>
-        kept.has(harness) ? [] : [harness],
-      ),
-    );
-    yield* Ref.set(configuration, { workers: declared, roster });
+    const previousRosters = (yield* Ref.get(configuration)).rosters;
+    yield* Ref.set(configuration, { workers: declared, rosters });
     const names = new Set(declared.map(({ name }) => name));
     yield* TxRef.update(
       unpassed,
@@ -820,15 +824,22 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
       { discard: true },
     );
     const rechecked = yield* Effect.filter(passed, acceptProbe);
-    if (droppedHarnesses.size === 0) return;
     const starting = new Set(rechecked.map(({ worker }) => worker));
     yield* Effect.forEach(
       [...(yield* TxRef.get(blocked)).keys()].filter((worker) => !starting.has(worker)),
-      (worker) =>
-        Effect.logInfo(
-          "The save removed the last agent of a harness; the blocked worker is preflighted again now",
+      (worker) => {
+        const kept = new Set(rosterIn(rosters, worker).brains.map(({ harness }) => harness));
+        const droppedHarnesses = new Set(
+          rosterIn(previousRosters, worker).brains.flatMap(({ harness }) =>
+            kept.has(harness) ? [] : [harness],
+          ),
+        );
+        if (droppedHarnesses.size === 0) return Effect.void;
+        return Effect.logInfo(
+          "The save removed the last agent of a harness on this worker; the blocked worker is preflighted again now",
           { worker, harnesses: [...droppedHarnesses] },
-        ).pipe(Effect.andThen(FiberMap.run(retries, worker, retry(worker, "now")))),
+        ).pipe(Effect.andThen(FiberMap.run(retries, worker, retry(worker, "now"))));
+      },
       { discard: true },
     );
   });
@@ -849,7 +860,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
           ...workers.map(({ name }) => [name, "Checking changed worker connection"] as const),
         ]),
     );
-    const { roster } = yield* Ref.get(configuration);
+    const { rosters } = yield* Ref.get(configuration);
     yield* Effect.forEach(
       workers,
       (worker) =>
@@ -858,7 +869,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
           yield* Effect.logInfo("Worker connection changed; running attempts keep their machine", {
             worker: worker.name,
           });
-          const checked = yield* check(worker, roster, "defer");
+          const checked = yield* check(worker, rosterIn(rosters, worker.name), "defer");
           const recovery = yield* settle(worker.name, checked);
           if (recovery._tag === "Failing")
             yield* FiberMap.run(retries, worker.name, retry(worker.name, "later"));
@@ -931,8 +942,10 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
       unavailable,
       startupFailures: Deferred.await(startupChecked).pipe(Effect.andThen(unavailable)),
       preflights: Effect.all([TxRef.get(records), Ref.get(configuration)]).pipe(
-        Effect.map(([{ current }, { roster }]) =>
-          [...current.values()].map((preflight) => withRoster(preflight, roster)),
+        Effect.map(([{ current }, { rosters }]) =>
+          [...current.values()].map((preflight) =>
+            withRoster(preflight, rosterIn(rosters, preflight.worker)),
+          ),
         ),
       ),
     },

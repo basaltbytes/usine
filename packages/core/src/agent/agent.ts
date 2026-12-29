@@ -1,4 +1,5 @@
 import { type Brand, Effect, Schema } from "effect";
+import { TargetWorkers } from "../worker.ts";
 import { BrainSpec, Effort, Harness, ModelId } from "./brain.ts";
 import { BrandMark } from "./mark.ts";
 
@@ -49,6 +50,10 @@ export class Agent extends Schema.Class<Agent, Brand.Brand<"@usine/core/agent/ag
   brain: BrainSpec,
   /** The brain of the Agent's decision sessions, or `None` if the Agent has none. */
   decision: Schema.OptionFromOptionalKey(DecisionBrain).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
+  /** The configured workers this Agent targets, or `None` when any worker is eligible. */
+  workers: Schema.OptionFromOptionalKey(TargetWorkers).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
   /** The standing Markdown instructions included with its tasks. */

@@ -15,6 +15,7 @@ import { catalog } from "@usine/agents/harness";
 import { boardRepositories, loopProject, repositoryProject } from "./project/operations.ts";
 import type { Project } from "./project/project.ts";
 import { StepName } from "@usine/core/step";
+import { TargetWorkers } from "@usine/core/worker";
 import { CiPolicy } from "@usine/core/ci";
 import { ApprovalRequirement, LoopGreenLabels, LoopName } from "@usine/core/loop";
 import {
@@ -147,6 +148,7 @@ class LoopFrontmatter extends Schema.Class<
     approval: LoopApproval.pipe(Schema.withDecodingDefaultKey(Effect.succeed("none"))),
     step: StepName.pipe(Schema.withDecodingDefaultKey(Effect.succeed("run"))),
     agent: AgentName,
+    workers: Schema.OptionFromOptionalKey(TargetWorkers),
     item: LoopFile.fields.item,
     maxCycles: LoopFile.fields.maxCycles,
     permissions: LoopFile.fields.permissions,
@@ -329,6 +331,7 @@ class AgentFrontmatter extends Schema.Class<
   model: ModelId,
   effort: Effort,
   decision: Schema.OptionFromOptionalKey(DecisionBrain),
+  workers: Schema.OptionFromOptionalKey(TargetWorkers),
 }) {}
 
 /**
@@ -1010,13 +1013,13 @@ const makeCheckLoopDraft = (
       )),
     );
     const agent = Schema.decodeUnknownOption(Schema.Struct({ agent: AgentName }))(value);
-    const selector = Schema.decodeUnknownOption(
-      Schema.Struct({
-        selector: authored
-          ? LoopFrontmatter.fields.selector
-          : Schema.toCodecJson(LoopFile.fields.selector),
-      }),
+    const workers = Schema.decodeUnknownOption(
+      Schema.Struct({ workers: LoopFrontmatter.fields.workers }),
     )(value);
+    const selectorField = authored
+      ? LoopFrontmatter.fields.selector
+      : Schema.toCodecJson(LoopFile.fields.selector);
+    const selector = Schema.decodeUnknownOption(Schema.Struct({ selector: selectorField }))(value);
     const reference = Option.flatMap(references, (index) =>
       loopReferenceFailure(
         file,
@@ -1024,16 +1027,14 @@ const makeCheckLoopDraft = (
           agent: Option.getOrUndefined(Option.map(agent, ({ agent }) => agent)),
           trigger: Result.isSuccess(parsed) ? parsed.success.trigger : undefined,
           selector: Option.flatMap(selector, ({ selector }) => selector),
+          workers: Option.flatMap(workers, ({ workers }) => workers),
         },
         index,
       ),
     );
     if (Option.isSome(reference)) problems.push(reference.value);
     yield* Effect.logDebug("Checked independent loop fields", { file, problems: problems.length });
-    return {
-      loop: Option.flatMap(checked, Result.getSuccess),
-      problems,
-    };
+    return { loop: Option.flatMap(checked, Result.getSuccess), problems };
   });
 
 const makeParseLoopFile = (
