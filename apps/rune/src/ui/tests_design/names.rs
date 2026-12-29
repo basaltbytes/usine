@@ -1,19 +1,35 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
+use rune::ElementInfo;
 use serde_json::{Value, json};
 
-use super::{SIZES, mount_scene};
+use super::{SIZES, keyed, mount_scene};
 use crate::state::{AppState, TokenOperationsEditMode};
 use crate::ui::tests_layout::accessibility_node;
 
-/// The names of the text fields in the tree under `node`.
-fn field_names(node: &Value, names: &mut BTreeSet<String>) {
+/// The name of each text field in the tree under `node`, by the key of the field. `field` is the
+/// key of the nearest element around `node`.
+fn field_names(node: &Value, field: &str, names: &mut BTreeMap<String, String>) {
     if node["role"] == "text-input" {
-        names.insert(node["name"].as_str().unwrap_or_default().to_owned());
+        let name = node["name"].as_str().unwrap_or_default();
+        names.insert(field.to_owned(), name.to_owned());
     }
+    // The kit gives the parts of each field the same keys.
+    let is_part = |key: &&str| ["value", "input"].contains(key);
+    let key = node["key"].as_str().filter(|key| !is_part(key));
     for child in node["children"].as_array().into_iter().flatten() {
-        field_names(child, names);
+        field_names(child, key.unwrap_or(field), names);
     }
+}
+
+/// The text right above the field `key`, which starts at the same edge.
+fn label_above<'a>(elements: &'a [ElementInfo], key: &str) -> Option<&'a str> {
+    let [x, y, ..] = keyed(elements, key).rect;
+    let mut texts = elements.iter().filter(|e| {
+        let gap = y - (e.rect[1] + e.rect[3]);
+        e.text.is_some() && (0.0..=8.0).contains(&gap) && (e.rect[0] - x).abs() < 1.0
+    });
+    texts.next()?.text.as_deref()
 }
 
 fn edit_token(state: &mut AppState) {
@@ -31,36 +47,71 @@ fn on_cloudflare(state: &mut AppState) {
 }
 
 /// Catches a field of a token or a worker that a screen reader calls by its placeholder, such as
-/// "600", and not by the label that it shows.
+/// "600", or by the label of another field, and not by the label that it shows.
 #[test]
 fn token_and_worker_fields_have_the_name_that_they_show() {
     // The fields of a new entry stand side by side under the label of the list.
-    let entry = ["Provider ID", "Environment variable name"];
-    let hetzner = [entry[0], entry[1], "Label key", "Label value"];
-    type Case<'a> = (&'a str, fn(&mut AppState), &'a str, &'a [&'a str]);
+    type Case<'a> = (
+        &'a str,
+        fn(&mut AppState),
+        &'a str,
+        &'a [(&'a str, &'a str)],
+    );
+    let provider = "Provider ID";
+    let variable = "Environment variable name";
     let cases: [Case<'_>; 4] = [
         ("tokens", edit_token, "Allowed operations", &[]),
-        ("worker-detail", |_| {}, "SSH wait (s)", &hetzner),
+        (
+            "worker-detail",
+            |_| {},
+            "SSH wait (s)",
+            &[
+                ("worker-prov-apikey-pid-", provider),
+                ("worker-prov-apikey-env-", variable),
+                ("worker-hetzner-lbl-key-", "Label key"),
+                ("worker-hetzner-lbl-val-", "Label value"),
+            ],
+        ),
         (
             "worker-detail",
             on_boxd,
             "Egress allowlist (optional)",
-            &entry,
+            &[
+                ("worker-prov-apikey-pid-", provider),
+                ("worker-prov-apikey-env-", variable),
+            ],
         ),
-        ("worker-detail", on_cloudflare, "Worker URL", &entry),
+        (
+            "worker-detail",
+            on_cloudflare,
+            "Worker URL",
+            &[
+                ("worker-cf-prov-pid-", provider),
+                ("worker-cf-prov-env-", variable),
+            ],
+        ),
     ];
     for (scene, change, shown, unlabeled) in cases {
         let (rt, _rx) = mount_scene(scene, SIZES[0], change);
-        let mut names = BTreeSet::new();
-        field_names(&rt.accessibility_json(), &mut names);
+        let mut names = BTreeMap::new();
+        field_names(&rt.accessibility_json(), "", &mut names);
         assert!(
-            names.contains(shown),
+            names.values().any(|name| name == shown),
             "{scene}: no field {shown}: {names:?}"
         );
+        for (key, _) in unlabeled {
+            assert!(
+                names.keys().any(|field| field.starts_with(key)),
+                "{scene}: no field {key}: {names:?}"
+            );
+        }
         let elements = rt.elements();
-        names.retain(|name| !elements.iter().any(|e| e.text.as_ref() == Some(name)));
-        let unlabeled: BTreeSet<_> = unlabeled.iter().map(|&name| name.to_owned()).collect();
-        assert_eq!(names, unlabeled, "{scene}: fields without their label");
+        for (field, name) in &names {
+            let entry = unlabeled.iter().find(|(key, _)| field.starts_with(key));
+            let label = entry.map(|(_, name)| *name);
+            let label = label.or_else(|| label_above(&elements, field));
+            assert_eq!(Some(name.as_str()), label, "{scene}: the name of {field}");
+        }
     }
 }
 
