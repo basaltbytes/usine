@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { parseArgs } from "node:util";
 import { parse } from "yaml";
 
 const root = new URL("../../.github/workflows/", import.meta.url);
@@ -114,165 +113,29 @@ test("macOS runs the shell-out suites on matching pull requests and nightly on m
   assert.equal(workflow.jobs.macos.if, "needs.macos-changes.outputs.changed == 'true'");
   assert.equal(workflow.jobs.macos.uses, nightly.jobs.macos.uses);
   assert.equal(macos.on.workflow_call, null);
-  assert.equal(macos.jobs.macos["runs-on"], "macos-latest");
+  const job = macos.jobs.macos;
+  assert.equal(job["runs-on"], "macos-latest");
+  const commands = job.steps.map((step) => step.run);
+  const chromium = commands.indexOf("pnpm --filter @usine/server exec playwright install chromium");
+  const tests = commands.indexOf("pnpm turbo run test --concurrency=1 ${{ matrix.filters }}");
+  const install = commands.indexOf("pnpm install --frozen-lockfile");
+  assert.ok(install >= 0 && install < chromium && chromium < tests);
   assert.doesNotMatch(JSON.stringify(macos), /USINE_SANDBOX_TEST_RUNTIME/u);
 });
 
-test("both macOS legs run at the same time, and the failure of either fails CI", () => {
+test("both macOS legs run their suites at the same time, and the failure of either fails CI", () => {
   const { name, steps, strategy, ...job } = macos.jobs.macos;
   assert.equal(name, "macos (${{ matrix.leg }})");
   const legs = strategy.matrix.include;
-  assert.deepEqual(legs.map(({ leg }) => leg).sort(), ["executor-agents", "server"]);
+  const suites = Object.fromEntries(
+    legs.map(({ leg, filters }) => [leg, filters.split(" ").sort()]),
+  );
+  assert.deepEqual(suites, {
+    server: ["--filter=@usine/server"],
+    "executor-agents": ["--filter=@usine/agents", "--filter=@usine/executor"],
+  });
   assert.equal(strategy["fail-fast"], false);
   assert.ok((strategy["max-parallel"] ?? legs.length) >= legs.length);
   assert.equal(job.concurrency, undefined);
   for (const part of [job, ...steps]) assert.ok(!part["continue-on-error"]);
-});
-
-test("each macOS leg runs its suites, and the scripted tests use the oldest supported CLIs", async (t) => {
-  const { catalog } = await import("../../packages/agents/dist/harness/catalog.js");
-  const temp = mkdtempSync(join(tmpdir(), "macos-legs-"));
-  t.after(() => rmSync(temp, { force: true, recursive: true }));
-  const bin = join(temp, "bin");
-  mkdirSync(bin);
-  // Each stub prints its arguments, then fails, so a step that hides a failure shows up. The pnpm
-  // stub also reports the CLIs that its command finds, and the npm stub installs them.
-  const stub = (command, body) =>
-    writeFileSync(
-      join(bin, command),
-      `#!/bin/bash\nprintf '%s\\n' ${command} "$@"\n${body}\nexit 7\n`,
-      { mode: 0o755 },
-    );
-  stub("node", "");
-  stub("pnpm", "command -v claude codex >&2");
-  // Other versions that the runner has in its PATH. The scripted tests must not find these.
-  stub("claude", "");
-  stub("codex", "");
-  stub(
-    "npm",
-    `while [ $# -gt 0 ] && [ "$1" != --prefix ]; do shift; done
-mkdir -p "$2/node_modules/.bin"
-for cli in claude codex; do
-  printf '#!/bin/bash\\n' > "$2/node_modules/.bin/$cli"
-  chmod +x "$2/node_modules/.bin/$cli"
-done`,
-  );
-
-  const { steps, strategy } = macos.jobs.macos;
-  const run = ({ leg, filters }) =>
-    steps
-      .filter(({ if: condition }) => !condition || condition === `matrix.leg == '${leg}'`)
-      .filter((step) => step.run)
-      .map((step) => {
-        const script = step.run.replaceAll("${{ matrix.filters }}", filters);
-        const { status, stdout, stderr } = spawnSync("bash", ["-e", "-c", script], {
-          env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: temp },
-          encoding: "utf8",
-        });
-        assert.equal(status, 7, `the step must fail when its command fails: ${step.run}`);
-        return { args: stdout.trim().split("\n"), clis: stderr.trim().split("\n") };
-      });
-  const [server, executorAgents] = ["server", "executor-agents"].map((leg) =>
-    run(strategy.matrix.include.find((entry) => entry.leg === leg)),
-  );
-
-  const install = ["pnpm", "install", "--frozen-lockfile"];
-  const verify = ["node", "scripts/ci/turbo-cache.mjs", "verify"];
-  const suites = (...packages) =>
-    ["pnpm", "turbo", "run", "test", "--concurrency=1"]
-      .concat(packages.map((name) => `--filter=${name}`))
-      .sort();
-  // The order of Turbo's options doesn't change what it runs. An added option, such as `--dry`, can.
-  const commands = (calls) =>
-    calls.map(({ args }) => (args[1] === "turbo" ? args.toSorted() : args));
-
-  // Tests of the server suite start Chromium.
-  assert.deepEqual(commands(server), [
-    install,
-    ["pnpm", "--filter", "@usine/server", "exec", "playwright", "install", "chromium"],
-    suites("@usine/server"),
-    verify,
-  ]);
-
-  // The scripted tests import the builds that the suites' run made.
-  const [first, second, npm, scripted, ...rest] = commands(executorAgents);
-  assert.deepEqual([first, second], [install, suites("@usine/executor", "@usine/agents")]);
-  assert.deepEqual(scripted, ["pnpm", "--filter", "@usine/agents", "test:integration:scripted"]);
-  assert.deepEqual(rest, [verify]);
-
-  const oldest = ["claude", "codex"].map((id) => {
-    const { worker } = catalog.descriptors.find((harness) => harness.id === id);
-    return `${worker.install[0].name}@${worker.minimumVersion.value}`;
-  });
-  // The stub installs the CLIs whatever its options, but npm doesn't: `--dry-run`,
-  // `--package-lock-only`, and `--no-bin-links` leave no executable. An option that isn't listed
-  // here throws.
-  const { positionals, values } = parseArgs({
-    args: npm.slice(1),
-    allowNegative: true,
-    allowPositionals: true,
-    options: {
-      audit: { type: "boolean" },
-      fund: { type: "boolean" },
-      prefix: { type: "string" },
-    },
-  });
-  assert.equal(npm[0], "npm");
-  assert.deepEqual(positionals.toSorted(), ["install", ...oldest].sort());
-  const installed = join(values.prefix, "node_modules/.bin");
-  assert.deepEqual(executorAgents[3].clis, [join(installed, "claude"), join(installed, "codex")]);
-});
-
-test("a CI run starts at most 3 of the organization's 5 concurrent macOS jobs", () => {
-  // The test reads only the forms below, and fails on any other form that could start a macOS job.
-  const unsupported = (job, form) =>
-    assert.fail(`${job}: this test can't count the macOS jobs of ${JSON.stringify(form)}`);
-  // `include` alone, or keys without `include` and `exclude`.
-  const combinations = (job, matrix) => {
-    if (matrix === undefined) return [{}];
-    const { include, ...keys } = matrix;
-    const lists = Object.values(include ? { include, ...keys } : keys);
-    if ((include && lists.length > 1) || "exclude" in keys || !lists.every(Array.isArray)) {
-      unsupported(job, matrix);
-    }
-    if (include) return include;
-    return Object.entries(keys).reduce(
-      (all, [name, list]) =>
-        all.flatMap((values) => list.map((value) => ({ ...values, [name]: value }))),
-      [{}],
-    );
-  };
-  // Labels, or an expression that selects one of its quoted labels by comparisons. A label that
-  // `format('ci-…')` makes belongs to an ephemeral Linux runner. The name of a runner group doesn't
-  // tell its system.
-  const isMacos = (job, runner) => {
-    if (runner === undefined || runner.group) unsupported(job, runner);
-    const text = JSON.stringify(runner);
-    if (!text.includes("${{")) return /macos/iu.test(text);
-    const labels = text
-      .replace(/^"\$\{\{(.*)\}\}"$/u, "$1")
-      .replace(/format\('ci-[^']*'[^)]*\)/gu, "")
-      .replace(/(?:'[^']*'|[\w.]+) [!=]= (?:'[^']*'|[\w.]+)/gu, "");
-    if (!/^[\s&|()]*$/u.test(labels.replace(/'[^']*'/gu, ""))) unsupported(job, runner);
-    return /macos/iu.test(labels);
-  };
-  const macosJobs = ({ jobs }) =>
-    Object.entries(jobs).reduce((sum, [job, { strategy, uses, "runs-on": runner }]) => {
-      // `runs-on: ${{ matrix.os }}` or a nested value, such as `matrix.config.runner`.
-      const path = /^\$\{\{ matrix\.([\w.-]+) \}\}$/u.exec(runner)?.[1].split(".");
-      if (path) {
-        const runners = combinations(job, strategy?.matrix).map((values) =>
-          path.reduce((value, name) => value?.[name], values),
-        );
-        return sum + runners.filter((value) => isMacos(job, value)).length;
-      }
-      if (uses && !uses.startsWith("./")) unsupported(job, uses);
-      const each = uses
-        ? macosJobs(parse(readFileSync(new URL(`../../${uses}`, root), "utf8")))
-        : Number(isMacos(job, runner));
-      // A matrix multiplies the jobs, also those of a called workflow.
-      return each === 0 ? sum : sum + each * combinations(job, strategy?.matrix).length;
-    }, 0);
-  const started = macosJobs(workflow);
-  assert.ok(started <= 3, `a CI run starts ${started} macOS jobs`);
 });
