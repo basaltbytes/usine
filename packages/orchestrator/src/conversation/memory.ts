@@ -1,5 +1,6 @@
 import type { GitHubUserId } from "@usine/core/access";
 import {
+  canReplace,
   type Conversation,
   type StoredAttachment,
   type ConversationId,
@@ -110,11 +111,7 @@ export const memoryConversationStoreLayer = Layer.effect(
       Effect.gen(function* () {
         const stored = yield* load(from.conversation);
         const current = findTurn(stored, from.id);
-        if (
-          Option.isNone(stored) ||
-          Option.isNone(current) ||
-          current.value.state._tag !== from.state._tag
-        )
+        if (Option.isNone(stored) || Option.isNone(current) || !canReplace(current.value, from, to))
           return yield* TurnConflict.make({ turn: from.id, expected: from.state._tag });
         const next = keepCancel(current.value, to);
         const turns = stored.value.turns.map((turn) => (turn.id === to.id ? next : turn));
@@ -313,15 +310,15 @@ export const memoryConversationStoreLayer = Layer.effect(
           serialized,
         );
       }),
-      cancel: Effect.fn("ConversationStore.cancel")(function* ({ conversation, id }, by) {
-        yield* Effect.annotateCurrentSpan({ conversation, turn: id });
+      cancel: Effect.fn("ConversationStore.cancel")(function* (turn, by) {
+        yield* Effect.annotateCurrentSpan({ conversation: turn.conversation, turn: turn.id });
         return yield* Effect.gen(function* () {
-          const stored = yield* load(conversation);
-          const turn = Option.filter(findTurn(stored, id), isRunning);
-          if (Option.isNone(turn))
-            return yield* TurnConflict.make({ turn: id, expected: "Running" });
-          const canceling = requestCancel(turn.value, by);
-          yield* replace(turn.value, canceling).pipe(Effect.flatMap(({ stored }) => save(stored)));
+          const stored = yield* load(turn.conversation);
+          const current = Option.filter(findTurn(stored, turn.id), isRunning);
+          if (Option.isNone(current))
+            return yield* TurnConflict.make({ turn: turn.id, expected: "Running" });
+          const canceling = requestCancel(current.value, by);
+          yield* replace(turn, canceling).pipe(Effect.flatMap(({ stored }) => save(stored)));
           return canceling;
         }).pipe(serialized);
       }),
