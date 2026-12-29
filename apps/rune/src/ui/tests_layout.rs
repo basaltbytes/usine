@@ -561,6 +561,52 @@ fn wheel(rt: &mut Runtime<AppState>, key: &str, by: [f32; 2]) {
     rt.frame(1.0 / 60.0);
 }
 
+/// Returns whether `key` is between the left and right edges of the table area `area`.
+fn in_table(rt: &Runtime<AppState>, area: &str, key: &str) -> bool {
+    let [left, _, width, _] = rt.presented(area).expect(area).0;
+    let elements = rt.elements();
+    let button = elements.iter().find(|e| e.key.as_deref() == Some(key));
+    let [x, _, w, _] = button.expect(key).rect;
+    x >= left && x + w <= left + width
+}
+
+/// Catches a table that cuts the buttons of its last column in the smallest window, without a sign
+/// that it scrolls.
+#[test]
+fn table_buttons_are_in_reach_in_the_smallest_window() {
+    for (scene, table, button, scrolls) in [
+        ("members", "members", "member-remove-1002-arm", false),
+        (
+            "project-access",
+            "access-grants",
+            "grant-revoke-grant-core-approve-arm",
+            false,
+        ),
+        (
+            "workers",
+            "workers-list",
+            "list-preflight-btn-local-worker",
+            true,
+        ),
+    ] {
+        let (mut rt, _rx) = mount_scene(scene, (960.0, 620.0), |_| {});
+        let area = format!("{table}-table-x-scroll");
+        assert_eq!(in_table(&rt, &area, button), !scrolls, "{button}");
+
+        let elements = rt.elements();
+        let bar = elements.iter().any(|e| {
+            e.path.contains(&format!("{area}-scroll-area/scroll-bar"))
+                && e.key.as_deref() == Some("thumb")
+                && is_visible_element(e)
+        });
+        assert_eq!(bar, scrolls, "the scroll bar of {table}");
+        if scrolls {
+            wheel(&mut rt, &area, [1_000.0, 0.0]);
+            assert!(in_table(&rt, &area, button), "{button} after a scroll");
+        }
+    }
+}
+
 /// Catches a running clock that loses characters when its text outgrows the width that the clock had
 /// at first.
 #[test]

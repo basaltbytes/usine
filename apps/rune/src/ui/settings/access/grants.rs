@@ -50,11 +50,11 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
         let table = data_table(
             "access-grants",
             [
-                Column::Flex("Operation", 180.0),
-                Column::Left("Allowed by", 128.0),
-                Column::Left("Created", 105.0),
-                Column::Left("Last used", 105.0),
-                Column::Right("", 220.0),
+                Column::Flex("Operation", 160.0),
+                Column::Left("Allowed by", 88.0),
+                Column::Left("Created", 88.0),
+                Column::Left("Last used", 88.0),
+                Column::Right("", 116.0),
             ],
         )
         .nested();
