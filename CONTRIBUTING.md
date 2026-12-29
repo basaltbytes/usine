@@ -51,9 +51,17 @@ The PR suite checks overview response size, task detail, and concurrent overview
 
 Add `// @module-tag timing` at the top of a Vitest file that starts a server, a child process, or a browser, or waits in real time. To repeat only one test in a file, give it the option `{ tags: ["timing"] }`. Run `node scripts/ci/test-tags.mjs` to check the required tags. The check follows relative imports through test helpers in the same package outside `src/`. If a helper imports `effect/process` only to stub the spawner, add `// @stub-spawner` to that helper. The check still follows its other imports.
 
-On a pull request, the `flake` job repeats tagged tests in added or modified test files. It skips files whose only change adds or removes the `// @module-tag timing` line. The groups are `web`, `server`, and `node`. Each group runs up to 10 times with no added load and 10 times with one busy worker per CPU. The gate uses the slowest run so far to estimate how many runs fit in 15 minutes. It runs each group at least 3 times, including once under load, unless a test fails. The job summary shows the count when the budget changes it.
+On a pull request, the `flake` job repeats tagged tests in added or modified test files. It skips files whose only change adds or removes the `// @module-tag timing` line. The groups are `web`, `server`, and `node`. Each group runs up to 10 times with no added load and 10 times with one busy worker per CPU. The gate uses the slowest run so far to estimate how many runs fit in 15 minutes. It runs each group at least 3 times, including once under load, unless a test fails. The job summary shows the count when the budget shortens a group.
 
-Three jobs that run at the same time divide the repeats of the `web` group. Without a cut, `1/3` runs 4 times with no added load and 3 times under load, `2/3` runs 6 times with no added load, and `3/3` runs 7 times under load. The 15 minutes cover the three jobs together, and each job estimates its part from its own runs. When all runs take equally long, the jobs run as often in total as one job would. When runs slow down under load, the total can differ by one or two runs under load. The repeats of each job take an estimated 7.5 minutes at most. They take longer when runs slow down after the estimate, or when the runs that a job always makes are slower than that: one with no added load in `1/3` and `2/3`, and one under load in `3/3`.
+Three jobs that run at the same time divide the repeats of the `web` group. Each repeat belongs to one job:
+
+| Job   | No added load | Under load |
+| ----- | ------------- | ---------- |
+| `1/3` | 5             | 3          |
+| `2/3` | 5             | 2          |
+| `3/3` | 0             | 5          |
+
+The 15 minutes cover the three jobs together. Each job estimates from its own runs which repeats fit, and skips the others. When the budget cuts runs that don't all take equally long, the total can differ from the total of one job. The target for the repeats of each job is 7.5 minutes. A job can take longer, because it can't predict that a run slows down and it always completes its first run.
 
 Each job stops at its first failure. To reproduce a group locally, run `node scripts/ci/flake-gate.mjs web`, `server`, or `node` with `origin/main` up to date. To run the repeats of one `web` job, add its share, such as `1/3`.
 
