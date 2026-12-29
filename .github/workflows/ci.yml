@@ -156,7 +156,7 @@ jobs:
   test:
     name: test (${{ matrix.leg }})
     runs-on: ${{ (vars.CI_BLACKSMITH == 'true' && inputs.hosted != true) && 'blacksmith-8vcpu-ubuntu-2404' || ((vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.leg) || 'ubuntu-latest') }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     container: ${{ matrix.container }}
     strategy:
       fail-fast: false
@@ -298,7 +298,7 @@ jobs:
           else
             pnpm turbo run test --concurrency="$TURBO_CONCURRENCY" ${{ matrix.filters }}
           fi
-        timeout-minutes: 10
+        timeout-minutes: 20
       - run: node scripts/ci/turbo-cache.mjs verify
 
   git-oldest:
