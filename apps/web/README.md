@@ -360,6 +360,8 @@ Vitest omits the development server's `/api` proxy and returns 404 for unstubbed
 
 Install the pinned Chromium once with `pnpm --filter @usine/web exec playwright install chromium`, then run `pnpm --filter @usine/web test`. Unit tests run in Node, and interaction tests in Chromium with the real MessageScroller, Base UI disclosures, sidebar, and layout. Board move tests replay stale refreshes, failures, concurrent card moves, and navigation during a request through the real HTTP client with controlled responses. CI installs Chromium and its OS dependencies first.
 
+Name a test that needs a touch screen `*.touch.browser.test.tsx`. Vitest runs these files in the `browser (touch)` instance, whose browser context has touch enabled. Don't turn on touch emulation in another browser test: test files share a page, and Chromium doesn't restore the mouse when emulation ends, so later tests of hover styles fail.
+
 To run the reader browser tests alone:
 
 ```sh
