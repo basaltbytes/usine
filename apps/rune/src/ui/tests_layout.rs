@@ -607,6 +607,17 @@ fn table_buttons_are_in_reach_in_the_smallest_window() {
     }
 }
 
+/// Catches an empty board whose card runs into the right margin of the page, or fills its height.
+#[test]
+fn an_empty_board_has_the_card_of_every_empty_page() {
+    let (rt, _rx) = mount_scene("board-empty", (1360.0, 860.0), |_| {});
+    let page = rt.presented("board-page").expect("board page").0;
+    let card = rt.presented("empty-state").expect("empty state").0;
+    assert_eq!(card[0] - page[0], 24.0);
+    assert_eq!(page[0] + page[2] - card[0] - card[2], 24.0);
+    assert!(card[3] < 200.0, "{card:?}");
+}
+
 /// Catches a running clock that loses characters when its text outgrows the width that the clock had
 /// at first.
 #[test]

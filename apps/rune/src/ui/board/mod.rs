@@ -125,27 +125,17 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         page = page.child(move_error_banner(pid, err_msg, theme));
     }
 
-    // Horizontal lanes strip.
-    let mut columns_row = row()
-        .key("board-columns-row")
-        .h_full()
-        .pl(24.0)
-        .pr(8.0)
-        .pb(16.0)
-        .gap(10.0)
-        .items_stretch();
-
-    if lanes.is_empty() {
-        columns_row = columns_row.child(empty_state(
+    let lanes_area = if lanes.is_empty() {
+        page_frame(col(), theme).py(0.0).child(empty_state(
             &icons::BOARD,
             "No board lanes",
             "Configure labels or loops on this project to populate lanes.",
             None,
             theme,
-        ));
+        ))
     } else {
-        for lane in &lanes {
-            columns_row = columns_row.child(board_column(BoardColumnParams {
+        let columns = lanes.iter().map(|lane| {
+            board_column(BoardColumnParams {
                 state,
                 project,
                 lane,
@@ -156,27 +146,40 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                 pending: read_only || project_saving,
                 read_only,
                 theme,
-            }));
-        }
-    }
-
-    let lanes_strip = keep_scroll(
-        col()
-            .key("board-scroll-x")
-            .w_full()
-            .scroll_x()
-            .scroll_edge_fade(20.0)
-            .on_layout_tx(|s: &mut AppState, rect, tx| {
-                s.board_ui.viewport_rect = Some(rect);
-                tx.live_only();
             })
-            .child(columns_row),
-        "board-scroll-x",
-        state,
-    );
+        });
+        let columns_row = row()
+            .key("board-columns-row")
+            .h_full()
+            .pl(24.0)
+            .pr(8.0)
+            .pb(16.0)
+            .gap(10.0)
+            .items_stretch()
+            .children(columns);
+        let lanes_strip = keep_scroll(
+            col()
+                .key("board-scroll-x")
+                .w_full()
+                .scroll_x()
+                .scroll_edge_fade(20.0)
+                .on_layout_tx(|s: &mut AppState, rect, tx| {
+                    s.board_ui.viewport_rect = Some(rect);
+                    tx.live_only();
+                })
+                .child(columns_row),
+            "board-scroll-x",
+            state,
+        );
+        if uncarded_runs.is_empty() {
+            lanes_strip.grow(1.0).shrink().min_h(0.0)
+        } else {
+            lanes_strip.h(520.0).min_h(320.0)
+        }
+    };
 
     if uncarded_runs.is_empty() {
-        page = page.child(lanes_strip.grow(1.0).shrink().min_h(0.0));
+        page = page.child(lanes_area);
     } else {
         let body_scroll = keep_scroll(
             col()
@@ -189,16 +192,12 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                     stick_bottom: false,
                 })
                 .child(
-                    col()
-                        .w_full()
-                        .gap(20.0)
-                        .pb(20.0)
-                        .child(lanes_strip.h(520.0).min_h(320.0))
-                        .child(col().w_full().px(24.0).child(uncarded::view(
-                            &uncarded_runs,
-                            state,
-                            theme,
-                        ))),
+                    col().w_full().gap(20.0).pb(20.0).child(lanes_area).child(
+                        col()
+                            .w_full()
+                            .px(24.0)
+                            .child(uncarded::view(&uncarded_runs, state, theme)),
+                    ),
                 ),
             "board-scroll-y",
             state,
