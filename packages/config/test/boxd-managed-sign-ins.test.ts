@@ -109,6 +109,22 @@ ${isolatedLine}      managed_sign_ins: true
         assert.include(rejected.message, "boxd isolated machines receive no sign-ins");
       }
 
+      const defaulted = BoxdProvisioner.make({
+        provider: "boxd",
+        tokenEnv: BoxdProvisioner.fields.tokenEnv.make("BOXD_API_KEY"),
+        endpoint: Option.none(),
+        region: Option.none(),
+        size: Option.none(),
+        snapshot: BoxdSnapshotName.make("usine-attempt"),
+        isolated: true,
+        egress: Option.none(),
+        tailnet: Option.none(),
+        apiKeys: {},
+        timings: ProvisionerTimings.make({}),
+        reuse: Option.none(),
+      });
+      assert.isFalse(defaulted.managedSignIns);
+
       const invalidMake = yield* BoxdProvisioner.makeEffect({
         provider: "boxd",
         tokenEnv: BoxdProvisioner.fields.tokenEnv.make("BOXD_API_KEY"),

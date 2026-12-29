@@ -344,7 +344,10 @@ export class BoatProvisioner extends Schema.Class<
 export class BoxdProvisioner extends Schema.Class<
   BoxdProvisioner,
   Brand.Brand<"@usine/config/factory/BoxdProvisioner">
->("@usine/config/BoxdProvisioner")(
+>(
+  // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
+  "@usine/config/BoxdProvisioner",
+)(
   Schema.Struct({
     provider: Schema.Literal("boxd"),
     tokenEnv: EnvironmentVariableName,

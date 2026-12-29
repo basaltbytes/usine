@@ -228,6 +228,12 @@ workers:
     kind: ssh
     destination: usine@worker.example
     root: /home/usine/.usine
+  - name: cf-sandbox
+    kind: cloudflare
+    worker_url: https://sandbox.example
+    access_client_id_env: CF_ACCESS_CLIENT_ID
+    access_client_secret_env: CF_ACCESS_CLIENT_SECRET
+    image: usine_worker
 `,
         );
         const claude = yield* parser.parseAgentFile(
@@ -254,6 +260,7 @@ workers:
           ),
         ).toEqual([
           'Agent "opencode" on worker "fixed-ssh": opencode cannot run as coding-agent at container: lacks credential-route (OpenCode uses an OpenAI API key, from the attempt or held by the gateway, or an OpenCode Go or Google key held by the gateway; it uses no login of its own)',
+          `Agent "opencode" on worker "cf-sandbox": opencode cannot run as coding-agent at sandbox: lacks sandbox (OpenCode runs on a worker behind its bridge, which the sandbox image doesn't install)`,
         ]);
 
         // Legacy stored OpenCode agent with an unlisted model provider is still tolerated (only
@@ -333,6 +340,7 @@ workers:
           'Agent "claude" on worker "boxd-isolated": claude cannot run as coding-agent at container: lacks credential-route (Requires host-login in containers)',
           'Agent "claude" on worker "hetzner-pool": claude cannot run as coding-agent at container: lacks credential-route (Requires host-login in containers)',
           'Agent "claude" on worker "boat-pool": claude cannot run as coding-agent at container: lacks credential-route (Requires host-login in containers)',
+          'Agent "claude" on worker "cf-sandbox": claude cannot run as coding-agent at sandbox: lacks sandbox (The harness requires a process host)',
         ]);
       }),
   );
