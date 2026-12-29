@@ -533,7 +533,7 @@ pub enum BackendEvent {
         name: String,
         result: Result<Option<PluginPreflightView>, String>,
     },
-    PluginOperationsLoaded(Vec<PluginOperationView>),
+    PluginOperationsLoaded(Result<Vec<PluginOperationView>, String>),
     ActionFinished {
         label: String,
         error: Option<String>,

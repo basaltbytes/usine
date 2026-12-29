@@ -366,11 +366,45 @@ describe("conversations with the supervisor", () => {
           );
           assert.deepStrictEqual(
             done.messages.map(({ role }) => role),
-            ["member", "member", "supervisor"],
+            // The same token posted the running turn, which stops without an answer too.
+            name.includes("revoked") ? ["member", "member"] : ["member", "member", "supervisor"],
           );
         }).pipe(asOperator, Effect.provide(setup.layer));
       }).pipe(Effect.scoped),
     );
+
+  it.live("fails a running turn whose posting token is revoked, without an answer", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const gate = yield* Deferred.make<void>();
+      const { layer, refused } = yield* conversations(store, {
+        scripts: [script("an answer", Option.some(gate))],
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation } = yield* service.start(request("First"), as(ada));
+        yield* eventsStored(conversation.id, 3);
+        yield* Ref.set(refused, Option.some("The token that posted this message was revoked."));
+        yield* Deferred.succeed(gate, undefined);
+        const done = yield* until(conversation.id, (turns) => turns[0]?.state._tag !== "Running");
+        const state = done.turns[0]?.state;
+        assert(state?._tag === "Failed" && state.failure._tag === "TurnError");
+        assert.strictEqual(
+          state.failure.message,
+          "The token that posted this message was revoked.",
+        );
+        // The tokens that the stopped session spent stay on the conversation.
+        assert.deepStrictEqual(
+          Option.map(state.usage, ({ totalTokens }) => totalTokens),
+          Option.some(90),
+        );
+        assert.deepStrictEqual(
+          done.messages.map(({ role }) => role),
+          ["member"],
+        );
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
 
   it.live("fails a turn whose run dies, logs the defect, and runs the queued turn", () =>
     Effect.gen(function* () {

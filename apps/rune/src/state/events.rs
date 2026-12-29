@@ -59,6 +59,7 @@ impl AppState {
                     self.interrupt_reviews();
                     self.interrupt_run_message();
                     self.setup_read = SetupRead::Idle;
+                    self.plugin_operations_read.interrupt();
                     for lane in self.folded_lanes.values_mut() {
                         if matches!(lane.page, LanePage::Loading(_) | LanePage::Retry(_)) {
                             lane.page = LanePage::Next(0);
@@ -74,6 +75,8 @@ impl AppState {
                 }
                 if ready && !was_ready {
                     self.load_task_review();
+                    self.forget_unread_results();
+                    self.load_run_results();
                     tx.instant();
                 }
             }
@@ -706,8 +709,8 @@ impl AppState {
             BackendEvent::PluginPreflightLoaded { name, result } => {
                 self.on_plugin_preflight_loaded(name, result);
             }
-            BackendEvent::PluginOperationsLoaded(ops) => {
-                self.plugin_operations = ops;
+            BackendEvent::PluginOperationsLoaded(result) => {
+                self.on_plugin_operations_loaded(result);
             }
             BackendEvent::ActionFinished { label, error } => match error {
                 Some(msg) => self.push_toast(format!("{label}: {msg}"), true),

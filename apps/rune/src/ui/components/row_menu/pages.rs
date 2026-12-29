@@ -2,7 +2,7 @@
 
 use usine_rune_core::api::types::is_pr_kind;
 
-use super::{Entry, Groups, copy_link, open_in_new_tab};
+use super::{Entry, Groups, RunCommand, copy_link, open_in_drawer, open_in_new_tab};
 use crate::commands::{CommandCall, ids, task_route};
 use crate::state::{AppState, PageList, Route};
 use crate::theme::icons;
@@ -72,11 +72,13 @@ fn glyph(state: &AppState, call: &CommandCall) -> &'static rune::Icon {
     glyph.map_or(&icons::GEAR, |(_, glyph)| glyph)
 }
 
-fn opens(state: &AppState, call: &CommandCall) -> [Entry; 2] {
-    [
+fn opens(state: &AppState, call: &CommandCall) -> Vec<Entry> {
+    let mut entries = vec![
         Entry::command("Open", glyph(state, call), call.clone()).access('o'),
         open_in_new_tab(call),
-    ]
+    ];
+    entries.extend(open_in_drawer(state, call));
+    entries
 }
 
 pub(super) fn page(state: &AppState, call: &CommandCall, list: PageList) -> Option<Groups> {
@@ -87,16 +89,23 @@ pub(super) fn page(state: &AppState, call: &CommandCall, list: PageList) -> Opti
     if !listed {
         return None;
     }
-    let mut group = Vec::from(opens(state, call));
+    let mut group = opens(state, call);
+    if list == PageList::Breadcrumbs {
+        let link: RunCommand = |s, call, tx| s.follow_link_at_once(call, tx);
+        group = group
+            .into_iter()
+            .map(|entry| entry.run_with(link))
+            .collect();
+    }
     group.extend(copy_link(state, call));
     Some(vec![group])
 }
 
 /// A link in text can be in the panel or the drawer over the page, which make room for its page.
 pub(super) fn link(state: &AppState, call: &CommandCall) -> Groups {
-    let opens =
-        opens(state, call).map(|entry| entry.run_with(|s, call, tx| s.follow_from_cover(call, tx)));
-    let mut group = Vec::from(opens);
+    let link: RunCommand = |s, call, tx| s.follow_from_cover(call, tx);
+    let opens = opens(state, call).into_iter();
+    let mut group: Vec<_> = opens.map(|entry| entry.run_with(link)).collect();
     group.extend(copy_link(state, call));
     vec![group]
 }
@@ -147,7 +156,7 @@ pub(super) fn group(state: &AppState, fold_key: &str, page: &CommandCall) -> Opt
     if !sidebar::lists_groups(state) {
         return None;
     }
-    let mut group = Vec::from(opens(state, page));
+    let mut group = opens(state, page);
     group.push(fold(state, fold_key));
     Some(vec![group])
 }

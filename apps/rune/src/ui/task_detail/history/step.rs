@@ -2,7 +2,7 @@ use super::StepParams;
 use super::menu::{menu_item, step_edit_form, step_menu};
 use crate::commands::{OpensPage, ids};
 use crate::state::{
-    AppState, Pending, PrCompareChoice, TaskTab, day_time_label, duration_label_web,
+    AppState, Pending, PrCompareChoice, TaskState, TaskTab, day_time_label, duration_label_web,
     full_time_label,
 };
 use crate::theme::{UsineTheme, icons};
@@ -16,13 +16,16 @@ use crate::ui::stall::resolve_harness_label;
 use crate::ui::task_detail::files::dispatch_pr_files;
 use chrono::{DateTime, Utc};
 use rune::{Align, Cursor, El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Markdown};
+use rune_kit::{Button, ButtonVariant, ControlSize, Markdown, Skeleton};
 use std::time::Duration;
 use usine_rune_core::api::types::{
-    AttemptOutcomeView, FailureView, FileChangesScope, RunSummaryView, TaskAttemptChangesView,
-    TaskCommentView, TaskView, result_parts, run_verdict_view,
+    AttemptOutcomeView, FailureView, FileChangesScope, ResultParts, RunSummaryView,
+    TaskAttemptChangesView, TaskCommentView, TaskView, result_parts, run_verdict_view,
 };
 use usine_rune_core::commands::AppCommand;
+
+/// The height that a result keeps while the page reads it: one line, or the **Details** button.
+const RESULT_LINE: f32 = 24.0;
 
 pub(super) fn render_step(params: StepParams<'_>) -> El {
     let StepParams {
@@ -219,118 +222,45 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         );
     }
 
-    // Result headline + expandable "Details" (lazy-fetches `LoadRunText { part: "result" }`).
+    // What the run did, and the rest of its result behind "Details".
     let details_expanded = task_state.expanded_step_details.contains(&run.id);
-    if let Some(parts) = &parsed_result {
-        if !parts.headline.is_empty() {
-            card = card.child(
-                Markdown::new(&parts.headline)
-                    .style(crate::ui::markdown::markdown_style(theme, false))
-                    .scroll_wide(true)
-                    .selectable(true)
-                    .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))
-                    .build(&theme.kit)
-                    .key(format!("task-step-headline-{}", run.id)),
-            );
-        } else if let Some(ci) = &parts.ci_wait {
-            card = card.child(
-                text(format!(
-                    "Pushed {} to #{}. CI passed.",
-                    short_prefix(&ci.head, 7),
-                    ci.pull_request
-                ))
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_secondary),
-            );
-        }
-        if details_expanded && !parts.rest.is_empty() {
-            card = card.child(
-                col()
-                    .key(format!("task-step-rest-{}", run.id))
-                    .w_full()
-                    .pt(4.0)
-                    .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-                    .child(
-                        Markdown::new(&parts.rest)
-                            .style(crate::ui::markdown::markdown_style(theme, false))
-                            .scroll_wide(true)
-                            .selectable(true)
-                            .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| {
-                                open_external_url(s, url, tx);
-                            })
-                            .build(&theme.kit)
-                            .key(format!("task-step-rest-md-{}", run.id)),
-                    ),
-            );
-        }
-    } else if details_expanded {
-        if task_state.waits_for(&Pending::RunText(run.id.clone())) {
-            card = card.child(
-                text("Loading result details…")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.text_muted),
-            );
-        } else if let Some(err) = text_cache.and_then(|c| c.error.as_deref()) {
-            let rid_retry = run.id.clone();
-            card = card.child(
-                row()
-                    .gap(8.0)
-                    .center_y()
-                    .child(
-                        text(format!("Could not load result: {err}"))
-                            .font(theme.kit.ty.small)
-                            .color(theme.ink(theme.colors.run_failed)),
-                    )
-                    .child(
-                        Button::new("Retry")
-                            .variant(ButtonVariant::Outline)
-                            .control_size(ControlSize::Small)
-                            .on_press(move |s: &mut AppState| {
-                                dispatch_run_result_text(s, rid_retry.clone(), true);
-                            })
-                            .build(&theme.kit)
-                            .key(format!("task-step-details-retry-{}", run.id)),
-                    ),
-            );
-        }
-    }
-
-    let show_details_toggle = run.state == "Succeeded"
-        || run.state == "HandedOff"
-        || parsed_result.as_ref().is_some_and(|p| !p.rest.is_empty());
-    if show_details_toggle {
-        let should_show_btn = match &parsed_result {
-            Some(p) => !p.rest.is_empty(),
-            None => true,
-        };
-        if should_show_btn {
-            let rid_toggle = run.id.clone();
-            card = card.child(
-                row().child(
-                    Button::new(if details_expanded {
-                        "Hide details"
-                    } else {
-                        "Details"
-                    })
-                    .variant(ButtonVariant::GhostMuted)
-                    .control_size(ControlSize::Small)
-                    .on_press(move |s: &mut AppState| {
-                        let mut opening = false;
-                        if let Some(active) = s.active_task.as_mut()
-                            && !active.expanded_step_details.remove(&rid_toggle)
-                        {
-                            active.expanded_step_details.insert(rid_toggle.clone());
-                            opening = true;
-                        }
-                        if opening {
-                            dispatch_run_result_text(s, rid_toggle.clone(), false);
-                        }
-                    })
-                    .build(&theme.kit)
-                    .key(format!("task-step-details-btn-{}", run.id)),
+    let summary = result_summary(run, task_state, parsed_result.as_ref(), theme);
+    let details = details_button(run, parsed_result.as_ref(), details_expanded, theme);
+    // A succeeded run keeps its line when its result turns out to have nothing to show.
+    if run.state == "Succeeded" || summary.is_some() || details.is_some() {
+        // The button is beside the paragraph, so that neither moves the runs below when it comes.
+        card = card.child(
+            row()
+                .key(format!("task-step-result-{}", run.id))
+                .w_full()
+                .gap(12.0)
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .min_h(RESULT_LINE)
+                        .justify_center()
+                        .children(summary),
+                )
+                .children(
+                    details
+                        .map(|button| row().h(RESULT_LINE).center_y().shrink_by(0.0).child(button)),
                 ),
-            );
-        }
+        );
+    }
+    if details_expanded && let Some(parts) = parsed_result.as_ref().filter(|p| !p.rest.is_empty()) {
+        card = card.child(
+            col()
+                .key(format!("task-step-rest-{}", run.id))
+                .w_full()
+                .pt(4.0)
+                .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
+                .child(
+                    result_markdown(&parts.rest, theme)
+                        .key(format!("task-step-rest-md-{}", run.id)),
+                ),
+        );
     }
 
     // RunEffects: linked pushes (jump to Files tab), comments (external GitHub links), opened PR.
@@ -381,17 +311,136 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
     card
 }
 
-fn dispatch_run_result_text(state: &mut AppState, run_id: String, force: bool) {
+fn result_markdown(source: &str, theme: &UsineTheme) -> El {
+    Markdown::new(source)
+        .style(crate::ui::markdown::markdown_style(theme, false))
+        .scroll_wide(true)
+        .selectable(true)
+        .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))
+        .build(&theme.kit)
+}
+
+/// The first paragraph of the result, or what stands in its place while the page reads it or when
+/// that failed. A run that didn't succeed has none until **Details** asks for its result.
+fn result_summary(
+    run: &RunSummaryView,
+    task_state: &TaskState,
+    result: Option<&ResultParts>,
+    theme: &UsineTheme,
+) -> Option<El> {
+    if let Some(parts) = result {
+        if !parts.headline.is_empty() {
+            return Some(
+                result_markdown(&parts.headline, theme)
+                    .key(format!("task-step-headline-{}", run.id)),
+            );
+        }
+        return parts.ci_wait.as_ref().map(|ci| {
+            text(format!(
+                "Pushed {} to #{}. CI passed.",
+                short_prefix(&ci.head, 7),
+                ci.pull_request
+            ))
+            .font(theme.kit.ty.small)
+            .color(theme.colors.text_secondary)
+        });
+    }
+    let error = task_state
+        .run_texts
+        .get(&run.id)
+        .and_then(|cache| cache.error.as_deref());
+    if let Some(error) = error {
+        let retried = run.id.clone();
+        return Some(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text(format!("Could not load result: {error}"))
+                        .font(theme.kit.ty.small)
+                        .color(theme.ink(theme.colors.run_failed))
+                        .wrap()
+                        .shrink()
+                        .min_w(0.0),
+                )
+                .child(
+                    Button::new("Retry")
+                        .variant(ButtonVariant::Outline)
+                        .control_size(ControlSize::Small)
+                        .on_press(move |s: &mut AppState| {
+                            dispatch_run_result_text(s, retried.clone());
+                        })
+                        .build(&theme.kit)
+                        .shrink_by(0.0)
+                        .key(format!("task-step-details-retry-{}", run.id)),
+                ),
+        );
+    }
+    if run.state == "Succeeded" {
+        return Some(
+            Skeleton::new()
+                .color(theme.colors.surface.alpha(0.70))
+                .build(&theme.kit)
+                .w_frac(0.75)
+                .key(format!("task-step-result-loading-{}", run.id)),
+        );
+    }
+    task_state
+        .waits_for(&Pending::RunText(run.id.clone()))
+        .then(|| {
+            text("Loading result details…")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_muted)
+        })
+}
+
+/// Shows the rest of the result. A run that was handed off reads its result on the first press.
+fn details_button(
+    run: &RunSummaryView,
+    result: Option<&ResultParts>,
+    expanded: bool,
+    theme: &UsineTheme,
+) -> Option<El> {
+    let offered = match result {
+        Some(parts) => !parts.rest.is_empty(),
+        None => run.state == "HandedOff",
+    };
+    if !offered {
+        return None;
+    }
+    let run_id = run.id.clone();
+    let label = if expanded { "Hide details" } else { "Details" };
+    Some(
+        Button::new(label)
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .on_press(move |s: &mut AppState| {
+                let Some(active) = s.active_task.as_mut() else {
+                    return;
+                };
+                if active.expanded_step_details.remove(&run_id) {
+                    return;
+                }
+                active.expanded_step_details.insert(run_id.clone());
+                let known = active.run_texts.get(&run_id);
+                if known.is_none_or(|known| known.text.is_none()) {
+                    dispatch_run_result_text(s, run_id.clone());
+                }
+            })
+            .build(&theme.kit)
+            .key(format!("task-step-details-btn-{}", run.id)),
+    )
+}
+
+/// Reads the result of a run, unless the page waits for it already.
+pub(crate) fn dispatch_run_result_text(state: &mut AppState, run_id: String) {
     let Some(active) = state.active_task.as_mut() else {
         return;
     };
-    let known = active.run_texts.get(&run_id);
-    let loaded = known.is_some_and(|known| known.text.is_some());
-    if (loaded && !force) || !active.ask(Pending::RunText(run_id.clone())) {
+    if !active.ask(Pending::RunText(run_id.clone())) {
         return;
     }
-    let texts = &mut active.run_texts;
-    texts.entry(run_id.clone()).or_default().error = None;
+    active.run_texts.entry(run_id.clone()).or_default().error = None;
     let task = active.key.clone();
     state.send(AppCommand::LoadRunText {
         task,

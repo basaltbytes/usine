@@ -9,6 +9,7 @@ mod second_press;
 pub(crate) mod sidebar;
 mod sidebar_toggle;
 pub(crate) mod status_bar;
+pub(crate) mod tab_switcher;
 pub(crate) mod tabs;
 #[cfg(test)]
 mod tests;
@@ -78,8 +79,8 @@ fn window(state: &AppState, cx: &mut Cx<AppState>) -> El {
     overlays.extend(state.dead_point().map(second_press::dead_spot));
     let tree = root(body, overlays)
         .hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT)
-        .on_any_press(|state: &mut AppState, _, at, tx| {
-            state.note_press([at.window_x, at.window_y], tx);
+        .on_any_press(|state: &mut AppState, button, at, tx| {
+            state.note_press(button, [at.window_x, at.window_y], tx);
         });
     // A text field takes ⌘⌥← and ⌘⌥→ to move its caret, also one of the drawer or a panel.
     let tree = before_fields(tree, [ids::TAB_NEXT, ids::TAB_PREVIOUS]);
@@ -194,7 +195,7 @@ fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {
     sidebar::mount_account_menu(state, theme, overlays);
     sidebar::mount_run_card(state, theme, overlays);
     conversations::menu::mount_filters(state, theme, overlays);
-    tabs::mount_menu(state, theme, overlays);
+    tabs::mount_overlays(state, theme, overlays);
     dialogs::mount_cancel_run_dialog(state, theme, overlays);
     dialogs::mount_sign_out_dialog(state, theme, overlays);
     dialogs::mount_leave_guard_dialog(state, theme, overlays);
@@ -342,6 +343,9 @@ fn dismiss_shell_dialog(state: &mut AppState) -> bool {
 /// Window-wide key handler: shortcuts, then the keys of what is on screen, then plain keys, which
 /// a list or a canvas can hold back.
 pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if tab_switcher::handle_key(state, ev, tx) {
+        return true;
+    }
     if let Key::Modifier { pressed, .. } = ev.key {
         // Alone, it runs nothing. Its release isn't a key press.
         if pressed {
@@ -664,14 +668,14 @@ fn page_container(state: &AppState) -> El {
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .border_layout();
 
-    if state.tabs_on() && state.can_read_overview() && breadcrumbs::shows_path(&state.route) {
+    if state.tabs_on() && state.can_read_overview() && breadcrumbs::shows_path(state) {
         container = container.child(
             row()
                 .key("breadcrumbs")
                 .w_full()
                 .h(BREADCRUMBS_TOP + 24.0)
                 .pt(BREADCRUMBS_TOP)
-                .pl(24.0 - breadcrumbs::inset(&state.route))
+                .pl(24.0 - breadcrumbs::LINK_PADDING)
                 .pr(24.0)
                 .child(breadcrumbs::build_breadcrumbs(state, theme)),
         );

@@ -171,17 +171,25 @@ impl DiffComments {
 
     /// Whether a box that is open on the task of the page `key` has text that no comment has.
     pub(in crate::state) fn has_typed_box(&self, key: &TaskKey) -> bool {
-        let Some(author) = &self.author else {
-            return false;
-        };
-        self.reviews.iter().any(|(ReviewKey { task, .. }, review)| {
-            task.number == key.number
-                && task.repository.eq_ignore_ascii_case(&key.repository)
-                && task.member == author.member
-                && task.instance == author.instance
-                && review.draft.is_some()
-                && !review.box_is_unchanged()
-        })
+        self.typed_boxes(key).next().is_some()
+    }
+
+    /// The texts of the boxes that are open on the task of the page `key`, without those that a
+    /// comment has.
+    pub(in crate::state) fn typed_boxes(&self, key: &TaskKey) -> impl Iterator<Item = &str> {
+        let author = self.author.as_ref();
+        let reviews = self
+            .reviews
+            .iter()
+            .filter(move |(ReviewKey { task, .. }, review)| {
+                task.number == key.number
+                    && task.repository.eq_ignore_ascii_case(&key.repository)
+                    && author.is_some_and(|author| {
+                        task.member == author.member && task.instance == author.instance
+                    })
+                    && !review.box_is_unchanged()
+            });
+        reviews.filter_map(|(_, review)| Some(review.draft.as_ref()?.input.text.as_str()))
     }
 
     pub(super) fn of_task<'a>(

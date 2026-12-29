@@ -14,7 +14,7 @@ Configuration forms preserve keys that the server supplies even when the desktop
 
 [Factory setup](../docs/src/content/docs/guides/use-the-desktop-app.md#set-up-a-local-instance) suggests the GitHub App owner, lists fixes for each access problem, and lets you recheck GitHub access. It warns when a personal token lacks workflow access and shows supervisor readiness above the optional form.
 
-Inspect the setup flow with `--scene setup-access-problems`, `setup-workflows-withheld`, `setup-supervisor-ready`, or `setup-supervisor-not-ready`. The owner hints use `setup-no-owner`, `setup-organization`, `setup-user`, `setup-unknown-owner`, `setup-missing-owner`, and `setup-several-owners`.
+Inspect the setup flow with `--scene setup-access-problems`, `setup-workflows-withheld`, `setup-personal-unavailable`, `setup-supervisor-ready`, or `setup-supervisor-not-ready`. The owner hints use `setup-no-owner`, `setup-organization`, `setup-user`, `setup-unknown-owner`, `setup-missing-owner`, and `setup-several-owners`.
 
 [Edit configuration](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) covers loop repairs, scheduled and plugin triggers, plugin settings, and switching between forms and YAML or Markdown.
 
@@ -36,7 +36,7 @@ A right click on a row opens the [menu of its item](../docs/src/content/docs/gui
 
 ## Task details
 
-On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages. Use `task-merge-check-failed` for a merge check that failed.
+On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages. Use `task-merge-check-failed` for a merge check that failed, and `task-results-loading` for the history before the results of its runs arrive.
 
 On **Files**, select line numbers and choose **+** to [comment on a diff](../docs/src/content/docs/guides/use-the-desktop-app.md#comment-on-lines-of-a-diff). Use these debug scenes to inspect it:
 
@@ -77,7 +77,7 @@ On **Overview** and in the notification tray, a pending action disables the othe
 
 ## Member access
 
-Without [project access](../docs/src/content/docs/guides/use-the-desktop-app.md#visible-pages-and-essential-mode), the sidebar offers **Tokens** and **Connections…**. The app checks posting access for each conversation scope and intervention access for each live run. If permissions block every run action, the action bar shows the server's explanation.
+Without [project access](../docs/src/content/docs/guides/use-the-desktop-app.md#visible-pages-and-essential-mode), the sidebar offers **Tokens** and **Connections…**. The app checks posting access for each conversation scope and intervention access for each live run. If permissions block every run action, the action bar shows the server's explanation. Use `--scene tokens-operations-unread` to inspect a failed read of the operations of the plugins.
 
 A member who can't move a card can't drag it, and its menu has no **Move to**. A member who can't merge sees **Merge** disabled with the reason. **Revert** in the configuration history follows `can.revertConfigurationRevision` of the revision in the same way.
 
@@ -138,7 +138,7 @@ The Cargo workspace contains three crates with `#![forbid(unsafe_code)]`:
 
 A control that opens a page runs a command, so a key and a script can do the same. The palette lists the commands of the pages in the navigation, and of the run or conversation that a drawer or panel shows. It leaves out commands on one item, such as `repository.open`, and those marked `unlisted`, such as `rule.new`. `page_call` in `src/commands/pages.rs` gives the command of each `Route`. In a page, run it with `AppState::follow_link`, which fades to the next page. The state methods that open a page take a `CommandScope`, which only `crate::commands` can create. `src/commands/tests/controls.rs` lists controls with the command that each one runs. Add a row there for a new control. A control in memoized content or in a virtual row can't supply a command of the page, because it isn't built in every render.
 
-A control that opens a page also opens it behind the current tab on a middle click: add `.opens_page(call)` from `OpensPage` to the element that has the press. While tabs are off, a middle click then does what a click does. `AppState::follow_link` reads the modifier of a click.
+A control that opens a page also opens it in a normal tab on a middle click and on **Enter**: add `.opens_page(call)` from `OpensPage` to the element that has the press. While tabs are off, a middle click then does what a click does. For a click, run the command with `AppState::follow_link` when the control is on the page of the tab, so that this page keeps its tab. Use `follow_link_beside` or `run_command` for a control outside the page, such as one in the sidebar or the notification tray. All three read the modifier of the click.
 
 ### Themes
 
@@ -158,11 +158,13 @@ Give a detail that the operator reads, such as a time, a count, or a line number
 
 Tabs are an experimental feature, and most scenes show the window without them. A scene or a test turns them on with `AppState::show_tabs`. Without tabs, `Workspace` holds one tab that no strip shows, every page replaces the one on screen, and the top bar has the breadcrumbs in the place of the strip.
 
-[Work in tabs](../docs/src/content/docs/guides/use-the-desktop-app.md#work-in-tabs) describes how pages open and close. `AppState::route` is the page on screen, and `Workspace` (`src/state/workspace/`) holds the route of every other tab. `Route::tab_key` says which routes share a tab. The app saves the tabs of the 20 connections used last in `workspace.json`.
+[Work in tabs](../docs/src/content/docs/guides/use-the-desktop-app.md#work-in-tabs) describes how pages open and close. `TabKind` says whether a tab is temporary, normal, or pinned, and `AppState::show_page` picks the tab of a page. What keeps the temporary tab when the operator types on its page is in `src/state/workspace/typed.rs`: add the text of a new form there. `AppState::route` is the page on screen, and `Workspace` (`src/state/workspace/`) holds the route of every other tab. `Route::tab_key` says which routes share a tab. The app saves the tabs of the 20 connections used last in `workspace.json`.
 
-The second press of a double click does nothing if the first one changed the page, because the window puts an invisible element at that point for the system's double-click time (`src/state/second_press.rs`). A key press ends that time, also one of Ctrl or Command alone: `App::modifier_keys` sends those to `on_key`, which ignores them otherwise. The window handles each key when it arrives (`KeyboardDispatch::Immediate` in `src/main.rs`), so the element is gone before the next press. A headless runtime queues keys, so a test draws `rt.frame(0.0)` after one. A test that presses the same point on two pages has to let that time pass with `rt.frame(1.0)`.
+The second press of a double click keeps the tab in which the first one opened a page. If the page changed, the second press does nothing else, because the window puts an invisible element at that point for the system's double-click time (`src/state/second_press.rs`). A key press ends that time, also one of Ctrl or Command alone: `App::modifier_keys` sends those to `on_key`, which ignores them otherwise. The window handles each key when it arrives (`KeyboardDispatch::Immediate` in `src/main.rs`), so the element is gone before the next press. A headless runtime queues keys, so a test draws `rt.frame(0.0)` after one. A test that presses the same point on two pages has to let that time pass with `rt.frame(1.0)`.
 
-Rune forgets the position of a scrolling area that leaves the screen. `page_scroll` keeps it with the tab. After another page takes the tab, only the pages in `Route::is_list` open at their last position again. Pass any other scrolling area of a page to `keep_scroll` before you add its scroll bar, and add it to `every_scrolling_area_of_a_page_comes_back_in_place` in `src/state/workspace/tests/scrolling.rs`. The diff on **Files** reports no offset, so the tab keeps the row at its top instead, one for each pull request and each attempt you compare, and saves them as `rows`. Inspect the strip with `--scene tabs`, `tabs-many`, `tabs-menu`, or `tabs-unsaved`, and the breadcrumbs with `tabs-breadcrumbs`.
+Rune forgets the position of a scrolling area that leaves the screen. `page_scroll` keeps it with the tab. After another page takes the tab, only the pages in `Route::is_list` open at their last position again. Pass any other scrolling area of a page to `keep_scroll` before you add its scroll bar, and add it to `every_scrolling_area_of_a_page_comes_back_in_place` in `src/state/workspace/tests/scrolling.rs`. The diff on **Files** reports no offset, so the tab keeps the row at its top instead, one for each pull request and each attempt you compare, and saves them as `rows`.
+
+Rune's `TabItem` has no option for an italic title, so the strip shows no difference between the temporary tab and a normal one. Its own pinned tabs show no title. The strip therefore gives a pinned tab of the app the status that `TabStrip::busy_indicator` draws, which is the pin here. Inspect the strip with `--scene tabs`, `tabs-temporary`, `tabs-pinned`, `tabs-many`, `tabs-list`, `tabs-recent`, `tabs-menu`, or `tabs-unsaved`, and the breadcrumbs with `tabs-breadcrumbs`.
 
 ### Page layout
 
@@ -196,8 +198,8 @@ cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/controls.png --sce
 | Switch between views, or one of a few options | `SegmentedControl`. The segments wrap to more rows where they don't fit in one. | `controls`, `loops`, `agent-detail` |
 | One of many options | `rune_kit::Select` | `controls`, `app-settings-themes` |
 | One of many options, all in view | `OptionList` | `controls` |
-| Tabs of a page | `page_tabs`, `page_tab` | `controls`, `instance-settings` |
-| Tabs of the window | `rune_kit::shell::TabStrip`, in `src/ui/shell/tabs.rs` | `controls`, `tabs`, `tabs-many` |
+| Tabs of a page | `page_tabs`, `page_tab`. Use `page_tabs_beside` where the row of the tabs has other content at its end. | `controls`, `instance-settings`, `task-walkthrough` |
+| Tabs of the window | `rune_kit::shell::TabStrip`, in `src/ui/shell/tabs.rs` | `controls`, `tabs`, `tabs-pinned`, `tabs-many` |
 | Menu | `rune_kit::Menu`. `build_trigger` wraps the button that opens it, and `ThemedOverlay::mount` shows it. If an item opens a page, use `mount_with_pages`, so that a middle click opens it in a tab behind. `MenuItemExt::chord` shows the key of an item. | `board-menu-lanes`, `loops-menu`, `task-menu-run` |
 | Entry of a menu with an icon or an ID at its end, or that asks before it acts | `MenuRow`, with `Menu::custom` | `run-header-menu`, `run-header-menu-confirm` |
 | Card beside what the pointer rests on | `mount_hover_card`. `HoverCards` in the state opens and closes it. | `run-header-card`, `sidebar-running-card` |

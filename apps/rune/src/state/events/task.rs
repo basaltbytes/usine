@@ -146,6 +146,7 @@ impl AppState {
             }
         }
         task.runs_total = Some(page.total);
+        self.load_run_results();
     }
 
     pub(super) fn on_pull_request_files_loaded(

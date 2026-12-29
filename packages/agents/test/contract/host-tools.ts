@@ -1,3 +1,4 @@
+import { NodeFileSystem } from "@effect/platform-node";
 import { assert } from "@effect/vitest";
 import { Harness } from "@usine/core/agent/brain";
 import {
@@ -215,7 +216,9 @@ export const toolFixture = (
       const fixture = yield* openPiFixture(scenario, mode, options);
       return {
         ...fixture,
-        harnesses: registered("pi", piRuntime).pipe(Layer.provide(fixture.harness)),
+        harnesses: registered("pi", piRuntime).pipe(
+          Layer.provide([fixture.harness, NodeFileSystem.layer]),
+        ),
       };
     }
     if (provider === "opencode") {

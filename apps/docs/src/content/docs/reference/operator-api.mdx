@@ -308,7 +308,7 @@ Members interact with the [supervisor](/reference/configuration/settings/#superv
 - `POST /api/conversations/:conversation/archive` archives the thread for the calling member through its latest message, marks it read, and returns `{"conversation", "through", "at"}`. A later message or failed turn ends the archive. `DELETE` on the same path ends it at once and returns HTTP 204. Both require `read` access and a member credential, and the archive of one member changes nothing for the others.
 - `GET /api/conversations/:conversation/events?after=<sequence>` streams up to 200 session events per page. A `ReasoningOutput` event contains the session and the full reasoning text the harness supplied in `text`. Assistant messages use `TextOutput`.
 
-Each posted message queues one sequential turn whose read-only token mirrors the posting member's permissions and operation ceiling. Any call requiring `operate`, `maintain`, or `admin` becomes a permission request unless covered by a standing grant.
+Each posted message queues one sequential turn whose read-only token mirrors the posting member's permissions and operation ceiling. Any call requiring `operate`, `maintain`, or `admin` becomes a permission request unless covered by a standing grant. usine checks the posting access at each usine tool call, every 30 seconds, and before it accepts the answer. When the member was removed, or the posting token was revoked or expired, the running turn stops and has the state `Failed`, with `failure` set to `{"_tag": "TurnError", "message"}`.
 
 ### Supervisor turns on a computer
 

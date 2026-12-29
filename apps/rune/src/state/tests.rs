@@ -394,12 +394,12 @@ fn contract_backend_events_update_versions_plugins_operations_and_reset_clears_t
     );
 
     state.apply_backend_event(
-        BackendEvent::PluginOperationsLoaded(vec![PluginOperationView {
+        BackendEvent::PluginOperationsLoaded(Ok(vec![PluginOperationView {
             name: "github.poll".to_owned(),
             plugin: "github".to_owned(),
             label: "Poll now".to_owned(),
             ..PluginOperationView::default()
-        }]),
+        }])),
         &mut tx,
     );
     assert_eq!(state.plugin_operations.len(), 1);

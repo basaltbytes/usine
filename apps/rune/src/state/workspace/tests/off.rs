@@ -380,7 +380,10 @@ fn a_new_project_with_a_name_asks_before_another_page_replaces_it() {
 /// isn't back over the page once tabs are on.
 #[test]
 fn the_breadcrumb_is_at_the_left_of_the_top_bar() {
-    for (scene, last) in [("tasks", "Tasks"), ("overview", "Overview")] {
+    for (scene, last, above) in [
+        ("task", "Issue #142", true),
+        ("overview", "Overview", false),
+    ] {
         let (mut rt, _rx) = open_off(scene, 860.0, |_| {});
         let trail = |rt: &Runtime<AppState>| {
             let elements = rt.elements().into_iter().filter(|e| !e.exiting);
@@ -400,8 +403,8 @@ fn the_breadcrumb_is_at_the_left_of_the_top_bar() {
         assert!(y < middle && middle < y + height, "{scene}");
 
         apply(&mut rt, edited(true));
-        assert!(trail(&rt).iter().all(|(in_bar, _)| !in_bar), "{scene}");
-        assert_eq!(rt.find("breadcrumbs").is_some(), scene == "tasks");
+        assert!(trail(&rt).is_empty(), "{scene}: the tab names the page");
+        assert_eq!(rt.find("breadcrumbs").is_some(), above, "{scene}");
     }
 
     let (mut rt, _rx) = open_off("tasks", 860.0, |_| {});

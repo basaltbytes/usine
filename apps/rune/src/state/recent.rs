@@ -144,6 +144,14 @@ impl AppState {
         entries.find(|run| run.id == id)
     }
 
+    /// Forgets each result that a page waits for or couldn't read, so that the page asks again. The
+    /// actor drops the answers of the previous connection.
+    pub(super) fn forget_unread_results(&mut self) {
+        for task in self.all_tasks() {
+            task.forget_unread_results();
+        }
+    }
+
     pub(super) fn interrupt_reviews(&mut self) {
         for task in self.all_tasks() {
             task.review.leave();

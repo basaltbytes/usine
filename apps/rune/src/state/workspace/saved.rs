@@ -9,7 +9,7 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::config::{SavedPane, SavedWorkspace, WorkspaceMemory};
 
 use super::scroll::Row;
-use super::{CLOSED, ClosedTab, Offsets, Tab, TabId, TabPage};
+use super::{CLOSED, ClosedTab, Offsets, Tab, TabId, TabKind, TabPage};
 use crate::state::{AppState, ConversationTarget, Destination, Route, TabKey};
 
 const SAVE_WAKE: WakeKey = WakeKey::new(0x7461_6273);
@@ -20,6 +20,8 @@ const SCROLL_DELAY: f64 = 5.0;
 #[serde(deny_unknown_fields)]
 struct SavedTab {
     title: String,
+    #[serde(default, skip_serializing_if = "is_normal")]
+    kind: TabKind,
     /// The visit on screen.
     #[serde(default)]
     at: usize,
@@ -27,6 +29,10 @@ struct SavedTab {
     /// The place of a closed tab.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     position: Option<usize>,
+}
+
+fn is_normal(kind: &TabKind) -> bool {
+    *kind == TabKind::Normal
 }
 
 /// A page that a tab showed.
@@ -102,6 +108,7 @@ impl SavedTab {
         }
         Self {
             title: tab.title.clone(),
+            kind: tab.kind,
             at: 0,
             visits: vec![Visit {
                 page,
@@ -162,6 +169,10 @@ impl AppState {
         self.sync_positions(tx);
         self.keep_titles();
         self.reveal_selected_tab(tx);
+        self.save_changed_pages(tx);
+    }
+
+    fn save_changed_pages(&mut self, tx: &mut Tx) {
         if self.pages_changed() {
             self.with_positions(tx, |state, _| {
                 // Another handler can have saved them by now.
@@ -229,8 +240,19 @@ impl AppState {
         self.send(AppCommand::SaveWorkspace(memory));
     }
 
-    /// Saves positions that changed, some time after the first change.
-    pub(crate) fn poll_workspace(&mut self, now: f64, tx: &mut Tx) {
+    /// Keeps the temporary tab once the operator typed on its page, shows the list of recent tabs
+    /// when it is due, and saves positions some time after they changed. Returns whether the view
+    /// must be built again.
+    pub(crate) fn poll_workspace(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let kept = self.keep_edited_tab();
+        if kept {
+            self.save_changed_pages(tx);
+        }
+        self.poll_positions(now, tx);
+        self.poll_switcher(now, tx) || kept
+    }
+
+    fn poll_positions(&mut self, now: f64, tx: &mut Tx) {
         if self.positions_wait() {
             self.sync_positions(tx);
         }
@@ -309,7 +331,7 @@ impl AppState {
         }
         for (place, (saved, visit)) in closed.into_iter().enumerate() {
             let at = saved.position.unwrap_or(usize::MAX);
-            let tab = self.saved_tab(saved.title, visit);
+            let tab = self.saved_tab(saved.title, TabKind::Normal, visit);
             self.workspace.closed.insert(place, ClosedTab { tab, at });
         }
         let pane = saved.panes.get(saved.focused_pane).or(saved.panes.first());
@@ -319,6 +341,7 @@ impl AppState {
         let untouched = !self.workspace.page_opened
             && self.workspace.len() == 1
             && self.route == Route::Overview;
+        self.workspace.drop_first_page();
         let mut tabs: Vec<Tab> = Vec::new();
         let mut keys: Vec<TabKey> = Vec::new();
         let mut selected = None;
@@ -333,7 +356,7 @@ impl AppState {
                 continue;
             }
             keys.push(key);
-            let tab = self.saved_tab(saved.title, visit);
+            let tab = self.saved_tab(saved.title, saved.kind, visit);
             if at <= pane.selected || selected.is_none() {
                 selected = Some(tab.id);
             }
@@ -341,6 +364,9 @@ impl AppState {
         }
         if !tabs_on {
             tabs.retain(|tab| untouched && Some(tab.id) == selected);
+            for tab in &mut tabs {
+                tab.kind = TabKind::Normal;
+            }
         }
         tracing::info!(
             tabs = tabs.len(),
@@ -350,10 +376,12 @@ impl AppState {
             "Restored the saved tabs, without those of a page that has a tab"
         );
         self.workspace.tabs.splice(0..0, tabs);
-        match selected.filter(|_| untouched) {
+        let returned = match selected.filter(|_| untouched) {
             Some(id) => self.show_saved(id),
             None => false,
-        }
+        };
+        self.workspace.arrange();
+        returned
     }
 
     /// Selects a saved tab in the place of the Overview that the app started with.
@@ -370,12 +398,12 @@ impl AppState {
         true
     }
 
-    fn saved_tab(&mut self, title: String, visit: Visit) -> Tab {
+    fn saved_tab(&mut self, title: String, kind: TabKind, visit: Visit) -> Tab {
         let opens = visit.opens();
         Tab {
             title,
             offsets: Offsets::new(visit.left.scroll, visit.left.rows),
-            ..self.workspace.new_tab(visit.page, opens)
+            ..self.workspace.new_tab(visit.page, opens, kind)
         }
     }
 }

@@ -49,7 +49,7 @@ import {
   type OnDelivery,
 } from "../../src/runtime.ts";
 import { LocalProcess, RemoteShell } from "../../src/child-host/child-host.ts";
-import { NodeServices } from "@effect/platform-node";
+import { NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { attachmentStarts, sendAttachments } from "../contract/attachments.ts";
 import { piChildLayer, piRuntime } from "../../src/harness/pi/pi.ts";
 import {
@@ -66,7 +66,10 @@ import { resolvePiPool } from "../../src/harness/pi/authentication.ts";
 import { taskTurn } from "../../src/harness/user-turn.ts";
 
 /** The Pi backend, whose children save nothing. */
-const piChild = piChildLayer.pipe(Layer.provideMerge(ChildSessionJournal.layerNoop));
+const piChild = piChildLayer.pipe(
+  Layer.provideMerge(ChildSessionJournal.layerNoop),
+  Layer.provide(NodeFileSystem.layer),
+);
 
 /** Fails a Pi completion that the test doesn't expect. */
 const noCompletion = () => Promise.reject(new Error("The test runs no completion"));
@@ -459,7 +462,9 @@ describe("Pi child backend", () => {
           received: () => Effect.void,
           delivered: () => Effect.void,
         }),
-        Effect.provide(piChildLayer.pipe(Layer.provideMerge(sdk))),
+        Effect.provide(
+          piChildLayer.pipe(Layer.provideMerge(sdk), Layer.provide(NodeFileSystem.layer)),
+        ),
       );
       for (let spin = 0; spin < 100; spin += 1) yield* Effect.yieldNow;
       assert.strictEqual(result.message, "Pi child done.");

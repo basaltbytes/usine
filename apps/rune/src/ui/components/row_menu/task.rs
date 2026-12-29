@@ -8,7 +8,7 @@ use usine_rune_core::api::types::{BoardTaskView, RunSummaryView, is_pr_kind};
 use usine_rune_core::commands::AppCommand;
 
 use super::run::{item_subject, plain_actions, run_again};
-use super::{Does, Entry, Groups, Mark, close, copy_link, copy_text, open_in_new_tab};
+use super::{Does, Entry, Groups, Mark, close, copy_link, copy_text, follow, open_in_new_tab};
 use crate::commands::{CommandCall, ids, task_target};
 use crate::state::{
     AppState, RowItem, RowSubmenu, TaskList, TaskRunHistoryCache, age_label, full_time_label,
@@ -121,7 +121,7 @@ pub(super) fn entries(
     }
     opens = opens
         .into_iter()
-        .map(|entry| entry.run_with(|s, call, tx| s.follow_link(call, tx)))
+        .map(|entry| entry.run_with(follow(list == TaskList::Sidebar)))
         .collect();
     last.extend(copy_link(state, &open));
     last.push(copy_text(

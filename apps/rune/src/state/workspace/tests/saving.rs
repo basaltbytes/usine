@@ -117,7 +117,7 @@ fn a_page_opened_before_the_saved_tabs_stays_on_screen_once() {
     let (mut rt, _rx) = open("board", 420.0, overview);
     connect(&mut rt, "one", memory);
     click(&mut rt, "nav-board-core");
-    assert_eq!(pages(&rt.state), [board()]);
+    assert_eq!(pages(&rt.state), [Route::Overview, board()]);
 
     read_overview(&mut rt);
     settle(&mut rt);
@@ -146,12 +146,12 @@ fn overview_stays_on_screen_when_the_operator_chose_it_before_the_saved_tabs() {
     connect(&mut rt, "one", memory);
     click(&mut rt, "nav-board-core");
     click(&mut rt, "nav-overview");
-    assert_eq!(pages(&rt.state), [Route::Overview]);
+    assert_eq!(pages(&rt.state), [Route::Overview, board()]);
 
     read_overview(&mut rt);
     settle(&mut rt);
     let now = pages(&rt.state);
-    assert_eq!((now.len(), &now[2]), (3, &Route::Overview), "{now:?}");
+    assert_eq!(now.len(), 3, "{now:?}");
     assert_eq!(rt.state.route, Route::Overview);
 }
 
@@ -214,7 +214,18 @@ fn a_position_waits_for_the_data_of_its_page() {
 /// Catches closed tabs that are gone after a restart, in another order, or without a limit.
 #[test]
 fn the_last_ten_closed_tabs_return_after_a_restart() {
-    let (mut rt, mut rx) = open("tabs-many", 860.0, |_| {});
+    let (mut rt, mut rx) = open("tabs-many", 860.0, |state| {
+        for number in 201..=203 {
+            state.open_behind(
+                Route::TaskDetail {
+                    project: "core".to_owned(),
+                    repository: "acme/core".to_owned(),
+                    number,
+                }
+                .into(),
+            );
+        }
+    });
     start(&mut rt, "one", WorkspaceMemory::default());
     let before = pages(&rt.state);
     for _ in 0..12 {

@@ -538,3 +538,10 @@ pub static PLUG: Icon = Icon {
     view: 16.0,
     body: r#"<path d="M5.75 2.5V5.75M10.25 2.5V5.75M4 5.75H12V8.25A4 4 0 0 1 8 12.25A4 4 0 0 1 4 8.25V5.75ZM8 12.25V14" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
+
+/// Push pin of a pinned tab, matching the filled Phosphor `PushPinIcon`.
+pub static PIN: Icon = Icon {
+    name: "usine-pin",
+    view: 16.0,
+    body: r#"<path d="M14.708 6.5l-3.342 3.353c0.285 0.792 0.403 2.118 -0.824 3.75A0.996 0.996 0 0 1 9.812 14c-0.024 0 -0.047 0 -0.071 0a1 1 0 0 1 -0.708 -0.293L6.018 10.688 3.354 13.354a0.5 0.5 0 0 1 -0.708 -0.708L5.312 9.982l-3.019 -3.019A1 1 0 0 1 2.375 5.477c1.589 -1.282 3.109 -1.03 3.775 -0.821L9.5 1.294a1 1 0 0 1 1.414 0l3.793 3.792A1 1 0 0 1 14.708 6.5Z" fill="currentColor"/>"#,
+};

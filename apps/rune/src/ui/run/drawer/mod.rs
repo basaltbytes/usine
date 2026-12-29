@@ -6,7 +6,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar, TextArea};
 use usine_rune_core::api::types::{ConversationAnchorPayload, RunDetailView};
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 
-use crate::commands::{OpensPage, ids};
+use crate::commands::{CommandCall, OpensPage, ids};
 use crate::state::{AppState, Composer, RunDrawerState, RunDrawerTab, RunState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
@@ -166,18 +166,24 @@ fn loaded_drawer_card(
 }
 
 fn drawer_window_controls(state: &AppState, theme: &UsineTheme) -> El {
+    let page = CommandCall::from(ids::RUN_OPEN_PAGE);
+    let (label, open) = if state.can_add_tabs() {
+        ("Open in new tab", ids::TAB_OPEN.on(page.to_string()))
+    } else {
+        ("Open run page", page.clone())
+    };
+    let chord = state.chord(open.clone());
     let open_page = IconButton::new(&icons::EXPAND)
         .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Regular)
-        .label("Open run page")
-        .help("Open run page")
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-            s.follow_link_at_once(ids::RUN_OPEN_PAGE, tx);
+        .label(label)
+        .help(label)
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            s.follow_link_at_once(open.clone(), tx);
         })
         .build(&theme.kit)
-        .opens_page(ids::RUN_OPEN_PAGE)
+        .opens_page(page)
         .key("run-drawer-expand");
-    let chord = state.chord(ids::RUN_OPEN_PAGE);
     row()
         .gap(6.0)
         .center_y()

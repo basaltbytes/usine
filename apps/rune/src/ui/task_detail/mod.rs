@@ -28,8 +28,8 @@ use crate::state::{AppState, TaskState, TaskTab, relative_time};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     compact_empty_state, empty_state, item_mark_el, loading_skeleton_panel, open_external_url,
-    page_frame, page_scroll, page_tab, page_tabs, section_heading, standard_card, status_badge,
-    tone_pill,
+    page_frame, page_scroll, page_scroll_with, page_tab, page_tabs_beside, section_heading,
+    standard_card, status_badge, tone_pill,
 };
 use crate::ui::run::parts::short_prefix;
 
@@ -231,7 +231,14 @@ pub fn view(
     };
 
     content = content.child(tab_body);
-    page_scroll(state, "task-detail-scroll", content, theme)
+    // The results in the history arrive one by one. They don't move what the operator reads.
+    page_scroll_with(
+        state,
+        "task-detail-scroll",
+        content,
+        theme,
+        El::scroll_anchor,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -265,7 +272,7 @@ fn tab_strip(
         .filter(|w| w.pruned_at.is_none())
         .map(|w| (w.run_id.clone(), w.name.clone()));
 
-    let mut strip = page_tabs("task-page-tabs", theme);
+    let mut strip = Vec::with_capacity(tabs.len());
 
     for &tab in tabs {
         let is_active = tab == active;
@@ -294,8 +301,8 @@ fn tab_strip(
         let pr_preload = newest_pr.clone();
         let wt_preload = active_walkthrough.clone();
 
-        strip = strip.child(page_tab(key, &label, is_active, theme).on_press(
-            move |s: &mut AppState| {
+        strip.push(
+            page_tab(key, &label, is_active, theme).on_press(move |s: &mut AppState| {
                 if tab != TaskTab::Files
                     && s.active_task
                         .as_ref()
@@ -372,24 +379,17 @@ fn tab_strip(
                 if tab == TaskTab::Files {
                     s.load_task_review();
                 }
+                s.load_run_results();
                 if tab == TaskTab::Walkthrough
                     && let Some((rid, name)) = &wt_preload
                 {
                     outputs::dispatch_walkthrough_load(s, rid.clone(), name.clone(), false);
                 }
-            },
-        ));
+            }),
+        );
     }
 
-    let mut bar = row()
-        .key("task-detail-tabs")
-        .w_full()
-        .center_y()
-        .justify_between()
-        .gap(12.0)
-        .flex_wrap()
-        .child(strip);
-
+    let mut trailing = None;
     if active == TaskTab::Walkthrough
         && let Some(wt) = selected_wt
     {
@@ -407,10 +407,10 @@ fn tab_strip(
                 overlays,
             ));
         }
-        bar = bar.child(right);
+        trailing = Some(right);
     }
 
-    bar
+    page_tabs_beside("task-page-tabs", strip, trailing, theme).key("task-detail-tabs")
 }
 
 fn result_tab_view(

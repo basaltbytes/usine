@@ -22,6 +22,9 @@ use crate::ui::components::{empty_state, panel_card, section_heading};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::short_loop_name;
 
+/// The space beside the content of the header, the entries, and the footer of `NotificationTray`.
+pub(super) const TRAY_PAD_X: f32 = 16.0;
+
 /// Returns the operator-facing group heading for a [`NeedView`] tag, matching
 /// `apps/web/src/lib/needs-you/strings.ts::needKindLabel`.
 pub fn need_kind_label(tag: &str) -> &'static str {
@@ -93,7 +96,8 @@ pub fn attention_section(
     if DismissedList::Overview.expanded(state) && !dismissed.is_empty() {
         let mut dismissed_col = col().key("dismissed-needs-list").w_full().gap(8.0).pt(4.0);
         for need in dismissed {
-            dismissed_col = dismissed_col.child(render_dismissed_card(need, state, "need", theme));
+            dismissed_col =
+                dismissed_col.child(render_dismissed_card(need, state, "need", false, theme));
         }
         section = section.child(dismissed_col);
     }
@@ -151,7 +155,7 @@ pub(super) fn need_groups(
             .w_full()
             .gap(gap)
             .child(if compact {
-                heading.px(12.0).pt(8.0).pb(4.0)
+                heading.px(TRAY_PAD_X).pt(8.0).pb(4.0)
             } else {
                 heading
             });
@@ -212,7 +216,7 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
         col()
             .key(format!("{prefix}-row-{need_id}"))
             .w_full()
-            .px(12.0)
+            .px(TRAY_PAD_X)
             .py(8.0)
             .gap(8.0)
             .hover(theme.colors.hover_subtle)
@@ -271,6 +275,7 @@ pub(super) fn render_dismissed_card(
     need: &NeedView,
     state: &AppState,
     prefix: &str,
+    compact: bool,
     theme: &UsineTheme,
 ) -> El {
     let key_id = need_key(need);
@@ -284,8 +289,14 @@ pub(super) fn render_dismissed_card(
     let mut actions = row().gap(6.0).center_y().flex_wrap();
     if let Some(run_id) = need.run_id() {
         actions = actions.child(
-            open_run_button(Button::new("Open run"), run_id, status.busy(), theme)
-                .key(format!("{prefix}-dismissed-open-run-{key_id}")),
+            open_run_button(
+                Button::new("Open run"),
+                run_id,
+                status.busy(),
+                compact,
+                theme,
+            )
+            .key(format!("{prefix}-dismissed-open-run-{key_id}")),
         );
     }
     let undo = ids::NEED_UNDO_DISMISS.on(&key_id);
